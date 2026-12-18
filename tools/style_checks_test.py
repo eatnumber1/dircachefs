@@ -35,6 +35,10 @@ class StyleChecksTest(unittest.TestCase):
             thin_allowlist = f.read()
         with open(ARGS["twin_query"], encoding="utf-8") as f:
             twin_query = f.read()
+        with open(ARGS["raw_query"], encoding="utf-8") as f:
+            raw_query = f.read()
+        with open(ARGS["raw_names"], encoding="utf-8") as f:
+            raw_names = f.read()
         with open(ARGS["tidy_config"], encoding="utf-8") as f:
             tidy_config = f.read()
         with open(ARGS["macros"], encoding="utf-8") as f:
@@ -50,7 +54,7 @@ class StyleChecksTest(unittest.TestCase):
         problems, report = style_checks.run(ARGS["outputs"], allowlist,
                                             tidy_config, sources, macros,
                                             thin_allowlist, twin_query,
-                                            expected)
+                                            expected, raw_query, raw_names)
         print("\n".join(report))
         if problems:
             self.fail("\n" + "\n".join(problems))
@@ -61,12 +65,14 @@ def main():
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
         if sep and key in ("allowlist", "thin_allowlist", "tidy_config",
-                           "macros"):
+                           "macros", "raw_names"):
             ARGS[key] = value
         elif arg.endswith((".tidy.txt", ".query.txt", ".macros.txt")):
             ARGS["outputs"].append(arg)
         elif arg.endswith("thin_syscall_twin.query"):
             ARGS["twin_query"] = arg
+        elif arg.endswith("raw_syscall.query"):
+            ARGS["raw_query"] = arg
         elif arg.endswith(".query"):
             continue
         elif arg.endswith(".expected.txt"):

@@ -2165,7 +2165,7 @@ the tests (step 26.10). There are two readers: the periodic sync point
 stamp of a directory's or symlink's access time
 ([Access times](#access-times)). `absl::Now`, `clock_gettime`, `time` and
 `gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
-and from the sources (`//tools:raw_syscalls_test`). The kernel's own clock is
+and from the sources (`//tools:style_checks_test`). The kernel's own clock is
 not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
 `backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The sync
 interval is measured on that real (wall) clock, so setting the system clock

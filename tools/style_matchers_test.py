@@ -112,6 +112,34 @@ class StyleMatchersTest(unittest.TestCase):
             self.assertFalse(re.search(fuse.group(1), path),
                              "the fuse_ops regex matches " + path)
 
+    def test_the_raw_syscall_matcher_exempts_the_wrapper_files(self):
+        """The file regex of raw_syscall.query must match the files of the
+        wrappers, whatever directory prefix the compiler shows, and not a
+        look-alike: the Backing* layer and the other tests are judged."""
+        query = read(next(path for path in ARGS["queries"]
+                          if path.endswith("raw_syscall.query")))
+        regex = re.search(r'let rawWrapperFile unless\(isExpansionInFileMatching'
+                          r'\("([^"]*)"\)\)', query)
+        self.assertTrue(regex, "raw_syscall.query has no wrapper-file regex")
+        for path in ("dcfs/syscalls.cc", "dcfs/syscalls.h",
+                     "dcfs/syscalls_process.cc", "dcfs/syscalls_process.h",
+                     "dcfs/syscalls_flock.cc", "dcfs/syscalls_flock.h",
+                     "dcfs/testonly/syscalls_extra.cc",
+                     "dcfs/testonly/syscalls_extra.h",
+                     "tools/banned_symbols_fixture.cc",
+                     "./dcfs/syscalls.cc",
+                     "/x/execroot/_main/dcfs/syscalls_flock.h"):
+            self.assertTrue(re.search(regex.group(1), path),
+                            "the wrapper regex misses " + path)
+        for path in ("dcfs/backing_syscalls.h", "dcfs/backing_syscalls.cc",
+                     "dcfs/syscalls_test.cc", "dcfs/syscalls_extra.cc",
+                     "dcfs/testonly/syscalls_extra_test.cc",
+                     "dcfs/testonly/files.cc", "test/qemu/syscalls.cc",
+                     "dcfs/fake_syscalls.cc", "tools/banned_symbols_fixture.h",
+                     "tools/banned_symbols.cc"):
+            self.assertFalse(re.search(regex.group(1), path),
+                             "the wrapper regex matches " + path)
+
     def test_every_matcher_has_a_file_naming_its_style_section(self):
         texts = {
             os.path.basename(path)[:-len(".query")]: read(path)

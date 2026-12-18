@@ -1,0 +1,91 @@
+// Known-bad input of raw_syscall.query: a call of a libc function (a name of
+// tools/raw_syscalls_names.txt declared outside our sources) anywhere in our
+// C++, also beside a dcfs::syscalls overload of the same name.
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+
+#include "absl/status/status.h"
+#include "absl/time/clock.h"
+
+namespace dcfs {
+
+class BackingFd {};
+
+namespace syscalls {
+
+absl::Status fsync(int fd);
+absl::Status fsync(const BackingFd &fd);
+
+int in_an_initializer = ::fsync(1);  // HIT
+int with_no_wrapper = chroot("/");  // HIT
+inline auto in_a_lambda = [] { return ::fsync(1); };  // HIT
+int in_a_cast = static_cast<int>(::fsync(1));  // HIT
+int in_a_braced_cast = int{::fsync(1)};  // HIT
+
+#define RAW_FSYNC(fd) ::fsync(fd)
+inline int via_a_macro() { return RAW_FSYNC(1); }  // HIT
+
+}  // namespace syscalls
+
+int Plain(int fd) {
+  return close(fd);  // HIT
+}
+
+int Qualified(int fd) {
+  return ::close(fd);  // HIT
+}
+
+int FunctionPointer() {
+  int (*p)(int) = &::close;  // HIT
+  return p(1);
+}
+
+int FunctionReference() {
+  auto &f = ::close;  // HIT
+  return f(1);
+}
+
+template <typename T>
+int Uninstantiated(T fd) {
+  return ::close(fd);  // HIT
+}
+
+template <typename T>
+int UninstantiatedUnqualified(T fd) {
+  return close(fd);  // HIT
+}
+
+long SyscallNumber() {
+  return ::syscall(SYS_getpid);  // HIT
+}
+
+long SyscallNumberUnqualified() {
+  return syscall(SYS_gettid);  // HIT
+}
+
+}  // namespace dcfs
+
+namespace {
+
+[[maybe_unused]] int InAnonymousNamespace(int fd) {
+  return ::fdatasync(fd);  // HIT
+}
+
+}  // namespace
+
+std::filesystem::path Path();  // HIT
+
+long Size() {
+  return std::filesystem::file_size("x");  // HIT
+}
+
+std::ifstream in;   // HIT
+std::ofstream out;  // HIT
+
+absl::Time Clock() {
+  return absl::Now();  // HIT
+}

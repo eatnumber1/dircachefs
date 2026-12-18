@@ -1,13 +1,16 @@
-# Libc/POSIX calls that must go through the dcfs::syscalls wrappers (docs/style.md,
-# 1.5). One name per line; read by tools/raw_syscalls_test.py.
-# `remove` is not listed: std::remove (the algorithm) would be flagged; the
-# file calls are unlink/unlinkat. std::filesystem and the file streams are
-# matched by the scanner itself.
+# Libc/POSIX functions that must go through the dcfs::syscalls wrappers
+# (docs/style.md 1.5). One name per line, global namespace; the matcher
+# tools/style_matchers/raw_syscall.query lists the same names in its
+# `let rawLibc`, and //tools:style_checks_test fails when the two differ.
+# `remove` is not listed (the file call is unlink/unlinkat); the matcher judges
+# by the callee, so the std::remove algorithm would not be flagged now, and
+# listing it would be a widening of the rule, not a fix.
 # The time: production reads it only through Context::clock (step 26.10), so
-# clock_gettime/gettimeofday/time and absl::Now (matched by the scanner)
-# are flagged everywhere; tests call syscalls::clock_gettime.
-# Add a name here when a new wrapper is added to dcfs/syscalls.h.
-# The names the scan looks for: a vocabulary, not tolerated findings.
+# clock_gettime/gettimeofday/time are flagged everywhere (so is absl::Now, which
+# the matcher names itself); tests call syscalls::clock_gettime.
+# Add a name here and in the matcher when a new wrapper is added to
+# dcfs/syscalls.h.
+# The names the matcher looks for: a vocabulary, not tolerated findings.
 # shrink-only: no
 mkdir
 mkdirat
@@ -156,7 +159,6 @@ fopen
 freopen
 pause
 syscall
-clock_gettime
 gettimeofday
 time
 poll

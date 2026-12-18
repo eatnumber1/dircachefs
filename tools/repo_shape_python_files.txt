@@ -126,7 +126,6 @@ tools/noisy_report.py
 tools/noisy_report_test.py
 tools/pinned_guides.py
 tools/pinned_guides_test.py
-tools/raw_syscalls_test.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
 tools/repo_shape_test.py

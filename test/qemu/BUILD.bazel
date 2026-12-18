@@ -6320,6 +6320,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         ":environment",
         ":test_environment_value",
         "@absl//absl/status:statusor",

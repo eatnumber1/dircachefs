@@ -923,20 +923,34 @@ checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
 `syscalls.h`, not worked around.
 The `-Wl,--wrap` fakes of a `*_test.cc` define `__wrap_name` and call
 `__real_name`, which are not calls of the libc name. Two exceptions, not
-scanned: `tools/fhtest.c` is a copy of fuse-generation-qemu's
+judged: `tools/fhtest.c` is a copy of fuse-generation-qemu's
 `guest/fhtest.c` kept in sync by hand (third-party code, never restyled) and
 `tools/testutil.c` is a C program for the guest, kept in C alongside it;
 neither can use the C++ wrappers; and `tools/banned_symbols_fixture.cc`
-makes banned calls on purpose. `//tools:raw_syscalls_test` enforces the rule
-over `dcfs/`, `dcfs/testonly/`, `bench/` and `test/qemu/` (`test/qemu/`
-from 25.34;
-names in
-`tools/raw_syscalls_names.txt`). It cannot catch a call through a macro or
-function pointer, a name not in the list, a stream or filesystem type named
-without `std::`, a raw string literal containing a quote, or a local
-function that shares a name (a false positive: rename it); `remove` is not a
-listed name, because it would flag the `std::remove` algorithm (the file
-calls are `unlink` and `unlinkat`).
+makes banned calls on purpose.
+
+The check is the clang-query matcher `tools/style_matchers/raw_syscall.query`
+(F1572), run by `//tools:style_checks_test` over every C++ file a build
+compiles. It judges by the callee, not by text: any mention of a function
+declared outside the repository (in a system header, in the global
+namespace) whose name is in `tools/raw_syscalls_names.txt` is a raw syscall:
+a call, `::name(`, an unqualified call, one in a lambda, an initializer or a
+template, and a function's address taken or passed. An overload of a thin
+name that `dcfs/backing_syscalls.h` declares in `dcfs::syscalls` on
+`BackingFd` or `BackingDirFd`, a function defined in the repository that
+shares a libc name and a member function are not libc, so the header needs
+no exemption and is judged like any
+other file. The matcher also reports `std::filesystem`, the file streams and
+`absl::Now`. The names in the matcher and in the file are one list kept in
+two places; `//tools:style_checks_test` fails when they differ. Its findings
+that predate the matcher are in `tools/style_checks_allow.txt`, which only
+shrinks.
+
+What it does not see: code the build's configuration does not compile (an
+`#if` arm that is off), a macro defined and never expanded, a C file and a C++
+file no build compiles (the fixtures of the matchers' and other tests, whose
+raw calls run nowhere), and a name not in the list. `remove` is not a listed
+name (the file calls are `unlink` and `unlinkat`).
 
 A helper that composes wrappers (a command runner, for example) is CamelCase
 and lives in `dcfs/testonly/` when only tests use it, never in `dcfs::syscalls`

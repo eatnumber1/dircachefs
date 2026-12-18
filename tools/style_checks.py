@@ -89,6 +89,7 @@ MATCHER_RULES = (
     "nested_dcfs_namespace",
     "pointer_without_nullability",
     "raw_fd_access",
+    "raw_syscall",
     "status_message",
     "status_dropped",
     "status_uninitialized",
@@ -596,6 +597,31 @@ def twin_list_problems(query_text, called):
              "function calls" % n for n in sorted(listed - called)])
 
 
+RAW_NAMES_LINE_RE = re.compile(r"^let rawLibc .*$", re.MULTILINE)
+
+
+def raw_names_problems(query_text, names_text):
+    """Problems with the names raw_syscall.query lists (its `let rawLibc`)
+    against tools/raw_syscalls_names.txt, the vocabulary of the rule: each name
+    of the file is in the query and the query names no other, and the file
+    names none twice. The two lists are one list kept in two files, because a
+    clang-query script cannot read a file."""
+    line = RAW_NAMES_LINE_RE.search(query_text)
+    listed = set(re.findall(r'"::(\w+)"', line.group(0))) if line else set()
+    names = [l.strip() for l in names_text.splitlines()
+             if l.strip() and not l.startswith("#")]
+    if not listed or not names:
+        return ["raw_syscall.query has no `let rawLibc` list, or "
+                "raw_syscalls_names.txt names nothing"]
+    return (["raw_syscalls_names.txt names %s twice" % n
+             for n in sorted({n for n in names if names.count(n) > 1})] +
+            ["raw_syscall.query does not list ::%s, which "
+             "raw_syscalls_names.txt names" % n
+             for n in sorted(set(names) - listed)] +
+            ["raw_syscall.query lists ::%s, which raw_syscalls_names.txt "
+             "does not name" % n for n in sorted(listed - set(names))])
+
+
 SUPPRESSION_RE = re.compile(r"\bNOLINT(?:NEXTLINE|BEGIN)?\b(?P<rest>[^\n]*)")
 CHECKS_RE = re.compile(
     r"^\((?P<checks>[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*"
@@ -857,14 +883,18 @@ def unanalysed_problems(expected_text, output_paths):
 
 
 def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
-        thin_allowlist_text, twin_query_text=None, expected_text=""):
+        thin_allowlist_text, twin_query_text=None, expected_text="",
+        raw_query_text=None, raw_names_text=None):
     """(problems, report lines). `sources` is {path: text} of our C++;
     `macros_text` is tools/approved_macros.txt (25.64);
     `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
     `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
     names is checked against the Backing* functions' calls;
     `expected_text` lists
-    the files every C++ target needs analysed (unanalysed_problems)."""
+    the files every C++ target needs analysed (unanalysed_problems);
+    `raw_query_text` and `raw_names_text`, if given, are raw_syscall.query and
+    tools/raw_syscalls_names.txt, whose names must agree
+    (raw_names_problems)."""
     reported = set()
     for path in output_paths:
         if path.endswith(".macros.txt"):
@@ -884,6 +914,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     if twin_query_text is not None:
         problems += twin_list_problems(twin_query_text,
                                        door_called_names(findings))
+    if raw_query_text is not None:
+        problems += raw_names_problems(raw_query_text, raw_names_text or "")
     problems += approved_macros.stale_allowances(
         approved_macros.parse(macros_text), reported)
     per_rule = collections.Counter()

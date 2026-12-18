@@ -3321,7 +3321,7 @@ def approved_settings(root, sources):
 FDS_NEVER_PATHS_LIST = ("tools", "repo_shape_fds_never_paths.txt")
 FDS_NEVER_PATHS_RULE = "docs/rules/design/fds-never-paths.md"
 # The headers whose wrappers are the only way dcfs makes a syscall
-# (//tools:raw_syscalls_test refuses a raw libc call anywhere else), and
+# (raw_syscall.query refuses a raw libc call anywhere else), and
 # the files that define those wrappers, which are not read for calls.
 PATH_WRAPPER_HEADERS = (("dcfs/syscalls.h", "syscalls"),
                         ("dcfs/backing_syscalls.h", "backing"))

@@ -384,6 +384,60 @@ Match #3:
             self.assertEqual(2, len(problems), problems)
 
 
+class RawNamesTest(unittest.TestCase):
+    """raw_syscall.query's list of libc names is raw_syscalls_names.txt, kept
+    in two files because a clang-query script cannot read one."""
+
+    QUERY = ('# comment "::ignored"\n'
+             'let rawLibc namedDecl(hasAnyName("::open", "::close", "::time"), '
+             'unless(ours))\n'
+             'let other namedDecl(hasAnyName("::unrelated"))\n')
+    NAMES = "# a comment\nopen\nclose\n\ntime\n"
+
+    def test_the_same_names_are_no_problem(self):
+        self.assertEqual(
+            [], style_checks.raw_names_problems(self.QUERY, self.NAMES))
+
+    def test_a_name_missing_from_the_query_is_a_problem(self):
+        problems = style_checks.raw_names_problems(
+            self.QUERY, self.NAMES + "fsync\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not list ::fsync", problems[0])
+
+    def test_a_name_missing_from_the_file_is_a_problem(self):
+        problems = style_checks.raw_names_problems(
+            self.QUERY, "open\nclose\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists ::time, which raw_syscalls_names.txt", problems[0])
+
+    def test_a_name_twice_in_the_file_is_a_problem(self):
+        problems = style_checks.raw_names_problems(
+            self.QUERY, self.NAMES + "open\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("names open twice", problems[0])
+
+    def test_no_list_or_no_names_is_a_problem(self):
+        self.assertEqual(
+            1, len(style_checks.raw_names_problems("", self.NAMES)))
+        self.assertEqual(
+            1, len(style_checks.raw_names_problems(self.QUERY, "# none\n")))
+
+    def test_run_checks_the_names_when_given_the_query(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("")
+            config = "Checks: 'misc-a'\nWarningsAsErrors: '*'\n"
+            problems, _ = style_checks.run(
+                [path], "", config, {}, "", "", None, "", self.QUERY,
+                self.NAMES)
+            self.assertEqual([], problems)
+            problems, _ = style_checks.run(
+                [path], "", config, {}, "", "", None, "", self.QUERY,
+                "open\n")
+            self.assertEqual(2, len(problems), problems)
+
+
 class ConfigTest(unittest.TestCase):
 
     def test_a_denied_check_needs_its_reason(self):

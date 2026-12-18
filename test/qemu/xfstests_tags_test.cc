@@ -7,8 +7,6 @@
 // any other way (a qemu_test, or a macro of its own), and that the macro is
 // used for the shards at all. Environment, from BUILD.bazel: BUILD_FILE.
 #include <cstddef>
-#include <fstream>
-#include <iterator>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -18,6 +16,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
@@ -67,10 +67,7 @@ class XfstestsTagsTest : public testing::Test {
  protected:
   void SetUp() override {
     std::string build_file = TestEnvironmentValue("BUILD_FILE");
-    std::ifstream in(build_file);
-    ASSERT_TRUE(in.is_open()) << build_file;
-    std::string contents((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
+    ASSERT_OK_AND_ASSIGN(std::string contents, ReadFileToString(build_file));
     scan_ = ScanBuildFile(contents);
   }
 

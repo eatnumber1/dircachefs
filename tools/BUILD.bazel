@@ -1492,52 +1492,14 @@ qemu_cc_test(
     ],
 )
 
-# Every syscall goes through dcfs/syscalls.h (docs/style.md 1.5): no raw libc
-# call outside dcfs/syscalls.cc in any C++ file of ours. The finder's own
-# unit tests are one target; the scan of the tree fails on a raw call beyond
-# the per-file counts of raw_syscalls_known.txt, which only shrink.
-# tools/*.c are C programs run in the guest and are not scanned; a package
-# with C++ needs an all_cxx_sources filegroup (repo_shape checks) and a line
-# here.
-py_test(
-    name = "raw_syscalls_finder_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["raw_syscalls_test.py"],
-    main = "raw_syscalls_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-RAW_SYSCALLS_SOURCES = [
-    ":all_cxx_sources",
-    "//bench:all_cxx_sources",
-    "//dcfs:all_cxx_sources",
-    "//dcfs/testonly:all_cxx_sources",
-    "//test/qemu:all_cxx_sources",
-    "//third_party/linux:all_cxx_sources",
-    "//tools/agents:all_cxx_sources",
-    "//tools/dedup:all_cxx_sources",
-    "//tools/mutation:all_cxx_sources",
-    "//tools/style_matchers:cxx_sources",
-    "//tools/warnings:all_cxx_sources",
-]
-
-py_test(
+# The check of docs/rules/style/no-raw-syscalls.md is the raw_syscall matcher
+# inside //tools:style_checks_test. This name stays, as a suite of that one
+# test, because the gate (tools/history_gate_main.cc kAfterExtra) names it and
+# a gate built at an older BASE fails on a target that does not exist; delete
+# it with that name.
+test_suite(
     name = "raw_syscalls_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["raw_syscalls_test.py"],
-    args = [
-        "--scan",
-        "$(location raw_syscalls_names.txt)",
-        "$(location raw_syscalls_known.txt)",
-    ] + ["$(locations %s)" % s for s in RAW_SYSCALLS_SOURCES],
-    data = [
-        "raw_syscalls_known.txt",
-        "raw_syscalls_names.txt",
-    ] + RAW_SYSCALLS_SOURCES,
-    main = "raw_syscalls_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tests = [":style_checks_test"],
 )
 
 # Step 7.1: the C++ toolchain is the pinned, hermetic clang (MODULE.bazel,
@@ -2056,6 +2018,7 @@ py_test(
     args = [
         "allowlist=$(rootpath style_checks_allow.txt)",
         "thin_allowlist=$(rootpath thin_syscall_twin_sites.txt)",
+        "raw_names=$(rootpath raw_syscalls_names.txt)",
         "$(rootpaths //tools/style_matchers:matchers)",
         "macros=$(rootpath approved_macros.txt)",
         "tidy_config=$(rootpath //:.clang-tidy)",
@@ -2073,6 +2036,7 @@ py_test(
     ],
     data = [
         "approved_macros.txt",
+        "raw_syscalls_names.txt",
         "style_checks_allow.txt",
         "thin_syscall_twin_sites.txt",
         "//:.clang-tidy",
@@ -3604,7 +3568,6 @@ TREE_CHECKS = [
     "//tools:host_sh_structure_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
-    "//tools:raw_syscalls_test",
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
     "//tools/sbom:sbom_test",

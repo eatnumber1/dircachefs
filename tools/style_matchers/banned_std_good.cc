@@ -13,4 +13,4 @@ absl::flat_hash_map<int, int> good_table;
 absl::flat_hash_set<int> good_members;
 std::vector<std::string> good_names;
 
-absl::Time GoodNow() { return absl::Now(); }
+absl::Time GoodLater(absl::Time start) { return start + absl::Seconds(1); }

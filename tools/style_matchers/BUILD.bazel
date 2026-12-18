@@ -84,14 +84,6 @@ style_findings(
     visibility = ["//tools:__pkg__"],
 )
 
-# Every C++ file of the package, fixtures included, for
-# //tools:raw_syscalls_test (the fixtures' raw calls are on its list).
-filegroup(
-    name = "cxx_sources",
-    srcs = glob(["**/*.cc"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # What the pinned clang-query makes of the forms of a query script that
 # style_checks.py's scanner assumes (forms/forms.query).
 genrule(

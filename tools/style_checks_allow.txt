@@ -769,3 +769,290 @@ tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/gated_files_main.cc|Env|char_pointer_string|1
 tools/gated_files_main.cc|main|char_pointer_string|1
 tools/testutil.h|<file scope>|char_pointer_string|2
+# raw_syscall (F1572, docs/style.md 1.5): the files that held raw libc calls,
+# std::filesystem or a file stream when //tools:raw_syscalls_test (a text scan,
+# since replaced by tools/style_matchers/raw_syscall.query, which judges a call
+# by its callee) was widened to them, counted by function. The matcher counts
+# every written mention of std::filesystem (fs::path, fs::exists), where the
+# scan counted the one `std::filesystem` token of an alias, so a file's count
+# is higher than its row in the old list was. Migrate to
+# //dcfs/testonly:files (ReadFileToString, WriteStringToFile, ListDirectory,
+# ListTree, RemoveAll, FileSize, MakeTempDirectory) and dcfs::syscalls.
+test/qemu/busybox_shell.cc|BusyboxShell::AddCommand|raw_syscall|3
+test/qemu/busybox_shell.cc|BusyboxShell::Create|raw_syscall|5
+test/qemu/busybox_shell.cc|BusyboxShell::WriteFile|raw_syscall|3
+test/qemu/busybox_shell.cc|BusyboxShell::~BusyboxShell|raw_syscall|1
+test/qemu/cost_attribution_main.cc|Attach|raw_syscall|3
+test/qemu/cost_attribution_main.cc|Bpf|raw_syscall|1
+test/qemu/cost_attribution_main.cc|Collect|raw_syscall|1
+test/qemu/cost_attribution_main.cc|Finish|raw_syscall|1
+test/qemu/cost_attribution_main.cc|Run|raw_syscall|2
+test/qemu/cost_attribution_main.cc|StartCollector|raw_syscall|5
+test/qemu/cost_collection_test.cc|TEST|raw_syscall|4
+test/qemu/environment_of_this_process.cc|EnvironmentOfThisProcess|raw_syscall|1
+test/qemu/fake_clock.cc|main|raw_syscall|3
+test/qemu/fake_qemu.cc|AppendArguments|raw_syscall|1
+test/qemu/fake_qemu.cc|BootLog|raw_syscall|1
+test/qemu/fake_qemu.cc|CopyToStdout|raw_syscall|1
+test/qemu/fake_taskset.cc|main|raw_syscall|1
+test/qemu/fake_tool.cc|main|raw_syscall|1
+test/qemu/fake_tools.cc|Append|raw_syscall|2
+test/qemu/fake_tools.cc|OnTerm|raw_syscall|3
+test/qemu/fake_tools.cc|Pidof|raw_syscall|2
+test/qemu/fake_tools.cc|Strace|raw_syscall|4
+test/qemu/fake_tools.cc|Tar|raw_syscall|1
+test/qemu/fake_tools.cc|WaitForLine|raw_syscall|3
+test/qemu/fault_cell_test.cc|<file scope>|raw_syscall|1
+test/qemu/fault_cell_test.cc|MustFail|raw_syscall|1
+test/qemu/fault_cell_test.cc|Run|raw_syscall|2
+test/qemu/fault_cell_test.cc|SetUp|raw_syscall|4
+test/qemu/fault_cell_test.cc|TEST|raw_syscall|1
+test/qemu/fault_cell_test.cc|TearDown|raw_syscall|1
+test/qemu/flight_channel_check_test.cc|<file scope>|raw_syscall|1
+test/qemu/flight_channel_check_test.cc|Check|raw_syscall|1
+test/qemu/flight_channel_check_test.cc|SetUp|raw_syscall|2
+test/qemu/flight_channel_check_test.cc|TearDown|raw_syscall|1
+test/qemu/flight_channel_check_test.cc|WriteFile|raw_syscall|1
+test/qemu/flight_check_binaries_test.cc|<file scope>|raw_syscall|1
+test/qemu/flight_check_binaries_test.cc|Run|raw_syscall|3
+test/qemu/flight_check_binaries_test.cc|SetUp|raw_syscall|1
+test/qemu/flight_check_binaries_test.cc|TearDown|raw_syscall|1
+test/qemu/flight_check_binaries_test.cc|WriteFile|raw_syscall|1
+test/qemu/flight_check_main.cc|RunFlightCheck|raw_syscall|2
+test/qemu/guest_margin_test.cc|ReadFile|raw_syscall|1
+test/qemu/guest_margin_test.cc|TEST|raw_syscall|1
+test/qemu/gzip_unpacked_size_main.cc|main|raw_syscall|2
+test/qemu/harness_waits_test.cc|Absolute|raw_syscall|2
+test/qemu/harness_waits_test.cc|Fifo|raw_syscall|2
+test/qemu/harness_waits_test.cc|Link|raw_syscall|1
+test/qemu/harness_waits_test.cc|Read|raw_syscall|1
+test/qemu/harness_waits_test.cc|Reap|raw_syscall|1
+test/qemu/harness_waits_test.cc|SetUp|raw_syscall|2
+test/qemu/harness_waits_test.cc|TEST_F|raw_syscall|14
+test/qemu/harness_waits_test.cc|TearDown|raw_syscall|2
+test/qemu/harness_waits_test.cc|Write|raw_syscall|1
+test/qemu/host_script_commands_test.cc|ReadFile|raw_syscall|1
+test/qemu/idle_helpers_test.cc|<file scope>|raw_syscall|1
+test/qemu/idle_helpers_test.cc|ReadFile|raw_syscall|1
+test/qemu/idle_helpers_test.cc|Run|raw_syscall|2
+test/qemu/idle_helpers_test.cc|SetUp|raw_syscall|4
+test/qemu/idle_helpers_test.cc|TEST_F|raw_syscall|1
+test/qemu/idle_helpers_test.cc|TearDown|raw_syscall|1
+test/qemu/idle_helpers_test.cc|Write|raw_syscall|1
+test/qemu/ltp_locks_initramfs_test.cc|FileSize|raw_syscall|1
+test/qemu/ltp_locks_initramfs_test.cc|WalkArchive|raw_syscall|1
+test/qemu/make_scripts_archive.cc|ReadTexts|raw_syscall|1
+test/qemu/make_scripts_archive.cc|main|raw_syscall|1
+test/qemu/missing_source_test.cc|RunScript|raw_syscall|7
+test/qemu/pressure_probe.cc|Begin|raw_syscall|2
+test/qemu/pressure_probe.cc|BootCheck|raw_syscall|1
+test/qemu/pressure_probe.cc|BootLogFiles|raw_syscall|3
+test/qemu/pressure_probe.cc|End|raw_syscall|3
+test/qemu/pressure_probe.cc|HostCpu|raw_syscall|1
+test/qemu/pressure_probe.cc|IsExecutableFile|raw_syscall|2
+test/qemu/pressure_probe.cc|LastActivity|raw_syscall|1
+test/qemu/pressure_probe.cc|Lines|raw_syscall|1
+test/qemu/pressure_probe.cc|NonSmtCpus|raw_syscall|3
+test/qemu/pressure_probe.cc|ReadTotal|raw_syscall|1
+test/qemu/pressure_probe.cc|ScanSkipLog|raw_syscall|1
+test/qemu/pressure_probe.cc|ShardWordsOfRun|raw_syscall|1
+test/qemu/pressure_probe.cc|Taskset|raw_syscall|2
+test/qemu/pressure_probe.cc|Totals|raw_syscall|1
+test/qemu/pressure_probe.cc|Verdict|raw_syscall|1
+test/qemu/pressure_probe_test.cc|<file scope>|raw_syscall|3
+test/qemu/pressure_probe_test.cc|Cpu|raw_syscall|2
+test/qemu/pressure_probe_test.cc|Log|raw_syscall|1
+test/qemu/pressure_probe_test.cc|Probe|raw_syscall|1
+test/qemu/pressure_probe_test.cc|SetUp|raw_syscall|7
+test/qemu/pressure_probe_test.cc|TEST_F|raw_syscall|24
+test/qemu/pressure_probe_test.cc|TearDown|raw_syscall|1
+test/qemu/pressure_probe_test.cc|Write|raw_syscall|2
+test/qemu/pynfs_shards_test.cc|ListedCodes|raw_syscall|1
+test/qemu/pynfs_shards_test.cc|TEST|raw_syscall|1
+test/qemu/run_qemu_accel_test.cc|Boot|raw_syscall|1
+test/qemu/run_qemu_accel_test.cc|UsableDevice|raw_syscall|1
+test/qemu/run_qemu_archives_test.cc|Boot|raw_syscall|2
+test/qemu/run_qemu_archives_test.cc|Digest|raw_syscall|2
+test/qemu/run_qemu_archives_test.cc|Serial|raw_syscall|1
+test/qemu/run_qemu_disks_test.cc|TEST_F|raw_syscall|2
+test/qemu/run_qemu_fake.h|<file scope>|raw_syscall|1
+test/qemu/run_qemu_fake.h|HostToolNames|raw_syscall|1
+test/qemu/run_qemu_fake.h|HostToolsWith|raw_syscall|10
+test/qemu/run_qemu_fake.h|Run|raw_syscall|4
+test/qemu/run_qemu_fake.h|SetUp|raw_syscall|4
+test/qemu/run_qemu_limit_test.cc|TEST_F|raw_syscall|11
+test/qemu/run_qemu_shards_test.cc|<file scope>|raw_syscall|1
+test/qemu/run_qemu_shards_test.cc|QemuArguments|raw_syscall|1
+test/qemu/run_qemu_shards_test.cc|TEST_F|raw_syscall|3
+test/qemu/run_qemu_skips_test.cc|TEST_F|raw_syscall|4
+test/qemu/run_qemu_verdict_cc_test.cc|<file scope>|raw_syscall|2
+test/qemu/run_qemu_verdict_cc_test.cc|CoverageRun|raw_syscall|1
+test/qemu/run_qemu_verdict_cc_test.cc|E2eRunToTheLimit|raw_syscall|2
+test/qemu/run_qemu_verdict_cc_test.cc|GuestTimeout|raw_syscall|1
+test/qemu/run_qemu_verdict_cc_test.cc|KillRun|raw_syscall|3
+test/qemu/run_qemu_verdict_cc_test.cc|SetUp|raw_syscall|3
+test/qemu/run_qemu_verdict_cc_test.cc|TEST_F|raw_syscall|6
+test/qemu/run_qemu_verdict_cc_test.cc|TearDown|raw_syscall|1
+test/qemu/run_qemu_verdict_cc_test.cc|UnitRun|raw_syscall|1
+test/qemu/run_qemu_verdict_cc_test.cc|Write|raw_syscall|3
+test/qemu/spawn.cc|ReadAndClose|raw_syscall|2
+test/qemu/spawn.cc|Spawn|raw_syscall|4
+test/qemu/strace_budget_test.cc|Write|raw_syscall|1
+test/qemu/stress_checks_test.cc|SetUp|raw_syscall|1
+test/qemu/stub_stack_test.cc|Memfd|raw_syscall|2
+test/qemu/stub_stack_test.cc|RecordFault|raw_syscall|1
+test/qemu/stub_stack_test.cc|RunStub|raw_syscall|4
+test/qemu/stub_stack_test.cc|RunToEnd|raw_syscall|3
+test/qemu/stub_stack_test.cc|RunToEntry|raw_syscall|1
+test/qemu/stub_stack_test.cc|StartTraced|raw_syscall|4
+test/qemu/stub_stack_test.cc|StubImage|raw_syscall|2
+test/qemu/testdata/cov_fork_fixture.cc|ForkAndReturnTwice|raw_syscall|2
+test/qemu/testdata/cov_fork_fixture.cc|Split|raw_syscall|1
+test/qemu/uml_guest.cc|Init|raw_syscall|3
+test/qemu/uml_guest.cc|Mount|raw_syscall|1
+test/qemu/uml_guest.cc|PowerOff|raw_syscall|2
+test/qemu/uml_runner.cc|BootAndStream|raw_syscall|7
+test/qemu/uml_runner.cc|ExecUml|raw_syscall|7
+test/qemu/uml_runner.cc|ReadFile|raw_syscall|1
+test/qemu/uml_runner.cc|RunBoot|raw_syscall|2
+test/qemu/uml_runner.cc|StreamConsole|raw_syscall|3
+test/qemu/uml_runner.cc|WriteInitrd|raw_syscall|1
+test/qemu/uml_runner.cc|main|raw_syscall|1
+test/qemu/uml_verdict.cc|CopyBytes|raw_syscall|1
+test/qemu/uml_verdict.cc|UmlCopyDiskImage|raw_syscall|5
+test/qemu/uml_verdict.cc|WriteAll|raw_syscall|1
+test/qemu/uml_verdict_test.cc|TEST|raw_syscall|9
+test/qemu/waitexit_test.cc|AwaitWaitingLine|raw_syscall|1
+test/qemu/waitexit_test.cc|Exit|raw_syscall|1
+test/qemu/waitexit_test.cc|ResetFakes|raw_syscall|1
+test/qemu/waitexit_test.cc|Running|raw_syscall|1
+test/qemu/waitexit_test.cc|SetUp|raw_syscall|1
+test/qemu/waitexit_test.cc|Stderr|raw_syscall|1
+test/qemu/waitexit_test.cc|TEST_F|raw_syscall|4
+test/qemu/waitexit_test.cc|TearDown|raw_syscall|2
+test/qemu/waitexit_test.cc|Waiter|raw_syscall|7
+test/qemu/waitexit_test.cc|Write|raw_syscall|3
+test/qemu/waitexit_test.cc|__wrap_pidfd_open|raw_syscall|2
+test/qemu/waitexit_test.cc|~Waiter|raw_syscall|1
+test/qemu/xfstests_script_test.cc|<file scope>|raw_syscall|1
+test/qemu/xfstests_script_test.cc|Fixture|raw_syscall|1
+test/qemu/xfstests_script_test.cc|ReadFile|raw_syscall|1
+test/qemu/xfstests_script_test.cc|ReplaceAwk|raw_syscall|4
+test/qemu/xfstests_script_test.cc|Run|raw_syscall|1
+test/qemu/xfstests_script_test.cc|SetUp|raw_syscall|6
+test/qemu/xfstests_script_test.cc|Shard|raw_syscall|2
+test/qemu/xfstests_script_test.cc|TEST_F|raw_syscall|18
+test/qemu/xfstests_script_test.cc|TearDown|raw_syscall|1
+third_party/linux/qemu_boot_test.cc|TEST|raw_syscall|2
+third_party/linux/uml_smoke_init.cc|Dump|raw_syscall|1
+third_party/linux/uml_smoke_init.cc|MountFileSystem|raw_syscall|1
+third_party/linux/uml_smoke_init.cc|ProbeNamespaces|raw_syscall|4
+third_party/linux/uml_smoke_init.cc|main|raw_syscall|2
+third_party/linux/uml_smoke_test.cc|NotStaticBecause|raw_syscall|2
+third_party/linux/uml_smoke_test.cc|ReadToEnd|raw_syscall|1
+third_party/linux/uml_smoke_test.cc|RunChild|raw_syscall|11
+third_party/linux/uml_smoke_test.cc|Spawn|raw_syscall|6
+third_party/linux/uml_smoke_test.cc|TEST|raw_syscall|12
+third_party/linux/uml_toolenv_test.cc|Lines|raw_syscall|1
+tools/cache_trust_test.cc|ReadFile|raw_syscall|1
+tools/cache_trust_test.cc|TEST|raw_syscall|1
+tools/ci_test_driver.cc|ProfileArgs|raw_syscall|1
+tools/collect_logs_test.cc|TEST_F|raw_syscall|21
+tools/collect_logs_test.cc|TearDown|raw_syscall|6
+tools/commit_subjects_test.cc|TEST_F|raw_syscall|3
+tools/guest_script_closure_test.cc|<file scope>|raw_syscall|1
+tools/guest_script_closure_test.cc|ListOf|raw_syscall|1
+tools/guest_script_closure_test.cc|SetUp|raw_syscall|1
+tools/guest_script_closure_test.cc|Slurp|raw_syscall|2
+tools/guest_test_graph.cc|AcceleratorReads|raw_syscall|1
+tools/guest_test_graph.cc|Basename|raw_syscall|1
+tools/guest_test_graph.cc|ExistingGuestOwnFiles|raw_syscall|2
+tools/guest_test_graph.cc|FollowSourced|raw_syscall|2
+tools/guest_test_graph.cc|GuestOwnFiles|raw_syscall|1
+tools/guest_test_graph.cc|GuestPathOf|raw_syscall|2
+tools/guest_test_graph.cc|GuestReads|raw_syscall|3
+tools/guest_test_graph.cc|IsCxx|raw_syscall|1
+tools/guest_test_graph.cc|ScriptFiles|raw_syscall|1
+tools/guest_test_graph.cc|SourcedNames|raw_syscall|2
+tools/guest_test_graph.h|<file scope>|raw_syscall|7
+tools/host_sh_structure_test.cc|ReadFile|raw_syscall|1
+tools/no_remote_exec_accel_test.cc|<file scope>|raw_syscall|2
+tools/no_remote_exec_accel_test.cc|Check|raw_syscall|3
+tools/no_remote_exec_accel_test.cc|SetUp|raw_syscall|3
+tools/no_remote_exec_accel_test.cc|Slurp|raw_syscall|1
+tools/no_remote_exec_accel_test.cc|TEST_F|raw_syscall|5
+tools/no_remote_exec_accel_test.cc|UntaggedReaders|raw_syscall|1
+tools/no_remote_exec_budgets_test.cc|ReadLines|raw_syscall|1
+tools/script_test.cc|ScriptDiskBytes|raw_syscall|1
+tools/script_test.cc|ScriptNewDirectory|raw_syscall|4
+tools/script_test.cc|ScriptPathFromEnv|raw_syscall|1
+tools/script_test.cc|ScriptReadFile|raw_syscall|1
+tools/script_test.cc|ScriptSetModificationTime|raw_syscall|1
+tools/script_test.cc|ScriptWriteFile|raw_syscall|3
+tools/test_needs_fit.cc|Slurp|raw_syscall|1
+tools/test_needs_fit.cc|main|raw_syscall|1
+tools/test_needs_test.cc|<file scope>|raw_syscall|3
+tools/test_needs_test.cc|AddThpCasesOf|raw_syscall|1
+tools/test_needs_test.cc|Check|raw_syscall|4
+tools/test_needs_test.cc|Derived|raw_syscall|2
+tools/test_needs_test.cc|GroupsOf|raw_syscall|2
+tools/test_needs_test.cc|ListIds|raw_syscall|3
+tools/test_needs_test.cc|ListedIds|raw_syscall|2
+tools/test_needs_test.cc|ManualSuiteProblems|raw_syscall|2
+tools/test_needs_test.cc|Problems|raw_syscall|2
+tools/test_needs_test.cc|RequiresThp|raw_syscall|1
+tools/test_needs_test.cc|RunsCase|raw_syscall|3
+tools/test_needs_test.cc|SetUp|raw_syscall|6
+tools/test_needs_test.cc|Slurp|raw_syscall|1
+tools/test_needs_test.cc|SourceNeeds|raw_syscall|2
+tools/test_needs_test.cc|TEST_F|raw_syscall|7
+tools/test_needs_test.cc|TEST|raw_syscall|4
+tools/test_needs_test.cc|ThpCases|raw_syscall|1
+tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
+tools/test_scope_test.cc|BuildFiles|raw_syscall|3
+tools/test_scope_test.cc|TEST|raw_syscall|1
+tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
+tools/tree_files_test.cc|SetUp|raw_syscall|2
+tools/trim_disk_cache_test.cc|ExpectAbsent|raw_syscall|1
+tools/trim_disk_cache_test.cc|ExpectPresent|raw_syscall|1
+tools/trim_disk_cache_test.cc|SetUp|raw_syscall|1
+tools/trim_disk_cache_test.cc|TEST_F|raw_syscall|2
+tools/trim_disk_cache_test.cc|UseCache|raw_syscall|1
+# raw_syscall in third_party/debian: the text scan never read this package
+# (host tools of the Debian closure: std::filesystem, access, execve). The
+# matcher judges every C++ file of ours that a build compiles, so these are the
+# findings it first made there (F1572); the migration is open work.
+third_party/debian/closure_check.cc|ElfPrograms|raw_syscall|7
+third_party/debian/closure_check.cc|List|raw_syscall|2
+third_party/debian/closure_check.cc|NeedsLoader|raw_syscall|1
+third_party/debian/closure_check.cc|SharedObjects|raw_syscall|10
+third_party/debian/closure_check_test.cc|<file scope>|raw_syscall|1
+third_party/debian/closure_check_test.cc|SetUp|raw_syscall|4
+third_party/debian/closure_check_test.cc|TEST_F|raw_syscall|2
+third_party/debian/debian_exec.cc|ReadConfig|raw_syscall|1
+third_party/debian/debian_exec.cc|WrapperPath|raw_syscall|5
+third_party/debian/debian_exec.cc|main|raw_syscall|10
+third_party/debian/host_tools_test.cc|ModulePaths|raw_syscall|1
+third_party/debian/host_tools_test.cc|SetUp|raw_syscall|1
+third_party/debian/host_tools_test.cc|Sparse|raw_syscall|1
+third_party/debian/host_tools_test.cc|TEST_F|raw_syscall|15
+third_party/debian/tree_links.cc|Directories|raw_syscall|4
+third_party/debian/tree_links.cc|Failed|raw_syscall|1
+third_party/debian/tree_links.cc|LinkParts|raw_syscall|1
+third_party/debian/tree_links.cc|Links|raw_syscall|4
+third_party/debian/tree_links.cc|NormaliseLink|raw_syscall|6
+third_party/debian/tree_links.cc|NormalisePass|raw_syscall|3
+third_party/debian/tree_links.cc|NormaliseTree|raw_syscall|1
+third_party/debian/tree_links.cc|PruneEmptyDirectories|raw_syscall|5
+third_party/debian/tree_links.cc|Resolve|raw_syscall|7
+third_party/debian/tree_links.cc|Rewrite|raw_syscall|6
+third_party/debian/tree_links.cc|TypeOf|raw_syscall|6
+third_party/debian/tree_links.h|<file scope>|raw_syscall|1
+third_party/debian/tree_links_main.cc|main|raw_syscall|1
+third_party/debian/tree_links_test.cc|<file scope>|raw_syscall|1
+third_party/debian/tree_links_test.cc|Directory|raw_syscall|1
+third_party/debian/tree_links_test.cc|Exists|raw_syscall|2
+third_party/debian/tree_links_test.cc|Link|raw_syscall|2
+third_party/debian/tree_links_test.cc|TEST_F|raw_syscall|2
+third_party/debian/tree_links_test.cc|Target|raw_syscall|1
+third_party/debian/tree_shape_test.cc|TEST|raw_syscall|7

@@ -438,7 +438,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 | Commit subjects | `//tools:commit_subjects`, `//tools:commit_subjects_test` | section 11 |
 | Tips of the Week numbers | `//tools:totw_citations_test` | every `TotW #N` cited in `style.md`, `abseil-utilities.md`, `design.md` and C++ is a published tip, checked against a pinned index (`//third_party/abseil_tips`, step 25.32) |
 | Banned symbols | `//tools:banned_symbols_test` | section 6 |
-| Raw syscalls | `//tools:raw_syscalls_test` | section 8 |
+| Raw syscalls | `//tools:style_checks_test` | section 8 |
 | Backing users | `//tools:backing_syscalls_users_test` | section 8 |
 | Shipped dependencies | `//tools:shipped_deps_test` | section 9 |
 
@@ -540,15 +540,16 @@ can prove which code reaches the backing filesystem:
 
 How the rules about it are held:
 
-- **No raw libc syscall outside the wrappers.** `//tools:raw_syscalls_test`
-  scans the C++ of `dcfs/`, `dcfs/testonly/`, `bench/` and
-  `test/qemu/guest/` for any of **158 names** in
-  `tools/raw_syscalls_names.txt` that is not qualified `syscalls::`, plus any
-  use of `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream`
-  and `absl::Now(`. It cannot see a call through a macro or function pointer,
-  a name not on the list, or a stream type used without the `std::` prefix
-  (the header comment says so). `tools/fhtest.c` and `tools/testutil.c` (C
-  programs for the guest) are out of scope. Step 25.1c (done, commit 752c573).
+- **No raw libc syscall outside the wrappers.** `//tools:style_checks_test`
+  runs the clang-query matcher `tools/style_matchers/raw_syscall.query` over
+  every C++ file a build compiles: a use of a libc function named in
+  `tools/raw_syscalls_names.txt` (judged by the callee, not by text, so a
+  macro, a lambda, a template or a function pointer is seen), plus any use of
+  `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream` and
+  `absl::Now(`. It cannot see code a build does not compile (an `#if` arm that
+  is off) or a name not on the list. `tools/fhtest.c` and `tools/testutil.c`
+  (C programs for the guest) are out of scope. Step 25.1c (done, commit
+  752c573), replaced by the matcher in F1572.
 - **Only the backing layer reaches the backing filesystem.**
   `//dcfs:backing_syscalls_users` is a `genquery` of the direct dependents of
   `//dcfs:backing_syscalls`, compared with the golden
@@ -939,7 +940,7 @@ bazel run //tools:format
 # Repo-shape rules, banned symbols, raw syscalls, backing users, Tips numbers.
 bazel test --config=fast //tools:repo_shape_test \
   //tools:repo_shape_self_check_test //tools:banned_symbols_test \
-  //tools:raw_syscalls_test //tools:backing_syscalls_users_test \
+  //tools:style_checks_test //tools:backing_syscalls_users_test \
   //tools:totw_citations_test
 
 # Warning flags, in our code and in external repositories.
@@ -979,7 +980,7 @@ To see the gates reject something, break a rule in a scratch branch and run
 f;` to a `dcfs/*.cc` file and the `banned_std` matcher fails
 `//tools:style_checks_test`; add a line `sleep 1` to a guest script and
 `//tools:repo_shape_test` fails; call `::mkdir(...)` and
-`//tools:raw_syscalls_test` fails; add a commit with a subject such as
+`//tools:style_checks_test` fails; add a commit with a subject such as
 `fixed a thing` and `//tools:commit_subjects` fails. (Such edits are for a
 working tree; nothing in this document asks you to commit them.)
 
@@ -1087,7 +1088,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 22 | No sleeps in guest scripts | repo_shape rule 3 | E (50 allowlisted) |
 | 23 | No retry loops | `capturing_mutating_lambda`, SQLite busy-handler ban; the loops listed in section 14 remain | V, P (25.10) |
 | 24 | No paths after startup; no subprocesses or plugins | banned symbols | E |
-| 25 | Every syscall through `syscalls::` | `//tools:raw_syscalls_test` | E |
+| 25 | Every syscall through `syscalls::` | `//tools:style_checks_test` | E |
 | 26 | Only the backing layer reaches the backing filesystem | `//tools:backing_syscalls_users_test`, `thin_syscall_twin` | E |
 | 27 | Wrappers are thin and named for their manpage | review | V |
 | 28 | No test-only comments, names or friends in production | repo_shape rules 6, 7 | E |

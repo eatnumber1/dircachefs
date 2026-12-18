@@ -189,7 +189,6 @@ tools/mutation/mutate_tla_test.py 1
 tools/mutation/README.md 9
 tools/noisy_report.py 4
 tools/noisy_report_test.py 1
-tools/raw_syscalls_test.py 1
 tools/repro_compare.py 4
 tools/repro_compare_self_check_test.py 1
 tools/reproducible_build.sh 1

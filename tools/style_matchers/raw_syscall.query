@@ -1,0 +1,30 @@
+# docs/style.md 1.5: no raw syscalls. A raw syscall is a use of a libc
+# function whose name is in tools/raw_syscalls_names.txt (a function declared
+# outside our sources, in a system header, in the global namespace: the callee,
+# not the text, decides, so an overload of the thin names on BackingFd or
+# BackingDirFd in dcfs::syscalls is not one, nor a function of our own that
+# shares a libc name), outside the wrapper files (dcfs/syscalls.{cc,h},
+# dcfs/syscalls_process.{cc,h}, dcfs/syscalls_flock.{cc,h},
+# dcfs/testonly/syscalls_extra.{cc,h}) and tools/banned_symbols_fixture.cc,
+# which makes banned calls on purpose.
+# Every mention of such a function is reported, not only a call: its address
+# taken or passed (`&::close`, a std::function of it) is a raw syscall too. A
+# call that depends on a template argument is a call of an unresolved lookup:
+# it is reported when the lookup found a libc function at the template's
+# definition. Also reported, because they open and walk files behind the
+# wrappers: anything of std::filesystem, std::ifstream, std::ofstream and
+# std::fstream, and absl::Now(), which reads the wall clock behind
+# Context::clock. What this does not see: code the matchers' configuration
+# does not compile (an #if arm that is off), a macro defined and never
+# expanded, and a function the build calls only through a macro of a system
+# header. The list of names is checked against raw_syscalls_names.txt by
+# //tools:style_checks_test (raw_names_problems). Existing findings are in
+# tools/style_checks_allow.txt, which only shrinks.
+let rawLibc namedDecl(hasAnyName("::mkdir", "::mkdirat", "::open", "::openat", "::openat2", "::close", "::read", "::write", "::readv", "::writev", "::pread", "::pwrite", "::preadv", "::pwritev", "::stat", "::fstat", "::lstat", "::fstatat", "::statx", "::fstatfs", "::statfs", "::fstatvfs", "::statvfs", "::unlink", "::unlinkat", "::rmdir", "::rename", "::renameat", "::renameat2", "::link", "::linkat", "::symlink", "::symlinkat", "::readlink", "::readlinkat", "::chmod", "::fchmod", "::fchmodat", "::chown", "::fchown", "::lchown", "::fchownat", "::truncate", "::ftruncate", "::fsync", "::fdatasync", "::syncfs", "::sync", "::fallocate", "::posix_fallocate", "::mmap", "::munmap", "::msync", "::ioctl", "::fcntl", "::flock", "::dup", "::dup2", "::dup3", "::pipe", "::pipe2", "::mount", "::umount", "::umount2", "::getxattr", "::lgetxattr", "::fgetxattr", "::setxattr", "::lsetxattr", "::fsetxattr", "::listxattr", "::llistxattr", "::flistxattr", "::removexattr", "::lremovexattr", "::fremovexattr", "::utime", "::utimes", "::utimensat", "::futimens", "::futimes", "::setgroups", "::getgroups", "::setresuid", "::setresgid", "::setuid", "::setgid", "::seteuid", "::setegid", "::setfsuid", "::setfsgid", "::umask", "::getrlimit", "::setrlimit", "::prlimit", "::mknod", "::mknodat", "::mkfifo", "::mkfifoat", "::mkstemp", "::copy_file_range", "::sendfile", "::splice", "::name_to_handle_at", "::open_by_handle_at", "::getdents", "::getdents64", "::lseek", "::access", "::faccessat", "::chdir", "::fchdir", "::chroot", "::socket", "::bind", "::connect", "::listen", "::accept", "::kill", "::prctl", "::sched_yield", "::nanosleep", "::clock_gettime", "::fork", "::execve", "::unshare", "::realpath", "::setns", "::pivot_root", "::opendir", "::readdir", "::closedir", "::waitpid", "::execv", "::_exit", "::usleep", "::sleep", "::nftw", "::mkdtemp", "::getpid", "::gettid", "::capget", "::capset", "::fopen", "::freopen", "::pause", "::syscall", "::gettimeofday", "::time", "::poll", "::open_tree", "::mount_setattr", "::move_mount", "::socketpair", "::sendmsg", "::recvmsg", "::send", "::openlog", "::syslog", "::setsid", "::getuid", "::geteuid", "::getgid", "::getegid", "::getcwd", "::close_range", "::pidfd_open", "::pidfd_getfd", "::pidfd_send_signal", "::uname", "::signalfd", "::pthread_sigmask", "::waitid", "::io_setup", "::io_destroy", "::rseq", "::bpf", "::reboot"), unless(ours))
+let rawWrapperFile unless(isExpansionInFileMatching("(^|/)(dcfs/(syscalls|syscalls_process|syscalls_flock|testonly/syscalls_extra)[.](cc|h)|tools/banned_symbols_fixture[.]cc)$"))
+let rawFileType namedDecl(anyOf(hasAnyName("::std::ifstream", "::std::ofstream", "::std::fstream", "::std::basic_ifstream", "::std::basic_ofstream", "::std::basic_fstream"), hasAncestor(namespaceDecl(hasName("::std::filesystem")))))
+let rawFileFunction functionDecl(anyOf(hasName("::absl::Now"), allOf(hasAncestor(namespaceDecl(hasName("::std::filesystem"))), unless(matchesName("::operator[^A-Za-z0-9_]")))))
+match declRefExpr(to(functionDecl(rawLibc)), ours, rawWrapperFile).bind("raw_syscall")
+match unresolvedLookupExpr(hasAnyDeclaration(rawLibc), ours, rawWrapperFile).bind("raw_syscall")
+match declRefExpr(to(rawFileFunction), ours, rawWrapperFile).bind("raw_syscall")
+match typeLoc(loc(qualType(hasDeclaration(rawFileType))), ours, rawWrapperFile).bind("raw_syscall")
