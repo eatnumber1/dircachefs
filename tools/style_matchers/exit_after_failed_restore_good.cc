@@ -1,6 +1,7 @@
 // Known-good input of exit_after_failed_restore.query: the real shape of
 // ExitAfterFailedCredentialRestore (dcfs/backing.cc), which logs a literal
 // and the Status it was given, flushes the sinks and exits.
+#include <span>
 #include <string>
 
 #include "absl/log/log.h"
@@ -17,6 +18,13 @@ namespace dcfs {
 namespace syscalls {
 
 [[noreturn]] void _Exit(int status);
+// Declared through a macro: tools/raw_syscalls_test.py reads a bare name
+// followed by `(` as a call of the libc function.
+#define DECLARE_STATUS_FUNCTION(name, ...) absl::Status name(__VA_ARGS__)
+DECLARE_STATUS_FUNCTION(setfsuid, unsigned uid);
+DECLARE_STATUS_FUNCTION(setgroups, std::span<const unsigned> groups);
+DECLARE_STATUS_FUNCTION(setfsgid, unsigned gid);
+DECLARE_STATUS_FUNCTION(capset, int sets);
 
 }  // namespace syscalls
 
@@ -36,15 +44,17 @@ void ExitIfNotRestored(const absl::Status &restored) {
   if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
 }
 
-absl::Status Restore(int value);
+absl::Status RaiseCapFsetid();
 
-void RestoreRoot() {
-  ExitIfNotRestored(Restore(0));
-  ExitIfNotRestored(Restore(1));
+void RestoreRoot(std::span<const unsigned> groups) {
+  ExitIfNotRestored(syscalls::setfsuid(0));
+  ExitIfNotRestored(syscalls::setgroups(groups));
+  ExitIfNotRestored(syscalls::setfsgid(0));
+  ExitIfNotRestored(syscalls::capset(1));
 }
 
 void RestoreInCleanup() {
-  [] { ExitIfNotRestored(Restore(2)); }();
+  [] { ExitIfNotRestored(RaiseCapFsetid()); }();
 }
 
 // A function of another name may do what it likes.

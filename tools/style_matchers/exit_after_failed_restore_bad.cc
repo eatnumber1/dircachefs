@@ -23,6 +23,10 @@ namespace dcfs {
 namespace syscalls {
 
 [[noreturn]] void _Exit(int status);
+// Declared through a macro: tools/raw_syscalls_test.py reads a bare name
+// followed by `(` as a call of the libc function.
+#define DECLARE_STATUS_FUNCTION(name, ...) absl::Status name(__VA_ARGS__)
+DECLARE_STATUS_FUNCTION(setfsuid, unsigned uid);
 
 }  // namespace syscalls
 
@@ -30,6 +34,19 @@ constexpr int kMountExitFailure = 32;
 
 void Helper();
 int Number(const absl::Status &status);
+absl::Status Make();
+absl::Status Wrap(absl::Status status);
+extern const absl::Status kOther;
+
+enum Unscoped { kA };
+enum class Scoped { kB };
+std::ostream &operator<<(std::ostream &out, Unscoped value);
+std::ostream &operator<<(std::ostream &out, Scoped value);
+
+// Converts to int, and so prints as one through the stream.
+struct Convertible {
+  operator int() const;
+};
 
 template <int>
 struct Tag {};
@@ -125,6 +142,51 @@ BAD(Tag<4>) {
   syscalls::_Exit(kMountExitFailure);
 }
 
+// A logged operand that is an enum or a class that converts to an integer:
+// the stream operator<< picked is code of ours (or a conversion function).
+BAD(Unscoped value) {
+  LOG(ERROR) << value;  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+BAD(Scoped value) {
+  LOG(ERROR) << value;  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+BAD(const Convertible &value) {
+  LOG(ERROR) << value;  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+// A severity that does not end by the exit status: LOG(FATAL) and LOG(DFATAL)
+// abort, LOG(INFO) and LOG(WARNING) are not the one the real function uses.
+BAD(Tag<16>) {
+  LOG(FATAL) << "x";  // HIT
+}
+
+BAD(Tag<17>) {
+  LOG(DFATAL) << "x";  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+BAD(Tag<18>) {
+  LOG(WARNING) << "x";  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+// A floating-point operand is not an integer.
+BAD(Tag<19>) {
+  LOG(ERROR) << 1.5;  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
 // A construction (no destructor, so no temporary of its own).
 BAD(Tag<5>) {
   (void)Built();  // HIT
@@ -201,20 +263,23 @@ void ExitIfNotRestored(const absl::Status &restored) {
 // ExitIfNotRestored runs between the failed restore and the exit, as the
 // wrong user: its body is that one `if` and nothing else.
 // An extra statement before the if.
-void ExitIfNotRestored(const absl::Status &status, Tag<20>) {  // HIT
+template <int>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   (void)status.ok();
   if (!status.ok()) ExitAfterFailedCredentialRestore(status);
 }
 
 // An else.
-void ExitIfNotRestored(const absl::Status &status, Tag<21>) {  // HIT
+template <char>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   if (!status.ok()) ExitAfterFailedCredentialRestore(status);
   else {
   }
 }
 
 // A second statement in the if.
-void ExitIfNotRestored(const absl::Status &status, Tag<22>) {  // HIT
+template <long>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   if (!status.ok()) {
     ExitAfterFailedCredentialRestore(status);
     ExitAfterFailedCredentialRestore(status);
@@ -222,33 +287,45 @@ void ExitIfNotRestored(const absl::Status &status, Tag<22>) {  // HIT
 }
 
 // Another condition.
-void ExitIfNotRestored(const absl::Status &status, Tag<23>) {  // HIT
+template <short>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   if (status.ok()) ExitAfterFailedCredentialRestore(status);
 }
 
 // An init statement.
-void ExitIfNotRestored(const absl::Status &status, Tag<24>) {  // HIT
+template <unsigned>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   if ((void)status.ok(); !status.ok()) ExitAfterFailedCredentialRestore(status);
 }
 
 // A call of the exit function with more arguments than the status.
-void ExitIfNotRestored(const absl::Status &status, Tag<25>) {  // HIT
+template <bool>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
   if (!status.ok()) ExitAfterFailedCredentialRestore(status, Tag<1>());
 }
 
 // A status that is not the parameter, in the condition or in the call.
-void ExitIfNotRestored(const absl::Status &status,  // HIT
-                       const absl::Status &other) {
-  if (!other.ok()) ExitAfterFailedCredentialRestore(status);
+template <signed char>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
+  if (!kOther.ok()) ExitAfterFailedCredentialRestore(status);
 }
 
-void ExitIfNotRestored(const absl::Status &status,  // HIT
-                       const absl::Status &other, Tag<26>) {
-  if (!status.ok()) ExitAfterFailedCredentialRestore(other);
+template <unsigned char>
+void ExitIfNotRestored(const absl::Status &status) {  // HIT
+  if (!status.ok()) ExitAfterFailedCredentialRestore(kOther);
 }
 
-// No parameter to test.
+// No parameter to test, a second parameter, a default argument.
 void ExitIfNotRestored() {}  // HIT
+
+void ExitIfNotRestored(const absl::Status &status, Tag<30>) {  // HIT
+  if (!status.ok()) ExitAfterFailedCredentialRestore(status);
+}
+
+template <long long>
+void ExitIfNotRestored(const absl::Status &status = Make()) {  // HIT
+  if (!status.ok()) ExitAfterFailedCredentialRestore(status);
+}
 
 // The exit function called, or its address taken, from anywhere else.
 void Elsewhere(const absl::Status &status) {
@@ -258,11 +335,43 @@ void Elsewhere(const absl::Status &status) {
 [[maybe_unused]] void (*const kExitFunction)(const absl::Status &) =
     &ExitAfterFailedCredentialRestore;  // HIT
 
-// A call of ExitIfNotRestored whose argument is not a call: something may run
-// between the failed restore and here.
+// A call of ExitIfNotRestored whose argument is not directly a call of the
+// restoring functions: something of ours may run between the failed restore
+// and here.
 void NotDirect(const absl::Status &status) {
   ExitIfNotRestored(status);  // HIT
 }
+
+void NotARestore() {
+  ExitIfNotRestored(Make());  // HIT
+}
+
+void Wrapped() {
+  ExitIfNotRestored(Wrap(syscalls::setfsuid(0)));  // HIT
+}
+
+void CastToStatus() {
+  ExitIfNotRestored(absl::Status(syscalls::setfsuid(0)));  // HIT
+}
+
+void CallInALambda() {
+  ExitIfNotRestored([] {  // HIT
+    Helper();
+    return syscalls::setfsuid(0);
+  }());
+}
+
+void MoreThanOneArgument() {
+  ExitIfNotRestored(syscalls::setfsuid(0), Tag<30>());  // HIT
+}
+
+// ExitIfNotRestored reached through a pointer or a reference: its calls are
+// not seen.
+[[maybe_unused]] void (*const kPointer)(const absl::Status &) =
+    &ExitIfNotRestored;  // HIT
+
+[[maybe_unused]] void (&kReference)(const absl::Status &) =
+    ExitIfNotRestored;  // HIT
 
 // No noinline.
 [[noreturn]] void ExitAfterFailedCredentialRestore(  // HIT

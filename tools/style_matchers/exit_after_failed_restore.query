@@ -2,66 +2,83 @@
 # (dcfs/backing.cc), runs as a thread whose filesystem credentials are the
 # caller's, so it may do nothing but log, flush the log sinks and _Exit
 # (russ, 2026-12-17: future code added there would run as the wrong user).
-# Everything in the body of a function of that name is refused unless it is
-# allowed: a call (also a member call, an operator and a call through a
-# pointer: all are callExpr) of anything but absl::FlushLogSinks,
-# syscalls::_Exit and the three members the plain LOG(severity) << ...
-# expansion calls: absl::log_internal::LogMessage::InternalStream and
-# ::operator<<, and absl::log_internal::Voidify::operator&& (any other member,
-# as a caller can chain it, is refused: ToSinkAlso and ToSinkOnly run a
-# LogSink of ours, WithPerror formats errno, WithTimestamp, WithThreadID,
-# AtLocation, NoPrefix, WithVerbosity and WithMetadataFrom change what is
-# logged), which is what the LOG macro expands to (found by
-# the declaration the expansion calls, not by the macro, and by qualified
-# name, so a dcfs function named alike is not it); a construction of anything
-# but those two classes; a temporary with a destructor that is not the log
-# message; a local variable of any kind; a lambda, new, delete, an
-# asm statement (each runs code of its own; throw and try are not listed: the
-# build's -fno-exceptions makes the compiler refuse them); a call of a
-# function that has a default argument, even an allowed one (the default
-# argument's expression is not in the body for a matcher to see: the
-# traversal skips it, so a call is judged by its callee); an operand of
-# the log message's << that is not a string literal, an integer or an
-# absl::Status variable (its AbslStringify is Abseil's); and a definition
-# of that name without [[noreturn]] or noinline (the attribute keeps the exit
-# a function of its own, which tools/banned_symbols.txt names). What this does
-# not see: the code inside Abseil that formats the Status; the log
-# statement itself, which hands the line to the process's registered log sinks
-# (absl::AddLogSink: SyslogSink and LastErrorSink in dcfs/main.cc, and the
-# sinks of the tests), dcfs code that runs under the wrong filesystem
-# credentials by the design of logging here; and any code
-# run by a function that is not in the body (a signal handler, an atexit
-# function: _Exit runs none). A second function that calls syscalls::_Exit is
-# refused by tools/banned_symbols.txt, so it is not judged here.
+# Each rule allows a closed list, so a form not on it is refused.
+# In the body of the function of that name:
+# - a call is allowed only of absl::FlushLogSinks, syscalls::_Exit and the
+#   three members the plain LOG(ERROR) << ... expansion calls (found by the
+#   declaration the expansion calls, by qualified name, so a dcfs function
+#   named alike is not it): LogMessage::InternalStream, LogMessage::operator<<
+#   and Voidify::operator&&. Any other member a caller can chain is refused:
+#   ToSinkAlso and ToSinkOnly run a LogSink of ours, WithPerror formats errno,
+#   WithTimestamp, WithThreadID, AtLocation, NoPrefix, WithVerbosity,
+#   WithMetadataFrom change what is logged;
+# - a construction is allowed only of Voidify and of a LogMessage whose
+#   argument is the error tag (LOG(ERROR)): LOG(FATAL) and LOG(DFATAL) abort
+#   at their flush, so the process would die by SIGABRT and not by the exit
+#   status, and LOG(INFO) and LOG(WARNING) are not what the function uses;
+# - a temporary with a destructor, a local variable, a lambda, new, delete,
+#   an asm statement and a call of a function with a default argument (its
+#   expression is not in the body for a matcher to see: a call is judged by
+#   its callee) are refused. throw and try are not listed: the build's
+#   -fno-exceptions makes the compiler refuse them before any matcher;
+# - an operand of the log message's << is allowed only as a string literal, a
+#   builtin integer type by its canonical type (an enum, scoped or not, and a
+#   class that converts to an integer are refused: their operator<< or
+#   conversion function is code of ours), or absl::Status (its AbslStringify
+#   is Abseil's);
+# - a definition needs [[noreturn]] and noinline (the attribute keeps the
+#   exit a function of its own, which tools/banned_symbols.txt names).
+# What this does not see: the code inside Abseil that formats the Status; the
+# log statement itself, which hands the line to the process's registered log
+# sinks (absl::AddLogSink: SyslogSink and LastErrorSink in dcfs/main.cc, and
+# the sinks of the tests), dcfs code that runs under the wrong filesystem
+# credentials by the design of logging here; and any code run by a function
+# that is not in the body (a signal handler, an atexit function: _Exit runs
+# none). A second function that calls syscalls::_Exit is refused by
+# tools/banned_symbols.txt, so it is not judged here.
 #
 # The caller, ExitIfNotRestored, runs under the same wrong credentials between
-# the failed restore and the exit, so it is judged as strictly: its body is
-# the one statement `if (!<parameter>.ok()) ExitAfterFailedCredentialRestore(
-# <parameter>);` (the first parameter; no other statement, no else, no init statement, a then that
-# is that call alone or a block of it alone), which
-# leaves nothing in it that is not a call of those two, so it is judged as a
-# whole by its shape; ExitAfterFailedCredentialRestore is named nowhere else
-# (a call from another function, or its address taken, is a reference outside
-# it); and every call of ExitIfNotRestored has a call as its argument, so
-# nothing of ours runs between the failed restore returning and the caller
-# being entered (the call's own destructors run after, and _Exit runs none).
-# What this does not see: what the restoring function itself runs after its
-# failed syscall and before it returns (RaiseCapFsetid in dcfs/backing.cc is
-# one: capget, then `return syscalls::capset(sets)`, trivial locals).
+# the failed restore and the exit, so it is judged as strictly:
+# - its definition has exactly one parameter, with no default argument, and
+#   its body is the one statement `if (!<parameter>.ok())
+#   ExitAfterFailedCredentialRestore(<parameter>);` (no other statement, no
+#   else, no init statement; a then that is that call alone or a block of it
+#   alone), which leaves nothing in it that is not a call of those two;
+# - ExitAfterFailedCredentialRestore is named nowhere else (a call from
+#   another function, or its address taken, is a reference outside it);
+# - ExitIfNotRestored is named only as the callee of a call (its address
+#   taken, or a reference to it, would hide its calls; a callee is under an
+#   implicit conversion in the AST, so the reference is judged by that);
+# - every call of it has exactly one argument, and that is directly (no
+#   conversion function, no other call around it) a call of one of the five
+#   functions the restore is made of: syscalls::setfsuid, setgroups, setfsgid,
+#   capset, and RaiseCapFsetid of dcfs/backing.cc, which is only a dcfs
+#   function here: its owner is making it a syscalls:: call too, and the name
+#   leaves this list then. So nothing of ours runs between the failed restore
+#   returning and the caller being entered (the temporaries' destructors run
+#   after, and _Exit runs none). The AST of
+#   `ExitIfNotRestored(absl::Status(syscalls::setfsuid(0)))` has the
+#   functional cast between the call and its argument, which is not an
+#   implicit node, so it is refused too.
+# What this does not see: what a restoring function itself runs after its
+# failed syscall and before it returns (RaiseCapFsetid is one: capget, then
+# `return syscalls::capset(sets)`, trivial locals).
 let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
 let logMessageMember cxxMethodDecl(anyOf(allOf(ofClass(hasName("::absl::log_internal::LogMessage")), hasAnyName("InternalStream", "operator<<")), allOf(ofClass(hasName("::absl::log_internal::Voidify")), hasName("operator&&"))))
 match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
 match callExpr(inExitAfterRestore, callee(functionDecl(hasAnyParameter(hasDefaultArgument()))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
-match cxxConstructExpr(inExitAfterRestore, unless(hasDeclaration(cxxConstructorDecl(ofClass(hasAnyName("::absl::log_internal::LogMessage", "::absl::log_internal::Voidify"))))), ours).bind("exit_after_failed_restore")
+match cxxConstructExpr(inExitAfterRestore, unless(anyOf(hasDeclaration(cxxConstructorDecl(ofClass(hasName("::absl::log_internal::Voidify")))), allOf(hasDeclaration(cxxConstructorDecl(ofClass(hasName("::absl::log_internal::LogMessage")))), hasAnyArgument(hasType(cxxRecordDecl(matchesName("ErrorTag"))))))), ours).bind("exit_after_failed_restore")
 match cxxBindTemporaryExpr(inExitAfterRestore, unless(hasType(cxxRecordDecl(hasName("::absl::log_internal::LogMessage")))), ours).bind("exit_after_failed_restore")
 match varDecl(inExitAfterRestore, unless(parmVarDecl()), ours).bind("exit_after_failed_restore")
 match stmt(anyOf(lambdaExpr(), cxxNewExpr(), cxxDeleteExpr(), asmStmt()), inExitAfterRestore, ours).bind("exit_after_failed_restore")
-match cxxOperatorCallExpr(inExitAfterRestore, callee(cxxMethodDecl(ofClass(hasName("::absl::log_internal::LogMessage")))), hasArgument(1, unless(anyOf(ignoringParenImpCasts(stringLiteral()), hasType(isInteger()), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(hasName("::absl::Status"))))))))), ours).bind("exit_after_failed_restore")
+match cxxOperatorCallExpr(inExitAfterRestore, callee(cxxMethodDecl(ofClass(hasName("::absl::log_internal::LogMessage")))), hasArgument(1, unless(anyOf(ignoringParenImpCasts(stringLiteral()), allOf(hasType(isInteger()), hasType(hasUnqualifiedDesugaredType(builtinType()))), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(hasName("::absl::Status"))))))))), ours).bind("exit_after_failed_restore")
 match functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition(), unless(allOf(isNoReturn(), hasAttr("attr::NoInline"))), ours).bind("exit_after_failed_restore")
 let inExitIfNotRestored hasAncestor(functionDecl(hasName("ExitIfNotRestored"), isDefinition()))
 let statusParameter ignoringParenImpCasts(declRefExpr(to(parmVarDecl(equalsBoundNode("parameter")))))
 let exitCallOfIt callExpr(callee(functionDecl(hasName("ExitAfterFailedCredentialRestore"))), argumentCountIs(1), hasArgument(0, statusParameter))
 let ifOnlyExits ifStmt(unless(hasElse(stmt())), unless(hasInitStatement(stmt())), hasCondition(unaryOperator(hasOperatorName("!"), hasUnaryOperand(ignoringParenImpCasts(cxxMemberCallExpr(callee(cxxMethodDecl(hasName("::absl::Status::ok"))), on(statusParameter)))))), hasThen(anyOf(exitCallOfIt, compoundStmt(statementCountIs(1), has(exitCallOfIt)))))
-match functionDecl(hasName("ExitIfNotRestored"), isDefinition(), anyOf(unless(hasParameter(0, parmVarDecl())), allOf(hasParameter(0, parmVarDecl().bind("parameter")), unless(hasBody(compoundStmt(statementCountIs(1), has(ifOnlyExits)))))), ours).bind("exit_after_failed_restore")
+match functionDecl(hasName("ExitIfNotRestored"), isDefinition(), anyOf(unless(parameterCountIs(1)), hasParameter(0, parmVarDecl(hasDefaultArgument())), allOf(hasParameter(0, parmVarDecl().bind("parameter")), unless(hasBody(compoundStmt(statementCountIs(1), has(ifOnlyExits)))))), ours).bind("exit_after_failed_restore")
 match declRefExpr(to(functionDecl(hasName("ExitAfterFailedCredentialRestore"))), unless(inExitIfNotRestored), ours).bind("exit_after_failed_restore")
-match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(hasArgument(0, ignoringImplicit(callExpr()))), ours).bind("exit_after_failed_restore")
+match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(argumentCountIs(1)), ours).bind("exit_after_failed_restore")
+match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(hasArgument(0, ignoringImplicit(callExpr(callee(functionDecl(hasAnyName("::dcfs::syscalls::setfsuid", "::dcfs::syscalls::setgroups", "::dcfs::syscalls::setfsgid", "::dcfs::syscalls::capset", "RaiseCapFsetid"))))))), ours).bind("exit_after_failed_restore")
+match declRefExpr(to(functionDecl(hasName("ExitIfNotRestored"))), unless(hasParent(implicitCastExpr(hasParent(callExpr(callee(functionDecl(hasName("ExitIfNotRestored")))))))), ours).bind("exit_after_failed_restore")
