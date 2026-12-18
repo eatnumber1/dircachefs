@@ -550,54 +550,157 @@ the rule is applied from this file.
       when core `dcfs/` code changed), and `merge_lane` refuses a merge of
       C++ without it (`tools/agents/README.md`, "The diff-coverage part").
 
-**A commit that deletes a test case or changes an expected value in a
-looser assertion does not
+**A commit that deletes a test case, loses an assertion from a function
+or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts, unless a
 later commit of the change undoes it** (that exception is Church's
 reading, 2026-11-27; until row F1254 lands, a weakening commit that a
 check refuses for want of a trailer or a record gets an `undone by`
 trailer, below). The judge is Main, except for a dcfs test, whose judge is
 russ. The history check (F282, `docs/plan/followups/`) lists every deleted
-test case and every expected value changed in a looser assertion in each
-commit of the slice and refuses the commit unless it carries the trailer
-(russ, 2026-12-18: "Fix the weakens trailer so it's only needed on
-weakening tests"). When in doubt a change is a finding: `tools/weakens.cc`
-frees a changed assertion (a removed line paired with an added line that
-differs in a literal or in the macro name, or a re-wrapped hunk as a
-whole) only when all of these hold:
+test case, every assertion statement lost and every expected value changed
+in a looser assertion in each commit of the slice and refuses the commit
+unless it carries the trailer (russ, 2026-12-18: "Fix the weakens trailer
+so it's only needed on weakening tests"). When in doubt a change is a
+finding. `tools/weakens.cc` reads each changed test file whole, before and
+after the commit, and judges its assertion statements, not the lines of the
+diff (F1595). A deleted file is read as the old side against nothing;
+nothing is read of an added file (it has nothing to lose) or of a language
+without a reader: shell and Starlark assertions (`[ "$x" = y ]`,
+`grep -q`) are not statements and stay uncaught. The body of a literal
+`#if 0` (to its `#else`, `#elif` or `#endif`) and a `/* ... */` comment
+are read as removed text. The body of a `#define` is read as the
+statements of a function named `#define NAME`. A macro whose body calls
+anything (a name followed by a parenthesis, that is no assertion and no
+`if`, `while`, `for`, `switch`, `return`, `sizeof`, `alignof` or
+`decltype`, or a parameter of the macro itself, which is a declarator
+or a call of an argument; the arguments of an assertion in the body are
+not looked at, they are its statements) is also judged whole: any
+change of its body, a literal included, is a finding, since what the
+called function or macro wraps is not read. A macro whose body calls
+nothing and holds no assertion (`#define kLimit 5`) is not judged;
+nothing in this check judges a constant redefined.
 
+Known limits, said plainly: a row moved from one loop's table to
+another's in the same function is free (rows are keyed by function
+only); a macro redefined weaker for the tests after it (`#undef` and a
+new `#define` between two cases), or a use switched to a new, weaker
+macro, is read as a new macro and is no finding; a case with no
+statement of its own (`CheckAll();`) put under `#if 0` or under
+`#ifdef NEVER_DEFINED` has nothing to lose and is no finding; and the
+check that a moved case's destination is built by a test counts a
+`manual` or an incompatible `_test` target as a test.
+
+- **A statement.** In a C++ file (`.cc`, `.h`, `.c`, `.cpp`, `.hpp`) an
+  `EXPECT_` or `ASSERT_` name followed by a parenthesis, through the
+  semicolon outside every bracket, so a chained `.Times(1)` or
+  `.WillOnce(...)` is part of it, a streamed message (`<<` outside every
+  bracket) is not (it never changes a verdict); one nested in another (in
+  a mock action) is part of the outer. In a Python file a call of a
+  method named `assert` and a capital (`self.assertEqual(...)`;
+  `with self.assertRaises(E):` is one, to its closing parenthesis) and a
+  bare `assert` through the end of its logical line. A table row, a dict
+  row or a quoted line of any other call is no statement.
+- **Its text.** The statement's tokens with the layout gone (whitespace,
+  line breaks, comments and backslash continuations; a literal is kept
+  byte for byte), so a re-wrapped, re-indented or commented statement is
+  the same statement. The text also holds what stands before the
+  statement in its line since the last semicolon or brace (`if (y) `) and
+  the opening lines of the blocks around it inside its function (an
+  `if (...) {`, a lambda's, a Python `if x:`; an `else` or `elif` carries
+  the conditions it negates), so a condition put around an assertion
+  changes it, and so does moving it into or out of a block or
+  lambda. The condition of each enclosing `#if`, `#ifdef` or `#ifndef` is
+  part of it too, outermost first (`#elif` and `#else` carry the
+  conditions of the branches before them, as `else` does), so a case or a
+  statement put under `#ifdef NEVER_DEFINED`, `#if false` or
+  `#ifndef __linux__` changes all its statements (the case is no deleted
+  test: its statements are the findings). A `while` or `do` header is a
+  block header like an `if`'s. A `for` header, braced or not, is a mark
+  (`for`) in the text, whatever it says: a statement the loop is around
+  on both sides is equal on both, so a loop newly around a statement, or
+  no longer around it, changes it (it may never run). The loop is the
+  same when it stands in the same place among the headers around the
+  statement.
+- **A loop's header and table.** Each `for` loop (C++ both forms, range
+  for, Python) gives a statement of the function for its header, with
+  the elements of the inline lists in its container left out (`{1, 2}`
+  is `{}`; a tuple, and a list that is not a subscript, so the
+  list of `["a"] + extra` too), the
+  layout gone. A header that changes in anything else (the variable, the
+  condition, `cases` to `more`, `i < n` to `i < 0`) loses that statement:
+  one finding per loop, not per statement inside. A `for` over a table
+  written in place (`{1, 2}`, `["a", "b"]`; not a named container) also
+  gives each row a statement, so a row lost is a finding and a row gained
+  is none. A loop with no assertion in it gives neither in a helper
+  function, but in a test case (a gtest case or a Python `def test_`) it
+  gives both, braced or not: it may call a function that asserts. A lost
+  statement is shown beside a new one of its own kind (an assertion, a
+  header, a row).
+- **A function.** A test case is the function of its gtest name
+  (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`: `Suite.Case`)
+  or of a Python `def test_`; any other function is keyed by its name,
+  qualified by the classes around it (`Fixture::SetUp`; a namespace gives
+  nothing, and two overloads are one function). The function is the
+  outermost one, so a lambda, a local class or a nested Python `def`
+  belongs to it. A statement outside every function is the file's
+  (`<file>`).
+- **The difference.** For each function, the statements of the old
+  file's function that the new file's lacks (with multiplicity: removing
+  one of two equal ones counts), and those of the new that the old lacks.
+  A statement moved within its function, however far, is in neither; moved
+  to another function it is lost from the first. A function gone from its
+  file and added, with the same key, to another file of the same commit
+  has its lost statements paired against the copy's (identical text is
+  free, else the rules below), when that file is built by a test: its name
+  is in the `srcs` of a call of a macro ending `_test` in the BUILD.bazel
+  of its package at the slice's tip. Otherwise it is gone, as before.
+  Row F1603's graph check replaces that text check.
+- **Pairing.** Each lost statement pairs with one new statement of the same
+  function (the first that is free of it, once), else it is a finding. Free
+  of each other means the same after these steps, and nothing else:
+  `ASSERT_X` is `EXPECT_X`; `EXPECT_THAT(a, Eq(b))` is `EXPECT_EQ(a, b)`;
+  `EXPECT_THAT(a, StrEq(b))` is `EXPECT_STREQ(a, b)`;
+  `EXPECT_THAT(x, IsOk())` is `EXPECT_TRUE(x.ok())` (which swaps with
+  `EXPECT_FALSE`) when `x` is names joined by `.`, `->` and `::` with call
+  and subscript brackets;
+  then the kind and the literal below. A bare Python `assert L == R[, M]`
+  with `==` the only comparison and no `and`, `or`, `not`, `if`, `in` or
+  `is` at its top level is free when the side that differs is only
+  literals and the rest (the other side, the message) is the same; any
+  other bare assert that changes is a finding.
 - **The kind.** The macro or method is `EXPECT_` or `ASSERT_` `EQ` or
   `STREQ`, or one of the Python `assertEqual`, `assertListEqual`,
   `assertDictEqual`, `assertSequenceEqual`, `assertTupleEqual`; it is the
   same on both sides or moves within `{EQ, STREQ}` or within those five.
   No other kind qualifies: not `THAT` (whatever its matchers), `STRCASEEQ`,
-  `NE`, `LE`, `assertIn`, `assertCountEqual` or any other.
+  `NE`, `LE`, `assertIn`, `assertCountEqual` or any other; a bare `assert`
+  has the rule just above.
 - **The literal.** The text outside the macro's arguments is the same on
   both sides, and every top-level argument that differs (split on the
   commas that are in no bracket and no literal) is only literals: one
   number (a minus sign allowed) or one or several adjacent string or char
-  literals. A literal inside a call, an operator expression, braces or
-  brackets is a finding (`f("x")`, `offset % 4096`, `std::min(a, 100)`,
-  `{1, 2}`), and so is a differing argument of a call the line leaves open.
+  literals, a raw or triple-quoted one across lines included. A literal
+  inside a call, an operator expression, braces or brackets is a finding
+  (`f("x")`, `offset % 4096`, `std::min(a, 100)`, `{1, 2}`), and so is a
+  differing argument of a call the statement leaves open.
 - **A swap.** `TRUE` and `FALSE` (`assertTrue` and `assertFalse`), the rest
   of the text identical whatever its argument, is free; with a changed
   literal it is a finding.
-- **A line of only string literals.** One or several literals on a line (an
-  expected-output line, a row of a table) are free only when the file's
-  contents show it inside an argument of only literals of an `EQ`, `STREQ`
-  or Python equality statement: the innermost open parenthesis above it
-  that follows an `EXPECT_`, `ASSERT_` or `self.assert` name, through its
-  closing one. A bare table, a file the check did not read and a line
-  inside a multi-line raw or triple-quoted literal are findings.
-- **The text.** A comment is `//` in `.cc`, `.h`, `.c`, `.cpp` and `.hpp`
-  files and `#` in any other, so Python's `//` is no comment. A `'` is a
-  digit separator only after a number token (`1'000`), never after a name
-  such as `u8`.
-- **Pairing.** A removed line that normalizes alike to several added lines
-  pairs with the first that makes a finding, so an earlier exact line does
-  not hide a looser one. Only lines that normalize alike pair: a changed
-  EXPECT_/ASSERT_ macro or Python assert method pairs (their names normalize
-  alike), but a changed matcher or other name pairs with nothing.
+- **The finding.** A lost statement is reported as a changed expected
+  value, both statements printed, when an unpaired new statement is left
+  in its function (the first, once), else as a removed assertion in the
+  function; removed assertions of one function with the same lines are
+  one finding, "(N times)". A test case that is gone from the new file
+  (a deleted file included) is its deleted-test finding, once, whatever
+  it asserted, and its statements are not judged, when that finding was
+  made (a Python class renamed keeps the identity `test_x`, so none is,
+  and the statements are lost); any other function that is gone loses
+  its statements one by one, a deleted helper file's too.
+- **The text of a line.** A comment is `//` in `.cc`, `.h`, `.c`, `.cpp`
+  and `.hpp` files and `#` in any other, so Python's `//` is no comment. A
+  `'` is a digit separator only after a number token (`1'000`), never after
+  a name such as `u8`.
 - **A grown input.** A `cmdline` of a BUILD target (also split over
   adjacent literals and lines) whose value is only literals joined by `+`
   is free when it differs from the old one only in values of keys listed in
@@ -620,6 +723,22 @@ whole) only when all of these hold:
   judgement the one review reads, not a shrink-only list (russ,
   2026-12-19: "Please tell Mechanization so it can fix the false-positive
   weakening check").
+
+**What stays of the line pairing.** In a C++ or Python test file the
+statements are the only judge of a line that names an assertion as code
+(`EXPECT_`, `ASSERT_`, an assert method; a name inside a literal or a
+comment does not count), and of every line inside a statement of the old
+file; a removed comment that names one is no finding. Of the lines left (a
+table row or an expected-output line that quotes an assertion included) a
+removed line still pairs with an added line that normalizes alike (its
+literals, numbers and names alike), and the pair is
+a finding unless it changes only a literal argument of an exact kind (the
+kind and the literal above); a line of only string literals is always a
+finding when paired and changed, since only a statement can free it. A
+removed line that pairs with nothing is no finding. All lines pair this way
+in a file whose language has no reader, a BUILD file and a file whose
+contents are absent; the expectation files are judged by their own rules
+(`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
 
 **Who judges** (russ, 2026-11-27, to Main: "In the future, test weakening
 must go to you, and _may_ go to me subject to your judgement, *except* for
@@ -770,10 +889,10 @@ The check is the `weakens` check of the history check
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same
   name anywhere in the same commit.
-- A changed expected value is a removed assertion line (`EXPECT_*`,
-  `ASSERT_*`, `self.assert*`, an expected-output literal) paired with an
-  added line in the same file that differs only in a literal or an
-  operator, when either line is not an exact expectation (above).
+- A lost assertion or a changed expected value is a statement of a C++ or
+  Python test file judged as above, or a line outside every statement (a
+  table row, an expected-output literal) paired as in "What stays of the
+  line pairing", when it is not free.
 
 Exit 0: no findings, or a commit of the range carries a non-empty
 `Weakens: REASON` trailer, which covers every finding of the range (the gate

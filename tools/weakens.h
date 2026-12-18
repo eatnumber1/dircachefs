@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-weakening check (followup F282): every commit of a slice lists the
-// test cases it deletes and the expected values it changes in a looser
-// assertion, and the slice is refused unless each such commit carries a
-// `Weakens:` trailer with a reason for its judge
-// (docs/rules/process/test-weakening.md). A changed value is free only when
-// it is an EQ or STREQ (a Python equality method) whose changed top-level
-// arguments are only literals, or a swap of TRUE and FALSE; everything else,
-// a THAT or an inequality or a literal inside a call, is a finding. The
-// logic only; the git processes are run by a CommandRunner, so the unit
-// tests script them.
+// test cases it deletes, the assertion statements it loses and the expected
+// values it changes in a looser assertion, and the slice is refused unless
+// each such commit carries a `Weakens:` trailer with a reason for its judge
+// (docs/rules/process/test-weakening.md). Statements are read whole from the
+// files, not paired from the diff's lines. The logic only; the git processes
+// are run by a CommandRunner, so the unit tests script them.
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
 
@@ -90,11 +87,18 @@ std::string NormalizeAssertion(std::string_view text);
 // REASON.
 std::optional<std::string> WeakensWaiver(std::string_view message);
 
-enum class WeakensFindingKind { kDeletedTest, kChangedValue, kLoosened };
+enum class WeakensFindingKind {
+  kDeletedTest,
+  kChangedValue,
+  kLoosened,
+  kRemovedAssertion
+};
 
 // What a commit does to a test: a test case it deletes (name set, new_text
-// empty), an expected value it changes (name empty, the two lines set) or an
-// expectation it loosens (kLoosened).
+// empty), an expected value it changes (name empty, the two lines set), an
+// assertion statement it removes from a function that stays (kRemovedAssertion:
+// `name` is the function, old_text the statement's lines, new_text empty) or
+// an expectation it loosens (kLoosened).
 struct WeakensFinding {
   WeakensFindingKind kind;
   std::string name;  // the test case, for kDeletedTest
@@ -102,6 +106,9 @@ struct WeakensFinding {
   int line = 0;  // the removed line, in the old file
   std::string old_text;
   std::string new_text;  // the added line, for kChangedValue
+  // For kRemovedAssertion: how many statements of the function have this
+  // text (one finding is made for all of them).
+  int count = 1;
   // For kLoosened (an expectation file, weakens_lists.h): the entry, in
   // `name`, the old and new line of it in the texts (the new one empty for a
   // removed budget), and the rule of the file's kind that it breaks.

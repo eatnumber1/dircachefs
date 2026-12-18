@@ -236,18 +236,18 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   me to run the host acceptance check on the machine. Can we frame this as a
   general rule and not a one-off exception?").
   [process](/docs/rules/process/host-acceptance-check.md)
-- The history check lists every deleted test case and every expected value
-  changed in a looser assertion (a change from one exact expectation to another
-  is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on
-  weakening tests") in a diff and refuses the commit unless it carries a
-  Weakens: trailer with a reason; Main judges every reason except one for a dcfs
-  test, which russ judges, and may send any to russ; a weakening a later commit
-  of the change undoes goes to no judge (russ, 2026-10-29: "yes"; reopened
-  2026-11-04: "Yes, I agree"; russ, 2026-11-27: "In the future, test weakening
-  must go to you, and _may_ go to me subject to your judgement, *except* for
-  dcfs tests which must go to me."; the clause on a weakening a later commit
-  undoes is Church's reading, 2026-11-27).
-  [process](/docs/rules/process/test-weakening.md)
+- The history check lists every deleted test case, every assertion statement
+  that is gone from the function that had it and every expected value changed in
+  a looser assertion (a change from one exact expectation to another is none;
+  russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening
+  tests") in a diff and refuses the commit unless it carries a Weakens: trailer
+  with a reason; Main judges every reason except one for a dcfs test, which russ
+  judges, and may send any to russ; a weakening a later commit of the change
+  undoes goes to no judge (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I
+  agree"; russ, 2026-11-27: "In the future, test weakening must go to you, and
+  _may_ go to me subject to your judgement, *except* for dcfs tests which must
+  go to me."; the clause on a weakening a later commit undoes is Church's
+  reading, 2026-11-27). [process](/docs/rules/process/test-weakening.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

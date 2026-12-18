@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -1737,6 +1738,15 @@ TEST(Weakens, ALiteralLineIsJudgedByItsStatement) {
                                "  );\n"
                                "}\n",
                                "\"q)x\" \"c\"", "\"q)x\" \"d\""),
+              IsEmpty());
+  // The same with an argument that is more than literals.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out, R\"x(a\n"
+                               "%%\n"
+                               "  );\n"
+                               "}\n",
+                               "\"q)x\" + c", "\"q)x\" + d"),
               SizeIs(1));
   // A line the contents do not have.
   EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
@@ -1978,10 +1988,37 @@ TEST(Weakens, ALineInsideARawLiteralOpenedAboveTheHunkKeepsItsWhitespace) {
       "  \"name\": 1\n"
       "})\");\n"
       "}\n");
+  EXPECT_THAT(findings, IsEmpty());
+}
+
+// The twin with a non-exact assertion: the whitespace is the literal's, so
+// the change is a finding, for the statement as a whole.
+TEST(Weakens, WhitespaceInARawLiteralOfAHasSubstrIsAChangedValue) {
+  std::string old_file =
+      "TEST(Render, Json) {\n"
+      "  EXPECT_THAT(Render(), HasSubstr(R\"({\n"
+      "first\n"
+      "  \"name\":\t1\n"
+      "})\"));\n"
+      "}\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  std::vector<WeakensFinding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -4 +4 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      old_file, new_file);
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].line, 6);
-  EXPECT_EQ(findings[0].old_text, "  \"name\":\t1");
-  EXPECT_EQ(findings[0].new_text, "  \"name\": 1");
+  EXPECT_EQ(findings[0].line, 2);
+  EXPECT_EQ(findings[0].old_text,
+            "  EXPECT_THAT(Render(), HasSubstr(R\"({\nfirst\n"
+            "  \"name\":\t1\n})\"));");
+  EXPECT_EQ(findings[0].new_text,
+            "  EXPECT_THAT(Render(), HasSubstr(R\"({\nfirst\n"
+            "  \"name\": 1\n})\"));");
 }
 
 // The same with a raw literal that has an encoding prefix and a delimiter:
@@ -2006,8 +2043,30 @@ TEST(Weakens, ALineInsideAPrefixedRawLiteralKeepsItsWhitespace) {
       "-  \"name\":\t1\n"
       "+  \"name\": 1\n",
       old_file, new_file);
+  EXPECT_THAT(findings, IsEmpty());
+}
+
+// The twin with a regex matcher.
+TEST(Weakens, WhitespaceInAPrefixedRawLiteralOfAMatcherIsAChangedValue) {
+  std::string old_file =
+      "TEST(Render, Json) {\n"
+      "  EXPECT_THAT(Render(), ContainsRegex(u8R\"x({\n"
+      "first )\"\n"
+      "  \"name\":\t1\n"
+      "})x\"));\n"
+      "}\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  std::vector<WeakensFinding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -4 +4 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      old_file, new_file);
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].line, 6);
+  EXPECT_EQ(findings[0].line, 2);
 }
 
 // A Python triple-quoted string opened above the hunk is a literal too.
@@ -2030,8 +2089,29 @@ TEST(Weakens, ALineInsideATripleQuotedStringKeepsItsWhitespace) {
       "-  \"name\":\t1\n"
       "+  \"name\": 1\n",
       old_file, new_file);
+  EXPECT_THAT(findings, IsEmpty());
+}
+
+// The twin with assertIn.
+TEST(Weakens, WhitespaceInATripleQuotedStringOfAssertInIsAChangedValue) {
+  std::string old_file =
+      "def test_render(self):\n"
+      "    self.assertIn(\"\"\"{\n"
+      "first\n"
+      "  \"name\":\t1\n"
+      "}\"\"\", render())\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  std::vector<WeakensFinding> findings = FindingsOf(
+      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+      "--- a/tools/foo_test.py\n"
+      "+++ b/tools/foo_test.py\n"
+      "@@ -4 +4 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      old_file, new_file);
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].line, 6);
+  EXPECT_EQ(findings[0].line, 2);
 }
 
 // Outside any literal the same change is layout.
@@ -4676,6 +4756,1875 @@ TEST(WeakensInputs, ACmdlineAfterAListOfItsTargetIsRead) {
                 "+               \"stress_fsx_ops=2500\"),\n",
                 {})),
             "");
+}
+
+// ---- Assertion statements (F1595) ----
+
+using Lines = std::vector<std::string>;
+
+// The lines of `text`.
+Lines SplitLines(const std::string &text) {
+  Lines lines = absl::StrSplit(text, '\n');
+  if (!lines.empty() && lines.back().empty()) lines.pop_back();
+  return lines;
+}
+
+// The lengths of the longest common subsequences of the tails of `a` and `b`.
+using CommonTable = std::vector<std::vector<size_t>>;
+
+CommonTable CommonLines(const Lines &a, const Lines &b) {
+  CommonTable common(a.size() + 1, std::vector<size_t>(b.size() + 1));
+  for (size_t i = a.size(); i-- > 0;) {
+    for (size_t j = b.size(); j-- > 0;) {
+      common[i][j] = a[i] == b[j]
+                         ? common[i + 1][j + 1] + 1
+                         : std::max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  return common;
+}
+
+// The hunk that starts at the lines `a[i]` and `b[j]`, which differ: it ends
+// at the next line the two share; `i` and `j` are moved to it.
+std::string NextHunk(const Lines &a, const Lines &b, const CommonTable &common,
+                     size_t &i, size_t &j) {
+  auto shared = [&]() { return i < a.size() && j < b.size() && a[i] == b[j]; };
+  size_t old_at = i;
+  size_t new_at = j;
+  std::string removed;
+  std::string added;
+  while ((i < a.size() || j < b.size()) && !shared()) {
+    if (j == b.size() ||
+        (i < a.size() && common[i + 1][j] >= common[i][j + 1])) {
+      absl::StrAppend(&removed, "-", a[i++], "\n");
+    } else {
+      absl::StrAppend(&added, "+", b[j++], "\n");
+    }
+  }
+  size_t old_count = i - old_at;
+  size_t new_count = j - new_at;
+  return absl::StrCat("@@ -", old_count == 0 ? old_at : old_at + 1, ",",
+                      old_count, " +", new_count == 0 ? new_at : new_at + 1,
+                      ",", new_count, " @@\n", removed, added);
+}
+
+// A -U0 diff of `path` from `before` to `after`, as git prints it: the lines
+// the two share, found by a longest common subsequence, are context; each run
+// of the others is a hunk.
+std::string UnifiedDiff(std::string_view path, const std::string &before,
+                        const std::string &after) {
+  Lines a = SplitLines(before);
+  Lines b = SplitLines(after);
+  CommonTable common = CommonLines(a, b);
+  std::string diff = absl::StrCat("diff --git a/", path, " b/", path,
+                                  "\n--- a/", path, "\n+++ b/", path, "\n");
+  size_t i = 0;
+  size_t j = 0;
+  while (i < a.size() || j < b.size()) {
+    if (i < a.size() && j < b.size() && a[i] == b[j]) {
+      ++i;
+      ++j;
+    } else {
+      absl::StrAppend(&diff, NextHunk(a, b, common, i, j));
+    }
+  }
+  return diff;
+}
+
+// The findings of a commit that changes `path` from `before` to `after`, as
+// the report prints them: empty when there are none.
+std::string ReportText(std::vector<WeakensFinding> findings) {
+  if (findings.empty()) return "";
+  WeakensReport report{.first = kFirst, .last = kLast};
+  report.commits.push_back({.id = kLast, .findings = std::move(findings)});
+  std::string text = FormatWeakensReport(report);
+  text.erase(0, text.find("commit ") + 1);
+  text.erase(0, text.find('\n') + 1);
+  return text.substr(0, text.find("fix: "));
+}
+
+std::string StatementReport(std::string_view path, const std::string &before,
+                            const std::string &after) {
+  return ReportText(
+      FindingsOf(UnifiedDiff(path, before, after), before, after));
+}
+
+constexpr char kCc[] = "dcfs/foo_test.cc";
+constexpr char kPy[] = "tools/foo_test.py";
+
+// The text of one changed statement in case P.U of a C++ test, from the
+// statement `from` to `to` (each a line with its indentation).
+std::string CaseChange(const std::string &from, const std::string &to) {
+  return StatementReport(kCc, absl::StrCat("TEST(P, U) {\n", from, "\n}\n"),
+                         absl::StrCat("TEST(P, U) {\n", to, "\n}\n"));
+}
+
+// What the report says of a changed statement of P.U at line 2.
+std::string ChangedText(const std::string &from, const std::string &to) {
+  return absl::StrCat("  changed expected value at dcfs/foo_test.cc:2\n    - ",
+                      from, "\n    + ", to, "\n");
+}
+
+// What the report says of a statement P.U lost at line 2.
+std::string RemovedText(const std::string &from) {
+  return absl::StrCat(
+      "  removed assertion at dcfs/foo_test.cc:2 in P.U\n    - ", from, "\n");
+}
+
+// Input 1: a statement lost from one case does not pair with a changed one
+// of another.
+TEST(WeakensStatements,
+     AStatementLostFromACaseDoesNotPairWithAnotherCasesChange) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n"
+                            "TEST(P, V) {\n"
+                            "  EXPECT_TRUE(ok);\n"
+                            "}\n",
+                            "TEST(P, U) {\n"
+                            "}\n"
+                            "TEST(P, V) {\n"
+                            "  EXPECT_TRUE(ok);\n"
+                            "  EXPECT_EQ(y, 6);\n"
+                            "}\n"),
+            "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// Input 2: a hunk that only inserts into a wrapped assertion changes it.
+TEST(WeakensStatements, AnInsertionIntoAWrappedAssertionIsAFinding) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n"
+                            "  EXPECT_TRUE(\n"
+                            "      n <= 100);\n"
+                            "}\n",
+                            "TEST(P, U) {\n"
+                            "  EXPECT_TRUE(\n"
+                            "      true ||\n"
+                            "      n <= 100);\n"
+                            "}\n"),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   EXPECT_TRUE(\n"
+            "            n <= 100);\n"
+            "    +   EXPECT_TRUE(\n"
+            "            true ||\n"
+            "            n <= 100);\n");
+}
+
+// Input 3: a continuation line that changes in a hunk that also starts an
+// assertion is judged, next to a free change.
+TEST(WeakensStatements, AContinuationChangeBesideAFreeChangeIsAFinding) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "  EXPECT_LE(Count(),\n"
+                            "            5);\n"
+                            "}\n",
+                            "TEST(P, U) {\n"
+                            "  EXPECT_EQ(y, 6);\n"
+                            "  EXPECT_LE(Count(),\n"
+                            "            6);\n"
+                            "}\n"),
+            "  changed expected value at dcfs/foo_test.cc:3\n"
+            "    -   EXPECT_LE(Count(),\n"
+            "                  5);\n"
+            "    +   EXPECT_LE(Count(),\n"
+            "                  6);\n");
+}
+
+// Input 4: an assertion that stays as context while its case ends above it.
+TEST(WeakensStatements, AnAssertionLeftBehindByAClosingBraceIsLost) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n"
+                            "  Setup();\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n",
+                            "TEST(P, U) {\n"
+                            "  Setup();\n"
+                            "}\n"
+                            "void Helper() {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n"),
+            "  removed assertion at dcfs/foo_test.cc:3 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// The same on a declaration line that is re-added.
+TEST(WeakensStatements, AnAssertionOnARedeclaredLineIsLost) {
+  EXPECT_EQ(StatementReport(kCc, "TEST(P, A) { EXPECT_EQ(y, 5); }\n",
+                            "TEST(P, A) {}\n"),
+            "  removed assertion at dcfs/foo_test.cc:1 in P.A\n"
+            "    - TEST(P, A) { EXPECT_EQ(y, 5); }\n");
+}
+
+// Input 5: a statement moved out of a fixture's SetUp into a helper that
+// nothing calls.
+TEST(WeakensStatements, AStatementMovedOutOfSetUpIsLost) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "class F : public ::testing::Test {\n"
+                            "  void SetUp() override {\n"
+                            "    EXPECT_EQ(y, 5);\n"
+                            "  }\n"
+                            "};\n",
+                            "class F : public ::testing::Test {\n"
+                            "  void SetUp() override {\n"
+                            "  }\n"
+                            "};\n"
+                            "void Unused() {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n"),
+            "  removed assertion at dcfs/foo_test.cc:3 in F::SetUp\n"
+            "    -     EXPECT_EQ(y, 5);\n");
+}
+
+// A statement moved to another case is lost from the case that had it.
+TEST(WeakensStatements, AStatementMovedToAnotherCaseIsLost) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, A) {\n"
+                            "  Use();\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n",
+                            "TEST(P, A) {\n"
+                            "  Use();\n"
+                            "}\n"
+                            "TEST(P, B) {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "}\n"),
+            "  removed assertion at dcfs/foo_test.cc:3 in P.A\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// What the F1595 row lists, one rewrite of an exact expectation each.
+TEST(WeakensStatements, TheRewritesOfTheRowAreFindings) {
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, \"a\");",
+                       "  EXPECT_THAT(y, HasSubstr(\"a\"));"),
+            ChangedText("  EXPECT_EQ(y, \"a\");",
+                        "  EXPECT_THAT(y, HasSubstr(\"a\"));"));
+  EXPECT_EQ(
+      CaseChange("  EXPECT_THAT(y, Eq(5));", "  EXPECT_THAT(y, Ge(5));"),
+      ChangedText("  EXPECT_THAT(y, Eq(5));", "  EXPECT_THAT(y, Ge(5));"));
+  EXPECT_EQ(CaseChange("  EXPECT_THAT(y, ElementsAre(1, 2));",
+                       "  EXPECT_THAT(y, UnorderedElementsAre(1, 2));"),
+            ChangedText("  EXPECT_THAT(y, ElementsAre(1, 2));",
+                        "  EXPECT_THAT(y, UnorderedElementsAre(1, 2));"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_THAT(y, Ge(5));"),
+            ChangedText("  EXPECT_EQ(y, 5);", "  EXPECT_THAT(y, Ge(5));"));
+  EXPECT_EQ(CaseChange("  EXPECT_CALL(m, F()).Times(1);",
+                       "  EXPECT_CALL(m, F()).Times(AnyNumber());"),
+            ChangedText("  EXPECT_CALL(m, F()).Times(1);",
+                        "  EXPECT_CALL(m, F()).Times(AnyNumber());"));
+  EXPECT_EQ(
+      CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_TRUE(y == 5 || y == 6);"),
+      ChangedText("  EXPECT_EQ(y, 5);", "  EXPECT_TRUE(y == 5 || y == 6);"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_EQ(Clamp(y), 5);"),
+            ChangedText("  EXPECT_EQ(y, 5);", "  EXPECT_EQ(Clamp(y), 5);"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_EQ(x, 5);"),
+            ChangedText("  EXPECT_EQ(y, 5);", "  EXPECT_EQ(x, 5);"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  if (y) EXPECT_EQ(y, 5);"),
+            ChangedText("  EXPECT_EQ(y, 5);", "  if (y) EXPECT_EQ(y, 5);"));
+}
+
+// The same, with the assertion replaced by nothing, a cast, a comment or a
+// condition around it, and a deleted EXPECT_CALL.
+TEST(WeakensStatements, ALostAssertionOfTheRowIsAFinding) {
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  (void)y;"),
+            RemovedText("  EXPECT_EQ(y, 5);"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  // y is 5"),
+            RemovedText("  EXPECT_EQ(y, 5);"));
+  EXPECT_EQ(CaseChange("  EXPECT_CALL(m, F()).Times(1);", "  Use();"),
+            RemovedText("  EXPECT_CALL(m, F()).Times(1);"));
+  EXPECT_EQ(
+      CaseChange("  EXPECT_EQ(y, 5);", "  if (y) {\n    EXPECT_EQ(y, 5);\n  }"),
+      ChangedText("  EXPECT_EQ(y, 5);", "    EXPECT_EQ(y, 5);"));
+}
+
+// What stays a finding as it was: a bound widened, EQ to GE, a disabled
+// case, a rename.
+TEST(WeakensStatements, WhatWasAFindingStaysOne) {
+  EXPECT_EQ(
+      CaseChange("  EXPECT_NEAR(y, 1.0, 0.1);", "  EXPECT_NEAR(y, 1.0, 0.5);"),
+      ChangedText("  EXPECT_NEAR(y, 1.0, 0.1);",
+                  "  EXPECT_NEAR(y, 1.0, 0.5);"));
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_GE(y, 5);"),
+            ChangedText("  EXPECT_EQ(y, 5);", "  EXPECT_GE(y, 5);"));
+  EXPECT_EQ(StatementReport(kCc, "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n",
+                            "TEST(P, DISABLED_U) {\n  EXPECT_EQ(y, 5);\n}\n"),
+            "  deleted test case: P.U at dcfs/foo_test.cc:1\n"
+            "    - TEST(P, U) {\n");
+}
+
+// A literal change of an EQ stays free in one case.
+TEST(WeakensStatements, ALiteralChangeInOneCaseIsFree) {
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(y, 5);", "  EXPECT_EQ(y, 6);"), "");
+  EXPECT_EQ(CaseChange("  EXPECT_STREQ(s, \"a\");", "  EXPECT_EQ(s, \"b\");"),
+            "");
+  EXPECT_EQ(CaseChange("  EXPECT_TRUE(y);", "  EXPECT_FALSE(y);"), "");
+}
+
+// Each equivalence, both ways, is free; one differing argument is not.
+TEST(WeakensStatements, TheEquivalencesAreFreeInBothDirections) {
+  for (const auto &[a, b] : std::vector<std::pair<std::string, std::string>>{
+           {"  EXPECT_EQ(a, b);", "  EXPECT_THAT(a, Eq(b));"},
+           {"  EXPECT_STREQ(a, b);", "  EXPECT_THAT(a, StrEq(b));"},
+           {"  EXPECT_TRUE(x.ok());", "  EXPECT_THAT(x, IsOk());"},
+           {"  EXPECT_TRUE(f(1).ok());", "  EXPECT_THAT(f(1), IsOk());"},
+           {"  ASSERT_GE(a, b);", "  EXPECT_GE(a, b);"},
+           {"  ASSERT_EQ(a, b);", "  EXPECT_THAT(a, Eq(b));"}}) {
+    EXPECT_EQ(CaseChange(a, b), "") << a << " to " << b;
+    EXPECT_EQ(CaseChange(b, a), "") << b << " to " << a;
+  }
+  EXPECT_EQ(CaseChange("  EXPECT_EQ(a, b);", "  EXPECT_THAT(a, Eq(c));"),
+            ChangedText("  EXPECT_EQ(a, b);", "  EXPECT_THAT(a, Eq(c));"));
+  EXPECT_EQ(CaseChange("  EXPECT_THAT(x, IsOk());", "  EXPECT_TRUE(y.ok());"),
+            ChangedText("  EXPECT_THAT(x, IsOk());", "  EXPECT_TRUE(y.ok());"));
+  EXPECT_EQ(CaseChange("  EXPECT_TRUE(a || b.ok());",
+                       "  EXPECT_THAT(a || b, IsOk());"),
+            ChangedText("  EXPECT_TRUE(a || b.ok());",
+                        "  EXPECT_THAT(a || b, IsOk());"));
+  EXPECT_EQ(CaseChange("  ASSERT_GE(a, b);", "  EXPECT_GE(a, c);"),
+            ChangedText("  ASSERT_GE(a, b);", "  EXPECT_GE(a, c);"));
+}
+
+// Layout is no change: a re-wrapped, re-indented or commented statement, and
+// a statement that moved within its function.
+TEST(WeakensStatements, LayoutAndAMoveWithinTheFunctionAreFree) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n"
+                            "  EXPECT_THAT(f(1, 2), ElementsAre(1,2));\n"
+                            "  EXPECT_EQ(a, 1);\n"
+                            "  EXPECT_EQ(b, 2);\n"
+                            "}\n",
+                            "TEST(P, U) {\n"
+                            "  EXPECT_EQ(b, 2);\n"
+                            "      EXPECT_THAT(\n"
+                            "          f(1, 2),  // the pair\n"
+                            "          ElementsAre(1, 2));\n"
+                            "  EXPECT_EQ(a, 1);\n"
+                            "}\n"),
+            "");
+}
+
+// A repeated statement counts: removing one of two equal ones is a finding.
+TEST(WeakensStatements, OneOfTwoEqualStatementsIsAFinding) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n  EXPECT_GE(y, 5);\n"
+                            "  EXPECT_GE(y, 5);\n}\n",
+                            "TEST(P, U) {\n  EXPECT_GE(y, 5);\n}\n"),
+            "  removed assertion at dcfs/foo_test.cc:3 in P.U\n"
+            "    -   EXPECT_GE(y, 5);\n");
+}
+
+// A table row or a dict row is no assertion.
+TEST(WeakensStatements, ARemovedTableRowIsNoRemovedAssertion) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "const char *kRows[] = {\n  \"a\",\n  \"b\",\n};\n"
+                            "TEST(P, U) {\n  Use(kRows);\n}\n",
+                            "const char *kRows[] = {\n  \"a\",\n};\n"
+                            "TEST(P, U) {\n  Use(kRows);\n}\n"),
+            "");
+  EXPECT_EQ(StatementReport(kPy,
+                            "def test_a(self):\n"
+                            "    want = {\n        'a': 1,\n        'b': 2,\n"
+                            "    }\n    use(want)\n",
+                            "def test_a(self):\n"
+                            "    want = {\n        'a': 1,\n    }\n"
+                            "    use(want)\n"),
+            "");
+}
+
+// A case that disappears is one finding, whatever it asserted.
+TEST(WeakensStatements, ADeletedCaseIsOneFinding) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n"
+                            "  EXPECT_EQ(z, 5);\n}\n"
+                            "TEST(P, V) {\n  EXPECT_EQ(y, 5);\n}\n",
+                            "TEST(P, V) {\n  EXPECT_EQ(y, 5);\n}\n"),
+            "  deleted test case: P.U at dcfs/foo_test.cc:1\n"
+            "    - TEST(P, U) {\n");
+}
+
+// A helper that disappears loses its statements one by one.
+TEST(WeakensStatements, ADeletedHelperLosesItsStatements) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "void Check() {\n  EXPECT_EQ(y, 5);\n}\n"
+                            "TEST(P, U) {\n  Use();\n}\n",
+                            "TEST(P, U) {\n  Use();\n}\n"),
+            "  removed assertion at dcfs/foo_test.cc:2 in Check\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// The Python rewrites of the row.
+TEST(WeakensStatements, PythonRewritesAreFindings) {
+  auto change = [](const std::string &from, const std::string &to) {
+    return StatementReport(kPy, absl::StrCat("def test_a(self):\n", from, "\n"),
+                           absl::StrCat("def test_a(self):\n", to, "\n"));
+  };
+  EXPECT_EQ(change("    self.assertEqual(got, 5)", "    self.assertIn(5, got)"),
+            "  changed expected value at tools/foo_test.py:2\n"
+            "    -     self.assertEqual(got, 5)\n"
+            "    +     self.assertIn(5, got)\n");
+  EXPECT_EQ(change("    self.assertEqual(got, 5)", "    pass"),
+            "  removed assertion at tools/foo_test.py:2 in test_a\n"
+            "    -     self.assertEqual(got, 5)\n");
+  EXPECT_EQ(change("    self.assertEqual(got, 5)", "    assert got\n    pass"),
+            "  changed expected value at tools/foo_test.py:2\n"
+            "    -     self.assertEqual(got, 5)\n"
+            "    +     assert got\n");
+  EXPECT_EQ(
+      change("    self.assertEqual(got, 5)", "    self.assertEqual(got, 6)"),
+      "");
+  EXPECT_EQ(
+      change("    assert got == 5, 'five'", "    assert got == 6, 'five'"), "");
+  EXPECT_EQ(change("    assert got == 5, \\\n        'five'",
+                   "    assert got == 5, 'five'"),
+            "");
+  EXPECT_EQ(change("    if x:\n        self.assertEqual(got, 5)",
+                   "    if y:\n        self.assertEqual(got, 5)"),
+            "  changed expected value at tools/foo_test.py:3\n"
+            "    -         self.assertEqual(got, 5)\n"
+            "    +         self.assertEqual(got, 5)\n");
+  EXPECT_EQ(change("    self.assertEqual(got, 5)",
+                   "    if y: self.assertEqual(got, 5)"),
+            "  changed expected value at tools/foo_test.py:2\n"
+            "    -     self.assertEqual(got, 5)\n"
+            "    +     if y: self.assertEqual(got, 5)\n");
+}
+
+// The reader's view of a C++ file: where a statement belongs.
+TEST(WeakensStatements, ACppStatementBelongsToItsOutermostFunction) {
+  // A statement in a lambda is its case's, and moving it out of the lambda
+  // changes it: the lambda may never run.
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST_P(P, U) {\n"
+                            "  auto check = [&] {\n"
+                            "    EXPECT_EQ(y, 5);\n"
+                            "  };\n"
+                            "  check();\n"
+                            "}\n",
+                            "TEST_P(P, U) {\n"
+                            "  EXPECT_EQ(y, 5);\n"
+                            "  auto check = [&] {};\n"
+                            "  check();\n"
+                            "}\n"),
+            "  changed expected value at dcfs/foo_test.cc:3\n"
+            "    -     EXPECT_EQ(y, 5);\n"
+            "    +   EXPECT_EQ(y, 5);\n");
+}
+
+// Classes, namespaces and templates qualify and separate functions.
+TEST(WeakensStatements, ClassesAndNamespacesKeyTheirMethods) {
+  std::string before =
+      "namespace a {\n"
+      "namespace {\n"
+      "template <typename T>\n"
+      "struct S {\n"
+      "  void Run(int x = {}) const {\n"
+      "    EXPECT_EQ(x, 5);\n"
+      "  }\n"
+      "};\n"
+      "}  // namespace\n"
+      "}  // namespace a\n"
+      "extern \"C\" {\n"
+      "void C() {\n"
+      "}\n"
+      "}\n"
+      "inline namespace v1 {\n"
+      "class K {\n"
+      "  K() : n_{1}, m_(2) {\n"
+      "    EXPECT_EQ(n_, 1);\n"
+      "  }\n"
+      "  void Run() {\n"
+      "  }\n"
+      "  int n_;\n"
+      "  int m_;\n"
+      "};\n"
+      "}\n"
+      "enum class E { kA = 1 };\n"
+      "std::vector<int> v = {1, 2};\n"
+      "auto lambda = [](int x) {\n"
+      "  return x;\n"
+      "};\n";
+  // The statement of S::Run moves to K::Run: it is lost from S::Run (a
+  // namespace gives no part of the key).
+  std::string after = absl::StrReplaceAll(
+      before, {{"    EXPECT_EQ(x, 5);\n", ""},
+               {"  void Run() {\n  }\n",
+                "  void Run() {\n    EXPECT_EQ(x, 5);\n  }\n"}});
+  EXPECT_EQ(StatementReport(kCc, before, after),
+            "  removed assertion at dcfs/foo_test.cc:6 in S::Run\n"
+            "    -     EXPECT_EQ(x, 5);\n");
+  // The constructor's statement stays free when it only moves within it.
+  EXPECT_EQ(
+      StatementReport(
+          kCc, before,
+          absl::StrReplaceAll(before, {{"    EXPECT_EQ(n_, 1);\n",
+                                        "    // as before\n    EXPECT_EQ(n_,\n"
+                                        "              1);\n"}})),
+      "");
+}
+
+// Text that only looks like an assertion is none: a comment, a literal, a
+// directive's body, a name without a call.
+TEST(WeakensStatements, TextThatLooksLikeAnAssertionIsNone) {
+  std::string before =
+      "#define CHECK_IT(x) \\\n"
+      "  EXPECT_EQ(x, 1)\n"
+      "TEST(P, U) {\n"
+      "  // EXPECT_EQ(y, 5);\n"
+      "  const char *s = \"EXPECT_EQ(y, 5);\";\n"
+      "  int EXPECT_X = 1;\n"
+      "  Use(s, EXPECT_X);\n"
+      "}\n";
+  std::string after =
+      "#define CHECK_IT(x) \\\n"
+      "  EXPECT_EQ(x, 2)\n"
+      "TEST(P, U) {\n"
+      "  Use(s, EXPECT_X);\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, before, after), "");
+}
+
+// An assertion outside every function is the file's, and a guard that wraps
+// a statement in a block changes it.
+TEST(WeakensStatements, AStatementOutsideAFunctionBelongsToTheFile) {
+  EXPECT_EQ(StatementReport(kCc, "ASSERT_FILE(x);\nTEST(P, U) {\n  Use();\n}\n",
+                            "TEST(P, U) {\n  Use();\n}\n"),
+            "  removed assertion at dcfs/foo_test.cc:1 in <file>\n"
+            "    - ASSERT_FILE(x);\n");
+}
+
+TEST(WeakensStatements, APythonStatementBelongsToItsOutermostFunction) {
+  std::string before =
+      "import unittest\n"
+      "\n"
+      "# a comment\n"
+      "class T(unittest.TestCase):\n"
+      "    @decorator\n"
+      "    async def test_a(self):\n"
+      "        \"\"\"A docstring.\n"
+      "        \"\"\"\n"
+      "        def inner():\n"
+      "            self.assertEqual(1, 2)\n"
+      "        with self.assertRaises(E):\n"
+      "            run()\n"
+      "        inner()\n"
+      "\n"
+      "    def helper(self):\n"
+      "        self.assertTrue(x)\n"
+      "\n"
+      "self.assertTrue(file_level)\n"
+      "assert last";
+  // The statement of inner vanishes from test_a (a nested function is its
+  // outer's), helper's changes, and the file-level and the last are lost.
+  std::string after = absl::StrReplaceAll(
+      before,
+      {{"            self.assertEqual(1, 2)\n", "            pass\n"},
+       {"        self.assertTrue(x)\n", "        self.assertEqual(1, 2)\n"},
+       {"self.assertTrue(file_level)\n", ""},
+       {"assert last", ""}});
+  EXPECT_EQ(StatementReport(kPy, before, after),
+            "  removed assertion at tools/foo_test.py:10 in T.test_a\n"
+            "    -             self.assertEqual(1, 2)\n"
+            "  changed expected value at tools/foo_test.py:16\n"
+            "    -         self.assertTrue(x)\n"
+            "    +         self.assertEqual(1, 2)\n"
+            "  removed assertion at tools/foo_test.py:18 in <file>\n"
+            "    - self.assertTrue(file_level)\n"
+            "  removed assertion at tools/foo_test.py:19 in <file>\n"
+            "    - assert last\n");
+}
+
+// Unusual text reads without a stray statement: a closing brace with no
+// opening one, names that only start like a keyword, a statement with no
+// semicolon, out-of-line and destructor definitions, a lambda at file scope
+// and a directive that ends the file.
+TEST(WeakensStatements, UnusualCppTextReadsAsItIs) {
+  std::string before =
+      "}\n"
+      "#define X 1\n"
+      "struct_t Make() {\n"
+      "  int _x = 1;\n"
+      "  EXPECT_EQ(_x, 1);\n"
+      "}\n"
+      "struct Result Make2() {\n"
+      "  EXPECT_EQ(Use(), 1);\n"
+      "}\n"
+      "union U { int a; };\n"
+      "class K {\n"
+      "  ~K() {\n"
+      "    EXPECT_EQ(n_, 1);\n"
+      "  }\n"
+      "};\n"
+      "void K::Out() {\n"
+      "  EXPECT_EQ(n_, 2);\n"
+      "}\n"
+      "[](int x) {\n"
+      "};\n"
+      "TEST(P, V) {\n"
+      "  // EXPECT_EQ(a, b);\n"
+      "  Use();\n"
+      "}\n"
+      "TEST(P, W) {\n"
+      "  EXPECT_EQ(z, 1)\n"
+      "}\n"
+      "TEST(P, Y) {\n"
+      "  Use(R\"abcdefghijklmnopqrs(x)\");\n"
+      "  Use(R\"a b(x)\");\n"
+      "  Use(R\"nopar\");\n"
+      "  Use(R\"a)b(x\");\n"
+      "}\n"
+      "#undef X";
+  std::string after =
+      absl::StrReplaceAll(before, {{"EXPECT_EQ(_x, 1)", "EXPECT_EQ(_x, 2)"},
+                                   {"EXPECT_EQ(n_, 2)", "EXPECT_EQ(n_, 3)"},
+                                   {"  // EXPECT_EQ(a, b);\n", ""},
+                                   {"EXPECT_EQ(z, 1)", "EXPECT_EQ(z, 2)"}});
+  EXPECT_EQ(StatementReport(kCc, before, after), "");
+}
+
+// A line of a comment that is removed after the last statement is no
+// statement's.
+TEST(WeakensStatements, ARemovedCommentAfterAStatementIsNoFinding) {
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"
+                            "// EXPECT_EQ(a, b);\n",
+                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"),
+            "");
+}
+
+// The equivalence of `x.ok()` and IsOk covers an operand of names, scopes,
+// calls and subscripts; other matchers and other arities are plain.
+TEST(WeakensStatements, TheEquivalencesReadOperandsAndArities) {
+  EXPECT_EQ(CaseChange("  EXPECT_TRUE(a.b::c->d().ok());",
+                       "  EXPECT_THAT(a.b::c->d(), IsOk());"),
+            "");
+  EXPECT_EQ(
+      CaseChange("  EXPECT_TRUE(x[0].ok());", "  EXPECT_THAT(x[0], IsOk());"),
+      "");
+  for (const auto &[from, to] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"  EXPECT_THAT(a);", "  EXPECT_THAT(b);"},
+           {"  EXPECT_TRUE(a, b);", "  EXPECT_TRUE(a, c);"},
+           {"  EXPECT_THAT(a, Equals(b));", "  EXPECT_THAT(a, Equals(c));"},
+           {"  EXPECT_THAT(a, Eq(b).Foo());", "  EXPECT_THAT(a, Eq(c).Foo());"},
+           {"  EXPECT_THAT(a, StrEq(b).Foo());",
+            "  EXPECT_THAT(a, StrEq(c).Foo());"}}) {
+    EXPECT_EQ(CaseChange(from, to), ChangedText(from, to));
+  }
+}
+
+// A Python function in a block of the file is keyed by its own name, and a
+// mention of an assert method that is no call is no statement.
+TEST(WeakensStatements, APythonFunctionInABlockIsKeyedByItsName) {
+  std::string before =
+      "if True:\n"
+      "    def test_a(self):\n"
+      "        callback = self.assertEqual\n"
+      "        stray = 1 \\ 2\n"
+      "        self.assertEqual(1, 1)\n"
+      "    def test_b(self):\n"
+      "        self.assertEqual(1,";
+  EXPECT_EQ(
+      StatementReport(kPy, before,
+                      absl::StrReplaceAll(before, {{"(1, 1)", "(1, 2)"}})),
+      "");
+  EXPECT_EQ(
+      StatementReport(kPy, before,
+                      absl::StrReplaceAll(
+                          before, {{"        self.assertEqual(1, 1)\n", ""}})),
+      "  removed assertion at tools/foo_test.py:5 in test_a\n"
+      "    -         self.assertEqual(1, 1)\n");
+}
+
+// The header of a loop over an inline table is judged by its rows: a row
+// gained is free, a row lost is a finding, and the loop's own assertions,
+// unchanged, say nothing.
+TEST(WeakensStatements, ALoopTableGainingARowIsFreeAndLosingOneIsAFinding) {
+  std::string two =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2}) {\n"
+      "    EXPECT_GT(f(c), 0);\n"
+      "  }\n"
+      "}\n";
+  std::string three = absl::StrReplaceAll(two, {{"{1, 2}", "{1, 2, 3}"}});
+  std::string one = absl::StrReplaceAll(two, {{"{1, 2}", "{1}"}});
+  EXPECT_EQ(StatementReport(kCc, two, three), "");
+  EXPECT_EQ(StatementReport(kCc, two, one),
+            "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2}) {\n");
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in [\"a\", \"b\"]:\n"
+      "        self.assertTrue(f(x))\n";
+  EXPECT_EQ(
+      StatementReport(kPy, py,
+                      absl::StrReplaceAll(py, {{"\"b\"]", "\"b\", \"c\"]"}})),
+      "");
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{", \"b\"", ""}})),
+      "  removed assertion at tools/foo_test.py:2 in test_a\n"
+      "    -     for x in [\"a\", \"b\"]:\n");
+  // A loop over a name holds no rows, and a new name is a new header.
+  std::string named =
+      "TEST(P, U) {\n  for (int c : cases) {\n"
+      "    EXPECT_GT(f(c), 0);\n  }\n}\n";
+  EXPECT_EQ(StatementReport(kCc, named,
+                            absl::StrReplaceAll(named, {{"cases", "more"}})),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   for (int c : cases) {\n"
+            "    +   for (int c : more) {\n");
+}
+
+// A loop in a test case is judged by its header and rows whether or not its
+// body holds an assertion: a helper it calls may assert, so a row lost, a
+// table emptied or a bound made zero loosens the case. In a helper function
+// a loop with no assertion in it is no finding.
+TEST(WeakensStatements, ALoopInATestCaseIsJudgedWhateverItsBodyHolds) {
+  std::string braced =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2}) {\n"
+      "    Check(c);\n"
+      "  }\n"
+      "}\n";
+  std::string braceless =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2}) Check(c);\n"
+      "}\n";
+  EXPECT_EQ(
+      StatementReport(kCc, braced,
+                      absl::StrReplaceAll(braced, {{"{1, 2}", "{1, 2, 3}"}})),
+      "");
+  EXPECT_EQ(StatementReport(kCc, braced,
+                            absl::StrReplaceAll(braced, {{"{1, 2}", "{1}"}})),
+            "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2}) {\n");
+  EXPECT_EQ(StatementReport(kCc, braced,
+                            absl::StrReplaceAll(braced, {{"{1, 2}", "{}"}})),
+            "  removed assertion (2 times) at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2}) {\n");
+  EXPECT_EQ(StatementReport(kCc, braced,
+                            absl::StrReplaceAll(braced, {{"{1, 2}", "kNone"}})),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   for (int c : {1, 2}) {\n"
+            "    +   for (int c : kNone) {\n"
+            "  removed assertion (2 times) at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2}) {\n");
+  EXPECT_EQ(StatementReport(
+                kCc, braceless,
+                absl::StrReplaceAll(braceless, {{"{1, 2}", "{1, 2, 3}"}})),
+            "");
+  EXPECT_EQ(
+      StatementReport(kCc, braceless,
+                      absl::StrReplaceAll(braceless, {{"{1, 2}", "{1}"}})),
+      "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+      "    -   for (int c : {1, 2}) Check(c);\n");
+  EXPECT_EQ(StatementReport(kCc, braceless,
+                            absl::StrReplaceAll(braceless, {{"{1, 2}", "{}"}})),
+            "  removed assertion (2 times) at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2}) Check(c);\n");
+  EXPECT_EQ(
+      StatementReport(kCc, braceless,
+                      absl::StrReplaceAll(braceless, {{"{1, 2}", "kNone"}})),
+      "  changed expected value at dcfs/foo_test.cc:2\n"
+      "    -   for (int c : {1, 2}) Check(c);\n"
+      "    +   for (int c : kNone) Check(c);\n"
+      "  removed assertion (2 times) at dcfs/foo_test.cc:2 in P.U\n"
+      "    -   for (int c : {1, 2}) Check(c);\n");
+  std::string counted =
+      "TEST(P, U) {\n"
+      "  for (int i = 0; i < n; ++i) {\n"
+      "    Check(i);\n"
+      "  }\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, counted,
+                            absl::StrReplaceAll(counted, {{"i < n", "i < 0"}})),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   for (int i = 0; i < n; ++i) {\n"
+            "    +   for (int i = 0; i < 0; ++i) {\n");
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in [\"a\", \"b\"]:\n"
+      "        self.check(x)\n"
+      "    for y in xs:\n"
+      "        self.check(y)\n";
+  EXPECT_EQ(StatementReport(
+                kPy, py, absl::StrReplaceAll(py, {{"\"a\", \"b\"", "\"a\""}})),
+            "  removed assertion at tools/foo_test.py:2 in test_a\n"
+            "    -     for x in [\"a\", \"b\"]:\n");
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"in xs", "in ys"}})),
+      "  changed expected value at tools/foo_test.py:4\n"
+      "    -     for y in xs:\n"
+      "    +     for y in ys:\n");
+  // A helper's loop that asserts nothing is no finding, and a row gained in
+  // a case is free.
+  std::string helper =
+      "void Fill() {\n"
+      "  for (int c : {1, 2}) {\n"
+      "    Use(c);\n"
+      "  }\n"
+      "  for (int c : {1, 2}) Use(c);\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, helper,
+                            absl::StrReplaceAll(helper, {{"{1, 2}", "{1}"}})),
+            "");
+  std::string pyhelper =
+      "def fill():\n"
+      "    for x in [\"a\", \"b\"]:\n"
+      "        use(x)\n";
+  EXPECT_EQ(StatementReport(
+                kPy, pyhelper,
+                absl::StrReplaceAll(pyhelper, {{"\"a\", \"b\"", "\"a\""}})),
+            "");
+}
+
+// A streamed message is no part of the verdict; the call's arguments are.
+TEST(WeakensStatements, ARewordedStreamedMessageIsFree) {
+  EXPECT_EQ(CaseChange("  EXPECT_THAT(f(), IsEmpty()) << \"old\";",
+                       "  EXPECT_THAT(f(),\n              IsEmpty())\n"
+                       "      << \"new \" << f();"),
+            "");
+  EXPECT_EQ(CaseChange("  EXPECT_THAT(f(), IsEmpty()) << \"old\";",
+                       "  EXPECT_THAT(f(), SizeIs(1)) << \"new\";"),
+            ChangedText("  EXPECT_THAT(f(), IsEmpty()) << \"old\";",
+                        "  EXPECT_THAT(f(), SizeIs(1)) << \"new\";"));
+  EXPECT_EQ(CaseChange("  EXPECT_TRUE(a << b);", "  EXPECT_TRUE(a << c);"),
+            ChangedText("  EXPECT_TRUE(a << b);", "  EXPECT_TRUE(a << c);"));
+}
+
+// A deleted file is read as the old side against nothing: the helper it
+// holds loses its assertions, and a test case it holds is reported once, as
+// the deleted case it is.
+TEST(WeakensStatements,
+     ADeletedHelperFileIsAFindingAndItsCasesAreReportedOnce) {
+  EXPECT_EQ(StatementReport("test/qemu/guest/helper.cc",
+                            "void Check() {\n  EXPECT_EQ(y, 5);\n}\n", ""),
+            "  removed assertion at test/qemu/guest/helper.cc:2 in Check\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n"
+                            "  EXPECT_EQ(z, 5);\n}\n",
+                            ""),
+            "  deleted test case: P.U at dcfs/foo_test.cc:1\n"
+            "    - TEST(P, U) {\n");
+  EXPECT_EQ(StatementReport(kCc,
+                            "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"
+                            "void Check() {\n  EXPECT_EQ(z, 5);\n}\n",
+                            ""),
+            "  deleted test case: P.U at dcfs/foo_test.cc:1\n"
+            "    - TEST(P, U) {\n"
+            "  removed assertion at dcfs/foo_test.cc:5 in Check\n"
+            "    -   EXPECT_EQ(z, 5);\n");
+}
+
+// A bare assert is free only as an equality with a literal changed side.
+TEST(WeakensStatements, ABareAssertIsFreeOnlyAsAnEqualityOfALiteral) {
+  auto change = [](const std::string &from, const std::string &to) {
+    return StatementReport(kPy, absl::StrCat("def test_a(self):\n", from, "\n"),
+                           absl::StrCat("def test_a(self):\n", to, "\n"));
+  };
+  auto changed = [](const std::string &from, const std::string &to) {
+    return absl::StrCat(
+        "  changed expected value at tools/foo_test.py:2\n    - ", from,
+        "\n    + ", to, "\n");
+  };
+  EXPECT_EQ(change("    assert got == 5", "    assert got == 6"), "");
+  EXPECT_EQ(change("    assert 'a' == got", "    assert 'b' == got"), "");
+  EXPECT_EQ(change("    assert got >= 5", "    assert got >= 6"),
+            changed("    assert got >= 5", "    assert got >= 6"));
+  EXPECT_EQ(change("    assert got == f(5)", "    assert got == f(6)"),
+            changed("    assert got == f(5)", "    assert got == f(6)"));
+  EXPECT_EQ(change("    assert got == 5", "    assert other == 5"),
+            changed("    assert got == 5", "    assert other == 5"));
+  EXPECT_EQ(change("    assert got", "    assert other"),
+            changed("    assert got", "    assert other"));
+  EXPECT_EQ(
+      change("    assert ok and got == 5", "    assert ok and got == 6"),
+      changed("    assert ok and got == 5", "    assert ok and got == 6"));
+  EXPECT_EQ(change("    assert got == 5, 'a'", "    assert got == 5, 'b'"),
+            changed("    assert got == 5, 'a'", "    assert got == 5, 'b'"));
+  EXPECT_EQ(change("    assert got != 5", "    assert got != 6"),
+            changed("    assert got != 5", "    assert got != 6"));
+}
+
+// A test case whose key changes without its identity (a Python class
+// renamed) is no deleted case, so its statements are lost one by one.
+TEST(WeakensStatements, ARenamedPythonClassLosesItsStatements) {
+  std::string before =
+      "class FooTest(unittest.TestCase):\n"
+      "    def test_x(self):\n"
+      "        self.assertEqual(f(), 5)\n";
+  EXPECT_EQ(
+      StatementReport(kPy, before,
+                      absl::StrReplaceAll(before, {{"FooTest", "BarTest"},
+                                                   {"assertEqual(f(), 5)",
+                                                    "assertGreater(f(), 0)"}})),
+      "  removed assertion at tools/foo_test.py:3 in FooTest.test_x\n"
+      "    -         self.assertEqual(f(), 5)\n");
+}
+
+// A directive ends the text before it: the case after it keeps its own key.
+TEST(WeakensStatements, ADirectiveAboveACaseDoesNotChangeItsKey) {
+  std::string before =
+      "#ifdef __linux__\n"
+      "TEST(S, A) {\n  EXPECT_EQ(y, 5);\n}\n"
+      "#endif\n"
+      "#if X\n"
+      "TEST(S, B) {\n  EXPECT_EQ(z, 5);\n}\n"
+      "#endif\n";
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(
+                                before, {{"EQ(y", "GE(y"}, {"EQ(z", "GE(z"}})),
+            "  changed expected value at dcfs/foo_test.cc:3\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "    +   EXPECT_GE(y, 5);\n"
+            "  changed expected value at dcfs/foo_test.cc:8\n"
+            "    -   EXPECT_EQ(z, 5);\n"
+            "    +   EXPECT_GE(z, 5);\n");
+  // A statement moved from one case to the other is lost from the first.
+  EXPECT_EQ(StatementReport(
+                kCc, before,
+                absl::StrReplaceAll(
+                    before, {{"  EXPECT_EQ(y, 5);\n", ""},
+                             {"EXPECT_EQ(z, 5);\n",
+                              "EXPECT_EQ(z, 5);\n  EXPECT_EQ(y, 5);\n"}})),
+            "  removed assertion at dcfs/foo_test.cc:3 in S.A\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A semicolon inside parentheses ends nothing: an `if` with an init
+// statement keeps its condition, a `for` header is judged by its table only.
+TEST(WeakensStatements, ASemicolonInParenthesesKeepsTheHeader) {
+  std::string before =
+      "TEST(P, U) {\n"
+      "  if (auto s = F(); s.ok()) {\n"
+      "    EXPECT_EQ(y, 5);\n"
+      "  }\n"
+      "  for (int i = 0; i < n; ++i) {\n"
+      "    EXPECT_EQ(z, 5);\n"
+      "  }\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"i < n", "i < 0"}})),
+            "  changed expected value at dcfs/foo_test.cc:5\n"
+            "    -   for (int i = 0; i < n; ++i) {\n"
+            "    +   for (int i = 0; i < 0; ++i) {\n");
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"F()", "G()"}})),
+            "  changed expected value at dcfs/foo_test.cc:3\n"
+            "    -     EXPECT_EQ(y, 5);\n"
+            "    +     EXPECT_EQ(y, 5);\n");
+}
+
+// An else block carries the condition it negates, an else-if chain all of
+// them, in both languages.
+TEST(WeakensStatements, AnElseCarriesItsIfCondition) {
+  std::string cc =
+      "TEST(P, U) {\n"
+      "  if (Mode() == 1) {\n"
+      "    Use();\n"
+      "  } else if (other) {\n"
+      "    Use();\n"
+      "  } else {\n"
+      "    EXPECT_EQ(y, 5);\n"
+      "  }\n"
+      "}\n";
+  std::string changed =
+      "  changed expected value at dcfs/foo_test.cc:7\n"
+      "    -     EXPECT_EQ(y, 5);\n"
+      "    +     EXPECT_EQ(y, 5);\n";
+  EXPECT_EQ(StatementReport(kCc, cc,
+                            absl::StrReplaceAll(cc, {{"Mode() == 1", "true"}})),
+            changed);
+  EXPECT_EQ(StatementReport(kCc, cc,
+                            absl::StrReplaceAll(cc, {{"(other)", "(true)"}})),
+            changed);
+  std::string py =
+      "def test_a(self):\n"
+      "    if mode == 1:\n"
+      "        use()\n"
+      "    elif other:\n"
+      "        use()\n"
+      "    else:\n"
+      "        self.assertEqual(f(), 5)\n";
+  std::string py_changed =
+      "  changed expected value at tools/foo_test.py:7\n"
+      "    -         self.assertEqual(f(), 5)\n"
+      "    +         self.assertEqual(f(), 5)\n";
+  EXPECT_EQ(StatementReport(kPy, py,
+                            absl::StrReplaceAll(py, {{"mode == 1", "True"}})),
+            py_changed);
+  EXPECT_EQ(StatementReport(
+                kPy, py, absl::StrReplaceAll(py, {{"elif other", "elif 1"}})),
+            py_changed);
+}
+
+// Text that is not code is read as removed: the body of an `#if 0` (its
+// `#else` is live) and a block comment, whose apostrophe opens no literal.
+TEST(WeakensStatements, DeadAndCommentedTextIsNotRead) {
+  std::string before =
+      "TEST(P, U) {\n"
+      "#if 0\n"
+      "  EXPECT_EQ(a, 1);\n"
+      "#if Y\n"
+      "  EXPECT_EQ(b, 1);\n"
+      "#endif\n"
+      "#endif\n"
+      "  /* don't */ EXPECT_EQ(y, 5);\n"
+      "#if 0\n"
+      "  Dead();\n"
+      "#else\n"
+      "  EXPECT_EQ(z, 5);\n"
+      "#endif\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, before,
+                absl::StrReplaceAll(before, {{"  EXPECT_EQ(a, 1);\n", ""},
+                                             {"EXPECT_EQ(b, 1)", "Use()"}})),
+            "");
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"EQ(y", "GE(y"}})),
+            "  changed expected value at dcfs/foo_test.cc:8\n"
+            "    -   /* don't */ EXPECT_EQ(y, 5);\n"
+            "    +   /* don't */ EXPECT_GE(y, 5);\n");
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"EQ(z", "GE(z"}})),
+            "  changed expected value at dcfs/foo_test.cc:12\n"
+            "    -   EXPECT_EQ(z, 5);\n"
+            "    +   EXPECT_GE(z, 5);\n");
+}
+
+// TRUE and FALSE of an `ok()` swap freely, as of any other argument.
+TEST(WeakensStatements, ATrueOfOkSwapsWithFalseOfOk) {
+  EXPECT_EQ(CaseChange("  EXPECT_TRUE(s.ok());", "  EXPECT_FALSE(s.ok());"),
+            "");
+  EXPECT_EQ(CaseChange("  EXPECT_FALSE(s.ok());", "  EXPECT_THAT(s, IsOk());"),
+            "");
+}
+
+// A TYPED_TEST_P is a case: its statements and its deletion are read.
+TEST(WeakensStatements, ATypedTestPIsACase) {
+  std::string before = "TYPED_TEST_P(S, A) {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"EQ(y", "GE(y"}})),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "    +   EXPECT_GE(y, 5);\n");
+  EXPECT_EQ(
+      StatementReport(kCc, before + "TEST(P, U) {\n}\n", "TEST(P, U) {\n}\n"),
+      "  deleted test case: S.A at dcfs/foo_test.cc:1\n"
+      "    - TYPED_TEST_P(S, A) {\n");
+}
+
+// Unusual headers, tables and branches the readers meet.
+TEST(WeakensStatements, UnusualLoopsAndBranchesReadAsTheyAre) {
+  // Brackets before the colon, a scope in the type, nested rows, a table
+  // that is more than a table, an else with no block before it.
+  std::string cc =
+      "TEST(P, U) {\n"
+      "  for (auto [a, b] : cases) {\n"
+      "    EXPECT_EQ(a, 1);\n"
+      "  }\n"
+      "  for (std::string c : {f(1, 2), f(3, 4)}) {\n"
+      "    EXPECT_EQ(c, 1);\n"
+      "  }\n"
+      "  if (a) Use();\n"
+      "  else {\n"
+      "    EXPECT_EQ(y, 5);\n"
+      "  }\n"
+      "}\n"
+      "const char *kRows[] = {\n  \"a\",\n  \"b\",\n};\n";
+  EXPECT_EQ(
+      StatementReport(kCc, cc,
+                      absl::StrReplaceAll(cc, {{"f(3, 4)", "f(3, 4), f(5, 6)"},
+                                               {"(y, 5)", "(y, 6)"},
+                                               {"  \"b\",\n", ""}})),
+      "");
+  EXPECT_EQ(StatementReport(
+                kCc, cc,
+                absl::StrReplaceAll(cc, {{"{f(1, 2), f(3, 4)}", "{f(1, 2)}"}})),
+            "  removed assertion at dcfs/foo_test.cc:5 in P.U\n"
+            "    -   for (std::string c : {f(1, 2), f(3, 4)}) {\n");
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in [\"a\"] + extra:\n"
+      "        self.assertTrue(x)\n"
+      "    for y in ys:\n"
+      "        use()\n"
+      "    else:\n"
+      "        assert a == b == c\n"
+      "        assert a <= 5\n";
+  EXPECT_EQ(
+      StatementReport(kPy, py,
+                      absl::StrReplaceAll(py, {{"[\"a\"]", "[\"b\"]"}})),
+      "");  // Two comparisons, or one that is no equality, are never free.
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"== c", "== d"}})),
+      "  changed expected value at tools/foo_test.py:7\n"
+      "    -         assert a == b == c\n"
+      "    +         assert a == b == d\n");
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"<= 5", "<= 6"}})),
+      "  changed expected value at tools/foo_test.py:8\n"
+      "    -         assert a <= 5\n"
+      "    +         assert a <= 6\n");
+}
+
+// A directive's dead branch may end with an `#elif` or never end, a block
+// comment may never close, and a deleted file may end with no newline.
+TEST(WeakensStatements, DeadBranchesAndCommentsMayBeUnterminated) {
+  std::string before =
+      "TEST(P, U) {\n"
+      "#if 0\n"
+      "  EXPECT_EQ(a, 1);\n"
+      "#elif Y\n"
+      "  EXPECT_EQ(z, 5);\n"
+      "#endif\n"
+      "}\n"
+      "TEST(P, V) {\n"
+      "  EXPECT_EQ(y, 5);\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"EQ(z", "GE(z"}})),
+            "  changed expected value at dcfs/foo_test.cc:5\n"
+            "    -   EXPECT_EQ(z, 5);\n"
+            "    +   EXPECT_GE(z, 5);\n");
+  EXPECT_EQ(StatementReport(kCc, before + "#if 0\nTEST(P, W) {\n",
+                            before + "#if 0\nTEST(P, W) { EXPECT_EQ(q, 1);\n"),
+            "");
+  EXPECT_EQ(
+      StatementReport(
+          kCc, before + "/* open\n",
+          absl::StrReplaceAll(before, {{"(a, 1)", "(a, 2)"}}) + "/* open\n"),
+      "");
+  EXPECT_EQ(StatementReport("test/qemu/guest/helper.cc",
+                            "void Check() {\n  EXPECT_EQ(y, 5);\n}", ""),
+            "  removed assertion at test/qemu/guest/helper.cc:2 in Check\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A table row that names an assertion inside a literal is no statement: the
+// line pairing judges the row, as it does any quoted line.
+TEST(WeakensStatements, ARowThatNamesAnAssertionInALiteralIsJudgedByLine) {
+  std::string rows =
+      "const char *kRows[][2] = {\n"
+      "    {\"EXPECT_EQ(a, 1);\", \"EXPECT_GE(a, 1);\"},\n"
+      "    \"  EXPECT_EQ(y, 5);\",\n"
+      "};\n";
+  EXPECT_EQ(
+      StatementReport(
+          kCc, rows,
+          absl::StrReplaceAll(rows, {{"EXPECT_EQ(a, 1)", "EXPECT_EQ(a, 2)"},
+                                     {"EXPECT_EQ(y, 5)", "EXPECT_EQ(y, 6)"}})),
+      "  changed expected value at dcfs/foo_test.cc:2\n"
+      "    -     {\"EXPECT_EQ(a, 1);\", \"EXPECT_GE(a, 1);\"},\n"
+      "    +     {\"EXPECT_EQ(a, 2);\", \"EXPECT_GE(a, 1);\"},\n"
+      "  changed expected value at dcfs/foo_test.cc:3\n"
+      "    -     \"  EXPECT_EQ(y, 5);\",\n"
+      "    +     \"  EXPECT_EQ(y, 6);\",\n");
+}
+
+// A macro whose body wraps an assertion is a function of its own, named
+// after the macro: what its body asserts is judged like a helper's.
+TEST(WeakensStatements, AMacroBodyThatWrapsAnAssertionIsJudged) {
+  std::string one =
+      "#define CHECK_X(v) EXPECT_EQ(v, 1)\n"
+      "TEST(P, U) {\n  CHECK_X(a);\n}\n";
+  EXPECT_EQ(
+      StatementReport(kCc, one, absl::StrReplaceAll(one, {{"EQ(v", "GE(v"}})),
+      "  changed expected value at dcfs/foo_test.cc:1\n"
+      "    - #define CHECK_X(v) EXPECT_EQ(v, 1)\n"
+      "    + #define CHECK_X(v) EXPECT_GE(v, 1)\n");
+  EXPECT_EQ(StatementReport(
+                kCc, one,
+                absl::StrReplaceAll(one, {{"EXPECT_EQ(v, 1)", "(void)(v)"}})),
+            "  removed assertion at dcfs/foo_test.cc:1 in #define CHECK_X\n"
+            "    - #define CHECK_X(v) EXPECT_EQ(v, 1)\n");
+  // A literal changed in the body is as free as in a function.
+  EXPECT_EQ(
+      StatementReport(kCc, one, absl::StrReplaceAll(one, {{"v, 1", "v, 2"}})),
+      "");
+  std::string several =
+      "#define EXPECT_ROUNDTRIP(x) \\\n"
+      "  do { \\\n"
+      "    EXPECT_EQ(Decode(Encode(x)), x); \\\n"
+      "    EXPECT_TRUE(Valid(x)); \\\n"
+      "  } while (0)\n"
+      "TEST(P, U) {\n  EXPECT_ROUNDTRIP(a);\n}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, several,
+                absl::StrReplaceAll(
+                    several, {{"EXPECT_TRUE(Valid(x))", "EXPECT_TRUE(true)"}})),
+            "  changed expected value at dcfs/foo_test.cc:4\n"
+            "    -     EXPECT_TRUE(Valid(x)); \\\n"
+            "    +     EXPECT_TRUE(true); \\\n");
+  // The statements after the macro are the next function's: a macro without
+  // a semicolon ends where its definition does.
+  EXPECT_EQ(StatementReport(kCc, one + "EXPECT_EQ(b, 1);\n",
+                            absl::StrReplaceAll(one + "EXPECT_EQ(b, 1);\n",
+                                                {{"EQ(b", "GE(b"}})),
+            "  changed expected value at dcfs/foo_test.cc:5\n"
+            "    - EXPECT_EQ(b, 1);\n"
+            "    + EXPECT_GE(b, 1);\n");
+  // A macro whose body calls a macro is judged whole: what it wraps is not
+  // read, so any change of the body is a finding, a layout change none.
+  std::string helper =
+      "#define CHECK_Y(v) CHECK_X(v)\n"
+      "TEST(P, U) {\n  CHECK_Y(a);\n}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, helper,
+                absl::StrReplaceAll(helper, {{"CHECK_X(v)", "(void)(v)"}})),
+            "  removed assertion at dcfs/foo_test.cc:1 in #define CHECK_Y\n"
+            "    - #define CHECK_Y(v) CHECK_X(v)\n");
+  EXPECT_EQ(StatementReport(
+                kCc, helper,
+                absl::StrReplaceAll(helper, {{"CHECK_X(v)", "CHECK_Z(v)"}})),
+            "  changed expected value at dcfs/foo_test.cc:1\n"
+            "    - #define CHECK_Y(v) CHECK_X(v)\n"
+            "    + #define CHECK_Y(v) CHECK_Z(v)\n");
+  EXPECT_EQ(StatementReport(
+                kCc, helper,
+                absl::StrReplaceAll(helper, {{"CHECK_X(v)", "CHECK_X( v )"}})),
+            "");
+  // A macro whose body calls anything is judged whole, a lowercase call
+  // too.
+  std::string low =
+      "#define LOW(v) use(v)\n"
+      "TEST(P, U) {\n  LOW(a);\n}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, low, absl::StrReplaceAll(low, {{"use(v)", "(void)(v)"}})),
+            "  removed assertion at dcfs/foo_test.cc:1 in #define LOW\n"
+            "    - #define LOW(v) use(v)\n");
+  // A name that is a parameter of the macro, followed by a parenthesis, is
+  // a declarator or a call of an argument, no call of something else; a
+  // body that calls one and something else is still judged whole.
+  std::string declare =
+      "#define DECLARE(name, ...) absl::Status name(__VA_ARGS__)\n"
+      "TEST(P, U) {\n  EXPECT_EQ(a, 1);\n}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, declare,
+                absl::StrReplaceAll(declare, {{"absl::Status", "Status"}})),
+            "");
+  EXPECT_EQ(
+      StatementReport(kCc, declare,
+                      absl::StrReplaceAll(
+                          declare, {{"#define DECLARE(name, ...) absl::Status "
+                                     "name(__VA_ARGS__)\n",
+                                     ""}})),
+      "");
+  std::string run =
+      "#define RUN(f, v) f(Check(v))\n"
+      "TEST(P, U) {\n  RUN(g, a);\n}\n";
+  EXPECT_EQ(StatementReport(
+                kCc, run, absl::StrReplaceAll(run, {{"f(Check(v))", "f(v)"}})),
+            "  removed assertion at dcfs/foo_test.cc:1 in #define RUN\n"
+            "    - #define RUN(f, v) f(Check(v))\n");
+  // A body that calls nothing is not judged: a constant redefined is no
+  // assertion, and nothing in this check judges it.
+  std::string plain =
+      "#define EXPR(v) (v)\n#define kLimit 5\n"
+      "TEST(P, U) {\n  EXPECT_LT(a, kLimit);\n}\n";
+  EXPECT_EQ(
+      StatementReport(kCc, plain,
+                      absl::StrReplaceAll(
+                          plain, {{"(v)\n", "0\n"}, {"kLimit 5", "kLimit 6"}})),
+      "");
+}
+
+// What a condition of the preprocessor guards is part of a statement's text,
+// whether it is the `#if 0` the reader once left out or any other: a case put
+// into one has all its statements changed.
+TEST(WeakensStatements, AConditionOfThePreprocessorGuardsTheStatementsInIt) {
+  std::string plain = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  for (std::string_view condition :
+       {"#ifdef NEVER_DEFINED", "#if false", "#if (0)", "#if 0 && X",
+        "#ifndef __linux__", "#if !defined(__linux__)"}) {
+    EXPECT_EQ(StatementReport(kCc, plain,
+                              absl::StrCat(condition, "\n", plain, "#endif\n")),
+              "  changed expected value at dcfs/foo_test.cc:2\n"
+              "    -   EXPECT_EQ(y, 5);\n"
+              "    +   EXPECT_EQ(y, 5);\n")
+        << condition;
+  }
+  // The same condition on both sides is free, whatever its layout.
+  EXPECT_EQ(StatementReport(kCc, "#if  X&&Y\n" + plain + "#endif\n",
+                            "#if X && Y\n" + plain + "#endif\n"),
+            "");
+  // The same goes for a statement inside a function, and one that moves
+  // from a branch to the other loses the condition it was under.
+  std::string inside =
+      "TEST(P, U) {\n"
+      "#ifdef A\n"
+      "  EXPECT_EQ(y, 5);\n"
+      "#else\n"
+      "  EXPECT_EQ(z, 5);\n"
+      "#endif\n"
+      "}\n";
+  EXPECT_EQ(
+      StatementReport(kCc, inside,
+                      absl::StrReplaceAll(inside, {{"ifdef A", "ifdef B"}})),
+      "  changed expected value at dcfs/foo_test.cc:3\n"
+      "    -   EXPECT_EQ(y, 5);\n"
+      "    +   EXPECT_EQ(y, 5);\n"
+      "  changed expected value at dcfs/foo_test.cc:5\n"
+      "    -   EXPECT_EQ(z, 5);\n"
+      "    +   EXPECT_EQ(z, 5);\n");
+  std::string swapped =
+      "TEST(P, U) {\n"
+      "#ifdef A\n"
+      "  EXPECT_EQ(z, 5);\n"
+      "#else\n"
+      "  EXPECT_EQ(y, 5);\n"
+      "#endif\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, inside, swapped),
+            "  changed expected value at dcfs/foo_test.cc:3\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "    +   EXPECT_EQ(z, 5);\n"
+            "  changed expected value at dcfs/foo_test.cc:5\n"
+            "    -   EXPECT_EQ(z, 5);\n"
+            "    +   EXPECT_EQ(y, 5);\n");
+  // A statement in both an `#if` and an `if` has both guards, in the order
+  // they open: moving the `if` out of the `#if` changes it.
+  std::string both =
+      "TEST(P, U) {\n"
+      "#ifdef A\n"
+      "  if (b) {\n"
+      "    EXPECT_EQ(y, 5);\n"
+      "  }\n"
+      "#endif\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, both,
+                            absl::StrReplaceAll(
+                                both, {{"#ifdef A\n", ""}, {"#endif\n", ""}})),
+            "  changed expected value at dcfs/foo_test.cc:4\n"
+            "    -     EXPECT_EQ(y, 5);\n"
+            "    +     EXPECT_EQ(y, 5);\n");
+}
+
+// A loop put around an assertion is a guard: it may never run. A loop that
+// is on both sides stays out of the statement's text, whatever its header
+// says, and its inline table is judged by its rows.
+TEST(WeakensStatements, ALoopNewlyAroundAnAssertionIsAFinding) {
+  std::string plain = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  std::string moved =
+      "  changed expected value at dcfs/foo_test.cc:2\n"
+      "    -   EXPECT_EQ(y, 5);\n"
+      "    +     EXPECT_EQ(y, 5);\n";
+  for (std::string_view header :
+       {"for (int i = 0; i < 0; ++i)", "for (int c : std::vector<int>{})",
+        "for (int c : {})", "while (false)"}) {
+    EXPECT_EQ(
+        StatementReport(kCc, plain,
+                        absl::StrCat("TEST(P, U) {\n  ", header,
+                                     " {\n    EXPECT_EQ(y, 5);\n  }\n}\n")),
+        moved)
+        << header;
+  }
+  EXPECT_EQ(
+      StatementReport(kCc, plain,
+                      "TEST(P, U) {\n  do {\n    EXPECT_EQ(y, 5);\n  } while "
+                      "(false);\n}\n"),
+      moved);
+  // A braceless loop is a loop, and its text holds no row of its own.
+  EXPECT_EQ(StatementReport(kCc, plain,
+                            "TEST(P, U) {\n  for (int i = 0; i < 0; ++i)\n"
+                            "    EXPECT_EQ(y, 5);\n}\n"),
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "    +     EXPECT_EQ(y, 5);\n");
+  // A loop around one of two assertions leaves the other as it was.
+  EXPECT_EQ(
+      StatementReport(
+          kCc, "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n  EXPECT_EQ(z, 5);\n}\n",
+          "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n  for (int c : {})\n"
+          "    EXPECT_EQ(z, 5);\n}\n"),
+      "  changed expected value at dcfs/foo_test.cc:3\n"
+      "    -   EXPECT_EQ(z, 5);\n"
+      "    +     EXPECT_EQ(z, 5);\n");
+  std::string py = "def test_a(self):\n    self.assertTrue(x)\n";
+  for (std::string_view header : {"for _ in range(0):", "for _ in []:"}) {
+    EXPECT_EQ(StatementReport(kPy, py,
+                              absl::StrCat("def test_a(self):\n    ", header,
+                                           "\n        self.assertTrue(x)\n")),
+              "  changed expected value at tools/foo_test.py:2\n"
+              "    -     self.assertTrue(x)\n"
+              "    +         self.assertTrue(x)\n")
+        << header;
+  }
+}
+
+// A loop that was there stays out of the text: a braceless one as a braced
+// one, in either language, and a row of its table is judged either way.
+TEST(WeakensStatements, ALoopOnBothSidesIsNoGuardAndItsRowsAreJudged) {
+  std::string braceless =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2})\n"
+      "    EXPECT_GT(f(c), 0);\n"
+      "  for (int i = 0; i < n; ++i) EXPECT_EQ(z, 5);\n"
+      "}\n";
+  EXPECT_EQ(
+      StatementReport(kCc, braceless,
+                      absl::StrReplaceAll(braceless, {{"{1, 2}", "{1, 2, 3}"},
+                                                      {"i < n", "i < n + 1"}})),
+      "  changed expected value at dcfs/foo_test.cc:4\n"
+      "    -   for (int i = 0; i < n; ++i) EXPECT_EQ(z, 5);\n"
+      "    +   for (int i = 0; i < n + 1; ++i) EXPECT_EQ(z, 5);\n");
+  EXPECT_EQ(StatementReport(
+                kCc, braceless,
+                absl::StrReplaceAll(braceless, {{"{1, 2}", "{1, 2, 3}"}})),
+            "");
+  EXPECT_EQ(
+      StatementReport(kCc, braceless,
+                      absl::StrReplaceAll(braceless, {{"{1, 2}", "{1}"}})),
+      "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+      "    -   for (int c : {1, 2})\n"
+      "          EXPECT_GT(f(c), 0);\n");
+  // A loop around a loop is still two loops, and one inside a branch.
+  std::string nested =
+      "TEST(P, U) {\n"
+      "  if (a) for (int c : {1, 2}) for (int d : {3}) EXPECT_GT(c, d);\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, nested,
+                            absl::StrReplaceAll(nested, {{"{3}", "{3, 4}"}})),
+            "");
+  EXPECT_EQ(StatementReport(kCc, nested,
+                            absl::StrReplaceAll(nested, {{"{3}", "{}"}})),
+            "  removed assertion at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   if (a) for (int c : {1, 2}) for (int d : {3}) "
+            "EXPECT_GT(c, d);\n");
+  EXPECT_EQ(StatementReport(
+                kCc, nested,
+                absl::StrReplaceAll(nested, {{"for (int c : {1, 2}) ", ""}})),
+            "  removed assertion (3 times) at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   if (a) for (int c : {1, 2}) for (int d : {3}) "
+            "EXPECT_GT(c, d);\n"
+            "  changed expected value at dcfs/foo_test.cc:2\n"
+            "    -   if (a) for (int c : {1, 2}) for (int d : {3}) "
+            "EXPECT_GT(c, d);\n"
+            "    +   if (a) for (int d : {3}) EXPECT_GT(c, d);\n");
+}
+
+// The report of a commit that changes two files, dcfs/a_test.cc and
+// dcfs/b_test.cc (`a` and `b` are their contents before and after), when the
+// BUILD file of the package at the tip reads `build` (empty: none).
+struct TwoFiles {
+  TwoFiles(std::string a_before, std::string a_after, std::string b_before,
+           std::string b_after)
+      : a_before(std::move(a_before)),
+        a_after(std::move(a_after)),
+        b_before(std::move(b_before)),
+        b_after(std::move(b_after)) {}
+
+  std::string a_before;
+  std::string a_after;
+  std::string b_before;
+  std::string b_after;
+};
+
+struct NamedFile {
+  NamedFile(std::string_view path, std::string before, std::string after)
+      : path(path), before(std::move(before)), after(std::move(after)) {}
+
+  std::string_view path;
+  std::string before;
+  std::string after;
+};
+
+ScriptedRunner FilesRunner(const std::vector<NamedFile> &files,
+                           const std::string &build, std::string_view package) {
+  std::string diff;
+  for (const NamedFile &file : files) {
+    absl::StrAppend(&diff, UnifiedDiff(file.path, file.before, file.after));
+  }
+  ScriptedRunner runner = TwoCommits(diff, "1.1: move\n");
+  for (const NamedFile &file : files) {
+    runner.answers[ShowFile(true, file.path)] =
+        file.before.empty() ? NoSuchPath(true, file.path)
+                            : Exit(0, file.before);
+    runner.answers[ShowFile(false, file.path)] =
+        file.after.empty() ? NoSuchPath(false, file.path) : Exit(0, file.after);
+  }
+  for (std::string_view candidate :
+       {"dcfs/BUILD.bazel", "BUILD.bazel", "tools/BUILD.bazel"}) {
+    runner.answers[absl::StrCat("git show ", kLast, ":", candidate)] =
+        build.empty() || candidate != package
+            ? Exit(kFatal, absl::StrCat("fatal: path '", candidate,
+                                        "' does not exist in '", kLast, "'\n"))
+            : Exit(0, build);
+  }
+  return runner;
+}
+
+ScriptedRunner TwoFileRunner(const TwoFiles &files, const std::string &build,
+                             std::string_view package, std::string_view a,
+                             std::string_view b) {
+  return FilesRunner(
+      {{a, files.a_before, files.a_after}, {b, files.b_before, files.b_after}},
+      build, package);
+}
+
+std::string TwoFileReport(const TwoFiles &files, const std::string &build,
+                          std::string_view package = "dcfs/BUILD.bazel",
+                          std::string_view a = "dcfs/a_test.cc",
+                          std::string_view b = "dcfs/b_test.cc") {
+  ScriptedRunner runner = TwoFileRunner(files, build, package, a, b);
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return "";
+  return ReportText(report->commits[0].findings);
+}
+
+constexpr char kBuilt[] =
+    "cc_test(\n    name = \"b_test\",\n    srcs = [\"b_test.cc\"],\n)\n";
+
+// A case that moves to a file a test builds is judged against its copy there.
+TEST(WeakensStatements, ACaseMovedToABuiltFileIsJudgedAgainstItsCopy) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n  EXPECT_EQ(z, 5);\n}\n";
+  std::string keep = "TEST(P, V) {\n  EXPECT_EQ(x, 1);\n}\n";
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two}, kBuilt), "");
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "",
+                           absl::StrReplaceAll(two, {{"EQ(y", "GE(y"}})},
+                          kBuilt),
+            "  changed expected value at dcfs/a_test.cc:5\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "    +   EXPECT_GE(y, 5);\n");
+  EXPECT_EQ(TwoFileReport(
+                {keep + two, keep, "", "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n"},
+                kBuilt),
+            "  removed assertion at dcfs/a_test.cc:6 in P.U\n"
+            "    -   EXPECT_EQ(z, 5);\n");
+  // The copy may be written with a free equivalence, in a helper as well.
+  EXPECT_EQ(
+      TwoFileReport({"void Check() {\n  ASSERT_EQ(y, 5);\n}\n" + keep, keep, "",
+                     "void Check() {\n  EXPECT_THAT(y, Eq(5));\n}\n"},
+                    kBuilt),
+      "");
+}
+
+// The same case moved to a file no test rule names is as lost as it was.
+TEST(WeakensStatements, ACaseMovedToAFileNoTestBuildsIsLost) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n  EXPECT_EQ(z, 5);\n}\n";
+  std::string keep = "TEST(P, V) {\n  EXPECT_EQ(x, 1);\n}\n";
+  std::string lost =
+      "  removed assertion at dcfs/a_test.cc:5 in P.U\n"
+      "    -   EXPECT_EQ(y, 5);\n"
+      "  removed assertion at dcfs/a_test.cc:6 in P.U\n"
+      "    -   EXPECT_EQ(z, 5);\n";
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two}, ""), lost);
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two},
+                          "cc_library(\n    name = \"b_test\",\n"
+                          "    srcs = [\"b_test.cc\"],\n)\n"),
+            lost);
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two},
+                          "cc_test(\n    name = \"t\",\n"
+                          "    srcs = [\"a_test.cc\"],\n"
+                          "    data = [\"b_test.cc\"],\n)\n"),
+            lost);
+  // A file that had the function already received no move of it.
+  std::string check = "void Check() {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(TwoFileReport({keep + check, keep, check, check + keep}, kBuilt),
+            "  removed assertion at dcfs/a_test.cc:5 in Check\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A package's BUILD file names its sources as labels or from a parent
+// directory, and a macro whose name ends _test is a test rule.
+TEST(WeakensStatements, TheSourcesOfATestRuleAreReadFromItsPackage) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  std::string keep = "TEST(P, V) {\n  EXPECT_EQ(x, 1);\n}\n";
+  for (std::string_view srcs :
+       {R"([":b_test.cc"])", R"(["//dcfs:b_test.cc"])",
+        R"(["x.cc"] + ["b_test.cc"])", R"(select({"//a": ["b_test.cc"]}))"}) {
+    EXPECT_EQ(TwoFileReport(
+                  {keep + two, keep, "", two},
+                  absl::StrCat("dcfs_test(name = \"t\", srcs = ", srcs, ")\n")),
+              "")
+        << srcs;
+  }
+  EXPECT_EQ(
+      TwoFileReport({keep + two, keep, "", two},
+                    "load(\"x\", \"y\")\ncc_test(\n    name = \"t\",\n"
+                    "    srcs = [\"a_test.cc\"],\n    size = \"small\",\n)\n"
+                    "cc_test(\n    name = \"u\",\n"
+                    "    srcs = [\"b_test.cc\"],\n)\n"),
+      "");
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two},
+                          "cc_test(\n    name = \"t\",\n"
+                          "    srcs = [\"a_test.cc\"],\n)\n"),
+            "  removed assertion at dcfs/a_test.cc:5 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+  // A package at the root of the tree names its sources by their path.
+  EXPECT_EQ(
+      TwoFileReport({keep + two, keep, "", two},
+                    "cc_test(name = \"t\", srcs = [\"dcfs/b_test.cc\"])\n",
+                    "BUILD.bazel"),
+      "");
+  EXPECT_EQ(TwoFileReport({keep + two, keep, "", two},
+                          "cc_test(name = \"t\", srcs = [\"b_test.cc\"])\n",
+                          "BUILD.bazel"),
+            "  removed assertion at dcfs/a_test.cc:5 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A whole test file that is moved or renamed to a built file loses nothing,
+// in either language; one renamed to a file no rule names loses it all.
+TEST(WeakensStatements, ARenamedTestFileIsJudgedAgainstItsCopy) {
+  std::string cc = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(TwoFileReport({cc, "", "", cc}, kBuilt), "");
+  EXPECT_EQ(TwoFileReport({cc, "", "", cc},
+                          "cc_test(name = \"t\", srcs = [\"c_test.cc\"])\n"),
+            "  removed assertion at dcfs/a_test.cc:2 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+  std::string py =
+      "class T(unittest.TestCase):\n"
+      "    def test_a(self):\n"
+      "        self.assertEqual(f(), 5)\n";
+  std::string built = "py_test(name = \"t\", srcs = [\"b_test.py\"])\n";
+  EXPECT_EQ(TwoFileReport({py, "", "", py}, built, "tools/BUILD.bazel",
+                          "tools/a_test.py", "tools/b_test.py"),
+            "");
+  EXPECT_EQ(
+      TwoFileReport({py, "", "",
+                     absl::StrReplaceAll(py, {{"5", "6"}, {"Equal", "True"}})},
+                    built, "tools/BUILD.bazel", "tools/a_test.py",
+                    "tools/b_test.py"),
+      "  changed expected value at tools/a_test.py:3\n"
+      "    -         self.assertEqual(f(), 5)\n"
+      "    +         self.assertTrue(f(), 6)\n");
+}
+
+// A BUILD file that cannot be read is no verdict.
+TEST(WeakensStatements, AnUnreadableBuildFileIsAnError) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  ScriptedRunner runner =
+      TwoFileRunner({two, "", "", two}, "", "dcfs/BUILD.bazel",
+                    "dcfs/a_test.cc", "dcfs/b_test.cc");
+  runner.answers.erase(absl::StrCat("git show ", kLast, ":dcfs/BUILD.bazel"));
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()), Not(::absl_testing::IsOk()));
+}
+
+// A function the built file already had, or one that stays in the old file,
+// is no move: the old file's statements are judged against its own.
+TEST(WeakensStatements, OnlyAFunctionThatLeavesAFileIsJudgedAgainstItsCopy) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n  EXPECT_EQ(z, 5);\n}\n";
+  std::string one = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  std::string other = "TEST(P, W) {\n  EXPECT_EQ(x, 1);\n}\n";
+  EXPECT_EQ(TwoFileReport({two, "", other, other + two}, kBuilt), "");
+  EXPECT_EQ(
+      TwoFileReport({two, one, "", "TEST(P, U) {\n  EXPECT_EQ(z, 5);\n}\n"},
+                    kBuilt),
+      "  removed assertion at dcfs/a_test.cc:3 in P.U\n"
+      "    -   EXPECT_EQ(z, 5);\n");
+}
+
+// A function that two files have and one of them loses to a third is judged
+// in the file that keeps it against its own statements.
+TEST(WeakensStatements, AFunctionThatStaysInAFileIsNoMoveOfThatFile) {
+  std::string two =
+      "void Check() {\n  EXPECT_EQ(y, 5);\n  EXPECT_EQ(z, 5);\n}\n";
+  std::string one = "void Check() {\n  EXPECT_EQ(y, 5);\n}\n";
+  ScriptedRunner runner = FilesRunner({{"dcfs/a_test.cc", two, one},
+                                       {"dcfs/c_test.cc", two, ""},
+                                       {"dcfs/b_test.cc", "", two}},
+                                      kBuilt, "dcfs/BUILD.bazel");
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
+  ASSERT_TRUE(report.ok()) << report.status();
+  ASSERT_EQ(report->commits.size(), 1);
+  EXPECT_EQ(ReportText(report->commits[0].findings),
+            "  removed assertion at dcfs/a_test.cc:3 in Check\n"
+            "    -   EXPECT_EQ(z, 5);\n");
+}
+
+// BUILD files with other spellings: quotes, names that are no calls.
+TEST(WeakensStatements, ABuildFileMayQuoteAndAssignAsItLikes) {
+  std::string two = "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(TwoFileReport({two, "", "", two},
+                          "x_test = 1\nload('a', 'b_test')\n"
+                          "cc_test(name = 't', srcs = ['b_test.cc'])\ncc_test"),
+            "");
+}
+
+// What the macro and `#if` readers meet at their edges.
+TEST(WeakensStatements, TheDirectiveReaderMeetsItsEdges) {
+  std::string before =
+      "#endif\n"
+      "#define\n"
+      "#define EMPTY\n"
+      "#define ALL EXPECT_EQ(a, 1)\n"
+      "#define STR(v) do { Use(#v); EXPECT_STREQ(#v, \"x\"); } while (0)\n"
+      "#if X\n"
+      "#include <a>\n"
+      "#endif\n"
+      "TEST(P, U) {\n"
+      "  {\n"
+      "    EXPECT_EQ(y, 5);\n"
+      "  }\n"
+      "  if (Any([] { for (int c : {1}) Use(c); return true; })) {\n"
+      "    EXPECT_EQ(z, 5);\n"
+      "  }\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, before,
+                            absl::StrReplaceAll(before, {{"(a, 1)", "(a, 2)"},
+                                                         {"\"x\"", "\"y\""}})),
+            "");
+  EXPECT_EQ(StatementReport(
+                kCc, before,
+                absl::StrReplaceAll(before, {{"ALL EXPECT_EQ", "ALL EXPECT_GE"},
+                                             {"EQ(y", "GE(y"}})),
+            "  changed expected value at dcfs/foo_test.cc:4\n"
+            "    - #define ALL EXPECT_EQ(a, 1)\n"
+            "    + #define ALL EXPECT_GE(a, 1)\n"
+            "  changed expected value at dcfs/foo_test.cc:11\n"
+            "    -     EXPECT_EQ(y, 5);\n"
+            "    +     EXPECT_GE(y, 5);\n");
+  EXPECT_EQ(
+      StatementReport(
+          kPy,
+          "def test_a(self):\n    else:\n        self.assertEqual(f(), 5)\n",
+          "def test_a(self):\n    else:\n        self.assertEqual(f(), 6)\n"),
+      "");
+}
+
+// A loop's header is judged on its own, once, with the elements of an
+// inline list left out: a changed header is a finding, a re-laid-out one is
+// not, and a row gained is free.
+TEST(WeakensStatements, AChangedLoopHeaderIsOneFindingWhateverItHolds) {
+  std::string cc =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2}) {\n"
+      "    EXPECT_GT(f(c), 0);\n"
+      "    EXPECT_GT(g(c), 0);\n"
+      "  }\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, cc,
+                            absl::StrReplaceAll(cc, {{"for (int c : {1, 2}) {",
+                                                      "for (int c :\n"
+                                                      "       {1, 2, 3}) {"}})),
+            "");
+  EXPECT_EQ(
+      StatementReport(kCc, cc, absl::StrReplaceAll(cc, {{"int c", "long c"}})),
+      "  changed expected value at dcfs/foo_test.cc:2\n"
+      "    -   for (int c : {1, 2}) {\n"
+      "    +   for (long c : {1, 2}) {\n");
+  EXPECT_EQ(
+      StatementReport(kCc, cc, absl::StrReplaceAll(cc, {{"{1, 2}", "kNone"}})),
+      "  changed expected value at dcfs/foo_test.cc:2\n"
+      "    -   for (int c : {1, 2}) {\n"
+      "    +   for (int c : kNone) {\n"
+      "  removed assertion (2 times) at dcfs/foo_test.cc:2 in P.U\n"
+      "    -   for (int c : {1, 2}) {\n");
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in xs:\n"
+      "        self.assertTrue(x)\n"
+      "    for y in [\"a\"] + extra:\n"
+      "        self.assertTrue(y)\n";
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"in xs", "in ys"}})),
+      "  changed expected value at tools/foo_test.py:2\n"
+      "    -     for x in xs:\n"
+      "    +     for x in ys:\n");
+  EXPECT_EQ(StatementReport(kPy, py,
+                            absl::StrReplaceAll(py, {{"[\"a\"]", "[\"b\"]"}})),
+            "");
+}
+
+// Rows and statements removed with a whole loop are one finding per distinct
+// text, with how often.
+TEST(WeakensStatements, RemovedStatementsOfOneTextAreOneFindingWithACount) {
+  std::string cc =
+      "TEST(P, U) {\n"
+      "  for (int c : {1, 2, 3}) {\n"
+      "    EXPECT_GT(f(c), 0);\n"
+      "  }\n"
+      "  EXPECT_EQ(y, 5);\n"
+      "  EXPECT_EQ(y, 5);\n"
+      "}\n";
+  EXPECT_EQ(StatementReport(kCc, cc, "TEST(P, U) {\n}\n"),
+            "  removed assertion (4 times) at dcfs/foo_test.cc:2 in P.U\n"
+            "    -   for (int c : {1, 2, 3}) {\n"
+            "  removed assertion at dcfs/foo_test.cc:3 in P.U\n"
+            "    -     EXPECT_GT(f(c), 0);\n"
+            "  removed assertion (2 times) at dcfs/foo_test.cc:5 in P.U\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A list that is a subscript is no inline list: its text is part of the
+// header; a call of any name makes a macro body judged whole.
+TEST(WeakensStatements, ASubscriptInALoopHeaderIsPartOfTheHeader) {
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in xs[1:]:\n"
+      "        self.assertTrue(x)\n"
+      "    for y in f()[1:]:\n"
+      "        self.assertTrue(y)\n"
+      "    for z in m[0][1:]:\n"
+      "        self.assertTrue(z)\n";
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"xs[1:]", "xs[2:]"}})),
+      "  changed expected value at tools/foo_test.py:2\n"
+      "    -     for x in xs[1:]:\n"
+      "    +     for x in xs[2:]:\n");
+  EXPECT_EQ(StatementReport(kPy, py,
+                            absl::StrReplaceAll(py, {{"f()[1:]", "f()[2:]"}})),
+            "  changed expected value at tools/foo_test.py:4\n"
+            "    -     for y in f()[1:]:\n"
+            "    +     for y in f()[2:]:\n");
+  EXPECT_EQ(StatementReport(kPy, py,
+                            absl::StrReplaceAll(py, {{"[0][1:]", "[0][2:]"}})),
+            "  changed expected value at tools/foo_test.py:6\n"
+            "    -     for z in m[0][1:]:\n"
+            "    +     for z in m[0][2:]:\n");
+  std::string cc = "#define UNDER(v) _(v)\nTEST(P, U) {\n  Use();\n}\n";
+  EXPECT_EQ(StatementReport(kCc, cc, absl::StrReplaceAll(cc, {{"_(v)", "0"}})),
+            "  removed assertion at dcfs/foo_test.cc:1 in #define UNDER\n"
+            "    - #define UNDER(v) _(v)\n");
+  // Two functions that lose the same text are one finding each.
+  std::string two =
+      "void A() {\n  EXPECT_EQ(y, 5);\n}\nvoid B() {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(StatementReport(kCc, two, "void A() {\n}\nvoid B() {\n}\n"),
+            "  removed assertion at dcfs/foo_test.cc:2 in A\n"
+            "    -   EXPECT_EQ(y, 5);\n"
+            "  removed assertion at dcfs/foo_test.cc:5 in B\n"
+            "    -   EXPECT_EQ(y, 5);\n");
+}
+
+// A loop with no assertion in a helper has nothing to weaken: its header and
+// rows are no statements, in a test case they are (see
+// ALoopInATestCaseIsJudgedWhateverItsBodyHolds). A tuple of rows takes a row
+// like a list does.
+TEST(WeakensStatements, ALoopWithNoAssertionInAHelperIsNotJudged) {
+  std::string cc =
+      "void Fill() {\n  for (int c : {1, 2}) {\n    Use(c);\n  }\n}\n"
+      "TEST(P, U) {\n  EXPECT_EQ(y, 5);\n}\n";
+  EXPECT_EQ(StatementReport(kCc, cc,
+                            absl::StrReplaceAll(cc, {{"for (int c : {1, 2}) {",
+                                                      "for (int c : {1}) {"}})),
+            "");
+  EXPECT_EQ(
+      StatementReport(kCc, cc,
+                      absl::StrReplaceAll(cc, {{"  for (int c : {1, 2}) {\n"
+                                                "    Use(c);\n  }\n",
+                                                ""}})),
+      "");
+  std::string py =
+      "def test_a(self):\n"
+      "    for x in ((\"a\", 1), (\"b\", 2)):\n"
+      "        self.assertTrue(x)\n"
+      "    for y in ys:\n"
+      "        use(y)\n";
+  EXPECT_EQ(
+      StatementReport(kPy, py,
+                      absl::StrReplaceAll(
+                          py, {{"(\"b\", 2))", "(\"b\", 2), (\"c\", 3))"}})),
+      "");
+  EXPECT_EQ(
+      StatementReport(kPy, py, absl::StrReplaceAll(py, {{"in ys", "in zs"}})),
+      "  changed expected value at tools/foo_test.py:4\n"
+      "    -     for y in ys:\n"
+      "    +     for y in zs:\n");
 }
 
 }  // namespace

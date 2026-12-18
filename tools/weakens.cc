@@ -9,11 +9,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -89,8 +91,8 @@ absl::StatusOr<std::string> FileAt(CommandRunner &runner,
 
 // The gtest prefixes that declare a test case: the paren in the prefix keeps
 // TYPED_TEST_SUITE and TESTS out.
-constexpr std::array<std::string_view, 4> kGtestPrefixes = {
-    "TEST_F(", "TEST_P(", "TYPED_TEST(", "TEST("};
+constexpr std::array<std::string_view, 5> kGtestPrefixes = {
+    "TEST_F(", "TEST_P(", "TYPED_TEST_P(", "TYPED_TEST(", "TEST("};
 
 // The identifier at the start of `line`, consumed from it.
 std::string ConsumeName(std::string_view &line) {
@@ -555,6 +557,10 @@ Lang LangOf(std::string_view path) {
 size_t TokenEnd(std::string_view text, size_t i, Lang lang) {
   char c = text[i];
   if (c == '"' || c == '\'') return LiteralEnd(text, i);
+  if (lang == Lang::kCpp && text.substr(i).starts_with("/*")) {
+    size_t close = text.find("*/", i + 2);
+    return close == std::string_view::npos ? text.size() : close + 2;
+  }
   bool comment =
       lang == Lang::kCpp ? text.substr(i).starts_with("//") : c == '#';
   if (comment) {
@@ -687,14 +693,6 @@ bool IsComplete(const Call &call, size_t k) {
   return k + 1 < call.args.size() || call.close != std::string_view::npos;
 }
 
-// One side of a changed line or hunk: its text (past the literal it starts
-// inside), the file it is in and its line there.
-struct ChangeSide {
-  std::string_view text;
-  std::string_view contents;
-  int line = 0;
-};
-
 // The text with its call masked, or empty when it is no call that can be
 // free: the call's name is replaced by its group, and in an EQ or STREQ
 // (Python equality) call every complete argument of only literals by a
@@ -746,46 +744,6 @@ bool IsLiteralLine(std::string_view text) {
   return any && text.empty();
 }
 
-// A bracket open at some point of a file, and where the assertion name it
-// follows starts (npos when it follows none).
-struct OpenBracket {
-  size_t at = 0;
-  size_t macro = std::string_view::npos;
-};
-
-// The offset of the assertion name that the parenthesis at `text[at]`
-// follows, or npos.
-size_t MacroBefore(std::string_view text, size_t at) {
-  if (text[at] != '(') return std::string_view::npos;
-  size_t begin = at;
-  while (begin > 0 &&
-         (absl::ascii_isalnum(static_cast<unsigned char>(text[begin - 1])) ||
-          text[begin - 1] == '_')) {
-    --begin;
-  }
-  return IsAssertionName(text.substr(begin, at - begin))
-             ? begin
-             : std::string_view::npos;
-}
-
-// The brackets open at `contents[target]`, outermost first; none when the
-// offset is inside a literal or comment.
-std::optional<std::vector<OpenBracket>> OpenBracketsAt(
-    std::string_view contents, size_t target, Lang lang) {
-  std::vector<OpenBracket> open;
-  for (size_t i = 0; i < target;) {
-    size_t end = TokenEnd(contents, i, lang);
-    if (end > target) return std::nullopt;
-    if (end == i + 1 && IsOpening(contents[i])) {
-      open.push_back({.at = i, .macro = MacroBefore(contents, i)});
-    } else if (end == i + 1 && IsClosing(contents[i]) && !open.empty()) {
-      open.pop_back();
-    }
-    i = end;
-  }
-  return open;
-}
-
 // The end of the bracket that opens at `text[open]`, past its closer.
 size_t BracketEnd(std::string_view text, size_t open, Lang lang) {
   int depth = 0;
@@ -798,87 +756,20 @@ size_t BracketEnd(std::string_view text, size_t open, Lang lang) {
   return text.size();
 }
 
-// An assertion statement, and the offset in it of the line asked for.
-struct Statement {
-  std::string text;
-  size_t offset = 0;
-};
-
-// The assertion statement that encloses line `line` (counted from 1) of
-// `contents`: the innermost open parenthesis above it that follows an
-// assertion name, through its closing one. None when `contents` is not
-// read, no such parenthesis is open, or the line starts inside a literal.
-std::optional<Statement> EnclosingStatement(std::string_view contents, int line,
-                                            Lang lang) {
-  if (contents.empty()) return std::nullopt;
-  size_t target = 0;
-  for (int l = 1; l < line; ++l) {
-    size_t newline = contents.find('\n', target);
-    if (newline == std::string_view::npos) return std::nullopt;
-    target = newline + 1;
-  }
-  std::optional<std::vector<OpenBracket>> open =
-      OpenBracketsAt(contents, target, lang);
-  if (!open) return std::nullopt;
-  for (size_t k = open->size(); k > 0; --k) {
-    const OpenBracket &bracket = (*open)[k - 1];
-    if (bracket.macro == std::string_view::npos) continue;
-    size_t end = BracketEnd(contents, bracket.at, lang);
-    return Statement{.text = std::string(
-                         contents.substr(bracket.macro, end - bracket.macro)),
-                     .offset = target - bracket.macro};
-  }
-  return std::nullopt;
+// Whether the change from the text `from` to `to` is a finding. When in
+// doubt it is: it is free only for lines of calls (CallsFree) that change
+// nothing but a literal argument. A line of only literals is judged by the
+// statement it is in, which the statements read (StatementsOf), so one
+// outside every statement is a finding.
+bool IsLooser(std::string_view from, std::string_view to, Lang lang) {
+  return IsLiteralLine(from) || !CallsFree(from, to, lang);
 }
 
-// The group of the statement's call (empty when none) if the statement's
-// offset lies in a complete argument of only literals, else empty. The
-// statement starts at its call's name, and the offset, the start of a line
-// inside the call, is before the end of the call's last argument.
-std::string_view LiteralLineGroup(const std::optional<Statement> &statement,
-                                  Lang lang) {
-  if (!statement) return "";
-  std::string_view text = statement->text;
-  Call call;
-  call.name_end = NameEnd(text, 0);
-  SplitArguments(text, call.name_end, lang, call);
-  auto arg = absl::c_find_if(call.args, [&statement](const auto &range) {
-    return statement->offset < range.second;
-  });
-  size_t k = static_cast<size_t>(arg - call.args.begin());
-  bool literal =
-      IsComplete(call, k) &&
-      IsLiteralArg(text.substr(arg->first, arg->second - arg->first));
-  return literal ? EqualityGroup(text.substr(0, call.name_end)) : "";
-}
-
-// Whether a line of only literals changes inside an argument of only
-// literals of an EQ or STREQ (Python equality) statement, as the file's
-// contents show it on both sides.
-bool LiteralLinesFree(const ChangeSide &from, const ChangeSide &to, Lang lang) {
-  std::string_view group = LiteralLineGroup(
-      EnclosingStatement(from.contents, from.line, lang), lang);
-  return !group.empty() &&
-         group == LiteralLineGroup(
-                      EnclosingStatement(to.contents, to.line, lang), lang);
-}
-
-// Whether the change from `from` to `to` is a finding. When in doubt it is:
-// it is free only for lines of calls (CallsFree) or of only literals
-// (LiteralLinesFree) that change nothing but a literal argument.
-bool IsLooser(const ChangeSide &from, const ChangeSide &to, Lang lang) {
-  if (IsLiteralLine(from.text)) return !LiteralLinesFree(from, to, lang);
-  return !CallsFree(from.text, to.text, lang);
-}
-
-// The side of a line that squeezes to `line.squeezed` in `contents`.
-ChangeSide SideOf(const PairLine &line, std::string_view contents,
-                  bool old_side) {
+// The text of a line (past the literal it starts inside).
+std::string_view TextOf(const PairLine &line) {
   std::string_view text = line.squeezed;
   text.remove_prefix(OpenLiteralEnd(text, line.closer));
-  return {.text = text,
-          .contents = contents,
-          .line = old_side ? line.line->old_line : line.line->new_line};
+  return text;
 }
 
 // The added line that `old_line` pairs with, and whether the change is
@@ -891,9 +782,8 @@ struct Partner {
 };
 
 std::optional<Partner> PairChanged(PairLine &old_line,
-                                   std::vector<PairLine> &added,
-                                   const FileDiff &file, Lang lang) {
-  ChangeSide from = SideOf(old_line, file.old_contents, true);
+                                   std::vector<PairLine> &added, Lang lang) {
+  std::string_view from = TextOf(old_line);
   std::optional<Partner> partner;
   for (size_t i = 0; i < added.size(); ++i) {
     const PairLine &new_line = added[i];
@@ -901,8 +791,7 @@ std::optional<Partner> PairChanged(PairLine &old_line,
         new_line.squeezed == old_line.squeezed) {
       continue;
     }
-    bool looser =
-        IsLooser(from, SideOf(new_line, file.new_contents, false), lang);
+    bool looser = IsLooser(from, TextOf(new_line), lang);
     if (looser) {
       partner = Partner{.index = i, .looser = true};
       break;
@@ -915,23 +804,16 @@ std::optional<Partner> PairChanged(PairLine &old_line,
 
 // Whether the hunk, whose removed and added sides normalize alike as a
 // whole, changes more than a literal argument.
-bool HunkIsLooser(const FileDiff &file, const HunkSides &hunk, Lang lang) {
+bool HunkIsLooser(const HunkSides &hunk, Lang lang) {
   std::string removed = Squeeze(hunk.removed);
   std::string added = Squeeze(hunk.added);
-  const SideLine &first_removed = hunk.removed.front();
-  const SideLine &first_added = hunk.added.front();
   std::string_view removed_text = removed;
   std::string_view added_text = added;
   removed_text.remove_prefix(
-      OpenLiteralEnd(removed_text, first_removed.closer));
-  added_text.remove_prefix(OpenLiteralEnd(added_text, first_added.closer));
-  return IsLooser({.text = removed_text,
-                   .contents = file.old_contents,
-                   .line = first_removed.line->old_line},
-                  {.text = added_text,
-                   .contents = file.new_contents,
-                   .line = first_added.line->new_line},
-                  lang);
+      OpenLiteralEnd(removed_text, hunk.removed.front().closer));
+  added_text.remove_prefix(
+      OpenLiteralEnd(added_text, hunk.added.front().closer));
+  return IsLooser(removed_text, added_text, lang);
 }
 
 // The expected values a file's diff changes in a looser assertion. A hunk
@@ -959,7 +841,7 @@ std::vector<WeakensFinding> ChangedValues(const FileDiff &file,
   std::vector<WeakensFinding> findings;
   for (PairLine &old_line : removed) {
     if (old_line.paired) continue;
-    std::optional<Partner> partner = PairChanged(old_line, added, file, lang);
+    std::optional<Partner> partner = PairChanged(old_line, added, lang);
     if (!partner || !partner->looser) continue;
     findings.push_back(WeakensFinding{
         .kind = WeakensFindingKind::kChangedValue,
@@ -975,7 +857,7 @@ std::vector<WeakensFinding> ChangedValues(const FileDiff &file,
       return line.hunk == h && !line.paired;
     });
     if (!unpaired || NormalizeSide(hunk.removed) != NormalizeSide(hunk.added) ||
-        !HunkIsLooser(file, hunk, lang)) {
+        !HunkIsLooser(hunk, lang)) {
       continue;
     }
     findings.push_back(WeakensFinding{
@@ -1004,10 +886,1473 @@ void AppendNew(std::vector<WeakensFinding> more,
   }
 }
 
+// The assertion statements of a test source, read whole from its contents
+// instead of paired line by line from the diff (F1595): a statement is
+// compared with the statements of the same function on the other side of the
+// commit, so a removed assertion, a loosened one, one that moved to another
+// function and one that stays as context while its case moves away are all
+// seen, and a wrapped statement is one.
+
+// The key of a statement outside every function.
+constexpr std::string_view kFileScope = "<file>";
+
+// What stands in a statement's text for the header of a `for` loop around it.
+// A statement the loop is around on both sides is equal on both, whatever
+// the header says (its table is judged by rows, AddRows); one the loop is
+// newly around, or no longer around, differs: a loop may never run.
+constexpr std::string_view kLoopMark = "for\1";
+
+// An assertion statement of a file: its text (the blocks around it and the
+// start of its line before it included) with the layout removed
+// (LayoutText), the function it is in and its lines (counted from 1).
+struct AssertionStatement {
+  std::string function;
+  std::string text;
+  int first_line = 0;
+  int last_line = 0;
+};
+
+// What a reader finds in a file: the statements, the keys of its functions
+// and the keys of those that are test cases.
+struct FileStatements {
+  std::vector<AssertionStatement> statements;
+  absl::flat_hash_set<std::string> functions;
+  absl::flat_hash_map<std::string, std::string> tests;  // key to identity
+};
+
+// Whether `c` is part of a name.
+bool IsWordChar(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+// Whether `a` then `b` would read as one operator (`--`, `++`, `&&`, `||`)
+// with no space between them.
+bool IsDoubledOperator(char a, char b) {
+  return a == b && absl::StrContains("+-&|", a);
+}
+
+// Whether `text[i]` is a backslash that ends its line: only whitespace
+// follows it to the line's end.
+bool EndsLine(std::string_view text, size_t i) {
+  return text[i] == '\\' &&
+         IsContinuation(text.substr(0, text.find('\n', i)), i);
+}
+
+// The text as its tokens: whitespace, comments and line continuations are
+// gone, a literal is kept byte for byte, and a space stays only between two
+// tokens that would read as one without it. Two texts that differ in layout
+// only (a re-wrapped or re-indented call, a comment inside it) are equal.
+std::string LayoutText(std::string_view text, Lang lang) {
+  std::string out;
+  for (size_t i = 0; i < text.size();) {
+    if (EndsLine(text, i)) {
+      ++i;
+      continue;
+    }
+    size_t end = TokenEnd(text, i, lang);
+    std::string_view token = text.substr(i, end - i);
+    i = end;
+    bool comment = lang == Lang::kCpp
+                       ? token.starts_with("//") || token.starts_with("/*")
+                       : token.starts_with('#');
+    if (absl::ascii_isspace(static_cast<unsigned char>(token.front())) ||
+        comment) {
+      continue;
+    }
+    bool words =
+        !out.empty() && IsWordChar(out.back()) && IsWordChar(token.front());
+    bool operators =
+        !out.empty() && IsDoubledOperator(out.back(), token.front());
+    if (words || operators) out += ' ';
+    absl::StrAppend(&out, token);
+  }
+  return out;
+}
+
+// The lines of a file by offset: line 1 starts at offset 0.
+class LineIndex {
+ public:
+  explicit LineIndex(std::string_view text) : starts_({0}) {
+    for (size_t at = text.find('\n'); at != std::string_view::npos;
+         at = text.find('\n', at + 1)) {
+      starts_.push_back(at + 1);
+    }
+  }
+
+  int LineOf(size_t offset) const {
+    return static_cast<int>(absl::c_upper_bound(starts_, offset) -
+                            starts_.begin());
+  }
+
+ private:
+  std::vector<size_t> starts_;
+};
+
+// The offset of the first character of `text` at or after `at` that is not
+// whitespace.
+size_t SkipSpace(std::string_view text, size_t at) {
+  while (at < text.size() &&
+         absl::ascii_isspace(static_cast<unsigned char>(text[at]))) {
+    ++at;
+  }
+  return at;
+}
+
+// `stop`, moved back over the whitespace that ends the text before it, which
+// is not all whitespace.
+size_t TrimEnd(std::string_view text, size_t stop) {
+  while (absl::ascii_isspace(static_cast<unsigned char>(text[stop - 1]))) {
+    --stop;
+  }
+  return stop;
+}
+
+// Whether the name token `text[begin, end)` starts an assertion call: an
+// EXPECT_ or ASSERT_ macro (or a Python assert method) followed by a
+// parenthesis.
+bool StartsAssertionCall(std::string_view text, size_t begin, size_t end) {
+  size_t open = SkipSpace(text, end);
+  return open < text.size() && text[open] == '(' &&
+         IsAssertionName(text.substr(begin, end - begin));
+}
+
+// Whether `c` can start a name.
+bool IsNameStart(char c) {
+  return absl::ascii_isalpha(static_cast<unsigned char>(c)) || c == '_';
+}
+
+// The end of the C++ statement that starts at `from`: the semicolon outside
+// every bracket (a chained `.WillOnce(...)` and a streamed message are
+// inside it), or the bracket that closes the block the statement is in, or
+// the end of the text.
+size_t StatementEnd(std::string_view text, size_t from) {
+  int depth = 0;
+  for (size_t i = from; i < text.size();) {
+    size_t end = TokenEnd(text, i, Lang::kCpp);
+    if (end == i + 1) {
+      char c = text[i];
+      if (IsOpening(c)) ++depth;
+      if (IsClosing(c) && depth-- == 0) return i;
+      if (c == ';' && depth == 0) return i;
+    }
+    i = end;
+  }
+  return text.size();
+}
+
+// Whether the statement was dropped (LoopItems::Drop).
+bool IsDropped(const AssertionStatement &statement) {
+  return statement.function.empty();
+}
+
+// The statements AddRows made for the loop a scope is the body of: their
+// range in the file's statements, and whether a statement was read in it. In a
+// helper function a loop with no assertion in it has nothing to weaken, so
+// its header and rows are dropped when it closes (Drop). In a test case they
+// are kept (keep): the loop may call a helper that asserts.
+struct LoopItems {
+  size_t first = 0;
+  size_t count = 0;
+  bool used = false;
+  bool keep = false;
+
+  void Drop(FileStatements &result) const {
+    if (count == 0 || used || keep) return;
+    for (size_t k = first; k < first + count; ++k) {
+      result.statements[k].function.clear();
+    }
+  }
+};
+
+// A scope the scan of a C++ file is inside.
+struct Scope {
+  enum class Kind { kContainer, kFunction, kOther };
+  Kind kind = Kind::kOther;
+  // A container's name, a function's key, or (inside a function) the text
+  // of the header of the block: its guard.
+  std::string name;
+  LoopItems loop;  // the loop it is the body of, if it is
+};
+
+// The first word after `keyword`, which `header` starts with, or empty.
+std::string WordAfter(std::string_view header, std::string_view keyword) {
+  header.remove_prefix(keyword.size());
+  header = absl::StripLeadingAsciiWhitespace(header);
+  size_t end = 0;
+  while (end < header.size() && IsWordChar(header[end])) ++end;
+  return std::string(header.substr(0, end));
+}
+
+// Whether `header` starts with the word `keyword` (the header ends where
+// its brace was, so a header that is the word alone is one too).
+bool StartsWithWord(std::string_view header, std::string_view keyword) {
+  return absl::StartsWith(absl::StrCat(header, " "),
+                          absl::StrCat(keyword, " "));
+}
+
+// The header without a leading `template<...>`: what follows its first `>`
+// (a header it does not close is left whole: npos + 1 is 0).
+std::string_view WithoutTemplate(std::string_view header) {
+  if (header.starts_with("template<")) {
+    header.remove_prefix(header.find('>') + 1);
+  }
+  return header;
+}
+
+// The key of the function whose header is `header`: the name before its
+// first parenthesis, qualified by the classes it is in; empty when the
+// header is none (no parenthesis, or an `=` before it).
+std::string FunctionKey(std::string_view header,
+                        const std::vector<Scope> &scopes) {
+  size_t paren = header.find('(');
+  if (paren == std::string_view::npos ||
+      absl::StrContains(header.substr(0, paren), '=')) {
+    return "";
+  }
+  size_t begin = paren;
+  while (begin > 0 && (IsWordChar(header[begin - 1]) ||
+                       header[begin - 1] == ':' || header[begin - 1] == '~')) {
+    --begin;
+  }
+  if (begin == paren) return "";
+  std::string key;
+  for (const Scope &scope : scopes) {
+    if (!scope.name.empty()) absl::StrAppend(&key, scope.name, "::");
+  }
+  absl::StrAppend(&key, header.substr(begin, paren - begin));
+  return key;
+}
+
+// The scope that a brace opens after `header` (LayoutText of the text since
+// the last semicolon or brace), when the brace is not inside a function:
+// a namespace, a class or struct (named), a test case (TEST and its kin,
+// named suite.case) or a function (FunctionKey), else some other brace (an
+// enum, an initializer, a lambda assigned at file scope).
+Scope ScopeOf(std::string_view header, const std::vector<Scope> &scopes) {
+  if (std::optional<std::string> identity = GtestCase(header)) {
+    return {.kind = Scope::Kind::kFunction, .name = *std::move(identity)};
+  }
+  header = WithoutTemplate(header);
+  if (StartsWithWord(header, "namespace") ||
+      header.starts_with("inline namespace") ||
+      header.starts_with("extern\"")) {
+    return {.kind = Scope::Kind::kContainer};
+  }
+  for (std::string_view keyword : {"class", "struct", "union"}) {
+    if (StartsWithWord(header, keyword) && !absl::StrContains(header, '(')) {
+      return {.kind = Scope::Kind::kContainer,
+              .name = WordAfter(header, keyword)};
+    }
+  }
+  std::string key = FunctionKey(header, scopes);
+  if (key.empty()) return {};
+  return {.kind = Scope::Kind::kFunction, .name = std::move(key)};
+}
+
+// The end of the preprocessor directive that starts at `text[at]`: its line,
+// and the lines a backslash continues.
+size_t DirectiveEnd(std::string_view text, size_t at) {
+  size_t end = text.find('\n', at);
+  while (end != std::string_view::npos && text[end - 1] == '\\') {
+    end = text.find('\n', end + 1);
+  }
+  return end == std::string_view::npos ? text.size() : end;
+}
+
+// The container a loop header iterates, as written (a range-for's after its
+// colon, a Python `for`'s after its `in`), or empty; `header` is LayoutText
+// of the header, `for(...)` or `for x in ...:`.
+std::string_view LoopContainer(std::string_view header, Lang lang) {
+  bool cpp = lang == Lang::kCpp;
+  int depth = 0;
+  for (size_t i = cpp ? std::string_view("for(").size() : 0;
+       i < header.size();) {
+    size_t end = TokenEnd(header, i, lang);
+    std::string_view token = header.substr(i, end - i);
+    bool single = end == i + 1;
+    if (single && IsOpening(header[i])) ++depth;
+    if (single && IsClosing(header[i])) --depth;
+    bool colon =
+        cpp && token == ":" && header[i + 1] != ':' && header[i - 1] != ':';
+    if (depth == 0 && (colon || (!cpp && token == "in"))) {
+      header.remove_prefix(end);
+      header.remove_suffix(1);  // the header's `)` or `:`
+      return header;
+    }
+    i = end;
+  }
+  return "";
+}
+
+// The top-level elements of `text`: what lies between the commas that are in
+// no bracket and no literal; empty ones (a trailing comma) are left out.
+std::vector<std::string> SplitTopLevel(std::string_view text) {
+  std::vector<std::string> parts;
+  int depth = 0;
+  size_t begin = 0;
+  for (size_t i = 0; i < text.size();) {
+    size_t end = TokenEnd(text, i, Lang::kCpp);
+    bool single = end == i + 1;
+    if (single && IsOpening(text[i])) ++depth;
+    if (single && IsClosing(text[i])) --depth;
+    if (single && depth == 0 && text[i] == ',') {
+      parts.emplace_back(text.substr(begin, i - begin));
+      begin = i + 1;
+    }
+    i = end;
+  }
+  parts.emplace_back(text.substr(begin));
+  std::erase_if(parts, [](const std::string &part) { return part.empty(); });
+  return parts;
+}
+
+// The rows of a table written in place (`{1, 2}`, `["a", "b"]`, `("a",)`):
+// its top-level elements; none for any other container.
+std::vector<std::string> TableRows(std::string_view container) {
+  if (container.empty() || !IsOpening(container.front()) ||
+      BracketEnd(container, 0, Lang::kCpp) != container.size()) {
+    return {};
+  }
+  return SplitTopLevel(container.substr(1, container.size() - 2));
+}
+
+// The position of a streamed message (`<<` outside every bracket) in the
+// statement `text[from, stop)`, or `stop`.
+size_t StreamStart(std::string_view text, size_t from, size_t stop) {
+  int depth = 0;
+  for (size_t i = from; i < stop;) {
+    size_t end = TokenEnd(text, i, Lang::kCpp);
+    bool single = end == i + 1;
+    if (single && IsOpening(text[i])) ++depth;
+    if (single && IsClosing(text[i])) --depth;
+    if (single && depth == 0 && text.substr(i, 2) == "<<") return i;
+    i = end;
+  }
+  return stop;
+}
+
+// Whether the bracket at `container[i]` opens an inline list (`[`, `{`) and
+// not a subscript or an initializer's call: nothing joins it to a name or a
+// closing bracket before it.
+bool OpensList(std::string_view container, size_t i) {
+  if (container[i] != '[' && container[i] != '{' && container[i] != '(') {
+    return false;
+  }
+  if (i == 0) return true;
+  char before = container[i - 1];
+  return !IsWordChar(before) && before != ')' && before != ']';
+}
+
+// The loop header `header` with the elements of the inline lists in its
+// container left out (`{1, 2}` is `{\1}`): two headers that differ in
+// nothing else are equal.
+std::string MaskedHeader(std::string_view header, Lang lang) {
+  std::string_view container = LoopContainer(header, lang);
+  if (container.empty()) return std::string(header);
+  size_t offset = static_cast<size_t>(container.data() - header.data());
+  std::string masked(header.substr(0, offset));
+  for (size_t i = 0; i < container.size();) {
+    size_t end = TokenEnd(container, i, lang);
+    if (end == i + 1 && OpensList(container, i)) {
+      end = BracketEnd(container, i, lang);
+      absl::StrAppend(&masked, container.substr(i, 1), "\1",
+                      container.substr(end - 1, 1));
+    } else if (end == i + 1 && container[i] == '(') {
+      end = BracketEnd(container, i, lang);
+      absl::StrAppend(&masked, container.substr(i, end - i));
+    } else {
+      absl::StrAppend(&masked, container.substr(i, end - i));
+    }
+    i = end;
+  }
+  return absl::StrCat(masked, header.substr(offset + container.size()));
+}
+
+// The loop header `header` as statements of `function`, which a change of it
+// loses, and its table's rows (the text of each is marked so that it equals
+// no assertion statement): the header's own, its inline lists' elements left
+// out, so that a changed header is one finding, and each row, so that a row
+// lost is a finding and a row gained is none.
+void AddRows(std::string_view header, Lang lang, const std::string &function,
+             int first_line, int last_line, FileStatements &result) {
+  result.statements.push_back(
+      {.function = function,
+       .text = absl::StrCat("\3", MaskedHeader(header, lang)),
+       .first_line = first_line,
+       .last_line = last_line});
+  for (const std::string &row : TableRows(LoopContainer(header, lang))) {
+    result.statements.push_back({.function = function,
+                                 .text = absl::StrCat("\1", row),
+                                 .first_line = first_line,
+                                 .last_line = last_line});
+  }
+}
+
+// The names in `text`, a macro's parameter list.
+std::vector<std::string> Words(std::string_view text) {
+  std::vector<std::string> words;
+  for (size_t i = 0; i < text.size();) {
+    size_t end = TokenEnd(text, i, Lang::kCpp);
+    if (IsNameStart(text[i])) words.emplace_back(text.substr(i, end - i));
+    i = end;
+  }
+  return words;
+}
+
+// Whether `word` is a keyword that a parenthesis follows with no call.
+bool IsControlWord(std::string_view word) {
+  static constexpr std::array<std::string_view, 8> kWords = {
+      "if",     "while",  "for",     "switch",
+      "return", "sizeof", "alignof", "decltype"};
+  return absl::c_linear_search(kWords, word);
+}
+
+// Whether `text` (the body of a macro) calls anything that is no assertion:
+// a name followed by a parenthesis, outside the arguments of an assertion
+// (which are judged as statements) and but for the macro's own parameters
+// (`name(...)` is a declarator or a call of an argument). When in doubt it
+// does.
+bool CallsMacro(std::string_view text,
+                const std::vector<std::string> &parameters) {
+  for (size_t i = 0; i < text.size();) {
+    size_t end = TokenEnd(text, i, Lang::kCpp);
+    std::string_view token = text.substr(i, end - i);
+    bool name = IsNameStart(text[i]) && text.substr(end, 1) == "(" &&
+                !IsControlWord(token);
+    if (name && absl::c_linear_search(parameters, token)) name = false;
+    if (name && !IsAssertionName(token)) return true;
+    i = name ? BracketEnd(text, end, Lang::kCpp) : end;
+  }
+  return false;
+}
+
+// Reads the statements of a C++ file. The brace walk tells functions (test
+// cases by their gtest name, others qualified by the classes around them)
+// from namespaces, classes and other braces; a function is the outermost
+// one. A statement is an EXPECT_ or ASSERT_ call to its semicolon, with what
+// precedes it since the last semicolon or brace (`if (y)`) and the headers of
+// the blocks it is in: a condition put around it changes its text. One
+// nested in another (a mock action) is part of the outer. A `for` header is
+// the mark of a loop (kLoopMark) in the text, its table's rows statements of
+// their own (AddRows). A directive is read for its condition (a guard) and,
+// when it defines a macro, for the statements of its body.
+class CppReader {
+ public:
+  explicit CppReader(std::string_view text) : text_(text), lines_(text) {}
+
+  FileStatements Read() {
+    size_t i = 0;
+    for (;;) {
+      if (i >= limit_) {
+        if (!outer_) break;
+        Outer outer = *std::move(outer_);
+        outer_.reset();
+        i = LeaveDefine(std::move(outer));
+        continue;
+      }
+      if (text_[i] == '#' && !outer_) {
+        i = Directive(i);
+        continue;
+      }
+      size_t end = TokenEnd(Text(), i, Lang::kCpp);
+      if (IsNameStart(text_[i])) {
+        if (StartsAssertionCall(Text(), i, end)) end = ReadStatement(i, end);
+      } else if (end == i + 1) {
+        Punctuation(i);
+      }
+      i = end;
+    }
+    std::erase_if(result_.statements, IsDropped);
+    return std::move(result_);
+  }
+
+ private:
+  // The scan of the file, put aside while a macro's body is read.
+  struct Outer {
+    std::vector<Scope> scopes;
+    std::optional<size_t> function_scope;
+    int parens = 0;
+    size_t limit = 0;
+    std::string closed_guard;
+    size_t resume = 0;  // where the directive that defines the macro ends
+  };
+
+  bool InFunction() const { return function_scope_.has_value(); }
+
+  // The text the scan is in: all of the file, or one macro's definition.
+  std::string_view Text() const { return text_.substr(0, limit_); }
+
+  // The preprocessor directive at `at`: the offset after it (and after the
+  // text an `#if 0` leaves out, up to its `#else`, `#elif` or `#endif`,
+  // which is read as a directive in its turn), where the text since the
+  // last semicolon or brace starts afresh. The conditions of the `#if`
+  // blocks around a statement are part of its text, as block headers are:
+  // every branch carries the conditions it negates, like an `else`.
+  // A `#define` body is read as the statements of a function named after the
+  // macro: the offset is where its body starts.
+  size_t Directive(size_t at) {
+    size_t end = DirectiveEnd(text_, at);
+    std::string line = LayoutText(text_.substr(at, end - at), Lang::kCpp);
+    std::string_view rest = line;
+    absl::ConsumePrefix(&rest, "#");
+    std::string word = ConsumeName(rest);
+    size_t next = end;
+    if (word == "if" || word == "ifdef" || word == "ifndef") {
+      conditions_.push_back(line);
+    } else if (!conditions_.empty() && (word == "elif" || word == "else")) {
+      absl::StrAppend(&conditions_.back(), "!", line);
+    } else if (!conditions_.empty() && word == "endif") {
+      conditions_.pop_back();
+    } else if (word == "define") {
+      next = EnterDefine(at, end);
+    }
+    if (line == "#if 0") next = SkipDeadBranch(end);
+    header_ = next;
+    return next;
+  }
+
+  // The macro `#define NAME(PARAMETERS) BODY` that spans `text_[at, end)`:
+  // the scan is put aside and starts in the body, in a scope of its own, a
+  // function `#define NAME`; where the body starts (`end` when the macro has
+  // no name).
+  size_t EnterDefine(size_t at, size_t end) {
+    constexpr std::string_view kDefine = "define";
+    std::string_view directive = text_.substr(0, end);
+    size_t name_begin =
+        SkipSpace(directive, directive.find(kDefine, at) + kDefine.size());
+    size_t name_end = NameEnd(directive, name_begin);
+    if (name_end == name_begin) return end;
+    size_t body = name_end;
+    std::vector<std::string> parameters;
+    if (text_.substr(body, 1) == "(") {
+      body = BracketEnd(directive, body, Lang::kCpp);
+      parameters = Words(text_.substr(name_end, body - name_end));
+    }
+    std::string name = absl::StrCat(
+        "#define ", text_.substr(name_begin, name_end - name_begin));
+    outer_ = Outer{
+        .scopes = std::exchange(
+            scopes_, {Scope{.kind = Scope::Kind::kFunction, .name = name}}),
+        .function_scope = std::exchange(function_scope_, 0),
+        .parens = std::exchange(parens_, 0),
+        .limit = std::exchange(limit_, end),
+        .closed_guard = std::exchange(closed_guard_, ""),
+        .resume = end};
+    if (CallsMacro(LayoutText(text_.substr(body, end - body), Lang::kCpp),
+                   parameters)) {
+      // What a macro of macros wraps is not read: its body is judged whole.
+      result_.statements.push_back(
+          {.function = name,
+           .text = absl::StrCat(
+               "\4", LayoutText(text_.substr(body, end - body), Lang::kCpp)),
+           .first_line = lines_.LineOf(at),
+           .last_line = lines_.LineOf(end - 1)});
+    }
+    result_.functions.insert(std::move(name));
+    return body;
+  }
+
+  // Puts the scan of the file `outer` back at the end of a macro's body;
+  // where it goes on.
+  size_t LeaveDefine(Outer outer) {
+    scopes_ = std::move(outer.scopes);
+    function_scope_ = outer.function_scope;
+    parens_ = outer.parens;
+    limit_ = outer.limit;
+    closed_guard_ = std::move(outer.closed_guard);
+    header_ = outer.resume;
+    return outer.resume;
+  }
+
+  // The start of the line of the `#else`, `#elif` or `#endif` that closes the
+  // dead branch of an `#if 0` whose line ends at `from`.
+  size_t SkipDeadBranch(size_t from) const {
+    int depth = 1;
+    size_t line_end = from;
+    while (line_end < text_.size()) {
+      size_t begin = line_end + 1;
+      line_end = std::min(text_.find('\n', begin), text_.size());
+      std::string_view line = absl::StripLeadingAsciiWhitespace(
+          text_.substr(begin, line_end - begin));
+      if (!absl::ConsumePrefix(&line, "#")) continue;
+      line = absl::StripLeadingAsciiWhitespace(line);
+      std::string word = ConsumeName(line);
+      if (word.starts_with("if")) ++depth;
+      if (word == "endif") --depth;
+      bool branch = depth == 1 && (word == "else" || word == "elif");
+      if (depth == 0 || branch) return begin;
+    }
+    return text_.size();
+  }
+
+  // `text` (LayoutText of the text from `header_` to `stop`, inside a
+  // function) with the header of each loop outside every bracket replaced by
+  // the mark of a loop, and the rows of the loops' tables recorded as
+  // statements of the function.
+  std::string MaskLoops(std::string_view text, size_t stop,
+                        const std::string &function) {
+    std::string masked;
+    int depth = 0;
+    for (size_t i = 0; i < text.size();) {
+      size_t end = TokenEnd(text, i, Lang::kCpp);
+      std::string_view token = text.substr(i, end - i);
+      if (end == i + 1 && IsOpening(text[i])) ++depth;
+      if (end == i + 1 && IsClosing(text[i])) --depth;
+      if (depth == 0 && token == "for") {
+        end = BracketEnd(text, end, Lang::kCpp);
+        AddRows(text.substr(i, end - i), Lang::kCpp, function,
+                lines_.LineOf(SkipSpace(text_, header_)), lines_.LineOf(stop),
+                result_);
+        token = kLoopMark;
+      }
+      absl::StrAppend(&masked, token);
+      i = end;
+    }
+    return masked;
+  }
+
+  // The statement whose name is `text_[begin, name_end)`; the offset after
+  // it (its semicolon, which the walk reads next).
+  size_t ReadStatement(size_t begin, size_t name_end) {
+    size_t last = StatementEnd(Text(), name_end);
+    size_t stop = TrimEnd(text_, last);
+    size_t text_stop = TrimEnd(text_, StreamStart(text_, name_end, stop));
+    std::string function(kFileScope);
+    std::vector<std::string> parts = conditions_;
+    if (function_scope_.has_value()) {
+      function = scopes_[*function_scope_].name;
+      for (size_t k = *function_scope_ + 1; k < scopes_.size(); ++k) {
+        if (!scopes_[k].name.empty()) parts.push_back(scopes_[k].name);
+      }
+    }
+    std::string text =
+        LayoutText(text_.substr(header_, text_stop - header_), Lang::kCpp);
+    parts.push_back(InFunction() ? MaskLoops(text, stop - 1, function)
+                                 : std::move(text));
+    result_.statements.push_back({.function = std::move(function),
+                                  .text = absl::StrJoin(parts, "{"),
+                                  .first_line = lines_.LineOf(begin),
+                                  .last_line = lines_.LineOf(stop - 1)});
+    for (Scope &scope : scopes_) scope.loop.used = true;
+    statement_read_ = true;
+    return last;
+  }
+
+  // Whether the scan is inside a test case.
+  bool InTestCase() const {
+    return function_scope_.has_value() &&
+           result_.tests.contains(scopes_[*function_scope_].name);
+  }
+
+  void Punctuation(size_t at) {
+    char c = text_[at];
+    if (c == '(' || c == ')') {
+      CountParen(c);
+    } else if (parens_ == 0) {
+      if (c == '{') OpenBrace(at);
+      if (c == '}') CloseBrace(at);
+      if (c == ';') {
+        if (function_scope_.has_value() && !statement_read_ && InTestCase()) {
+          // A braceless loop's body is no assertion: its header is read here.
+          MaskLoops(LayoutText(text_.substr(header_, at - header_), Lang::kCpp),
+                    at, scopes_[*function_scope_].name);
+        }
+        statement_read_ = false;
+        header_ = at + 1;
+        closed_guard_.clear();
+      }
+    }
+  }
+
+  // The parentheses open: a brace inside them is part of a default argument
+  // or a loop's table, no scope.
+  void CountParen(char c) {
+    if (c == '(') {
+      ++parens_;
+    } else if (parens_ > 0) {
+      --parens_;
+    }
+  }
+
+  // The guard of a block in a function whose header is `head`: an `else`
+  // carries the guard of the block before it, so the condition it negates
+  // is part of the statements in it.
+  std::string GuardOf(const std::string &head) {
+    std::string guard = head.starts_with("else") && !closed_guard_.empty()
+                            ? absl::StrCat(closed_guard_, "!", head)
+                            : head;
+    closed_guard_.clear();
+    return guard;
+  }
+
+  void OpenBrace(size_t at) {
+    std::string head =
+        LayoutText(text_.substr(header_, at - header_), Lang::kCpp);
+    size_t items = result_.statements.size();
+    if (function_scope_) {
+      head = MaskLoops(head, at, scopes_[*function_scope_].name);
+    }
+    Scope scope =
+        InFunction() ? Scope{.name = GuardOf(head)} : ScopeOf(head, scopes_);
+    scope.loop = {.first = items,
+                  .count = result_.statements.size() - items,
+                  .keep = InTestCase()};
+    if (scope.kind == Scope::Kind::kFunction) {
+      function_scope_ = scopes_.size();
+      result_.functions.insert(scope.name);
+      if (GtestCase(head)) result_.tests[scope.name] = scope.name;
+    }
+    scopes_.push_back(std::move(scope));
+    statement_read_ = false;
+    header_ = at + 1;
+  }
+
+  void CloseBrace(size_t at) {
+    if (!scopes_.empty()) {
+      bool function = function_scope_ == scopes_.size() - 1;
+      if (function) function_scope_.reset();
+      closed_guard_ = function ? "" : scopes_.back().name;
+      scopes_.back().loop.Drop(result_);
+      scopes_.pop_back();
+    }
+    statement_read_ = false;
+    header_ = at + 1;
+  }
+
+  std::string_view text_;
+  LineIndex lines_;
+  FileStatements result_;
+  std::vector<Scope> scopes_;
+  std::optional<size_t> function_scope_;  // the outermost function's index
+  int parens_ = 0;                        // open parentheses
+  bool statement_read_ = false;  // an assertion was read since the last ;
+  size_t header_ = 0;            // where the text since the last ; { } starts
+  std::string closed_guard_;     // the guard of the block closed just now
+  // The conditions of the open `#if` blocks, each with those of the branches
+  // before the one the scan is in.
+  std::vector<std::string> conditions_;
+  size_t limit_ = text_.size();  // where the text the scan reads ends
+  std::optional<Outer> outer_;   // set inside a macro's body
+};
+
+// A scope the scan of a Python file is inside: the indentation of its
+// header line, and what it is.
+struct PythonScope {
+  size_t indent = 0;
+  std::string name;   // a class's name or a function's key; empty: another
+  std::string guard;  // a block's opening line (`if x:`), else empty
+  LoopItems loop;     // the loop it is the body of, if it is
+};
+
+// The word that starts at `text[at]` after spaces and tabs, and where it
+// ends.
+std::pair<std::string, size_t> WordAt(std::string_view text, size_t at) {
+  at = SkipSpace(text, at);
+  size_t end = NameEnd(text, at);
+  return {std::string(text.substr(at, end - at)), end};
+}
+
+// Reads the statements of a Python file: a call of an assert method (the
+// call to its closing parenthesis, so `with self.assertRaises(E):` is one)
+// and a bare `assert` (to the end of its logical line). A function is the
+// outermost `def`, keyed by its name qualified by the classes around it, so
+// a nested function belongs to its outer one; a test case is one named
+// test_*. As in C++, a statement's text holds the opening lines of the
+// blocks around it and the start of its line.
+class PythonReader {
+ public:
+  explicit PythonReader(std::string_view text) : text_(text), lines_(text) {}
+
+  FileStatements Read() {
+    for (size_t i = 0; i < text_.size();) {
+      char c = text_[i];
+      if (c == '\n') {
+        EndOfLine(i);
+        line_start_ = ++i;
+      } else if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
+        ++i;
+      } else if (EndsLine(text_, i)) {
+        continued_ = true;
+        ++i;
+      } else {
+        i = ReadToken(i);
+      }
+    }
+    if (bare_) Record(*bare_, text_.size(), true);
+    for (const PythonScope &scope : scopes_) scope.loop.Drop(result_);
+    std::erase_if(result_.statements, IsDropped);
+    return std::move(result_);
+  }
+
+ private:
+  // The token at `at`, read; where the next one starts.
+  size_t ReadToken(size_t at) {
+    bool first = new_line_;
+    new_line_ = false;
+    size_t end = TokenEnd(text_, at, Lang::kHash);
+    char c = text_[at];
+    if (c == '#') return end;
+    if (first) StartLogicalLine(at);
+    std::string_view token = text_.substr(at, end - at);
+    if (first && token == "assert") bare_ = at;
+    if (!bare_ && IsPythonAssert(token) &&
+        StartsAssertionCall(text_, at, end)) {
+      size_t close = BracketEnd(text_, SkipSpace(text_, end), Lang::kHash);
+      Record(at, close, false);
+      return close;
+    }
+    if (end == at + 1 && IsOpening(c)) ++depth_;
+    if (end == at + 1 && IsClosing(c)) depth_ = std::max(0, depth_ - 1);
+    return end;
+  }
+
+  // A newline at `at`: it ends the logical line unless a bracket or a
+  // backslash goes on.
+  void EndOfLine(size_t at) {
+    if (depth_ == 0 && !continued_) {
+      new_line_ = true;
+      if (bare_) {
+        Record(*bare_, at, true);
+        bare_.reset();
+      }
+      OpenBlock(at);
+      code_line_ = scopes_opened_ = false;
+    }
+    continued_ = false;
+  }
+
+  // A logical line that ends with a colon opens a block, whose opening line
+  // guards the statements in it (a def or class opens a scope of its own).
+  void OpenBlock(size_t at) {
+    if (!code_line_ || scopes_opened_) return;
+    std::string line =
+        LayoutText(text_.substr(logical_, at - logical_), Lang::kHash);
+    if (!line.ends_with(':')) return;
+    PythonScope scope = {.indent = indent_};
+    if (line.starts_with("for ")) {
+      // A loop's header is the mark of a guard: its table is judged.
+      size_t items = result_.statements.size();
+      AddRows(line, Lang::kHash, Function(), lines_.LineOf(logical_),
+              lines_.LineOf(at), result_);
+      scope.guard = kLoopMark;
+      scope.loop = {.first = items,
+                    .count = result_.statements.size() - items,
+                    .keep = result_.tests.contains(Function())};
+    } else if ((line.starts_with("else") || line.starts_with("elif")) &&
+               !sibling_.empty()) {
+      scope.guard = absl::StrCat(sibling_, "!", line);
+    } else {
+      scope.guard = std::move(line);
+    }
+    scopes_.push_back(std::move(scope));
+  }
+
+  // The first token of a logical line, at `at`: the scopes it closes, and
+  // the scope it opens when it is a def or a class.
+  void StartLogicalLine(size_t at) {
+    indent_ = at - line_start_;
+    logical_ = at;
+    sibling_.clear();
+    code_line_ = true;
+    while (!scopes_.empty() && scopes_.back().indent >= indent_) {
+      if (function_scope_ == scopes_.size() - 1) function_scope_.reset();
+      if (scopes_.back().indent == indent_) sibling_ = scopes_.back().guard;
+      scopes_.back().loop.Drop(result_);
+      scopes_.pop_back();
+    }
+    auto [word, word_end] = WordAt(text_, at);
+    if (word == "async") {
+      std::tie(word, word_end) = WordAt(text_, word_end);
+    }
+    if (word != "def" && word != "class") return;
+    std::string name = WordAt(text_, word_end).first;
+    PythonScope scope = {.indent = indent_};
+    if (word == "class") {
+      scope.name = name;
+    } else if (!function_scope_) {
+      scope.name = Qualified(name);
+      function_scope_ = scopes_.size();
+      result_.functions.insert(scope.name);
+      if (name.starts_with("test_")) result_.tests[scope.name] = name;
+    }
+    scopes_.push_back(std::move(scope));
+    scopes_opened_ = true;
+  }
+
+  // The name of a function qualified by the classes it is in.
+  std::string Qualified(const std::string &name) const {
+    std::string key;
+    for (const PythonScope &outer : scopes_) {
+      if (!outer.name.empty()) absl::StrAppend(&key, outer.name, ".");
+    }
+    return absl::StrCat(key, name);
+  }
+
+  // The key of the function the scan is in.
+  std::string Function() const {
+    return function_scope_ ? scopes_[*function_scope_].name
+                           : std::string(kFileScope);
+  }
+
+  // The statement `text_[begin, stop)`, a bare assert when `bare`.
+  void Record(size_t begin, size_t stop, bool bare) {
+    stop = TrimEnd(text_, stop);
+    std::vector<std::string> parts;
+    for (const PythonScope &scope : scopes_) {
+      if (!scope.guard.empty()) parts.push_back(scope.guard);
+    }
+    parts.push_back(absl::StrCat(
+        bare ? "\2" : "",
+        LayoutText(text_.substr(logical_, stop - logical_), Lang::kHash)));
+    result_.statements.push_back({.function = Function(),
+                                  .text = absl::StrJoin(parts, ":"),
+                                  .first_line = lines_.LineOf(begin),
+                                  .last_line = lines_.LineOf(stop - 1)});
+    for (PythonScope &scope : scopes_) scope.loop.used = true;
+  }
+
+  std::string_view text_;
+  LineIndex lines_;
+  FileStatements result_;
+  std::vector<PythonScope> scopes_;
+  std::optional<size_t> function_scope_;
+  int depth_ = 0;               // open brackets
+  bool new_line_ = true;        // no token yet on this logical line
+  bool continued_ = false;      // a backslash ends the physical line
+  bool scopes_opened_ = false;  // this logical line is a def or class
+  bool code_line_ = false;      // this logical line has code
+  size_t line_start_ = 0;       // where the physical line starts
+  size_t logical_ = 0;          // where the logical line starts
+  size_t indent_ = 0;           // its indentation
+  std::optional<size_t> bare_;  // the start of a bare assert in this line
+  std::string sibling_;         // the guard of the block this line follows
+};
+
+// The statements of the file `path` whose contents are `contents`; none
+// when the file's language has no reader (shell, Starlark, data files).
+FileStatements ReadStatements(std::string_view path,
+                              std::string_view contents) {
+  if (path.ends_with(".py")) return PythonReader(contents).Read();
+  if (LangOf(path) == Lang::kCpp) return CppReader(contents).Read();
+  return {};
+}
+
+// Whether `text` is a simple operand: names joined by `.`, `->` and `::`,
+// with call and subscript brackets, so that `.ok()` appended to it applies
+// to all of it.
+bool IsPostfixExpression(std::string_view text) {
+  for (size_t i = 0; i < text.size();) {
+    char c = text[i];
+    if (IsWordChar(c) || c == '.' || c == ':') {
+      ++i;
+    } else if (text.substr(i).starts_with("->")) {
+      i += std::string_view("->").size();
+    } else if (c == '(' || c == '[') {
+      i = BracketEnd(text, i, Lang::kCpp);
+    } else {
+      return false;
+    }
+  }
+  return !text.empty();
+}
+
+// The argument of the matcher call `name(...)` that is all of `text`, or
+// none: `Eq(5)` is 5 for `Eq`.
+std::optional<std::string> MatcherArgument(std::string_view text,
+                                           std::string_view name) {
+  if (!absl::ConsumePrefix(&text, name) || !text.starts_with('(') ||
+      BracketEnd(text, 0, Lang::kCpp) != text.size()) {
+    return std::nullopt;
+  }
+  return std::string(text.substr(1, text.size() - 2));
+}
+
+// The assertion as its equivalents write it alike, in both directions:
+// ASSERT_X is EXPECT_X, EXPECT_EQ(a, b) is EXPECT_THAT(a, Eq(b)),
+// EXPECT_STREQ(a, b) is EXPECT_THAT(a, StrEq(b)) and EXPECT_THAT(x, IsOk())
+// is EXPECT_TRUE(x.ok()) (which then swaps with EXPECT_FALSE alike). The text
+// is unchanged when it is none of these.
+std::string CanonicalAssertion(std::string_view text, Lang lang) {
+  std::optional<Call> call = ParseCall(text, lang);
+  if (!call || call->close == std::string_view::npos) {
+    return std::string(text);
+  }
+  std::string_view written =
+      text.substr(call->name, call->name_end - call->name);
+  std::string name(written);
+  if (absl::ConsumePrefix(&written, "ASSERT_")) {
+    name = absl::StrCat("EXPECT_", written);
+  }
+  std::vector<std::string> args;
+  for (auto [begin, end] : call->args) {
+    args.emplace_back(
+        absl::StripAsciiWhitespace(text.substr(begin, end - begin)));
+  }
+  if (name == "EXPECT_THAT" && args.size() == 2) {
+    if (std::optional<std::string> inner = MatcherArgument(args[1], "Eq")) {
+      name = "EXPECT_EQ";
+      args[1] = *std::move(inner);
+    } else if (std::optional<std::string> str =
+                   MatcherArgument(args[1], "StrEq")) {
+      name = "EXPECT_STREQ";
+      args[1] = *std::move(str);
+    } else if (args[1] == "IsOk()" && IsPostfixExpression(args[0])) {
+      name = "EXPECT_TRUE";
+      args = {absl::StrCat(args[0], ".ok()")};
+    }
+  }
+  return absl::StrCat(text.substr(0, call->name), name, "(",
+                      absl::StrJoin(args, ","), ")",
+                      text.substr(call->close + 1));
+}
+
+// What two statements must share to be free of each other: their canonical
+// text with the all-literal arguments of an EQ or STREQ call masked, or
+// (when the kind has no such rule) the canonical text itself.
+// Whether `token` is a Python word that makes an assert more than one
+// comparison (or none).
+bool IsBooleanWord(std::string_view token) {
+  return absl::c_linear_search(
+      std::initializer_list<std::string_view>{"and", "or", "not", "if", "else",
+                                              "in", "is", "lambda"},
+      token);
+}
+
+// Where the expression of a bare assert has its `==` and where its message
+// starts, and whether it is a plain equality: one `==` outside every
+// bracket and no other comparison or boolean word there.
+struct BareAssertParts {
+  size_t equality = std::string_view::npos;
+  size_t comma = 0;
+  bool plain = true;
+};
+
+// Notes the `=` at `expr[at]`: it is the one `==` of a plain equality or
+// the assert is no plain equality.
+void NoteEquality(std::string_view expr, size_t at, BareAssertParts &parts) {
+  bool second = parts.equality != std::string_view::npos;
+  if (second || expr.substr(at, 2) != "==") parts.plain = false;
+  parts.equality = at;
+}
+
+// Notes the token at `expr[at]`, at bracket depth `depth` (which it
+// updates); where the next token starts.
+size_t ScanBareToken(std::string_view expr, size_t at, int &depth,
+                     BareAssertParts &parts) {
+  size_t end = TokenEnd(expr, at, Lang::kHash);
+  std::string_view token = expr.substr(at, end - at);
+  char c = expr[at];
+  if (end == at + 1 && IsOpening(c)) ++depth;
+  if (end == at + 1 && IsClosing(c)) --depth;
+  if (depth != 0) return end;
+  if (c == ',') parts.comma = at;
+  if (absl::StrContains("<>!", c) || IsBooleanWord(token)) parts.plain = false;
+  if (token != "=") return end;
+  NoteEquality(expr, at, parts);
+  return at + 2;
+}
+
+BareAssertParts ScanBareAssert(std::string_view expr) {
+  BareAssertParts parts{.comma = expr.size()};
+  int depth = 0;
+  for (size_t i = 0; i < expr.size() && parts.comma == expr.size();) {
+    i = ScanBareToken(expr, i, depth, parts);
+  }
+  return parts;
+}
+
+// The bare assert `assert LEFT == RIGHT[, MESSAGE]` with a side that is only
+// literals masked, as for an equality call; empty when `part` is no such
+// equality (another comparison, a boolean operator, no comparison at all).
+std::string MaskedBareAssert(std::string_view part) {
+  constexpr std::string_view kAssert = "assert";
+  std::string_view expr = part.substr(kAssert.size());
+  BareAssertParts found = ScanBareAssert(expr);
+  if (!found.plain || found.equality == std::string_view::npos) return "";
+  std::string_view left = expr.substr(0, found.equality);
+  std::string_view right =
+      expr.substr(found.equality + 2, found.comma - found.equality - 2);
+  return absl::StrCat(kAssert, IsLiteralArg(left) ? "\1" : left,
+                      "==", IsLiteralArg(right) ? "\1" : right,
+                      expr.substr(found.comma));
+}
+
+std::string FreeKey(const std::string &text, Lang lang) {
+  if (size_t bare = text.find('\2'); bare != std::string::npos) {
+    std::string masked =
+        MaskedBareAssert(std::string_view(text).substr(bare + 1));
+    return masked.empty() ? text
+                          : absl::StrCat(text.substr(0, bare + 1), masked);
+  }
+  std::string canonical = CanonicalAssertion(text, lang);
+  std::string masked = MaskedCall(canonical, lang);
+  return masked.empty() ? canonical : masked;
+}
+
+// The lines `first` to `last` (counted from 1) of `contents`, joined.
+std::string LinesOf(std::string_view contents, int first, int last) {
+  std::vector<std::string_view> wanted;
+  int at = 1;
+  for (std::string_view line : absl::StrSplit(contents, '\n')) {
+    if (at > last) break;
+    if (at >= first) wanted.push_back(line);
+    ++at;
+  }
+  return absl::StrJoin(wanted, "\n");
+}
+
+using StatementList = std::vector<const AssertionStatement *>;
+
+// The statements of one function on each side of the commit that are not on
+// the other, by text: a statement identical on both sides, wherever it
+// moved within the function, is in neither.
+struct FunctionChange {
+  StatementList removed;
+  StatementList added;
+};
+
+// The statements of `before` and of `after` without those they share, with
+// multiplicity.
+FunctionChange Difference(const StatementList &before,
+                          const StatementList &after) {
+  absl::flat_hash_map<std::string_view, int> in_after;
+  for (const AssertionStatement *statement : after) ++in_after[statement->text];
+  FunctionChange change;
+  absl::flat_hash_map<std::string_view, int> shared;
+  for (const AssertionStatement *statement : before) {
+    if (int &count = in_after[statement->text]; count > 0) {
+      --count;
+      ++shared[statement->text];
+    } else {
+      change.removed.push_back(statement);
+    }
+  }
+  for (const AssertionStatement *statement : after) {
+    if (int &count = shared[statement->text]; count > 0) {
+      --count;
+    } else {
+      change.added.push_back(statement);
+    }
+  }
+  return change;
+}
+
+// What the change leaves unpaired: each removed statement pairs with the
+// first added one that is free of it (FreeKey), once; `lost` are the
+// removed ones that pair with none, `extra` the added ones that pair with
+// none.
+struct Unpaired {
+  StatementList lost;
+  StatementList extra;
+};
+
+Unpaired PairStatements(const FunctionChange &change, Lang lang) {
+  absl::FixedArray<bool> used(change.added.size(), false);
+  Unpaired unpaired;
+  for (const AssertionStatement *removed : change.removed) {
+    std::string key = FreeKey(removed->text, lang);
+    size_t k = 0;
+    while (k < used.size() &&
+           (used[k] || FreeKey(change.added[k]->text, lang) != key)) {
+      ++k;
+    }
+    if (k == used.size()) {
+      unpaired.lost.push_back(removed);
+    } else {
+      used[k] = true;
+    }
+  }
+  for (size_t k = 0; k < used.size(); ++k) {
+    if (!used[k]) unpaired.extra.push_back(change.added[k]);
+  }
+  return unpaired;
+}
+
+// What the statements say of a file: the findings, and the lines of the old
+// file that statements cover (the line pairing leaves those to them).
+struct StatementVerdict {
+  std::vector<WeakensFinding> findings;
+  absl::flat_hash_set<int> covered;
+  bool read = false;  // the language has a reader: it judges its assertions
+};
+
+using StatementsByFunction = absl::btree_map<std::string, StatementList>;
+
+StatementsByFunction ByFunction(const FileStatements &side) {
+  StatementsByFunction by_function;
+  for (const AssertionStatement &statement : side.statements) {
+    by_function[statement.function].push_back(&statement);
+  }
+  return by_function;
+}
+
+// The finding for the lost `statement` of `function`: a changed value shown
+// beside `partner` (an added statement of the function nothing pairs with, of
+// `partner_file`), or a removed assertion when there is none.
+WeakensFinding StatementFinding(const FileDiff &file,
+                                const std::string &function,
+                                const AssertionStatement &statement,
+                                const AssertionStatement *partner,
+                                const FileDiff &partner_file) {
+  WeakensFinding finding{
+      .kind = partner == nullptr ? WeakensFindingKind::kRemovedAssertion
+                                 : WeakensFindingKind::kChangedValue,
+      .file = file.path,
+      .line = statement.first_line,
+      .old_text = LinesOf(file.old_contents, statement.first_line,
+                          statement.last_line)};
+  if (partner == nullptr) {
+    finding.name = function;
+  } else {
+    finding.new_text = LinesOf(partner_file.new_contents, partner->first_line,
+                               partner->last_line);
+  }
+  return finding;
+}
+
+// Whether a line holds the name of an assertion macro or method as code: a
+// name inside a literal (a table row that quotes an assertion, a line inside
+// a raw string, which `closer` says it starts in) or a comment is none, so
+// the line pairing keeps judging such a line.
+bool NamesAssertion(std::string_view line, std::string_view closer, Lang lang) {
+  for (size_t i = OpenLiteralEnd(line, closer); i < line.size();) {
+    size_t end = TokenEnd(line, i, lang);
+    if (IsNameStart(line[i]) && IsAssertionName(line.substr(i, end - i))) {
+      return true;
+    }
+    i = end;
+  }
+  return false;
+}
+
+// Whether the diff removes every line of the old file (a deleted file, its
+// new side being empty).
+bool RemovesEveryLine(const FileDiff &file) {
+  size_t removed = 0;
+  for (const DiffHunk &hunk : file.hunks) {
+    removed += static_cast<size_t>(absl::c_count_if(
+        hunk.lines,
+        [](const DiffHunkLine &line) { return line.marker == '-'; }));
+  }
+  size_t lines = static_cast<size_t>(absl::c_count(file.old_contents, '\n'));
+  if (!file.old_contents.ends_with('\n')) ++lines;
+  return removed == lines;
+}
+
+// Whether `function` is a test case of the old file that is gone from the new
+// one and has its deleted-test finding (`deleted` names the identities).
+bool IsDeletedCase(const std::string &function, const FileStatements &old_side,
+                   const FileStatements &new_side,
+                   const absl::flat_hash_set<std::string> &deleted) {
+  auto test = old_side.tests.find(function);
+  return !new_side.functions.contains(function) &&
+         test != old_side.tests.end() && deleted.contains(test->second);
+}
+
+// What a statement is, for showing a lost one beside an extra one of its own
+// kind: an assertion, a row of a loop's table, a loop's header (AddRows).
+size_t KindOf(const AssertionStatement &statement) {
+  if (statement.text.starts_with('\1')) return 1;
+  return statement.text.starts_with('\3') ? 2 : 0;
+}
+
+// Appends `finding` to `findings`: a removed assertion that has the text of
+// one of the function's already there is counted in it, not listed again.
+void AddFinding(WeakensFinding finding, std::vector<WeakensFinding> &findings) {
+  if (finding.kind == WeakensFindingKind::kRemovedAssertion) {
+    for (WeakensFinding &known : findings) {
+      if (known.kind == finding.kind && known.name == finding.name &&
+          known.old_text == finding.old_text) {
+        ++known.count;
+        return;
+      }
+    }
+  }
+  findings.push_back(std::move(finding));
+}
+
+// The kinds of statement KindOf tells apart.
+constexpr size_t kStatementKinds = 3;
+
+// Adds the findings of the statements the pairing left: each lost one is
+// shown beside an extra one of its own kind (an assertion, a row of a loop's
+// table, a loop's header), once.
+void AddUnpaired(const FileDiff &file, const std::string &function,
+                 const Unpaired &unpaired, const FileDiff &partner_file,
+                 std::vector<WeakensFinding> &findings) {
+  StatementList extras[kStatementKinds];
+  for (const AssertionStatement *extra : unpaired.extra) {
+    extras[KindOf(*extra)].push_back(extra);
+  }
+  size_t used[kStatementKinds] = {};
+  for (const AssertionStatement *lost : unpaired.lost) {
+    size_t kind = KindOf(*lost);
+    const AssertionStatement *partner =
+        used[kind] < extras[kind].size() ? extras[kind][used[kind]++] : nullptr;
+    AddFinding(StatementFinding(file, function, *lost, partner, partner_file),
+               findings);
+  }
+}
+
+// The statements of a changed file on its two sides.
+struct Reading {
+  FileStatements old_side;
+  FileStatements new_side;
+};
+
+std::vector<Reading> ReadSides(const std::vector<FileDiff> &files) {
+  std::vector<Reading> readings;
+  readings.reserve(files.size());
+  for (const FileDiff &file : files) {
+    readings.push_back(
+        {.old_side = ReadStatements(file.path, file.old_contents),
+         .new_side = ReadStatements(file.path, file.new_contents)});
+  }
+  return readings;
+}
+
+// The files that may be where a function moved to: those whose new side has
+// a function that is gone from the old side of a file, and that had none of
+// that name before. (Whether a test builds them is BuiltSources', which reads
+// the BUILD files, so it asks about these only.)
+absl::flat_hash_set<std::string> MoveTargets(
+    const std::vector<FileDiff> &files, const std::vector<Reading> &readings) {
+  absl::flat_hash_set<std::string> gone;
+  for (const Reading &reading : readings) {
+    for (const std::string &function : reading.old_side.functions) {
+      if (!reading.new_side.functions.contains(function)) {
+        gone.insert(function);
+      }
+    }
+  }
+  absl::flat_hash_set<std::string> targets;
+  for (size_t k = 0; k < files.size(); ++k) {
+    const FileStatements &before = readings[k].old_side;
+    if (absl::c_any_of(readings[k].new_side.functions,
+                       [&](const std::string &function) {
+                         return gone.contains(function) &&
+                                !before.functions.contains(function);
+                       })) {
+      targets.insert(files[k].path);
+    }
+  }
+  return targets;
+}
+
+// Where a function that is gone from its file went: its statements in
+// another file of the commit that a test builds, and the file.
+struct Destination {
+  const FileDiff *file = nullptr;
+  const StatementList *statements = nullptr;
+};
+using Destinations = absl::flat_hash_map<std::string, Destination>;
+
+// The functions that the files of `built` (the paths of the files a test
+// builds) add: the new statements of each, to judge the lost statements of
+// the function's old copy against. Until the graph check of row F1603 is
+// wired into the gate, a file is built when its name is in the `srcs` of a
+// test rule at the tip (BuiltSources); that check replaces this text one.
+Destinations MovesOf(const std::vector<FileDiff> &files,
+                     const std::vector<Reading> &readings,
+                     const std::vector<StatementsByFunction> &new_by_function,
+                     const absl::flat_hash_set<std::string> &built) {
+  Destinations moves;
+  for (size_t k = 0; k < files.size(); ++k) {
+    if (!built.contains(files[k].path)) continue;
+    for (const auto &[function, statements] : new_by_function[k]) {
+      if (!readings[k].old_side.functions.contains(function)) {
+        moves.try_emplace(function, Destination{.file = &files[k],
+                                                .statements = &statements});
+      }
+    }
+  }
+  return moves;
+}
+
+// The statements the lost statements of `function` are judged against, and
+// the file they are in: the function's own in the new file, or, when the
+// function is gone from the file and moved to a built one, that copy's.
+std::pair<const StatementList *, const FileDiff *> Counterpart(
+    const std::string &function, const FileDiff &file,
+    const FileStatements &new_side, StatementsByFunction &after,
+    const Destinations &moves) {
+  auto move = moves.find(function);
+  if (move != moves.end() && !new_side.functions.contains(function)) {
+    return {move->second.statements, move->second.file};
+  }
+  return {&after[function], &file};
+}
+
+// The findings of the statements of one file: every statement of a function
+// that is on the old side and not on the new one pairs with one new
+// statement of the same function that is not on the old, when FreeKey says
+// they are free of each other, else it is a finding. A test case that is
+// gone from the new file is the deleted-test finding's, whole, when that
+// finding was made (`deleted` names the identities of those); any other
+// function that is gone loses its statements one by one, against the copy
+// the commit adds to another file when a test builds it (`moves`). Nothing
+// is read of an added file, or of a language without a reader.
+StatementVerdict StatementsOf(const FileDiff &file, const Reading &reading,
+                              const absl::flat_hash_set<std::string> &deleted,
+                              const Destinations &moves) {
+  StatementVerdict verdict;
+  if (file.old_contents.empty() ||
+      (file.new_contents.empty() && !RemovesEveryLine(file))) {
+    return verdict;
+  }
+  verdict.read = file.path.ends_with(".py") || LangOf(file.path) == Lang::kCpp;
+  const FileStatements &old_side = reading.old_side;
+  const FileStatements &new_side = reading.new_side;
+  for (const AssertionStatement &statement : old_side.statements) {
+    for (int line = statement.first_line; line <= statement.last_line; ++line) {
+      verdict.covered.insert(line);
+    }
+  }
+  StatementsByFunction before = ByFunction(old_side);
+  StatementsByFunction after = ByFunction(new_side);
+  for (const auto &[function, statements] : before) {
+    if (IsDeletedCase(function, old_side, new_side, deleted)) continue;
+    auto [target, partner_file] =
+        Counterpart(function, file, new_side, after, moves);
+    Unpaired unpaired =
+        PairStatements(Difference(statements, *target), LangOf(file.path));
+    AddUnpaired(file, function, unpaired, *partner_file, verdict.findings);
+  }
+  absl::c_stable_sort(verdict.findings,
+                      [](const WeakensFinding &a, const WeakensFinding &b) {
+                        return a.line < b.line;
+                      });
+  return verdict;
+}
+
+// The identities of the test cases the findings delete (the findings of the
+// removed lines are no others).
+absl::flat_hash_set<std::string> DeletedIdentities(
+    const std::vector<WeakensFinding> &findings) {
+  absl::flat_hash_set<std::string> deleted;
+  for (const WeakensFinding &finding : findings) deleted.insert(finding.name);
+  return deleted;
+}
+
+// Takes from the removed assertion lines of the hunks those the statements
+// judge: the lines inside a statement of the old file, and, in a language
+// they read, every line that names an assertion.
+void LeaveToStatements(const StatementVerdict &statements, Lang lang,
+                       std::vector<HunkSides> &hunks) {
+  for (HunkSides &sides : hunks) {
+    std::erase_if(sides.assertions, [&](const SideLine &line) {
+      return (statements.read &&
+              NamesAssertion(line.line->text, line.closer, lang)) ||
+             statements.covered.contains(line.line->old_line);
+    });
+  }
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
 std::vector<WeakensFinding> FileFindings(
-    const FileDiff &file, const absl::flat_hash_set<std::string> &added,
+    const FileDiff &file, const Reading &reading, const Destinations &moves,
+    const absl::flat_hash_set<std::string> &added,
     const absl::flat_hash_set<std::string> &macros) {
   std::vector<WeakensFinding> findings;
   std::vector<HunkSides> hunks;
@@ -1037,6 +2382,11 @@ std::vector<WeakensFinding> FileFindings(
       old_closer = CloserAtEnd(line.text, old_closer);
     }
   }
+  StatementVerdict statements =
+      StatementsOf(file, reading, DeletedIdentities(findings), moves);
+  LeaveToStatements(statements, LangOf(file.path), hunks);
+  findings.insert(findings.end(), statements.findings.begin(),
+                  statements.findings.end());
   std::vector<WeakensFinding> changed = ChangedValues(file, std::move(hunks));
   findings.insert(findings.end(), changed.begin(), changed.end());
   if (IsBuildFile(file.path)) {
@@ -1049,13 +2399,20 @@ std::vector<WeakensFinding> FileFindings(
 // re-added with the same identity in the commit) and the expected values it
 // changes (ChangedValues).
 std::vector<WeakensFinding> Findings(
-    const std::vector<FileDiff> &files,
+    const std::vector<FileDiff> &files, const std::vector<Reading> &readings,
+    const absl::flat_hash_set<std::string> &built,
     const absl::flat_hash_set<std::string> &macros) {
   std::vector<WeakensFinding> findings;
   absl::flat_hash_set<std::string> added = AddedIdentities(files);
-  for (const FileDiff &file : files) {
+  std::vector<StatementsByFunction> new_by_function;
+  new_by_function.reserve(readings.size());
+  for (const Reading &reading : readings) {
+    new_by_function.push_back(ByFunction(reading.new_side));
+  }
+  Destinations moves = MovesOf(files, readings, new_by_function, built);
+  for (size_t k = 0; k < files.size(); ++k) {
     std::vector<WeakensFinding> file_findings =
-        FileFindings(file, added, macros);
+        FileFindings(files[k], readings[k], moves, added, macros);
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
@@ -1244,6 +2601,96 @@ absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
   return JudgedMacros(texts);
 }
 
+// Whether the string token `token` of a BUILD file names `source`, a path
+// relative to the file's package: bare, or as a label (`:source`,
+// `//package:source`).
+bool StringNames(std::string_view token, std::string_view source) {
+  if (token.size() < 2 || (token.front() != '"' && token.front() != '\'')) {
+    return false;
+  }
+  std::string_view value = token.substr(1, token.size() - 2);
+  return value == source || value.ends_with(absl::StrCat(":", source));
+}
+
+// +1 for an opening bracket, -1 for a closing one, else 0.
+int BracketDelta(char c) {
+  return static_cast<int>(IsOpening(c)) - static_cast<int>(IsClosing(c));
+}
+
+// Whether the `srcs` attribute of the call `call` (its parentheses and what
+// is between them) names `source`: a string of the attribute, up to the comma
+// that ends it.
+bool SrcsNames(std::string_view call, std::string_view source) {
+  int depth = 0;
+  bool in_srcs = false;
+  for (size_t i = 0; i < call.size();) {
+    size_t end = TokenEnd(call, i, Lang::kHash);
+    std::string_view token = call.substr(i, end - i);
+    if (end == i + 1) depth += BracketDelta(call[i]);
+    if (depth == 1 && token == ",") {
+      in_srcs = false;
+    } else if (depth == 1 && token == "srcs") {
+      in_srcs = true;
+    } else if (in_srcs && StringNames(token, source)) {
+      return true;
+    }
+    i = end;
+  }
+  return false;
+}
+
+// Whether the text of a BUILD file has a call of a macro whose name ends
+// `_test` (a test rule, as StarlarkTest reads it) with `source` in its
+// `srcs`. A text check; the graph check of F1603 replaces it.
+bool NamesInTestSrcs(std::string_view build, std::string_view source) {
+  int depth = 0;
+  for (size_t i = 0; i < build.size();) {
+    size_t end = TokenEnd(build, i, Lang::kHash);
+    if (end == i + 1) depth += BracketDelta(build[i]);
+    size_t open = SkipSpace(build, end);
+    if (depth == 0 && IsNameStart(build[i]) && build.substr(open, 1) == "(" &&
+        build.substr(i, end - i).ends_with("_test")) {
+      end = BracketEnd(build, open, Lang::kHash);
+      if (SrcsNames(build.substr(open, end - open), source)) return true;
+    }
+    i = end;
+  }
+  return false;
+}
+
+// Whether a test rule builds `path` at `tip`: the BUILD file of the file's
+// package (the first BUILD.bazel from its directory up) names it in the
+// `srcs` of a test rule (NamesInTestSrcs).
+absl::StatusOr<bool> IsBuilt(CommandRunner &runner, const std::string &tip,
+                             std::string_view path) {
+  std::string_view directory = path;
+  for (;;) {
+    size_t slash = directory.rfind('/');
+    bool top = slash == std::string_view::npos;
+    directory = top ? std::string_view() : directory.substr(0, slash);
+    std::string build_path =
+        top ? "BUILD.bazel" : absl::StrCat(directory, "/BUILD.bazel");
+    ASSIGN_OR_RETURN(std::string build, FileAt(runner, tip, build_path));
+    if (!build.empty()) {
+      return NamesInTestSrcs(build,
+                             path.substr(top ? 0 : directory.size() + 1));
+    }
+    if (top) return false;
+  }
+}
+
+// The paths among `paths` that a test rule builds at `tip` (IsBuilt).
+absl::StatusOr<absl::flat_hash_set<std::string>> BuiltSources(
+    CommandRunner &runner, const std::string &tip,
+    const absl::flat_hash_set<std::string> &paths) {
+  absl::flat_hash_set<std::string> built;
+  for (const std::string &path : paths) {
+    ASSIGN_OR_RETURN(bool is_built, IsBuilt(runner, tip, path));
+    if (is_built) built.insert(path);
+  }
+  return built;
+}
+
 // A test case a file declares: its name and the lines (counted from 1) of
 // its declaration to its end.
 struct DeclaredCase {
@@ -1406,9 +2853,10 @@ absl::Status ElideSameTarget(CommandRunner &runner, const std::string &id,
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
 // look at the commit's test area only (IsTestFile): a
 // reworded string in production code is no changed expectation. The expectation
-// files are read whatever their directory.
+// files are read whatever their directory. `tip` is the slice's last commit:
+// the BUILD files that say which files a test builds are read there.
 absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
-    CommandRunner &runner, const std::string &id) {
+    CommandRunner &runner, const std::string &id, const std::string &tip) {
   ASSIGN_OR_RETURN(
       std::string diff,
       Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
@@ -1448,7 +2896,11 @@ absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
   }
   ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
                    JudgedMacrosAt(runner, id, tests));
-  std::vector<WeakensFinding> findings = Findings(tests, macros);
+  std::vector<Reading> readings = ReadSides(tests);
+  ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> built,
+                   BuiltSources(runner, tip, MoveTargets(tests, readings)));
+  std::vector<WeakensFinding> findings =
+      Findings(tests, readings, built, macros);
   NameCases(tests, findings);
   findings.insert(findings.end(), loosened.begin(), loosened.end());
   return findings;
@@ -1673,7 +3125,7 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
   }
   for (const std::string &id : ids) {
     ASSIGN_OR_RETURN(std::vector<WeakensFinding> findings,
-                     CommitFindings(runner, id));
+                     CommitFindings(runner, id, report.last));
     if (id != report.first) {
       ASSIGN_OR_RETURN(findings,
                        DropAddedCases(runner, absl::StrCat(report.first, "^"),
@@ -1731,6 +3183,12 @@ std::string FormatFinding(const WeakensFinding &finding) {
       }
       return text;
     }
+    case WeakensFindingKind::kRemovedAssertion:
+      return absl::StrCat(
+          "  removed assertion",
+          finding.count > 1 ? absl::StrCat(" (", finding.count, " times)") : "",
+          " at ", finding.file, ":", finding.line, " in ", finding.name,
+          "\n    - ", Indented(finding.old_text), "\n");
     case WeakensFindingKind::kChangedValue:
       break;
   }
