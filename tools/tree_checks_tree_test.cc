@@ -65,6 +65,19 @@ TEST(TreeChecks, TheSuiteIsEveryWholeTreeTest) {
   EXPECT_GT(named, 10u);
 }
 
+// The query's XML names the checkout: generator_location is the absolute
+// path of a BUILD file with the line of the macro call. The build strips it,
+// and each rule's location (the BUILD file's relative path) with it, so that
+// this test's input is the same in every lane and its pass a cache hit in
+// each.
+TEST(TreeChecks, TheInputsDoNotNameTheCheckout) {
+  std::string xml = Contents("TREE_TEST_INPUTS");
+  // By position: a failed matcher would print the whole file.
+  EXPECT_EQ(xml.find("generator_location"), std::string::npos);
+  EXPECT_EQ(xml.find(" location=\""), std::string::npos);
+  EXPECT_EQ(xml.find("/BUILD.bazel"), std::string::npos);
+}
+
 TEST(TreeChecks, ATestOfThreePackagesIsInTheSuiteOrListedWithAReason) {
   TreeInputs tree = ReadTreeInputs(Contents("TREE_TEST_INPUTS"));
   std::vector<std::string> problems;

@@ -26,7 +26,8 @@ std::vector<std::string> CheckTreeChecksList(
     const std::vector<std::string> &suite);
 
 // The packages that make a test a whole-tree test: it reaches the source
-// files of this many through its srcs and data, filegroups expanded. Such a
+// files of this many through its srcs and data, filegroups expanded
+// (ReachedPackages). Such a
 // test's result is changed by files all over the tree and its cache key by
 // most commits, so //tools:tree_checks collects them to run together before
 // a gate. The line sits where the tree's tests break: 788 of 2059 span two
@@ -34,16 +35,21 @@ std::vector<std::string> CheckTreeChecksList(
 // on tools/tree_wide_tests.txt, a list that only shrinks (F1577).
 inline constexpr size_t kTreeWidePackages = 3;
 
-// A rule of //tools:tree_test_inputs: a test or a filegroup.
+// A rule of //tools:tree_test_inputs: a test, a filegroup, an alias or a
+// library.
 struct TreeRule {
   std::string kind;
   // The labels of every attribute except `deps`: what the rule names as
   // inputs. A `deps` entry is code that is linked, not files that are read.
   std::vector<std::string> inputs;
+  // The labels of `deps`, and those of `data` (which are among `inputs`
+  // too): a library a test links brings its data to the test's runfiles.
+  std::vector<std::string> deps;
+  std::vector<std::string> data;
 };
 
-// What //tools:tree_test_inputs holds: the tests and filegroups of the tests'
-// closure and the source files of the repository.
+// What //tools:tree_test_inputs holds: the tests, filegroups, aliases and
+// libraries of the tests' closure and the source files of the repository.
 struct TreeInputs {
   std::map<std::string, TreeRule> rules;
   std::set<std::string> source_files;
@@ -53,11 +59,14 @@ struct TreeInputs {
 // files, read a line at a time.
 TreeInputs ReadTreeInputs(std::string_view xml);
 
-// The packages whose source files `label` reaches through its inputs, the
-// inputs of the filegroups among them, and theirs (a filegroup only: any
-// other rule is code or a generated file, whose inputs are its own and not
-// the reader's). The root package is "//". Empty for a label that is no rule
-// of `inputs`.
+// The packages whose source files `label` reaches: through its inputs; the
+// inputs of the filegroups among them, and theirs; and the `data` of the
+// *_library rules it links through `deps`, and of theirs. An alias is
+// followed to its `actual`. Any other rule is code or a generated file, whose
+// inputs are its own and not the reader's: a genrule that collects files is
+// not followed (following every rule leaves no line to draw: 718 tests at
+// three packages, 2026-12-17). The root package is "//". Empty for a label
+// that is no rule of `inputs`.
 std::set<std::string> ReachedPackages(const TreeInputs &inputs,
                                       const std::string &label);
 

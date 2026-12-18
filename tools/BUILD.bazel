@@ -3550,7 +3550,7 @@ py_test(
 # found: give it one of those names. `manual` tests are in no TEST_ROOTS.
 # The second criterion reads the graph, where a name cannot hide a test: a test
 # whose srcs and data reach the source files of three or more packages, through
-# filegroups only (:tree_test_inputs, tools/tree_checks.h), is in TREE_CHECKS or
+# filegroups and aliases (:tree_test_inputs, tools/tree_checks.h), is in TREE_CHECKS or
 # has a row and a reason in tools/tree_wide_tests.txt. What it protects: such a
 # test's result is changed by files all over the tree and its cache key by most
 # commits, so the suite collects them to run together before a gate; the line
@@ -3620,17 +3620,14 @@ genquery(
 )
 
 # The inputs of the tests of the closure of TEST_ROOTS, for
-# :tree_checks_tree_test: every test and filegroup (the one rule that
-# test follows) with its labels, and the source files, which are the labels
-# that count. The other rules would add 5 MB and nothing it reads: 9.6 MB
-# against :test_graph's 15 MB. --noxml:line_numbers keeps the line of each rule
-# out, which every edit above it would change. `manual` tests are in no
-# TEST_ROOTS, as in :tree_check_candidates.
+# :tree_checks_tree_test: every test, filegroup, alias and library with its
+# labels, and the source files, which are the labels that count. `manual`
+# tests are in no TEST_ROOTS, as in :tree_check_candidates.
 genquery(
-    name = "tree_test_inputs",
+    name = "tree_test_inputs_query",
     expression = (
-        "filter('^//', kind('.*_test rule|filegroup rule|source file', " +
-        "deps(set(%s))))"
+        "filter('^//', kind('.*_test rule|.*_library rule|filegroup rule|" +
+        "alias rule|source file', deps(set(%s))))"
     ) % " ".join(TEST_ROOTS),
     opts = [
         "--noimplicit_deps",
@@ -3638,6 +3635,17 @@ genquery(
         "--output=xml",
     ],
     scope = TEST_ROOTS,
+)
+
+# The query's XML names the checkout (generator_location: the absolute path
+# and line of the macro call), so it would differ in every lane; this drops it,
+# and each rule's location with it (:tree_checks_tree_test asserts it).
+genrule(
+    name = "tree_test_inputs",
+    srcs = [":tree_test_inputs_query"],
+    outs = ["tree_test_inputs.xml"],
+    cmd = "sed -e '/ name=\"generator_location\" /d' " +
+          "-e 's/ location=\"[^\"]*\"//' $< > $@",
 )
 
 # The labels of TREE_CHECKS, one per line, for :tree_checks_tree_test.

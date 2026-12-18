@@ -134,6 +134,51 @@ TEST(ReachedPackages, AChainThroughAGenruleDoesNotCount) {
               UnorderedElementsAre("//d"));
 }
 
+TEST(ReachedPackages, AnAliasOfAFilegroupIsFollowed) {
+  std::string alias =
+      "<rule class=\"alias\" name=\"//t:w\">\n"
+      "<label name=\"actual\" value=\"//a:outer\"/>\n</rule>\n";
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:alias_test", "py_test", {"//t:w"}, alias));
+  EXPECT_THAT(ReachedPackages(tree, "//t:alias_test"),
+              UnorderedElementsAre("//a", "//b", "//c"));
+}
+
+TEST(ReachedPackages, TheDataOfALinkedLibraryCountsAndItsSourcesDoNot) {
+  // The test links //t:lib, by an alias, which links //t:inner_lib.
+  std::string libraries = absl::StrCat(
+      "<rule class=\"alias\" name=\"//t:lib_alias\">\n"
+      "<label name=\"actual\" value=\"//t:lib\"/>\n</rule>\n",
+      RuleXml("py_library", "//t:lib",
+              {{"data", {"//a:inner"}},
+               {"deps", {"//t:inner_lib"}},
+               {"srcs", {"//d:f"}}}),
+      RuleXml("py_library", "//t:inner_lib", {{"data", {"//c:f"}}}));
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      Tree("//t:unused_test", "py_test", {}, libraries),
+      RuleXml("py_test", "//t:lib_test", {{"deps", {"//t:lib_alias"}}})));
+  EXPECT_THAT(ReachedPackages(tree, "//t:lib_test"),
+              UnorderedElementsAre("//a", "//b", "//c"));
+}
+
+TEST(ReachedPackages, ALibraryHeldAsDataIsNotFollowed) {
+  std::string library =
+      RuleXml("py_library", "//t:lib", {{"data", {"//a:outer"}}});
+  TreeInputs tree = ReadTreeInputs(
+      Tree("//t:holder_test", "py_test", {"//t:lib", "//d:f"}, library));
+  EXPECT_THAT(ReachedPackages(tree, "//t:holder_test"),
+              UnorderedElementsAre("//d"));
+}
+
+TEST(ReachedPackages, ABinaryInDepsIsNotFollowed) {
+  std::string binary =
+      RuleXml("py_binary", "//t:tool", {{"data", {"//a:outer"}}});
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      Tree("//t:unused_test", "py_test", {}, binary),
+      RuleXml("py_test", "//t:bin_test", {{"deps", {"//t:tool"}}})));
+  EXPECT_THAT(ReachedPackages(tree, "//t:bin_test"), IsEmpty());
+}
+
 TEST(ReachedPackages, ACycleOfFilegroupsEnds) {
   TreeInputs tree = ReadTreeInputs(absl::StrCat(
       SourceXml("//a:f"), SourceXml("//b:f"),

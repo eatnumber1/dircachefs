@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
@@ -63,27 +64,42 @@ std::string Attribute(std::string_view line, std::string_view key) {
 
 }  // namespace
 
+namespace {
+
+// A label of `rule`, read inside the list `list` ("" outside any).
+void AddLabel(TreeRule *rule, std::string_view list, std::string value) {
+  if (list == "deps") {
+    rule->deps.push_back(std::move(value));
+    return;
+  }
+  if (list == "data") rule->data.push_back(value);
+  rule->inputs.push_back(std::move(value));
+}
+
+}  // namespace
+
 TreeInputs ReadTreeInputs(std::string_view xml) {
   TreeInputs inputs;
   TreeRule *rule = nullptr;
-  bool in_deps = false;
+  std::string list;
   for (std::string_view raw : absl::StrSplit(xml, '\n')) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
-    if (absl::StartsWith(line, "<rule ")) {
+    if (absl::StartsWith(line, "<source-file ")) {
+      inputs.source_files.insert(Attribute(line, "name"));
+    } else if (absl::StartsWith(line, "<rule ")) {
       rule = &inputs.rules[Attribute(line, "name")];
       rule->kind = Attribute(line, "class");
-    } else if (absl::StartsWith(line, "<source-file ")) {
-      inputs.source_files.insert(Attribute(line, "name"));
     } else if (line == "</rule>") {
       rule = nullptr;
-    } else if (rule != nullptr && absl::StartsWith(line, "<list ") &&
-               !absl::EndsWith(line, "/>")) {
-      in_deps = Attribute(line, "name") == "deps";
     } else if (line == "</list>") {
-      in_deps = false;
-    } else if (rule != nullptr && !in_deps &&
-               absl::StartsWith(line, "<label ")) {
-      rule->inputs.push_back(Attribute(line, "value"));
+      list.clear();
+    } else if (rule == nullptr) {
+      continue;
+    } else if (absl::StartsWith(line, "<list ") &&
+               !absl::EndsWith(line, "/>")) {
+      list = Attribute(line, "name");
+    } else if (absl::StartsWith(line, "<label ")) {
+      AddLabel(rule, list, Attribute(line, "value"));
     }
   }
   return inputs;
@@ -95,25 +111,52 @@ std::string PackageOf(const std::string &label) {
   return label.substr(0, label.find(':'));
 }
 
+// A label to follow and whether it was met as a dependency (code that is
+// linked) and not as an input (a file to read, or a rule that stands for
+// files).
+using Step = std::pair<std::string, bool>;
+
+void Push(const std::vector<std::string> &labels, bool as_dep,
+          std::vector<Step> *pending) {
+  for (const std::string &label : labels) pending->emplace_back(label, as_dep);
+}
+
+// What follows from `rule`, met as `as_dep` says; `is_root` for the test
+// itself.
+void Follow(const TreeRule &rule, bool as_dep, bool is_root,
+            std::vector<Step> *pending) {
+  if (rule.kind == "alias") {
+    // Another name for its `actual`, met the way the alias was.
+    Push(rule.inputs, as_dep, pending);
+  } else if (as_dep) {
+    if (!absl::EndsWith(rule.kind, "_library")) return;
+    Push(rule.data, false, pending);
+    Push(rule.deps, true, pending);
+  } else if (is_root) {
+    Push(rule.inputs, false, pending);
+    Push(rule.deps, true, pending);
+  } else if (rule.kind == "filegroup") {
+    Push(rule.inputs, false, pending);
+  }
+}
+
 }  // namespace
 
 std::set<std::string> ReachedPackages(const TreeInputs &inputs,
                                       const std::string &label) {
   std::set<std::string> packages;
-  absl::flat_hash_set<std::string> seen;
-  std::vector<std::string> pending = {label};
+  std::set<Step> seen;
+  std::vector<Step> pending = {{label, false}};
   while (!pending.empty()) {
-    std::string next = pending.back();
+    Step step = pending.back();
     pending.pop_back();
-    auto rule = inputs.rules.find(next);
-    if (rule == inputs.rules.end() || !seen.insert(next).second) continue;
-    for (const std::string &input : rule->second.inputs) {
-      auto expanded = inputs.rules.find(input);
-      if (expanded != inputs.rules.end()) {
-        if (expanded->second.kind == "filegroup") pending.push_back(input);
-      } else if (inputs.source_files.contains(input)) {
-        packages.insert(PackageOf(input));
-      }
+    if (!seen.insert(step).second) continue;
+    const auto &[next, as_dep] = step;
+    auto found = inputs.rules.find(next);
+    if (found != inputs.rules.end()) {
+      Follow(found->second, as_dep, next == label, &pending);
+    } else if (!as_dep && inputs.source_files.contains(next)) {
+      packages.insert(PackageOf(next));
     }
   }
   return packages;
