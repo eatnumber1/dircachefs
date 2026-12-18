@@ -1,0 +1,1 @@
+F1593	2026-12-17	Mechanization	any time	From the same read (9747fa4f4), low: third_party/linux/BUILD.bazel lines 302 to 308, the shebang check reads only :uml_6_18_toolenv, not the QEMU 6.18 and 6.12 kernels that the commit gave python3 and BTF.	open
