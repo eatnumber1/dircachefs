@@ -2,11 +2,11 @@
 """The manual tests of a package, as a suite of their own.
 
 A test tagged `manual` is in no test_suite that a wildcard expands, so the
-genquery of //tools:test_graph, whose scope is each package's `every_test`,
-never sees it. A suite that lists tests by name does include them, so this
+query over each package's `every_test` (a suite with no `tests`) never sees
+it. A suite that lists tests by name does include them, so this
 makes one of the package's tests of every kind (a qemu_test's sh_test, a
 trace test, a cc_test, a py_test) that carry the tag. Tagged manual itself, no
-wildcard runs it: //tools:manual_test_graph reads it, for the checks of
+wildcard runs it: //tools:test_graph has it as a root, for the checks of
 test/qemu/test_needs.txt and //tools:cache_trust_test.
 
 A genquery's scope takes labels, not package patterns, so no query finds the

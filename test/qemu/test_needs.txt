@@ -141,7 +141,7 @@
 #
 # The check also reads the manual guest tests (tests tagged manual are in no
 # wildcard's suite): //test/qemu:every_manual_test lists them by name, and
-# //tools:manual_test_graph is the graph of that suite.
+# //tools:test_graph has that suite among its roots.
 #
 # Not rows, by decision: virtio-blk disks (every guest test has them; the
 # replacement is a generic block device and the tests name no virtio

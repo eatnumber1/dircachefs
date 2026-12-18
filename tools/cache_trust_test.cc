@@ -3,9 +3,9 @@
 // cache or the sandbox, or pins it to this machine; a hand-over of
 // MODULE.bazel, through which a test reaches the tree) has a line in
 // tools/cache_trust_allow.txt with a reason and a follow-up row; a line whose
-// rule no longer carries the tag is stale. Reads //tools:test_graph and
-// //tools:manual_test_graph: between them every rule that the tests reach,
-// tests of every kind and manual ones included (test/qemu/manual_tests.bzl;
+// rule no longer carries the tag is stale. Reads //tools:test_graph: every
+// rule that the tests reach, tests of every kind and manual ones included
+// (test/qemu/manual_tests.bzl;
 // //tools:test_needs_test fails on a package that does not gather its manual
 // tests, //tools:test_scope_test on one that is not a test root). All its
 // inputs are declared, so it is cached and runs on the remote executors.
@@ -275,7 +275,6 @@ TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {
   if (!followups.has_value()) FAIL() << "ROW_EXAMPLE is not set";
   std::string directory = followups->substr(0, followups->rfind('/') + 1);
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
-  rules.merge(dcfs::ReadGuestGraph(ReadFile("MANUAL_TEST_GRAPH")));
   ASSERT_THAT(rules.size(), testing::Gt(0u));
   std::vector<std::string> problems = dcfs::CacheTrustProblems(
       rules, ReadFile("CACHE_TRUST_ALLOW"),

@@ -2441,20 +2441,21 @@ cc_test(
 
 # What the tests of this package and tools/agents need to know about the
 # tests, built by Bazel before they run, so they query no test graph of their
-# own. The scope is the test_suite
-# `every_test` of each package with tests (tools/test_roots.bzl).
-#
-# The first is the targets of the repository that the tests reach (one rule
-# per element: its srcs and its inputs; --noimplicit_deps keeps out the
-# toolchains), the second the test targets themselves.
+# own: the targets of the repository that the tests reach (--noimplicit_deps
+# keeps out the toolchains), then the test targets themselves. The roots are
+# each test package's every_test and every_manual_test (tools/test_roots.bzl):
+# a suite with no `tests` leaves a manual test out, and the graph is to hold
+# them (test_needs_test asserts it; row F1585).
 genquery(
     name = "test_graph_query",
-    expression = "filter('^//', deps(set(%s)))" % " ".join(TEST_ROOTS),
+    expression = "filter('^//', deps(set(%s)))" % " ".join(
+        TEST_ROOTS + MANUAL_TEST_ROOTS,
+    ),
     opts = [
         "--output=xml",
         "--noimplicit_deps",
     ],
-    scope = TEST_ROOTS,
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
 )
 
 # A query's XML names the checkout: each rule's location, and
@@ -2592,25 +2593,6 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
-)
-
-# The manual guest tests and what they link, as test_graph has the others
-# (test_graph's scope, each package's every_test, leaves out a manual test).
-genquery(
-    name = "manual_test_graph_query",
-    expression = "filter('^//', deps(set(%s)))" % " ".join(MANUAL_TEST_ROOTS),
-    opts = [
-        "--output=xml",
-        "--noimplicit_deps",
-    ],
-    scope = MANUAL_TEST_ROOTS,
-)
-
-genrule(
-    name = "manual_test_graph_without_checkout",
-    srcs = [":manual_test_graph_query"],
-    outs = ["manual_test_graph"],
-    cmd = GRAPH_WITHOUT_CHECKOUT,
 )
 
 # The linked test binaries that carry a -Wl,--wrap (F1546): the cc rules of
@@ -2905,14 +2887,12 @@ cc_test(
     srcs = ["cache_trust_test.cc"],
     data = [
         "cache_trust_allow.txt",
-        ":manual_test_graph",
         ":test_graph",
         "//docs/plan/followups:F1494.tsv",
         "//docs/plan/followups:rows",
     ],
     env = {
         "CACHE_TRUST_ALLOW": "$(rootpath cache_trust_allow.txt)",
-        "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "ROW_EXAMPLE": "$(rootpath //docs/plan/followups:F1494.tsv)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
     },
@@ -3020,13 +3000,11 @@ genrule(
     name = "guest_tests_without_needs",
     testonly = True,
     srcs = [
-        ":manual_test_graph",
         ":test_graph",
         "//test/qemu:test_needs.txt",
     ],
     outs = ["guest_tests_without_needs.txt"],
     cmd = "$(location :test_needs_fit) $(location :test_graph) " +
-          "$(location :manual_test_graph) " +
           "$(location //test/qemu:test_needs.txt) $@",
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     tools = [":test_needs_fit"],
@@ -3051,7 +3029,6 @@ cc_test(
         ":guest_test_sources",
         ":guest_tests_without_needs.txt",
         ":test_needs_fit",
-        ":manual_test_graph",
         ":test_graph",
         "//:tree_build",
         ":test_roots.bzl",
@@ -3068,7 +3045,6 @@ cc_test(
         ]),
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
-        "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
@@ -3887,7 +3863,7 @@ cc_test(
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(name = "every_test")
 
-# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
     name = "every_manual_test",

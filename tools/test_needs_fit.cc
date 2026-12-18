@@ -3,8 +3,8 @@
 // cpus_faster rows, in test/qemu/test_needs.txt. Such a test needs nothing
 // of its environment, so it can move to another one with no further work.
 //
-// Usage: test_needs_fit TEST_GRAPH MANUAL_TEST_GRAPH TEST_NEEDS OUTPUT
-// (the XML of //tools:test_graph and //tools:manual_test_graph, the needs
+// Usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT
+// (the XML of //tools:test_graph, which holds the manual tests too, the needs
 // file, and the file to write, one label on a line, sorted).
 #include <fstream>
 #include <iostream>
@@ -13,16 +13,15 @@
 #include <string>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_needs_rows.h"
 
 namespace {
 
-// The command line of the usage above: the program and four arguments.
-constexpr int kArgumentCount = 5;
-constexpr int kNeedsArgument = 3;
-constexpr int kOutputArgument = 4;
+// The command line of the usage above: the program and three arguments.
+constexpr int kArgumentCount = 4;
+constexpr int kNeedsArgument = 2;
+constexpr int kOutputArgument = 3;
 
 // The file's text, or nothing when it cannot be read or is empty: an empty
 // input would give an empty list that looks like a result.
@@ -45,15 +44,13 @@ std::optional<std::string> Slurp(const std::string &path) {
 
 int main(int argc, char **argv) {
   if (argc != kArgumentCount) {
-    std::cerr << "usage: test_needs_fit TEST_GRAPH MANUAL_TEST_GRAPH "
-                 "TEST_NEEDS OUTPUT\n";
+    std::cerr << "usage: test_needs_fit TEST_GRAPH TEST_NEEDS OUTPUT\n";
     return 2;
   }
   auto graph = Slurp(argv[1]);
-  auto manual_graph = Slurp(argv[2]);
   auto needs = Slurp(argv[kNeedsArgument]);
-  if (!graph || !manual_graph || !needs) return 1;
-  auto rules = dcfs::ReadGuestGraph(absl::StrCat(*graph, *manual_graph));
+  if (!graph || !needs) return 1;
+  auto rules = dcfs::ReadGuestGraph(*graph);
   std::vector<std::string> problems;
   auto rows = dcfs::ParseNeedRows(*needs, &problems);
   for (const std::string &problem : problems) std::cerr << problem << "\n";

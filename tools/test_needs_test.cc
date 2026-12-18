@@ -1244,7 +1244,7 @@ constexpr int kOtherShards = 7;
 // Fewer guest tests than this in the graph means it was not read.
 constexpr int kFewGuests = 100;
 // The three input files of test_needs_fit.
-constexpr int kFitInputs = 3;
+constexpr int kFitInputs = 2;
 
 class SecondCpuTest : public FixtureTest {
  protected:
@@ -1960,16 +1960,25 @@ TEST(GraphFilesTest, TheTestGraphKeepsItsPath) {
 }
 
 TEST(GraphFilesTest, NameNoCheckout) {
-  for (std::string_view variable : {"TEST_GRAPH", "MANUAL_TEST_GRAPH"}) {
-    std::string xml = Slurp(variable);
-    // By position: a failed matcher would print the whole file.
-    EXPECT_EQ(xml.find(" location=\""), std::string::npos) << variable;
-    EXPECT_EQ(xml.find("name=\"generator_location\" value=\"/"),
+  std::string xml = Slurp("TEST_GRAPH");
+  // By position: a failed matcher would print the whole file.
+  EXPECT_EQ(xml.find(" location=\""), std::string::npos);
+  EXPECT_EQ(xml.find("name=\"generator_location\" value=\"/"),
+            std::string::npos);
+  EXPECT_NE(xml.find("name=\"generator_location\" value=\"BUILD"),
+            std::string::npos);
+}
+
+// The graph holds the manual tests: its query names each package's
+// every_manual_test beside every_test (row F1585: for a while they were in it
+// only because a test of //tools read a second graph of them).
+TEST(GraphFilesTest, HoldsTheManualTests) {
+  std::string xml = Slurp("TEST_GRAPH");
+  for (std::string_view label :
+       {"//test/qemu:every_manual_test", "//test/qemu:bench_full_test"}) {
+    EXPECT_NE(xml.find(absl::StrCat(" name=\"", label, "\"")),
               std::string::npos)
-        << variable;
-    EXPECT_NE(xml.find("name=\"generator_location\" value=\"BUILD"),
-              std::string::npos)
-        << variable;
+        << label;
   }
 }
 
@@ -1981,8 +1990,7 @@ class RealTreeTest : public ::testing::Test {
     std::optional<std::string> anchor = dcfs::TestVariable("TREE_ANCHOR");
     if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
-    rules_ = dcfs::ReadGuestGraph(
-        absl::StrCat(Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH")));
+    rules_ = dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
   }
 
   fs::path root_;
@@ -2096,7 +2104,7 @@ TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
 
 // Every package that defines tests (tools/test_scope_test makes that the list
 // TEST_ROOT_PACKAGES) ends its BUILD.bazel with the manual suite, so a manual
-// guest test in any of them is in //tools:manual_test_graph. A genquery cannot
+// guest test in any of them is in //tools:test_graph. A genquery cannot
 // find them itself: its scope takes labels, not package patterns.
 TEST_F(RealTreeTest, EveryTestPackageEndsWithTheManualSuite) {
   std::vector<std::string> packages;
@@ -2223,9 +2231,8 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
   fs::create_directories(dir);
   // Small inputs: the tool reads and parses each one on every run.
   std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
-                                     Guests({Guest{.name = "b"}}),
                                      "# no rows\n"};
-  // The tool's wait status; the tool is given no more than the three inputs
+  // The tool's wait status; the tool is given no more than the two inputs
   // (one removed if `missing` names it) and the output.
   auto run = [&](const std::vector<std::string> &contents, int missing) -> int {
     std::vector<std::string> argv = {*tool};

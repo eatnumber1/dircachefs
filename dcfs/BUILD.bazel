@@ -3289,7 +3289,7 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
     name = "every_manual_test",
