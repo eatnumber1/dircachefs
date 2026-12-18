@@ -3224,6 +3224,24 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
                     "# a list\n%s\nrow\n" % marker)})
                 self.assertEqual(1, len(problems), problems)
 
+    def test_bars_beyond_what_grows_reads_are_reported(self):
+        # tools/grows.cc reads bars:1 to bars:kMostKeyFields only.
+        for marker, count in (("bars:9", 0), ("bars:10", 1),
+                              ("bars:99", 1), ("bars:0", 1)):
+            with self.subTest(marker=marker):
+                self.assertEqual(count, len(self.problems({
+                    "tools/a.txt": "# a list\n# shrink-only: %s\nrow\n" %
+                    marker})))
+
+    def test_the_most_bars_is_the_one_grows_reads(self):
+        grows = repo_shape.read(REAL["root"], "tools", "grows.cc")
+        most = int(re.search(r"kMostKeyFields = (\d+);", grows).group(1))
+        for count, clean in ((most, True), (most + 1, False)):
+            with self.subTest(count=count):
+                self.assertEqual(clean, not self.problems({
+                    "tools/a.txt": "# a list\n# shrink-only: bars:%d\n"
+                    "row\n" % count}))
+
     def test_two_markers_are_reported(self):
         problems = self.problems({"tools/a.txt": (
             "# a list\n# shrink-only: lines\n# shrink-only: word\n")})

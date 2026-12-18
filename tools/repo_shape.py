@@ -2497,7 +2497,7 @@ def tree_wide_globs_named(root, tracked=None):
 # follow it: a format, then options.
 SHRINK_MARKER = "# shrink-only:"
 SHRINK_MARKER_RE = re.compile(
-    r"(lines|word|count|bar-count|bars:[1-9][0-9]?|no)"
+    r"(lines|word|count|bar-count|bars:[1-9]|no)"
     r"( +(prefix=\S+|approval=russ))*$")
 SHRINK_MARKER_RULE = "docs/rules/process/test-weakening.md"
 # A directory of this name, or ending in "fixtures", holds test input and not

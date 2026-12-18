@@ -739,6 +739,7 @@ py_test(
     ],
     data = [
         ":approved_settings.txt",
+        ":grows.cc",
         ":approved_settings_fixture_sources",
         ":host_kernel_layer_fixture_graph",
         ":host_tests_kernel_layer.txt",
