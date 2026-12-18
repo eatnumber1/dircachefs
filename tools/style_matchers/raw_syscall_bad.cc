@@ -119,3 +119,21 @@ std::fstream both_ways;  // HIT
 
 namespace fs = std::filesystem;
 fs::path through_an_alias;  // HIT
+
+// extern "C" in a namespace is the same entity as the global one
+// ([dcl.link]): the reference is named probe::fdatasync, the function is
+// ::fdatasync.
+namespace probe {
+extern "C" int fdatasync(int fd);  // HIT
+extern "C" {
+int syncfs(int fd);  // HIT
+}
+}  // namespace probe
+
+int ThroughANamespace() {
+  return probe::fdatasync(1);  // HIT
+}
+
+int ThroughABlock() {
+  return probe::syncfs(1);  // HIT
+}

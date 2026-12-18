@@ -43,16 +43,6 @@ absl::Status Dependent(T fd) {
 
 }  // namespace syscalls
 
-// A function of ours with a libc name is not libc.
-int pivot_root(const char *, const char *) { return 0; }
-
-int Own() { return pivot_root("a", "b"); }
-
-// C++ linkage in the global namespace is a symbol of its own, not libc's.
-int rseq(int x) { return x; }
-
-int OwnRseq() { return rseq(1); }
-
 int Wrapper(int fd, const BackingFd &backing) {
   File f;
   File *p = &f;
@@ -69,3 +59,13 @@ int FunctionNamedLikeAType(int fd) {
 }
 
 }  // namespace dcfs
+
+// A function of the repository with a libc name and C++ linkage, in the global
+// namespace, is a symbol of its own, not libc's: isExternC() tells them apart.
+int pivot_root(const char *, const char *) { return 0; }
+
+int Own() { return pivot_root("a", "b"); }
+
+int rseq(int x) { return x; }
+
+int OwnRseq() { return rseq(1); }

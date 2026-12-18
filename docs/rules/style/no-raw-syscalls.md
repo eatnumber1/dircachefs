@@ -42,8 +42,9 @@ makes banned calls on purpose.
 The check is the clang-query matcher `tools/style_matchers/raw_syscall.query`
 (F1572), run by `//tools:style_checks_test` over every C++ file a build
 compiles. It judges by the callee, not by text: any mention of a function
-in the global namespace with C linkage whose name is in
-`tools/raw_syscalls_names.txt` is a raw syscall, wherever it is declared (a
+with C linkage whose name is in `tools/raw_syscalls_names.txt` is a raw
+syscall, also one declared `extern "C"` inside a namespace (it is the same
+entity as the global one), wherever it is declared (a
 system header, or a file of the repository: glibc declares `capget` in no
 header, so `dcfs/syscalls.cc` declares it itself): a call, `::name(`, an
 unqualified call, one in a lambda, an initializer or a template, and a

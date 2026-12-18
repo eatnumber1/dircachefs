@@ -607,7 +607,7 @@ def raw_names_problems(query_text, names_text):
     names none twice. The two lists are one list kept in two files, because a
     clang-query script cannot read a file."""
     line = RAW_NAMES_LINE_RE.search(query_text)
-    listed = set(re.findall(r'"::(\w+)"', line.group(0))) if line else set()
+    listed = set(re.findall(r'"(\w+)"', line.group(0))) if line else set()
     names = [l.strip() for l in names_text.splitlines()
              if l.strip() and not l.startswith("#")]
     if not listed or not names:
@@ -615,10 +615,10 @@ def raw_names_problems(query_text, names_text):
                 "raw_syscalls_names.txt names nothing"]
     return (["raw_syscalls_names.txt names %s twice" % n
              for n in sorted({n for n in names if names.count(n) > 1})] +
-            ["raw_syscall.query does not list ::%s, which "
+            ["raw_syscall.query does not list %s, which "
              "raw_syscalls_names.txt names" % n
              for n in sorted(set(names) - listed)] +
-            ["raw_syscall.query lists ::%s, which raw_syscalls_names.txt "
+            ["raw_syscall.query lists %s, which raw_syscalls_names.txt "
              "does not name" % n for n in sorted(listed - set(names))])
 
 

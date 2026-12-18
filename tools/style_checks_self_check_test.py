@@ -389,9 +389,8 @@ class RawNamesTest(unittest.TestCase):
     in two files because a clang-query script cannot read one."""
 
     QUERY = ('# comment "::ignored"\n'
-             'let rawLibc namedDecl(hasAnyName("::open", "::close", "::time"), '
-             'unless(ours))\n'
-             'let other namedDecl(hasAnyName("::unrelated"))\n')
+             'let rawLibc namedDecl(hasAnyName("open", "close", "time"))\n'
+             'let other namedDecl(hasAnyName("::unrelated", "unrelated2"))\n')
     NAMES = "# a comment\nopen\nclose\n\ntime\n"
 
     def test_the_same_names_are_no_problem(self):
@@ -402,13 +401,13 @@ class RawNamesTest(unittest.TestCase):
         problems = style_checks.raw_names_problems(
             self.QUERY, self.NAMES + "fsync\n")
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not list ::fsync", problems[0])
+        self.assertIn("does not list fsync", problems[0])
 
     def test_a_name_missing_from_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(
             self.QUERY, "open\nclose\n")
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists ::time, which raw_syscalls_names.txt", problems[0])
+        self.assertIn("lists time, which raw_syscalls_names.txt", problems[0])
 
     def test_a_name_twice_in_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(

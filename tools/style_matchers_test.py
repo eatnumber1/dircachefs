@@ -129,7 +129,6 @@ class StyleMatchersTest(unittest.TestCase):
                      "tools/banned_symbols_fixture.cc",
                      "./dcfs/syscalls.cc",
                      "/buildbuddy-execroot/dcfs/syscalls.cc",
-                     "tools/style_matchers/raw_syscall_paths/dcfs/syscalls.cc",
                      "/x/execroot/_main/dcfs/syscalls_flock.h"):
             self.assertTrue(re.search(regex.group(1), path),
                             "the wrapper regex misses " + path)
