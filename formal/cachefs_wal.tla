@@ -93,10 +93,15 @@ VARIABLES
     cur,       \* the database as SQLite reads it now (dcfs's dbCur)
     opts,      \* the databases dcfs's axiom lets a crash leave (dbOpts)
     crashes,   \* power losses so far
-    crashed    \* a power loss and no commit since
+    crashed,   \* a power loss and no commit since
+    \* StaleBlocks only (both {} in every other regime):
+    unalloc,   \* the WAL pages with no durably allocated block
+    pend,      \* the WAL pages written since the WAL's last fsync
+    trunc      \* a truncation of the WAL not yet made durable
 
 vars == <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
-          ckpt, next, nextGen, cur, opts, crashes, crashed>>
+          ckpt, next, nextGen, cur, opts, crashes, crashed, unalloc, pend,
+          trunc>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
@@ -108,6 +113,7 @@ TypeOK ==
     /\ mx \in 0..Slots /\ ckpt \in {"idle", "walsynced", "backfilled"}
     /\ ckptDone \in BOOLEAN /\ nckpt \in BOOLEAN /\ crashed \in BOOLEAN
     /\ next \in 1..MaxCommits + 1 /\ crashes \in 0..MaxCrashes
+    /\ unalloc \subseteq Pages /\ pend \subseteq Pages /\ trunc \in BOOLEAN
 
 (***************************************************************************)
 (* Writes and syncs. A write of pieces goes through the page cache one     *)
@@ -125,6 +131,24 @@ Write(m, o, ops) ==
          IN Write(m2, [o EXCEPT ![j] = @ \cup {m2[j]}], Tail(ops))
 
 Synced(m) == [j \in Pages |-> {m[j]}]
+
+\* ext4 data=writeback and ext4 with no journal: a crash may show stale
+\* blocks (Piece, below).
+StaleBlocks == Regime \in {"ext4_writeback", "ext4_nojournal"}
+
+\* The state of the WAL file a write or an fsync changes: m and o are wmem
+\* and wopts, p, u and t are pend, unalloc and trunc (StaleBlocks, below).
+\* An fsync makes durable the block of every page written since the last
+\* one, and a truncation since then.
+Track(S) == IF StaleBlocks THEN S ELSE {}
+WalState ==
+    [m |-> wmem, o |-> wopts, p |-> pend, u |-> unalloc, t |-> trunc]
+Wr(st, ops) ==
+    LET r == Write(st.m, st.o, ops)
+    IN [m |-> r.m, o |-> r.o, u |-> st.u, t |-> st.t,
+        p |-> Track(st.p \cup {ops[x][1] \div 2 : x \in DOMAIN ops})]
+Sy(st) == [m |-> st.m, o |-> Synced(st.m), p |-> {}, u |-> st.u \ st.p,
+           t |-> FALSE]
 
 \* Slot k's frame as the writer holds it (its start and end are equal).
 SlotFrame(k) == wmem[k - 1][2]
@@ -158,10 +182,8 @@ CommitStep(W, sync) ==
         g == IF fresh THEN nextGen ELSE gen
         pgs == AsSeq(W)
         n == Len(pgs)
-        h == IF hdrW THEN Write(wmem, wopts, <<<<0, Hdr(g)>>>>)
-             ELSE [m |-> wmem, o |-> wopts]
-        h2 == IF hdrW /\ ~BugHeaderNotSynced
-              THEN [m |-> h.m, o |-> Synced(h.m)] ELSE h
+        h == IF hdrW THEN Wr(WalState, <<<<0, Hdr(g)>>>>) ELSE WalState
+        h2 == IF hdrW /\ ~BugHeaderNotSynced THEN Sy(h) ELSE h
         \* The checksum chain starts at the header (walDecodeFrame).
         first == IF mx1 = 0 THEN Hdr(g) ELSE h2.m[mx1][1]
         id(i) == <<c, i>>
@@ -172,13 +194,13 @@ CommitStep(W, sync) ==
                       k == mx1 + i
                   IN IF x % 2 = 1 THEN <<2 * k - 1, id(i)>>
                      ELSE <<2 * k, id(i)>>]
-        f == Write(h2.m, h2.o, ops)
-        f2 == IF sync /\ ~BugNoWalSync
-              THEN [m |-> f.m, o |-> Synced(f.m)] ELSE f
+        f == Wr(h2, ops)
+        f2 == IF sync /\ ~BugNoWalSync THEN Sy(f) ELSE f
         new == [p \in DbPages |-> IF p \in W THEN c ELSE cur[p]]
         ids == {id(i) : i \in 1..n}
     IN /\ ckpt = "idle" /\ c <= MaxCommits /\ mx1 + n <= Slots
-       /\ wmem' = f2.m /\ wopts' = f2.o
+       /\ wmem' = f2.m /\ wopts' = f2.o /\ pend' = f2.p /\ unalloc' = f2.u
+       /\ trunc' = f2.t
        /\ info' = [x \in DOMAIN info \cup ids |->
                      IF x \in DOMAIN info THEN info[x]
                      ELSE [pg |-> pgs[x[2]], mark |-> x[2] = n, gen |-> g,
@@ -207,17 +229,15 @@ RepeatStep(c1, sync) ==
     LET n == Cardinality({x \in DOMAIN info : x[1] = c1})
         id(i) == <<c1, i>>
         chainEnd == IF mx = 0 THEN Hdr(gen) ELSE wmem[mx][1]
-        h2 == IF mx = 0 /\ ~BugHeaderNotSynced
-              THEN [m |-> wmem, o |-> Synced(wmem)]
-              ELSE [m |-> wmem, o |-> wopts]
+        h2 == IF mx = 0 /\ ~BugHeaderNotSynced THEN Sy(WalState)
+              ELSE WalState
         ops == [x \in 1..2 * n |->
                   LET i == (x + 1) \div 2
                       k == mx + i
                   IN IF x % 2 = 1 THEN <<2 * k - 1, id(i)>>
                      ELSE <<2 * k, id(i)>>]
-        f == Write(h2.m, h2.o, ops)
-        f2 == IF sync /\ ~BugNoWalSync
-              THEN [m |-> f.m, o |-> Synced(f.m)] ELSE f
+        f == Wr(h2, ops)
+        f2 == IF sync /\ ~BugNoWalSync THEN Sy(f) ELSE f
         pgs == {info[id(i)].pg : i \in 1..n}
         new == [p \in DbPages |-> IF p \in pgs THEN c1 ELSE cur[p]]
     IN /\ Repeats /\ ~(FreshAfterCrash /\ crashed)
@@ -226,7 +246,8 @@ RepeatStep(c1, sync) ==
        /\ <<c1, 1>> \in DOMAIN info
        /\ info[<<c1, 1>>].gen = gen /\ info[<<c1, 1>>].prev = chainEnd
        /\ mx + n <= Slots
-       /\ wmem' = f2.m /\ wopts' = f2.o
+       /\ wmem' = f2.m /\ wopts' = f2.o /\ pend' = f2.p /\ unalloc' = f2.u
+       /\ trunc' = f2.t
        /\ mx' = mx + n
        /\ cur' = new /\ opts' = IF sync THEN {new} ELSE opts \cup {new}
        /\ crashed' = FALSE
@@ -238,6 +259,7 @@ RepeatStep(c1, sync) ==
 DurablePoint ==
     /\ ckpt = "idle"
     /\ wopts' = Synced(wmem) /\ opts' = {cur}
+    /\ pend' = {} /\ unalloc' = unalloc \ pend /\ trunc' = FALSE
     /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
                    ckpt, next, nextGen, cur, crashes, crashed>>
 
@@ -254,7 +276,9 @@ DurablePoint ==
 (***************************************************************************)
 CkptSyncWal ==
     /\ ckpt = "idle" /\ mx > 0 /\ ~ckptDone /\ ckpt' = "walsynced"
-    /\ wopts' = IF BugCkptNoWalSync THEN wopts ELSE Synced(wmem)
+    /\ IF BugCkptNoWalSync THEN UNCHANGED <<wopts, pend, unalloc, trunc>>
+       ELSE /\ wopts' = Synced(wmem) /\ trunc' = FALSE
+            /\ pend' = {} /\ unalloc' = unalloc \ pend
     /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
                    next, nextGen, cur, opts, crashes, crashed>>
 
@@ -264,25 +288,21 @@ CkptSyncWal ==
 Tears == Regime # "btrfs"
 TearsDb == IF Tears THEN {Torn} ELSE {}
 
-\* The regimes whose size can be made durable before the data under it
-\* (ext4 data=writeback: no ordering of data before metadata; ext4 without
-\* a journal: the inode's size is written back on its own): a page of the
-\* WAL never synced, read as zeros under data=ordered, can then hold the
-\* old content of its blocks. The model lets a piece whose synced content is
-\* Zero, with a write pending, hold any piece the run ever wrote: content of
-\* another file or generation has another salt and fails as zeros do, and the
-\* pieces of this run are all the model has. After a crash a page keeps the
-\* value the crash chose, so a page the file grows over again after a crash
-\* is not given stale content: the model is no superset of every stale
-\* outcome across crashes. That does not matter here, since these regimes
-\* violate CrashSound within one crash (limitations/cachefs_wal_ext4_*.cfg),
-\* and no configuration with StaleBlocks is claimed to hold.
-StaleBlocks == Regime \in {"ext4_writeback", "ext4_nojournal"}
+(***************************************************************************)
+(* Stale blocks. On ext4 data=writeback and with no journal a              *)
+(* block's allocation and the file's size can be durable before its        *)
+(* data. A page in `unalloc` has no durable block; if it was written       *)
+(* since the WAL's last fsync (`pend`), a crash may leave each of its      *)
+(* pieces as zeros or as any frame or header ever written, of any          *)
+(* generation, at any slot (Zero stands for every other byte pattern).     *)
+(* A truncation not yet durable (`trunc`) is WalImages's, below.           *)
+(* README.md, "Stale blocks", cites ext4 and argues that this is a         *)
+(* superset across any number of crashes.                                  *)
+(***************************************************************************)
 StaleValues == DOMAIN info \cup {Hdr(g) : g \in 1..nextGen - 1}
 Piece(j, h) ==
-    LET base == {x[h] : x \in wopts[j]}
-    IN IF StaleBlocks /\ Zero \in base /\ Cardinality(wopts[j]) > 1
-       THEN base \cup StaleValues ELSE base
+    {x[h] : x \in wopts[j]}
+    \cup (IF j \in unalloc \cap pend THEN StaleValues \cup {Zero} ELSE {})
 
 CkptBackfill ==
     /\ ckpt = "walsynced" /\ ckpt' = "backfilled"
@@ -293,15 +313,21 @@ CkptBackfill ==
                          IF v(p) = dmem[p] THEN dopts[p]
                          ELSE dopts[p] \cup {v(p)} \cup TearsDb]
     /\ UNCHANGED <<wmem, wopts, info, gen, nckpt, rgens, mx, ckptDone,
-                   next, nextGen, cur, opts, crashes, crashed>>
+                   next, nextGen, cur, opts, crashes, crashed, unalloc, pend,
+                   trunc>>
 
 CkptSyncDb ==
     /\ ckpt = "backfilled" /\ ckpt' = "idle" /\ ckptDone' = TRUE
     /\ dopts' = IF BugCkptNoDbSync THEN dopts
                 ELSE [p \in DbPages |-> {dmem[p]}]
     /\ opts' = {cur}
+    \* The TRUNCATE checkpoint (the shutdown's) frees every block of the WAL
+    \* (walCheckpoint: sqlite3OsTruncate to 0 bytes); the autocheckpoint
+    \* (PASSIVE) frees none. Every one is taken to, which only adds
+    \* outcomes (StaleBlocks).
+    /\ unalloc' = Track(Pages) /\ trunc' = StaleBlocks
     /\ UNCHANGED <<wmem, wopts, dmem, info, gen, nckpt, rgens, mx, next,
-                   nextGen, cur, crashes, crashed>>
+                   nextGen, cur, crashes, crashed, pend>>
 
 (***************************************************************************)
 (* A crash, and SQLite's recovery (walIndexRecover). A crash leaves each   *)
@@ -324,7 +350,17 @@ WalImagesFrom(j) ==
     IF j > Slots THEN {<<>>}
     ELSE {<<x>> \o r : x \in PageChoices(j), r \in WalImagesFrom(j + 1)}
 
-WalImages == WalImagesFrom(0)
+\* A truncation not yet durable: the old inode may still point at a block
+\* the truncation freed and another file has since written (ext4 reuses a
+\* freed data block before the truncation commits in data=writeback, and
+\* with no journal writes the inode and the bitmap apart), so any page of
+\* the old WAL may read as other bytes (README.md, "Stale blocks").
+RECURSIVE FreedFrom(_)
+FreedFrom(j) ==
+    IF j > Slots THEN {<<>>}
+    ELSE {<<x>> \o r : x \in PageChoices(j) \cup {<<Zero, Zero>>},
+                        r \in FreedFrom(j + 1)}
+WalImages == IF trunc THEN FreedFrom(0) ELSE WalImagesFrom(0)
 DbImages ==
     {d \in [DbPages -> Versions] : \A p \in DbPages : d[p] \in dopts[p]}
 
@@ -370,6 +406,10 @@ Crash ==
             \* dcfs_steps.tla's PowerLoss.
             /\ cur' = r.img /\ opts' = {r.img}
             /\ crashes' = crashes + 1 /\ crashed' = TRUE
+            \* What the next start reads is on disk; a page read as zeros
+            \* may have no block.
+            /\ pend' = {} /\ trunc' = FALSE
+            /\ unalloc' = Track({j \in Pages : w[j + 1] = <<Zero, Zero>>})
     /\ UNCHANGED <<info, rgens, next, nextGen>>
 
 -----------------------------------------------------------------------------
@@ -384,6 +424,7 @@ Init ==
     /\ next = 1 /\ nextGen = 1
     /\ cur = [p \in DbPages |-> 0] /\ opts = {[p \in DbPages |-> 0]}
     /\ crashes = 0 /\ crashed = FALSE
+    /\ unalloc = Track(Pages) /\ pend = {} /\ trunc = FALSE
 
 Next ==
     \/ \E W \in SUBSET DbPages \ {{}}, sync \in BOOLEAN : CommitStep(W, sync)
@@ -419,4 +460,17 @@ AxiomNext ==
     \/ crashes' = crashes + 1 /\ cur' \in opts /\ opts' = {cur'}
 
 SimulatesAxiom == [][AxiomNext]_<<cur, opts, crashes>>
+
+\* Reach witness (MC_cachefs_wal_stale_regrown.cfg, expected violated): a
+\* piece may read stale content, neither zeros nor any content written there
+\* since the last sync, although its page held no zeros: a WAL page grown
+\* over again after a truncation freed its block.
+StaleOverOldContentUnreached ==
+    \A j \in Pages, h \in 1..2 :
+        LET base == {x[h] : x \in wopts[j]}
+        IN Zero \notin base => Piece(j, h) \subseteq base \cup {Zero}
+
+\* Reach witness (MC_cachefs_wal_freed.cfg, expected violated): a crash
+\* before a truncation is durable may leave the old WAL with freed blocks.
+FreedUnreached == ~(trunc /\ WalImages # WalImagesFrom(0))
 =============================================================================

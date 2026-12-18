@@ -1709,6 +1709,30 @@ tlc_test(
     ]
 ]
 
+# Reach witness: StaleBlocks gives stale content to a WAL page grown over
+# again after a truncation, not only to one that read as zeros.
+tlc_test(
+    name = "cachefs_wal_stale_regrown_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_cachefs_wal_stale_regrown.cfg",
+    expect_violation = "Invariant StaleOverOldContentUnreached is violated",
+    spec = "cachefs_wal.tla",
+)
+
+# Reach witness: a crash before a truncation of the WAL is durable may
+# leave freed blocks in the old WAL (FreedFrom).
+tlc_test(
+    name = "cachefs_wal_freed_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_cachefs_wal_freed.cfg",
+    expect_violation = "Invariant FreedUnreached is violated",
+    spec = "cachefs_wal.tla",
+)
+
 # The instance model (instance.tla; README.md, "The instance model"): a
 # killed daemon's locks released one at a time, the lock files in /run/dcfs,
 # and the umount helper's one wait, for the flock of the lock file at its

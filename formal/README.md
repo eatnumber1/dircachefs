@@ -4293,16 +4293,95 @@ warns (`dcfs/cache_fs_regime.h`).
   (`Documentation/admin-guide/ext4.rst`, `data=writeback`; without a
   journal the inode is written back on its own,
   `fs/ext4/fsync.c:ext4_fsync_nojournal`), so a page the file grew onto and
-  never synced can read as the old content of its blocks instead of zeros.
-  The model lets such a piece hold any piece the run wrote. A frame a
-  crash lost, written to a block beyond the recovered size, then shows
-  through a later commit's unwritten piece of the same slot, chains from
+  never synced can read as the old content of its blocks instead of zeros
+  (below, "Stale blocks"). A frame a crash lost, written to a block
+  beyond the recovered size, then shows through a later commit's unwritten
+  piece of the same slot, chains from
   the same predecessor and is kept: recovery returns a commit the crash had
   lost, which the axiom does not allow. `CrashSound` is violated
   (`limitations/cachefs_wal_ext4_writeback.cfg` and
   `cachefs_wal_ext4_nojournal.cfg`: two commits, a crash, a third commit),
-  so dcfs warns for both. Content of another file or generation has other
-  salts and fails like zeros, which the model's piece set covers.
+  so dcfs warns for both.
+
+<a id="stale-blocks"></a>**Stale blocks.** What a crash may show of the WAL
+on those two regimes, in Linux v6.18:
+
+- What may persist without its data. With `data=writeback`, ext4 orders no
+  data write before the journal commit that allocates its block and moves
+  the inode's size (`fs/ext4/inode.c:ext4_map_blocks` puts a freshly
+  allocated block on the transaction's ordered data list only when
+  `fs/ext4/ext4_jbd2.h:ext4_should_order_data`, false here;
+  `Documentation/admin-guide/ext4.rst`: "data may be written into the main
+  file system after its metadata has been committed to the journal"). With
+  no journal, the inode and the block bitmap are written back on their own,
+  in any order with the data. Either way, a block allocated to the WAL since
+  its last fsync may read, after a crash, as whatever the disk held there:
+  the WAL's own data from earlier in its life (freed by a truncation, or a
+  WAL deleted at a clean close), another file's freed data, or zeros.
+- What may not. A block written over in place, already allocated and
+  durable, holds per sector the old or the new bytes, as on `ext4`; that is
+  `Tears`. An fsync of the WAL makes every block written before it durable,
+  data and allocation (`fs/ext4/fsync.c:ext4_sync_file`:
+  `file_write_and_wait_range`, then the journal commit;
+  `ext4_fsync_nojournal`: `generic_buffers_fsync_noflush`).
+- Truncation. The TRUNCATE checkpoint truncates the WAL to 0 bytes
+  (`walCheckpoint`, after it has copied every frame and fsynced the
+  database file), and nothing fsyncs the WAL until the next commit's
+  header (`syncHeader`). Until the truncation is durable a crash may leave
+  the old inode, with the old size and blocks, yet a block the truncation
+  freed may already hold another file's data: with `data=writeback`,
+  ext4 lets a freed data block be reused before the transaction that freed
+  it commits (`fs/ext4/mballoc.c:ext4_mb_clear_bb`: "We make an exception
+  if the inode is to be written in writeback mode", which skips
+  `ext4_mb_free_metadata`), and the new owner's data is not ordered either;
+  with no journal the inode and the block bitmap reach the disk apart. So
+  any page of the old WAL may read as other bytes. (With `data=ordered` a
+  freed block waits for the commit, and `ext4_setattr` puts the new size
+  and the orphan record in one transaction, so the WAL is whole or empty.)
+- The model. `unalloc` holds the WAL pages with no durable block: every
+  page at first; every page at the end of a checkpoint (`CkptSyncDb`;
+  the PASSIVE autocheckpoint truncates nothing, and taking every
+  checkpoint to truncate only adds outcomes); after a crash, the pages read
+  as zeros. `pend` holds the pages written since the WAL's last fsync, and
+  an fsync takes them out of `unalloc`. A crash may leave each piece of a
+  page in both as zeros or as any frame or header ever written
+  (`StaleValues`: every generation, every slot, every run). `trunc` holds
+  from a checkpoint's end to the next fsync of the WAL; a crash in that
+  window may leave any page of the WAL as zeros (`FreedFrom`; every page
+  zeros is the empty WAL; the reach witness `FreedUnreached`,
+  `MC_cachefs_wal_freed.cfg`, expected violated). Any byte pattern
+  that is not a frame or header of this database fails the salt or the
+  checksum as zeros do, given the collision assumption above, so Zero
+  stands for it.
+- Why it is a superset across crashes. What a crash leaves, the next run
+  reads from the disk, allocated and durable, so `wopts` starts from it. A
+  page in `unalloc` but not in `pend` lies past the WAL's durable size, so
+  SQLite reads it as nothing; the model keeps its old content there, which
+  is of an older salt generation (every truncation is followed by a new
+  header) or zeros, and recovery stops at either as at nothing. A page
+  grown over again after a truncation is back in `unalloc`, so it is given
+  stale content whatever it held before
+  (`MC_cachefs_wal_stale_regrown.cfg`, the reach witness
+  `StaleOverOldContentUnreached`, expected violated). What is not modelled
+  can only remove outcomes: stale content that is not a WAL frame or
+  header of this database, and an order among the stale pieces.
+- The database file. Its pages are all present from the start (`DbPages`)
+  and a checkpoint writes over them in place; a page it cuts is `Torn`,
+  which no allowed database holds, so `Torn` covers a stale page too.
+- What `ext4_nojournal` assumes: e2fsck after every unclean stop. Without a
+  journal the block bitmap is marked dirty apart from the file
+  (`fs/ext4/mballoc.c:ext4_mb_mark_context` passes no inode to
+  `ext4_handle_dirty_metadata`, so
+  `fs/ext4/ext4_jbd2.c:__ext4_handle_dirty_metadata` calls
+  `mark_buffer_dirty`, not `mark_buffer_dirty_inode`), so
+  `ext4_fsync_nojournal` never writes it. After a crash the bitmap on disk
+  may show a durably allocated block of the WAL or the database file as
+  free, and an unchecked filesystem mounts with only a warning
+  (`fs/ext4/super.c:ext4_setup_super`: "warning: mounting unchecked fs,
+  running e2fsck is recommended"), so the next run may hand that block to
+  another file. The model does not give a durable block stale content; it
+  assumes e2fsck has repaired the bitmap. The regime is violated without
+  that (above), so the assumption changes no verdict.
 
 Known bugs, each an assumption the property rests on put back (`Bug*`
 constants; small tests that expect `CrashSound` violated):
