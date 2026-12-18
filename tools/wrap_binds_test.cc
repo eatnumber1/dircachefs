@@ -76,16 +76,22 @@ TEST(CheckWrapBinary, RealMissingNamesTheWrap) {
       Wrapping({"-Wl,--wrap=_ZN3foo3barEv"}),
       ReadNmSymbols("__wrap__ZN3foo3barEv T 1 1\n_ZN3foo3barEi T 2 1\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("//dcfs:t_bin"));
-  EXPECT_THAT(problems[0], HasSubstr("--wrap=_ZN3foo3barEv"));
-  EXPECT_THAT(problems[0], HasSubstr("not in the binary"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: --wrap=_ZN3foo3barEv names a symbol that is not in "
+            "the binary: the name is misspelt or stale, and nothing is "
+            "wrapped; fix: name the function the code calls in its --wrap "
+            "linkopt, or drop the linkopt");
 }
 
 TEST(CheckWrapBinary, WrapperMissingNamesTheWrapper) {
   std::vector<std::string> problems = CheckWrapBinary(
       Wrapping({"-Wl,--wrap=read"}), ReadNmSymbols("read T 1 1\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("no defined __wrap_read"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: --wrap=read has no defined __wrap_read in the "
+            "binary: the wrapper is missing or named otherwise; fix: define "
+            "__wrap_read in a source the binary links, or correct the name in "
+            "its --wrap linkopt");
 }
 
 TEST(CheckWrapBinary, StaleNameOnBothSidesIsStillCaught) {
@@ -95,7 +101,11 @@ TEST(CheckWrapBinary, StaleNameOnBothSidesIsStillCaught) {
       CheckWrapBinary(Wrapping({"-Wl,--wrap=old"}),
                       ReadNmSymbols("__wrap_old T 1 1\nnew T 2 1\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("--wrap=old names a symbol"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: --wrap=old names a symbol that is not in the "
+            "binary: the name is misspelt or stale, and nothing is wrapped; "
+            "fix: name the function the code calls in its --wrap linkopt, or "
+            "drop the linkopt");
 }
 
 TEST(CheckWrapBinary, WrapperWithNoFlagIsAProblem) {
@@ -103,8 +113,10 @@ TEST(CheckWrapBinary, WrapperWithNoFlagIsAProblem) {
       Wrapping({"-Wl,--wrap=read"}),
       ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n__wrap_stat T 3 1\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("defines __wrap_stat"));
-  EXPECT_THAT(problems[0], HasSubstr("--wrap=stat"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: defines __wrap_stat but has no -Wl,--wrap=stat: "
+            "that function runs unwrapped; fix: add -Wl,--wrap=stat to the "
+            "binary's linkopts, or delete the function");
 }
 
 TEST(CheckWrapBinary, LibmsOwnScalbnWrappersAreNotAsked) {
@@ -147,8 +159,13 @@ TEST(CheckWrapBinary, ATargetThatDeclaredNothingIsNamed) {
                       ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n"
                                     "__dcfs_wrapper_calls_read d 3 1\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("__dcfs_check_declared_<mode>"));
-  EXPECT_THAT(problems[0], HasSubstr("wrapped_qemu_cc_test"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: has wraps and no __dcfs_check_declared_<mode>: its "
+            "target does not say what its wrappers' check covers "
+            "(wrapped_qemu_cc_test, dcfs/testonly/wrapper_calls.bzl), so the "
+            "check may be off for it; fix: make the target with "
+            "wrapped_qemu_cc_test and wrappers = \"suite\", \"scenario\" or "
+            "\"off\"; see docs/rules/design/link-time-fault-injection.md");
 }
 
 TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
@@ -161,8 +178,12 @@ TEST(CheckWrapBinary, ASymbolFromAPlainTargetDoesNotDeclare) {
                             "__dcfs_wrapper_calls_read d 3 1\n"
                             "__dcfs_check_declared_suite A 0\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("qemu_cc_test"));
-  EXPECT_THAT(problems[0], HasSubstr("wrapped_qemu_cc_test"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: was made by \"qemu_cc_test\", not "
+            "wrapped_qemu_cc_test: its guest gets no --dcfs_wrappers, so "
+            "nothing is checked whatever symbols the binary has; fix: make it "
+            "with wrapped_qemu_cc_test (dcfs/testonly/wrapper_calls.bzl) "
+            "instead");
 }
 
 TEST(CheckWrapBinary, ABinaryWithNoWrapsNeedsNoDeclaration) {
@@ -178,9 +199,14 @@ TEST(CheckWrapBinary, AWrapperWithNoCounterIsNamed) {
                       ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n"
                                     "__dcfs_check_declared_suite A 0\n"));
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0],
-              HasSubstr("--wrap=read has no __dcfs_wrapper_calls_read"));
-  EXPECT_THAT(problems[0], HasSubstr("WrapperCalls"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: --wrap=read has no __dcfs_wrapper_calls_read: its "
+            "wrapper does not say when it fired (a WrapperCalls, "
+            "dcfs/testonly/wrapper_calls.h), so a test that never reaches it "
+            "passes; fix: add a WrapperCalls named "
+            "__dcfs_wrapper_calls_read in the wrapper's source and call "
+            "Fired() where it does its work (dcfs/testonly/wrapper_calls.h); "
+            "see docs/rules/design/link-time-fault-injection.md");
 }
 
 TEST(CheckWrapBinary, ACounterOfAnotherSymbolDoesNotCount) {
@@ -210,7 +236,10 @@ TEST(WrappedNames, AFormItCannotSeeIsAProblem) {
                    problems),
       IsEmpty());
   ASSERT_EQ(problems.size(), 3);
-  EXPECT_THAT(problems[0], HasSubstr("cannot see"));
+  EXPECT_EQ(problems[0],
+            "//dcfs:t_bin: linkopt --wrap=a mentions wrap but is not "
+            "-Wl,--wrap=NAME, a form this check cannot see; fix: write it as "
+            "-Wl,--wrap=NAME, one name per linkopt");
 }
 
 TEST(ParseWrapManifest, ReadsBinariesAndTheirLinkopts) {
@@ -272,8 +301,11 @@ TEST(CheckWrapList, AWrapTargetNotListedIsNamed) {
       CheckWrapList({{.label = "//a:x", .path = "a/x", .linkopts = {}}},
                     {"//a:x", "//b:new_test_bin"});
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("//b:new_test_bin"));
-  EXPECT_THAT(problems[0], HasSubstr("not in WRAP_BINARIES"));
+  EXPECT_EQ(problems[0],
+            "//b:new_test_bin has --wrap linkopts and is not in "
+            "WRAP_BINARIES (tools/BUILD.bazel), so its wraps are unchecked; "
+            "fix: add the label to WRAP_BINARIES in tools/BUILD.bazel; see "
+            "docs/rules/design/link-time-fault-injection.md");
 }
 
 TEST(CheckWrapList, AListedTargetWithNoWrapIsNamed) {
@@ -282,7 +314,10 @@ TEST(CheckWrapList, AListedTargetWithNoWrapIsNamed) {
                      {.label = "//a:gone", .path = "a/gone", .linkopts = {}}},
                     {"//a:x"});
   ASSERT_EQ(problems.size(), 1);
-  EXPECT_THAT(problems[0], HasSubstr("lists //a:gone"));
+  EXPECT_EQ(problems[0],
+            "WRAP_BINARIES lists //a:gone, which has no --wrap linkopts or is "
+            "no cc rule of a test's closure: remove it; fix: delete it from "
+            "WRAP_BINARIES in tools/BUILD.bazel");
 }
 
 }  // namespace

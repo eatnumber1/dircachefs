@@ -42,8 +42,14 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
 
     def test_a_banned_symbol_refusal_says_the_whole_fix(self):
         problems = run_check(deny_text())
-        self.assertTrue(
-            any(banned_symbols.FIX in p for p in problems), problems)
+        self.assertIn(
+            "banned symbol realpath referenced by %s: no paths after "
+            "startup; fix: remove the use from our code; a third-party use "
+            "takes an allow line in tools/banned_symbols.txt saying why it "
+            "does not break the rule, with a `Grows:` trailer on the commit "
+            "(docs/rules/process/test-weakening.md); a crash symbol (abort, "
+            "exit, __assert_fail, a fatal log) needs russ's approval"
+            % fixture_origin(), problems)
 
     def test_program_that_sleeps_fails_naming_the_no_timers_rule(self):
         problems = run_check(deny_text())
@@ -53,9 +59,15 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
 
     def test_symbol_defined_in_binary_but_referenced_by_no_object_fails(self):
         problems = run_check(deny_text())
-        self.assertTrue(
-            any("nftw64 is in the linked binary" in p for p in problems),
-            problems)
+        self.assertIn(
+            "banned symbol nftw64 is in the linked binary but no scanned "
+            "object references it (pulled in by the C or C++ runtime): no "
+            "paths after startup; fix: remove the use from our code; a "
+            "third-party use takes an allow line in tools/banned_symbols.txt "
+            "saying why it does not break the rule, with a `Grows:` trailer "
+            "on the commit (docs/rules/process/test-weakening.md); a crash "
+            "symbol (abort, exit, __assert_fail, a fatal log) needs russ's "
+            "approval", problems)
         allowed = run_check(deny_text() + "allow <runtime> nftw64 | test\n")
         self.assertFalse([p for p in allowed if "nftw64" in p], allowed)
         # Nothing references it, so no function can match a `via`.

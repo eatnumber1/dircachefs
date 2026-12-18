@@ -608,8 +608,11 @@ class UnitChecksTest(unittest.TestCase):
         )
         self.assertEqual(check_build_ast(good_build), [])
         bad_build = good_build + "srcs = ['dcfs.tla']\n"
-        self.assertTrue(
-            any("bare 'dcfs.tla'" in p for p in check_build_ast(bad_build))
+        self.assertIn(
+            "formal/BUILD.bazel:3: bare 'dcfs.tla' outside DCFS_MODULES; fix: "
+            "use its DCFS_MODULES entry, not the literal; see "
+            "docs/rules/style/tla-conventions.md",
+            check_build_ast(bad_build),
         )
 
         bad_xml = (

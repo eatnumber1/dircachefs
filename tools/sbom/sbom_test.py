@@ -104,26 +104,43 @@ class RealPins(unittest.TestCase):
                              c["purl"].startswith("pkg:deb/"))
 
 
+# A repository with no entry in tools/sbom/pins.json (the refusal's text).
+REPO_NO_ENTRY = ("repository %s: no entry in tools/sbom/pins.json; "
+                 "fix: add one under \"repository\" (purl, kind, version); see "
+                 "tools/sbom/README.md")
+
+
 class MissingEntries(unittest.TestCase):
     def test_new_http_archive_without_entry_fails(self):
         module = read("module") + '\nhttp_archive(name = "brand_new", url = "https://x/brand_new-1.0.tar.gz", strip_prefix = "brand_new-1.0", sha256 = "00")\n'
-        with self.assertRaisesRegex(sbom.SbomError, "brand_new"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(module=module)
+        self.assertEqual(str(cm.exception), REPO_NO_ENTRY % "brand_new")
 
     def test_new_http_file_without_entry_fails(self):
         module = read("module") + '\nhttp_file(name = "some_jar", urls = ["https://x/download/v1.0/a.jar"], sha256 = "00")\n'
-        with self.assertRaisesRegex(sbom.SbomError, "some_jar"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(module=module)
+        self.assertEqual(str(cm.exception), REPO_NO_ENTRY % "some_jar")
 
     def test_new_bazel_dep_without_entry_fails(self):
         module = read("module") + '\nbazel_dep(name = "new_dep", version = "1.0")\n'
-        with self.assertRaisesRegex(sbom.SbomError, "new_dep"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(module=module)
+        self.assertEqual(
+            str(cm.exception),
+            "bazel_dep new_dep: no entry in tools/sbom/pins.json; fix: add one "
+            "under \"bazel_dep\" (purl, kind); see tools/sbom/README.md")
 
     def test_deb_without_a_source_row_fails(self):
         debs = read("debs") + "newpkg_1.0-1_amd64.deb " + "0" * 64 + "\n"
-        with self.assertRaisesRegex(sbom.SbomError, "newpkg_1.0-1_amd64.deb"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(debs=debs)
+        self.assertEqual(
+            str(cm.exception),
+            "newpkg_1.0-1_amd64.deb: no row in debian_sources.tsv (binary "
+            "package, source package, versions); fix: add a row for it to "
+            "tools/sbom/debian_sources.tsv; see tools/sbom/README.md")
 
     def test_deb_version_change_without_a_new_row_fails(self):
         first = read("debs").splitlines()[0].split()
@@ -135,8 +152,9 @@ class MissingEntries(unittest.TestCase):
     def test_pins_json_entry_removed_fails(self):
         pins = json.loads(read("pins"))
         del pins["repository"]["pjdfstest"]
-        with self.assertRaisesRegex(sbom.SbomError, "pjdfstest"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(pins=pins)
+        self.assertEqual(str(cm.exception), REPO_NO_ENTRY % "pjdfstest")
 
 
 class Shipped(unittest.TestCase):
@@ -234,8 +252,14 @@ class Shipped(unittest.TestCase):
     def test_a_shipped_deb_the_module_does_not_have_fails(self):
         pins = self.pins()
         pins["shipped_debs"] = {"libnotthere-dev": "x"}
-        with self.assertRaisesRegex(sbom.SbomError, "libnotthere-dev"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(pins=pins)
+        self.assertEqual(
+            str(cm.exception),
+            "pins.json lists libnotthere-dev as a shipped Debian package but "
+            "the llvm_distribution call in MODULE.bazel has none; fix: delete "
+            "it from shipped_debs in tools/sbom/pins.json; see "
+            "tools/sbom/README.md")
 
     def test_a_deb_is_not_given_a_git_root(self):
         docs = build()
