@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <iostream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,6 +30,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -38,9 +41,11 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/time/time.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/sysrq_dump.h"
 
 namespace {
 
@@ -189,7 +194,19 @@ std::string Note(std::string_view label, const std::string &path,
                          *share);
 }
 
+// The file run-qemu.sh makes when a run's limit passes (sysrq_dump.h): beside
+// STATE.
+std::string TimedOutOf(const std::string &state) {
+  return absl::StrCat(state.substr(0, state.rfind('/')), "/timed-out");
+}
+
 int Begin(const Environment &env, const std::string &state) {
+  // An earlier boot's limit and dump (boots share the directory) are not this
+  // one's.
+  if (absl::Status forgotten = dcfs::ForgetLimit(TimedOutOf(state));
+      !forgotten.ok()) {
+    return NoAnswer(state, forgotten.ToString());
+  }
   std::error_code ignored;
   std::filesystem::remove(state + ".notes", ignored);
   std::ofstream out(state);
@@ -202,6 +219,18 @@ int Begin(const Environment &env, const std::string &state) {
 
 int End(const Environment &env, const std::string &state, double start,
         double end, const std::string &log) {
+  // A run that timed out is judged by its log as of the limit (sysrq_dump.h);
+  // the lines of what is cut off that run-qemu.sh must still see go back at
+  // the end, with the starved note.
+  std::vector<std::string> kept;
+  absl::StatusOr<std::vector<std::string>> cut =
+      dcfs::CutLogAtLimit(TimedOutOf(state), log);
+  if (cut.ok()) {
+    kept = *std::move(cut);
+  } else {
+    absl::FPrintF(stderr, "pressure_probe: cutting the log: %s\n",
+                  cut.status().ToString());
+  }
   std::vector<std::optional<int64_t>> before = Totals(state);
   double wall = end - start;
   double cpu_share = 0;
@@ -214,6 +243,8 @@ int End(const Environment &env, const std::string &state, double start,
   std::ofstream(state + ".notes") << cpu << "\n" << io << "\n" << tag << "\n";
   std::ofstream(state + ".activity") << LastActivity(log) << "\n";
   absl::PrintF("LOAD_NOTE=%s\nLOAD_TAG=%s\n", Quoted(cpu), Quoted(tag));
+  std::string appended = absl::StrJoin(kept, "\n");
+  if (!appended.empty()) appended.push_back('\n');
   if (starved) {
     std::string message = absl::StrFormat(
         "run-qemu.sh: load-starved: the host had a task waiting for a CPU "
@@ -221,8 +252,9 @@ int End(const Environment &env, const std::string &state, double start,
         "slow run here is the host's load",
         kStarvedPercent, cpu);
     absl::FPrintF(stderr, "%s\n", message);
-    std::ofstream(log, std::ios::app) << message << "\n";
+    absl::StrAppend(&appended, message, "\n");
   }
+  if (!appended.empty()) std::ofstream(log, std::ios::app) << appended;
   return 0;
 }
 
@@ -324,6 +356,10 @@ int Verdict(const Environment &env, const std::string &state,
   std::string_view body = text;
   bool not_passed = absl::StartsWith(body, "FAIL") ||
                     absl::StartsWith(body, "HANG-SUSPECTED");
+  // That the verdict was a hang is what a test meant to hang needs of its run.
+  if (absl::StartsWith(body, "HANG-SUSPECTED")) {
+    dcfs::NoteHang(TimedOutOf(state));
+  }
   if (not_passed && !notes[0].empty() && absl::ConsumeSuffix(&body, ")")) {
     std::string activity;
     std::getline(std::ifstream(state + ".activity"), activity);
@@ -843,6 +879,52 @@ std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
   return std::nullopt;
 }
 
+// --failed-status STATE: the exit status of a run that did not pass, from the
+// log on standard input: 1, or 0 if DCFS_EXPECT_HANG is set and the run hung
+// as meant (HungAsExpected); --sysrq-at LIMIT COMMAND...: COMMAND, with the
+// guest's sysrq dump sent to it before the end of LIMIT seconds (see
+// sysrq_dump.h; the files are $WORKDIR/timed-out and $LOG, which run-qemu.sh
+// exports, and none are made without them); nothing if `mode` is neither or
+// its operands do not fit.
+std::optional<int> RunSysrqMode(const Environment &env, std::string_view mode,
+                                std::span<const std::string_view> args) {
+  constexpr size_t kSysrqMinArgc = 4;
+  constexpr size_t kSysrqCommandIndex = 3;
+  constexpr size_t kFailedStatusArgc = 3;
+  if (mode == "--failed-status" && args.size() == kFailedStatusArgc) {
+    std::string log((std::istreambuf_iterator<char>(std::cin)),
+                    std::istreambuf_iterator<char>());
+    // The pattern is the script's own KERNEL_FAIL_RE, which it exports; with
+    // none no hang is as meant.
+    std::optional<std::string> failure = env.Get("KERNEL_FAIL_RE");
+    bool expected =
+        env.Get("DCFS_EXPECT_HANG").has_value() && failure.has_value() &&
+        dcfs::HungAsExpected(TimedOutOf(std::string(args[2])), log, *failure);
+    if (expected) {
+      absl::FPrintF(stderr,
+                    "run-qemu.sh: the hang was expected: the test "
+                    "passes (DCFS_EXPECT_HANG)\n");
+    }
+    absl::PrintF("%d\n", expected ? 0 : 1);
+    return 0;
+  }
+  double seconds = 0;
+  if (mode != "--sysrq-at" || args.size() < kSysrqMinArgc ||
+      !absl::SimpleAtod(args[2], &seconds)) {
+    return std::nullopt;
+  }
+  std::vector<std::string> command;
+  for (std::string_view word : args.subspan(kSysrqCommandIndex)) {
+    command.emplace_back(word);
+  }
+  std::optional<std::string> workdir = env.Get("WORKDIR");
+  std::optional<std::string> log = env.Get("LOG");
+  if (!workdir.has_value() || !log.has_value()) seconds = 0;
+  return dcfs::SysrqAt(absl::Seconds(seconds),
+                       absl::StrCat(workdir.value_or(""), "/timed-out"),
+                       log.value_or(""), command, env.Get("PATH").value_or(""));
+}
+
 }  // namespace
 
 // --begin STATE: the totals of both files in STATE. --end STATE START END LOG:
@@ -872,10 +954,14 @@ int main(int argc, char **argv, char **envp) {
   if (std::optional<int> status = RunFileModes(env, mode, args)) {
     return *status;
   }
+  if (std::optional<int> status = RunSysrqMode(env, mode, args)) {
+    return *status;
+  }
   return NoAnswer(
       std::string(mode),
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
       "STATE TEXT | --taskset SYSFS LOG | --shard unit=0|1 | --boot-line LINE "
       "| "
-      "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");
+      "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch | "
+      "--failed-status STATE < LOG | --sysrq-at LIMIT COMMAND...");
 }

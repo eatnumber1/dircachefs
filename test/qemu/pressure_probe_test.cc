@@ -6,6 +6,7 @@
 // <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
+#include <sys/types.h>
 
 #include <filesystem>
 #include <fstream>
@@ -18,10 +19,13 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
@@ -31,6 +35,25 @@ namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
+
+// The files of the dumper's notes (symlinks) and of the tests, through the
+// syscall wrappers.
+constexpr mode_t kDirectoryMode = 0700;
+
+void RemovePath(const std::string &path) {
+  syscalls::unlink(path).IgnoreError();
+}
+
+bool IsLink(const std::string &path) { return syscalls::readlink(path).ok(); }
+
+void Link(std::string_view target, const std::string &path) {
+  EXPECT_THAT(syscalls::symlink(target, path), absl_testing::IsOk()) << path;
+}
+
+void MakeDirectory(const std::string &path) {
+  EXPECT_THAT(syscalls::mkdir(path, kDirectoryMode), absl_testing::IsOk())
+      << path;
+}
 
 class PressureProbeTest : public testing::Test {
  protected:
@@ -62,13 +85,14 @@ class PressureProbeTest : public testing::Test {
 
   // Runs the probe with `args`; its standard error goes to a file because
   // RunProgram captures the standard output alone or both interleaved.
-  Outcome Probe(const std::vector<std::string> &args) {
+  Outcome Probe(const std::vector<std::string> &args,
+                const std::string &standard_input = "/dev/null") {
     std::string err_path = work_ / "err";
-    std::vector<std::string> argv = {"sh", "-c", R"(exec "$0" "$@" 2>"$ERR")",
-                                     probe_};
+    std::vector<std::string> argv = {
+        "sh", "-c", R"(exec "$0" "$@" 2>"$ERR" <"$IN")", probe_};
     argv.insert(argv.end(), args.begin(), args.end());
     std::vector<std::pair<std::string, std::string>> variables =
-        env_.With("ERR", err_path).Entries();
+        env_.With("ERR", err_path).With("IN", standard_input).Entries();
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kStdout,
                    {.environment = variables, .replace_environment = true});
@@ -488,6 +512,318 @@ TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
   env_ = env_.With("PATH", ":/nonexistent");
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
+}
+
+// --sysrq-at LIMIT COMMAND...: the command, as this process; at the limit the
+// file $WORKDIR/timed-out, with timed-out.at noting the size of $LOG, and the
+// host's keys to the guest's console on its standard input, each after the
+// kernel's reply to the one before in the log (sysrq_dump.h).
+class SysrqAtTest : public PressureProbeTest {
+ protected:
+  // The probe's arguments for `command` with the limit `limit`, with the
+  // directory and a log of 4 bytes the dumper takes from the environment.
+  std::vector<std::string> SysrqAt(std::string limit,
+                                   std::vector<std::string> command) {
+    env_ =
+        env_.With("WORKDIR", work_.string()).With("LOG", Write("abc\n", "log"));
+    std::vector<std::string> args = {"--sysrq-at", std::move(limit)};
+    args.insert(args.end(), command.begin(), command.end());
+    return args;
+  }
+
+  // The limit's note, the size of the log it was made at, or nothing if the
+  // limit did not pass.
+  std::optional<std::string> Noted() {
+    absl::StatusOr<std::string> target =
+        syscalls::readlink((work_ / "timed-out.at").string());
+    if (!target.ok() || !syscalls::stat((work_ / "timed-out").string()).ok()) {
+      return std::nullopt;
+    }
+    return *target;
+  }
+};
+
+TEST_F(SysrqAtTest, AProgramThatIsNotThereIsStatus127) {
+  EXPECT_EQ(Probe(SysrqAt("5", {"/nonexistent/program"})).exit_code, 127);
+  EXPECT_EQ(Probe(SysrqAt("5", {"nonexistent-program"})).exit_code, 127);
+}
+
+TEST_F(SysrqAtTest, ABareNameIsLookedForOnPathAndKeepsItsStatus) {
+  EXPECT_EQ(Probe(SysrqAt("5", {"true"})).exit_code, 0);
+  EXPECT_EQ(Probe(SysrqAt("5", {"false"})).exit_code, 1);
+}
+
+// execvp goes on past a directory whose program cannot be executed.
+TEST_F(SysrqAtTest, ADirectoryWhoseProgramCannotRunIsPassedOver) {
+  MakeDirectory((work_ / "first").string());
+  Write("", "first/false");  // not executable: EACCES, not the real false
+  env_ = env_.With("PATH",
+                   absl::StrCat((work_ / "first").string(), ":",
+                                env_.Get("PATH").value_or("/bin:/usr/bin")));
+  EXPECT_EQ(Probe(SysrqAt("5", {"false"})).exit_code, 1);
+}
+
+// The probe is the command: a signal that kills it is its end (-1 here: no
+// exit status; a shell would say 128 plus the signal, 137).
+TEST_F(SysrqAtTest, ACommandKilledBySigkillIsKilledBySigkill) {
+  EXPECT_EQ(Probe(SysrqAt("5", {"sh", "-c", "kill -9 $$"})).exit_code, -1);
+}
+
+// A fake kernel for the keys: for each of the four it reads the key (3 bytes,
+// as the console's mux reads it: Ctrl-A b, the key) into $KEYS and then
+// answers in the log, as the kernel does. Before the first it notes whether
+// the limit's file and note were there (the order: the verdict first); after
+// the first, it waits two seconds for a second key, which must not come, as
+// its reply to the first is not in the log yet (the keys wait for the
+// replies: no gap decides it).
+constexpr std::string_view kFakeKernel = R"(
+n=0
+for reply in "sysrq: Loglevel set to 9" "sysrq: Show Blocked State" \
+    "sysrq: Show State" "sysrq: Loglevel set to 3"; do
+  head -c 3 >>"$KEYS"
+  if [ "$n" = 0 ]; then
+    if [ -h "$WORKDIR/timed-out.at" ] && [ -e "$WORKDIR/timed-out" ]; then
+      echo made-first >"$ORDER"
+    fi
+    timeout 2 head -c 3 | wc -c >"$EARLY"
+  fi
+  n=1
+  echo "$reply" >>"$LOG"
+done
+)";
+
+// A limit of 21.5 s (a decimal is a limit too, as timeout(1) takes it) sends
+// the keys after 11.5, each to the command's standard input after the reply to
+// the one before, with the file made first and noting the log's size (abc and
+// a newline: 4).
+TEST_F(SysrqAtTest, TheKeysComeAtTheCommandsInputEachAfterTheRepliesToTheLast) {
+  std::vector<std::string> args =
+      SysrqAt("21.5", {"sh", "-c", std::string(kFakeKernel)});
+  env_ = env_.With("KEYS", (work_ / "keys").string())
+             .With("ORDER", (work_ / "order").string())
+             .With("EARLY", (work_ / "early").string());
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
+            "\001b9\001bw\001bt\001b3");
+  EXPECT_EQ(ReadFileToString((work_ / "order").string()).value_or("?"),
+            "made-first\n");
+  EXPECT_EQ(absl::StripAsciiWhitespace(
+                ReadFileToString((work_ / "early").string()).value_or("?")),
+            "0");
+  EXPECT_EQ(Noted(), "4");
+}
+
+// Without the directory and the log (a manual run of the script) no file is
+// made and no key sent: the command outlives the 11 s the limit allows.
+TEST_F(SysrqAtTest, WithoutWorkdirAndLogNothingIsMade) {
+  std::vector<std::string> args = SysrqAt("21", {"sh", "-c", "sleep 13"});
+  env_ = env_.Without("WORKDIR").Without("LOG");
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(Noted(), std::nullopt);
+  EXPECT_THAT(outcome.err, testing::Not(testing::HasSubstr("sysrq:")));
+}
+
+// A log that cannot be measured has no note (its size is unknown, not 0, which
+// would cut all of it), and so no keys.
+TEST_F(SysrqAtTest, ALogThatCannotBeMeasuredHasNoNoteAndNoKeys) {
+  std::vector<std::string> args = SysrqAt("21", {"sh", "-c", "sleep 13"});
+  env_ = env_.With("LOG", (work_ / "no-such-log").string());
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(Noted(), std::nullopt);
+}
+
+// A limit of 20 s or less has no keys and no note, however long the command
+// goes on (the old rule of half the limit would have had them at 3 s).
+TEST_F(SysrqAtTest, AShortLimitHasNoKeysAndNoNote) {
+  Outcome outcome = Probe(SysrqAt("6", {"sh", "-c", "sleep 5"}));
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(Noted(), std::nullopt);
+}
+
+// A note that cannot be removed fails --begin: it would cut this boot's log.
+TEST_F(SysrqAtTest, BeginFailsWhenAnEarlierNoteCannotBeForgotten) {
+  MakeDirectory((work_ / "timed-out.at").string());
+  MakeDirectory((work_ / "timed-out.at" / "inner").string());
+  Outcome outcome = Probe({"--begin", (work_ / "pressure").string()});
+  EXPECT_NE(outcome.exit_code, 0);
+  EXPECT_EQ(outcome.exit_code, 2) << outcome.err;
+}
+
+// --begin forgets an earlier boot's limit, dump and hang beside STATE: boots
+// share the directory.
+TEST_F(SysrqAtTest, BeginForgetsAnEarlierBootsNotes) {
+  for (std::string_view name :
+       {"timed-out.at", "timed-out.dump", "timed-out.hung"}) {
+    Link("1", (work_ / name).string());
+  }
+  EXPECT_EQ(Probe({"--begin", (work_ / "pressure").string()}).exit_code, 0);
+  for (std::string_view name :
+       {"timed-out.at", "timed-out.dump", "timed-out.hung"}) {
+    EXPECT_FALSE(IsLink((work_ / name).string())) << name;
+  }
+}
+
+TEST_F(SysrqAtTest, ACommandThatEndsFirstGetsNoKeysAndMakesNoFile) {
+  Outcome outcome = Probe(SysrqAt("40", {"true"}));
+  EXPECT_EQ(outcome.exit_code, 0);
+  EXPECT_EQ(outcome.out, "");
+  EXPECT_EQ(Noted(), std::nullopt);
+}
+
+// A limit of 0 (a TIMEOUT of 0) has no keys, and no file even from a command
+// that goes on a while.
+TEST_F(SysrqAtTest, ALimitOfZeroSendsNoKeys) {
+  Outcome outcome = Probe(SysrqAt("0", {"sh", "-c", "sleep 3"}));
+  EXPECT_EQ(outcome.exit_code, 0);
+  EXPECT_EQ(Noted(), std::nullopt);
+}
+
+// --end cuts the log of a run that timed out where the limit was, at a line,
+// before it reads it for anything else, notes whether the dump came after it
+// (timed-out.dump), and puts back at the end what run-qemu.sh must still see
+// of what it cut (a lost coverage profile).
+class CutLogTest : public PressureProbeTest {
+ protected:
+  // The bytes of "a\n" and of "a\nb\n", and a limit past any log here.
+  static constexpr int kOneLine = 2;
+  static constexpr int kTwoLines = 4;
+  static constexpr int kFarPast = 100;
+
+  // Runs --end over `log`, a limit of `at` bytes (none if nullopt) noted
+  // beside the file `timed-out`; returns what the log is after.
+  std::string Cut(std::string_view log, std::optional<int> at) {
+    std::string log_path = Write(log, "log");
+    std::string timed_out = (work_ / "timed-out").string();
+    for (std::string_view suffix : {"", ".at", ".dump"}) {
+      RemovePath(absl::StrCat(timed_out, suffix));
+    }
+    if (at.has_value()) {
+      Link(absl::StrCat(*at), timed_out + ".at");
+    }
+    Outcome end =
+        Probe({"--end", (work_ / "pressure").string(), "100", "101", log_path});
+    EXPECT_EQ(end.exit_code, 0) << end.err;
+    EXPECT_EQ(end.out.find("truncate"), std::string::npos) << end.out;
+    return ReadFileToString(log_path).value_or("(unreadable)");
+  }
+
+  bool Dumped() { return IsLink((work_ / "timed-out.dump").string()); }
+
+  void SetUp() override {
+    PressureProbeTest::SetUp();
+    EXPECT_EQ(Probe({"--begin", (work_ / "pressure").string()}).exit_code, 0);
+  }
+};
+
+TEST_F(CutLogTest, TheLogIsCutAfterItsLastWholeLineWithinTheLimit) {
+  constexpr std::string_view kLog =
+      "a\nb\nsysrq: Show Blocked State\ntask:x state:S\n";
+  EXPECT_EQ(Cut(kLog, kTwoLines), "a\nb\n");
+  EXPECT_TRUE(Dumped());
+}
+
+TEST_F(CutLogTest, ALineTheLimitFallsInCameAfterIt) {
+  EXPECT_EQ(Cut("a\nbcd\nefg\n", kTwoLines), "a\n");
+}
+
+TEST_F(CutLogTest, TheDumpIsNotedWhenTheKernelsLinesCameAfterTheLimit) {
+  constexpr std::string_view kLog =
+      "a\nsysrq: Show Blocked State\ntask:x state:S\n";
+  EXPECT_EQ(Cut(kLog, kOneLine), "a\n");
+  EXPECT_TRUE(Dumped());
+}
+
+TEST_F(CutLogTest, NoDumpNoNote) {
+  EXPECT_EQ(Cut("a\nb\nc\n", kOneLine), "a\n");
+  EXPECT_FALSE(Dumped());
+}
+
+// The watchdog of kill mode makes the file and no note: nothing is cut.
+TEST_F(CutLogTest, ARunWithoutTheDumpersNoteIsNotCut) {
+  EXPECT_EQ(Cut("a\nb\nc\n", std::nullopt), "a\nb\nc\n");
+}
+
+TEST_F(CutLogTest, ALogShorterThanTheLimitIsNotCut) {
+  EXPECT_EQ(Cut("a\n", kFarPast), "a\n");
+}
+
+// A profile the guest could not write after the limit still fails a run that
+// passed: its line is put back where the shell looks for it.
+TEST_F(CutLogTest, ALostCoverageProfileAfterTheLimitIsKept) {
+  EXPECT_EQ(Cut("a\nb\nLLVM Profile Error: x\nc\n", kTwoLines),
+            "a\nb\nLLVM Profile Error: x\n");
+}
+
+// --failed-status STATE: the exit status of a run that did not pass, from the
+// log (as cut at the limit) on standard input.
+class FailedStatusTest : public PressureProbeTest {
+ protected:
+  static constexpr std::string_view kRan =
+      "[ RUN      ] SysrqHangGuest.Waits\n";
+
+  // The script's KERNEL_FAIL_RE as written (run-qemu.sh exports it): an ERE,
+  // with a "]" first in a bracket expression, which RE2 takes as it is.
+  static constexpr std::string_view kKernelFailRe =
+      "^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel BUG at|WARNING: CPU:|Call "
+      "Trace:|Kernel panic)";
+
+  // The status for `log`, with the dumper's note of the limit (`passed`), the
+  // note of the dump (`dump`) and the verdict's note of the hang (`hung`).
+  std::string Status(std::string_view log, bool passed, bool dump, bool hung,
+                     bool expect_hang = true) {
+    std::string timed_out = (work_ / "timed-out").string();
+    for (std::string_view suffix : {".at", ".dump", ".hung"}) {
+      RemovePath(absl::StrCat(timed_out, suffix));
+    }
+    if (passed) Link("5", timed_out + ".at");
+    if (dump) Link("1", timed_out + ".dump");
+    if (hung) Link("1", timed_out + ".hung");
+    env_ = env_.With("KERNEL_FAIL_RE", std::string(kKernelFailRe));
+    if (expect_hang) env_ = env_.With("DCFS_EXPECT_HANG", "1");
+    return Probe({"--failed-status", (work_ / "pressure").string()},
+                 Write(log, "log"))
+        .out;
+  }
+};
+
+TEST_F(FailedStatusTest, ARunThatHungAfterItsTestStartedPassesIfMeantToHang) {
+  EXPECT_EQ(Status(kRan, true, true, true), "0\n");
+}
+
+TEST_F(FailedStatusTest, ARunNotMeantToHangExitsOne) {
+  EXPECT_EQ(Status(kRan, true, true, true, false), "1\n");
+}
+
+// A panic or QEMU dying on its own ends before the limit: no note of it.
+TEST_F(FailedStatusTest, ARunWhoseLimitDidNotPassFails) {
+  EXPECT_EQ(Status(kRan, false, true, true), "1\n");
+}
+
+TEST_F(FailedStatusTest, ARunWithoutTheKernelsDumpOrAHangVerdictFails) {
+  EXPECT_EQ(Status(kRan, true, false, true), "1\n");
+  EXPECT_EQ(Status(kRan, true, true, false), "1\n");
+}
+
+// A hang that is not as meant: no gtest line (the guest never ran its test),
+// or a kernel failure or a dcfs invariant before the limit (the checks of the
+// script that come after the boot check never see a hung run).
+TEST_F(FailedStatusTest, AHangThatIsNotTheTestsFails) {
+  EXPECT_EQ(Status("TEST first PASS\n", true, true, true), "1\n");
+  for (std::string_view line :
+       {"BUG: kernel NULL pointer dereference", "Oops: 0000 [#1] SMP",
+        "[   12.5] WARNING: CPU: 0 PID: 1 at x", "KERNEL-OOPS: Call Trace:",
+        "Kernel panic - not syncing: x", "DCFS-INVARIANT-VIOLATION x"}) {
+    EXPECT_EQ(Status(absl::StrCat(kRan, line, "\n"), true, true, true), "1\n")
+        << line;
+  }
+}
+
+// A word of a kernel failure inside another is no kernel failure.
+TEST_F(FailedStatusTest, AWordInsideAnotherIsNoKernelFailure) {
+  EXPECT_EQ(Status(absl::StrCat(kRan, "NOBUG: x\n"), true, true, true), "0\n");
 }
 
 }  // namespace

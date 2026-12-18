@@ -569,8 +569,8 @@ if [ -n "$EXPECT_KERNEL_FAILURE" ] &&
 	exit 1
 fi
 
-WORKDIR="${TEST_TMPDIR:-$(mktemp -d)}"
-LOG="${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}/${LOG_NAME:-serial.log}"
+export WORKDIR="${TEST_TMPDIR:-$(mktemp -d)}"
+export LOG="${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}/${LOG_NAME:-serial.log}"
 
 # DCFS_RAM_DISKS=0 (bazel test --test_env=DCFS_RAM_DISKS=0; step 26.17): the
 # same test on host disks, to compare the two or to see whether a RAM disk hides
@@ -996,7 +996,7 @@ refuse_host_path "qboot rom '$QBOOT'" "$QBOOT" \
 # also reads the kernel log's lines from the end of the serial log), and the
 # other lines that fail a boot whatever else it did; the boot of a power cut
 # that is killed at its marker (below) is held to the same ones.
-KERNEL_FAIL_RE='^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel BUG at|WARNING: CPU:|Call Trace:|Kernel panic)'
+export KERNEL_FAIL_RE='^KERNEL-OOPS:|(^|[] ])(BUG:|Oops[: ]|kernel BUG at|WARNING: CPU:|Call Trace:|Kernel panic)'
 OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 # The shell's children's CPU time before QEMU starts (host mkfs and the like)
 # and after it ends: the time line below reports the difference (`times` is run
@@ -1028,13 +1028,13 @@ passed() {
 failed() {
 	if [ -e "$WORKDIR/timed-out" ] &&
 		! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then
-		echo "run-qemu.sh: the guest's time limit, $TIMEOUT_SECS s, killed it" >&2
+		echo "run-qemu.sh: the guest passed its time limit, $TIMEOUT_SECS s" >&2
 		[ -z "$KEEP_DISKS" ] || : >"$KEEP_DISKS/hang-suspected"
 		result "HANG-SUSPECTED (guest limit $TIMEOUT_SECS s; see $LOG)"
 	else
 		result "FAIL (see $LOG)"
 	fi
-	exit 1
+	exit "$("$PRESSURE_PROBE" --failed-status "$WORKDIR/pressure" <"$LOG")"
 }
 # load_report: sets LOAD_NOTE (for the time line) and LOAD_TAG (for the verdict).
 load_report() {
@@ -1060,7 +1060,7 @@ qemu_cmd() {
 		-M microvm,x-option-roms=off,pit=$LEGACY_TIMERS,pic=$LEGACY_TIMERS,rtc=on,isa-serial=on,acpi=off \
 		-bios "$QBOOT" \
 		-nodefaults -no-user-config -nographic -no-reboot \
-		-serial stdio \
+		-chardev stdio,id=con,mux=on,signal=off -serial chardev:con \
 		-accel "$ACCEL" -cpu "$CPU" \
 		-m "$MEM" -smp "$SMP" \
 		-kernel "$KERNEL" \
@@ -1068,8 +1068,13 @@ qemu_cmd() {
 		-append "$append" \
 		$drive_args
 }
+# A normal boot with more than 20 s runs under `pressure_probe --sysrq-at`: 10 s
+# before the kill it records the time limit as passed (the file
+# $WORKDIR/timed-out, which cuts the log there: sysrq_dump.h) and has the guest
+# kernel dump its tasks. A boot with 20 s or less has none of it. WORKDIR and
+# LOG are exported for it: it takes no path, so none can be split by a space.
 QEMU_TIMEOUT="timeout $TIMEOUT_SECS"
-QEMU_WRAP=""
+QEMU_WRAP="$PRESSURE_PROBE --sysrq-at $TIMEOUT_SECS"
 if [ -n "$KILL_ON" ]; then
 	# A real power cut (--power-cut): the guest prints the marker when it
 	# has put the disks in the state to cut at, and QEMU is killed (SIGKILL:
@@ -1196,7 +1201,7 @@ rm -f "$WORKDIR/timed-out"
 	# 124 is GNU `timeout`'s own status for a command it killed at the
 	# limit; 143 (SIGTERM) is what a `timeout` that execs the command
 	# leaves (busybox's), and what a --config=remote run of this showed.
-	qemu_cmd 2>&1 || case $? in 124 | 143) : >"$WORKDIR/timed-out" ;; esac
+	qemu_cmd 2>&1 || case $? in 124 | 143) : >>"$WORKDIR/timed-out" ;; esac
 } | tr '\0' '?' | tee -a "$LOG" || true
 end=$("$PRESSURE_PROBE" --now)
 times >"$WORKDIR/times-end"

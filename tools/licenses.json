@@ -5,6 +5,7 @@
     "@@abseil-cpp+": "Apache-2.0",
     "@@gloop+": "Apache-2.0",
     "@@protobuf+": "BSD-3-Clause",
+    "@@re2+": "BSD-3-Clause",
     "@@zlib+": "zlib",
     "@@sqlite3+": "blessing",
     "@@liburing+": "MIT",

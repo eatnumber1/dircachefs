@@ -370,6 +370,23 @@ qemu_cc_test(
     ],
 )
 
+# A guest that hangs on purpose, with a short limit: the run passes if the
+# limit killed it and the log has the kernel's dump of its tasks, which
+# run-qemu.sh has the real guest kernel print through the console's BREAK and
+# sysrq keys (sysrq_dump.h) before the kill.
+qemu_cc_test(
+    name = "sysrq_hang_test",
+    size = "small",
+    srcs = ["sysrq_hang_guest.cc"],
+    env = {"TIMEOUT": "60"},
+    expect_hang = True,
+    deps = [
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The xfs a guest test is given has exchange-range and parent pointers: the
 # options of xfs_mkfs_options.bzl reach the runner's mkfs.
 qemu_cc_test(
@@ -7954,6 +7971,26 @@ qemu_cc_test(
     ],
 )
 
+# The host's side of a hung guest's sysrq dump (run-qemu.sh, pressure_probe).
+cc_library(
+    name = "sysrq_dump",
+    srcs = ["sysrq_dump.cc"],
+    hdrs = ["sysrq_dump.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+    ],
+)
+
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
 cc_binary(
     name = "pressure_probe",
@@ -7961,12 +7998,14 @@ cc_binary(
     deps = [
         ":environment",
         ":gtest_filter_word",
+        ":sysrq_dump",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
     features = ["-coverage"] + select({
         ":asan_build": [],
@@ -8693,7 +8732,9 @@ qemu_cc_test(
     data = [":pressure_probe"],
     deps = [
         "//dcfs:subprocess",
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         ":environment",
         ":environment_of_this_process",
         "@absl//absl/status:status_matchers",
@@ -8722,7 +8763,9 @@ qemu_cc_test(
     ],
     deps = [
         "//dcfs:subprocess",
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         ":environment",
         ":environment_of_this_process",
         "@absl//absl/status:status_matchers",

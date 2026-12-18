@@ -12,6 +12,7 @@ load(
     "cpus_refusal",
     "device_refusal",
     "expected_skips_args",
+    "expect_hang_refusal",
     "expected_skips_refusal",
     "host_sh_env_refusal",
     "initramfs_refusal",
@@ -835,6 +836,23 @@ def _host_sh_env_impl(ctx):
         )
     return unittest.end(env)
 
+def _expect_hang_impl(ctx):
+    env = unittest.begin(ctx)
+    refused = (
+        "qemu_cc_test(c): expect_hang needs a normal QEMU boot (no " +
+        "kill_on, no uml) and env TIMEOUT over 20 s: a boot without the " +
+        "dump of its tasks cannot pass"
+    )
+    asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "21"}))
+    asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "120"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "20"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "2.5"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "abc"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {}))
+    asserts.equals(env, refused, expect_hang_refusal("c", "marker", False, {"TIMEOUT": "21"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, True, {"TIMEOUT": "21"}))
+    return unittest.end(env)
+
 def _kernel_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, None, kernel_refusal("c", "//test/env:kernel", False))
@@ -953,6 +971,7 @@ _time_travel_ext_test = unittest.make(_time_travel_ext_impl)
 _shard_test = unittest.make(_shard_impl)
 _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
+_expect_hang_test = unittest.make(_expect_hang_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
 _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
@@ -990,6 +1009,7 @@ _TESTS = {
     "shard": _shard_test,
     "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
+    "expect_hang": _expect_hang_test,
     "time_travel": _time_travel_test,
     "time_travel_ext": _time_travel_ext_test,
     "qemu_test_targets": _qemu_test_targets_test,

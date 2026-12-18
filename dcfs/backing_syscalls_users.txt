@@ -163,6 +163,7 @@
 //test/qemu:sparse_copy_test_btrfs_bin
 //test/qemu:sparse_copy_test_ext4_bin
 //test/qemu:sparse_copy_test_xfs_bin
+//test/qemu:sysrq_dump
 //test/qemu:sparse_copy_declined_test_btrfs_bin
 # F1540: the guest disk-clock helpers write, read and fsync /dev/vda (BackingPwrite, BackingPread, BackingFsync)
 //test/qemu:time_travel_disk

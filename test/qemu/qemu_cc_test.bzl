@@ -48,6 +48,7 @@ load(
     "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
+    "expect_hang_refusal",
     "needs_refusal",
     "expected_skips_refusal",
     "kernel_refusal",
@@ -114,6 +115,7 @@ def qemu_cc_test(
         flight_check = None,
         flight_recorder = None,
         kill_on = None,
+        expect_hang = False,
         cpus = 1,
         block_size = None,
         needs = [],
@@ -196,6 +198,14 @@ def qemu_cc_test(
             gtest EXPECT failure is not a TEST line, so the checks before
             the marker must be ASSERTs); the flight_check still runs on what
             the channel kept.
+        expect_hang: the guest hangs on purpose (DCFS_EXPECT_HANG for
+            pressure_probe --failed-status; set env TIMEOUT, over 20 s, to
+            its limit): the run passes if the time limit passed (run-qemu.sh's
+            `timed-out`), the kernel's dump of the guest's tasks came after it,
+            and the log as of the limit has the test's gtest line and no
+            kernel failure or dcfs invariant violation. Refused with kill_on
+            or uml, and with a TIMEOUT of 20 s or less (expect_hang_refusal):
+            such a boot has no dump.
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
@@ -511,6 +521,11 @@ def qemu_cc_test(
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
+    if expect_hang:
+        refusal = expect_hang_refusal(name, kill_on, uml, env)
+        if refusal:
+            fail(refusal)
+    hang_env = {"DCFS_EXPECT_HANG": "1"} if expect_hang else {}
     rootfs_data = []
     rootfs_args = []
     if rootfs:
@@ -540,7 +555,7 @@ def qemu_cc_test(
             env = dict(
                 env,
                 DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
-                **block_env
+                **dict(block_env, **hang_env)
             ),
             size = size,
             timeout = ONE_LIMIT,

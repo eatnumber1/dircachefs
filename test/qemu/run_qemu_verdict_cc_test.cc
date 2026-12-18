@@ -29,7 +29,9 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
@@ -64,9 +66,65 @@ case "$*" in
   ;;
 esac
 cat "$d/canned"
-[ -f "$d/stay" ] && exec sleep 60
+# With "plant-at", the notes the dumper makes at the limit (pressure_probe
+# --sysrq-at): the limit is at the number of bytes of the log the file holds,
+# whatever the clock does, so a test of the cut waits for no kill.
+if [ -f "$d/plant-at" ]; then
+  at=$(cat "$d/plant-at")
+  ln -sf "$at" "$d/timed-out.at"
+  : >"$d/timed-out"
+fi
+if [ -f "$d/stay" ]; then
+  # The host's sysrq keys (each a BREAK, as Ctrl-A b, and a key) come on the
+  # console's input, one after the kernel's reply to the one before; the fake
+  # answers each with the file "reply-KEY" and notes "keys-received" at the
+  # first. Then a guest that is not hung goes on: it prints what is in
+  # "late", and ends with "finish" or stays up until killed.
+  for key in 9 w t 3; do
+    keys=$(dd bs=1 count=3 2>/dev/null | tr -d '\001')
+    [ "$keys" = "b$key" ] || exec sleep 60
+    : >"$d/keys-received"
+    cat "$d/reply-$key"
+  done
+  [ -f "$d/late" ] && cat "$d/late"
+  [ -f "$d/finish" ] && exit 0
+  exec sleep 60
+fi
 exit 0
 )";
+
+// What a kernel prints to the console for the host's sysrq keys (a few lines of
+// a real one: Linux v6.18 kernel/sched/core.c sched_show_task and arch/x86/
+// kernel/dumpstack.c), "Call Trace:" lines included.
+constexpr std::string_view kReplyNine =
+    "sysrq: Changing Loglevel\n"
+    "sysrq: Loglevel set to 9\n";
+constexpr std::string_view kReplyBlocked = "sysrq: Show Blocked State\n";
+constexpr std::string_view kReplyThree =
+    "sysrq: Changing Loglevel\n"
+    "sysrq: Loglevel set to 3\n";
+constexpr std::string_view kReplyTasks =
+    "sysrq: Show State\n"
+    "task:init            state:S stack:0     pid:1     tgid:1     ppid:0\n"
+    "Call Trace:\n"
+    " <TASK>\n"
+    " ? schedule+0x58/0x70\n"
+    " </TASK>\n"
+    "task:kworker/0:1     state:I stack:0     pid:11    tgid:11    ppid:2\n"
+    "Workqueue: events_freezable mmc_rescan\n"
+    "Call Trace:\n"
+    " <TASK>\n"
+    " </TASK>\n"
+    "task:fake-hang       state:S stack:0     pid:42    tgid:42    ppid:1\n"
+    "Call Trace:\n"
+    " <TASK>\n"
+    " ? __x64_sys_pause+0x2e/0x50\n"
+    " </TASK>\n";
+
+// What the host's four keys make the fake print, in order.
+std::string KernelsDump() {
+  return absl::StrCat(kReplyNine, kReplyBlocked, kReplyTasks, kReplyThree);
+}
 
 constexpr std::string_view kNoPressure =
     "some avg10=0.00 avg60=0.00 avg300=0.00 total=";
@@ -88,6 +146,10 @@ class RunQemuVerdictTest : public testing::Test {
     fs::create_directories(work_ / "bin");
     fs::create_directories(work_ / "out");
     Write("bin/qemu", kFakeQemu, true);
+    Write("reply-9", kReplyNine, false);
+    Write("reply-w", kReplyBlocked, false);
+    Write("reply-t", kReplyTasks, false);
+    Write("reply-3", kReplyThree, false);
     Write("bin/qemu-img", "#!/bin/sh\n: >\"$4\"\n", true);
     for (std::string_view tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
       Write(absl::StrCat("bin/", tool), "#!/bin/sh\nexit 0\n", true);
@@ -113,6 +175,19 @@ class RunQemuVerdictTest : public testing::Test {
   }
 
   void TearDown() override { fs::remove_all(work_); }
+
+  // Files of the fixture's directory by name, through the syscall wrappers: a
+  // fake's own files ("stay", "finish", "plant-at"), what it noted
+  // ("keys-received") and the notes of the dumper (symlinks).
+  void RemoveFile(std::string_view name) {
+    syscalls::unlink((work_ / name).string()).IgnoreError();
+  }
+  bool HasFile(std::string_view name) {
+    return syscalls::stat((work_ / name).string()).ok();
+  }
+  bool HasLink(std::string_view name) {
+    return syscalls::readlink((work_ / name).string()).ok();
+  }
 
   void Write(const std::string &name, std::string_view content, bool exec) {
     std::ofstream(work_ / name) << content;
@@ -534,6 +609,140 @@ TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitIsHangSuspected) {
               testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit 2 s"))
       << outcome.output;
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("RESULT: FAIL")))
+      << outcome.output;
+}
+
+// A limit of 20 s or less (the last boot of a --boots or --power-cut run has
+// what is left of one) has no keys and no note: its verdict is the kill's, as
+// it was, so a boot that ends on its own in time passes whatever the clock.
+TEST_F(RunQemuVerdictTest, AShortLimitHasNoKeysAndNoNote) {
+  env_ = env_.With("TIMEOUT", "2");
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(kMemLine);
+  RemoveFile("stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_FALSE(HasFile("keys-received"));
+  EXPECT_FALSE(HasLink("timed-out.at"));
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("the guest passed its time limit, 2 s"));
+}
+
+// A guest that outlives most of its limit has the limit pass for it (10 s
+// before the kill) and is asked for the kernel's list of its tasks (sysrq-t,
+// sent to the console as a BREAK and a key), so that the log names what it was
+// stuck in. The verdict is the limit's, and the dump is no part of the log it
+// is judged by: serial.log is cut at the limit; the dump is in the output.
+// The fake answers at once and the kill is 10 s after the keys, slack enough
+// for a loaded host.
+TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitPrintsItsTasksFirst) {
+  env_ = env_.With("TIMEOUT", "22");
+  Write("stay", "", false);
+  Write("finish", "", false);  // after the replies: no race with the kill
+  Outcome outcome = UnitRun(kMemLine);
+  RemoveFile("stay");
+  RemoveFile("finish");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(HasFile("keys-received")) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr(KernelsDump()));
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit 22 s"))
+      << outcome.output;
+  std::string log_text =
+      ReadFileToString((work_ / "out" / "serial.log").string())
+          .value_or("(unreadable)");
+  EXPECT_THAT(log_text, testing::Not(testing::HasSubstr("sysrq: Show State")));
+  EXPECT_THAT(log_text, testing::HasSubstr("MEM total="));
+}
+
+// The fake has the limit pass (the dumper's notes, "plant-at") at the byte of
+// the log it says, whatever the clock does, so that the cut's effect is tested
+// with no kill to wait for. A limit at the start: the exit line the guest then
+// prints came after it, so the run is a hang, as it would have been had the
+// limit killed the guest first.
+TEST_F(RunQemuVerdictTest, AGuestThatFinishesAfterTheLimitIsHangSuspected) {
+  Write("plant-at", "0", false);
+  Outcome outcome = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit"))
+      << outcome.output;
+}
+
+// A kernel failure printed after the limit is not judged, as it is not read.
+TEST_F(RunQemuVerdictTest, AKernelFailureAfterTheLimitIsHangSuspected) {
+  Write("plant-at", "0", false);
+  Outcome outcome = UnitRun(absl::StrCat("Oops: 0000 [#1] SMP\n", kMemLine));
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit"))
+      << outcome.output;
+}
+
+// The notes of a boot's limit are its own: boots (--boots, --power-cut) share
+// the directory, and the second finished in time, with a log longer than the
+// first's at its limit. Without --begin forgetting them, the second would be
+// cut at the first's.
+TEST_F(RunQemuVerdictTest, AnEarlierBootsLimitIsNotThisBoots) {
+  Write("plant-at", "3", false);
+  Outcome first = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
+  EXPECT_EQ(first.exit_code, 1) << first.output;
+  RemoveFile("plant-at");
+  Outcome second = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
+  EXPECT_EQ(second.exit_code, 0) << second.output;
+  EXPECT_THAT(second.output, testing::HasSubstr("== RESULT: PASS"))
+      << second.output;
+}
+
+// A test that hangs on purpose (DCFS_EXPECT_HANG, sysrq_hang_test) passes on
+// the limit's passing, the kernel's dump of its tasks, and a log as of the
+// limit with the test's own gtest line and no kernel failure.
+TEST_F(RunQemuVerdictTest, AHangMeantAndDumpedPasses) {
+  env_ = env_.With("TIMEOUT", "21").With("DCFS_EXPECT_HANG", "1");
+  Write("stay", "", false);
+  Write("finish", "", false);
+  Outcome outcome = UnitRun("[ RUN      ] SysrqHangGuest.Waits\n");
+  RemoveFile("stay");
+  RemoveFile("finish");
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("HANG-SUSPECTED"))
+      << outcome.output;
+}
+
+// A kernel failure, or a guest that never ran its test, is no hang as meant.
+TEST_F(RunQemuVerdictTest, AHangAfterAKernelFailureOrBeforeTheTestFails) {
+  env_ = env_.With("TIMEOUT", "21").With("DCFS_EXPECT_HANG", "1");
+  Write("stay", "", false);
+  Write("finish", "", false);
+  Outcome failure =
+      UnitRun("[ RUN      ] SysrqHangGuest.Waits\nBUG: kernel NULL pointer\n");
+  EXPECT_EQ(failure.exit_code, 1) << failure.output;
+  Outcome stuck = UnitRun("");
+  RemoveFile("stay");
+  RemoveFile("finish");
+  EXPECT_EQ(stuck.exit_code, 1) << stuck.output;
+}
+
+// A guest hung after its exit line (in the guest's teardown) passed when the
+// limit killed it, and passes now: its log as of the limit has the exit line.
+TEST_F(RunQemuVerdictTest, AGuestHungAfterItsExitLinePasses) {
+  env_ = env_.With("TIMEOUT", "2");
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=0\n"));
+  RemoveFile("stay");
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: PASS"))
+      << outcome.output;
+}
+
+// A kernel failure before the limit fails the run, as it did.
+TEST_F(RunQemuVerdictTest, AKernelFailureBeforeTheLimitFails) {
+  env_ = env_.With("TIMEOUT", "2");
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(
+      absl::StrCat("Oops: 0000 [#1] SMP\n", kMemLine, "DCFS-TEST-EXIT=0\n"));
+  RemoveFile("stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: FAIL (kernel"))
       << outcome.output;
 }
 

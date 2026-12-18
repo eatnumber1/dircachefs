@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef TEST_QEMU_SYSRQ_DUMP_H_
+#define TEST_QEMU_SYSRQ_DUMP_H_
+
+// The host's side of a hung guest's dump. Ten seconds before the kill,
+// run-qemu.sh has the guest's console get a BREAK and sysrq keys, so that the
+// guest kernel (not its userspace, which may be stuck) prints every task's
+// state and stack. QEMU reads the console from its standard input, a socket
+// this program holds the other end of; a mux on the console turns Ctrl-A b
+// into the BREAK. The dump is no verdict: before the keys the run is timed out
+// (the file `timed-out`), and the log is cut there after QEMU ends (--end).
+// The dump is in the test's output, not in the log. Notes beside `timed-out`
+// (symlinks): .at the log's size at the limit, .dump the dump came after it,
+// .hung the verdict was HANG-SUSPECTED; --begin forgets them (a boot's own).
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+
+namespace dcfs {
+
+// The sysrq keys a hung guest is sent, in order: 9 (the console shows every
+// message: the guest runs at loglevel 3), w (the blocked tasks), t (every
+// task) and 3 (the loglevel back).
+inline constexpr std::string_view kSysrqKeys = "9wt3";
+
+// What QEMU's console mux reads as a BREAK, then the key: Ctrl-A b, `key`.
+std::string BreakAndKey(char key);
+
+// The line the kernel logs when it has taken `key`, which the dumper waits
+// for before the next one (a BREAK read with other characters in the serial
+// port's FIFO is a NUL); "" for another key.
+std::string_view SysrqReply(char key);
+
+// How long after the start of a run with the kill at `limit` the run is timed
+// out and the keys are sent: ten seconds before the kill, for a limit over
+// twenty seconds (the ten seconds are the dump's, and the limit for the
+// verdict is that much shorter); InfiniteDuration() for a limit of twenty
+// seconds or less (or none, 0), which has no keys and no note, so that its
+// verdict is the kill's, as it was for the boots of --boots and --power-cut
+// that have little time left.
+absl::Duration SysrqWait(absl::Duration limit);
+
+// Forgets the notes of an earlier boot beside `timed_out` (--begin).
+// A note that cannot be removed is an error (a stale one would cut this
+// boot's log): unknown is not absent.
+absl::Status ForgetLimit(std::string_view timed_out);
+
+// Notes that the verdict of the run was HANG-SUSPECTED (--verdict).
+void NoteHang(std::string_view timed_out);
+
+// Cuts `log` (pressure_probe --end) at the limit `timed_out`.at notes: after
+// its last whole line within that size. The dump note `timed_out`.dump is made
+// if the part cut off has the kernel's "sysrq: Show Blocked" line and a
+// task's. Returns the lines of the part cut off that run-qemu.sh must still
+// see (a lost coverage profile, "LLVM Profile Error"), to put back at the end.
+// Nothing is cut, and nothing returned, for a run with no such note (kill
+// mode's watchdog, a run that did not time out) or a log shorter than it.
+absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
+    std::string_view timed_out, std::string_view log);
+
+// Whether a run that did not pass hung as meant (DCFS_EXPECT_HANG,
+// sysrq_hang_test): the limit passed (.at), the verdict was HANG-SUSPECTED
+// (.hung), the kernel's dump of its tasks came (.dump), and `log`, as cut at
+// the limit, has the test binary's gtest "[ RUN      ]" line and no kernel
+// failure (a line `kernel_failure`, run-qemu.sh's KERNEL_FAIL_RE, an RE2
+// pattern, matches) or dcfs invariant violation: a panic, a boot that died, or
+// a guest stuck before its test ran is no hang as meant.
+bool HungAsExpected(std::string_view timed_out, std::string_view log,
+                    std::string_view kernel_failure);
+
+// --sysrq-at LIMIT COMMAND...: runs COMMAND as this process (its exit status
+// is the command's, and `command` is not empty) with a socket for its
+// standard input, and SysrqWait(LIMIT) after the start makes `timed_out` and
+// its note of the size of `log`, then sends the keys to it, each after the
+// kernel's reply to the one before in `log`, unless the command has ended by
+// then or LIMIT is 20 s or less (SysrqWait). A failure to run the command is
+// the status 127. A command with no slash is looked for in the directories of
+// `path`, a PATH, an empty one meaning the current directory.
+int SysrqAt(absl::Duration limit, std::string_view timed_out,
+            std::string_view log, const std::vector<std::string> &command,
+            std::string_view path);
+
+}  // namespace dcfs
+
+#endif  // TEST_QEMU_SYSRQ_DUMP_H_
