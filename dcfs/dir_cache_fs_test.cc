@@ -11917,6 +11917,19 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
 // Its own target (dir_cache_fs_failed_restore_test).
 class FailedRestoreTest : public DirCacheFSTest {
  protected:
+  // Without DCFS_FAILED_RESTORE the setfsuid and setfsgid wrappers' counters
+  // are optional (kRestoreWrapperScope), so a test that never fires them
+  // would pass: these tests run only where they are required.
+  void SetUp() override {
+#ifndef DCFS_FAILED_RESTORE
+    FAIL() << "FailedRestoreTest needs DCFS_FAILED_RESTORE (the local_defines "
+              "of //dcfs:dir_cache_fs_failed_restore_test), which makes the "
+              "setfsuid and setfsgid counters required; this binary has not "
+              "got it";
+#endif
+    DirCacheFSTest::SetUp();
+  }
+
   // The caller of the request whose restore fails: not root.
   static constexpr uid_t kCallerUid = 1000;
   static constexpr gid_t kCallerGid = 1000;
