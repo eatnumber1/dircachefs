@@ -29,6 +29,12 @@
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
 //   - the conditions of `Local-tests-deferred:` (history_gate.h);
+//   - the analysis of the tree under coverage (docs/coverage.md, "The analysis
+//     of the tree"), on every range: at TIP, CI's `bazel coverage` with
+//     --nobuild over the tests AFTER runs. A tree that cannot be analysed
+//     fails CI's coverage job, which no build of the tests of a changed tools/
+//     file reads (F1609). It runs after the range checks and their refusals,
+//     before diff coverage and AFTER, in CI's modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc and .h files of tools/ (not
 //     tools/agents/), one `bazel coverage --config=presubmit` of the tests
@@ -185,6 +191,13 @@ constexpr char kPushedFix[] =
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
 constexpr char kDiffCoverageTool[] = "diff_coverage/check";
+// How many errors of a failed analysis its refusal quotes: chosen, enough to
+// show the cause, not the hundreds a broken macro makes.
+constexpr size_t kErrorsShown = 3;
+// The error line with which Bazel ends an analysis that succeeded under
+// --nobuild (the coverage analysis stage).
+constexpr char kNothingToRun[] =
+    "Couldn't start the build. Unable to run tests";
 // The tool that tells which added lines change no behaviour, built at BASE
 // when a range needs it (it gives no refusal: any failure is no verdict).
 constexpr char kUnchangedTool[] = "unchanged_lines";
@@ -466,7 +479,7 @@ class Gate {
   bool RunLegacy();
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
-  std::vector<std::string> DiffCoverageFiles() const;
+  bool DiffCoverageFiles(std::vector<std::string> *files);
   absl::StatusOr<std::string> DiffCoverageSkip(
       const std::string &file, const std::string &package,
       std::vector<std::string> *tests) const;
@@ -481,8 +494,11 @@ class Gate {
   bool SelectFile(const std::string &file,
                   const std::map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
-  bool RunCoverage(const std::vector<std::string> &tests, std::string *output,
+  bool RunCoverage(const std::vector<std::string> &tests,
+                   const std::vector<std::string> &flags, std::string *output,
                    int *code);
+  std::vector<std::string> TreeTargets() const;
+  bool CoverageAnalysis();
   bool MeasureCoverage(const std::vector<std::string> &tests,
                        std::string *report);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
@@ -1354,9 +1370,7 @@ bool Gate::After() {
   // roots hold, is run once. The remote run is weight 0 to the wrapper though
   // `//...` holds targets tagged to run here: it reads the tests() of a
   // filtered selection only (filters_out_local).
-  std::vector<std::string> tested = roots_;
-  tested.emplace_back("//...");
-  if (!AfterRun(first_mode, true, tested)) return false;
+  if (!AfterRun(first_mode, true, TreeTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
   // that failed too: the run here, which takes a slot, is no use to it.
   if (build_failed_) return RefuseFailures();
@@ -1412,15 +1426,22 @@ absl::StatusOr<std::string> Gate::BazelOutput(
 }
 
 // The changed C++ files of tools/ that diff coverage may judge (the header).
-std::vector<std::string> Gate::DiffCoverageFiles() const {
+// A git that fails to list them is no verdict: the range would read as
+// changing nothing.
+bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
   GitResult names =
       Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
            "--diff-filter=AM", base_, tip_, "--"});
-  std::vector<std::string> files = SplitLines(names.out);
-  std::erase_if(files, [](const std::string &file) {
+  if (names.code != 0) {
+    return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
+                            Short(tip_), "` failed (exit ", names.code,
+                            "); fix: run the gate again"));
+  }
+  *files = SplitLines(names.out);
+  std::erase_if(*files, [](const std::string &file) {
     return !dcfs::IsDiffCoverageFile(file);
   });
-  return files;
+  return true;
 }
 
 // Why the gate leaves `file` to CI, empty if it judges it, with the tests of
@@ -1486,20 +1507,25 @@ std::optional<std::string> Gate::PackageOf(const std::string &file) const {
   return std::nullopt;
 }
 
-// Runs `bazel coverage` of `tests` (CI's tiers, CI's report); `output` is its
-// output and `code` its exit. False once the run ended the gate.
+// Runs `bazel coverage` of `tests` (CI's tiers, CI's report) with the `flags`
+// besides; `output` is its output and `code` its exit. False once the run
+// ended the gate. The one place that knows the flags of CI's coverage run.
 bool Gate::RunCoverage(const std::vector<std::string> &tests,
+                       const std::vector<std::string> &flags,
                        std::string *output, int *code) {
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
       "coverage"};
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
-  // The flags of coverage.sh --config=presubmit, and the tests it selects.
+  // The flags of coverage.sh --config=presubmit, then the caller's, and the
+  // tests it selects.
   for (std::string_view flag :
        {"--keep_going", "--config=presubmit", "--combined_report=lcov",
-        "--skip_incompatible_explicit_targets", "--"}) {
+        "--skip_incompatible_explicit_targets"}) {
     argv.emplace_back(flag);
   }
+  argv.insert(argv.end(), flags.begin(), flags.end());
+  argv.emplace_back("--");
   argv.insert(argv.end(), tests.begin(), tests.end());
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
@@ -1527,7 +1553,7 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
                            std::string *report) {
   std::string output;
   int code = 0;
-  if (!RunCoverage(tests, &output, &code)) return false;
+  if (!RunCoverage(tests, {}, &output, &code)) return false;
   if (code == kBazelTestsFailed || code == kBazelNoTests) {
     Say(absl::StrCat("history gate: diff coverage: no report (bazel exit ",
                      code, "): left to AFTER and CI"));
@@ -1654,7 +1680,8 @@ bool Gate::SelectFile(const std::string &file,
 // qualifier of a retired namespace, a reflow or a comment). The tests of the
 // others are not run for them; the check reads the same lines itself.
 bool Gate::DiffCoverage() {
-  std::vector<std::string> files = DiffCoverageFiles();
+  std::vector<std::string> files;
+  if (!DiffCoverageFiles(&files)) return false;
   if (files.empty()) return true;
   std::int64_t started = Monotonic();
   if (!AtTip()) return false;
@@ -1690,6 +1717,65 @@ bool Gate::DiffCoverage() {
   return done;
 }
 
+// What AFTER runs the tests of, and the analysis of the tree under coverage
+// reads: the test roots and `//...` (see After).
+std::vector<std::string> Gate::TreeTargets() const {
+  std::vector<std::string> targets = roots_;
+  targets.emplace_back("//...");
+  return targets;
+}
+
+// The analysis of the tree under coverage (the header): `bazel coverage
+// --nobuild` of the tree's tests with CI's flags, on every range: no list of
+// the files that can change the analysis is complete (a patch of a repository,
+// a lock file, a build file named in MODULE.bazel). Analysis fails for a label
+// put in a list twice, or a select() no configuration of the coverage build
+// can resolve, which no build of the tests of a changed file reads (F1609).
+// Bazel exits 1 for an analysis that failed, and the stage ends the run with
+// its refusal; any other failure is no verdict. It runs in CI's modes and with
+// --local as diff coverage does.
+bool Gate::CoverageAnalysis() {
+  std::int64_t started = Monotonic();
+  std::string output;
+  int code = 0;
+  if (!AtTip() ||
+      !RunCoverage(TreeTargets(),
+                   {"--nobuild", "--ui_event_filters=+info,+error,+warning"},
+                   &output, &code)) {
+    return false;
+  }
+  StageTime("coverage analysis", Monotonic() - started);
+  // After an analysis that succeeded Bazel still exits 1, with `ERROR:
+  // Couldn't start the build. Unable to run tests`, since --nobuild leaves
+  // nothing to run (Bazel 8 on 2026-12-19); every other error line is a
+  // failure of the analysis.
+  std::vector<std::string> failed = dcfs::FailedBuilds(output);
+  std::erase(failed, kNothingToRun);
+  if (code == 0 ||
+      (code == kBazelBuildFailed && failed.empty() &&
+       absl::StrContains(output, "Build completed successfully"))) {
+    return true;
+  }
+  for (const std::string &line : SplitLines(output)) {
+    if (dcfs::IsShownLine(line)) Warn(line);
+  }
+  if (!NoKey(output)) return false;
+  if (code != kBazelBuildFailed || failed.empty()) {
+    return Die(absl::StrCat("the coverage analysis gave no verdict at ",
+                            Short(tip_), " (", ExitReason(code, output), ")"));
+  }
+  std::string link = dcfs::InvocationLink(output);
+  refusals_.push_back(absl::StrCat(
+      "the analysis of the tree under coverage fails at ", Short(tip_),
+      link.empty() ? "" : absl::StrCat(" (", link, ")"), ": ",
+      absl::StrJoin(dcfs::FirstErrors(output, kErrorsShown), " | "),
+      "; fix: make `bazel coverage --config=presubmit --nobuild //...` "
+      "analyse cleanly at TIP, which CI's coverage job needs too; see "
+      "docs/coverage.md"));
+  FlushRefusals();
+  return false;
+}
+
 // Judges BASE..TIP: this process is BASE's own gate.
 bool Gate::Judge() {
   if (!CheckRange() || !Prepare()) return false;
@@ -1708,6 +1794,7 @@ bool Gate::Judge() {
     FlushRefusals();
     return false;
   }
+  if (!CoverageAnalysis()) return false;
   if (!DiffCoverage()) return false;
   if (!refusals_.empty()) {
     FlushRefusals();

@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_HISTORY_GATE_H_
 #define DCFS_TOOLS_HISTORY_GATE_H_
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,6 +40,14 @@ std::vector<std::string> DeferredRefusals(
 // source or header under tools/ (the check reads no other kind), not under
 // tools/agents/ (frozen: it has its own records).
 bool IsDiffCoverageFile(std::string_view path);
+
+// The first `limit` errors of a failed Bazel run in `output`, each an `ERROR:`
+// line without its prefix, then the line that follows it (the cause is often
+// there; a Starlark stack, `Traceback` and its indented frames, is passed
+// over to the message after it), as one string; Bazel's own `Build did NOT
+// complete` and `Couldn't start the build` lines are no error of the build and
+// are left out.
+std::vector<std::string> FirstErrors(std::string_view output, size_t limit);
 
 // The Bazel label of the source file `path` of the package `package`, a
 // directory that holds it (`tools/a` and `tools/a/b/c.cc` is

@@ -132,6 +132,38 @@ bool IsDiffCoverageFile(std::string_view path) {
   return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
 }
 
+std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {
+  std::vector<std::string_view> lines;
+  for (std::string_view line : Lines(output)) lines.push_back(line);
+  // A last error has no line after it: an empty one.
+  lines.emplace_back();
+  std::vector<std::string> errors;
+  for (size_t at = 0; at + 1 < lines.size() && errors.size() < limit; ++at) {
+    std::string_view line = lines[at];
+    if (!absl::ConsumePrefix(&line, "ERROR: ") ||
+        absl::StartsWith(line, "Build did NOT complete") ||
+        absl::StartsWith(line, "Couldn't start the build")) {
+      continue;
+    }
+    // A Starlark error's stack (`Traceback`, then indented frames) comes
+    // before the message that says what is wrong.
+    size_t next = at + 1;
+    while (next + 1 < lines.size() &&
+           (absl::StartsWith(lines[next], "Traceback") ||
+            absl::StartsWith(lines[next], " ") ||
+            absl::StartsWith(lines[next], "\t"))) {
+      ++next;
+    }
+    std::string_view cause =
+        absl::StartsWith(lines[next], "ERROR: ") ? "" : lines[next];
+    std::string error =
+        absl::StrCat(absl::StripTrailingAsciiWhitespace(line), " ", cause);
+    absl::StripAsciiWhitespace(&error);
+    errors.push_back(std::move(error));
+  }
+  return errors;
+}
+
 std::string SourceLabel(std::string_view package, std::string_view path) {
   if (!package.empty()) path.remove_prefix(package.size() + 1);
   return absl::StrCat("//", package, ":", path);

@@ -38,6 +38,29 @@ under `bazel coverage`).
   twice" entry cannot occur; the parent-leg branch of `child == 0` may read 0
   although it ran.
 
+## The analysis of the tree
+
+`bazel coverage` first analyses every target it is given, and a tree that does
+not analyse under coverage fails CI's coverage job before any test runs (on
+2026-12-19 a label put twice into the data of every guest test under
+`coverage_build` did: "Label //test/qemu:host_tools is found more than once in
+'targets' list"). Diff coverage builds only the tests of the changed `tools/`
+files, so it cannot see that. The history gate therefore runs, on every
+range, at TIP and right after the range checks, `bazel coverage --nobuild`
+with the flags of `.github/ci/coverage.sh` and `--config=presubmit` over the
+tests AFTER runs (`//...`): nothing is built or run, the tree is only
+analysed. No list of the files that can change the analysis is complete (a
+repository patch, a lock file, a build file named in `MODULE.bazel`), so there
+is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
+to run; the gate reads that exit with its one `Couldn't start the build` line
+as a pass. An analysis that fails refuses the range, naming the invocation's
+link, the first three errors with the line after each, and the command that
+reproduces it, `bazel coverage --config=presubmit --nobuild //...`; a run that
+gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
+no verdict. CI's modes and `--local` run it as they run diff coverage. What
+analysis cannot see stays for CI: a data file missing at run time under
+coverage.
+
 ## Diff coverage
 
 The coverage gate compares only the total with the baseline, so a new

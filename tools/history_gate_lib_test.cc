@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of the pure part of the history gate that names why a Bazel run
-// ended with exit 34 (tools/history_gate.h, RemoteFailureKinds), from the
-// lines Bazel printed on 2026-12-16.
+// Self-check of the pure parts of the history gate (tools/history_gate.h):
+// RemoteFailureKinds, which names why a Bazel run ended with exit 34, from the
+// lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
+// of a failed analysis of the tree under coverage.
 #include <string>
 #include <string_view>
 
@@ -219,6 +220,45 @@ TEST(RemoteFailureKinds, NoCredentialOrHeaderValueIsPrinted) {
   EXPECT_THAT(kinds, HasSubstr("refused 2 actions"));
   EXPECT_THAT(kinds, Not(HasSubstr("SECRET")));
   EXPECT_THAT(kinds, Not(HasSubstr("buildbuddy")));
+}
+
+TEST(FirstErrors, EachErrorComesWithItsMessageAfterTheStack) {
+  std::string output =
+      "INFO: x\n"
+      "ERROR: /w/a/BUILD:1:1: in rule //a:t: \n"
+      "Traceback (most recent call last):\n"
+      "\tFile \"/w/a.bzl\", line 5, in impl\n"
+      "\t\tcall()\n"
+      "  an indented frame\n"
+      "Error in call: it broke\n"
+      "ERROR: /w/b/BUILD:2:1: Analysis of target '//b:t' failed\n"
+      "ERROR: /w/c/BUILD:3:1: second\n"
+      "next line\n"
+      "ERROR: /w/d/BUILD:4:1: fourth\n"
+      "ERROR: Build did NOT complete successfully\n"
+      "ERROR: Couldn't start the build. Unable to run tests\n";
+  EXPECT_THAT(FirstErrors(output, 3),
+              ::testing::ElementsAre(
+                  "/w/a/BUILD:1:1: in rule //a:t: Error in call: it broke",
+                  "/w/b/BUILD:2:1: Analysis of target '//b:t' failed",
+                  "/w/c/BUILD:3:1: second next line"));
+}
+
+TEST(FirstErrors, BazelsOwnClosingLinesAreNoError) {
+  EXPECT_THAT(FirstErrors("ERROR: Build did NOT complete successfully\n"
+                          "ERROR: Couldn't start the build. Unable to run "
+                          "tests\n",
+                          3),
+              ::testing::IsEmpty());
+  EXPECT_THAT(FirstErrors("", 3), ::testing::IsEmpty());
+}
+
+TEST(FirstErrors, AnErrorWhoseStackEndsTheOutputHasNoMessage) {
+  EXPECT_THAT(FirstErrors("ERROR: /w/BUILD:1:1: in rule //a:t:\n"
+                          "Traceback (most recent call last):\n"
+                          "\tFile \"/w/a.bzl\", line 5\n",
+                          3),
+              ::testing::ElementsAre("/w/BUILD:1:1: in rule //a:t:"));
 }
 
 }  // namespace

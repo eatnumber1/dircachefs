@@ -273,7 +273,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".queryenv", ".env"}) {
+         {"", ".order", ".tagged", ".queryenv", ".env", ".analysis"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -326,6 +326,37 @@ class HistoryGateTest : public ::testing::Test {
         << "a SIG" << signal << " left HEAD off its branch";
     EXPECT_EQ(Git({"status", "--porcelain"}), "")
         << "a SIG" << signal << " left the checkout unclean";
+  }
+
+  // A directory of the range checks as scripts that each leave a file in the
+  // checkout and run the real tool (FIXTURE_DIR names it).
+  std::string ToolsThatLeaveAFile() {
+    absl::StatusOr<std::string> python =
+        ResolveProgram("python3", ScriptEnv("PATH"));
+    if (!python.ok()) {
+      ADD_FAILURE() << python.status();
+      return "";
+    }
+    std::string leaving = absl::StrCat(root_, "/leaving");
+    Run("mkdir", {leaving});
+    for (std::string_view tool : {"weakens_tool", "gated_files_tool",
+                                  "grows_tool", "commit_subjects"}) {
+      std::string script = absl::StrCat(leaving, "/", tool);
+      std::string real = absl::StrCat(tools_, "/", tool);
+      EXPECT_THAT(
+          ScriptWriteFile(script, absl::StrCat("#!", *python, R"py(
+import os, sys
+for argument in sys.argv[1:]:
+    if argument.startswith("--workspace="):
+        open(argument[len("--workspace="):] + "/leftover", "w").write("x")
+os.execv(")py",
+                                               real, R"py(", [")py", real,
+                                               R"py("] + sys.argv[1:])
+)py")),
+          IsOk());
+      Run("chmod", {"+x", script});
+    }
+    return leaving;
   }
 
   Result Refuses(std::string_view want, const Vars &extra = {}) {
@@ -2662,26 +2693,7 @@ TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
 // runs the real one.
 TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
   ChangeWidget();
-  ASSERT_OK_AND_ASSIGN(std::string python,
-                       ResolveProgram("python3", ScriptEnv("PATH")));
-  std::string leaving = absl::StrCat(root_, "/leaving");
-  Run("mkdir", {leaving});
-  for (std::string_view tool :
-       {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"}) {
-    std::string script = absl::StrCat(leaving, "/", tool);
-    std::string real = absl::StrCat(tools_, "/", tool);
-    ASSERT_THAT(ScriptWriteFile(script, absl::StrCat("#!", python, R"py(
-import os, sys
-for argument in sys.argv[1:]:
-    if argument.startswith("--workspace="):
-        open(argument[len("--workspace="):] + "/leftover", "w").write("x")
-os.execv(")py",
-                                                     real, R"py(", [")py", real,
-                                                     R"py("] + sys.argv[1:])
-)py")),
-                IsOk());
-    Run("chmod", {"+x", script});
-  }
+  std::string leaving = ToolsThatLeaveAFile();
   // The refusal names what was left and says whose it is.
   Result refused = Expect(
       2,
@@ -2690,6 +2702,334 @@ os.execv(")py",
       {base_, "HEAD"},
       Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
   EXPECT_THAT(refused.out, HasSubstr(" is not clean at "));
+}
+
+// Bazel's output of the stage's command (`bazel coverage --nobuild`, with
+// CI's flags and the ui_event_filters of the gate), as it was on 2026-12-19 at
+// main 09f7b7ca6 with f563e7e9a's test/qemu/coverage.bzl in place: its first
+// lines, then the lines from the last warnings to the end (949 errors and 3300
+// lines between them), and the paths of the checkout as /w. The same command
+// on the tree as it was gave the end of kRealClean, exit 1.
+constexpr std::string_view kRealBroken =
+    R"bazel(INFO: Invocation ID: 46045760-3cd0-4e6c-8fcf-2aa650ae39b8
+INFO: Streaming build results to: https://app.buildbuddy.io/invocation/46045760-3cd0-4e6c-8fcf-2aa650ae39b8
+ERROR: /w/dcfs/BUILD.bazel:1535:21: in _host_sh_test rule //dcfs:umount_helper_test:
+Traceback (most recent call last):
+	File "/w/test/qemu/host_sh.bzl", line 55, column 34, in _host_sh_test_impl
+		name: ctx.expand_location(value, targets, short_paths = True)
+Error in expand_location: Label "//test/qemu:host_tools" is found more than once in 'targets' list.
+ERROR: /w/tools/BUILD.bazel:3325:13: in _host_sh_test rule //tools:weakens_main_test:
+Traceback (most recent call last):
+	File "/w/test/qemu/host_sh.bzl", line 55, column 34, in _host_sh_test_impl
+		name: ctx.expand_location(value, targets, short_paths = True)
+Error in expand_location: Label "//test/qemu:host_tools" is found more than once in 'targets' list.
+ERROR: /w/tools/BUILD.bazel:3325:13: Analysis of target '//tools:weakens_main_test' (config: 06e15dc) failed
+ERROR: /w/dcfs/BUILD.bazel:1535:21: Analysis of target '//dcfs:umount_helper_test' (config: 06e15dc) failed
+WARNING: errors encountered while analyzing target '//test/qemu:enospc_backing_test', it will not be built.
+Analysis failed
+WARNING: errors encountered while analyzing target '//test/qemu:sibylfs_test', it will not be built.
+Analysis failed
+WARNING: errors encountered while analyzing target '//test/qemu:xfs_features_test', it will not be built.
+WARNING: errors encountered while analyzing target '//test/qemu:power_test', it will not be built.
+Analysis failed
+WARNING: errors encountered while analyzing target '//test/qemu:names_test_xfs', it will not be built.
+WARNING: errors encountered while analyzing target '//test/qemu:fault_ace_a_test', it will not be built.
+INFO: Analysis succeeded for only 3341 of 3858 top-level targets
+INFO: Analyzed 3858 targets (0 packages loaded, 4680 targets configured, 770 aspect applications).
+INFO: Found 2047 targets and 1294 test targets...
+ERROR: command succeeded, but not all targets were analyzed
+INFO: Elapsed time: 6.661s, Critical Path: 0.00s
+INFO: 0 processes.
+ERROR: Build did NOT complete successfully
+ERROR: Couldn't start the build. Unable to run tests
+INFO: Streaming build results to: https://app.buildbuddy.io/invocation/46045760-3cd0-4e6c-8fcf-2aa650ae39b8)bazel";
+constexpr std::string_view kRealClean =
+    R"bazel(INFO: Invocation ID: 7267a91c-30a8-4968-acf8-b7b24843fb6c
+INFO: Streaming build results to: https://app.buildbuddy.io/invocation/7267a91c-30a8-4968-acf8-b7b24843fb6c
+INFO: Analyzed 3858 targets (0 packages loaded, 5202 targets configured, 793 aspect applications).
+INFO: Found 2153 targets and 1705 test targets...
+INFO: Elapsed time: 5.744s, Critical Path: 0.00s
+INFO: 0 processes.
+INFO: Build completed successfully, 0 total actions
+ERROR: Couldn't start the build. Unable to run tests
+INFO: Streaming build results to: https://app.buildbuddy.io/invocation/7267a91c-30a8-4968-acf8-b7b24843fb6c)bazel";
+
+// The analysis of the tree under coverage (history_gate_main.cc,
+// CoverageAnalysis): `bazel coverage --nobuild` of the tree on every range.
+// The Bazel is the fake of history_gate_fixtures.cc, whose `coverage` with
+// --nobuild logs to .analysis and is steered by FAKE_ANALYSIS_*.
+class CoverageAnalysisTest : public HistoryGateTest {
+ protected:
+  static constexpr size_t kShortId = 12;
+
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+               absl::StrCat(stub_, "/diff_coverage/check")});
+    Branch("analysis", base_);
+  }
+
+  // Commits a docs change, which no list of files would have named, and
+  // forgets what the setup ran.
+  void ChangeDocs() {
+    Change("docs", [&] { Append("README.md", "more\n"); });
+    Forget();
+  }
+
+  void Forget() {
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+            absl::StrCat(log_, ".coverage")});
+  }
+
+  // The 12 characters of a commit that the gate's lines name.
+  std::string Short() { return Rev("HEAD").substr(0, kShortId); }
+
+  // The failing analysis of the real tree, and a clean one (Bazel's exit 1).
+  static Vars Broken() {
+    return {{"FAKE_ANALYSIS_STATUS", "1"},
+            {"FAKE_ANALYSIS_OUT", std::string(kRealBroken)}};
+  }
+  static Vars Clean() {
+    return {{"FAKE_ANALYSIS_STATUS", "1"},
+            {"FAKE_ANALYSIS_OUT", std::string(kRealClean)}};
+  }
+
+  // The refusal the failing analysis of kRealBroken gets: the first three
+  // errors, each with its message.
+  std::string BrokenRefusal() {
+    constexpr std::string_view kCause =
+        "Error in expand_location: Label \"//test/qemu:host_tools\" is found "
+        "more than once in 'targets' list.";
+    return absl::StrCat(
+        "history gate: REFUSED: the analysis of the tree under coverage fails "
+        "at ",
+        Short(),
+        " (https://app.buildbuddy.io/invocation/"
+        "46045760-3cd0-4e6c-8fcf-2aa650ae39b8): "
+        "/w/dcfs/BUILD.bazel:1535:21: in _host_sh_test rule "
+        "//dcfs:umount_helper_test: ",
+        kCause,
+        " | /w/tools/BUILD.bazel:3325:13: in _host_sh_test rule "
+        "//tools:weakens_main_test: ",
+        kCause,
+        " | /w/tools/BUILD.bazel:3325:13: Analysis of target "
+        "'//tools:weakens_main_test' (config: 06e15dc) failed; fix: make "
+        "`bazel coverage --config=presubmit --nobuild //...` analyse cleanly "
+        "at TIP, which CI's coverage job needs too; see docs/coverage.md\n");
+  }
+};
+
+// Every range is analysed, whatever it changes: no list of files is complete.
+TEST_F(CoverageAnalysisTest, EveryRangeRunsTheAnalysisAndPasses) {
+  ChangeDocs();
+  Result run = Passes();
+  // CI's coverage run over the tests AFTER runs, as one analysis: nothing is
+  // built or run.
+  EXPECT_EQ(Log(".analysis"),
+            absl::StrCat(
+                Rev("HEAD"),
+                " --config=remote --keep_going --config=presubmit"
+                " --combined_report=lcov --skip_incompatible_explicit_targets"
+                " --nobuild --ui_event_filters=+info,+error,+warning"
+                " -- //x:every_test //...\n"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "));
+  EXPECT_EQ(Log(".coverage"), "") << "a coverage run of tests was made";
+  EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
+}
+
+// Bazel exits 1 after an analysis that succeeded, since --nobuild leaves
+// nothing to run: the end of the real output of 2026-12-19 passes, unless a
+// line of its output names a failure.
+TEST_F(CoverageAnalysisTest, AnAnalysisThatSucceededExitsOneWithNothingToRun) {
+  ChangeDocs();
+  Result run = Passes(Clean());
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "));
+  EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
+  Forget();
+  Refuses("the analysis of the tree under coverage fails at",
+          {{"FAKE_ANALYSIS_STATUS", "1"},
+           {"FAKE_ANALYSIS_OUT",
+            "INFO: Build completed successfully, 0 total actions\n"
+            "ERROR: /w/BUILD:1:1: a macro failed\n"
+            "ERROR: Couldn't start the build. Unable to run tests"}});
+}
+
+TEST_F(CoverageAnalysisTest,
+       AFailingAnalysisRefusesTheRangeWithTheLiteralText) {
+  ChangeDocs();
+  Result run = Refuses(BrokenRefusal(), Broken());
+  // The lines Bazel showed are the gate's to show, the rest of it is not.
+  EXPECT_THAT(run.out, HasSubstr("ERROR: Build did NOT complete"));
+  EXPECT_EQ(Log(), "") << "AFTER ran after the analysis refused";
+}
+
+// With no link in the output the refusal names none, and an error that is
+// the last line of the output has no message.
+TEST_F(CoverageAnalysisTest, ARefusalWithoutALinkNamesNone) {
+  ChangeDocs();
+  Refuses(absl::StrCat("history gate: REFUSED: the analysis of the tree under "
+                       "coverage fails at ",
+                       Short(),
+                       ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
+                       "fix: make `bazel coverage --config=presubmit "
+                       "--nobuild //...` analyse cleanly at TIP, which CI's "
+                       "coverage job needs too; see docs/coverage.md\n"),
+          {{"FAKE_ANALYSIS_STATUS", "1"},
+           {"FAKE_ANALYSIS_OUT",
+            "ERROR: /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:"}});
+}
+
+// The analysis comes before the coverage run of the changed C++ files, which
+// would only fail on the same error with a longer message.
+TEST_F(CoverageAnalysisTest, AFailingAnalysisEndsTheGateBeforeDiffCoverage) {
+  Change("a widget",
+         [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
+  Forget();
+  Vars widget = {{"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}};
+  Vars broken = Broken();
+  broken.insert(broken.end(), widget.begin(), widget.end());
+  Refuses("the analysis of the tree under coverage fails at", broken);
+  EXPECT_EQ(Count(Log(".analysis"), "\n"), 1u);
+  EXPECT_EQ(Log(".coverage"), "") << "a coverage run followed the analysis";
+  EXPECT_EQ(Log(".rdeps"), "") << "diff coverage began";
+  // And a passing analysis is followed by it.
+  Forget();
+  Passes(widget);
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+}
+
+// The range checks come first: a range one of them refuses never reaches the
+// analysis.
+TEST_F(CoverageAnalysisTest, ARangeTheWeakensCheckRefusesNeverReachesIt) {
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  Forget();
+  Refuses("weakens_tool refused", Broken());
+  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran after a refusal";
+  EXPECT_EQ(Log(), "");
+}
+
+// Bazel's own words for a run that gave no verdict: exit 2 (a command line it
+// cannot read), and exit 34 (a remote failure, whose kind the line names).
+TEST_F(CoverageAnalysisTest, ARunThatGivesNoVerdictIsNoVerdict) {
+  ChangeDocs();
+  Result run = Expect(2,
+                      absl::StrCat("history gate: the coverage analysis gave "
+                                   "no verdict at ",
+                                   Short(), " (bazel exit 2)"),
+                      {base_, "HEAD"}, {{"FAKE_ANALYSIS_STATUS", "2"}});
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
+  Expect(2,
+         absl::StrCat("the coverage analysis gave no verdict at ", Short(),
+                      " (bazel exit 34: the remote service refused 1 action "
+                      "as UNAUTHENTICATED, e.g. //x:t; nothing to rerun until "
+                      "it accepts again)"),
+         {base_, "HEAD"},
+         {{"FAKE_ANALYSIS_STATUS", "34"},
+          {"FAKE_ANALYSIS_OUT",
+           "ERROR: /w/x/BUILD:1:8: Testing //x:t failed: Remote Execution "
+           "Failure:\nUNAUTHENTICATED: x-buildbuddy-api-key: SECRETKEY"}});
+  EXPECT_EQ(Log(), "");
+}
+
+// A wrapper that exits 1 for its own reasons names no error of Bazel's: that
+// is no analysis failure of the tree.
+TEST_F(CoverageAnalysisTest, AnExitOneWithNoErrorOfBazelsIsNoVerdict) {
+  ChangeDocs();
+  Expect(2,
+         absl::StrCat("the coverage analysis gave no verdict at ", Short(),
+                      " (bazel exit 1)"),
+         {base_, "HEAD"},
+         {{"FAKE_ANALYSIS_STATUS", "1"},
+          {"FAKE_ANALYSIS_OUT", "the wrapper refuses"}});
+}
+
+TEST_F(CoverageAnalysisTest, AMachineWithNoKeyNamesTheRemedy) {
+  ChangeDocs();
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+         {{"FAKE_ANALYSIS_STATUS", "1"},
+          {"FAKE_ANALYSIS_OUT", "ERROR: PERMISSION_DENIED: Missing API key"}});
+}
+
+// --local runs Bazel here; a CI mode (a push, a pull request) runs the
+// analysis as it runs diff coverage, and no AFTER.
+TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
+  ChangeDocs();
+  Succeeds({"--local", base_, "HEAD"});
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  EXPECT_THAT(Log(".analysis"), Not(HasSubstr("--config=remote")));
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  for (std::string_view mode : {"--pushed", "--pull-request"}) {
+    Forget();
+    Result run = Succeeds({std::string(mode), base_, "HEAD"});
+    EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "))
+        << mode;
+    EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild")) << mode;
+  }
+}
+
+TEST_F(CoverageAnalysisTest, ALeftoverOfARangeCheckIsRefusedBeforeTheRun) {
+  ChangeDocs();
+  std::string leaving = ToolsThatLeaveAFile();
+  Result refused =
+      Expect(2,
+             " (?? leftover); fix: a tool of the gate wrote that into the "
+             "checkout; delete it, and fix the tool on main that writes "
+             "there",
+             {base_, "HEAD"}, {{"FIXTURE_DIR", leaving}});
+  EXPECT_THAT(refused.out, HasSubstr(" is not clean at "));
+  EXPECT_EQ(Log(".analysis"), "");
+}
+
+TEST_F(CoverageAnalysisTest, ASigtermEndsTheAnalysisAndPutsTheCheckoutBack) {
+  ChangeDocs();
+  std::string branch = Head();
+  std::string fifo = absl::StrCat(root_, "/analysis_fifo");
+  Run("mkfifo", {fifo});
+  Result run =
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+           {{"FAKE_ANALYSIS_HANG", "1"}, {"FIXTURE_FIFO", fifo}});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
+}
+
+// A git that cannot list the files of the range is no verdict: the range
+// would read as changing no C++ file, and pass without diff coverage.
+TEST_F(CoverageAnalysisTest, AGitThatCannotListTheChangedFilesIsNoVerdict) {
+  Change("a widget",
+         [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
+  Forget();
+  absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
+  absl::StatusOr<std::string> python =
+      ResolveProgram("python3", ScriptEnv("PATH"));
+  ASSERT_THAT(git, IsOk());
+  ASSERT_THAT(python, IsOk());
+  std::string directory = absl::StrCat(root_, "/failing_git");
+  Run("mkdir", {directory});
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
+                              absl::StrCat("#!", *python, R"py(
+import os, sys
+if "--diff-filter=AM" in sys.argv:
+    sys.exit(128)
+os.execv(")py",
+                                           *git, R"py(", [")py", *git,
+                                           R"py("] + sys.argv[1:])
+)py")),
+              IsOk());
+  Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+  Result run =
+      Expect(2,
+             absl::StrCat("history gate: `git diff --name-only ",
+                          base_.substr(0, kShortId), " ", Short(),
+                          "` failed (exit 128); fix: run the gate again"),
+             {base_, "HEAD"},
+             {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))},
+              {"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}});
+  EXPECT_EQ(Log(".coverage"), "") << "diff coverage ran with no file list";
 }
 
 TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
