@@ -16,6 +16,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
@@ -29,6 +30,7 @@ namespace {
 using Prefixes = std::map<std::string_view, std::string_view>;
 
 using testing::ElementsAre;
+using testing::HasSubstr;
 using testing::IsEmpty;
 using testing::UnorderedElementsAreArray;
 
@@ -166,12 +168,15 @@ bool NamesFile(std::string_view text, std::string_view name) {
 }
 
 // `line` without its comment: a `#` at the start or after a blank, outside
-// quotes.
+// quotes. A backslash outside single quotes takes the next character with it
+// (`\"` closes no string).
 std::string_view CodeOf(std::string_view line) {
   char quote = 0;
   for (size_t i = 0; i < line.size(); ++i) {
     char c = line[i];
-    if (quote != 0) {
+    if (c == '\\' && quote != '\'') {
+      ++i;
+    } else if (quote != 0) {
       if (c == quote) quote = 0;
     } else if (c == '\'' || c == '"') {
       quote = c;
@@ -182,14 +187,20 @@ std::string_view CodeOf(std::string_view line) {
   return line;
 }
 
-// Whether a line of `text` outside its comments names `name`: whatever the
-// command (`.`, `source`, `sh`, `bash`, `"$SH"`, `env sh`, after `;` or `&&`,
-// a path held in a variable): the file is read or run on the host if a host
-// script says its name. The exceptions are NamedButNotRead().
-bool NamesInCode(std::string_view text, std::string_view name) {
-  return absl::c_any_of(absl::StrSplit(text, '\n'), [&](std::string_view line) {
-    return NamesFile(CodeOf(line), name);
-  });
+// The lines of `text` that name `name` outside their comments, each without
+// its comment and the blanks around it, sorted: whatever the command (`.`,
+// `source`, `sh`, `bash`, `"$SH"`, `env sh`, after `;` or `&&`, a path held in
+// a variable): the file is read or run on the host if a host script says its
+// name. The exceptions are KnownNotRead().
+std::vector<std::string> NamingLines(std::string_view text,
+                                     std::string_view name) {
+  std::vector<std::string> lines;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    std::string_view code = absl::StripAsciiWhitespace(CodeOf(line));
+    if (NamesFile(code, name)) lines.emplace_back(code);
+  }
+  absl::c_sort(lines);
+  return lines;
 }
 
 struct HostText {
@@ -197,15 +208,18 @@ struct HostText {
   std::string text;
 };
 
-// A host script and a guest script whose name it holds on a code line without
-// reading or running the file. Each is a pair that has to occur (a stale one
-// fails), so a new naming of the same file elsewhere is still found.
+// A host script and a guest script whose name it holds on code lines without
+// reading or running the file: exactly `lines`, sorted, as NamingLines gives
+// them. A line added or changed is a new naming and is found, in this script
+// as in any other, and the entry is then stale: whoever changes a line reads
+// it again.
 struct NotRead {
   std::string_view host;
   std::string_view guest;
+  std::vector<std::string_view> lines;
 };
 
-// 8 pairs:
+// 8 entries:
 // - run_qemu_verdict_test.sh passes boot.sh, casefold_tune_oops.sh and
 //   mount_dcfs_systemd.sh to run-qemu.sh as the guest test to run (in the
 //   guest), and names lib.sh in a message about its OOM pattern;
@@ -214,17 +228,65 @@ struct NotRead {
 // - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh;
 // - xfstests_notrun_test.sh has a canned log line `xfstests.sh: shard 1/6`.
 const std::vector<NotRead> &KnownNotRead() {
-  static const std::vector<NotRead> kPairs = {
-      {.host = "run_qemu_verdict_test.sh", .guest = "boot.sh"},
-      {.host = "run_qemu_verdict_test.sh", .guest = "casefold_tune_oops.sh"},
-      {.host = "run_qemu_verdict_test.sh", .guest = "mount_dcfs_systemd.sh"},
-      {.host = "run_qemu_verdict_test.sh", .guest = "lib.sh"},
-      {.host = "kernel_mode_test.sh", .guest = "noisy_kernel.sh"},
-      {.host = "kernel_mode_test.sh", .guest = "quiet_kernel.sh"},
-      {.host = "mkinitramfs_test.sh", .guest = "names.sh"},
-      {.host = "xfstests_notrun_test.sh", .guest = "xfstests.sh"},
+  static const std::vector<NotRead> kEntries = {
+      {.host = "run_qemu_verdict_test.sh",
+       .guest = "boot.sh",
+       .lines =
+           {
+               R"sh("$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
+               R"sh(--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
+           }},
+      {.host = "run_qemu_verdict_test.sh",
+       .guest = "casefold_tune_oops.sh",
+       .lines =
+           {
+               R"sh("$WORK/kernel" "$WORK/initrd" casefold_tune_oops.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
+               R"sh("$WORK/kernel" "$WORK/initrd" casefold_tune_oops.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
+               R"sh(FLAG="--expect-kernel-failure casefold_tune_oops.sh")sh",
+               R"sh(FLAG="--unit --expect-kernel-failure casefold_tune_oops.sh")sh",
+           }},
+      {.host = "run_qemu_verdict_test.sh",
+       .guest = "mount_dcfs_systemd.sh",
+       .lines =
+           {
+               R"sh("$WORK/kernel" "$WORK/initrd" mount_dcfs_systemd.sh vdb:ext4:8M >"$WORK/stdout" 2>&1 || RC=$?)sh",
+               R"sh("$WORK/kernel" "$WORK/initrd" mount_dcfs_systemd.sh vdb:ext4:8M >"$WORK/stdout" 2>&1 || RC=$?)sh",
+           }},
+      {.host = "run_qemu_verdict_test.sh",
+       .guest = "lib.sh",
+       .lines =
+           {
+               R"sh([ -n "$OOM_INIT" ] && [ "$OOM_INIT" = "$OOM_LIB" ] || fail "lib.sh's OOM pattern differs from guest/init's")sh",
+               R"sh(echo "PASS: guest/lib.sh's OOM pattern is guest/init's")sh",
+           }},
+      {.host = "kernel_mode_test.sh",
+       .guest = "noisy_kernel.sh",
+       .lines =
+           {
+               R"sh(tree "$WORK/noisy" 500 3000 0 100 2 "console=ttyS0 dcfs_accel=kvm dcfs_test=noisy_kernel.sh dcfs_noisy=1")sh",
+           }},
+      {.host = "kernel_mode_test.sh",
+       .guest = "quiet_kernel.sh",
+       .lines =
+           {
+               R"sh(tree "$WORK/quiet" 0 8640000 0 100 1 "console=ttyS0 dcfs_accel=kvm dcfs_test=quiet_kernel.sh")sh",
+           }},
+      {.host = "mkinitramfs_test.sh",
+       .guest = "names.sh",
+       .lines =
+           {
+               R"sh("$WORK/testbin" "$WORK/init" "$WORK/names.sh" && mv rel.cpio.gz "$2"))sh",
+               R"sh(for n in init bin/busybox bin/dcfs bin/testutil tests/names.sh; do want "$WORK/e2e.cpio.gz" "$n"; done)sh",
+               R"sh(printf '#!%s/sh\n' "$PATH" >"$WORK/names.sh")sh",
+           }},
+      {.host = "xfstests_notrun_test.sh",
+       .guest = "xfstests.sh",
+       .lines =
+           {
+               R"sh(xfstests.sh: shard 1/6)sh",
+           }},
   };
-  return kPairs;
+  return kEntries;
 }
 
 std::string_view BaseName(std::string_view path) {
@@ -232,9 +294,11 @@ std::string_view BaseName(std::string_view path) {
 }
 
 bool IsKnownNotRead(const std::vector<NotRead> &known, std::string_view host,
-                    std::string_view guest) {
-  return absl::c_any_of(known, [&](const NotRead &pair) {
-    return pair.host == host && pair.guest == guest;
+                    std::string_view guest,
+                    const std::vector<std::string> &lines) {
+  return absl::c_any_of(known, [&](const NotRead &entry) {
+    return entry.host == host && entry.guest == guest &&
+           absl::c_equal(entry.lines, lines);
   });
 }
 
@@ -254,8 +318,9 @@ std::vector<std::string> NamedGuestScriptsNotListed(
     }
     std::string_view name = BaseName(path);
     if (absl::c_any_of(texts, [&](const HostText &host_text) {
-          return NamesInCode(host_text.text, name) &&
-                 !IsKnownNotRead(known, BaseName(host_text.path), name);
+          std::vector<std::string> lines = NamingLines(host_text.text, name);
+          return !lines.empty() &&
+                 !IsKnownNotRead(known, BaseName(host_text.path), name, lines);
         })) {
       named.push_back(path);
     }
@@ -263,16 +328,23 @@ std::vector<std::string> NamedGuestScriptsNotListed(
   return named;
 }
 
-// The pairs of `known` whose host script does not name the guest script.
+// The entries of `known` whose host script does not name the guest script on
+// exactly those lines, each with the lines it does name it on.
 std::vector<std::string> StaleNotRead(const std::vector<HostText> &texts,
                                       const std::vector<NotRead> &known) {
   std::vector<std::string> stale;
-  for (const NotRead &pair : known) {
-    bool holds = absl::c_any_of(texts, [&](const HostText &host_text) {
-      return BaseName(host_text.path) == pair.host &&
-             NamesInCode(host_text.text, pair.guest);
-    });
-    if (!holds) stale.push_back(absl::StrCat(pair.host, " ", pair.guest));
+  for (const NotRead &entry : known) {
+    std::vector<std::string> lines;
+    for (const HostText &host_text : texts) {
+      if (BaseName(host_text.path) != entry.host) continue;
+      absl::c_copy(NamingLines(host_text.text, entry.guest),
+                   std::back_inserter(lines));
+    }
+    absl::c_sort(lines);
+    if (!absl::c_equal(entry.lines, lines)) {
+      stale.push_back(absl::StrCat(entry.host, " ", entry.guest, ":\n",
+                                   absl::StrJoin(lines, "\n")));
+    }
   }
   return stale;
 }
@@ -416,7 +488,8 @@ TEST(HostShStructure, NoGuestScriptAHostScriptNamesIsOffTheHostLists) {
          "//test/qemu:host_sourced_guest_scripts (or KnownNotRead(), if the "
          "name is only text or an argument of a guest)";
   EXPECT_THAT(StaleNotRead(texts, KnownNotRead()), IsEmpty())
-      << "in KnownNotRead(), and the host script does not name it";
+      << "in KnownNotRead(): the host script names the guest script on the "
+         "lines printed, not on the entry's";
 }
 
 // The guest scripts that the host tests which do not run a guest ship (as
@@ -487,7 +560,10 @@ TEST(HostShStructure, FindsAGuestScriptAHostScriptNamesAndNoListHolds) {
   for (std::string_view line :
        {"bash \"$d/g.sh\"", "x=1; . g.sh", "\"$SH\" g.sh", ".\tg.sh",
         "env sh g.sh", "cd d && . g.sh", "script=$(dirname \"$0\")/g.sh",
-        "echo \"# g.sh\"", "sh g.sh # and a comment"}) {
+        "echo \"# g.sh\"", "sh g.sh # and a comment",
+        // A `#` inside a word starts no comment; an escaped quote closes no
+        // string.
+        "n=${#a}; . g.sh", R"(echo "a\" #b"; . g.sh)"}) {
     EXPECT_THAT(named(std::string(line)), ElementsAre("t/guest/g.sh")) << line;
   }
   // A name in a comment, or the end of another name, is not named.
@@ -502,19 +578,30 @@ TEST(HostShStructure, FindsAGuestScriptAHostScriptNamesAndNoListHolds) {
       IsEmpty());
   // A known naming that reads nothing is let through, only for its host
   // script; a known one that the script does not make is stale.
-  std::vector<NotRead> known = {{.host = "h.sh", .guest = "g.sh"}};
-  EXPECT_THAT(
-      NamedGuestScriptsNotListed(closure, guest, host,
-                                 {{.path = "d/h.sh", .text = "x g.sh"}}, known),
-      IsEmpty());
-  EXPECT_THAT(NamedGuestScriptsNotListed(
-                  closure, guest, host,
-                  {{.path = "d/other.sh", .text = "x g.sh"}}, known),
-              ElementsAre("t/guest/g.sh"));
+  std::vector<NotRead> known = {
+      {.host = "h.sh", .guest = "g.sh", .lines = {"x g.sh"}}};
+  auto known_named = [&](const std::string &script, const std::string &text) {
+    return NamedGuestScriptsNotListed(closure, guest, host,
+                                      {{.path = script, .text = text}}, known);
+  };
+  EXPECT_THAT(known_named("d/h.sh", "  x g.sh # why\n"), IsEmpty());
+  EXPECT_THAT(known_named("d/other.sh", "x g.sh"), ElementsAre("t/guest/g.sh"));
   EXPECT_THAT(StaleNotRead({{.path = "d/h.sh", .text = "x g.sh"}}, known),
               IsEmpty());
   EXPECT_THAT(StaleNotRead({{.path = "d/h.sh", .text = "# g.sh"}}, known),
-              ElementsAre("h.sh g.sh"));
+              ElementsAre("h.sh g.sh:\n"));
+  // The exception is for its lines: a line more that names the script, or
+  // the known line changed into a read, is a new naming, and the entry is
+  // stale.
+  for (std::string_view text : {"x g.sh\n. \"$DIR/guest/g.sh\"\n", ". g.sh"}) {
+    EXPECT_THAT(known_named("d/h.sh", std::string(text)),
+                ElementsAre("t/guest/g.sh"))
+        << text;
+    EXPECT_THAT(
+        StaleNotRead({{.path = "d/h.sh", .text = std::string(text)}}, known),
+        ElementsAre(HasSubstr("h.sh g.sh:\n")))
+        << text;
+  }
 }
 
 // The checks find what they are for.
