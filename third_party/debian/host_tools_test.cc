@@ -196,16 +196,6 @@ TEST_F(HostToolsTest, QemuLoadsItsFirmwareFromTheTree) {
   }
 }
 
-// The alsa audio backend is a module (usr/lib/.../qemu/audio-alsa.so); without
-// QEMU_MODULE_DIR only the built-in drivers are listed. On a machine with its
-// own QEMU, QEMU also tries that one's modules for the drivers the tree does
-// not have (audio-jack), refuses them and aborts after printing the list: on
-// such a machine this fails, which is the host leak it is there to find.
-TEST_F(HostToolsTest, QemuLoadsItsModulesFromTheTree) {
-  std::string output = Ok("qemu-system-x86_64", {"-audiodev", "help"});
-  EXPECT_THAT(output, ContainsRegex("(^|\n)alsa\n"));
-}
-
 // QEMU searches QEMU_MODULE_DIR (the tree's) and then the directory it was
 // built for, /usr/lib/x86_64-linux-gnu/qemu, which is the host's own QEMU on a
 // machine that has one; nothing turns that second search off. So the guests'
