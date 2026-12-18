@@ -457,6 +457,7 @@ SHIPPED_BINARIES = [
     "//tools:commit_subjects",
     "//tools:fhtest",
     "//tools:gated_files_tool",
+    "//tools:graph_diff_tool",
     "//tools:grows_tool",
     "//tools:history_gate",
     "//tools:install_hooks",
@@ -3544,6 +3545,181 @@ qemu_cc_test(
     ],
 )
 
+# ---- F1603: the test-weakening check over the build graph -----------------
+
+# What a range loosens in the tests of the build graph (graph_diff.h), read
+# from two `bazel query --output=streamed_jsonproto` files.
+cc_library(
+    name = "graph_diff",
+    srcs = ["graph_diff.cc"],
+    hdrs = ["graph_diff.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@protobuf//:protobuf",
+        "@protobuf//src/google/protobuf/json",
+    ],
+)
+
+# The comparison over graphs written in the test.
+cc_test(
+    name = "graph_diff_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["graph_diff_test.cc"],
+    deps = [
+        ":graph_diff",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What a range's tip loosens, from two graph files (graph_diff_cli.h).
+cc_library(
+    name = "graph_diff_cli",
+    srcs = ["graph_diff_cli.cc"],
+    hdrs = ["graph_diff_cli.h"],
+    deps = [
+        ":graph_diff",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The command:
+#   bazel run //tools:graph_diff_tool -- --base=FILE --tip=FILE
+cc_binary(
+    name = "graph_diff_tool",
+    srcs = ["graph_diff_main.cc"],
+    deps = [
+        ":graph_diff_cli",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The command linked statically for its CLI test in a guest with no loader.
+cc_binary(
+    name = "graph_diff_tool_static",
+    testonly = 1,
+    srcs = ["graph_diff_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":graph_diff_cli",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "graph_diff_main_test",
+    size = "small",
+    srcs = ["graph_diff_main_test.cc"],
+    cov_objects = [":graph_diff_tool_static"],
+    data = [":graph_diff_tool_static"],
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the command does with its files, in one process.
+cc_test(
+    name = "graph_diff_cli_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["graph_diff_cli_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":graph_diff_cli",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The graph of the tests as `bazel query --output=streamed_jsonproto` prints
+# it, for graph_diff_graph_test: the same query as :test_graph_query, with
+# --noproto:flatten_selects so that a select() keeps its conditions (the gate's
+# query for tools/graph_diff.h must use the same options).
+genquery(
+    name = "test_graph_jsonproto_query",
+    expression = "filter('^//', deps(set(%s)))" % " ".join(
+        TEST_ROOTS + MANUAL_TEST_ROOTS,
+    ),
+    opts = [
+        "--output=streamed_jsonproto",
+        "--noimplicit_deps",
+        "--noproto:flatten_selects",
+    ],
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
+)
+
+# Without the checkout's name, as GRAPH_WITHOUT_CHECKOUT drops it from the
+# XML (row F1580): the `location` of each target, and the generator_location
+# attribute's value.
+genrule(
+    name = "test_graph_jsonproto",
+    srcs = [":test_graph_jsonproto_query"],
+    outs = ["test_graph.jsonproto"],
+    cmd = (
+        "sed -e 's/,\"location\":\"[^\"]*\"//g' " +
+        "-e 's/\"location\":\"[^\"]*\",//g' " +
+        "-e 's/\\(\"name\":\"generator_location\",\"type\":\"STRING\"," +
+        "\"stringValue\":\"\\)[^\"]*\"/\\1\"/' $< > $@"
+    ),
+)
+
+# The comparison over this repository's own graph.
+cc_test(
+    name = "graph_diff_graph_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["graph_diff_graph_test.cc"],
+    data = [":test_graph_jsonproto"],
+    env = {"TEST_GRAPH_JSON": "$(rootpath :test_graph_jsonproto)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":graph_diff",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The trace validation of the Bazel gate (formal/README.md, "Trace validation
 # of the gate"): what TLC's answer for each trace means, and the tool that runs
 # the gate's tests and TLC (formal/trace.bzl's tla_gate_trace_test).
@@ -3832,6 +4008,7 @@ TREE_CHECKS = [
     "//tools:format_test",
     "//tools:google_stubs_current_test",
     "//tools:gpl_link_test",
+    "//tools:graph_diff_graph_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
     "//tools:no_remote_exec_accel_test",
