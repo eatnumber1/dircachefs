@@ -3224,6 +3224,153 @@ TEST(WeakensBuild, AReasonLineAddedToNotDailyIsNoFinding) {
               IsEmpty());
 }
 
+// ---- A literal cancels only within its own target and attribute -------------
+
+// Two test targets, `a` then `b`, each with `tags` and `data` as given; the
+// line numbers in the hunks of the cases below are this text's.
+std::string TwoTests(std::string_view a_tags, std::string_view a_data,
+                     std::string_view b_tags, std::string_view b_data) {
+  return absl::StrCat("cc_test(\n    name = 'a',\n", a_tags, a_data,
+                      ")\ncc_test(\n    name = 'b',\n", b_tags, b_data, ")\n");
+}
+
+constexpr char kTagsX[] = "    tags = ['x'],\n";
+constexpr char kTagsManual[] = "    tags = ['x', 'manual'],\n";
+constexpr char kNoData[] = "";
+constexpr char kDataF[] = "    data = [\n        'f.txt',\n    ],\n";
+constexpr char kDataG[] = "    data = [\n        'g.txt',\n    ],\n";
+constexpr char kDataGF[] =
+    "    data = [\n        'g.txt',\n        'f.txt',\n    ],\n";
+constexpr char kDataFG[] =
+    "    data = [\n        'f.txt',\n        'g.txt',\n    ],\n";
+constexpr char kDataGFSwapped[] =
+    "    data = [\n        'g.txt',\n        'f.txt',\n    ],\n";
+constexpr char kDataEmpty[] = "    data = [\n    ],\n";
+
+TEST(WeakensBuild, ATagMovedToAnotherTestIsAFinding) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      TwoTests(kTagsManual, kNoData, kTagsX, kNoData),
+      TwoTests(kTagsX, kNoData, kTagsManual, kNoData),
+      "@@ -3 +3 @@\n-    tags = ['x', 'manual'],\n+    tags = ['x'],\n"
+      "@@ -7 +7 @@\n-    tags = ['x'],\n+    tags = ['x', 'manual'],\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+  EXPECT_EQ(findings[0].line, 7);
+  EXPECT_EQ(findings[0].old_text, "");
+  EXPECT_EQ(findings[0].new_text, "    tags = ['x', 'manual'],");
+}
+
+TEST(WeakensBuild, ADataFileMovedToAnotherTestIsAFinding) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      TwoTests(kTagsX, kDataF, kTagsX, kDataG),
+      TwoTests(kTagsX, kDataEmpty, kTagsX, kDataGF),
+      "@@ -5 +4,0 @@\n-        'f.txt',\n@@ -12,0 +12 @@\n+        'f.txt',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+  EXPECT_EQ(findings[0].line, 5);
+  EXPECT_EQ(findings[0].old_text, "        'f.txt',");
+  EXPECT_EQ(findings[0].new_text, "");
+}
+
+TEST(WeakensBuild, ADataFileReorderedOrRewrappedInOneTestIsNoFinding) {
+  EXPECT_THAT(
+      SuiteChange(TwoTests(kTagsX, kDataFG, kTagsX, kNoData),
+                  TwoTests(kTagsX, kDataGFSwapped, kTagsX, kNoData),
+                  "@@ -5,2 +5,2 @@\n-        'f.txt',\n-        'g.txt',\n"
+                  "+        'g.txt',\n+        'f.txt',\n"),
+      IsEmpty());
+  EXPECT_THAT(
+      SuiteChange(
+          TwoTests(kTagsX, "    data = ['f.txt', 'g.txt'],\n", kTagsX, kNoData),
+          TwoTests(kTagsX, kDataFG, kTagsX, kNoData),
+          "@@ -4 +4,4 @@\n-    data = ['f.txt', 'g.txt'],\n"
+          "+    data = [\n+        'f.txt',\n+        'g.txt',\n"
+          "+    ],\n"),
+      IsEmpty());
+}
+
+TEST(WeakensBuild, ATagAddedAloneOrADataFileRemovedAloneIsAFinding) {
+  std::vector<WeakensFinding> added = SuiteChange(
+      TwoTests(kTagsX, kNoData, kTagsX, kNoData),
+      TwoTests(kTagsX, kNoData, kTagsManual, kNoData),
+      "@@ -7 +7 @@\n-    tags = ['x'],\n+    tags = ['x', 'manual'],\n");
+  ASSERT_EQ(added.size(), 1);
+  EXPECT_EQ(added[0].line, 7);
+  EXPECT_EQ(added[0].new_text, "    tags = ['x', 'manual'],");
+  std::vector<WeakensFinding> removed =
+      SuiteChange(TwoTests(kTagsX, kDataF, kTagsX, kNoData),
+                  TwoTests(kTagsX, kDataEmpty, kTagsX, kNoData),
+                  "@@ -5 +4,0 @@\n-        'f.txt',\n");
+  ASSERT_EQ(removed.size(), 1);
+  EXPECT_EQ(removed[0].line, 5);
+  EXPECT_EQ(removed[0].old_text, "        'f.txt',");
+}
+
+// The same two cases for a target made by a comprehension, in the two shapes
+// of the tree: the `[` alone on a line, and `[cc_test(`. Such a call is not
+// judged today, so a reorder in it is no finding.
+std::string Alone(std::string_view data) {
+  return absl::StrCat("[\n    cc_test(\n        name = 'a_' + f,\n", data,
+                      "    )\n    for f in ['x']\n]\n");
+}
+
+std::string Joined(std::string_view data) {
+  return absl::StrCat("[cc_test(\n    name = 'a_' + f,\n", data,
+                      ") for f in ['x']]\n");
+}
+
+constexpr char kAloneFG[] =
+    "        data = [\n            'f.txt',\n            'g.txt',\n        "
+    "],\n";
+constexpr char kAloneGF[] =
+    "        data = [\n            'g.txt',\n            'f.txt',\n        "
+    "],\n";
+
+TEST(WeakensBuild, AReorderInAComprehensionTargetIsNoFinding) {
+  EXPECT_THAT(SuiteChange(Alone(kAloneFG), Alone(kAloneGF),
+                          "@@ -5,2 +5,2 @@\n-            'f.txt',\n"
+                          "-            'g.txt',\n+            'g.txt',\n"
+                          "+            'f.txt',\n"),
+              IsEmpty());
+  EXPECT_THAT(SuiteChange(Joined(kDataFG), Joined(kDataGFSwapped),
+                          "@@ -4,2 +4,2 @@\n-        'f.txt',\n"
+                          "-        'g.txt',\n+        'g.txt',\n"
+                          "+        'f.txt',\n"),
+              IsEmpty());
+}
+
+// The call that is the target is the outermost, not a `glob(` in an attribute.
+TEST(WeakensBuild, AReorderInAGlobOfATargetIsNoFinding) {
+  std::string before =
+      "cc_test(\n    name = 'a',\n    data = glob([\n        'f/*',\n"
+      "        'g/*',\n    ]),\n)\n";
+  std::string after =
+      "cc_test(\n    name = 'a',\n    data = glob([\n        'g/*',\n"
+      "        'f/*',\n    ]),\n)\n";
+  EXPECT_THAT(SuiteChange(before, after,
+                          "@@ -4,2 +4,2 @@\n-        'f/*',\n-        'g/*',\n"
+                          "+        'g/*',\n+        'f/*',\n"),
+              IsEmpty());
+}
+
+// A call whose name is not a literal has no key: what it drops is a finding
+// even when the same literal is added back in it.
+TEST(WeakensBuild, ACallWithNoNameLiteralPairsNothing) {
+  std::string before =
+      "foo_test(\n    name = NAME,\n    data = [\n        'f.txt',\n"
+      "        'g.txt',\n    ],\n)\n";
+  std::string after =
+      "foo_test(\n    name = NAME,\n    data = [\n        'g.txt',\n"
+      "        'f.txt',\n    ],\n)\n";
+  EXPECT_THAT(
+      SuiteChange(before, after,
+                  "@@ -4,2 +4,2 @@\n-        'f.txt',\n-        'g.txt',\n"
+                  "+        'g.txt',\n+        'f.txt',\n"),
+      SizeIs(2));
+}
+
 TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
                           "@@ -10 +10 @@\n-        '--n=1',\n"

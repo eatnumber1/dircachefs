@@ -2,6 +2,7 @@
 #include "tools/weakens_build.h"
 
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -223,15 +224,52 @@ bool Contains(const std::vector<std::string> &strings, std::string_view s) {
   return absl::c_linear_search(strings, s);
 }
 
-// The literals of the lines of `file` with `marker`.
+// What a removed literal and an added one must share to cancel: the name of
+// the target (its `name` literal), the attribute and the literal. A call in
+// a comprehension is not judged at all today (its macro is not read through
+// the `[`), so it never reaches here. A call with no name literal has no key:
+// it pairs with nothing, so its change is a finding ("when in doubt a
+// finding").
+std::optional<std::string> PairKey(std::string_view contents, int number,
+                                   const Place &place,
+                                   std::string_view literal) {
+  std::string name = CallName(contents, number);
+  if (name.empty()) return std::nullopt;
+  return absl::StrCat(name, "\x01", place.attribute, "\x01", literal);
+}
+
+// Whether `keys` hold the pair key of `literal` at line `number` of
+// `contents`.
+bool HasPair(const std::vector<std::string> &keys, std::string_view contents,
+             int number, const Place &place, std::string_view literal) {
+  std::optional<std::string> key = PairKey(contents, number, place, literal);
+  return key && Contains(keys, *key);
+}
+
+// The pair keys of the literals of line `number` of `contents`, whose text
+// is `text`.
+std::vector<std::string> LineKeys(std::string_view contents, int number,
+                                  std::string_view text) {
+  std::vector<std::string> keys;
+  Place place = PlaceOf(contents, number);
+  for (const std::string &s : Strip(text).strings) {
+    std::optional<std::string> key = PairKey(contents, number, place, s);
+    if (key) keys.push_back(*std::move(key));
+  }
+  return keys;
+}
+
+// The pair keys of the literals of the lines of `file` with `marker`.
 std::vector<std::string> LiteralsOf(const FileDiff &file, char marker) {
   std::vector<std::string> all;
+  std::string_view contents =
+      marker == '+' ? file.new_contents : file.old_contents;
   for (const DiffHunk &hunk : file.hunks) {
     for (const DiffHunkLine &line : hunk.lines) {
       if (line.marker != marker) continue;
-      for (std::string &s : Strip(line.text).strings) {
-        all.push_back(std::move(s));
-      }
+      int number = marker == '+' ? line.new_line : line.old_line;
+      absl::c_move(LineKeys(contents, number, line.text),
+                   std::back_inserter(all));
     }
   }
   return all;
@@ -248,12 +286,11 @@ bool IsExclusionList(const Place &place) {
 }
 
 // Whether `literal`, added to `attribute` of a test rule and not removed
-// from the file, narrows what the test runs or checks, or takes it out of the
-// gate.
-bool IsJudgedAddition(const Place &place, const std::string &literal,
-                      const std::vector<std::string> &removed) {
+// from the same attribute of the same target (`paired`), narrows what the test
+// runs or checks, or takes it out of the gate.
+bool IsJudgedAddition(const Place &place, bool paired) {
   std::string_view attribute = place.attribute;
-  if (Contains(removed, literal)) return false;
+  if (paired) return false;
   if (IsExclusionList(place)) return true;
   return attribute == "tags" || attribute == "target_compatible_with" ||
          attribute == "exec_compatible_with" || attribute == "args" ||
@@ -261,11 +298,10 @@ bool IsJudgedAddition(const Place &place, const std::string &literal,
 }
 
 // Whether `literal`, removed from `attribute` of a test rule and not added
-// back to the file, drops a case or the data a test checks.
-bool IsJudgedRemoval(std::string_view attribute, const std::string &literal,
-                     const std::vector<std::string> &added) {
-  return !Contains(added, literal) &&
-         (attribute == "srcs" || attribute == "data");
+// back to the same attribute of the same target (`paired`), drops a case or the
+// data a test checks.
+bool IsJudgedRemoval(std::string_view attribute, bool paired) {
+  return !paired && (attribute == "srcs" || attribute == "data");
 }
 
 // Whether a line at `place` is judged: in a test rule, or a removal from a
@@ -279,11 +315,11 @@ bool IsJudgedPlace(const Place &place,
 }
 
 // Whether the removed `literal` of `place`, with `added` the literals added
-// to the file, drops a case, data or a scheduled test.
-bool IsJudgedRemovalAt(const Place &place, const std::string &literal,
-                       const std::vector<std::string> &added) {
-  if (IsSuiteTests(place)) return !Contains(added, literal);
-  return IsJudgedRemoval(place.attribute, literal, added);
+// to the file, drops a case, data or a scheduled test; `paired` is whether
+// it was added back to the same attribute of the same target.
+bool IsJudgedRemovalAt(const Place &place, bool paired) {
+  if (IsSuiteTests(place)) return !paired;
+  return IsJudgedRemoval(place.attribute, paired);
 }
 
 // The literals of `text`, a line at `place`, that are judged: all, but of an
@@ -301,6 +337,14 @@ std::vector<std::string> LineLiterals(const Place &place,
   return code.strings;
 }
 
+// Whether the literal at `place`, `paired` or not, is a finding: a
+// `shard_count` line always, else an addition or a removal by its rule.
+bool IsJudgedLiteral(const Place &place, bool is_added, bool paired) {
+  if (place.attribute == "shard_count") return true;
+  return is_added ? IsJudgedAddition(place, paired)
+                  : IsJudgedRemovalAt(place, paired);
+}
+
 // The findings of the changed line `line`; `other` holds the literals of the
 // diff's other side (added back, or removed).
 void LineFindings(const FileDiff &file, const DiffHunkLine &line,
@@ -309,15 +353,14 @@ void LineFindings(const FileDiff &file, const DiffHunkLine &line,
                   std::vector<WeakensFinding> &findings) {
   bool is_added = line.marker == '+';
   int number = is_added ? line.new_line : line.old_line;
-  Place place =
-      PlaceOf(is_added ? file.new_contents : file.old_contents, number);
+  std::string_view contents = is_added ? file.new_contents : file.old_contents;
+  Place place = PlaceOf(contents, number);
   if (!IsJudgedPlace(place, macros, is_added)) return;
   std::vector<std::string> literals = LineLiterals(place, line.text);
   if (place.attribute == "shard_count") literals = {""};
   for (const std::string &literal : literals) {
-    if (place.attribute != "shard_count" &&
-        !(is_added ? IsJudgedAddition(place, literal, other)
-                   : IsJudgedRemovalAt(place, literal, other))) {
+    if (!IsJudgedLiteral(place, is_added,
+                         HasPair(other, contents, number, place, literal))) {
       continue;
     }
     findings.push_back(WeakensFinding{
