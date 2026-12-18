@@ -713,10 +713,11 @@ class UnanalysedTargetTest(unittest.TestCase):
         self.assertEqual(
             ["//dcfs:ubsan_test is not analysed by the style checks (no "
              "clang-query output for dcfs/ubsan_test.cc): the aspect made no "
-             "output for the target; look at style_findings_here() in its "
-             "package's BUILD file and at _shadow in tools/style_checks.bzl (a "
-             "target that holds only in a sanitizer build is analysed through "
-             "it); see docs/rules/style/structural-style-checks.md"], problems)
+             "output for the target; look at _shadow and _build_of in "
+             "tools/style_checks.bzl (a target built only in a sanitizer "
+             "configuration is analysed through them), and at its "
+             "target_compatible_with; "
+             "see docs/rules/style/structural-style-checks.md"], problems)
 
     def test_a_target_with_the_sources_of_an_analysed_one_is_covered(self):
         problems = style_checks.unanalysed_problems(

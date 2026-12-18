@@ -937,9 +937,10 @@ def unanalysed_problems(expected_text, output_paths):
             missing.setdefault(label, []).append(path)
     return ["%s is not analysed by the style checks "
             "(no clang-query output for %s): the aspect made no output for "
-            "the target; look at style_findings_here() in its package's "
-            "BUILD file and at _shadow in tools/style_checks.bzl (a target "
-            "that holds only in a sanitizer build is analysed through it); "
+            "the target; look at _shadow and _build_of in "
+            "tools/style_checks.bzl (a target built only in a sanitizer "
+            "configuration is analysed through them), and at its "
+            "target_compatible_with; "
             "see docs/rules/style/structural-style-checks.md"
             % (label, ", ".join(sorted(paths)))
             for label, paths in sorted(missing.items())]
