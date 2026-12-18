@@ -117,7 +117,7 @@ class HistoryGateTest : public ::testing::Test {
     Put("dcfs/coverage_baseline.txt", "lines 90.00\nbranches 80.00\n");
     Put("lib.py", "def value():\n    return 1\n");
     Put("lib_test.py",
-        "def test_value(self):\n    self.assertEqual(value(), 1)\n");
+        "def test_value(self):\n    self.assertLessEqual(value(), 1)\n");
     Put("README.md", "docs\n");
     // A followups row with russ's words, there at BASE for the russ lists.
     Put("docs/plan/followups/F900.tsv",

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-weakening check (followup F282): every commit of a slice lists the
-// test cases it deletes and the expected values it changes, and the slice is
-// refused unless each such commit carries a `Weakens:` trailer with a reason
-// for its judge (docs/rules/process/test-weakening.md). The logic only; the
-// git processes are run by a CommandRunner, so the unit tests
-// script them.
+// test cases it deletes and the expected values it changes in a looser
+// assertion, and the slice is refused unless each such commit carries a
+// `Weakens:` trailer with a reason for its judge
+// (docs/rules/process/test-weakening.md). A changed value is free only when
+// it is an EQ or STREQ (a Python equality method) whose changed top-level
+// arguments are only literals, or a swap of TRUE and FALSE; everything else,
+// a THAT or an inequality or a literal inside a call, is a finding. The
+// logic only; the git processes are run by a CommandRunner, so the unit
+// tests script them.
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
 

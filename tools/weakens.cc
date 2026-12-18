@@ -486,6 +486,7 @@ struct PairLine {
   size_t hunk = 0;  // the index of its hunk
   std::string squeezed;
   std::string normalized;
+  std::string closer;  // what closes the literal its line starts inside
   bool paired = false;
 };
 
@@ -499,7 +500,8 @@ std::vector<PairLine> PairLines(const std::vector<HunkSides> &hunks,
       lines.push_back({.line = line.line,
                        .hunk = h,
                        .squeezed = std::move(squeezed),
-                       .normalized = std::move(normalized)});
+                       .normalized = std::move(normalized),
+                       .closer = line.closer});
     }
   }
   return lines;
@@ -532,16 +534,429 @@ std::optional<size_t> Pair(
   return std::nullopt;
 }
 
-// The expected values a file's diff changes. A hunk that only moves
-// whitespace changes none. Of the other hunks, each removed assertion line
-// pairs first with an added line of its own hunk that squeezes alike (so two
-// hunks that swap two values do not pair), then with an added line of the
-// file that normalizes alike but squeezes otherwise: a finding. Each added
-// line pairs once. A hunk with an unpaired removed assertion line whose two
-// sides normalize alike as a whole is re-wrapped with a changed literal or
-// operator: one finding for the hunk.
-std::vector<WeakensFinding> ChangedValues(std::string_view file,
+size_t NameEnd(std::string_view text, size_t i);
+bool IsPythonAssert(std::string_view name);
+size_t NumberEnd(std::string_view text, size_t i);
+
+// The comment syntax of a file: // in C and C++ files, # in the others.
+enum class Lang { kCpp, kHash };
+
+Lang LangOf(std::string_view path) {
+  for (std::string_view suffix : {".cc", ".h", ".c", ".cpp", ".hpp"}) {
+    if (path.ends_with(suffix)) return Lang::kCpp;
+  }
+  return Lang::kHash;
+}
+
+// The end of the number that starts at `text[i]`, with its digit separators
+// (1'000). A name such as u8 is read whole by NameEnd, so the quote after it
+// is a char literal's; and a quote after a number that is no separator is
+// one too.
+size_t NumberWithSeparatorsEnd(std::string_view text, size_t i) {
+  size_t j = NumberEnd(text, i);
+  while (j + 1 < text.size() && text[j] == '\'' &&
+         absl::ascii_isxdigit(static_cast<unsigned char>(text[j + 1]))) {
+    j = NumberEnd(text, j + 1);
+  }
+  return j;
+}
+
+// The end of the token that starts at `text[i]`: a literal or a comment (of
+// the file's syntax, to the end of its line), a name, a number, or one
+// character.
+size_t TokenEnd(std::string_view text, size_t i, Lang lang) {
+  char c = text[i];
+  if (c == '"' || c == '\'') return LiteralEnd(text, i);
+  bool comment =
+      lang == Lang::kCpp ? text.substr(i).starts_with("//") : c == '#';
+  if (comment) {
+    size_t newline = text.find('\n', i);
+    return newline == std::string_view::npos ? text.size() : newline;
+  }
+  if (absl::ascii_isalpha(static_cast<unsigned char>(c)) || c == '_') {
+    return NameEnd(text, i);
+  }
+  if (absl::ascii_isdigit(static_cast<unsigned char>(c))) {
+    return NumberWithSeparatorsEnd(text, i);
+  }
+  return i + 1;
+}
+
+bool IsAssertionName(std::string_view name) {
+  return name.starts_with("EXPECT_") || name.starts_with("ASSERT_") ||
+         IsPythonAssert(name);
+}
+
+// The assertion call of a text: where its name is, where its parenthesis
+// closes (npos when the text ends first) and its top-level arguments (the
+// ranges between the commas that are in no bracket and no literal).
+struct Call {
+  size_t name = 0;
+  size_t name_end = 0;
+  size_t close = std::string_view::npos;
+  std::vector<std::pair<size_t, size_t>> args;
+};
+
+// The arguments of the call whose parenthesis opens at `text[open]`.
+void SplitArguments(std::string_view text, size_t open, Lang lang, Call &call) {
+  size_t depth = 0;
+  size_t begin = open + 1;
+  for (size_t i = begin; i < text.size();) {
+    size_t end = TokenEnd(text, i, lang);
+    char c = end == i + 1 ? text[i] : ' ';  // a literal or name is no bracket
+    if (IsClosing(c) && depth == 0) {
+      call.args.emplace_back(begin, i);
+      call.close = i;
+      return;
+    }
+    if (IsClosing(c)) --depth;
+    if (IsOpening(c)) ++depth;
+    if (c == ',' && depth == 0) {
+      call.args.emplace_back(begin, i);
+      begin = i + 1;
+    }
+    i = end;
+  }
+  call.args.emplace_back(begin, text.size());
+}
+
+// The one assertion call of `text`, or none: no assertion name, more than
+// one, or a name not followed by a parenthesis.
+std::optional<Call> ParseCall(std::string_view text, Lang lang) {
+  Call call;
+  bool found = false;
+  for (size_t i = 0; i < text.size();) {
+    size_t end = TokenEnd(text, i, lang);
+    if (IsAssertionName(text.substr(i, end - i))) {
+      if (found) return std::nullopt;
+      found = true;
+      call.name = i;
+      call.name_end = end;
+    }
+    i = end;
+  }
+  if (!found) return std::nullopt;
+  std::string_view rest =
+      absl::StripLeadingAsciiWhitespace(text.substr(call.name_end));
+  if (!rest.starts_with('(')) return std::nullopt;
+  SplitArguments(text, text.size() - rest.size(), lang, call);
+  return call;
+}
+
+// Whether `arg` is only literals: one number (a minus sign before it
+// allowed), or one or several adjacent string or char literals.
+bool IsLiteralArg(std::string_view arg) {
+  arg = absl::StripAsciiWhitespace(arg);
+  if (arg.starts_with('-')) {
+    arg = absl::StripLeadingAsciiWhitespace(arg.substr(1));
+  }
+  if (arg.find_first_of("0123456789") == 0) {
+    return NumberWithSeparatorsEnd(arg, 0) == arg.size();
+  }
+  bool any = false;
+  while (!arg.empty()) {
+    constexpr size_t kMaxPrefix = 3;  // u8R at most
+    // A literal's quote, after at most an encoding or raw prefix.
+    size_t quote = arg.find_first_of("\"'");
+    if (quote > kMaxPrefix || arg.substr(0, quote).find_first_not_of(
+                                  "uU8LRbBr") != std::string_view::npos) {
+      return false;
+    }
+    arg.remove_prefix(LiteralEnd(arg, quote));
+    arg = absl::StripLeadingAsciiWhitespace(arg);
+    any = true;
+  }
+  return any;
+}
+
+// The Python assert methods of equal strength: one may become another.
+constexpr std::array<std::string_view, 5> kPythonEquality = {
+    "assertEqual", "assertListEqual", "assertDictEqual", "assertSequenceEqual",
+    "assertTupleEqual"};
+
+// The group of an assertion name that expects an exact value and may become
+// another of its group, or empty: EQ and STREQ, the Python equality methods.
+std::string_view EqualityGroup(std::string_view name) {
+  if (name.starts_with("EXPECT_") || name.starts_with("ASSERT_")) {
+    std::string_view suffix = name.substr(std::string_view("EXPECT_").size());
+    return suffix == "EQ" || suffix == "STREQ" ? "eq" : "";
+  }
+  return absl::c_linear_search(kPythonEquality, name) ? "pyeq" : "";
+}
+
+// The group of TRUE and FALSE (assertTrue and assertFalse), or empty.
+std::string_view TruthGroup(std::string_view name) {
+  if (name.starts_with("EXPECT_") || name.starts_with("ASSERT_")) {
+    std::string_view suffix = name.substr(std::string_view("EXPECT_").size());
+    return suffix == "TRUE" || suffix == "FALSE" ? "truth" : "";
+  }
+  return name == "assertTrue" || name == "assertFalse" ? "pytruth" : "";
+}
+
+// Whether the argument `k` of the call is complete: a comma or the closing
+// parenthesis ends it within the text.
+bool IsComplete(const Call &call, size_t k) {
+  return k + 1 < call.args.size() || call.close != std::string_view::npos;
+}
+
+// One side of a changed line or hunk: its text (past the literal it starts
+// inside), the file it is in and its line there.
+struct ChangeSide {
+  std::string_view text;
+  std::string_view contents;
+  int line = 0;
+};
+
+// The text with its call masked, or empty when it is no call that can be
+// free: the call's name is replaced by its group, and in an EQ or STREQ
+// (Python equality) call every complete argument of only literals by a
+// mark. A TRUE or FALSE call keeps its arguments, so only its name is
+// masked. Two texts are free of each other when their masks are the same
+// and not empty: the text outside the arguments, the number of arguments and
+// every argument that is not only literals are then the same.
+std::string MaskedCall(std::string_view text, Lang lang) {
+  std::optional<Call> call = ParseCall(text, lang);
+  if (!call) return "";
+  std::string_view name = text.substr(call->name, call->name_end - call->name);
+  std::string_view group = EqualityGroup(name);
+  bool literals = !group.empty();
+  if (!literals) group = TruthGroup(name);
+  if (group.empty()) return "";
+  std::string masked = absl::StrCat(text.substr(0, call->name), group);
+  size_t at = call->name_end;
+  for (size_t k = 0; literals && k < call->args.size(); ++k) {
+    auto [begin, end] = call->args[k];
+    if (!IsComplete(*call, k) ||
+        !IsLiteralArg(text.substr(begin, end - begin))) {
+      continue;
+    }
+    absl::StrAppend(&masked, text.substr(at, begin - at), "\1");
+    at = end;
+  }
+  absl::StrAppend(&masked, text.substr(at));
+  return masked;
+}
+
+// Whether `to` is `from` with only its literal arguments changed, or a swap
+// of TRUE and FALSE with the rest the same (MaskedCall).
+bool CallsFree(std::string_view from, std::string_view to, Lang lang) {
+  std::string masked = MaskedCall(from, lang);
+  return !masked.empty() && masked == MaskedCall(to, lang);
+}
+
+// Whether `text` is only string literals (an expected-output line, a row of
+// a table); commas and semicolons may separate them.
+bool IsLiteralLine(std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  bool any = false;
+  while (text.starts_with('"') || text.starts_with('\'')) {
+    text.remove_prefix(LiteralEnd(text, 0));
+    text.remove_prefix(
+        std::min(text.find_first_not_of(" \t\n,;"), text.size()));
+    any = true;
+  }
+  return any && text.empty();
+}
+
+// A bracket open at some point of a file, and where the assertion name it
+// follows starts (npos when it follows none).
+struct OpenBracket {
+  size_t at = 0;
+  size_t macro = std::string_view::npos;
+};
+
+// The offset of the assertion name that the parenthesis at `text[at]`
+// follows, or npos.
+size_t MacroBefore(std::string_view text, size_t at) {
+  if (text[at] != '(') return std::string_view::npos;
+  size_t begin = at;
+  while (begin > 0 &&
+         (absl::ascii_isalnum(static_cast<unsigned char>(text[begin - 1])) ||
+          text[begin - 1] == '_')) {
+    --begin;
+  }
+  return IsAssertionName(text.substr(begin, at - begin))
+             ? begin
+             : std::string_view::npos;
+}
+
+// The brackets open at `contents[target]`, outermost first; none when the
+// offset is inside a literal or comment.
+std::optional<std::vector<OpenBracket>> OpenBracketsAt(
+    std::string_view contents, size_t target, Lang lang) {
+  std::vector<OpenBracket> open;
+  for (size_t i = 0; i < target;) {
+    size_t end = TokenEnd(contents, i, lang);
+    if (end > target) return std::nullopt;
+    if (end == i + 1 && IsOpening(contents[i])) {
+      open.push_back({.at = i, .macro = MacroBefore(contents, i)});
+    } else if (end == i + 1 && IsClosing(contents[i]) && !open.empty()) {
+      open.pop_back();
+    }
+    i = end;
+  }
+  return open;
+}
+
+// The end of the bracket that opens at `text[open]`, past its closer.
+size_t BracketEnd(std::string_view text, size_t open, Lang lang) {
+  int depth = 0;
+  for (size_t i = open; i < text.size();) {
+    size_t end = TokenEnd(text, i, lang);
+    if (end == i + 1 && IsOpening(text[i])) ++depth;
+    if (end == i + 1 && IsClosing(text[i]) && --depth == 0) return i + 1;
+    i = end;
+  }
+  return text.size();
+}
+
+// An assertion statement, and the offset in it of the line asked for.
+struct Statement {
+  std::string text;
+  size_t offset = 0;
+};
+
+// The assertion statement that encloses line `line` (counted from 1) of
+// `contents`: the innermost open parenthesis above it that follows an
+// assertion name, through its closing one. None when `contents` is not
+// read, no such parenthesis is open, or the line starts inside a literal.
+std::optional<Statement> EnclosingStatement(std::string_view contents, int line,
+                                            Lang lang) {
+  if (contents.empty()) return std::nullopt;
+  size_t target = 0;
+  for (int l = 1; l < line; ++l) {
+    size_t newline = contents.find('\n', target);
+    if (newline == std::string_view::npos) return std::nullopt;
+    target = newline + 1;
+  }
+  std::optional<std::vector<OpenBracket>> open =
+      OpenBracketsAt(contents, target, lang);
+  if (!open) return std::nullopt;
+  for (size_t k = open->size(); k > 0; --k) {
+    const OpenBracket &bracket = (*open)[k - 1];
+    if (bracket.macro == std::string_view::npos) continue;
+    size_t end = BracketEnd(contents, bracket.at, lang);
+    return Statement{.text = std::string(
+                         contents.substr(bracket.macro, end - bracket.macro)),
+                     .offset = target - bracket.macro};
+  }
+  return std::nullopt;
+}
+
+// The group of the statement's call (empty when none) if the statement's
+// offset lies in a complete argument of only literals, else empty. The
+// statement starts at its call's name, and the offset, the start of a line
+// inside the call, is before the end of the call's last argument.
+std::string_view LiteralLineGroup(const std::optional<Statement> &statement,
+                                  Lang lang) {
+  if (!statement) return "";
+  std::string_view text = statement->text;
+  Call call;
+  call.name_end = NameEnd(text, 0);
+  SplitArguments(text, call.name_end, lang, call);
+  auto arg = absl::c_find_if(call.args, [&statement](const auto &range) {
+    return statement->offset < range.second;
+  });
+  size_t k = static_cast<size_t>(arg - call.args.begin());
+  bool literal =
+      IsComplete(call, k) &&
+      IsLiteralArg(text.substr(arg->first, arg->second - arg->first));
+  return literal ? EqualityGroup(text.substr(0, call.name_end)) : "";
+}
+
+// Whether a line of only literals changes inside an argument of only
+// literals of an EQ or STREQ (Python equality) statement, as the file's
+// contents show it on both sides.
+bool LiteralLinesFree(const ChangeSide &from, const ChangeSide &to, Lang lang) {
+  std::string_view group = LiteralLineGroup(
+      EnclosingStatement(from.contents, from.line, lang), lang);
+  return !group.empty() &&
+         group == LiteralLineGroup(
+                      EnclosingStatement(to.contents, to.line, lang), lang);
+}
+
+// Whether the change from `from` to `to` is a finding. When in doubt it is:
+// it is free only for lines of calls (CallsFree) or of only literals
+// (LiteralLinesFree) that change nothing but a literal argument.
+bool IsLooser(const ChangeSide &from, const ChangeSide &to, Lang lang) {
+  if (IsLiteralLine(from.text)) return !LiteralLinesFree(from, to, lang);
+  return !CallsFree(from.text, to.text, lang);
+}
+
+// The side of a line that squeezes to `line.squeezed` in `contents`.
+ChangeSide SideOf(const PairLine &line, std::string_view contents,
+                  bool old_side) {
+  std::string_view text = line.squeezed;
+  text.remove_prefix(OpenLiteralEnd(text, line.closer));
+  return {.text = text,
+          .contents = contents,
+          .line = old_side ? line.line->old_line : line.line->new_line};
+}
+
+// The added line that `old_line` pairs with, and whether the change is
+// looser: the first unpaired added line that normalizes alike but squeezes
+// otherwise and makes a finding, or else the first that does not, so an
+// earlier exact line does not hide a loosening. None when no line does.
+struct Partner {
+  size_t index = 0;
+  bool looser = false;
+};
+
+std::optional<Partner> PairChanged(PairLine &old_line,
+                                   std::vector<PairLine> &added,
+                                   const FileDiff &file, Lang lang) {
+  ChangeSide from = SideOf(old_line, file.old_contents, true);
+  std::optional<Partner> partner;
+  for (size_t i = 0; i < added.size(); ++i) {
+    const PairLine &new_line = added[i];
+    if (new_line.paired || new_line.normalized != old_line.normalized ||
+        new_line.squeezed == old_line.squeezed) {
+      continue;
+    }
+    bool looser =
+        IsLooser(from, SideOf(new_line, file.new_contents, false), lang);
+    if (looser) {
+      partner = Partner{.index = i, .looser = true};
+      break;
+    }
+    if (!partner) partner = Partner{.index = i, .looser = false};
+  }
+  if (partner) old_line.paired = added[partner->index].paired = true;
+  return partner;
+}
+
+// Whether the hunk, whose removed and added sides normalize alike as a
+// whole, changes more than a literal argument.
+bool HunkIsLooser(const FileDiff &file, const HunkSides &hunk, Lang lang) {
+  std::string removed = Squeeze(hunk.removed);
+  std::string added = Squeeze(hunk.added);
+  const SideLine &first_removed = hunk.removed.front();
+  const SideLine &first_added = hunk.added.front();
+  std::string_view removed_text = removed;
+  std::string_view added_text = added;
+  removed_text.remove_prefix(
+      OpenLiteralEnd(removed_text, first_removed.closer));
+  added_text.remove_prefix(OpenLiteralEnd(added_text, first_added.closer));
+  return IsLooser({.text = removed_text,
+                   .contents = file.old_contents,
+                   .line = first_removed.line->old_line},
+                  {.text = added_text,
+                   .contents = file.new_contents,
+                   .line = first_added.line->new_line},
+                  lang);
+}
+
+// The expected values a file's diff changes in a looser assertion. A hunk
+// that only moves whitespace changes none. Of the others, each removed
+// assertion line pairs first with an added line of its own hunk that
+// squeezes alike (two hunks that swap two values do not pair), then with an
+// added line that normalizes alike but squeezes otherwise (PairChanged): a
+// finding when IsLooser. A hunk with an unpaired removed assertion line
+// whose two sides normalize alike as a whole is re-wrapped with a changed
+// literal or operator: one finding for the hunk, when IsLooser.
+std::vector<WeakensFinding> ChangedValues(const FileDiff &file,
                                           std::vector<HunkSides> hunks) {
+  Lang lang = LangOf(file.path);
   std::erase_if(hunks, [](const HunkSides &hunk) {
     return Squeeze(hunk.removed) == Squeeze(hunk.added);
   });
@@ -556,31 +971,28 @@ std::vector<WeakensFinding> ChangedValues(std::string_view file,
   std::vector<WeakensFinding> findings;
   for (PairLine &old_line : removed) {
     if (old_line.paired) continue;
-    if (std::optional<size_t> i =
-            Pair(old_line, added, [&old_line](const PairLine &new_line) {
-              return new_line.normalized == old_line.normalized &&
-                     new_line.squeezed != old_line.squeezed;
-            })) {
-      findings.push_back(WeakensFinding{
-          .kind = WeakensFindingKind::kChangedValue,
-          .file = std::string(file),
-          .line = old_line.line->old_line,
-          .old_text = old_line.line->text,
-          .new_text = added[*i].line->text,
-      });
-    }
+    std::optional<Partner> partner = PairChanged(old_line, added, file, lang);
+    if (!partner || !partner->looser) continue;
+    findings.push_back(WeakensFinding{
+        .kind = WeakensFindingKind::kChangedValue,
+        .file = file.path,
+        .line = old_line.line->old_line,
+        .old_text = old_line.line->text,
+        .new_text = added[partner->index].line->text,
+    });
   }
   for (size_t h = 0; h < hunks.size(); ++h) {
     const HunkSides &hunk = hunks[h];
     bool unpaired = absl::c_any_of(removed, [h](const PairLine &line) {
       return line.hunk == h && !line.paired;
     });
-    if (!unpaired || NormalizeSide(hunk.removed) != NormalizeSide(hunk.added)) {
+    if (!unpaired || NormalizeSide(hunk.removed) != NormalizeSide(hunk.added) ||
+        !HunkIsLooser(file, hunk, lang)) {
       continue;
     }
     findings.push_back(WeakensFinding{
         .kind = WeakensFindingKind::kChangedValue,
-        .file = std::string(file),
+        .file = file.path,
         .line = hunk.removed.front().line->old_line,
         .old_text = JoinTexts(hunk.removed),
         .new_text = JoinTexts(hunk.added),
@@ -637,8 +1049,7 @@ std::vector<WeakensFinding> FileFindings(
       old_closer = CloserAtEnd(line.text, old_closer);
     }
   }
-  std::vector<WeakensFinding> changed =
-      ChangedValues(file.path, std::move(hunks));
+  std::vector<WeakensFinding> changed = ChangedValues(file, std::move(hunks));
   findings.insert(findings.end(), changed.begin(), changed.end());
   if (IsBuildFile(file.path)) {
     AppendNew(BuildFindings(file, macros), findings);

@@ -10,18 +10,57 @@ layout: block
 title: Test weakening
 index: process
 index_order: 800
-index_text: The history check lists every deleted test case and every changed expected value in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; Main judges every reason except one for a dcfs test, which russ judges, and may send any to russ; a weakening a later commit of the change undoes goes to no judge (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I agree"; russ, 2026-11-27: "In the future, test weakening must go to you, and _may_ go to me subject to your judgement, *except* for dcfs tests which must go to me."; the clause on a weakening a later commit undoes is Church's reading, 2026-11-27).
+index_text: The history check lists every deleted test case and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; Main judges every reason except one for a dcfs test, which russ judges, and may send any to russ; a weakening a later commit of the change undoes goes to no judge (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I agree"; russ, 2026-11-27: "In the future, test weakening must go to you, and _may_ go to me subject to your judgement, *except* for dcfs tests which must go to me."; the clause on a weakening a later commit undoes is Church's reading, 2026-11-27).
 ---
 
-**A commit that deletes a test case or changes an expected value does not
+**A commit that deletes a test case or changes an expected value in a
+looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts, unless a
 later commit of the change undoes it** (that exception is Church's
 reading, 2026-11-27; until row F1254 lands, a weakening commit that a
 check refuses for want of a trailer or a record gets an `undone by`
 trailer, below). The judge is Main, except for a dcfs test, whose judge is
 russ. The history check (F282, `docs/plan/followups/`) lists every deleted
-test case and every changed expected value in each commit of the slice and
-refuses the commit unless it carries the trailer.
+test case and every expected value changed in a looser assertion in each
+commit of the slice and refuses the commit unless it carries the trailer
+(russ, 2026-12-18: "Fix the weakens trailer so it's only needed on
+weakening tests"). When in doubt a change is a finding: `tools/weakens.cc`
+frees a changed assertion (a removed line paired with an added line that
+differs in a literal or in the macro name, or a re-wrapped hunk as a
+whole) only when all of these hold:
+
+- **The kind.** The macro or method is `EXPECT_` or `ASSERT_` `EQ` or
+  `STREQ`, or one of the Python `assertEqual`, `assertListEqual`,
+  `assertDictEqual`, `assertSequenceEqual`, `assertTupleEqual`; it is the
+  same on both sides or moves within `{EQ, STREQ}` or within those five.
+  No other kind qualifies: not `THAT` (whatever its matchers), `STRCASEEQ`,
+  `NE`, `LE`, `assertIn`, `assertCountEqual` or any other.
+- **The literal.** The text outside the macro's arguments is the same on
+  both sides, and every top-level argument that differs (split on the
+  commas that are in no bracket and no literal) is only literals: one
+  number (a minus sign allowed) or one or several adjacent string or char
+  literals. A literal inside a call, an operator expression, braces or
+  brackets is a finding (`f("x")`, `offset % 4096`, `std::min(a, 100)`,
+  `{1, 2}`), and so is a differing argument of a call the line leaves open.
+- **A swap.** `TRUE` and `FALSE` (`assertTrue` and `assertFalse`), the rest
+  of the text identical whatever its argument, is free; with a changed
+  literal it is a finding.
+- **A line of only string literals.** One or several literals on a line (an
+  expected-output line, a row of a table) are free only when the file's
+  contents show it inside an argument of only literals of an `EQ`, `STREQ`
+  or Python equality statement: the innermost open parenthesis above it
+  that follows an `EXPECT_`, `ASSERT_` or `self.assert` name, through its
+  closing one. A bare table, a file the check did not read and a line
+  inside a multi-line raw or triple-quoted literal are findings.
+- **The text.** A comment is `//` in `.cc`, `.h`, `.c`, `.cpp` and `.hpp`
+  files and `#` in any other, so Python's `//` is no comment. A `'` is a
+  digit separator only after a number token (`1'000`), never after a name
+  such as `u8`.
+- **Pairing.** A removed line that normalizes alike to several added lines
+  pairs with the first that makes a finding, so an earlier exact line does
+  not hide a looser one. Only lines that normalize alike pair: a changed
+  EXPECT_/ASSERT_ macro or Python assert method pairs (their names normalize
+  alike), but a changed matcher or other name pairs with nothing.
 
 **Who judges** (russ, 2026-11-27, to Main: "In the future, test weakening
 must go to you, and _may_ go to me subject to your judgement, *except* for
@@ -175,7 +214,7 @@ The check is the `weakens` check of the history check
 - A changed expected value is a removed assertion line (`EXPECT_*`,
   `ASSERT_*`, `self.assert*`, an expected-output literal) paired with an
   added line in the same file that differs only in a literal or an
-  operator.
+  operator, when either line is not an exact expectation (above).
 
 Exit 0: no findings, or a commit of the range carries a non-empty
 `Weakens: REASON` trailer, which covers every finding of the range (the gate

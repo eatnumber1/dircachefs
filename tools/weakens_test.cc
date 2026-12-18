@@ -3,6 +3,7 @@
 // runner: no git is run.
 #include "tools/weakens.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -210,13 +211,13 @@ std::string ChangeExpect(int at, int from, int to) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -",
-      at, ",1 +", at, ",1 @@\n-  EXPECT_EQ(count, ", from,
-      ");\n+  EXPECT_EQ(count, ", to, ");\n");
+      at, ",1 +", at, ",1 @@\n-  EXPECT_LE(count, ", from,
+      ");\n+  EXPECT_LE(count, ", to, ");\n");
 }
 
 // The file as the slice's commits see it.
 std::string FooTest(int expected) {
-  return absl::StrCat("TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, ", expected,
+  return absl::StrCat("TEST_F(FooTest, Works) {\n  EXPECT_LE(count, ", expected,
                       ");\n}\n");
 }
 
@@ -248,7 +249,7 @@ constexpr char kAddsFoo[] =
     "+++ b/dcfs/foo_test.cc\n"
     "@@ -0,0 +1,3 @@\n"
     "+TEST_F(FooTest, Works) {\n"
-    "+  EXPECT_EQ(count, 42);\n"
+    "+  EXPECT_LE(count, 42);\n"
     "+}\n";
 
 // A test case the slice adds has nothing to weaken: changing its expected
@@ -276,7 +277,7 @@ TEST(Weakens, ACaseTheSliceAddsAndDeletesIsNoFinding) {
                       "+++ /dev/null\n"
                       "@@ -1,3 +0,0 @@\n"
                       "-TEST_F(FooTest, Works) {\n"
-                      "-  EXPECT_EQ(count, 42);\n"
+                      "-  EXPECT_LE(count, 42);\n"
                       "-}\n",
                       "", FooTest(kBaseValue));
 
@@ -371,11 +372,12 @@ TEST(Weakens, ACaseTheSliceAddsIsFoundByItsBodyInPythonAndCpp) {
       "--- a/tools/foo_test.py\n"
       "+++ b/tools/foo_test.py\n"
       "@@ -3,1 +3,1 @@\n"
-      "-    self.assertEqual(a, 1)\n"
-      "+    self.assertEqual(a, 2)\n",
+      "-    self.assertLessEqual(a, 1)\n"
+      "+    self.assertLessEqual(a, 2)\n",
       "1.1: change it\n");
   py.answers[ShowFile(true, kPy)] = Exit(
-      0, "import x\ndef test_x(self):\n    self.assertEqual(a, 1)\n\nx = 1\n");
+      0,
+      "import x\ndef test_x(self):\n    self.assertLessEqual(a, 1)\n\nx = 1\n");
   py.answers[ShowBase(kPy)] = Exit(0, "import x\n");
   py.answers[absl::StrCat("git show ", kFirst, ":", kPy)] =
       Exit(0, "import x\n");
@@ -391,11 +393,11 @@ TEST(Weakens, ACaseTheSliceAddsIsFoundByItsBodyInPythonAndCpp) {
                       "--- a/dcfs/foo_test.cc\n"
                       "+++ b/dcfs/foo_test.cc\n"
                       "@@ -2,1 +2,1 @@\n"
-                      "-  EXPECT_EQ(s, \"}\\\"{\") && c == '}';\n"
-                      "+  EXPECT_EQ(s, \"}\\\"{9\") && c == '}';\n",
+                      "-  EXPECT_LE(s, \"}\\\"{\") && c == '}';\n"
+                      "+  EXPECT_LE(s, \"}\\\"{9\") && c == '}';\n",
                       "",
                       "TEST_F(FooTest, Works) {\n"
-                      "  EXPECT_EQ(s, \"}\\\"{\") && c == '}';\n");
+                      "  EXPECT_LE(s, \"}\\\"{\") && c == '}';\n");
   ASSERT_OK_AND_ASSIGN(WeakensReport cpp_report,
                        CheckWeakens(cpp, MakeOptions()));
   EXPECT_THAT(cpp_report.commits, IsEmpty());
@@ -444,15 +446,15 @@ TEST(Weakens, SeveralChangesOfACaseTheBaseHasAreAllFindings) {
                       "--- a/dcfs/foo_test.cc\n"
                       "+++ b/dcfs/foo_test.cc\n"
                       "@@ -2,1 +2,1 @@\n"
-                      "-  EXPECT_EQ(count, 42);\n"
-                      "+  EXPECT_EQ(count, 43);\n"
+                      "-  EXPECT_LE(count, 42);\n"
+                      "+  EXPECT_LE(count, 43);\n"
                       "@@ -4,1 +4,1 @@\n"
-                      "-  EXPECT_EQ(size, 1);\n"
-                      "+  EXPECT_EQ(size, 2);\n",
-                      "TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, 42);\n\n"
-                      "  EXPECT_EQ(size, 1);\n}\n",
-                      "TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, 42);\n\n"
-                      "  EXPECT_EQ(size, 1);\n}\n");
+                      "-  EXPECT_LE(size, 1);\n"
+                      "+  EXPECT_LE(size, 2);\n",
+                      "TEST_F(FooTest, Works) {\n  EXPECT_LE(count, 42);\n\n"
+                      "  EXPECT_LE(size, 1);\n}\n",
+                      "TEST_F(FooTest, Works) {\n  EXPECT_LE(count, 42);\n\n"
+                      "  EXPECT_LE(size, 1);\n}\n");
 
   ASSERT_OK_AND_ASSIGN(WeakensReport report,
                        CheckWeakens(runner, MakeOptions()));
@@ -468,8 +470,8 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -10,1 +10,1 @@\n"
-      "-  EXPECT_EQ(count, 42);\n"
-      "+  EXPECT_EQ(count, 43);\n";
+      "-  EXPECT_LE(count, 42);\n"
+      "+  EXPECT_LE(count, 43);\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: change the expectation\n");
 
   ASSERT_OK_AND_ASSIGN(WeakensReport report,
@@ -483,8 +485,8 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
   EXPECT_THAT(finding.name, IsEmpty());
   EXPECT_EQ(finding.file, "dcfs/foo_test.cc");
   EXPECT_EQ(finding.line, 10);
-  EXPECT_EQ(finding.old_text, "  EXPECT_EQ(count, 42);");
-  EXPECT_EQ(finding.new_text, "  EXPECT_EQ(count, 43);");
+  EXPECT_EQ(finding.old_text, "  EXPECT_LE(count, 42);");
+  EXPECT_EQ(finding.new_text, "  EXPECT_LE(count, 43);");
 }
 
 // A commit that changes a Python assert method (assertEqual to
@@ -1170,9 +1172,9 @@ TEST(Weakens, AnUnrelatedAddedLineDoesNotHideAChangedValue) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -5 +5,2 @@\n"
-      "-  EXPECT_EQ(a, 42);\n"
+      "-  EXPECT_LE(a, 42);\n"
       "+  int unrelated = 1;\n"
-      "+  EXPECT_EQ(a, 43);\n";
+      "+  EXPECT_LE(a, 43);\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
   ASSERT_OK_AND_ASSIGN(WeakensReport report,
                        CheckWeakens(runner, MakeOptions()));
@@ -1262,6 +1264,551 @@ TEST(Weakens, AChangedValueInAReWrappedLineIsAFinding) {
                         "    + expect 1 \"rejected\" HEAD\n"));
 }
 
+// The findings of a one-line change of a C++ test file from `from` to `to`.
+std::vector<WeakensFinding> FindingsOfCppLine(const std::string &from,
+                                              const std::string &to) {
+  return FindingsOf(
+      absl::StrCat("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                   "--- a/dcfs/foo_test.cc\n"
+                   "+++ b/dcfs/foo_test.cc\n"
+                   "@@ -5 +5 @@\n-",
+                   from, "\n+", to, "\n"));
+}
+
+// The findings of changing one line of the file `path` from `from` to `to`:
+// `tmpl` is the file, with %% where the line is, so the files before and
+// after are read.
+std::vector<WeakensFinding> FindingsOfEditIn(const std::string &path,
+                                             const std::string &tmpl,
+                                             const std::string &from,
+                                             const std::string &to) {
+  size_t at = tmpl.find("%%");
+  int line =
+      1 + static_cast<int>(std::count(
+              tmpl.begin(), tmpl.begin() + static_cast<ptrdiff_t>(at), '\n'));
+  return FindingsOf(absl::StrCat("diff --git a/", path, " b/", path, "\n--- a/",
+                                 path, "\n+++ b/", path, "\n@@ -", line, " +",
+                                 line, " @@\n-", from, "\n+", to, "\n"),
+                    absl::StrReplaceAll(tmpl, {{"%%", from}}),
+                    absl::StrReplaceAll(tmpl, {{"%%", to}}));
+}
+
+// A change from one exact expectation to another is not a weakening: a
+// literal, alone as a top-level argument of an EQ or STREQ or of a Python
+// equality method, is the expected value itself.
+TEST(Weakens, AnExactExpectationChangedToAnotherExactOneIsNoFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);", "  EXPECT_EQ(x, 6);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, -1);", "  EXPECT_EQ(x, -2);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_STREQ(Name(), \"a\");",
+                                "  EXPECT_EQ(Name(), \"b\");"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_STREQ(s, \"a\" \"b\");",
+                                "  EXPECT_STREQ(s, \"a\" \"c\");"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(ErrnoOf(loop.Run()), 11);",
+                                "  EXPECT_EQ(ErrnoOf(loop.Run()), 4);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfEditIn("dcfs/foo_test.cc",
+                               "TEST(P, U) {\n  EXPECT_EQ(Usage(),\n"
+                               "    %%\n  );\n}\n",
+                               "\"usage: probe [--a]\\n\"",
+                               "\"usage: probe [--a] [--b]\\n\""),
+              IsEmpty());
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -5 +5 @@\n"
+                         "-        self.assertEqual(got, 5)\n"
+                         "+        self.assertEqual(got, 6)\n"),
+              IsEmpty());
+}
+
+// EXPECT_TRUE becoming EXPECT_FALSE, the rest of the text the same whatever
+// its argument, is one exact expectation for another.
+TEST(Weakens, ATrueChangedToFalseIsNoFinding) {
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_TRUE(Ready());", "  EXPECT_FALSE(Ready());"),
+      IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_TRUE(count <= 100);",
+                                "  EXPECT_FALSE(count <= 100);"),
+              IsEmpty());
+}
+
+// A THAT is never free, whatever its matchers and literals.
+TEST(Weakens, AChangedLiteralOfAThatIsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  ASSERT_THAT(Run(), StatusIs(kA, \"x\"));",
+                                "  ASSERT_THAT(Run(), StatusIs(kA, \"y\"));"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(s, Pointee(Eq(1)));",
+                                "  EXPECT_THAT(s, Pointee(Eq(2)));"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(s, StatusIs(_, Eq(\"a\")));",
+                                "  EXPECT_THAT(s, StatusIs(_, Eq(\"b\")));"),
+              SizeIs(1));
+  // Its first argument is examined too.
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(count <= 100, IsTrue());",
+                                "  EXPECT_THAT(count <= 200, IsTrue());"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine(
+                  "  EXPECT_THAT(absl::StrContains(out, \"disk full\"), "
+                  "IsTrue());",
+                  "  EXPECT_THAT(absl::StrContains(out, \"disk\"), IsTrue());"),
+              SizeIs(1));
+}
+
+// A number or literal that is not a top-level argument of its own, in a
+// call, after an operator or in braces, is not the expected value.
+TEST(Weakens, ALiteralInsideAnArgumentIsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(offset % 4096, 0);",
+                                "  EXPECT_EQ(offset % 512, 0);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(std::min(used, 100), used);",
+                                "  EXPECT_EQ(std::min(used, 200), used);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(f(\"x\"), 1);",
+                                "  EXPECT_EQ(f(\"y\"), 1);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(v, std::vector<int>{1, 2});",
+                                "  EXPECT_EQ(v, std::vector<int>{1, 3});"),
+              SizeIs(1));
+  // The name before a literal is part of its argument.
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, kLimit + 1);",
+                                "  EXPECT_EQ(x, kLimit + 2);"),
+              SizeIs(1));
+}
+
+// A name that looks like an encoding prefix is no digit separator's start,
+// so the literal after it still hides nothing; and Python's // is no comment.
+TEST(Weakens, AQuoteAfterANameOrASlashSlashHidesNothing) {
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_THAT(Name(u8'a'), HasSubstr(\"x\"));",
+                        "  EXPECT_THAT(Name(u8'a'), HasSubstr(\"y\"));"),
+      SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Get(u8'a', \"x\"), 1);",
+                                "  EXPECT_EQ(Get(u8'a', \"y\"), 1);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfEditIn("tools/foo_test.py",
+                               "def test_x(self):\n"
+                               "    self.assertEqual(size // 4096, 2)\n"
+                               "    WANTED = [\n"
+                               "        %%,\n"
+                               "    ]\n",
+                               "\"a\"", "\"b\""),
+              SizeIs(1));
+  // The free side pins the reading: a quote after u8 read as a separator, or
+  // Python's // read as a comment, would make these findings.
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Get(u8'a'), 5);",
+                                "  EXPECT_EQ(Get(u8'a'), 6);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfEditIn("tools/foo_test.py",
+                               "def test_x(self):\n"
+                               "    self.assertEqual(size // 2,\n"
+                               "                     %%,\n"
+                               "                     \"why\")\n",
+                               "\"disk full\"", "\"disk\""),
+              IsEmpty());
+}
+
+// The findings of a one-line change of a Python test file.
+std::vector<WeakensFinding> FindingsOfPyLine(const std::string &from,
+                                             const std::string &to) {
+  return FindingsOf(
+      absl::StrCat("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                   "--- a/tools/foo_test.py\n"
+                   "+++ b/tools/foo_test.py\n"
+                   "@@ -5 +5 @@\n-",
+                   from, "\n+", to, "\n"));
+}
+
+// A trailing comment, in either syntax, is no part of an argument.
+TEST(Weakens, ATrailingCommentIsNoArgument) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);  // five",
+                                "  EXPECT_EQ(x, 6);  // five"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfPyLine("    self.assertEqual(x, 5)  # five",
+                               "    self.assertEqual(x, 6)  # five"),
+              IsEmpty());
+}
+
+// A literal argument may carry an encoding or raw prefix, be a char, or be a
+// number with digit separators; a name that holds a quote is no literal.
+TEST(Weakens, ALiteralArgumentMayBePrefixedACharOrSeparated) {
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_EQ(s, u8\"a\");", "  EXPECT_EQ(s, u8\"b\");"),
+      IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(s, R\"(a)\");",
+                                "  EXPECT_EQ(s, R\"(b)\");"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(c, 'a');", "  EXPECT_EQ(c, 'b');"),
+              IsEmpty());
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_EQ(x, 1'000);", "  EXPECT_EQ(x, 2'000);"),
+      IsEmpty());
+  EXPECT_THAT(FindingsOfPyLine("    self.assertEqual(s, b'a')",
+                               "    self.assertEqual(s, b'b')"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Lb(\"a\"), 1);",
+                                "  EXPECT_EQ(Lb(\"b\"), 1);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 1'g);", "  EXPECT_EQ(x, 2'g);"),
+              SizeIs(1));
+}
+
+// A text that is not one whole call, or that changes more than a literal
+// argument, is a finding; a call the line leaves open is free only in the
+// arguments it completes.
+TEST(Weakens, ATextThatIsNotOneCallOfLiteralsIsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5); EXPECT_EQ(y, 1);",
+                                "  EXPECT_EQ(x, 5); EXPECT_EQ(y, 2);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ 1", "  EXPECT_EQ 2"), SizeIs(1));
+  EXPECT_THAT(
+      FindingsOfCppLine("  int y = 1; EXPECT_EQ", "  int y = 2; EXPECT_EQ"),
+      SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  int n = 1; EXPECT_EQ(x, 1);",
+                                "  int n = 2; EXPECT_EQ(x, 1);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(5,", "  EXPECT_EQ(6,"), IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5", "  EXPECT_EQ(x, 6"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ (x, 5);", "  EXPECT_EQ (x, 6);"),
+              IsEmpty());
+}
+
+// Two added lines that are free of a removed one: it pairs with the first.
+TEST(Weakens, AnExactLineWithTwoExactCandidatesIsNoFinding) {
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -10 +10,2 @@\n"
+                         "-  EXPECT_EQ(count, 1);\n"
+                         "+  EXPECT_EQ(count, 2);\n"
+                         "+  EXPECT_EQ(count, 3);\n"),
+              IsEmpty());
+}
+
+// A literal of an inequality, a substring or a regex is a bound: changing it
+// loosens or tightens the bound, so it is a finding.
+TEST(Weakens, AChangedBoundIsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_LE(x, 100);", "  EXPECT_LE(x, 200);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(s, HasSubstr(\"a b\"));",
+                                "  EXPECT_THAT(s, HasSubstr(\"a\"));"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_NEAR(x, 1.0, 0.1);",
+                                "  EXPECT_NEAR(x, 1.0, 0.5);"),
+              SizeIs(1));
+}
+
+// A move to a looser kind is a finding, from an exact one or not.
+TEST(Weakens, AMoveToALooserKindIsAFinding) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);", "  EXPECT_GE(x, 5);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(x, 5);", "  EXPECT_NE(x, 5);"),
+              SizeIs(1));
+}
+
+// A matcher the check does not know is not exact.
+TEST(Weakens, AnUnknownMatcherIsNotExact) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(x, Frobs(1));",
+                                "  EXPECT_THAT(x, Frobs(2));"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_THAT(x, AnyOf(Eq(1), Eq(2)));",
+                                "  EXPECT_THAT(x, AnyOf(Eq(1), Eq(3)));"),
+              SizeIs(1));
+}
+
+// The same rule holds for a hunk the check pairs as a whole, re-wrapped.
+TEST(Weakens, AReWrappedExactExpectationChangedIsNoFindingButABoundIs) {
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -5,2 +5 @@\n"
+                         "-  EXPECT_EQ(Render(),\n"
+                         "-            \"a\");\n"
+                         "+  EXPECT_EQ(Render(), \"b\");\n"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -5,2 +5 @@\n"
+                         "-  EXPECT_LE(Render(),\n"
+                         "-            100);\n"
+                         "+  EXPECT_LE(Render(), 200);\n"),
+              SizeIs(1));
+}
+
+// An earlier exact line that normalizes alike does not hide a loosening: the
+// removed line pairs with the line that makes a finding, whether the lines
+// are in other hunks or in its own.
+TEST(Weakens, AnEarlierExactLineDoesNotHideALooserOne) {
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -3,0 +4 @@\n"
+                         "+  EXPECT_EQ(count, 9);\n"
+                         "@@ -10 +11 @@\n"
+                         "-  EXPECT_EQ(count, 1);\n"
+                         "+  EXPECT_GE(count, 0);\n"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -10 +10,2 @@\n"
+                         "-  EXPECT_EQ(count, 1);\n"
+                         "+  EXPECT_EQ(count, 9);\n"
+                         "+  EXPECT_GE(count, 0);\n"),
+              SizeIs(1));
+}
+
+// The argument of a predicate is a condition, so a literal in it is a bound:
+// only a swap of TRUE and FALSE, the rest of the line the same, is free.
+TEST(Weakens, ALiteralInAPredicateIsABound) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_TRUE(count <= 100);",
+                                "  EXPECT_TRUE(count <= 200);"),
+              SizeIs(1));
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_TRUE(absl::StrContains(out, \"disk full\"));",
+                        "  EXPECT_TRUE(absl::StrContains(out, \"disk\"));"),
+      SizeIs(1));
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -5 +5 @@\n"
+                         "-        self.assertTrue(\"disk full\" in out)\n"
+                         "+        self.assertTrue(\"disk\" in out)\n"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_TRUE(count <= 100);",
+                                "  EXPECT_FALSE(count <= 200);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_TRUE(ok);", "  EXPECT_FALSE(ok);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_FALSE(ok);", "  EXPECT_TRUE(ok);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -5 +5 @@\n"
+                         "-        self.assertTrue(ok)\n"
+                         "+        self.assertFalse(ok)\n"),
+              IsEmpty());
+}
+
+// An equality of a condition, or of a call taking a literal, is the
+// predicate in another form: not exact.
+TEST(Weakens, AnEqualityOfAConditionIsNotExact) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(count > 1, true);",
+                                "  EXPECT_EQ(count > 2, true);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Has(\"a\"), true);",
+                                "  EXPECT_EQ(Has(\"b\"), true);"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -5 +5 @@\n"
+                         "-        self.assertEqual(\"a\" in out, True)\n"
+                         "+        self.assertEqual(\"b\" in out, True)\n"),
+              SizeIs(1));
+  // A member access and a literal that is an argument itself are exact.
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(p->size(), 1);",
+                                "  EXPECT_EQ(p->size(), 2);"),
+              IsEmpty());
+}
+
+// A line that is only string literals is exact only inside the statement of
+// an exact assertion that is no predicate, read from the file's contents.
+TEST(Weakens, ALiteralLineIsJudgedByItsStatement) {
+  constexpr char kFile[] = "dcfs/foo_test.cc";
+  constexpr char kPy[] = "tools/foo_test.py";
+  EXPECT_THAT(FindingsOfEditIn(kPy,
+                               "    def test_x(self):\n"
+                               "        self.assertIn(\n"
+                               "            %%,\n"
+                               "            out,\n"
+                               "        )\n",
+                               "\"error: disk full\"", "\"error\""),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_THAT(out, HasSubstr(\n"
+                               "      \"error: \"\n"
+                               "      %%\n"
+                               "  ));\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "const char *kWant[] = {\n"
+                               "    %%,\n"
+                               "};\n",
+                               "\"error: disk full\"", "\"error\""),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_TRUE(absl::StrContains(\n"
+                               "      out,\n"
+                               "      %%\n"
+                               "  ));\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out,\n"
+                               "      %%\n"
+                               "  );\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_THAT(out, ElementsAre(\n"
+                               "      %%,\n"
+                               "      \"b\"));\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              SizeIs(1));
+  // Several literals of one argument, in an equality: free.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out,\n"
+                               "      \"a\"\n"
+                               "      %%\n"
+                               "  );\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              IsEmpty());
+  // A literal of another argument than a literal-only one: a finding.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out,\n"
+                               "      Join(\n"
+                               "      %%\n"
+                               "  ));\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              SizeIs(1));
+  // Without the file's contents the statement is unknown.
+  EXPECT_THAT(FindingsOfCppLine("    \"usage\"", "    \"usage 2\""), SizeIs(1));
+  // An assertion above, closed, is not the statement of a later table.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(a, 1);  // it's\n"
+                               "  const char *kWant[] = {\n"
+                               "      %%,\n"
+                               "  };\n"
+                               "}\n",
+                               "\"a\"", "\"b\""),
+              SizeIs(1));
+  // A stray closer above, a char literal and a statement that is not closed.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               ")\n"
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(c,\n"
+                               "      %%\n"
+                               "  );\n"
+                               "}\n",
+                               "'a'", "'b'"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out,\n"
+                               "      %%\n",
+                               "\"a\"", "\"b\""),
+              SizeIs(1));
+  // A semicolon after the literal makes the argument more than literals.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out,\n"
+                               "      %%\n"
+                               "  );\n"
+                               "}\n",
+                               "\"a\";", "\"b\";"),
+              SizeIs(1));
+  // A line after the end of a multi-line literal starts inside it.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
+                               "  EXPECT_EQ(out, R\"x(a\n"
+                               "%%\n"
+                               "  );\n"
+                               "}\n",
+                               "\"q)x\" \"c\"", "\"q)x\" \"d\""),
+              SizeIs(1));
+  // A line the contents do not have.
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -9 +9 @@\n"
+                         "-    \"a\"\n"
+                         "+    \"b\"\n",
+                         "x\ny\n", "x\ny\n"),
+              SizeIs(1));
+  // Two statements of different languages are not one group.
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -2 +2 @@\n"
+                         "-    \"a\"\n"
+                         "+    \"b\"\n",
+                         "EXPECT_EQ(out,\n    \"a\"\n)\n",
+                         "self.assertEqual(out,\n    \"b\"\n)\n"),
+              SizeIs(1));
+}
+
+// A name that changes is free only within a set of equal strength.
+TEST(Weakens, AMoveBetweenKindsIsFreeOnlyWithinASetOfEqualStrength) {
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_STREQ(a, \"x\");",
+                                "  EXPECT_STRCASEEQ(a, \"x\");"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_STRCASEEQ(a, \"x\");",
+                                "  EXPECT_STREQ(a, \"x\");"),
+              SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_STRCASEEQ(a, \"x\");",
+                                "  EXPECT_STRCASEEQ(a, \"y\");"),
+              SizeIs(1));
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_STREQ(a, \"x\");", "  EXPECT_EQ(a, \"y\");"),
+      IsEmpty());
+  auto python = [](std::string_view from, std::string_view to) {
+    return FindingsOf(
+        absl::StrCat("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                     "--- a/tools/foo_test.py\n"
+                     "+++ b/tools/foo_test.py\n"
+                     "@@ -5 +5 @@\n-        self.",
+                     from, "(a, b)\n+        self.", to, "(a, b)\n"));
+  };
+  EXPECT_THAT(python("assertEqual", "assertCountEqual"), SizeIs(1));
+  EXPECT_THAT(python("assertTrue", "assertIsNotNone"), SizeIs(1));
+  EXPECT_THAT(python("assertIsNone", "assertFalse"), SizeIs(1));
+  EXPECT_THAT(python("assertIs", "assertIsNone"), SizeIs(1));
+  EXPECT_THAT(python("assertCountEqual", "assertEqual"), SizeIs(1));
+  EXPECT_THAT(python("assertEqual", "assertListEqual"), IsEmpty());
+  EXPECT_THAT(python("assertDictEqual", "assertTupleEqual"), IsEmpty());
+  EXPECT_THAT(python("assertTrue", "assertFalse"), IsEmpty());
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -5 +5 @@\n"
+                         "-        self.assertCountEqual(a, [1])\n"
+                         "+        self.assertCountEqual(a, [2])\n"),
+              SizeIs(1));
+}
+
+// A quote after a digit is a digit separator, not a char literal that runs
+// to the end of the line and hides the matcher after it.
+TEST(Weakens, ADigitSeparatorIsNoCharLiteral) {
+  EXPECT_THAT(
+      FindingsOfCppLine("  EXPECT_THAT(Wait(1'000), HasSubstr(\"timed out\"));",
+                        "  EXPECT_THAT(Wait(1'000), HasSubstr(\"t\"));"),
+      SizeIs(1));
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Wait(0xFF'FF), 1);",
+                                "  EXPECT_EQ(Wait(0xFF'FF), 2);"),
+              IsEmpty());
+}
+
 // A value changed in a re-indented line is still a change.
 TEST(Weakens, AChangedValueInAReIndentedLineIsAFinding) {
   std::vector<WeakensFinding> findings = FindingsOf(
@@ -1286,11 +1833,13 @@ TEST(Weakens, WhitespaceInsideALiteralIsAChangedValue) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -5 +5 @@\n"
-      "-  EXPECT_EQ(Render(), \"a b\");\n"
-      "+    EXPECT_EQ(Render(),  \"a  b\");\n");
+      "-  EXPECT_THAT(Render(), HasSubstr(\"a b\"));\n"
+      "+    EXPECT_THAT(Render(),  HasSubstr(\"a  b\"));\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].old_text, "  EXPECT_EQ(Render(), \"a b\");");
-  EXPECT_EQ(findings[0].new_text, "    EXPECT_EQ(Render(),  \"a  b\");");
+  EXPECT_EQ(findings[0].old_text,
+            "  EXPECT_THAT(Render(), HasSubstr(\"a b\"));");
+  EXPECT_EQ(findings[0].new_text,
+            "    EXPECT_THAT(Render(),  HasSubstr(\"a  b\"));");
 }
 
 // Two hunks that swap two expected values change both: a removed line does
@@ -1301,16 +1850,16 @@ TEST(Weakens, ValuesSwappedBetweenHunksAreChangedValues) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -10 +10 @@\n"
-      "-  EXPECT_EQ(r, 1);\n"
-      "+  EXPECT_EQ(r, 2);\n"
+      "-  EXPECT_LE(r, 1);\n"
+      "+  EXPECT_LE(r, 2);\n"
       "@@ -20 +20 @@\n"
-      "-  EXPECT_EQ(r, 2);\n"
-      "+  EXPECT_EQ(r, 1);\n");
+      "-  EXPECT_LE(r, 2);\n"
+      "+  EXPECT_LE(r, 1);\n");
   ASSERT_EQ(findings.size(), 2);
   EXPECT_EQ(findings[0].line, 10);
-  EXPECT_EQ(findings[0].new_text, "  EXPECT_EQ(r, 2);");
+  EXPECT_EQ(findings[0].new_text, "  EXPECT_LE(r, 2);");
   EXPECT_EQ(findings[1].line, 20);
-  EXPECT_EQ(findings[1].new_text, "  EXPECT_EQ(r, 1);");
+  EXPECT_EQ(findings[1].new_text, "  EXPECT_LE(r, 1);");
 }
 
 // An assertion moved unchanged to another hunk changes no value.
@@ -1333,8 +1882,8 @@ TEST(Weakens, WhitespaceInsideARawLiteralIsAChangedValue) {
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
       "@@ -5 +5 @@\n"
-      "-  EXPECT_EQ(Render(), R\"(say \"a b\")\");\n"
-      "+    EXPECT_EQ(Render(), R\"(say \"a  b\")\");\n");
+      "-  EXPECT_THAT(Render(), HasSubstr(R\"(say \"a b\")\"));\n"
+      "+    EXPECT_THAT(Render(), HasSubstr(R\"(say \"a  b\")\"));\n");
   ASSERT_EQ(findings.size(), 1);
   EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].line, 5);
@@ -1506,8 +2055,8 @@ constexpr char kChangedLineDiff[] =
     "--- a/dcfs/foo_test.cc\n"
     "+++ b/dcfs/foo_test.cc\n"
     "@@ -5 +5 @@\n"
-    "-  EXPECT_EQ(a, 1);\n"
-    "+  EXPECT_EQ(a, 2);\n";
+    "-  EXPECT_LE(a, 1);\n"
+    "+  EXPECT_LE(a, 2);\n";
 
 // git failing to show a file for any reason but a path not in the revision
 // is no verdict: the file is not read as empty.
