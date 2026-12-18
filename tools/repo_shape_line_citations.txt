@@ -103,6 +103,5 @@ docs/rules/style/tla-conventions.md 1
 docs/testing.md 20
 formal/flight_recorder.tla 1
 tools/agents/README.md 1
-tools/gate_trace_validate_main.cc 1
 tools/mutation/README.md 17
 tools/stress_phase.cc 1

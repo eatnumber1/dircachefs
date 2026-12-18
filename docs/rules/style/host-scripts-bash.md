@@ -15,5 +15,5 @@ index_with: cpp-over-shell
 
 **Host-side scripts are bash**: `#!/bin/bash`, then `set -euo pipefail`
 (our narrowing; the guide only says to use `set` flags sparingly). 7 do
-today (`.github/ci/*`, `formal/trace_validate.sh`).
+today (`.github/ci/*`).
 Lines are wrapped at 80 columns.

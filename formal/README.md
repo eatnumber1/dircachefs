@@ -1455,7 +1455,7 @@ The pieces:
   `dcfs.tla` and takes one step per event (`TraceNext`'s actions are named
   `T_<model action>`), reading the trace with the CommunityModules `Json`
   module (`ndJsonDeserialize`).
-- `formal/trace_validate.sh` and `formal/trace.bzl` (`tla_trace_test`):
+- `tools/trace_validate_main.cc` and `formal/trace.bzl` (`tla_trace_test`):
   boot the recording guest, split the serial log into traces, run TLC on
   each, and summarize (valid, invalid, where each trace was cut, action
   coverage).
@@ -1480,7 +1480,7 @@ named by backing inode number and birth time), `complete`, `epoch`,
 `valid` (its attributes), `dirty`, the clean-shutdown flag, `durable` (in
 `Context::dirty.durable`) and `inflight` (`FillGuards::inflight`); a line
 whose state equals its trace's previous line's leaves `db` out (the serial
-console is slow) and `trace_validate.sh` puts it back. Every step compares
+console is slow) and `trace_validate` puts it back. Every step compares
 the model's state with it: an action that matches the event
 but leaves the cache differently is no match. A trace starts with a
 `begin` line (the state the directory starts in) and ends at the end of
@@ -1821,7 +1821,7 @@ two directories since P6-S7, but the trace does not follow one yet).
   For example:
 
   ```
-  trace_validate.sh: rejected: DirCacheFSTest.CreateMarksItsNameUnknown@1: the model explains 0 of 5 events; the first it cannot (event 1):
+  trace_validate: rejected: DirCacheFSTest.CreateMarksItsNameUnknown@1: the model explains 0 of 5 events; the first it cannot (event 1):
     {"i":2,"c":"MutationBegun","ev":"phase1","p":"p1","req":{"k":"create","n":"new","m":""},"outcome":"begun","synced":true,"db":{"dent":[["a","k:14.1791271400.915708585"]],"complete":true,"epoch":0,"valid":false,"dirty":true,"clean":true,"durable":true,"inflight":1}}
   ```
 
@@ -3160,7 +3160,7 @@ and against known-bug variants as the model (`--reval-cfg`,
 For example, against `BugNoRecheck`:
 
 ```
-trace_validate.sh: rejected: reval/t@2: the model explains 3 of 10 events; the first it cannot (event 4):
+trace_validate: rejected: reval/t@2: the model explains 3 of 10 events; the first it cannot (event 4):
   {"i":5,"c":"FileOpened","ev":"open","mode":"w","shared":true,"errno":1,"fd":{"sfd":"rw","wfd":"none","refs":1,"wrefs":1}}
 ```
 
@@ -3397,7 +3397,7 @@ real model (valid) and against its known-bug variant as the model
 For example, against `BugNonFinalForgetDropsHeld`:
 
 ```
-trace_validate.sh: rejected: life/t@2: the model explains 4 of 6 events; the first it cannot (event 5):
+trace_validate: rejected: life/t@2: the model explains 4 of 6 events; the first it cannot (event 5):
   {"i":6,"c":"LifetimeChanged","ev":"forget","n":1,"batch":false,"st":{"lk":1,"rec":false,"wr":"held","refs":0,"row":true,"nl0":false}}
 ```
 
@@ -3947,7 +3947,7 @@ against `known_bugs/ident_skip_identity_statx` as the model
 reject it at the `mismatch` reopen:
 
 ```
-trace_validate.sh: rejected: ident/t@2: the model explains 2 of 5 events; the first it cannot (event 3):
+trace_validate: rejected: ident/t@2: the model explains 2 of 5 events; the first it cannot (event 3):
   {"i":4,"c":"IdentityResolved","ev":"resolve","outcome":"mismatch","ino":"same","gen":"other","bt":"same","st":{"row":true}}
 ```
 

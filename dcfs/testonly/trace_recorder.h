@@ -22,7 +22,7 @@
 // FillGuards::inflight count), so that the model's state is compared with
 // the code's after every step, not just its actions. A line whose state is
 // the same as its trace's previous line leaves it out, and the host puts
-// it back (formal/trace_validate.sh).
+// it back (tools/trace_validate_main.cc).
 //
 // How the projection works (formal/README.md explains why it is sound):
 //  - A request touching D (a FUSE request, or a sync point, getattr,
@@ -358,7 +358,7 @@ class TraceRecorder final : public ProtocolEvents {
   void Emit(Context &ctx, Ino dir, Req *req, std::string_view ev,
             std::string_view fields = "");
   // Ends `dir`'s trace at a step the model does not have. `why` is
-  // "<category>: <detail>"; formal/trace_validate.sh fails a test whose
+  // "<category>: <detail>"; tools/trace_validate_main.cc fails a test whose
   // traces end at a category it does not allow.
   void Cut(Context &ctx, Ino dir, std::string_view why);
   // A line no model action matches: validation fails here.

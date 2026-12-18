@@ -2644,7 +2644,6 @@ exports_files(
         "lifetime.tla",
         "reval.tla",
         "trace.bzl",
-        "trace_validate.sh",
     ] + DCFS_MODULES,
     visibility = ["//visibility:public"],
 )
@@ -3455,7 +3454,6 @@ py_test(
         "mutation_build=$(rootpath //tools/mutation:BUILD.bazel)",
         "query=$(rootpath :dcfs_consumers_query)",
         "trace_bzl=$(rootpath trace.bzl)",
-        "trace_sh=$(rootpath trace_validate.sh)",
         "measured=$(rootpath tlc_measured.tsv)",
         "\"files=$(rootpaths :model_files)\"",
     ],
@@ -3463,7 +3461,6 @@ py_test(
         "BUILD.bazel",
         "tlc_measured.tsv",
         "trace.bzl",
-        "trace_validate.sh",
         ":dcfs_consumers_query",
         ":model_files",
         "//tools/mutation:BUILD.bazel",

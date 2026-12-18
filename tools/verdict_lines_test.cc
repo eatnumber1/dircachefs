@@ -20,8 +20,8 @@ TEST(VerdictLines, EachFailurePatternIsAFailureAndAVerdict) {
            "FAIL: cases/open.sh",
            "== RESULT: FAIL",
            "== RESULT: HANG-SUSPECTED",
-           "trace_validate.sh: FAIL",
-           "trace_validate.sh: rejected: step 3",
+           "trace_validate: FAIL",
+           "trace_validate: rejected: step 3",
            "run-qemu.sh: ERROR: the guest kernel logged a failure",
        }) {
     EXPECT_TRUE(IsFailureLine(line)) << line;
@@ -38,7 +38,7 @@ TEST(VerdictLines, APassingVerdictIsNoFailure) {
            "ok 4 - rename",
            "PASS: cases/open.sh",
            "== RESULT: PASS",
-           "trace_validate.sh: 12 valid",
+           "trace_validate: 12 valid",
            "ALL-TESTS-PASSED",
        }) {
     EXPECT_TRUE(IsVerdictLine(line)) << line;

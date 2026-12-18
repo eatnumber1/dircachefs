@@ -21,7 +21,7 @@ namespace dcfs {
 // The verdict lines of `log`, sorted (so the order the tests of one target
 // finished in does not matter, and a line that repeats counts as often as it
 // repeats). A verdict line is a TEST/xfstests/gtest/TAP line, the summary of
-// trace_validate.sh, run-qemu.sh's `== RESULT:` and kill lines,
+// trace_validate, run-qemu.sh's `== RESULT:` and kill lines,
 // ALL-TESTS-PASSED and the expected-oops line. What differs between runs of
 // a correct test is removed: colour, durations, I/O counts, `(see ...)`,
 // pressure figures and ` [load-starved]`.

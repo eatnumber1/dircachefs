@@ -1,0 +1,900 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "tools/trace_validate.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "re2/re2.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::Not;
+using ::testing::Pair;
+
+constexpr int64_t kTraceLines = 7;
+constexpr size_t kFiles = 5;
+// The depth TLC reports for kTrace explained whole (its two events, plus one),
+// and the states its T_Launch coverage line counts.
+constexpr int kValidDepth = 3;
+constexpr int kLaunchStates = 3;
+// TLC's exit status for a violated invariant of the model.
+constexpr int kTlcInvariantViolated = 12;
+
+// Wait statuses as wait(2) gives them: an exit status in the second byte, a
+// signal in the low bits; and the 128 a shell adds to a signal.
+constexpr int kExitedStatus = 3;
+constexpr int kExitedWith3 = kExitedStatus << 8;
+constexpr int kSignal = 9;
+constexpr int kSigabrt = 6;
+constexpr int kShellSignalBase = 128;
+// A failed guest run's output has more lines than its tail shows (200).
+constexpr int kOutputLines = 250;
+// TLC output lines of a failure: more than the 40 its tail shows, and more
+// error lines than the 20 shown after it.
+constexpr int kFillerLines = 45;
+constexpr int kManyErrors = 30;
+// A depth past the end of kTrace.
+constexpr int kDepthPastTheTrace = 9;
+constexpr int kFirstShownLine = 50;
+
+// A run of two directories' traces (the second cut), a file's trace, a nodeid's
+// and an identity's, with the CRs of a serial console.
+constexpr std::string_view kSerial =
+    "boot noise\r\n"
+    R"(DCFS-TRACE t 2 {"ev":"begin","db":{"a":1}})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 2 {"ev":"phase1","db":{"a":2}})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 3 {"ev":"lookup"})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 3 {"ev":"begin","db":{}})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 3 {"ev":"cut","why":"step-x: detail"})"
+    "\r"
+    "\n"
+    R"(DCFS-TRACE t 3 {"ev":"lookup"})"
+    "\r"
+    "\n"
+    R"(DCFS-REVAL t 7 {"ev":"begin"})"
+    "\r"
+    "\n"
+    R"(DCFS-REVAL t 7 {"ev":"open"})"
+    "\r"
+    "\n"
+    R"(DCFS-REVAL t 7 {"ev":"cut","why":"boundary: x"})"
+    "\r"
+    "\n"
+    R"(DCFS-REVAL t 7 {"ev":"later"})"
+    "\r"
+    "\n"
+    R"(DCFS-LIFE t 9 {"ev":"begin"})"
+    "\r"
+    "\n"
+    R"(DCFS-LIFE t 9 {"ev":"cut"})"
+    "\r"
+    "\n"
+    R"(DCFS-IDENT a/b 9 {"ev":"begin"})"
+    "\r"
+    "\n";
+
+TEST(SplitTracesTest, LinesWithoutAStateGetThePreviousOne) {
+  TraceSplit split = SplitTraces(kSerial);
+  ASSERT_GE(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, "t@2");
+  EXPECT_EQ(split.files[0].module, "Trace");
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin","db":{"a":1}})"
+                                     "\n"
+                                     R"({"ev":"lookup","db":{"a":1}})"
+                                     "\n"
+                                     R"({"ev":"phase1","db":{"a":2}})"
+                                     "\n");
+}
+
+TEST(SplitTracesTest, ACutEndsATraceAndLinesBeforeItsBeginAreDropped) {
+  TraceSplit split = SplitTraces(kSerial);
+  ASSERT_GE(split.files.size(), 2);
+  EXPECT_EQ(split.files[1].name, "t@3");
+  EXPECT_EQ(split.files[1].contents, R"({"ev":"begin","db":{}})"
+                                     "\n");
+  EXPECT_THAT(
+      split.ends,
+      ElementsAre(Pair("t@3", R"({"ev":"cut","why":"step-x: detail"})"),
+                  Pair("reval/t@7", R"({"ev":"cut","why":"boundary: x"})")));
+}
+
+TEST(SplitTracesTest, AFilesCutEndsItsTraceAndTheCutIsNotAnEvent) {
+  TraceSplit split = SplitTraces(kSerial);
+  ASSERT_GE(split.files.size(), 3);
+  EXPECT_EQ(split.files[2].name, "reval/t@7");
+  EXPECT_EQ(split.files[2].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"open"})"
+                                     "\n");
+}
+
+TEST(SplitTracesTest, ALaterBeginOfATraceThatHasBegunIsDropped) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{"a":1}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"begin","db":{"a":9}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"phase1"})"
+                                 "\n");
+  ASSERT_EQ(split.files.size(), 1);
+  // One begin line, and the state after it is the first begin's.
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin","db":{"a":1}})"
+                                     "\n"
+                                     R"({"ev":"lookup","db":{"a":1}})"
+                                     "\n"
+                                     R"({"ev":"phase1","db":{"a":1}})"
+                                     "\n");
+}
+
+TEST(SplitTracesTest, EachKindIsItsOwnModuleAndKeepsEveryLine) {
+  TraceSplit split = SplitTraces(kSerial);
+  ASSERT_EQ(split.files.size(), kFiles);
+  EXPECT_EQ(split.files[2].name, "reval/t@7");
+  EXPECT_EQ(split.files[2].module, "RevalTrace");
+  EXPECT_EQ(split.files[3].name, "life/t@9");
+  EXPECT_EQ(split.files[3].module, "LifetimeTrace");
+  // A nodeid's trace has no cut: the line is an event of it.
+  EXPECT_EQ(split.files[3].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"cut"})"
+                                     "\n");
+  // A name's unsafe characters are replaced, in the file's name.
+  EXPECT_EQ(split.files[4].name, "ident/a_b@9");
+  EXPECT_EQ(split.files[4].module, "IdentTrace");
+}
+
+TEST(SplitTracesTest, CountsTheLinesOfEachKind) {
+  TraceSplit split = SplitTraces(kSerial);
+  EXPECT_EQ(split.trace_line_count, kTraceLines);
+  EXPECT_EQ(split.reval_line_count, 4);
+  EXPECT_EQ(split.life_line_count, 2);
+  EXPECT_EQ(split.ident_line_count, 1);
+}
+
+TEST(CutCategoryTest, IsTheWordBeforeTheColon) {
+  EXPECT_EQ(CutCategory(R"({"ev":"cut","why":"step-x: detail"})"), "step-x");
+  EXPECT_EQ(CutCategory(R"({"ev":"cut","why":"Upper: detail"})"), "");
+  EXPECT_EQ(CutCategory(R"({"ev":"gone"})"), "");
+}
+
+TEST(CheckCutsTest, ACutOutsideTheAllowedCategoriesFails) {
+  TraceSplit split = SplitTraces(kSerial);
+  CutCheck allowed = CheckCuts(split, "boundary,step-x", "", "", "");
+  EXPECT_EQ(allowed.bad_cuts, 0);
+  CutCheck refused = CheckCuts(split, "boundary", "", "", "");
+  EXPECT_EQ(refused.bad_cuts, 1);
+  EXPECT_THAT(refused.report,
+              HasSubstr("trace_validate: CUT NOT ALLOWED: t@3 ends at a cut "
+                        "of category 'step-x' (allowed: boundary)"));
+}
+
+constexpr std::string_view kRootRun = R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                      "\n"
+                                      R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                      "\n"
+                                      R"(DCFS-TRACE t 3 {"ev":"begin","db":{}})"
+                                      "\n"
+                                      R"(DCFS-TRACE u 5 {"ev":"begin","db":{}})"
+                                      "\n"
+                                      R"(DCFS-TRACE t 2 {"ev":"clean"})"
+                                      "\n"
+                                      R"(DCFS-TRACE t 3 {"ev":"clean"})"
+                                      "\n";
+
+std::string RootContents(const TraceSplit &split, std::string_view root) {
+  for (const TraceFile &file : split.files) {
+    if (file.name == RootFileName(root)) return file.contents;
+  }
+  return "";
+}
+
+TEST(CheckCutsTest, ARootThatReachesTheRunsFinalEventPasses) {
+  TraceSplit split = SplitTraces(kRootRun);
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 0);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: t@2 reaches the end of the run"));
+}
+
+TEST(CheckCutsTest, ARootWithOnlyItsBeginLineFails) {
+  TraceSplit short_run = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                     "\n");
+  CutCheck bare =
+      CheckCuts(short_run, "", "t@2", "", RootContents(short_run, "t@2"));
+  EXPECT_EQ(bare.bad_cuts, 1);
+  EXPECT_THAT(bare.report, HasSubstr("ROOT WITHOUT EVENTS: t@2 has only its "
+                                     "begin line"));
+}
+
+TEST(CheckCutsTest, AMissingRootFails) {
+  TraceSplit split = SplitTraces(kRootRun);
+  CutCheck check = CheckCuts(split, "", "t@9", "", "");
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("ROOT MISSING: no trace t@9"));
+}
+
+TEST(CheckCutsTest, ARootThatStopsBeforeTheRunsEndFails) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 3 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 3 {"ev":"lookup"})"
+                                 "\n");
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("ROOT CUT SHORT: t@2 ends before the run's final "
+                        "event (2 later lines of the run)"));
+}
+
+TEST(CheckCutsTest, ARootEndedByAGoneLineIsShortUnlessItsCategoryIsAllowed) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"gone"})"
+                                 "\n");
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("ROOT CUT SHORT: t@2 ends before the end of the run "
+                        "(allowed: none)"));
+}
+
+TEST(CheckCutsTest, ARootEndedByAnAllowedCutPasses) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"ev":"cut","why":"step-x: d"})"
+                  "\n");
+  CutCheck check =
+      CheckCuts(split, "step-x", "t@2", "step-x", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 0);
+  EXPECT_THAT(check.report, HasSubstr("t@2 reaches a cut it may end at: "));
+}
+
+// What TLC prints for a search that ended at `depth`.
+std::string TlcOutput(int depth) {
+  return absl::StrCat(
+      "Loading TLC\n"
+      "<T_Launch line 96, col 1 to line 96, col 20 of module Trace>: 3:5\n"
+      "<T_Spawn line 100, col 1 to line 111, col 12 of module Trace>: 2:2\n"
+      "The depth of the complete state graph search is ",
+      depth,
+      ".\n"
+      "Finished in 01s at (2026-12-17 00:00:00)\n");
+}
+
+const TraceFile kTrace = {.name = "t@2",
+                          .module = "Trace",
+                          .contents = R"({"ev":"begin"})"
+                                      "\n"
+                                      R"({"ev":"a"})"
+                                      "\n"
+                                      R"({"ev":"b"})"
+                                      "\n"};
+
+TraceTally MakeTally(std::string_view trace, std::string_view event) {
+  absl::StatusOr<TraceTally> tally =
+      TraceTally::Create(std::string(trace), std::string(event));
+  EXPECT_THAT(tally, IsOk());
+  return *std::move(tally);
+}
+
+TEST(TraceTallyTest, ATraceTheModelExplainsWholeIsValid) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_EQ(tally.Add(kTrace, 0, TlcOutput(kValidDepth)),
+            "trace_validate: valid: t@2 (2 events, TLC 01s)\n");
+  std::string verdict;
+  EXPECT_TRUE(tally.Passed(0, &verdict));
+  EXPECT_EQ(verdict, "trace_validate: PASS\n");
+  EXPECT_THAT(tally.Summary(), HasSubstr(absl::StrFormat(
+                                   "  %-24s %d\n", "T_Launch", kLaunchStates)));
+  EXPECT_THAT(tally.Summary(), HasSubstr("1 valid, 0 invalid, 0 TLC errors"));
+}
+
+TEST(TraceTallyTest, TheCoverageIsSummedOverTheTraces) {
+  TraceTally tally = MakeTally("", "");
+  TraceFile second = kTrace;
+  second.name = "t@3";
+  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  tally.Add(second, 0, TlcOutput(kValidDepth));
+  EXPECT_THAT(tally.Summary(),
+              HasSubstr(absl::StrFormat("  %-24s %d\n", "T_Launch",
+                                        2 * kLaunchStates)));
+}
+
+TEST(TraceTallyTest, ATraceThePrefixOfWhichIsExplainedIsInvalid) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_EQ(tally.Add(kTrace, 0, TlcOutput(2)),
+            "trace_validate: INVALID: t@2: the model explains 1 of 2 events; "
+            "the first it cannot (event 2):\n"
+            R"(  {"ev":"b"})"
+            "\n"
+            R"(  after: {"ev":"a"})"
+            "\n");
+  std::string verdict;
+  EXPECT_FALSE(tally.Passed(0, &verdict));
+  EXPECT_EQ(verdict, "trace_validate: FAIL\n");
+}
+
+TEST(TraceTallyTest, NoInitialStateMeansTheBeginLineIsTheFirstUnexplained) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_EQ(tally.Add(kTrace, 0,
+                      absl::StrCat("Finished computing initial states: 0 "
+                                   "distinct states generated at x\n",
+                                   TlcOutput(1))),
+            "trace_validate: INVALID: t@2: no initial state of the model "
+            R"(matches its begin line:)"
+            "\n"
+            R"(  {"ev":"begin"})"
+            "\n");
+}
+
+TEST(TraceTallyTest, TheTraceToRejectMustBeRejectedAtAMatchingEvent) {
+  TraceTally rejecting = MakeTally("t@2", R"("ev":"b")");
+  EXPECT_THAT(rejecting.Add(kTrace, 0, TlcOutput(2)),
+              HasSubstr("trace_validate: rejected: t@2: the model explains 1 "
+                        "of 2 events"));
+  std::string verdict;
+  EXPECT_TRUE(rejecting.Passed(0, &verdict));
+  EXPECT_EQ(verdict,
+            "trace_validate: PASS: t@2 was rejected at the expected event\n");
+
+  TraceTally elsewhere = MakeTally("t@2", R"("ev":"a")");
+  elsewhere.Add(kTrace, 0, TlcOutput(2));
+  verdict.clear();
+  EXPECT_FALSE(elsewhere.Passed(0, &verdict));
+  EXPECT_THAT(verdict, HasSubstr("FAIL: expected t@2 to be rejected at an "
+                                 R"(event matching: "ev":"a")"));
+
+  // A trace that is valid is not rejected.
+  TraceTally valid = MakeTally("t@2", R"("ev":"b")");
+  valid.Add(kTrace, 0, TlcOutput(kValidDepth));
+  verdict.clear();
+  EXPECT_FALSE(valid.Passed(0, &verdict));
+}
+
+TEST(TraceTallyTest, ATlcFailureIsAnErrorThatFailsTheRun) {
+  TraceTally tally = MakeTally("", "");
+  std::string out =
+      tally.Add(kTrace, kTlcInvariantViolated,
+                "Loading x\nError: Invariant Foo is violated.\nmore\n");
+  EXPECT_THAT(out, Not(HasSubstr("Loading")));
+  EXPECT_THAT(out, HasSubstr("Error: Invariant Foo is violated.\nmore\n"));
+  EXPECT_THAT(out, HasSubstr("trace_validate: ERROR: TLC failed on t@2 "
+                             "(exit status 12)\n"));
+  std::string verdict;
+  EXPECT_FALSE(tally.Passed(0, &verdict));
+  // An error is no rejection either.
+  TraceTally rejecting = MakeTally("t@2", "x");
+  rejecting.Add(kTrace, kTlcInvariantViolated, "Error: x\n");
+  EXPECT_FALSE(rejecting.Passed(0, &verdict));
+}
+
+TEST(TraceTallyTest, ATraceWithoutEventsIsCountedAndSaysNothing) {
+  TraceTally tally = MakeTally("", "");
+  TraceFile empty = {.name = "t@2",
+                     .module = "Trace",
+                     .contents = R"({"ev":"begin"})"
+                                 "\n"};
+  EXPECT_EQ(tally.Add(empty, 0, ""), "");
+  EXPECT_THAT(tally.Summary(), HasSubstr("0 valid, 0 invalid, 0 TLC errors, "
+                                         "1 without events"));
+  std::string verdict;
+  // No valid trace: the run fails.
+  EXPECT_FALSE(tally.Passed(0, &verdict));
+}
+
+TEST(TraceTallyTest, ACutThatIsNotAllowedFailsAValidRun) {
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  std::string verdict;
+  EXPECT_FALSE(tally.Passed(1, &verdict));
+}
+
+std::unique_ptr<RE2> Pattern(std::string_view text) {
+  absl::StatusOr<std::unique_ptr<RE2>> pattern = CompilePattern(text);
+  EXPECT_THAT(pattern, IsOk());
+  return *std::move(pattern);
+}
+
+TEST(AnyLineMatchesTest, ReadsWhatGrepDashEReads) {
+  std::unique_ptr<RE2> pattern =
+      Pattern(R"("ev":"phase1".*"req":\{"k":"create".*\[\["a",)"
+              R"("k:[0-9.]*"\]\])");
+  EXPECT_TRUE(
+      AnyLineMatches(R"({"ev":"phase1","x":1,"req":{"k":"create","dent":)"
+                     R"([["a","k:1.5"]]})"
+                     "\n",
+                     *pattern));
+  EXPECT_FALSE(AnyLineMatches(R"({"ev":"phase1"})"
+                              "\n",
+                              *pattern));
+  // A match does not cross a line.
+  EXPECT_FALSE(AnyLineMatches("a\nb\n", *Pattern("a.*b")));
+  EXPECT_TRUE(AnyLineMatches("", *Pattern(".*")));
+  EXPECT_TRUE(AnyLineMatches("anything", *Pattern("")));
+}
+
+TEST(CompilePatternTest, APatternRe2CannotReadIsAnErrorNotACrash) {
+  for (std::string_view bad : {"(a", "a)", "[a", "a{2,1}", "*a"}) {
+    EXPECT_THAT(CompilePattern(bad),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << bad;
+  }
+}
+
+TEST(ParseOptionsTest, ARejectionPatternItCannotReadFailsTheParse) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\nlog=l\n";
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "reject_event=(a\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "expect_failure=a)\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(TraceTally::Create("t@2", "(a"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(ParseOptionsTest, ReadsEveryKey) {
+  absl::StatusOr<TraceValidateOptions> options = ParseTraceValidateOptions(
+      "launcher=l\nrun_qemu=r\nguest_arg=--unit\nguest_arg=a=b\njava=j\n"
+      "classpath=c:d\nlock=true\nstage=x/y.tla\nstage=z.tla\ntrace_cfg=t\n"
+      "reval_cfg=r\nlife_cfg=l\nident_cfg=i\nallow_cuts=a,b\nroot=t@2\n"
+      "root_cuts=c\nreject_trace=t@2\nreject_event=e\nexpect_failure=f\n");
+  ASSERT_TRUE(options.ok()) << options.status();
+  EXPECT_EQ(options->launcher, "l");
+  EXPECT_THAT(options->guest_args, ElementsAre("--unit", "a=b"));
+  EXPECT_THAT(options->stage, ElementsAre("x/y.tla", "z.tla"));
+  EXPECT_TRUE(options->lock);
+  EXPECT_EQ(options->allow_cuts, "a,b");
+  EXPECT_EQ(options->expect_failure, "f");
+}
+
+TEST(ParseOptionsTest, RefusesWhatItCannotRun) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\n";
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "log=l\n")),
+              IsOkAndHolds(testing::Field(&TraceValidateOptions::log, "l")));
+  // Neither a guest nor a log, or both.
+  EXPECT_THAT(ParseTraceValidateOptions(kBase),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "log=l\nlauncher=x\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "launcher=x\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "log=l\nfoo=1\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("unknown key: foo")));
+  EXPECT_THAT(
+      ParseTraceValidateOptions("log=l\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("missing key")));
+  EXPECT_THAT(ParseTraceValidateOptions("nonsense\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "log=l\nlock=maybe\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TraceValidateOptions GuestOptions() {
+  TraceValidateOptions options;
+  options.launcher = "bin/launcher";
+  options.run_qemu = "scripts/run-qemu.sh";
+  options.guest_args = {"--unit", "k"};
+  return options;
+}
+
+TEST(GuestArgvTest, TheLauncherStartsRunQemuAndBothAreAbsolute) {
+  EXPECT_THAT(
+      GuestArgv(GuestOptions(), "/w"),
+      ElementsAre("/w/bin/launcher", "/w/scripts/run-qemu.sh", "--unit", "k"));
+}
+
+// The wait status of `script`, run by sh.
+int WaitStatusOf(const std::string &script) {
+  std::vector<std::string> argv = {"sh", "-c", script};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kNothing);
+  EXPECT_THAT(run, IsOk());
+  return run.ok() ? run->wait_status : -1;
+}
+
+TEST(ShellExitStatusTest, IsTheExitStatusOrOneHundredTwentyEightPlusTheSignal) {
+  EXPECT_EQ(ShellExitStatus(WaitStatusOf("exit 3")), kExitedStatus);
+  EXPECT_EQ(ShellExitStatus(WaitStatusOf("kill -9 $$")),
+            kShellSignalBase + kSignal);
+  // SIGABRT's action is a core dump, which sets a flag above the signal in the
+  // status when the limit allows one; the signal is read without it.
+  EXPECT_EQ(
+      ShellExitStatus(WaitStatusOf("ulimit -c unlimited; kill -s ABRT $$")),
+      kShellSignalBase + kSigabrt);
+}
+
+TEST(GuestFailureTest, ShowsTheLastTwoHundredLinesAndTheStatus) {
+  std::string output;
+  for (int i = 0; i < kOutputLines; ++i) {
+    absl::StrAppend(&output, "line ", i, "\n");
+  }
+  std::string shown = GuestFailure(output, kExitedWith3);
+  EXPECT_THAT(shown,
+              Not(HasSubstr(absl::StrCat("line ", kFirstShownLine - 1, "\n"))));
+  EXPECT_THAT(shown, HasSubstr(absl::StrCat("line ", kFirstShownLine, "\n")));
+  EXPECT_THAT(shown, HasSubstr(absl::StrCat("line ", kOutputLines - 1, "\n")));
+  EXPECT_THAT(shown, HasSubstr("trace_validate: FAIL: the guest run failed "
+                               "(exit status 3)\n"));
+  // The tail comes first and the failure line last.
+  EXPECT_LT(shown.find(absl::StrCat("line ", kOutputLines - 1, "\n")),
+            shown.find("trace_validate: FAIL"));
+}
+
+TEST(ReadSerialLogTest, ReadsTheLogOrTheGuestsAndFailsWhenThereIsNone) {
+  std::string directory = absl::StrCat(testing::TempDir(), "/serial");
+  ASSERT_THAT(MakeDirectory(directory), IsOk());
+  TraceValidateOptions guest = GuestOptions();
+  EXPECT_THAT(ReadSerialLog(guest, "/w", directory),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(directory, "/serial.log"), "x\n"),
+              IsOk());
+  EXPECT_THAT(ReadSerialLog(guest, "/w", directory), IsOkAndHolds("x\n"));
+  TraceValidateOptions log;
+  log.log = "rel.log";
+  EXPECT_THAT(ReadSerialLog(log, directory, "/nowhere"),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(directory, "/rel.log"), "y\n"),
+              IsOk());
+  EXPECT_THAT(ReadSerialLog(log, directory, "/nowhere"), IsOkAndHolds("y\n"));
+}
+
+TEST(EnvironmentValueTest, FindsAnEntryByItsWholeName) {
+  std::string entries = absl::StrCat("A=1", std::string(1, '\0'),
+                                     "TEST_TMPDIR=/t", std::string(1, '\0'));
+  EXPECT_EQ(EnvironmentValue(entries, "TEST_TMPDIR"), "/t");
+  EXPECT_EQ(EnvironmentValue(entries, "TEST"), "");
+}
+
+TEST(AbsoluteTest, JoinsARelativePathToTheDirectory) {
+  EXPECT_EQ(Absolute("/w", "a/b"), "/w/a/b");
+  EXPECT_EQ(Absolute("/w", "/a/b"), "/a/b");
+}
+
+// A trace's name with every kind of character: the safe ones stay, the
+// others become `_` in the file's name.
+TEST(SplitTracesTest, ANamesUnsafeCharactersAreReplacedInTheFilesName) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE a.b_c-d/e+f 2 {"ev":"begin","db":{}})"
+                  "\n");
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, "a.b_c-d_e_f@2");
+  EXPECT_EQ(RootFileName("a.b_c-d/e+f@2"), "a.b_c-d_e_f@2");
+}
+
+TEST(SplitTracesTest, ALineThatLacksFieldsIsCountedAndStartsNothing) {
+  TraceSplit split = SplitTraces(
+      "DCFS-TRACE \n"
+      "DCFS-TRACE t\n"
+      "DCFS-TRACE t 2\n");
+  EXPECT_EQ(split.trace_line_count, 3);
+  EXPECT_TRUE(split.files.empty());
+}
+
+TEST(SplitTracesTest, ABeginLineWithoutAStateGivesItselfAsTheState) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"x"})"
+                                 "\n");
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"x","db":{"ev":"begin"})"
+                                     "\n");
+}
+
+TEST(CutCategoryTest, ReadsTheLastWhyThatACategoryAndAColonFollow) {
+  EXPECT_EQ(CutCategory(R"("why":"Bad")"), "");
+  EXPECT_EQ(CutCategory(R"({"why":"ok: a","why":"Bad"})"), "ok");
+  EXPECT_EQ(CutCategory(R"({"why":"a-b: c"})"), "a-b");
+  EXPECT_EQ(CutCategory(R"({"why":"a1: c"})"), "");
+  // A character past `z` is no part of a category either.
+  EXPECT_EQ(CutCategory(R"({"why":"a~: c"})"), "");
+  EXPECT_EQ(CutCategory(R"({"why":"abc)"), "");
+}
+
+TEST(CheckCutsTest, AStopClearIsAFinalEventToo) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"stop_clear"})"
+                                 "\n");
+  EXPECT_EQ(
+      CheckCuts(split, "", "t@2", "", RootContents(split, "t@2")).bad_cuts, 0);
+}
+
+TEST(CheckCutsTest, ARootCutOutsideTheRootCutsNamesThemInTheReport) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"ev":"cut","why":"step-x: d"})"
+                  "\n");
+  CutCheck check =
+      CheckCuts(split, "step-x", "t@2", "other", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("(allowed: other)"));
+}
+
+TEST(CheckCutsTest, ARootFollowedByLinesOfTheRunIsCutShortEvenAtItsFinalEvent) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"clean"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 3 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 3 {"ev":"lookup"})"
+                                 "\n");
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("(2 later lines of the run)"));
+}
+
+// TLC's output of a valid run with `extra` lines before its depth line.
+std::string TlcOutputWith(std::string_view extra, int depth) {
+  return absl::StrCat(extra, TlcOutput(depth));
+}
+
+TEST(TraceTallyTest, ADepthPastTheTraceShowsNoEvent) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_THAT(tally.Add(kTrace, 0, TlcOutput(kDepthPastTheTrace)),
+              HasSubstr("(event 9):\n  \n"));
+}
+
+TEST(TraceTallyTest, ATimeLineWithoutItsDateShowsNoTime) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_THAT(tally.Add(kTrace, 0,
+                        "The depth of the complete state graph search is 3.\n"
+                        "Finished in 05s\n"),
+              HasSubstr("events, TLC )"));
+}
+
+TEST(TraceTallyTest, ADepthThatIsNotDigitsThenADotIsATlcError) {
+  for (std::string_view depth : {"5", " 5.", "+5.", "-1.", "."}) {
+    TraceTally tally = MakeTally("", "");
+    EXPECT_THAT(
+        tally.Add(kTrace, 0,
+                  absl::StrCat("The depth of the complete state graph search "
+                               "is ",
+                               depth, "\n")),
+        HasSubstr("ERROR: TLC failed on t@2"))
+        << depth;
+  }
+}
+
+TEST(TraceTallyTest, CoverageLinesThatAreNoActionsAreNotCounted) {
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0,
+            TlcOutputWith("<T_X>: 1:1\n"
+                          "<T_X line 1> 1:1\n"
+                          "<T_X>: 1:1 line 5\n"
+                          "<T_a-b line 1>: 1:1\n"
+                          "<T_X line 1>: 1\n"
+                          "<T_X line 1>: x:1\n"
+                          "<T_X line 1>: 1:x\n"
+                          "<Init line 1>: 1:1\n",
+                          kValidDepth));
+  EXPECT_THAT(tally.Summary(), Not(HasSubstr("T_X")));
+  EXPECT_THAT(tally.Summary(), Not(HasSubstr("T_a")));
+  EXPECT_THAT(tally.Summary(), Not(HasSubstr("Init")));
+}
+
+TEST(TraceTallyTest, AFailureShowsTheTailOfTheOutputAndTheErrorsWithContext) {
+  std::string output = "Loading a\nParsing b\nSemantic c\n";
+  for (int i = 0; i < kFillerLines; ++i) {
+    absl::StrAppend(&output, "f", i, "\n");
+  }
+  absl::StrAppend(&output,
+                  "Error: A\na1\na2\na3\na4\na5\nError: B\nb1\nError: C\n"
+                  "c1\nc2\nc3\nc4\n");
+  TraceTally tally = MakeTally("", "");
+  std::string shown = tally.Add(kTrace, kTlcInvariantViolated, output);
+  EXPECT_THAT(shown, Not(HasSubstr("Loading")));
+  EXPECT_THAT(shown, Not(HasSubstr("Parsing")));
+  EXPECT_THAT(shown, Not(HasSubstr("Semantic")));
+  // The tail of 40 lines leaves out the first filler lines.
+  EXPECT_THAT(shown, Not(HasSubstr("f0\n")));
+  EXPECT_THAT(shown, HasSubstr(absl::StrCat("f", kFillerLines - 1, "\n")));
+  // The errors: apart (a separator) and close (none).
+  EXPECT_THAT(shown, HasSubstr("Error: A\na1\na2\na3\n--\nError: B\nb1\n"
+                               "Error: C\nc1\nc2\nc3\ntrace_validate: ERROR"));
+}
+
+TEST(TraceTallyTest, TheErrorsShownAreTheFirstTwenty) {
+  std::string output;
+  for (int i = 0; i < kManyErrors; ++i) {
+    absl::StrAppend(&output, "Error: e", i, "\n");
+  }
+  TraceTally tally = MakeTally("", "");
+  std::string shown = tally.Add(kTrace, kTlcInvariantViolated, output);
+  // Each is in the tail once; the first twenty are shown again.
+  EXPECT_EQ(
+      std::vector<std::string>(absl::StrSplit(shown, "Error: e19\n")).size(),
+      3);
+  EXPECT_EQ(
+      std::vector<std::string>(absl::StrSplit(shown, "Error: e20\n")).size(),
+      2);
+}
+
+TEST(TraceTallyTest, ANonzeroTlcStatusOrNoDepthIsAnError) {
+  TraceTally status = MakeTally("", "");
+  EXPECT_THAT(status.Add(kTrace, 1, TlcOutput(kValidDepth)),
+              HasSubstr("(exit status 1)"));
+  TraceTally no_depth = MakeTally("", "");
+  EXPECT_THAT(no_depth.Add(kTrace, 0, "nothing\n"),
+              HasSubstr("(exit status 0)"));
+}
+
+TEST(TraceTallyTest, ARejectionAsExpectedDoesNotPassWithATlcErrorBesideIt) {
+  TraceTally tally = MakeTally("t@2", R"("ev":"b")");
+  tally.Add(kTrace, 0, TlcOutput(2));
+  TraceFile other = kTrace;
+  other.name = "t@3";
+  tally.Add(other, kTlcInvariantViolated, "Error: x\n");
+  std::string verdict;
+  EXPECT_FALSE(tally.Passed(0, &verdict));
+  EXPECT_THAT(verdict, HasSubstr("FAIL: expected t@2"));
+}
+
+TEST(GuestFailureTest, AShortOutputIsShownWhole) {
+  EXPECT_EQ(GuestFailure("a\nb\n", kExitedWith3),
+            "a\nb\ntrace_validate: FAIL: the guest run failed (exit status "
+            "3)\n");
+}
+
+// The recorder's fields are separated by one space; awk takes runs of spaces
+// and tabs as one separator but the JSON only after two single spaces, and
+// otherwise it is the whole line.
+TEST(SplitTracesTest, ADoubleSpaceStillNamesTheTraceButTheJsonIsTheWholeLine) {
+  constexpr std::string_view kLine =
+      R"(DCFS-TRACE t  2 {"ev":"begin","db":{}})";
+  TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, "t@2");
+  EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
+}
+
+TEST(SplitTracesTest,
+     ATabBetweenTheFieldsSeparatesThemButTheJsonIsTheWholeLine) {
+  std::string line =
+      absl::StrCat("DCFS-TRACE t\t", R"(2 {"ev":"begin","db":{}})");
+  TraceSplit split = SplitTraces(absl::StrCat(line, "\n"));
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, "t@2");
+  EXPECT_EQ(split.files[0].contents, absl::StrCat(line, "\n"));
+}
+
+TEST(SplitTracesTest, ALineOfTwoFieldsTakesTheJsonForTheDirectory) {
+  constexpr std::string_view kLine = R"(DCFS-TRACE t {"ev":"begin","db":{}})";
+  TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, R"(t@{"ev":"begin","db":{}})");
+  EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
+}
+
+TEST(SplitTracesTest, ASpaceRightAfterTheTagLeavesTheJsonTheWholeLine) {
+  constexpr std::string_view kLine =
+      R"(DCFS-TRACE  t 2 {"ev":"begin","db":{}})";
+  TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].name, "t@2");
+  EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
+}
+
+TEST(TraceTallyTest, ADepthLineThatIsNotADepthDoesNotHideALaterOne) {
+  TraceTally tally = MakeTally("", "");
+  EXPECT_THAT(tally.Add(kTrace, 0,
+                        "The depth of the complete state graph search is x.\n"
+                        "The depth of the complete state graph search is 3.\n"),
+              HasSubstr("valid: t@2"));
+}
+
+TEST(CheckCutsTest, TheRootsLinesAreComparedAsAwkComparesThem) {
+  // awk's == is numeric when both sides look like numbers: 2.0 is 2.
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"clean"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2.0 {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 3 {"ev":"clean"})"
+                                 "\n");
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 0) << check.report;
+}
+
+TEST(CheckCutsTest, ANonNumberIsComparedAsAString) {
+  // `t` against `t2` and `2e` (no exponent digits) against `2` differ.
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"clean"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2e {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2e. {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t +. {"ev":"lookup"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2x {"ev":"lookup"})"
+                                 "\n");
+  CutCheck check = CheckCuts(split, "", "t@2", "", RootContents(split, "t@2"));
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("(4 later lines of the run)"));
+}
+
+// The lines after the clean of the root `t@<dir>` that are not its own: a run
+// of `t` lines with these directories after it.
+CutCheck RootThenLines(std::string_view dir, std::string_view later_dir) {
+  TraceSplit split = SplitTraces(
+      absl::StrCat(R"(DCFS-TRACE t )", dir, R"( {"ev":"begin","db":{}})", "\n",
+                   R"(DCFS-TRACE t )", dir, R"( {"ev":"clean"})", "\n",
+                   R"(DCFS-TRACE t )", later_dir, R"( {"ev":"lookup"})", "\n"));
+  std::string root = absl::StrCat("t@", dir);
+  return CheckCuts(split, "", root, "", RootContents(split, root));
+}
+
+TEST(CheckCutsTest, SignsAndExponentsOfNumbersAreReadAsAwkReadsThem) {
+  EXPECT_EQ(RootThenLines("-2", "-2.0").bad_cuts, 0);
+  EXPECT_EQ(RootThenLines("2", "2E0").bad_cuts, 0);
+  EXPECT_EQ(RootThenLines("2", "2e+0").bad_cuts, 0);
+  // Too large for a double: infinity on both sides, equal.
+  EXPECT_EQ(RootThenLines("1e999", "1e998").bad_cuts, 0);
+}
+
+TEST(CheckCutsTest, ANumberAndANonNumberAreComparedAsStrings) {
+  EXPECT_EQ(RootThenLines("2", "x").bad_cuts, 1);
+  EXPECT_EQ(RootThenLines("x", "2").bad_cuts, 1);
+  EXPECT_EQ(RootThenLines("2", "2x").bad_cuts, 1);
+}
+
+}  // namespace
+}  // namespace dcfs

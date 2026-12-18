@@ -6,7 +6,6 @@
 # .tsv data are not scanned.
 # shrink-only: count
 dcfs/fsck_test.cc 1
-formal/trace.bzl 2
 test/qemu/guest/init 3
 test/qemu/guest/mount_dcfs.sh 1
 test/qemu/guest/mount_dcfs_systemd.sh 1

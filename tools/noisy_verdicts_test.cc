@@ -221,13 +221,13 @@ TEST(NoisyVerdictsLines, TheVerdictLinesAreSortedAndTheRestIsDropped) {
   EXPECT_THAT(
       NoisyVerdictLines("noise\nTEST b PASS\nnot ok 3 - x\nTEST a SKIP\n"
                         "ok 1 - y\nPASS: foo\nFAIL: bar\n"
-                        "trace_validate.sh: 12 valid\n"
+                        "trace_validate: 12 valid\n"
                         "run-qemu.sh: the guest's kernel oops is expected\n"
                         "[  FAILED  ] S.C\n"),
       ElementsAre("FAIL: bar", "PASS: foo", "TEST a SKIP", "TEST b PASS",
                   "[  FAILED  ] S.C", "not ok 3 - x", "ok 1 - y",
                   "run-qemu.sh: the guest's kernel oops is expected",
-                  "trace_validate.sh: 12 valid"));
+                  "trace_validate: 12 valid"));
 }
 
 class NoisyVerdictsCommandTest : public NoisyVerdictsTest {

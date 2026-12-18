@@ -505,7 +505,7 @@ void TraceRecorder::Emit(Context &ctx, Ino dir, Req *req, std::string_view ev,
   const std::string db = now.Json();
   Dir &state = dirs_[dir];
   // An unchanged state is left out (the serial console is slow, and slows
-  // the guest): formal/trace_validate.sh puts the previous line's back.
+  // the guest): tools/trace_validate_main.cc puts the previous line's back.
   // Not while a population's lines are held, which are reordered.
   if (db == state.last && !state.reading) {
     absl::StrAppend(&json, fields, "}");

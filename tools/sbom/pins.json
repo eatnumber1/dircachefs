@@ -22,6 +22,7 @@
   "bazel_dep": {
     "googletest": {"purl": "pkg:github/google/googletest", "kind": "code"},
     "zlib": {"purl": "pkg:github/madler/zlib", "kind": "code"},
+    "re2": {"purl": "pkg:github/google/re2", "kind": "code"},
     "libaio": {"purl": "pkg:generic/libaio", "kind": "code"},
     "google_benchmark": {"purl": "pkg:github/google/benchmark", "kind": "code"},
     "protobuf": {"purl": "pkg:github/protocolbuffers/protobuf", "kind": "code"},

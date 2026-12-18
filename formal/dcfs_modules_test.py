@@ -8,15 +8,15 @@ Checks that:
    its predecessor (`dcfs_base` names `Naturals, FiniteSets, Sequences, TLC`),
    and it closes with a `====` line.
 3. Every Bazel source list (`formal/BUILD.bazel`, `tools/mutation/BUILD.bazel`,
-   the evaluated `dcfs_consumers_query`, and `formal/trace.bzl`) and
-   `formal/trace_validate.sh` carry the whole ten-module chain rather than a
-   single `dcfs.tla` or a partial subset.
+   the evaluated `dcfs_consumers_query`, and `formal/trace.bzl`) carry the
+   whole ten-module chain rather than a single `dcfs.tla` or a
+   partial subset. The validator stages the files that trace.bzl names (the
+   same chain), so it holds no list of its own.
 """
 
 import ast
 import os
 import re
-import shlex
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -509,117 +509,6 @@ def check_trace_bzl(trace_bzl_text):
     return problems
 
 
-def _logical_sh_lines(text):
-    """Yield comment-stripped, backslash- and quote-joined logical commands."""
-    buf = []
-    in_single = False
-    in_double = False
-    for raw in text.splitlines():
-        escaped = False
-        cut = len(raw)
-        for i, ch in enumerate(raw):
-            if escaped:
-                escaped = False
-                continue
-            if ch == "\\" and not in_single:
-                escaped = True
-                continue
-            if ch == "'" and not in_double:
-                in_single = not in_single
-            elif ch == '"' and not in_single:
-                in_double = not in_double
-            elif ch == "#" and not in_single and not in_double:
-                if i == 0 or raw[i - 1].isspace():
-                    cut = i
-                    break
-        clean = raw[:cut].rstrip()
-        if not in_single and not in_double and clean.endswith("\\"):
-            buf.append(clean[:-1] + " ")
-            continue
-        if in_single or in_double:
-            buf.append(clean + "\n")
-            continue
-        buf.append(clean)
-        joined = "".join(buf).strip()
-        buf = []
-        if joined:
-            yield joined
-    joined = "".join(buf).strip()
-    if joined:
-        yield joined
-
-
-def check_trace_sh(trace_sh_text):
-    """Check that formal/trace_validate.sh copies all ten modules into
-    $work/tlc/ via an actual reachable top-level `cp` command."""
-    problems = []
-    want = tuple(f"$spec_dir/{fname}" for fname in CHAIN_FILES)
-    want_set = set(want)
-    cp_dcfs_runs = []
-    func_depth = 0
-    control_depth = 0
-    for line in _logical_sh_lines(trace_sh_text):
-        if func_depth > 0:
-            if (
-                re.match(
-                    r"^(?:function\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{",
-                    line,
-                )
-                or re.match(r"^function\s+[A-Za-z_][A-Za-z0-9_]*\s*\{", line)
-                or line == "{"
-            ):
-                func_depth += 1
-            if line == "}" or line.endswith("; }"):
-                func_depth -= 1
-            continue
-        if re.match(
-            r"^(?:function\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{", line
-        ) or re.match(r"^function\s+[A-Za-z_][A-Za-z0-9_]*\s*\{", line):
-            if not (line.endswith("}") and "{" in line):
-                func_depth = 1
-            continue
-        if re.match(r"^(?:if|while|for|until|case)\b", line):
-            control_depth += 1
-        elif re.match(r"^(?:fi|done|esac)\b", line):
-            control_depth = max(0, control_depth - 1)
-        if control_depth > 0:
-            continue
-        if re.match(r"^(?:exit|exec|return)\b", line):
-            break
-        if not (line == "cp" or line.startswith("cp ")):
-            continue
-        try:
-            tokens = shlex.split(line)
-        except ValueError:
-            continue
-        if (
-            len(tokens) >= 3
-            and tokens[0] == "cp"
-            and tokens[-1] == "$work/tlc/"
-        ):
-            srcs = tokens[1:-1]
-            dcfs_srcs = tuple(
-                s
-                for s in srcs
-                if s in want_set or (s.endswith(".tla") and "/dcfs" in s)
-            )
-            if dcfs_srcs:
-                cp_dcfs_runs.append(dcfs_srcs)
-    if not cp_dcfs_runs:
-        problems.append(
-            "formal/trace_validate.sh: no `cp ... \"$work/tlc/\"` staging "
-            "dcfs modules"
-        )
-    else:
-        for cp_dcfs_args in cp_dcfs_runs:
-            if cp_dcfs_args != want:
-                problems.append(
-                    f"formal/trace_validate.sh: `cp ... \"$work/tlc/\"` "
-                    f"stages {list(cp_dcfs_args)}, want {list(want)}"
-                )
-    return problems
-
-
 def read_text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -642,7 +531,6 @@ class RealChainTest(unittest.TestCase):
             + check_mutation_build_ast(read_text(ARGS["mutation_build"]))
             + check_query_xml(read_text(ARGS["query"]))
             + check_trace_bzl(read_text(ARGS["trace_bzl"]))
-            + check_trace_sh(read_text(ARGS["trace_sh"]))
         )
         self.assertEqual(problems, [])
 
@@ -733,11 +621,6 @@ class UnitChecksTest(unittest.TestCase):
         self.assertIn(
             "formal/trace.bzl: missing DCFS_TLA_FILES list",
             check_trace_bzl("x = 1\n"),
-        )
-        self.assertIn(
-            'formal/trace_validate.sh: no `cp ... "$work/tlc/"` staging '
-            "dcfs modules",
-            check_trace_sh("cp dcfs.tla work/\n"),
         )
 
     def test_mutation_list_missing_module_fails(self):
@@ -855,58 +738,12 @@ class UnitChecksTest(unittest.TestCase):
             check_trace_bzl(dead_2),
         )
 
-    def test_trace_sh_comment_only_module_fails(self):
-        bad_trace_sh = (
-            read_text(ARGS["trace_sh"]).replace(
-                '"$spec_dir/dcfs_sync.tla" ', ""
-            )
-            + "\n# dcfs_sync.tla\n"
-        )
-        problems = check_trace_sh(bad_trace_sh)
-        self.assertTrue(
-            any(
-                'formal/trace_validate.sh: `cp ... "$work/tlc/"` stages' in p
-                for p in problems
-            ),
-            problems,
-        )
-
-    def test_trace_sh_unreachable_function_cp_fails(self):
-        orig = read_text(ARGS["trace_sh"])
-        all_ten = " ".join(f'"$spec_dir/{f}"' for f in CHAIN_FILES)
-        dead_fn_sh = (
-            f'unused_copy() {{\n  cp {all_ten} "$work/tlc/"\n}}\n'
-            + orig.replace('"$spec_dir/dcfs_sync.tla" ', "")
-        )
-        fn_problems = check_trace_sh(dead_fn_sh)
-        self.assertTrue(
-            any(
-                'formal/trace_validate.sh: `cp ... "$work/tlc/"` stages' in p
-                for p in fn_problems
-            ),
-            fn_problems,
-        )
-
-    def test_trace_sh_cp_after_exit_fails(self):
-        orig = read_text(ARGS["trace_sh"])
-        all_ten = " ".join(f'"$spec_dir/{f}"' for f in CHAIN_FILES)
-        no_dcfs_sh = orig
-        for fname in CHAIN_FILES:
-            no_dcfs_sh = no_dcfs_sh.replace(f'"$spec_dir/{fname}"', "")
-        after_exit_sh = (
-            no_dcfs_sh + f'\nexit 0\ncp {all_ten} "$work/tlc/"\n'
-        )
-        self.assertIn(
-            'formal/trace_validate.sh: no `cp ... "$work/tlc/"` staging '
-            "dcfs modules",
-            check_trace_sh(after_exit_sh),
-        )
-
     def test_trace_bzl_for_body_not_reached_fails(self):
         orig = read_text(ARGS["trace_bzl"])
         ret_line = (
-            "    return [DefaultInfo(executable = script, "
-            "runfiles = runfiles)]\n"
+            "    return [\n"
+            "        DefaultInfo(executable = executable, "
+            "runfiles = runfiles),\n"
         )
         dead_for = orig.replace(" + ctx.files._dcfs_tla", "", 1).replace(
             ret_line,
@@ -1066,7 +903,6 @@ if __name__ == "__main__":
             "mutation_build",
             "query",
             "trace_bzl",
-            "trace_sh",
             "measured",
         ):
             ARGS[k] = v

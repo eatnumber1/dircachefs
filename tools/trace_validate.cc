@@ -1,0 +1,815 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "tools/trace_validate.h"
+
+// WIFEXITED, WEXITSTATUS and WTERMSIG: misc-include-cleaner
+// attributes the POSIX macros to this C header (docs/style.md, "A POSIX
+// macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
+#include "re2/re2.h"
+
+namespace dcfs {
+namespace {
+
+constexpr std::string_view kName = kTraceValidateName;
+
+// How many lines of TLC's output a failure shows: its tail, then the lines
+// after each `Error:`.
+// chosen: the numbers formal/trace_validate.sh printed (tail -n 40, head -n
+// 20, grep -A3); they only bound what a person reads.
+constexpr size_t kErrorTailLines = 40;
+constexpr size_t kErrorLines = 20;
+constexpr size_t kErrorContext = 3;
+
+// How many lines of the guest's output a failed run shows.
+// chosen: the 200 formal/trace_validate.sh showed (tail -n 200).
+constexpr size_t kGuestTailLines = 200;
+
+// The first event of a trace file is its begin line.
+constexpr int64_t kHeaderLines = 1;
+
+// What the recorder's lines are searched for.
+constexpr std::string_view kBegin = R"("ev":"begin")";
+constexpr std::string_view kCut = R"("ev":"cut")";
+constexpr std::string_view kGone = R"("ev":"gone")";
+constexpr std::string_view kClean = R"("ev":"clean")";
+constexpr std::string_view kStopClear = R"("ev":"stop_clear")";
+constexpr std::string_view kDb = R"(,"db":)";
+constexpr std::string_view kDbObject = R"(,"db":{)";
+constexpr std::string_view kWhy = R"("why":")";
+
+// The prefix of an action's name in TLC's coverage and the mark before its
+// counts.
+constexpr std::string_view kActionPrefix = "T_";
+constexpr std::string_view kCountsMark = ">: ";
+
+std::vector<std::string_view> Lines(std::string_view text) {
+  std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
+  // StrSplit gives at least one piece; the last is empty after a final newline.
+  if (lines.back().empty()) lines.pop_back();
+  return lines;
+}
+
+int64_t NewlineCount(std::string_view text) {
+  return absl::c_count(text, '\n');
+}
+
+// The line `number` (from 1, at least 1) of `text`, "" if there is none.
+std::string_view LineAt(std::string_view text, int64_t number) {
+  std::vector<std::string_view> lines = Lines(text);
+  if (std::cmp_greater(number, lines.size())) return "";
+  return lines[number - 1];
+}
+
+std::string Safe(std::string_view s) {
+  std::string out(s);
+  for (char &c : out) {
+    bool keep = std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' ||
+                c == '_' || c == '-';
+    if (!keep) c = '_';
+  }
+  return out;
+}
+
+// One recorder line, taken apart as the script's awk took it: the trace and
+// the directory are its second and third fields (runs of spaces and tabs
+// separate fields), and the JSON is what follows them and two single spaces,
+// or the whole line if it does not have that shape.
+struct Parsed {
+  std::string trace;
+  std::string dir;
+  std::string json;
+};
+
+// `line` starts with `tag`.
+Parsed Parse(std::string_view line, std::string_view tag) {
+  std::vector<std::string_view> fields =
+      absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+  Parsed parsed;
+  if (fields.size() > 1) parsed.trace = std::string(fields[1]);
+  if (fields.size() > 2) parsed.dir = std::string(fields[2]);
+  // sub(/^TAG [^ ]+ [^ ]+ /, "", json): the line itself if it does not match.
+  std::string_view rest = line.substr(tag.size());
+  parsed.json = std::string(line);
+  size_t first = rest.find(' ');
+  if (first == std::string_view::npos || first == 0) return parsed;
+  rest.remove_prefix(first + 1);
+  size_t second = rest.find(' ');
+  if (second == std::string_view::npos || second == 0) return parsed;
+  parsed.json = std::string(rest.substr(second + 1));
+  return parsed;
+}
+
+// The "db" of a line: everything after its last `,"db":`, without a final
+// `}`; the whole line if there is none (the recorder gives every begin line
+// its state).
+std::string DbOf(std::string_view json) {
+  size_t at = json.rfind(kDb);
+  std::string_view db =
+      at == std::string_view::npos ? json : json.substr(at + kDb.size());
+  absl::ConsumeSuffix(&db, "}");
+  return std::string(db);
+}
+
+enum class Kind { kDirectory, kFile, kNodeId, kIdentity };
+
+struct KindSpec {
+  std::string_view tag;     // the line's first word and a space
+  std::string_view prefix;  // the name's prefix
+  std::string_view module;  // the TLC module
+};
+
+constexpr KindSpec SpecOf(Kind kind) {
+  if (kind == Kind::kDirectory) {
+    return {.tag = "DCFS-TRACE ", .prefix = "", .module = "Trace"};
+  }
+  if (kind == Kind::kFile) {
+    return {.tag = "DCFS-REVAL ", .prefix = "reval/", .module = "RevalTrace"};
+  }
+  if (kind == Kind::kNodeId) {
+    return {.tag = "DCFS-LIFE ", .prefix = "life/", .module = "LifetimeTrace"};
+  }
+  return {.tag = "DCFS-IDENT ", .prefix = "ident/", .module = "IdentTrace"};
+}
+
+// The lines of `serial`, without their CRs, that start with `tag`.
+std::vector<std::string> TaggedLines(std::string_view serial,
+                                     std::string_view tag) {
+  std::vector<std::string> lines;
+  for (std::string_view line : absl::StrSplit(serial, '\n')) {
+    std::string clean(line);
+    std::erase(clean, '\r');
+    if (absl::StartsWith(clean, tag)) lines.push_back(std::move(clean));
+  }
+  return lines;
+}
+
+// What a kind's lines have in common while they are split.
+struct KindState {
+  std::map<std::string, std::string> file_of;  // key -> file name
+  std::map<std::string, std::string> db;       // key -> latest state
+  std::set<std::string> done;
+};
+
+// Whether `p` ends its trace: a cut or gone line of a directory's, a cut line
+// of a file's. Notes the end.
+bool EndsTrace(Kind kind, const Parsed &p, const std::string &key,
+               KindState *state,
+               std::vector<std::pair<std::string, std::string>> *ends) {
+  bool cut = absl::StrContains(p.json, kCut);
+  bool gone = absl::StrContains(p.json, kGone);
+  if (kind == Kind::kDirectory && (cut || gone)) {
+    ends->emplace_back(key, p.json);
+  } else if (kind == Kind::kFile && cut) {
+    ends->emplace_back(absl::StrCat("reval/", key), p.json);
+  } else {
+    return false;
+  }
+  state->done.insert(key);
+  return true;
+}
+
+// The line of a directory's trace with its state: the recorder leaves out a
+// state that equals the previous line's.
+std::string WithDb(std::string_view json, const std::string &key,
+                   KindState *state) {
+  if (absl::StrContains(json, kDbObject)) {
+    state->db[key] = DbOf(json);
+    return std::string(json);
+  }
+  return absl::StrCat(json.substr(0, json.size() - 1), kDb, state->db[key],
+                      "}");
+}
+
+// Starts the trace of `key` at its begin line, unless it has started.
+void BeginTrace(Kind kind, const Parsed &p, const std::string &key,
+                KindState *state, std::map<std::string, std::string> *files) {
+  if (state->file_of.contains(key)) return;
+  std::string name = absl::StrCat(Safe(p.trace), "@", p.dir, ".jsonl");
+  state->file_of[key] = name;
+  absl::StrAppend(&(*files)[name], p.json, "\n");
+  if (kind == Kind::kDirectory) state->db[key] = DbOf(p.json);
+}
+
+// Splits the lines of one kind into trace files, by file name. A file's name
+// is `<trace>@<dir>.jsonl` with the trace made safe.
+void SplitKind(Kind kind, const std::vector<std::string> &lines,
+               std::map<std::string, std::string> *files,
+               std::vector<std::pair<std::string, std::string>> *ends) {
+  KindSpec spec = SpecOf(kind);
+  KindState state;
+  for (const std::string &line : lines) {
+    Parsed p = Parse(line, spec.tag);
+    std::string key = absl::StrCat(p.trace, "@", p.dir);
+    if (state.done.contains(key)) continue;
+    if (absl::StrContains(p.json, kBegin)) {
+      BeginTrace(kind, p, key, &state, files);
+      continue;
+    }
+    auto file = state.file_of.find(key);
+    if (file == state.file_of.end()) continue;
+    if (EndsTrace(kind, p, key, &state, ends)) continue;
+    if (kind == Kind::kDirectory) p.json = WithDb(p.json, key, &state);
+    absl::StrAppend(&(*files)[file->second], p.json, "\n");
+  }
+}
+
+// TLC's depth: the number after "The depth of the complete state graph search
+// is ", up to the dot.
+std::optional<int64_t> Depth(std::string_view output) {
+  constexpr std::string_view kPrefix =
+      "The depth of the complete state graph search is ";
+  for (std::string_view line : Lines(output)) {
+    if (!absl::ConsumePrefix(&line, kPrefix)) continue;
+    // Digits, then the dot: nothing else is a depth, and a later line may be.
+    size_t digits = 0;
+    while (digits < line.size() &&
+           std::isdigit(static_cast<unsigned char>(line[digits])) != 0) {
+      ++digits;
+    }
+    int64_t depth = 0;
+    if (digits < line.size() && line[digits] == '.' &&
+        absl::SimpleAtoi(line.substr(0, digits), &depth)) {
+      return depth;
+    }
+  }
+  return std::nullopt;
+}
+
+// TLC's own run time for one trace, as it prints it ("01s", "01min 05s").
+std::string TlcTime(std::string_view output) {
+  std::vector<std::string_view> times;
+  for (std::string_view line : Lines(output)) {
+    if (!absl::ConsumePrefix(&line, "Finished in ")) continue;
+    size_t at = line.rfind(" at (");
+    if (at != std::string_view::npos) times.push_back(line.substr(0, at));
+  }
+  return absl::StrJoin(times, "\n");
+}
+
+// The action and the states it generated, from a line of TLC's coverage:
+// `<T_Launch line 96, col 1 to line 96, col 20 of module Trace>: 3:5`.
+std::optional<std::pair<std::string, int64_t>> CoverageLine(
+    std::string_view line) {
+  if (!absl::StartsWith(line, absl::StrCat("<", kActionPrefix))) {
+    return std::nullopt;
+  }
+  size_t space = line.find(" line ");
+  size_t colon = line.rfind(kCountsMark);
+  if (space == std::string_view::npos || colon == std::string_view::npos ||
+      colon < space) {
+    return std::nullopt;
+  }
+  std::string_view name = line.substr(1, space - 1);
+  for (char c : name.substr(kActionPrefix.size())) {
+    if (std::isalnum(static_cast<unsigned char>(c)) == 0) return std::nullopt;
+  }
+  std::vector<std::string_view> counts =
+      absl::StrSplit(line.substr(colon + kCountsMark.size()), ':');
+  int64_t distinct = 0;
+  int64_t generated = 0;
+  if (counts.size() != 2 || !absl::SimpleAtoi(counts[0], &distinct) ||
+      !absl::SimpleAtoi(counts[1], &generated)) {
+    return std::nullopt;
+  }
+  return std::pair(std::string(name), distinct);
+}
+
+// The lines of `all` that grep -A3 '^Error: ' prints.
+std::vector<std::string_view> ErrorLines(
+    const std::vector<std::string_view> &all) {
+  std::vector<std::string_view> errors;
+  int64_t printed = -1;
+  for (size_t i = 0; i < all.size(); ++i) {
+    if (!absl::StartsWith(all[i], "Error: ")) continue;
+    auto first = static_cast<int64_t>(i);
+    if (printed >= 0 && first > printed + 1) errors.emplace_back("--");
+    auto last =
+        static_cast<int64_t>(std::min(all.size() - 1, i + kErrorContext));
+    for (int64_t j = std::max(first, printed + 1); j <= last; ++j) {
+      errors.push_back(all[j]);
+    }
+    printed = last;
+  }
+  return errors;
+}
+
+// The end of a failed run's output: its tail without TLC's progress lines,
+// then the errors it names (the first lines of them).
+std::string ErrorReport(std::string_view output) {
+  std::vector<std::string_view> kept;
+  for (std::string_view line : Lines(output)) {
+    if (!absl::StartsWith(line, "Loading") &&
+        !absl::StartsWith(line, "Parsing") &&
+        !absl::StartsWith(line, "Semantic")) {
+      kept.push_back(line);
+    }
+  }
+  size_t from =
+      kept.size() > kErrorTailLines ? kept.size() - kErrorTailLines : 0;
+  std::string out;
+  for (size_t i = from; i < kept.size(); ++i) {
+    absl::StrAppend(&out, kept[i], "\n");
+  }
+  std::vector<std::string_view> errors = ErrorLines(Lines(output));
+  if (errors.size() > kErrorLines) errors.resize(kErrorLines);
+  for (std::string_view line : errors) absl::StrAppend(&out, line, "\n");
+  return out;
+}
+
+bool InList(std::string_view word, std::string_view list) {
+  return !word.empty() && absl::StrContains(absl::StrCat(",", list, ","),
+                                            absl::StrCat(",", word, ","));
+}
+
+bool IsFinalEvent(std::string_view line) {
+  return absl::StrContains(line, kClean) || absl::StrContains(line, kStopClear);
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<RE2>> CompilePattern(std::string_view pattern) {
+  RE2::Options options;
+  options.set_posix_syntax(true);
+  options.set_longest_match(true);
+  options.set_log_errors(false);
+  auto compiled = std::make_unique<RE2>(pattern, options);
+  if (!compiled->ok()) {
+    return InvalidArgumentErrorBuilder()
+           << "a pattern RE2 cannot read: " << pattern << ": "
+           << compiled->error();
+  }
+  return compiled;
+}
+
+bool AnyLineMatches(std::string_view text, const RE2 &pattern) {
+  std::vector<std::string_view> lines =
+      text.empty() ? std::vector<std::string_view>{""} : Lines(text);
+  return absl::c_any_of(lines, [&pattern](std::string_view line) {
+    return RE2::PartialMatch(line, pattern);
+  });
+}
+
+std::string EnvironmentValue(std::string_view entries, std::string_view name) {
+  for (std::string_view entry : absl::StrSplit(entries, '\0')) {
+    if (absl::ConsumePrefix(&entry, name) && absl::ConsumePrefix(&entry, "=")) {
+      return std::string(entry);
+    }
+  }
+  return "";
+}
+
+std::string Absolute(std::string_view directory, std::string_view path) {
+  if (absl::StartsWith(path, "/")) return std::string(path);
+  return absl::StrCat(directory, "/", path);
+}
+
+namespace {
+
+// Sets what the line `key=value` says in `options`.
+absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
+                       std::set<std::string> *seen) {
+  std::map<std::string, std::string *> strings = {
+      {"launcher", &options->launcher},
+      {"run_qemu", &options->run_qemu},
+      {"log", &options->log},
+      {"java", &options->java},
+      {"classpath", &options->classpath},
+      {"trace_cfg", &options->trace_cfg},
+      {"reval_cfg", &options->reval_cfg},
+      {"life_cfg", &options->life_cfg},
+      {"ident_cfg", &options->ident_cfg},
+      {"allow_cuts", &options->allow_cuts},
+      {"root", &options->root},
+      {"root_cuts", &options->root_cuts},
+      {"reject_trace", &options->reject_trace},
+      {"reject_event", &options->reject_event},
+      {"expect_failure", &options->expect_failure},
+  };
+  size_t equals = line.find('=');
+  if (equals == std::string_view::npos) {
+    return InvalidArgumentErrorBuilder() << "not key=value: " << line;
+  }
+  std::string key(line.substr(0, equals));
+  std::string value(line.substr(equals + 1));
+  seen->insert(key);
+  if (key == "stage") {
+    options->stage.push_back(value);
+  } else if (key == "guest_arg") {
+    options->guest_args.push_back(value);
+  } else if (key == "lock") {
+    if (value != "true" && value != "false") {
+      return InvalidArgumentErrorBuilder() << "lock is not true or false";
+    }
+    options->lock = value == "true";
+  } else if (auto found = strings.find(key); found != strings.end()) {
+    *found->second = value;
+  } else {
+    return InvalidArgumentErrorBuilder() << "unknown key: " << key;
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
+                                   std::string_view cwd) {
+  std::vector<std::string> argv = {Absolute(cwd, options.launcher),
+                                   Absolute(cwd, options.run_qemu)};
+  absl::c_copy(options.guest_args, std::back_inserter(argv));
+  return argv;
+}
+
+int ShellExitStatus(int wait_status) {
+  // A shell reports a signal's death as 128 plus its number.
+  constexpr int kSignalBase = 128;
+  return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status)
+                                : kSignalBase + WTERMSIG(wait_status);
+}
+
+std::string GuestFailure(std::string_view output, int wait_status) {
+  std::vector<std::string_view> lines = Lines(output);
+  size_t from =
+      lines.size() > kGuestTailLines ? lines.size() - kGuestTailLines : 0;
+  std::string out;
+  for (size_t i = from; i < lines.size(); ++i) {
+    absl::StrAppend(&out, lines[i], "\n");
+  }
+  absl::StrAppend(&out, kName, "FAIL: the guest run failed (exit status ",
+                  ShellExitStatus(wait_status), ")\n");
+  return out;
+}
+
+absl::StatusOr<std::string> ReadSerialLog(const TraceValidateOptions &options,
+                                          std::string_view cwd,
+                                          std::string_view undeclared_dir) {
+  if (!options.log.empty()) return ReadFileToString(Absolute(cwd, options.log));
+  return ReadFileToString(Absolute(undeclared_dir, "serial.log"));
+}
+
+absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
+    std::string_view text) {
+  TraceValidateOptions options;
+  std::set<std::string> seen;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    RETURN_IF_ERROR(SetOption(line, &options, &seen));
+  }
+  for (std::string_view key : {"java", "classpath", "lock", "trace_cfg",
+                               "reval_cfg", "life_cfg", "ident_cfg"}) {
+    if (!seen.contains(std::string(key))) {
+      return InvalidArgumentErrorBuilder() << "missing key: " << key;
+    }
+  }
+  // A pattern the tool cannot read fails the check before anything runs.
+  RETURN_IF_ERROR(CompilePattern(options.reject_event).status());
+  RETURN_IF_ERROR(CompilePattern(options.expect_failure).status());
+  if (options.log.empty() == options.launcher.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "exactly one of log and launcher is needed";
+  }
+  if (!options.launcher.empty() && options.run_qemu.empty()) {
+    return InvalidArgumentErrorBuilder() << "a launcher needs run_qemu";
+  }
+  return options;
+}
+
+TraceSplit SplitTraces(std::string_view serial) {
+  TraceSplit split;
+  std::map<std::string, std::string> directories;
+  std::map<std::string, std::string> files;
+  std::map<std::string, std::string> nodeids;
+  std::map<std::string, std::string> identities;
+  split.trace_lines = TaggedLines(serial, SpecOf(Kind::kDirectory).tag);
+  std::vector<std::string> reval = TaggedLines(serial, SpecOf(Kind::kFile).tag);
+  std::vector<std::string> life =
+      TaggedLines(serial, SpecOf(Kind::kNodeId).tag);
+  std::vector<std::string> ident =
+      TaggedLines(serial, SpecOf(Kind::kIdentity).tag);
+  split.trace_line_count = std::ssize(split.trace_lines);
+  split.reval_line_count = std::ssize(reval);
+  split.life_line_count = std::ssize(life);
+  split.ident_line_count = std::ssize(ident);
+  SplitKind(Kind::kDirectory, split.trace_lines, &directories, &split.ends);
+  SplitKind(Kind::kFile, reval, &files, &split.ends);
+  SplitKind(Kind::kNodeId, life, &nodeids, &split.ends);
+  SplitKind(Kind::kIdentity, ident, &identities, &split.ends);
+  auto add = [&split](Kind kind, const std::map<std::string, std::string> &m) {
+    KindSpec spec = SpecOf(kind);
+    for (const auto &[file, contents] : m) {
+      split.files.push_back(TraceFile{
+          .name = absl::StrCat(spec.prefix, absl::StripSuffix(file, ".jsonl")),
+          .module = std::string(spec.module),
+          .contents = contents});
+    }
+  };
+  add(Kind::kDirectory, directories);
+  add(Kind::kFile, files);
+  add(Kind::kNodeId, nodeids);
+  add(Kind::kIdentity, identities);
+  return split;
+}
+
+std::string RootFileName(std::string_view root) {
+  std::string name(root);
+  for (char &c : name) {
+    bool keep = std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' ||
+                c == '_' || c == '@' || c == '-';
+    if (!keep) c = '_';
+  }
+  return name;
+}
+
+std::string CutCategory(std::string_view json) {
+  // sed 's/.*"why":"\([a-z-]*\): .*/\1/': the last `"why":"` that a category
+  // and ": " follow.
+  for (size_t at = json.rfind(kWhy); at != std::string_view::npos;
+       at = at == 0 ? std::string_view::npos : json.rfind(kWhy, at - 1)) {
+    size_t start = at + kWhy.size();
+    size_t end = start;
+    while (end < json.size() &&
+           ((json[end] >= 'a' && json[end] <= 'z') || json[end] == '-')) {
+      ++end;
+    }
+    if (json.substr(end, 2) == ": ") {
+      return std::string(json.substr(start, end - start));
+    }
+  }
+  return "";
+}
+
+namespace {
+
+// Moves `*at` past an optional sign of `text`.
+void SkipSign(std::string_view text, size_t *at) {
+  if (*at < text.size() && (text[*at] == '+' || text[*at] == '-')) ++*at;
+}
+
+// Moves `*at` past the digits of `text`; how many.
+size_t SkipDigits(std::string_view text, size_t *at) {
+  size_t start = *at;
+  while (*at < text.size() &&
+         std::isdigit(static_cast<unsigned char>(text[*at])) != 0) {
+    ++*at;
+  }
+  return *at - start;
+}
+
+// Moves `*at` past an optional exponent of `text`; false for an `e` that no
+// digits follow.
+bool SkipExponent(std::string_view text, size_t *at) {
+  if (*at >= text.size() || (text[*at] != 'e' && text[*at] != 'E')) {
+    return true;
+  }
+  ++*at;
+  SkipSign(text, at);
+  return SkipDigits(text, at) != 0;
+}
+
+// The value of `text` if awk reads it as a number: an optional sign, digits
+// with an optional fraction, an optional exponent, and nothing else.
+std::optional<double> AwkNumber(std::string_view text) {
+  size_t at = 0;
+  SkipSign(text, &at);
+  size_t mantissa = SkipDigits(text, &at);
+  if (at < text.size() && text[at] == '.') {
+    ++at;
+    mantissa += SkipDigits(text, &at);
+  }
+  if (mantissa == 0 || !SkipExponent(text, &at) || at != text.size()) {
+    return std::nullopt;
+  }
+  // The shape is a decimal number, which strtod converts; one too large for a
+  // double gives infinity, as awk's own conversion does.
+  return std::strtod(std::string(text).c_str(), nullptr);
+}
+
+// awk's `==` on two fields: numerically when both look like numbers, else as
+// strings.
+bool AwkEqual(std::string_view a, std::string_view b) {
+  std::optional<double> x = AwkNumber(a);
+  std::optional<double> y = AwkNumber(b);
+  if (x.has_value() && y.has_value()) return *x == *y;
+  return a == b;
+}
+
+// The root's lines of the run, as the last of its directory and the others of
+// its trace name after that (not the final step's).
+int64_t LinesAfterTheRoot(const TraceSplit &split, std::string_view root) {
+  size_t at = root.rfind('@');
+  // A root is `<trace>@<dir>`; without an `@` both of these are all of it.
+  std::string_view trace = root.substr(0, at);
+  std::string_view dir = root.substr(at + 1);
+  size_t first = 0;
+  for (size_t i = 0; i < split.trace_lines.size(); ++i) {
+    Parsed p = Parse(split.trace_lines[i], SpecOf(Kind::kDirectory).tag);
+    if (AwkEqual(p.trace, trace) && AwkEqual(p.dir, dir)) first = i + 1;
+  }
+  int64_t after = 0;
+  for (size_t i = first; i < split.trace_lines.size(); ++i) {
+    Parsed p = Parse(split.trace_lines[i], SpecOf(Kind::kDirectory).tag);
+    if (AwkEqual(p.trace, trace) && !IsFinalEvent(split.trace_lines[i])) {
+      ++after;
+    }
+  }
+  return after;
+}
+
+// What is said of the root trace: it must have events and reach the run's
+// final event, or end at a cut of the categories `root_cuts`. Uncut, its last
+// line is a clean or stop_clear (FinishRun's last step, written for every
+// traced directory at once), and nothing of the run (no line of this trace
+// name, of any directory) follows it but that same step's lines.
+CutCheck CheckRoot(const TraceSplit &split, std::string_view root,
+                   std::string_view root_cuts, std::string_view root_end,
+                   std::string_view root_contents) {
+  CutCheck check;
+  int64_t after = LinesAfterTheRoot(split, root);
+  std::vector<std::string_view> lines = Lines(root_contents);
+  std::string_view root_last = lines.empty() ? "" : lines.back();
+  check.bad_cuts = 1;
+  if (root_contents.empty()) {
+    absl::StrAppend(&check.report, kName, "ROOT MISSING: no trace ", root,
+                    "\n");
+  } else if (NewlineCount(root_contents) < 2) {
+    absl::StrAppend(&check.report, kName, "ROOT WITHOUT EVENTS: ", root,
+                    " has only its begin line\n");
+  } else if (!root_end.empty() && !InList(CutCategory(root_end), root_cuts)) {
+    absl::StrAppend(&check.report, kName, "ROOT CUT SHORT: ", root,
+                    " ends before the end of the run (allowed: ",
+                    root_cuts.empty() ? "none" : root_cuts, "): ", root_end,
+                    "\n");
+  } else if (root_end.empty() && (!IsFinalEvent(root_last) || after != 0)) {
+    absl::StrAppend(&check.report, kName, "ROOT CUT SHORT: ", root,
+                    " ends before the run's final event (", after,
+                    " later lines of the run): ", root_last, "\n");
+  } else {
+    check.bad_cuts = 0;
+    absl::StrAppend(&check.report, kName, root, " reaches ",
+                    root_end.empty() ? "" : "a cut it may end at: ",
+                    root_end.empty() ? "the end of the run" : root_end, "\n");
+  }
+  return check;
+}
+
+}  // namespace
+
+CutCheck CheckCuts(const TraceSplit &split, std::string_view allow_cuts,
+                   std::string_view root, std::string_view root_cuts,
+                   std::string_view root_contents) {
+  CutCheck check;
+  std::string root_end;
+  if (!split.ends.empty()) {
+    absl::StrAppend(&check.report, kName,
+                    "traces that end at a step the model does not have:\n");
+    for (const auto &[key, json] : split.ends) {
+      absl::StrAppend(&check.report, "  ", key, ": ", json, "\n");
+      if (key == root) root_end = json;
+      if (absl::StrContains(json, kGone)) continue;
+      std::string category = CutCategory(json);
+      if (!InList(category, allow_cuts)) {
+        absl::StrAppend(&check.report, kName, "CUT NOT ALLOWED: ", key,
+                        " ends at a cut of category '", category,
+                        "' (allowed: ", allow_cuts, ")\n");
+        ++check.bad_cuts;
+      }
+    }
+  }
+  if (root.empty()) return check;
+  CutCheck rooted = CheckRoot(split, root, root_cuts, root_end, root_contents);
+  absl::StrAppend(&check.report, rooted.report);
+  check.bad_cuts += rooted.bad_cuts;
+  return check;
+}
+
+absl::StatusOr<TraceTally> TraceTally::Create(std::string reject_trace,
+                                              std::string reject_event) {
+  ASSIGN_OR_RETURN(std::unique_ptr<RE2> pattern, CompilePattern(reject_event));
+  return TraceTally(std::move(reject_trace), std::move(reject_event),
+                    std::move(pattern));
+}
+
+TraceTally::TraceTally(std::string reject_trace, std::string reject_event,
+                       std::unique_ptr<RE2> reject_pattern)
+    : reject_trace_(std::move(reject_trace)),
+      reject_event_(std::move(reject_event)),
+      reject_pattern_(std::move(reject_pattern)) {}
+
+std::string TraceTally::Add(const TraceFile &file, int tlc_status,
+                            std::string_view output) {
+  int64_t events = NewlineCount(file.contents) - kHeaderLines;
+  if (events == 0) {
+    ++empty_;
+    return "";
+  }
+  std::optional<int64_t> found = Depth(output);
+  if (tlc_status != 0 || !found.has_value()) {
+    ++errors_;
+    return absl::StrCat(ErrorReport(output), kName, "ERROR: TLC failed on ",
+                        file.name, " (exit status ", tlc_status, ")\n");
+  }
+  for (std::string_view line : Lines(output)) {
+    // <T_Name line ...>: distinct:generated
+    if (std::optional<std::pair<std::string, int64_t>> action =
+            CoverageLine(line)) {
+      coverage_[action->first] += action->second;
+    }
+  }
+  int64_t depth = *found;
+  if (depth == events + 1) {
+    ++valid_;
+    return absl::StrCat(kName, "valid: ", file.name, " (", events,
+                        " events, TLC ", TlcTime(output), ")\n");
+  }
+  // No initial state matches the trace's begin line (TLC still reports a
+  // depth of 1 then): the begin line is the first thing not explained.
+  for (std::string_view line : Lines(output)) {
+    if (absl::StartsWith(
+            line,
+            "Finished computing initial states: 0 distinct states generated")) {
+      depth = 0;
+    }
+  }
+  std::string bad(LineAt(file.contents, depth + kHeaderLines));
+  std::string explained =
+      depth == 0
+          ? "no initial state of the model matches its begin line"
+          : absl::StrCat("the model explains ", depth - 1, " of ", events,
+                         " events; the first it cannot (event ", depth, ")");
+  if (file.name == reject_trace_) {
+    if (AnyLineMatches(bad, *reject_pattern_)) rejected_as_expected_ = true;
+    return absl::StrCat(kName, "rejected: ", file.name, ": ", explained,
+                        ":\n  ", bad, "\n");
+  }
+  ++invalid_;
+  std::string out = absl::StrCat(kName, "INVALID: ", file.name, ": ", explained,
+                                 ":\n  ", bad, "\n");
+  if (depth >= 2) {
+    absl::StrAppend(&out, "  after: ",
+                    LineAt(file.contents, depth + kHeaderLines - 1), "\n");
+  }
+  return out;
+}
+
+std::string TraceTally::Summary() const {
+  std::string out = absl::StrCat(
+      kName,
+      "action coverage (states that matched an event, over the valid "
+      "traces):\n");
+  for (const auto &[action, count] : coverage_) {
+    absl::StrAppend(&out, absl::StrFormat("  %-24s %d\n", action, count));
+  }
+  absl::StrAppend(&out, kName, valid_, " valid, ", invalid_, " invalid, ",
+                  errors_, " TLC errors, ", empty_, " without events\n");
+  return out;
+}
+
+bool TraceTally::Passed(int bad_cuts, std::string *out) const {
+  if (!reject_trace_.empty()) {
+    if (rejected_as_expected_ && errors_ == 0) {
+      absl::StrAppend(out, kName, "PASS: ", reject_trace_,
+                      " was rejected at the expected event\n");
+      return true;
+    }
+    absl::StrAppend(out, kName, "FAIL: expected ", reject_trace_,
+                    " to be rejected at an event matching: ", reject_event_,
+                    "\n");
+    return false;
+  }
+  if (invalid_ != 0 || errors_ != 0 || valid_ == 0 || bad_cuts != 0) {
+    absl::StrAppend(out, kName, "FAIL\n");
+    return false;
+  }
+  absl::StrAppend(out, kName, "PASS\n");
+  return true;
+}
+
+}  // namespace dcfs

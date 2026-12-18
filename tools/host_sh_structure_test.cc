@@ -189,7 +189,13 @@ TEST(HostShStructure, RunQemuIsStartedByTheLauncherAlone) {
     EXPECT_FALSE(absl::StrContains(text, "/bin/sh")) << path;
   }
   std::string trace = ReadFile(RequiredVariable("TRACE_BZL"));
-  EXPECT_TRUE(absl::StrContains(trace, "{launcher}\\\" \\\"$PWD/{run_qemu}"));
+  // The trace tests pass the launcher and run-qemu.sh to the validator, and
+  // //tools:trace_validate_test (GuestArgv) pins that it runs the launcher
+  // with run-qemu.sh as its first argument.
+  EXPECT_TRUE(absl::StrContains(
+      trace, R"("launcher=" + sp(ctx.executable._launcher))"));
+  EXPECT_TRUE(
+      absl::StrContains(trace, R"("run_qemu=" + sp(ctx.file._run_qemu))"));
 }
 
 // A guest test's coverage reaches `bazel coverage`'s combined report only if

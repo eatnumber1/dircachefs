@@ -9,13 +9,13 @@ namespace dcfs {
 namespace {
 
 // What counts as a verdict (the TEST/xfstests/gtest/TAP lines of the guest
-// tests, trace_validate.sh's summary, run-qemu.sh's result and kill lines,
+// tests, trace_validate's summary, run-qemu.sh's result and kill lines,
 // ALL-TESTS-PASSED and the expected-oops line).
 const std::regex &Verdict() {
   static const std::regex kVerdict(
       R"(^(TEST \S+ (PASS|FAIL|SKIP|DISABLED)|xfstests: \S+ (pass|fail|notrun)|)"
       R"(\[ +(OK|FAILED|SKIPPED) +\] |ok \d+|not ok \d+|PASS:|FAIL:|)"
-      R"(trace_validate\.sh: (\d+ valid|PASS|FAIL|rejected:)|)"
+      R"(trace_validate: (\d+ valid|PASS|FAIL|rejected:)|)"
       R"(== RESULT: (PASS|FAIL|HANG-SUSPECTED)|run-qemu\.sh: QEMU killed at ')"
       R"(|ALL-TESTS-PASSED$|run-qemu\.sh: the guest's kernel oops is expected))");
   return kVerdict;
@@ -25,7 +25,7 @@ const std::regex &Verdict() {
 const std::regex &Failure() {
   static const std::regex kFailure(
       R"(^(TEST \S+ FAIL|xfstests: \S+ fail|\[ +FAILED +\] |not ok \d+|FAIL:|)"
-      R"(trace_validate\.sh: (FAIL|rejected:)|)"
+      R"(trace_validate: (FAIL|rejected:)|)"
       R"(== RESULT: (FAIL|HANG-SUSPECTED)|run-qemu\.sh: ERROR:))");
   return kFailure;
 }

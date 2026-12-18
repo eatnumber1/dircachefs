@@ -15,7 +15,7 @@
 (* matches the events so far; the trace is valid iff some behavior        *)
 (* matches all of them. The depth TLC reports then is the number of       *)
 (* events plus one; otherwise it is the index of the first event no       *)
-(* behavior can explain (formal/trace_validate.sh reports it).            *)
+(* behavior can explain (tools/trace_validate_main.cc reports it).            *)
 (*                                                                         *)
 (* One trace is one directory's projection of a run (formal/README.md,    *)
 (* "Trace validation", explains the projection and why it is sound). It   *)

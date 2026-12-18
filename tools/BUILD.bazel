@@ -3412,6 +3412,65 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# The trace validation of a QEMU guest run (formal/README.md, "Trace
+# validation"): what the serial log's traces and TLC's answers mean, and the
+# tool that runs the guest and TLC (formal/trace.bzl's tla_trace_test and
+# tla_trace_log_test).
+cc_library(
+    name = "trace_validate",
+    testonly = True,
+    srcs = ["trace_validate.cc"],
+    hdrs = ["trace_validate.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2//:re2",
+    ],
+)
+
+cc_binary(
+    name = "trace_validate_tool",
+    testonly = True,
+    srcs = ["trace_validate_main.cc"],
+    visibility = ["//formal:__pkg__"],
+    deps = [
+        ":trace_validate",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2//:re2",
+    ],
+)
+
+qemu_cc_test(
+    name = "trace_validate_test",
+    size = "small",
+    srcs = ["trace_validate_test.cc"],
+    deps = [
+        ":trace_validate",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2//:re2",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # ---- The access-time matrix's results ---------------------------------------
 
 # Writes formal/atime_results.bzl from a survey's logs (formal/atime_matrix.bzl

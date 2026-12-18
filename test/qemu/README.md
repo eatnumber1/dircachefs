@@ -391,7 +391,7 @@ must print the same verdicts. After the report, `noisy.sh` runs
 reads `run_N_of_3/test.log` of each target (for a sharded test,
 `shard_K_of_S_run_N_of_3/test.log`, run against run within each shard) and
 keeps the verdict lines: the `TEST`, xfstests, gtest and TAP lines, the
-summary of `trace_validate.sh`,
+summary of `trace_validate`,
 `run-qemu.sh`'s `== RESULT:` and kill lines, `ALL-TESTS-PASSED` and the
 expected-oops line, without colour, durations, I/O counts, `(see ...)`,
 pressure figures and `[load-starved]`. Sorted, they must be the same in every
