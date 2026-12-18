@@ -3,8 +3,9 @@
 // (russ, 2026-12-14: a non-production wrapper belongs in a testonly library,
 // not in dcfs/syscalls.h): the production daemon never calls them. Each turns
 // a failed call into the errno Status the way dcfs::syscalls does. The one
-// raw call of each lives in syscalls_extra.cc, which //tools:raw_syscalls_test
-// leaves out as it does the wrappers of dcfs/syscalls.cc.
+// raw call of each lives in syscalls_extra.cc, which the raw_syscall matcher
+// (tools/style_matchers) leaves out as it does the wrappers of
+// dcfs/syscalls.cc.
 #ifndef DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 #define DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 

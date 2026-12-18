@@ -126,7 +126,7 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
-# Our C++ here, for //tools:raw_syscalls_test.
+# Our C++ here: tools/repo_shape.py wants this group in every package with C++.
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

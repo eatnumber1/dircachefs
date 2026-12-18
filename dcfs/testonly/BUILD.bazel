@@ -231,8 +231,9 @@ qemu_cc_test(
     ],
 )
 
-# The wrappers of the system calls only tests make; //tools:raw_syscalls_test
-# leaves syscalls_extra.cc out as it does dcfs/syscalls.cc.
+# The wrappers of the system calls only tests make; the raw_syscall matcher
+# (tools/style_matchers) leaves syscalls_extra.cc out as it does
+# dcfs/syscalls.cc.
 cc_library(
     name = "syscalls_extra",
     srcs = ["syscalls_extra.cc"],
@@ -698,13 +699,6 @@ cc_library(
         "//dcfs:interruption_point",
         "@absl//absl/status",
     ],
-)
-
-# The C++ sources, for //tools:raw_syscalls_test.
-filegroup(
-    name = "cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
-    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of this package, for //dcfs:backing_syscalls_users's scope.

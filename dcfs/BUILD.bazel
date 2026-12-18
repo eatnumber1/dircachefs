@@ -3081,13 +3081,6 @@ shipped_sources(
     visibility = ["//tools:__pkg__"],
 )
 
-# The C++ sources, for //tools:raw_syscalls_test.
-filegroup(
-    name = "cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # ASan's C++ runtime must be linked (alloc-dealloc-mismatch and the other
 # new/delete checks live in it): fails if the link lacks libclang_rt.asan_cxx.
 qemu_cc_test(

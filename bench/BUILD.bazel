@@ -60,13 +60,6 @@ cc_binary(
     ],
 )
 
-# The C++ sources, for //tools:raw_syscalls_test.
-filegroup(
-    name = "cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # The IR of the benchmark suite, for //tools/dedup:ir_dups
 # (docs/plan/notes/ir-dups-2026-11-02.md). The suite is `testonly` because it
 # links test helpers, but is production code for the report: this package's

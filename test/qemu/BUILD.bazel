@@ -7626,13 +7626,6 @@ test_suite(
     ],
 )
 
-# The C++ sources, for //tools:raw_syscalls_test.
-filegroup(
-    name = "cxx_sources",
-    srcs = glob(["guest/*.cc", "guest/*.h"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # A test's guest scripts as a cpio archive of their own (row F1479), and the
 # newc entries uml_runner.cc makes its overlay of.
 cc_library(
