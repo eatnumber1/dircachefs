@@ -293,26 +293,18 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         entries, problems = gpl_link.parse_ledger(row + row)
         self.assertEqual(1, len(entries))
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("twice", problems[0])
-
-    def test_an_outside_row_says_the_whole_fix(self):
-        _, problems = gpl_link.parse_ledger(
-            "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why\n")
-        self.assertEqual(
-            ["ledger line 1: 'libc' is outside the label walk and no check "
-             "keeps it current (only glibc); fix: if a label names it, set "
-             "its walk to label; if it is a sysroot library, add it to "
-             "OUTSIDE_LIBRARIES in tools/gpl_link.py, which compare_ledger "
-             "then keeps current for each static binary; see "
-             "docs/rules/licenses/gpl-no-linking.md"], problems)
-
-    def test_a_twice_listed_row_says_the_whole_fix(self):
-        row = "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
-        _, problems = gpl_link.parse_ledger(row + row)
         self.assertEqual(
             ["ledger line 2: (binary, library, licence) @@//a:b | @@r+ | "
              "LGPL-2.1-only is listed twice; fix: delete one of the two rows "
              "in tools/licenses_violations.txt"], problems)
+        _, outside = gpl_link.parse_ledger(
+            "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why\n")
+        self.assertEqual(
+            ["ledger line 1: 'libc' is outside the label walk and no check "
+             "keeps it current (only glibc); fix: if a label names it, set "
+             "its walk to label; a sysroot library every fully static binary "
+             "links goes in OUTSIDE_LIBRARIES; any other needs the walk to "
+             "find it; see docs/rules/licenses/gpl-no-linking.md"], outside)
 
     def test_two_spellings_of_one_binary_are_one_row(self):
         # compare_ledger reads //dcfs:main and @@//dcfs:main as one binary,
@@ -321,8 +313,10 @@ class GplLinkSelfCheckTest(unittest.TestCase):
                 "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n")
         entries, problems = gpl_link.parse_ledger(rows)
         self.assertEqual(1, len(entries))
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("twice", problems[0])
+        self.assertEqual(
+            ["ledger line 2: (binary, library, licence) @@//a:b | @@r+ | "
+             "LGPL-2.1-only is listed twice; fix: delete one of the two rows "
+             "in tools/licenses_violations.txt"], problems)
 
     def test_the_tree_walk_finds_the_static_shipped_binaries(self):
         with tempfile.TemporaryDirectory() as root:

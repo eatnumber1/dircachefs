@@ -632,6 +632,30 @@ class UnitChecksTest(unittest.TestCase):
             check_trace_bzl("x = 1\n"),
         )
 
+    def test_mutation_attribute_without_the_modules_says_the_whole_fix(self):
+        text = (
+            f"DCFS_MODULES = {list(CHAIN_LABELS)!r}\n"
+            "py_test(\n    name = \"tla_operators_test\",\n"
+            "    args = [],\n    data = DCFS_MODULES,\n)\n"
+        )
+        self.assertEqual(check_mutation_build_ast(text), [
+            "tools/mutation/BUILD.bazel: tla_operators_test.args does not "
+            "reference DCFS_MODULES; fix: list DCFS_MODULES in that attribute "
+            "(tools/mutation/BUILD.bazel); see "
+            "docs/rules/style/tla-conventions.md"])
+
+    def test_mutation_bare_module_literal_says_the_whole_fix(self):
+        text = (
+            f"DCFS_MODULES = {list(CHAIN_LABELS)!r}\n"
+            "py_test(\n    name = \"tla_operators_test\",\n"
+            "    args = DCFS_MODULES,\n    data = DCFS_MODULES,\n)\n"
+            "extra = \"//formal:dcfs.tla\"\n"
+        )
+        self.assertEqual(check_mutation_build_ast(text), [
+            "tools/mutation/BUILD.bazel:7: bare '//formal:dcfs.tla' outside "
+            "DCFS_MODULES; fix: use its DCFS_MODULES entry, not the literal; "
+            "see docs/rules/style/tla-conventions.md"])
+
     def test_mutation_list_missing_module_fails(self):
         dropped = [m for m in CHAIN_LABELS if m != "//formal:dcfs_sync.tla"]
         labels = "".join(f'<label value="{m}"/>' for m in dropped)

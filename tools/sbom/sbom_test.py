@@ -157,6 +157,54 @@ class MissingEntries(unittest.TestCase):
         self.assertEqual(str(cm.exception), REPO_NO_ENTRY % "pjdfstest")
 
 
+class RefusalTextTest(unittest.TestCase):
+    """Each refusal's whole text, fix clause included: an author acts on it."""
+
+    def test_bazelisk_without_an_entry_says_the_whole_fix(self):
+        pins = json.loads(read("pins"))
+        del pins["script"]["bazelisk"]
+        with self.assertRaises(sbom.SbomError) as cm:
+            build(pins=pins)
+        self.assertEqual(
+            str(cm.exception),
+            "bazelisk: no entry in tools/sbom/pins.json; fix: add one under "
+            "\"script\" (purl); see tools/sbom/README.md")
+
+    def test_linked_repo_without_an_entry_says_the_whole_fix(self):
+        graph = read("graph") + "@@brand_x+//:lib\n"
+        with self.assertRaises(sbom.SbomError) as cm:
+            build(graph=graph)
+        self.assertEqual(
+            str(cm.exception),
+            "brand_x+ is linked into the dcfs binaries but has no entry under "
+            "'shipped' (or 'build_only') in tools/sbom/pins.json; fix: add it "
+            "under 'shipped' or 'build_only' there; see tools/sbom/README.md")
+
+    def test_pins_entry_the_graph_does_not_link_says_the_whole_fix(self):
+        pins = json.loads(read("pins"))
+        pins["shipped"]["ghostlib"] = {"version": "1.0", "commit": "0" * 40}
+        with self.assertRaises(sbom.SbomError) as cm:
+            build(pins=pins)
+        self.assertEqual(
+            str(cm.exception),
+            "ghostlib is listed in tools/sbom/pins.json but //dcfs:linked_deps "
+            "does not link it; fix: remove its entry from "
+            "tools/sbom/pins.json; see tools/sbom/README.md")
+
+    def test_shipped_module_in_bazel_dep_says_the_whole_fix(self):
+        linked = sorted(k for k in json.loads(read("pins"))["shipped"]
+                        if k + "+" in sbom.graph_repos(read("graph")))
+        pins = json.loads(read("pins"))
+        pins["bazel_dep"][linked[0]] = {"purl": "pkg:x/y", "kind": "x"}
+        with self.assertRaises(sbom.SbomError) as cm:
+            build(pins=pins)
+        self.assertEqual(
+            str(cm.exception),
+            f"{linked[0]} is shipped: remove it from 'bazel_dep' in "
+            "tools/sbom/pins.json; fix: delete that bazel_dep entry; see "
+            "tools/sbom/README.md")
+
+
 class Shipped(unittest.TestCase):
     """The shipped SBOM is what the Bazel graph of the binaries links."""
 
@@ -276,14 +324,25 @@ class Shipped(unittest.TestCase):
 
     def test_a_new_linked_repo_without_an_entry_fails(self):
         graph = read("graph") + "@@brand_new_lib+//lib:thing\n"
-        with self.assertRaisesRegex(sbom.SbomError, "brand_new_lib"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(graph=graph)
+        self.assertEqual(
+            str(cm.exception),
+            "brand_new_lib+ is linked into the dcfs binaries but has no entry "
+            "under 'shipped' (or 'build_only') in tools/sbom/pins.json; fix: "
+            "add it under 'shipped' or 'build_only' there; see "
+            "tools/sbom/README.md")
 
     def test_a_shipped_entry_nothing_links_fails(self):
         graph = "\n".join(l for l in read("graph").splitlines()
                           if not l.startswith("@@numactl+"))
-        with self.assertRaisesRegex(sbom.SbomError, "numactl"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(graph=graph)
+        self.assertEqual(
+            str(cm.exception),
+            "numactl is listed in tools/sbom/pins.json but //dcfs:linked_deps "
+            "does not link it; fix: remove its entry from "
+            "tools/sbom/pins.json; see tools/sbom/README.md")
 
     def test_shipped_entries_have_a_commit_and_a_github_purl(self):
         for c in build()["shipped"]["components"]:
@@ -319,8 +378,13 @@ class Shipped(unittest.TestCase):
     def test_a_module_in_both_scopes_fails(self):
         pins = self.pins()
         pins["bazel_dep"]["libfuse"] = {"purl": "pkg:github/libfuse/libfuse", "kind": "code"}
-        with self.assertRaisesRegex(sbom.SbomError, "libfuse"):
+        with self.assertRaises(sbom.SbomError) as cm:
             build(pins=pins)
+        self.assertEqual(
+            str(cm.exception),
+            "libfuse is shipped: remove it from 'bazel_dep' in "
+            "tools/sbom/pins.json; fix: delete that bazel_dep entry; see "
+            "tools/sbom/README.md")
 
     def test_shipped_pins_record_osv_coverage(self):
         for m, p in self.pins()["shipped"].items():

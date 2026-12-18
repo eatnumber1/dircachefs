@@ -44,11 +44,12 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
         problems = run_check(deny_text())
         self.assertIn(
             "banned symbol realpath referenced by %s: no paths after "
-            "startup; fix: remove the use from our code; a third-party use "
-            "takes an allow line in tools/banned_symbols.txt saying why it "
-            "does not break the rule, with a `Grows:` trailer on the commit "
-            "(docs/rules/process/test-weakening.md); a crash symbol (abort, "
-            "exit, __assert_fail, a fatal log) needs russ's approval"
+            "startup; fix: remove it from our code; a use that does not "
+            "break the rule (a syscalls wrapper, startup-only code, a "
+            "test-only wrapper, a third-party library) takes an allow line "
+            "in tools/banned_symbols.txt saying why, with a `Grows:` "
+            "trailer (docs/rules/process/test-weakening.md); a crash symbol "
+            "in dcfs's own code needs russ's approval (docs/style.md 1.6b)"
             % fixture_origin(), problems)
 
     def test_program_that_sleeps_fails_naming_the_no_timers_rule(self):
@@ -62,12 +63,13 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
         self.assertIn(
             "banned symbol nftw64 is in the linked binary but no scanned "
             "object references it (pulled in by the C or C++ runtime): no "
-            "paths after startup; fix: remove the use from our code; a "
-            "third-party use takes an allow line in tools/banned_symbols.txt "
-            "saying why it does not break the rule, with a `Grows:` trailer "
-            "on the commit (docs/rules/process/test-weakening.md); a crash "
-            "symbol (abort, exit, __assert_fail, a fatal log) needs russ's "
-            "approval", problems)
+            "paths after startup; fix: remove it from our code; a use that "
+            "does not break the rule (a syscalls wrapper, startup-only code, "
+            "a test-only wrapper, a third-party library) takes an allow line "
+            "in tools/banned_symbols.txt saying why, with a `Grows:` "
+            "trailer (docs/rules/process/test-weakening.md); a crash symbol "
+            "in dcfs's own code needs russ's approval (docs/style.md 1.6b)",
+            problems)
         allowed = run_check(deny_text() + "allow <runtime> nftw64 | test\n")
         self.assertFalse([p for p in allowed if "nftw64" in p], allowed)
         # Nothing references it, so no function can match a `via`.

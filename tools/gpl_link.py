@@ -336,10 +336,10 @@ def parse_ledger(text):
             problems.append(
                 "%s: %r is outside the label walk and no check keeps it "
                 "current (only %s); fix: if a label names it, set its walk to "
-                "label; if it is a sysroot library, add it to "
-                "OUTSIDE_LIBRARIES in tools/gpl_link.py, which "
-                "compare_ledger then keeps current for each static "
-                "binary; see docs/rules/licenses/gpl-no-linking.md"
+                "label; a sysroot library every fully static binary links goes "
+                "in OUTSIDE_LIBRARIES; any other needs the walk to find it; "
+                "see "
+                "docs/rules/licenses/gpl-no-linking.md"
                 % (where, fields[1], ", ".join(sorted(OUTSIDE_LIBRARIES))))
         elif fields[3] == "label" and fields[1] in OUTSIDE_LIBRARIES:
             problems.append(

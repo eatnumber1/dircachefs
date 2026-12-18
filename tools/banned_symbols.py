@@ -180,11 +180,12 @@ def uncovered(objdump, allows, origin, path, symbol, used):
 
 # The fix clause of a banned symbol's refusal: what a third-party use takes,
 # and which crash symbols russ must approve (the header of banned_symbols.txt).
-FIX = ("fix: remove the use from our code; a third-party use takes an "
-       "allow line in tools/banned_symbols.txt saying why it does not break "
-       "the rule, with a `Grows:` trailer on the commit "
-       "(docs/rules/process/test-weakening.md); a crash symbol (abort, exit, "
-       "__assert_fail, a fatal log) needs russ's approval")
+FIX = ("fix: remove it from our code; a use that does not break the rule "
+       "(a syscalls wrapper, startup-only code, a test-only wrapper, a "
+       "third-party library) takes an allow line in "
+       "tools/banned_symbols.txt saying why, with a `Grows:` trailer "
+       "(docs/rules/process/test-weakening.md); a crash symbol in dcfs's "
+       "own code needs russ's approval (docs/style.md 1.6b)")
 
 
 def check(nm, objdump, objects, binary, deny_text, used=None):

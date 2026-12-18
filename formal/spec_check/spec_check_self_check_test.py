@@ -61,6 +61,53 @@ class AcceptsGoodModulesTest(unittest.TestCase):
         self.assertEqual(run_check(pair("good", "RecordArgument")), [])
 
 
+def messages(p, name):
+    """The messages of the findings of `p` that name `name`."""
+    return [f.message for f in run_check(p) if f.name == name]
+
+
+class RefusalTextTest(unittest.TestCase):
+    """Each refusal's whole text, fix clause included: an author acts on it."""
+
+    def test_constant_no_value_says_the_whole_fix(self):
+        p = pair("bad", "ConstantsUnassigned")
+        self.assertEqual(messages(p, "B"), [
+            "constant B is assigned by neither `=` nor `<-` in %s; fix: "
+            "assign it a value in that configuration, or remove the constant "
+            "from the spec; see docs/rules/style/tla-conventions.md"
+            % p.config])
+
+    def test_config_name_no_module_declares_says_the_whole_fix(self):
+        p = pair("bad", "Dangling")
+        self.assertEqual(messages(p, "Ghost"), [
+            "%s names Ghost, which no module declares as a constant; fix: "
+            "declare or define it in the spec's modules, or remove the name "
+            "from the configuration; see docs/rules/style/tla-conventions.md"
+            % p.config])
+
+    def test_config_entry_the_checks_do_not_read_says_the_whole_fix(self):
+        p = pair("bad", "ModuleConstant")
+        self.assertEqual(messages(p, "Inner"), [
+            "%s uses Inner (module_constant), which the checks do not read; "
+            "fix: remove "
+            "that entry from the configuration; see "
+            "docs/rules/style/tla-conventions.md" % p.config])
+
+    def test_action_that_leaves_a_variable_out_says_the_whole_fix(self):
+        p = pair("bad", "FrameMissing")
+        self.assertEqual(messages(p, "y"), [
+            "action Bad does not prime y or list it in UNCHANGED; fix: prime "
+            "it in that action, or list it in its UNCHANGED"])
+
+    def test_orphan_property_says_the_whole_fix(self):
+        p = pair("bad", "Orphans")
+        self.assertEqual(messages(p, "Unchecked"), [
+            "Unchecked is an invariant or temporal property no configuration "
+            "checks and no definition a configuration reaches uses; fix: "
+            "name it on an INVARIANT or PROPERTY line of a configuration, or "
+            "delete the definition; see docs/rules/style/tla-conventions.md"])
+
+
 class ConstantsCheckTest(unittest.TestCase):
 
     def test_constant_no_config_value_names_is_found(self):
