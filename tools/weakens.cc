@@ -31,6 +31,7 @@
 #include "dcfs/status.h"
 #include "tools/command_runner.h"
 #include "tools/weakens_build.h"
+#include "tools/weakens_input_keys.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
 
@@ -1397,7 +1398,7 @@ absl::Status ElideSameTarget(CommandRunner &runner, const std::string &id,
       texts[std::move(path)] = std::move(text);
     }
   }
-  DropSameTarget(file, texts);
+  DropSameTarget(file, texts, InputKeysOf(WeakensInputKeyTable()));
   return absl::OkStatus();
 }
 

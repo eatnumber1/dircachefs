@@ -1,0 +1,33 @@
+# The inputs of a test that a `cmdline` of a BUILD target may change without
+# the weakens check (tools/weakens_build.cc) asking for a `Weakens:` trailer,
+# one line each:
+#   key | direction | why
+# key is a word `key=value` of the kernel command line of a guest test.
+# direction is `grows` (the value is a non-negative integer, and a change to a
+# larger one is free) or `gains` (the value is a comma-separated list, and a
+# change that keeps every element, adding some, is free). An element is
+# letters, digits and `_ - . :`, never empty (an empty list means every case
+# to the guests); an integer has no leading zero and is at most INT32_MAX;
+# the words of the cmdline keep their order. The check does not parse the
+# guest's reader of a key, so an element must be a plain name and a word
+# may not move: a reader that takes the last or the first word of a key, or
+# splits at `=`, would read a looser value than the one the check judged. why says what the
+# guest script does with the value, so that the claim can be read.
+# A line claims that a change of the value in its direction cannot make the
+# test check less: the same checks run over a bigger workload, or over every
+# case they ran before and more. Any other change of a cmdline is a finding,
+# as before: another value of a listed key, a key not listed (a seed, a
+# budget, a shard), a word added, dropped or renamed.
+# The table is compiled into the tool (tools/weakens_input_keys_gen.cc turns it
+# into a C++ array, and a line that does not fit fails the build), so the
+# history gate judges a range with the table of its base. Adding a line is a judgement the one review reads in
+# the diff, not a shrink-only list: read the guest script, and say in `why`
+# what you read.
+# Rule: docs/rules/process/test-weakening.md.
+# shrink-only: no
+stress_ops | grows | fsstress operations per process (guest/stress.sh, read only in random mode; fsstress -n, an int): more is a larger workload under the same checks
+stress_fsx_ops | grows | fsx operations (guest/stress.sh, read only in random mode; fsx -N): likewise
+dcfs_ace_kinds | gains | guest/fault_ace.sh runs `kind_<name>` for each element of KINDS in turn (`for kind in $KINDS`), each a set of sequences of its own: a known kind runs its sequences and the list only selects kinds; an unknown element fails the test (`command -v "kind_$kind" || fail`), so no element is ignored. An element is a plain name: no `=` or space
+dcfs_ace_sequences | gains | guest/fault_ace.sh mixed_sequences replays each comma-separated element as one sequence (`for ms_seq in $(cmdline dcfs_ace_sequences)`), none filtered: a known sequence runs, an element is `op:event:event:event`, no `=` or space
+dcfs_ace_count | grows | guest/fault_ace.sh mixed_sequences draws the sample with one awk stream: `srand(seed)`, then `for (i = 0; i < n; i++)` prints a sequence of `o[int(rand() * no) + 1]` and three events from `e[...]`; the seed and the lists are the same, so a larger n keeps the first n sequences and adds more
+dcfs_pynfs_codes | gains | third_party/pynfs/pynfs_runner.cc CmdlineCodes splits the word at commas and SelectPynfsRequest passes every element on; RunDifferentialTest runs each requested code or flag's tests in the plain and the dcfs phase, and none is subtracted: an element is a code or flag, no `=` or space

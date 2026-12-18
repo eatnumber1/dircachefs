@@ -27,6 +27,7 @@
 #include "tools/command_runner.h"
 #include "tools/test_needs_vocabulary.h"
 #include "tools/weakens_build.h"
+#include "tools/weakens_input_keys.h"
 #include "tools/weakens_skips.h"
 
 namespace dcfs {
@@ -4211,6 +4212,470 @@ TEST(WeakensSameTarget, LinesThatAreNoEnvEntryKeepTheirFindings) {
                        "@@ -8 +8 @@\n-        'abc\n+        'abd\n",
                        {});
   EXPECT_THAT(findings, Not(IsEmpty()));
+}
+
+// ---- Test inputs a cmdline may change (tools/weakens_input_keys.txt) --------
+
+// The line of the second literal of the cmdline, and the width of its
+// indent, as CmdlineTarget lays them out.
+constexpr int kPlainCmdlineLine = 4;
+constexpr int kComprehensionCmdlineLine = 5;
+constexpr size_t kPlainPad = 15;
+constexpr size_t kComprehensionPad = 19;
+
+// A test target whose `cmdline` is two literals joined, the second on a line
+// of its own, as test/qemu/BUILD.bazel writes the long ones: a plain target
+// (its cmdline on lines 3 and 4) or the target of a comprehension (lines 4
+// and 5).
+std::string CmdlineTarget(bool comprehension, std::string_view first,
+                          std::string_view second) {
+  std::string indent = comprehension ? "        " : "    ";
+  std::string call =
+      absl::StrCat(indent, "name = \"t\",\n", indent, "cmdline = (\"", first,
+                   "\" +\n", indent, "           \"", second, "\"),\n", indent,
+                   "size = \"medium\",\n");
+  if (comprehension) {
+    return absl::StrCat("[\n    qemu_test(\n", call,
+                        "    )\n    for fs in [\"a\"]\n]\n");
+  }
+  return absl::StrCat("qemu_test(\n", call, ")\n");
+}
+
+// The `git diff -U0` of the change of that cmdline.
+std::string CmdlineHunk(bool comprehension, std::string_view from_first,
+                        std::string_view from_second, std::string_view to_first,
+                        std::string_view to_second) {
+  std::string indent = comprehension ? "        " : "    ";
+  int line =
+      (comprehension ? kComprehensionCmdlineLine : kPlainCmdlineLine) - 1;
+  auto side = [&](std::string_view sign, std::string_view first,
+                  std::string_view second) {
+    return absl::StrCat(sign, indent, "cmdline = (\"", first, "\" +\n", sign,
+                        indent, "           \"", second, "\"),\n");
+  };
+  return absl::StrCat("@@ -", line, ",2 +", line, ",2 @@\n",
+                      side("-", from_first, from_second),
+                      side("+", to_first, to_second));
+}
+
+// The findings of a report, as it prints them (none: empty).
+std::string FindingsOf(const absl::StatusOr<WeakensReport> &report) {
+  if (!report.ok()) return absl::StrCat("no report: ", report.status());
+  if (report->commits.empty()) return "";
+  std::string text = FormatWeakensReport(*report);
+  size_t first = text.find("  changed expected value");
+  return text.substr(first, text.find("fix: ") - first);
+}
+
+// The findings of the change of a cmdline, as the report prints them.
+std::string CmdlineFindingText(bool comprehension, std::string_view from_first,
+                               std::string_view from_second,
+                               std::string_view to_first,
+                               std::string_view to_second) {
+  return FindingsOf(SameTargetReport(
+      CmdlineTarget(comprehension, from_first, from_second),
+      CmdlineTarget(comprehension, to_first, to_second),
+      CmdlineHunk(comprehension, from_first, from_second, to_first, to_second),
+      {}));
+}
+
+TEST(WeakensInputs, TheRefusedCaseOfTheTimeTravelStressTestIsNoFinding) {
+  EXPECT_EQ(CmdlineFindingText(false,
+                               "stress_seed=1 stress_fsx_seed=1 "
+                               "stress_ops=60 ",
+                               "stress_fsx_ops=600",
+                               "stress_seed=1 stress_fsx_seed=1 "
+                               "stress_ops=250 ",
+                               "stress_fsx_ops=2500"),
+            "");
+}
+
+TEST(WeakensInputs, AGrownValueIsNoFindingInAPlainOrAComprehensionTarget) {
+  for (bool comprehension : {false, true}) {
+    EXPECT_EQ(CmdlineFindingText(comprehension, "stress_seed=1 stress_ops=60 ",
+                                 "stress_fsx_ops=600",
+                                 "stress_seed=1 stress_ops=250 ",
+                                 "stress_fsx_ops=2500"),
+              "")
+        << comprehension;
+  }
+}
+
+// What the report prints of a finding on the quoted second line of the
+// cmdline of CmdlineTarget, changed from `from` to `to`.
+std::string Printed(bool comprehension, std::string_view from,
+                    std::string_view to) {
+  std::string pad(comprehension ? kComprehensionPad : kPlainPad, ' ');
+  return absl::StrCat(
+      "  changed expected value at t/BUILD.bazel:",
+      comprehension ? kComprehensionCmdlineLine : kPlainCmdlineLine, "\n    - ",
+      pad, "\"", from, "\"),\n    + ", pad, "\"", to, "\"),\n");
+}
+
+TEST(WeakensInputs, AShrunkValueIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=250 ", "stress_fsx_ops=2500",
+                               "stress_ops=60 ", "stress_fsx_ops=600"),
+            Printed(false, "stress_fsx_ops=2500", "stress_fsx_ops=600"));
+}
+
+TEST(WeakensInputs, AGrownValueThatIsNoIntegerIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(true, "stress_ops=60 ", "stress_fsx_ops=2500",
+                               "stress_ops=60 ", "stress_fsx_ops=many"),
+            Printed(true, "stress_fsx_ops=2500", "stress_fsx_ops=many"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=x",
+                               "stress_ops=60 ", "stress_fsx_ops=2500"),
+            Printed(false, "stress_fsx_ops=x", "stress_fsx_ops=2500"));
+}
+
+TEST(WeakensInputs, AKeyNotInTheTableChangedIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ", "stress_seed=1",
+                               "stress_ops=60 ", "stress_seed=2"),
+            Printed(false, "stress_seed=1", "stress_seed=2"));
+}
+
+TEST(WeakensInputs, AWordDroppedOrAddedIsAFinding) {
+  // A word dropped: the quoted line changes, and the check says so as ever.
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_ops=60 ",
+                         "stress_fsx_ops=600 stress_seed=1", "stress_ops=60 ",
+                         "stress_fsx_ops=600"),
+      Printed(false, "stress_fsx_ops=600 stress_seed=1", "stress_fsx_ops=600"));
+  // A word added to the value of a grown key: today's rule, a finding.
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=600",
+                         "stress_ops=250 ", "stress_fsx_ops=2500 stress_new=1"),
+      Printed(false, "stress_fsx_ops=600", "stress_fsx_ops=2500 stress_new=1"));
+}
+
+TEST(WeakensInputs, AKeyRenamedOrADuplicatedKeyIsAFinding) {
+  EXPECT_THAT(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=600",
+                                 "stress_ops=60 ", "stress_fsx_opz=2500"),
+              Not(IsEmpty()));
+  EXPECT_THAT(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=600",
+                                 "stress_ops=60 ",
+                                 "stress_fsx_ops=2500 stress_fsx_ops=3000"),
+              Not(IsEmpty()));
+}
+
+TEST(WeakensInputs, OneFreeKeyAndOneThatShrankStillMakeTheFinding) {
+  EXPECT_EQ(CmdlineFindingText(true, "stress_ops=60 ", "stress_fsx_ops=2500",
+                               "stress_ops=250 ", "stress_fsx_ops=600"),
+            Printed(true, "stress_fsx_ops=2500", "stress_fsx_ops=600"));
+}
+
+TEST(WeakensInputs, AListThatGainsAnElementIsNoFindingAndOneThatLosesIsOne) {
+  for (bool comprehension : {false, true}) {
+    EXPECT_EQ(
+        CmdlineFindingText(comprehension, "dcfs_ace_count=20 ",
+                           "dcfs_ace_sequences=a:b,c:d", "dcfs_ace_count=20 ",
+                           "dcfs_ace_sequences=c:d,e:f,a:b"),
+        "")
+        << comprehension;
+  }
+  EXPECT_EQ(CmdlineFindingText(
+                false, "dcfs_ace_count=20 ", "dcfs_ace_sequences=a:b,c:d",
+                "dcfs_ace_count=20 ", "dcfs_ace_sequences=a:b,e:f"),
+            Printed(false, "dcfs_ace_sequences=a:b,c:d",
+                    "dcfs_ace_sequences=a:b,e:f"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "dcfs_ace_count=20 ", "dcfs_ace_kinds=one,pair",
+                         "dcfs_ace_count=20 ", "dcfs_ace_kinds=one,pair,split"),
+      "");
+  EXPECT_THAT(CmdlineFindingText(false, "dcfs_ace_count=20 ",
+                                 "dcfs_ace_kinds=one,pair,split",
+                                 "dcfs_ace_count=20 ", "dcfs_ace_kinds=one"),
+              Not(IsEmpty()));
+}
+
+TEST(WeakensInputs, AWordWithNoValueKeptIsNoFinding) {
+  EXPECT_EQ(
+      CmdlineFindingText(false, "verbose stress_ops=60 ", "stress_fsx_ops=600",
+                         "verbose stress_ops=250 ", "stress_fsx_ops=2500"),
+      "");
+}
+
+TEST(WeakensInputs, AValueThatIsNoPlainIntegerIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=-5",
+                               "stress_ops=60 ", "stress_fsx_ops=2500"),
+            Printed(false, "stress_fsx_ops=-5", "stress_fsx_ops=2500"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=+600",
+                               "stress_ops=60 ", "stress_fsx_ops=2500"),
+            Printed(false, "stress_fsx_ops=+600", "stress_fsx_ops=2500"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ", "stress_fsx_ops=600",
+                               "stress_ops=60 ", "stress_fsx_ops=+2500"),
+            Printed(false, "stress_fsx_ops=600", "stress_fsx_ops=+2500"));
+}
+
+TEST(WeakensInputs, AKeyTwiceBeforeIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_ops=60 ",
+                               "stress_fsx_ops=600 stress_fsx_ops=700",
+                               "stress_ops=60 ", "stress_fsx_ops=2500"),
+            Printed(false, "stress_fsx_ops=600 stress_fsx_ops=700",
+                    "stress_fsx_ops=2500"));
+}
+
+// A cmdline of two literals joined by a `+` that ends its line, with no
+// bracket round them, is read whole, but its second line is in no attribute
+// the check can place: that line keeps its finding.
+TEST(WeakensInputs, ALiteralContinuedAfterAPlusWithNoBracketKeepsItsFinding) {
+  std::string before =
+      "qemu_test(\n    name = \"t\",\n    cmdline = \"stress_ops=60 \" +\n"
+      "              \"stress_fsx_ops=600\",\n)\n";
+  std::string after =
+      "qemu_test(\n    name = \"t\",\n    cmdline = \"stress_ops=250 \" +\n"
+      "              \"stress_fsx_ops=2500\",\n)\n";
+  EXPECT_EQ(FindingsOf(SameTargetReport(
+                before, after,
+                "@@ -3,2 +3,2 @@\n-    cmdline = \"stress_ops=60 \" +\n"
+                "-              \"stress_fsx_ops=600\",\n"
+                "+    cmdline = \"stress_ops=250 \" +\n"
+                "+              \"stress_fsx_ops=2500\",\n",
+                {})),
+            "  changed expected value at t/BUILD.bazel:4\n"
+            "    -               \"stress_fsx_ops=600\",\n"
+            "    +               \"stress_fsx_ops=2500\",\n");
+}
+
+TEST(WeakensInputs, ACmdlineThatNeverClosesKeepsItsFinding) {
+  std::string before =
+      "qemu_test(\n    name = \"t\",\n    cmdline = (\"stress_ops=60 \" +\n"
+      "               \"stress_fsx_ops=600\"\n";
+  std::string after =
+      "qemu_test(\n    name = \"t\",\n    cmdline = (\"stress_ops=250 \" +\n"
+      "               \"stress_fsx_ops=2500\"\n";
+  EXPECT_EQ(FindingsOf(SameTargetReport(
+                before, after,
+                "@@ -3,2 +3,2 @@\n-    cmdline = (\"stress_ops=60 \" +\n"
+                "-               \"stress_fsx_ops=600\"\n"
+                "+    cmdline = (\"stress_ops=250 \" +\n"
+                "+               \"stress_fsx_ops=2500\"\n",
+                {})),
+            "  changed expected value at t/BUILD.bazel:4\n"
+            "    -                \"stress_fsx_ops=600\"\n"
+            "    +                \"stress_fsx_ops=2500\"\n");
+}
+
+// A grown cmdline frees only its own lines: another change of the same hunk
+// keeps its finding.
+TEST(WeakensInputs, ATagAddedBesideAGrownCmdlineKeepsItsFinding) {
+  std::string before =
+      CmdlineTarget(false, "stress_ops=60 ", "stress_fsx_ops=600");
+  std::string after = absl::StrReplaceAll(
+      CmdlineTarget(false, "stress_ops=250 ", "stress_fsx_ops=2500"),
+      {{"    size", "    tags = [\"manual\"],\n    size"}});
+  EXPECT_EQ(FindingsOf(SameTargetReport(
+                before, after,
+                absl::StrCat(
+                    CmdlineHunk(false, "stress_ops=60 ", "stress_fsx_ops=600",
+                                "stress_ops=250 ", "stress_fsx_ops=2500"),
+                    "@@ -4,0 +5 @@\n+    tags = [\"manual\"],\n"),
+                {})),
+            "  changed expected value at t/BUILD.bazel:5\n"
+            "    - \n"
+            "    +     tags = [\"manual\"],\n");
+}
+
+// A target renamed in the hunk of its grown cmdline is no pair of the old
+// one: the cmdline is read as before.
+TEST(WeakensInputs, ARenamedTargetWithAGrownCmdlineKeepsItsFinding) {
+  std::string before =
+      CmdlineTarget(false, "stress_ops=60 ", "stress_fsx_ops=600");
+  std::string after = absl::StrReplaceAll(
+      CmdlineTarget(false, "stress_ops=250 ", "stress_fsx_ops=2500"),
+      {{"\"t\"", "\"u\""}});
+  EXPECT_EQ(FindingsOf(SameTargetReport(
+                before, after,
+                absl::StrCat("@@ -2,3 +2,3 @@\n-    name = \"t\",\n",
+                             "-    cmdline = (\"stress_ops=60 \" +\n",
+                             "-               \"stress_fsx_ops=600\"),\n",
+                             "+    name = \"u\",\n",
+                             "+    cmdline = (\"stress_ops=250 \" +\n",
+                             "+               \"stress_fsx_ops=2500\"),\n"),
+                {})),
+            Printed(false, "stress_fsx_ops=600", "stress_fsx_ops=2500"));
+}
+
+// A value with a variable in it is not read: today's rule. Only the second
+// line is judged (it is the line that ends the attribute), and it is the one
+// grown: the first line, with the variable, is the same on both sides.
+TEST(WeakensInputs, ALineThatIsNoPlainCmdlineKeepsItsFinding) {
+  std::string before =
+      "qemu_test(\n    name = \"t\",\n    cmdline = (prefix + \"stress_ops=60 "
+      "\" +\n"
+      "               \"stress_fsx_ops=600\"),\n)\n";
+  std::string after =
+      "qemu_test(\n    name = \"t\",\n    cmdline = (prefix + \"stress_ops=60 "
+      "\" +\n"
+      "               \"stress_fsx_ops=2500\"),\n)\n";
+  EXPECT_EQ(
+      FindingsOf(SameTargetReport(before, after,
+                                  "@@ -4 +4 @@\n"
+                                  "-               \"stress_fsx_ops=600\"),\n"
+                                  "+               \"stress_fsx_ops=2500\"),\n",
+                                  {})),
+      "  changed expected value at t/BUILD.bazel:4\n"
+      "    -                \"stress_fsx_ops=600\"),\n"
+      "    +                \"stress_fsx_ops=2500\"),\n");
+}
+
+// The check does not parse the guests' readers, so the words are read in
+// order and a list element is a plain name: `=` in it could make a word.
+TEST(WeakensInputs, AnElementThatHoldsAnEqualsSignIsAFinding) {
+  EXPECT_EQ(
+      CmdlineFindingText(false, "dcfs_ace_seed=1 ",
+                         "dcfs_ace_kinds=mixed dcfs_ace_count=120",
+                         "dcfs_ace_seed=1 ",
+                         "dcfs_ace_kinds=mixed dcfs_ace_count=120,"
+                         "dcfs_ace_count=1"),
+      Printed(false, "dcfs_ace_kinds=mixed dcfs_ace_count=120",
+              "dcfs_ace_kinds=mixed dcfs_ace_count=120,dcfs_ace_count=1"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "dcfs_ace_seed=1 ",
+                         "dcfs_ace_kinds=mixed,a=b dcfs_ace_count=20",
+                         "dcfs_ace_seed=1 ",
+                         "dcfs_ace_kinds=mixed,a=b,one dcfs_ace_count=20"),
+      Printed(false, "dcfs_ace_kinds=mixed,a=b dcfs_ace_count=20",
+              "dcfs_ace_kinds=mixed,a=b,one dcfs_ace_count=20"));
+}
+
+TEST(WeakensInputs, AReorderOfTheWordsIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ",
+                               "dcfs_ace_kinds=mixed dcfs_ace_count=20",
+                               "dcfs_ace_seed=1 ",
+                               "dcfs_ace_count=20 dcfs_ace_kinds=mixed"),
+            Printed(false, "dcfs_ace_kinds=mixed dcfs_ace_count=20",
+                    "dcfs_ace_count=20 dcfs_ace_kinds=mixed"));
+}
+
+// An empty list means every case to the consumers of the three keys, so an
+// empty list or element is no list that gains.
+TEST(WeakensInputs, AnEmptyListOrElementIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=",
+                               "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=,LOCK1"),
+            Printed(false, "dcfs_pynfs_codes=", "dcfs_pynfs_codes=,LOCK1"));
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=",
+                               "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=LOCK1"),
+            Printed(false, "dcfs_pynfs_codes=", "dcfs_pynfs_codes=LOCK1"));
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,",
+                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,,pair"),
+            Printed(false, "dcfs_ace_kinds=one,", "dcfs_ace_kinds=one,,pair"));
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one",
+                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,pair,"),
+            Printed(false, "dcfs_ace_kinds=one", "dcfs_ace_kinds=one,pair,"));
+}
+
+TEST(WeakensInputs, AListKeyAddedToACmdlineIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_count=20",
+                               "dcfs_ace_seed=1 ",
+                               "dcfs_ace_count=20 dcfs_pynfs_codes=LOCK1"),
+            Printed(false, "dcfs_ace_count=20",
+                    "dcfs_ace_count=20 dcfs_pynfs_codes=LOCK1"));
+}
+
+// fsstress reads -n with atoi into an int and fsx's getnum reads a leading
+// 0 as octal: a value past INT32_MAX or with a leading zero is no growth.
+TEST(WeakensInputs, AGrownValueOutsideAnIntOrWithALeadingZeroIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ", "stress_ops=2147483647"),
+            "");
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ",
+                               "stress_ops=2305843009213693999"),
+            Printed(false, "stress_ops=60", "stress_ops=2305843009213693999"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ", "stress_ops=2147483648"),
+            Printed(false, "stress_ops=60", "stress_ops=2147483648"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=2147483648",
+                         "stress_fsx_ops=600 ", "stress_ops=2147483649"),
+      Printed(false, "stress_ops=2147483648", "stress_ops=2147483649"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ", "stress_ops=0700"),
+            Printed(false, "stress_ops=60", "stress_ops=0700"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=060",
+                               "stress_fsx_ops=600 ", "stress_ops=250"),
+            Printed(false, "stress_ops=060", "stress_ops=250"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=0",
+                               "stress_fsx_ops=600 ", "stress_ops=250"),
+            "");
+}
+
+// The characters of an element, and a word that has a value on one side only.
+TEST(WeakensInputs, AnElementOfThePlainCharactersIsFreeAndAnyOtherIsNot) {
+  EXPECT_EQ(
+      CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a_b-c.d:E9",
+                         "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a_b-c.d:E9,one"),
+      "");
+  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a/b",
+                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a/b,one"),
+            Printed(false, "dcfs_ace_kinds=a/b", "dcfs_ace_kinds=a/b,one"));
+}
+
+TEST(WeakensInputs, AWordThatGainsOrLosesItsValueIsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops",
+                               "stress_fsx_ops=600 ", "stress_ops=250"),
+            Printed(false, "stress_ops", "stress_ops=250"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ", "stress_ops"),
+            Printed(false, "stress_ops=60", "stress_ops"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=",
+                               "stress_fsx_ops=600 ", "stress_ops=250"),
+            Printed(false, "stress_ops=", "stress_ops=250"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_fsx_ops=600 ", "stress_ops=60",
+                               "stress_fsx_ops=600 ", "stress_ops=12345678901"),
+            Printed(false, "stress_ops=60", "stress_ops=12345678901"));
+}
+
+TEST(WeakensInputs, TheTableInForceNamesTheInputsItClaims) {
+  InputKeys keys = InputKeysOf(WeakensInputKeyTable());
+  EXPECT_EQ(keys.size(), 6);
+  EXPECT_EQ(keys.at("stress_ops"), InputDirection::kGrows);
+  EXPECT_EQ(keys.at("stress_fsx_ops"), InputDirection::kGrows);
+  EXPECT_EQ(keys.at("dcfs_ace_count"), InputDirection::kGrows);
+  EXPECT_EQ(keys.at("dcfs_ace_kinds"), InputDirection::kGains);
+  EXPECT_EQ(keys.at("dcfs_ace_sequences"), InputDirection::kGains);
+  EXPECT_EQ(keys.at("dcfs_pynfs_codes"), InputDirection::kGains);
+}
+
+TEST(WeakensInputs, TheAceCountGrowsFreelyAndShrinksAsAFinding) {
+  EXPECT_EQ(
+      CmdlineFindingText(false, "dcfs_ace_kinds=mixed ", "dcfs_ace_count=20",
+                         "dcfs_ace_kinds=mixed ", "dcfs_ace_count=120"),
+      "");
+  EXPECT_EQ(
+      CmdlineFindingText(true, "dcfs_ace_kinds=mixed ", "dcfs_ace_count=120",
+                         "dcfs_ace_kinds=mixed ", "dcfs_ace_count=20"),
+      Printed(true, "dcfs_ace_count=120", "dcfs_ace_count=20"));
+}
+
+TEST(WeakensInputs, ThePynfsCodesGainFreelyAndLoseAsAFinding) {
+  EXPECT_EQ(CmdlineFindingText(
+                false, "dcfs_pynfs_count=1 ", "dcfs_pynfs_codes=LOCK1,LOCK3",
+                "dcfs_pynfs_count=1 ", "dcfs_pynfs_codes=LOCK3,LOCK1,LKT2f"),
+            "");
+  EXPECT_EQ(
+      CmdlineFindingText(true, "dcfs_pynfs_count=1 ",
+                         "dcfs_pynfs_codes=LOCK1,LOCK3", "dcfs_pynfs_count=1 ",
+                         "dcfs_pynfs_codes=LOCK1"),
+      Printed(true, "dcfs_pynfs_codes=LOCK1,LOCK3", "dcfs_pynfs_codes=LOCK1"));
+}
+
+// A list before the cmdline in the same call does not hide it.
+TEST(WeakensInputs, ACmdlineAfterAListOfItsTargetIsRead) {
+  std::string before =
+      "qemu_test(\n    name = \"t\",\n    tags = [\n        \"x\",\n    ],\n"
+      "    cmdline = (\"stress_ops=60 \" +\n"
+      "               \"stress_fsx_ops=600\"),\n)\n";
+  std::string after =
+      absl::StrReplaceAll(before, {{"=60", "=250"}, {"=600", "=2500"}});
+  EXPECT_EQ(FindingsOf(SameTargetReport(
+                before, after,
+                "@@ -6,2 +6,2 @@\n-    cmdline = (\"stress_ops=60 \" +\n"
+                "-               \"stress_fsx_ops=600\"),\n"
+                "+    cmdline = (\"stress_ops=250 \" +\n"
+                "+               \"stress_fsx_ops=2500\"),\n",
+                {})),
+            "");
 }
 
 }  // namespace

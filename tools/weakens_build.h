@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_WEAKENS_BUILD_H_
 #define DCFS_TOOLS_WEAKENS_BUILD_H_
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "tools/weakens.h"
+#include "tools/weakens_input_keys.h"
 
 namespace dcfs {
 
@@ -74,7 +76,22 @@ inline constexpr std::string_view kAtParent = "^";
 // DropSameTarget then removes each such pair from the hunks.
 std::vector<std::string> SameTargetFiles(const FileDiff &file,
                                          const FileTexts &texts);
-void DropSameTarget(FileDiff &file, const FileTexts &texts);
+
+// The test inputs a `cmdline` may change without loosening the test, from
+// tools/weakens_input_keys.txt (weakens_input_keys.h): key to the direction
+// of a free change. A change of any other key is a finding, as is any other
+// change of the line (a word added, dropped or renamed). A cmdline written on
+// one line is not read by this check: only the lines of a cmdline of literals
+// joined by `+` that the text check judges are.
+using InputKeys = absl::flat_hash_map<std::string, InputDirection>;
+
+// The table `entries` as a map.
+InputKeys InputKeysOf(std::span<const InputKey> entries);
+
+// DropSameTarget also removes the lines of a `cmdline` attribute whose
+// changes `keys` all free (InputKeys).
+void DropSameTarget(FileDiff &file, const FileTexts &texts,
+                    const InputKeys &keys);
 
 }  // namespace dcfs
 

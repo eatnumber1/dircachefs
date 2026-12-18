@@ -598,6 +598,28 @@ whole) only when all of these hold:
   not hide a looser one. Only lines that normalize alike pair: a changed
   EXPECT_/ASSERT_ macro or Python assert method pairs (their names normalize
   alike), but a changed matcher or other name pairs with nothing.
+- **A grown input.** A `cmdline` of a BUILD target (also split over
+  adjacent literals and lines) whose value is only literals joined by `+`
+  is free when it differs from the old one only in values of keys listed in
+  `tools/weakens_input_keys.txt`, each changed in its direction: `grows` (a
+  non-negative integer, with no leading zero and at most 2147483647, that
+  becomes a larger one) or `gains` (a comma-separated list of names of
+  letters, digits and `_ - . :`, none empty, that keeps every element and
+  adds some). The words keep their order. A key not
+  in the table, a value changed the other way, a word added, dropped or
+  renamed, a key twice and a value built with `%` or a variable are
+  findings as before. A cmdline written on one line is not read by this
+  check (the text check judges only a quoted line of its own, as the
+  second literal of a split cmdline; row F1603 will read it as the test's
+  args). The table is turned into a C++ array when the tool is built, and
+  a line that does not fit `key | direction | why`, an unknown direction
+  or a key twice fails that build, so the history gate judges a range with
+  its base's table. A line of it claims that a change in its direction
+  cannot make the test check less (a larger workload under the same
+  checks, or more cases beside the same ones); adding a line is a
+  judgement the one review reads, not a shrink-only list (russ,
+  2026-12-19: "Please tell Mechanization so it can fix the false-positive
+  weakening check").
 
 **Who judges** (russ, 2026-11-27, to Main: "In the future, test weakening
 must go to you, and _may_ go to me subject to your judgement, *except* for

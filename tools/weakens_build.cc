@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,11 +17,13 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "tools/weakens.h"
+#include "tools/weakens_input_keys.h"
 
 namespace dcfs {
 namespace {
@@ -1068,6 +1072,219 @@ void PairHunk(Matcher &matcher, const std::vector<DiffHunkLine> &lines,
   }
 }
 
+// ---- Inputs that may only grow ------------------------------------------
+
+// A `cmdline = ...` attribute of a test target (the kernel command line of a
+// guest test), read whole whatever the lines it is split over: the literals
+// joined, and the name expression of its target.
+struct Cmdline {
+  std::string value;
+  std::string name;
+};
+
+// Whether `code`, the code of a cmdline's lines with literals blanked, is
+// nothing but the attribute's name, `=`, brackets, `,`, `+` and literals:
+// no variable, `%` or call stands in the value.
+bool IsPlainCmdlineCode(std::string_view code) {
+  std::string rest = absl::StrReplaceAll(code, {{"cmdline", ""}, {"\"\"", ""}});
+  return rest.find_first_not_of(" \t=(),+") == std::string::npos;
+}
+
+// Whether the attribute that a line of `text` ends, at bracket `depth` (1 is
+// the call's own level), is over: the depth is back at the call's and the
+// line does not end in a `+`.
+bool EndsAttribute(std::string_view text, int depth) {
+  return depth <= 1 && !absl::StripTrailingAsciiWhitespace(text).ends_with('+');
+}
+
+// The state of the read of the `cmdline` of a call, line by line.
+struct CmdlineScan {
+  Cmdline cmdline;
+  std::string code;
+  size_t first = 0;
+  int depth = 0;
+  bool inside = false;
+
+  // Reads line `at` (`text` its code from the call's opening, `line` its
+  // literals); whether the attribute ends there.
+  bool Feed(size_t at, const Code &line, std::string_view text) {
+    if (!inside && depth == 1 && AssignedName(text) == "cmdline") {
+      inside = true;
+      first = at;
+    }
+    if (inside) {
+      code += text;
+      for (const std::string &s : line.strings) cmdline.value += s;
+    }
+    depth += BracketBalance(text);
+    return inside && EndsAttribute(text, depth);
+  }
+};
+
+// The `cmdline` attribute that holds line `number` (1-based) of `contents`,
+// or none when the call never closes after it or its value is not plain
+// literals joined by `+`. The attribute is found from the call's opening,
+// as the first `cmdline =` at the call's own level, and read to the line
+// that ends it.
+std::optional<Cmdline> CmdlineAt(std::string_view contents, int number) {
+  if (PlaceOf(contents, number).attribute != "cmdline") return std::nullopt;
+  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
+  std::pair<size_t, size_t> open = CallOpen(lines, number);
+  CmdlineScan scan;
+  for (size_t at = open.first; at < lines.size(); ++at) {
+    Code line = Strip(lines[at]);
+    if (!scan.Feed(at, line, CallText(line, at, open))) continue;
+    scan.cmdline.name = CallName(contents, static_cast<int>(scan.first) + 1);
+    return IsPlainCmdlineCode(scan.code) ? std::optional<Cmdline>(scan.cmdline)
+                                         : std::nullopt;
+  }
+  return std::nullopt;
+}
+
+// A word of a cmdline value: its key, its text after `=` and whether it has
+// one.
+struct CmdlineWord {
+  std::string key;
+  std::string text;
+  bool has_value = false;
+
+  bool operator==(const CmdlineWord &) const = default;
+};
+
+// The words of a cmdline value in order; none when a key stands twice. The
+// order is part of the value: the check does not parse the guests' readers.
+std::optional<std::vector<CmdlineWord>> WordsOf(std::string_view value) {
+  std::vector<CmdlineWord> words;
+  absl::flat_hash_set<std::string> keys;
+  for (std::string_view word :
+       absl::StrSplit(value, absl::ByAnyChar(" \t"), absl::SkipEmpty())) {
+    size_t equals = word.find('=');
+    CmdlineWord parsed{.key = std::string(word.substr(0, equals))};
+    if (equals != std::string_view::npos) {
+      parsed.text = std::string(word.substr(equals + 1));
+      parsed.has_value = true;
+    }
+    if (!keys.insert(parsed.key).second) return std::nullopt;
+    words.push_back(std::move(parsed));
+  }
+  return words;
+}
+
+// Whether `number` is a plain decimal integer a guest tool reads as it is:
+// digits only, no leading zero (fsx's getnum reads one as octal) and at most
+// INT32_MAX (fsstress reads -n with atoi into an int); its value in `value`.
+bool IsPlainCount(std::string_view number, int32_t &value) {
+  return !number.empty() &&
+         number.find_first_not_of("0123456789") == std::string_view::npos &&
+         (number == "0" || number.front() != '0') &&
+         absl::SimpleAtoi(number, &value);
+}
+
+// Whether `to` is `from`, a plain count, made larger.
+bool IsGrown(std::string_view from, std::string_view to) {
+  int32_t before = 0;
+  int32_t after = 0;
+  return IsPlainCount(from, before) && IsPlainCount(to, after) &&
+         after > before;
+}
+
+// Whether `element` is a name the guests read as one list element: letters,
+// digits and `_ - . :`, no `=` or space that would make it a word of its own
+// (fault_ace.sh and pynfs_runner.cc split the value at commas only).
+bool IsListElement(std::string_view element) {
+  return !element.empty() && std::ranges::all_of(element, [](char c) {
+    return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
+           c == '-' || c == '.' || c == ':';
+  });
+}
+
+// Whether the comma-separated list `to` has every element of `from` (each as
+// often as `from` has it): the list gains elements, loses none. An empty list
+// or element means every case to the consumers, so a list with one is no list
+// that gains.
+bool IsGained(std::string_view from, std::string_view to) {
+  absl::flat_hash_map<std::string_view, int> kept;
+  for (std::string_view element : absl::StrSplit(to, ',')) {
+    if (!IsListElement(element)) return false;
+    ++kept[element];
+  }
+  for (std::string_view element : absl::StrSplit(from, ',')) {
+    if (!IsListElement(element) || --kept[element] < 0) return false;
+  }
+  return true;
+}
+
+// Whether the value of a key changed from `from` to `to` in its table
+// direction.
+bool IsFreeChange(InputDirection direction, std::string_view from,
+                  std::string_view to) {
+  return direction == InputDirection::kGrows ? IsGrown(from, to)
+                                             : IsGained(from, to);
+}
+
+// Whether cmdline value `to` is `from` with only values of keys of the table
+// changed, each in its direction: the same words in the same order, none
+// added, dropped or renamed, a key that stands twice no word to read.
+bool InputsFree(std::string_view from, std::string_view to,
+                const InputKeys &keys) {
+  std::optional<std::vector<CmdlineWord>> before = WordsOf(from);
+  std::optional<std::vector<CmdlineWord>> after = WordsOf(to);
+  if (!before || !after || before->size() != after->size()) return false;
+  for (size_t i = 0; i < before->size(); ++i) {
+    const CmdlineWord &was = (*before)[i];
+    const CmdlineWord &now = (*after)[i];
+    if (was == now) continue;
+    auto direction = keys.find(was.key);
+    if (was.key != now.key || !was.has_value || !now.has_value ||
+        direction == keys.end() ||
+        !IsFreeChange(direction->second, was.text, now.text)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The cmdline each line of `hunk` is in (an empty name for a line in none,
+// or in one of no name that pairs).
+std::vector<Cmdline> HunkCmdlines(const FileDiff &file, const DiffHunk &hunk) {
+  std::vector<Cmdline> at;
+  for (const DiffHunkLine &line : hunk.lines) {
+    bool added = line.marker == '+';
+    std::optional<Cmdline> cmdline =
+        CmdlineAt(added ? file.new_contents : file.old_contents,
+                  added ? line.new_line : line.old_line);
+    at.push_back(cmdline.value_or(Cmdline{}));
+  }
+  return at;
+}
+
+// Marks the lines of `lines` that are in the cmdline of the target `name`.
+void MarkCmdlines(const std::vector<Cmdline> &at, std::string_view name,
+                  std::vector<bool> &paired) {
+  for (size_t k = 0; k < at.size(); ++k) {
+    if (at[k].name == name) paired[k] = true;
+  }
+}
+
+// Marks in `paired` the lines of each cmdline of a hunk that its target
+// changes only in the free way (InputsFree).
+void MarkFreeInputs(const FileDiff &file, const InputKeys &keys,
+                    std::vector<std::vector<bool>> &paired) {
+  for (size_t h = 0; h < file.hunks.size(); ++h) {
+    const std::vector<DiffHunkLine> &lines = file.hunks[h].lines;
+    std::vector<Cmdline> at = HunkCmdlines(file, file.hunks[h]);
+    for (size_t i = 0; i < lines.size(); ++i) {
+      for (size_t j = 0; j < lines.size(); ++j) {
+        bool pair = lines[i].marker == '-' && lines[j].marker == '+' &&
+                    !at[i].name.empty() && at[i].name == at[j].name;
+        if (pair && InputsFree(at[i].value, at[j].value, keys)) {
+          MarkCmdlines(at, at[i].name, paired[h]);
+        }
+      }
+    }
+  }
+}
+
 // For each line of each hunk of `file`, whether it is half of a pair that
 // says the same: the removed and the added line.
 std::vector<std::vector<bool>> SamePairs(const FileDiff &file,
@@ -1092,9 +1309,11 @@ std::vector<std::string> SameTargetFiles(const FileDiff &file,
   return paths;
 }
 
-void DropSameTarget(FileDiff &file, const FileTexts &texts) {
+void DropSameTarget(FileDiff &file, const FileTexts &texts,
+                    const InputKeys &keys) {
   Wanted wanted;
   std::vector<std::vector<bool>> paired = SamePairs(file, texts, wanted);
+  MarkFreeInputs(file, keys, paired);
   for (size_t h = 0; h < file.hunks.size(); ++h) {
     std::vector<DiffHunkLine> kept;
     for (size_t i = 0; i < file.hunks[h].lines.size(); ++i) {
@@ -1102,6 +1321,14 @@ void DropSameTarget(FileDiff &file, const FileTexts &texts) {
     }
     file.hunks[h].lines = std::move(kept);
   }
+}
+
+InputKeys InputKeysOf(std::span<const InputKey> entries) {
+  InputKeys keys;
+  for (const InputKey &entry : entries) {
+    keys.emplace(std::string(entry.key), entry.direction);
+  }
+  return keys;
 }
 
 namespace {
