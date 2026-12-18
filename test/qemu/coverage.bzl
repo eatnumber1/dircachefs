@@ -19,7 +19,6 @@ E2E_COVERAGE_OBJECTS = [
 
 _TOOLS = [
     "//test/qemu:cov_collect",
-    "//test/qemu:host_tools",
     "//test/qemu:scripts/cov-lcov.sh",
     "@dcfs_llvm//:bin/llvm-cov",
     "@dcfs_llvm//:bin/llvm-profdata",

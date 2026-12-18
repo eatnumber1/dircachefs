@@ -369,7 +369,13 @@ def uml_test_target(
             "//test/qemu:uml_provides.txt",
         ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
             ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
-        ) + coverage_data(cov_objects),
+        ) + coverage_data(cov_objects) + select({
+            # The declared tools cov_collect runs cov-lcov.sh with. Not in
+            # coverage_data: a run-qemu.sh target has them already (host_sh),
+            # and a label twice in its data fails analysis.
+            COVERAGE_BUILD: ["//test/qemu:host_tools"],
+            "//conditions:default": [],
+        }),
         args = [
             "--mke2fs",
             "$(rootpath //test/env:mke2fs)",
