@@ -2362,13 +2362,6 @@ qemu_test(
 # (docs/plan/notes/f304-sizing-2026-10-31.md).
 qemu_test(
     name = "fault_ace_a_test",
-    # no-remote-exec: it was tagged for its disk counts, which moved past
-    # their budgets on emulated runs (2026-12-12). They moved with what the
-    # kernel still had cached after the test's drop_caches and had already
-    # written back at a cut or an unmount, not with dcfs's periodic sync (the
-    # test steps the clock to its sync events; measured 2026-12-13, 28 runs),
-    # and are reports now, held to nothing.
-    tags = ["no-remote-exec"],
     cmdline = "dcfs_ace_kinds=one,pair,persist,split,fixtures",
     checked_dcfs = True,
     disks = [
@@ -2386,13 +2379,6 @@ qemu_test(
 
 qemu_test(
     name = "fault_ace_b_test",
-    # no-remote-exec: it was tagged for its disk counts, which moved past
-    # their budgets on emulated runs (2026-12-12). They moved with what the
-    # kernel still had cached after the test's drop_caches and had already
-    # written back at a cut or an unmount, not with dcfs's periodic sync (the
-    # test steps the clock to its sync events; measured 2026-12-13, 28 runs),
-    # and are reports now, held to nothing.
-    tags = ["no-remote-exec"],
     cmdline = "dcfs_ace_kinds=direct,dsplit",
     checked_dcfs = True,
     disks = [
@@ -2452,13 +2438,6 @@ qemu_test_matrix(
 # dcfs_ace_sequences (op:event:event:event, comma-separated).
 qemu_test_matrix(
     name = "fault_ace_mixed_test",
-    # no-remote-exec: it was tagged for its disk counts, which moved past
-    # their budgets on emulated runs (2026-12-12). They moved with what the
-    # kernel still had cached after the test's drop_caches and had already
-    # written back at a cut or an unmount, not with dcfs's periodic sync (the
-    # test steps the clock to its sync events; measured 2026-12-13, 28 runs),
-    # and are reports now, held to nothing.
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
     read_attribution = True,
     checked_dcfs = True,
     cmdline = "dcfs_ace_kinds=mixedfixtures,mixed dcfs_ace_sequences=create:dropahead:crash3:lookup,create:dropahead:fail3:lookup,replace:listing:crash3:listing,create:handle:lookup:crash,unlink:crash3:cutahead:crash3,unlink:cutahead:crash:cutbehind,unlink:sync:sync:lookup,create:cutahead:crash:cutbehind,unlink:listing:fail3:crash3,replace:dropahead:cutahead:crash3,unlink:dropahead:dropahead:crash3,unlink:listing:crash3:listing,rename:sync:lookup:listing,replace:sync:cutbehind:crash3,create:handle:crash3:sync,create:cutahead:crash3:listing,unlink:cutbehind:sync:listing,create:lookup:listing:sync,create:sync:crash3:dropahead,rename:dropahead:crash3:dropahead,create:crash3:dropahead:handle,unlink:cutahead:lookup:dropahead",
