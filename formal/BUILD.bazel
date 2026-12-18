@@ -1742,6 +1742,29 @@ tlc_test(
     spec = "cachefs_wal.tla",
 )
 
+# RESTART instead of TRUNCATE for dcfs's own checkpoints (CheckpointMode;
+# README.md, "A RESTART checkpoint instead"): with no frame to copy it
+# restarts no header, so a start after a crash may write a lost commit's bytes
+# under the same salts again, on every regime. Regime enters only through
+# StaleBlocks and Tears, so ext4 stands for xfs and btrfs_nocow too, and
+# ext4_writeback for ext4_nojournal: their state graphs are the same.
+[
+    tlc_test(
+        name = "limitation_cachefs_wal_restart_%s_test" % regime,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/cachefs_wal_restart_%s.cfg" % regime,
+        expect_violation = "Invariant CrashSound is violated",
+        spec = "cachefs_wal.tla",
+    )
+    for regime in [
+        "ext4",
+        "btrfs",
+        "ext4_writeback",
+    ]
+]
+
 # The instance model (instance.tla; README.md, "The instance model"): a
 # killed daemon's locks released one at a time, the lock files in /run/dcfs,
 # and the umount helper's one wait, for the flock of the lock file at its

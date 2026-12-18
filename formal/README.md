@@ -4110,7 +4110,7 @@ is the default 4096 (`SQLITE_DEFAULT_PAGE_SIZE`).
 | `RepeatStep(c1, sync)` | With `Repeats`: a commit that writes, at the same slots, the bytes of commit `c1`, which a crash lost (below); like `CommitStep`, never between a crash and the start's checkpoint | `walFrames` after `walIndexRecover` |
 | `DurablePoint` | An fsync of the WAL | `Connection::MakeDurable` (`xSync`) |
 | `CkptSyncWal`, `CkptBackfill`, `CkptSyncDb` | A checkpoint: fsync the WAL, copy each page's last frame into the database file, fsync it and mark the WAL copied (nBackfill = mxFrame) | `walCheckpoint` |
-| `OpenRestart` | The start's TRUNCATE checkpoint over a WAL recovery left no frame in: the header restarted in memory, so the next commit restarts the WAL (with frames to copy the start's checkpoint is the three steps above) | `walCheckpoint`, `walRestartHdr`; `Migrate` |
+| `OpenRestart` | The start's TRUNCATE checkpoint over a WAL recovery left no frame in: the header restarted in memory, so the next commit restarts the WAL (with frames to copy the start's checkpoint is the three steps above); with `CheckpointMode = "RESTART"` it is `OpenNoop`, which does nothing (below) | `walCheckpoint`, `walRestartHdr`; `Migrate` |
 | `Crash` | A power loss, then the next process's recovery | `walIndexRecover`, `walDecodeFrame` |
 
 **The file layout.** A frame is a 24-byte header and a page, after a
@@ -4291,6 +4291,21 @@ losses, finds nothing the three slots miss.
   `isNewJrnl` sets `UNIXFILE_DIRSYNC`, `unixSync`), before any commit can
   be synced.
 - A failed fsync of the WAL (`durability.tla`'s `failed`): step 25.28d's.
+- The WAL's deletion when the connection closes (`sqlite3WalClose`: a
+  PASSIVE checkpoint, then `sqlite3OsDelete` unless
+  `SQLITE_FCNTL_PERSIST_WAL`, which dcfs does not set). On `StaleBlocks`
+  regimes it frees the WAL's blocks as a truncation does, with no fsync
+  after it (`unixDelete` with `dirSync` 0), so a crash before the unlink
+  is durable may leave the old WAL with blocks another file has written,
+  and recovery may keep a prefix of the commits under its live header,
+  older than the database file. Not modelled in either `CheckpointMode`.
+  dcfs closes a WAL with commits under its live header on: the clean
+  stop, whose two kSync commits after the shutdown checkpoint
+  (`SetCleanShutdown` in `FinishRun`, then `ClearHeldMounts` in
+  `dcfs/main.cc`) are both there at the close; a `SyncBacking` failure,
+  before the checkpoint; and a start that fails after `Migrate`'s
+  commits. Not on `FinishRun`'s dirty path: its TRUNCATE checkpoint left
+  the WAL at 0 bytes and nothing commits after it.
 - Salt and checksum collisions: two random generations never share salts,
   and a checksum never matches content it was not computed over.
 
@@ -4375,12 +4390,12 @@ on those two regimes, in Linux v6.18:
   freed block waits for the commit, and `ext4_setattr` puts the new size
   and the orphan record in one transaction, so the WAL is whole or empty.)
 - The model. `unalloc` holds the WAL pages with no durable block: every
-  page at first; every page at the end of a checkpoint (`CkptSyncDb`;
-  the PASSIVE autocheckpoint truncates nothing, and taking every
-  checkpoint to truncate only adds outcomes); after a crash, the pages read
-  as zeros. `pend` holds the pages written since the WAL's last fsync, and
-  an fsync takes them out of `unalloc`. A crash may leave each piece of a
-  page in both as zeros or as any frame or header ever written
+  page at first; every page at the end of a checkpoint under TRUNCATE
+  (`CkptSyncDb`; the PASSIVE autocheckpoint truncates nothing, and taking
+  every checkpoint to truncate only adds outcomes); after a crash, the
+  pages read as zeros. `pend` holds the pages written since the WAL's last
+  fsync, and an fsync takes them out of `unalloc`. A crash may leave each
+  piece of a page in both as zeros or as any frame or header ever written
   (`StaleValues`: every generation, every slot, every run). `trunc` holds
   from a checkpoint's end to the next fsync of the WAL; a crash in that
   window may leave any page of the WAL as zeros (`FreedFrom`; every page
@@ -4418,6 +4433,44 @@ on those two regimes, in Linux v6.18:
   another file. The model does not give a durable block stale content; it
   assumes e2fsck has repaired the bitmap. The regime is violated without
   that (above), so the assumption changes no verdict.
+
+<a id="restart-checkpoint"></a>**A RESTART checkpoint instead**
+(`CheckpointMode`; russ, 2026-12-17: "Model SQLite's RESTART checkpoint,
+which resets the log without shrinking it and so frees no blocks, at start
+and shutdown"). Every regime configuration sets `"TRUNCATE"`, what dcfs
+runs; `"RESTART"` gives dcfs's two checkpoints SQLite's RESTART mode. In
+SQLite 3.53.4 RESTART differs from TRUNCATE in one place: once the WAL is
+copied, `walCheckpoint` waits for the readers, and only for TRUNCATE calls
+`walRestartHdr` and `sqlite3OsTruncate(pWal->pWalFd, 0)`. So the RESTART
+checkpoint itself frees no block: the next commit's `walRestartLog`
+restarts the header (salt-1 plus one, a random salt-2) when nBackfill > 0
+and writes from slot 1 over the old blocks, in place, and the frames past
+it keep their old salts, which recovery rejects. Nothing else shrinks the
+WAL while it is open: `walLimitSize` runs
+only with `journal_size_limit` set (`mxWalSize`, -1 by default:
+`pager.h`'s `SQLITE_DEFAULT_JOURNAL_SIZE_LIMIT`), which dcfs never sets.
+But with no frame to copy (recovery kept none) RESTART does nothing at all
+(`OpenNoop`): nBackfill is 0, so neither `walCheckpoint` nor the next
+`walRestartLog` restarts the header, and the next commit writes the header
+recovery read, with its salts again when its nCkpt is not 0 (`walFrames`).
+That is the window the start's checkpoint closes (above, "A commit that
+repeats a lost one"), and RESTART opens it again on every regime
+(`limitations/cachefs_wal_restart_ext4.cfg` for ext4, xfs and
+`btrfs_nocow`, whose state graphs are the same, since `Regime` enters only
+through `StaleBlocks` and `Tears`; `cachefs_wal_restart_btrfs.cfg`;
+`cachefs_wal_restart_ext4_writeback.cfg` for it and `ext4_nojournal`): a
+commit, a checkpoint, commit 2
+restarts the WAL (nCkpt now 1) in slot 1, commit 3 in slot 2; a crash
+keeps the header and slot 2 and loses slot 1, so recovery keeps no frame;
+the start's RESTART does nothing; a commit writes commit 2's bytes into
+slot 1 under the same salts, and commit 3's frame chains from it again, so
+a second crash may recover commit 3, which the first discarded. Nor does
+RESTART remove the truncation's window on `ext4_writeback` and
+`ext4_nojournal`; it moves it to the close. RESTART leaves the whole WAL,
+and `sqlite3_close` unlinks it with no fsync after (below, "Left out", the
+WAL's deletion), whose freed data blocks `ext4_mb_clear_bb` lets another
+file reuse at once on `data=writeback`. So dcfs keeps TRUNCATE and the
+warning for both stays.
 
 Known bugs, each an assumption the property rests on put back (`Bug*`
 constants; small tests that expect `CrashSound` violated):

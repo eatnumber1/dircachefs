@@ -19,6 +19,11 @@ CONSTANTS
     Regime,      \* the cache filesystem: "ext4", "xfs", "btrfs", or one
                  \* outside the README's requirements: "btrfs_nocow" (NOCOW
                  \* files), "ext4_writeback" (data=writeback), "ext4_nojournal"
+    \* The mode of dcfs's own checkpoints, the start's (Migrate) and the
+    \* shutdown's (Connection::Checkpoint): "TRUNCATE", what dcfs runs, or
+    \* "RESTART", which resets the WAL without shrinking it. The
+    \* autocheckpoint is PASSIVE either way.
+    CheckpointMode,
     DbPages,     \* the database's pages (positive integers)
     Slots,       \* the WAL's frame slots
     MaxCommits,  \* commits in a behavior
@@ -41,6 +46,7 @@ CONSTANTS
 
 ASSUME /\ Regime \in {"ext4", "xfs", "btrfs", "btrfs_nocow",
                        "ext4_writeback", "ext4_nojournal"}
+       /\ CheckpointMode \in {"TRUNCATE", "RESTART"}
        /\ DbPages \subseteq Nat \ {0} /\ DbPages # {}
        /\ Slots \in Nat \ {0}
        /\ MaxCommits \in Nat /\ MaxCrashes \in Nat
@@ -319,6 +325,8 @@ CkptBackfill ==
                    next, nextGen, cur, opts, crashes, opening, unalloc, pend,
                    trunc>>
 
+Truncates == CheckpointMode = "TRUNCATE"
+
 CkptSyncDb ==
     /\ ckpt = "backfilled" /\ ckpt' = "idle" /\ ckptDone' = TRUE
     /\ dopts' = IF BugCkptNoDbSync THEN dopts
@@ -326,11 +334,29 @@ CkptSyncDb ==
     /\ opts' = {cur} /\ opening' = FALSE
     \* The TRUNCATE checkpoint (the start's and the shutdown's) frees every
     \* block of the WAL (walCheckpoint: sqlite3OsTruncate to 0 bytes); the
-    \* autocheckpoint (PASSIVE) frees none. Every one is taken to, which
-    \* only adds outcomes (StaleBlocks).
-    /\ unalloc' = Track(Pages) /\ trunc' = StaleBlocks
+    \* autocheckpoint (PASSIVE) frees none. Under TRUNCATE every one is
+    \* taken to, which only adds outcomes (StaleBlocks). RESTART frees
+    \* none: walCheckpoint only waits for the readers, and the next commit
+    \* restarts the WAL over its old blocks, in place (walRestartLog).
+    /\ IF Truncates THEN unalloc' = Track(Pages) /\ trunc' = StaleBlocks
+       ELSE UNCHANGED <<unalloc, trunc>>
     /\ UNCHANGED <<wmem, wopts, dmem, info, gen, nckpt, rgens, mx, next,
                    nextGen, cur, crashes, pend>>
+
+(***************************************************************************)
+(* The start's checkpoint (Migrate), before the first commit after a power *)
+(* loss, with no frame to copy. A RESTART one does nothing then:           *)
+(* walCheckpoint calls walRestartHdr only for TRUNCATE, and the next       *)
+(* commit's walRestartLog restarts only when nBackfill > 0. So that commit *)
+(* writes the header recovery read, with its salts again if its nCkpt is   *)
+(* not 0 (walFrames), as CommitStep does with ckptDone FALSE.              *)
+(***************************************************************************)
+OpenNoop ==
+    /\ ~Truncates /\ opening /\ ckpt = "idle" /\ mx = 0
+    /\ opening' = FALSE
+    /\ UNCHANGED <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx,
+                   ckptDone, ckpt, next, nextGen, cur, opts, crashes, unalloc,
+                   pend, trunc>>
 
 (***************************************************************************)
 (* The start's checkpoint (Migrate): a TRUNCATE one, before the first      *)
@@ -349,7 +375,7 @@ CkptSyncDb ==
 (* file already does.                                                      *)
 (***************************************************************************)
 OpenRestart ==
-    /\ opening /\ ckpt = "idle" /\ mx = 0
+    /\ Truncates /\ opening /\ ckpt = "idle" /\ mx = 0
     /\ ckptDone' = TRUE /\ opening' = FALSE
     /\ unalloc' = Track(Pages) /\ trunc' = StaleBlocks
     /\ UNCHANGED <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx,
@@ -456,7 +482,7 @@ Next ==
     \/ \E W \in SUBSET DbPages \ {{}}, sync \in BOOLEAN : CommitStep(W, sync)
     \/ \E c1 \in 1..MaxCommits, sync \in BOOLEAN : RepeatStep(c1, sync)
     \/ DurablePoint
-    \/ CkptSyncWal \/ CkptBackfill \/ CkptSyncDb \/ OpenRestart
+    \/ CkptSyncWal \/ CkptBackfill \/ CkptSyncDb \/ OpenRestart \/ OpenNoop
     \/ Crash
 
 Spec == Init /\ [][Next]_vars
