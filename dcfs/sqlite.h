@@ -33,6 +33,7 @@ namespace sqlite3 {
 class Connection;
 class Statement;
 struct ConnectionFactory;
+struct WalState;
 
 // How durable a Connection::Transaction()'s COMMIT must be.
 enum class Durability {
@@ -209,7 +210,7 @@ class Statement {
 // anywhere in this file about the default VFS).
 class Connection {
  public:
-  Connection() = default;
+  Connection();
   ~Connection();
 
   // Runs `sql` (which must be a single statement) to completion, discarding
@@ -272,10 +273,14 @@ class Connection {
   absl::Status Checkpoint();
 
   // A durable point: fsyncs the WAL, after which every transaction committed
-  // so far survives a power loss, unless an earlier fsync of the WAL failed
-  // (sqlite.cc says why). Internal for a database with no WAL (an in-memory
-  // one); a failed fsync is the sqlite3 error (EIO to the kernel) and leaves
-  // CommittedSinceDurable() true.
+  // so far survives a power loss. Internal for a database with no WAL (an
+  // in-memory one); a failed fsync is the sqlite3 error (EIO to the kernel)
+  // and leaves CommittedSinceDurable() true. So does every later call, and
+  // so does every call after a Transaction()'s COMMIT or SQLite's
+  // checkpoint after a commit failed on the cache's storage: no later fsync
+  // of the WAL can tell whether the pages reached the disk (sqlite.cc says
+  // why; row F1581). The connection holds the failure until it closes
+  // (formal/durability.tla's `stuck`).
   absl::Status MakeDurable();
 
   // Whether a transaction committed since the last MakeDurable() (or since
@@ -336,6 +341,11 @@ class Connection {
   bool sync_transaction_ = false;
   // DataVersion() at the last MakeDurable(), or at the open.
   uint32_t durable_version_ = 0;
+
+  // The state of the wal hook ConnectionFactory::Open installs (sqlite.cc):
+  // the failure every later MakeDurable() returns. On the heap, so that the
+  // hook's argument stays put when the Connection moves.
+  std::unique_ptr<WalState> wal_;
 };
 
 // Opens a Connection. Nothing in Connection may assume the default VFS, so

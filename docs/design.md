@@ -2234,26 +2234,38 @@ durability.
 A durable point that fails (the cache disk's I/O error) is logged at
 WARNING at a sync point, and fails an `FSYNC` or `FSYNCDIR` with `EIO`
 (what dcfs cached about the file may not survive a power loss). Nothing
-marked its commits durable, so the next durable point fsyncs the WAL
-again, but that does not repair it. Linux reports a writeback error to
-one fsync only: "After an error has been reported on one request,
-subsequent requests on the same file descriptor should return 0, unless
-further writeback errors have occurred"
+marked its commits durable, and no later durable point can: Linux reports
+a writeback error to one fsync only: "After an error has been reported on
+one request, subsequent requests on the same file descriptor should
+return 0, unless further writeback errors have occurred"
 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), and the pages
 the failed writeback could not write may never reach the disk (ext4, for
 one, records the error and ends the folio's writeback without dirtying it
-again, so nothing writes it later: `fs/ext4/page-io.c:114`). SQLite's
-recovery stops at the first frame whose checksum chain breaks, so every
-commit after the gap is lost with it, kSync commits included. Until a
-power loss (or a clean shutdown's `TRUNCATE` checkpoint; a crash and
-restart in the same boot keeps the on-disk gap), then, a power loss can
-take away any commit since the last good durable point: fills, which cost re-reads, but also phase 1s' dirty
-marks, whose loss leaves stale entries (a row that names the state before
-a backing change that did reach the disk). `BoundAtRequestEnd` and
-`LostOnlySinceSync` hold only while no durable point has failed in the run
-(`formal/durability.tla`'s `failed` stays set until `PowerLossAndRestart`). Step
-25.28d replaces this with a poison: the first failed fsync of the WAL
-discards the cache and ends the daemon.
+again, so nothing writes it later: `fs/ext4/page-io.c:114`). So the cache
+database's connection holds the failure, and every later durable point
+returns it without fsyncing (`sqlite3::Connection::MakeDurable`; row
+F1581): every later sync point logs it again and every later `FSYNC`
+replies `EIO`, until the daemon restarts. The failure may also be a
+COMMIT's (a kSync one fsyncs the WAL: `Connection::RunTransaction` keeps
+it), or SQLite's own checkpoint after a commit (every 1000 WAL frames),
+which fsyncs the WAL before it copies a frame: SQLite's hook for it drops the
+checkpoint's result (`sqlite3WalDefaultHook`, `main.c`, SQLite 3.53.4),
+so dcfs runs that checkpoint from a wal hook of its own that keeps a
+failure of the cache's storage (`CheckpointAfterCommit` in `dcfs/sqlite.cc`).
+SQLite's recovery stops at the first frame whose checksum chain breaks,
+so every commit after the gap is lost with it, kSync commits included.
+Until a power loss (or a clean shutdown's `TRUNCATE` checkpoint; a crash
+and restart in the same boot keeps the on-disk gap), then, a power loss
+can take away any commit since the last good durable point: fills, which
+cost re-reads, but also phase 1s' dirty marks, whose loss leaves stale
+entries (a row that names the state before a backing change that did
+reach the disk). `BoundAtRequestEnd` and `LostOnlySinceSync` hold only
+while no fsync of the WAL has failed in the run (`formal/durability.tla`'s
+`failed` stays set until `PowerLossAndRestart`); `FsyncedDurable` holds
+always (its `stuck`). A kSync commit after the failure still succeeds, its
+fsync returning 0, though it is no more durable than the rest. Step 25.28d
+replaces this with a poison: the first failed fsync of the WAL discards the
+cache and ends the daemon.
 
 **A dirty row never drives a sync point's `syncfs` before the kernel
 would write that state back by itself.** A `syncfs` makes the backing

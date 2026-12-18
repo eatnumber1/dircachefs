@@ -4050,7 +4050,8 @@ property violated:
 | `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < Interval`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
 
 Known bugs, the code before this step and row F1581's, and one change the
-properties must catch (`Bug*` constants, FALSE in the real configuration; small tests):
+properties must catch (`Bug*` constants, FALSE in the real configuration;
+small tests):
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|

@@ -179,11 +179,29 @@ TEST_F(MakeDurableTest, FailedSyncCommitFailsEveryLaterDurablePoint) {
   }
 }
 
+// A COMMIT that fails for a cause other than the cache's storage is no
+// failure of a durable point: here a deferred foreign key a row of the
+// transaction breaks, which SQLite checks at the COMMIT, before it writes
+// the WAL (https://sqlite.org/foreignkeys.html, "Deferred Foreign Key
+// Constraints").
+TEST_F(MakeDurableTest, ConstraintFailedCommitIsNoFailure) {
+  ASSERT_THAT(conn_->Exec("CREATE TABLE child (parent INTEGER REFERENCES t "
+                          "DEFERRABLE INITIALLY DEFERRED)"),
+              IsOk());
+
+  EXPECT_THAT(conn_->Transaction(
+                  [&] { return conn_->Exec("INSERT INTO child VALUES (7)"); }),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+
+  EXPECT_THAT(conn_->MakeDurable(), IsOk());
+  EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
+}
+
 // A commit that leaves the WAL at 1000 frames or more is followed by
 // SQLite's checkpoint (the autocheckpoint: SQLITE_DEFAULT_WAL_AUTOCHECKPOINT
 // in sqliteLimit.h, SQLite 3.53.4), which fsyncs the WAL before it copies a
-// frame (walCheckpoint in wal.c). 5 MiB in one blob is 1280 overflow pages
-// of 4096 bytes (the default page size), each a frame.
+// frame (walCheckpoint in wal.c). 5 MiB in one blob is over 1280 overflow
+// pages of 4096 bytes (the default page size), each a frame.
 constexpr std::string_view kCheckpointingInsert =
     "INSERT INTO b VALUES (zeroblob(5242880))";
 

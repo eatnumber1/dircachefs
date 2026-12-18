@@ -1398,16 +1398,16 @@ void DirCacheFS::FinishSyncPoint() {
   if (!durable_point_due_) return;
   durable_point_due_ = false;
   absl::Status durable = MakeCacheDurable();
-  // Carries on, though a later durable point does not repair this: Linux
-  // reports a writeback error to one fsync and returns 0 to later ones
-  // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), while the pages
-  // it could not write may never reach the disk (ext4 ends their writeback
-  // without dirtying them again: fs/ext4/page-io.c:114 and :137, Linux
-  // v7.3-rc7), and SQLite's recovery stops at the first missing WAL frame.
-  // So until a power loss or a clean shutdown's TRUNCATE checkpoint (a
-  // same-boot crash and restart keeps the on-disk gap) a power loss may take
-  // every later commit too, kSync ones and their dirty marks included (step
-  // 25.28d poisons the cache instead).
+  // Carries on, though nothing repairs this: Linux reports a writeback error
+  // to one fsync only (Documentation/filesystems/vfs.rst:718, Linux
+  // v7.3-rc7), and the pages it could not write may never reach the disk
+  // (fs/ext4/page-io.c:114 and :137, Linux v7.3-rc7). So the connection holds
+  // the failure and every later durable point returns it, logged again here
+  // (sqlite3::Connection::MakeDurable). Until a power loss or a clean
+  // shutdown's TRUNCATE checkpoint (a same-boot crash and restart keeps the
+  // on-disk gap) a power loss may take every later commit too, kSync ones
+  // and their dirty marks included, as SQLite's recovery stops at the gap
+  // (the planned poison of the cache ends the daemon instead).
   LOG_IF(WARNING, !durable.ok())
       << "sync point: fsync of the cache's WAL failed; the cache's commits "
          "since its last durable point may not survive a power loss: "

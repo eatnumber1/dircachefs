@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -315,6 +316,20 @@ sqlite3_stmt *Statement::Get() const { return stmt_; }
 
 // --- Connection ---------------------------------------------------------
 
+// The wal hook's state (CheckpointAfterCommit's argument).
+struct WalState {
+  // The WAL size, in frames, from which a commit is followed by a
+  // checkpoint: SQLite's own autocheckpoint's, read at the open.
+  int autocheckpoint_frames = 0;
+  // A failure of the cache's storage in an fsync of the WAL (or a
+  // checkpoint's of the database file), which every later MakeDurable()
+  // returns; OK while there is none.
+  absl::Status failure;
+};
+
+// Out of line: WalState is complete only here.
+Connection::Connection() = default;
+
 Connection::Connection(::sqlite3 &db) : db_(&db) {}
 
 Connection::Connection(Connection &&o) noexcept : Connection() {
@@ -328,6 +343,7 @@ Connection &Connection::operator=(Connection &&o) noexcept {
   swap(savepoint_depth_, o.savepoint_depth_);
   swap(sync_transaction_, o.sync_transaction_);
   swap(durable_version_, o.durable_version_);
+  swap(wal_, o.wal_);
   return *this;
 }
 
@@ -383,6 +399,10 @@ absl::Status Connection::MakeDurable() {
                SQLITE_OK);
   RET_CHECK(wal != nullptr && wal->pMethods != nullptr)
       << "a commit since the last durable point opened the WAL";
+  // An earlier failure, this function's or a checkpoint's, cannot be
+  // repaired by fsyncing again (below), so it is every durable point's
+  // from then on (formal/durability.tla's `stuck`, FsyncedDurable).
+  RETURN_IF_ERROR(wal_->failure);
   // Why an fsync of the WAL is enough: a commit writes its frames into the
   // WAL (pwrite(2), nothing held back in SQLite) before COMMIT returns, and
   // recovery after a power loss keeps every frame up to the last commit
@@ -391,7 +411,8 @@ absl::Status Connection::MakeDurable() {
   // restart rewrites was fsynced when written (sqlite3.c walFrames,
   // syncHeader). So once this fsync returns, every commit so far is
   // recovered after a power loss, as long as no earlier fsync of the WAL
-  // failed: Linux reports a writeback error once and later fsyncs return 0
+  // failed (which the check above returns): Linux reports a writeback error
+  // once and later fsyncs return 0
   // (Documentation/filesystems/vfs.rst:718, Linux v7.3-rc7), while the pages
   // it could not write may never reach the disk (ext4 records the error and
   // ends the folio's writeback without dirtying it again:
@@ -399,8 +420,9 @@ absl::Status Connection::MakeDurable() {
   // that gap. SQLITE_SYNC_NORMAL is what SQLite's own WAL syncs
   // pass at synchronous=NORMAL or FULL.
   if (int rc = wal->pMethods->xSync(wal, SQLITE_SYNC_NORMAL); rc != SQLITE_OK) {
-    return absl::StatusBuilder(Sqlite3ErrorCodeToStatus(rc))
-           << "fsync of the cache database's WAL";
+    wal_->failure = absl::StatusBuilder(Sqlite3ErrorCodeToStatus(rc))
+                    << "fsync of the cache database's WAL";
+    return wal_->failure;
   }
   ASSIGN_OR_RETURN(durable_version_, DataVersion());
   return absl::OkStatus();
@@ -515,6 +537,11 @@ absl::Status Connection::RunTransaction(
         Exec(depth == 0 ? std::string("COMMIT")
                         : absl::StrCat("RELEASE SAVEPOINT sp_", depth));
     if (commit_status.ok()) return absl::OkStatus();
+    // A COMMIT's failure of the cache's storage may be its fsync of the WAL
+    // (a kSync one's, or the header's of a restarted WAL: walFrames in wal.c,
+    // SQLite 3.53.4), whose error Linux reports to that fsync only: every
+    // later MakeDurable returns it (formal/durability.tla's Phase1Fails).
+    if (IsStorageFailure(commit_status)) wal_->failure = commit_status;
     // A failing COMMIT/RELEASE (e.g. SQLITE_BUSY racing a reader) leaves the
     // transaction/savepoint open; unwind it so this connection doesn't stay
     // stuck "in a transaction" for every later Transaction() call.
@@ -611,6 +638,42 @@ absl::Status ApplyOpenPragmas(Connection &conn) {
   return absl::OkStatus();
 }
 
+// SQLite's autocheckpoint with its result kept (row F1581): SQLite's own
+// hook (sqlite3WalDefaultHook in main.c, SQLite 3.53.4) runs this PASSIVE
+// checkpoint at its threshold and drops the result. The checkpoint fsyncs the
+// WAL, then the database file (walCheckpoint in wal.c), and an error Linux
+// reported there is gone from the next fsync (see MakeDurable). Only a
+// failure of the cache's storage is kept: SQLITE_LOCKED (a statement still
+// reads: sqlite3BtreeCheckpoint in btree.c) or SQLITE_BUSY (another
+// connection checkpoints) fsynced nothing. Returns SQLITE_OK: an error would
+// fail the statement whose commit already stands
+// (https://sqlite.org/c3ref/wal_hook.html).
+int CheckpointAfterCommit(void *absl_nonnull arg, ::sqlite3 *absl_nonnull db,
+                          const char *absl_nonnull db_name, int frames) {
+  WalState &state = *static_cast<WalState *>(arg);
+  if (frames < state.autocheckpoint_frames) return SQLITE_OK;
+  // With SQLITE_OPEN_EXRESCODE the code is the extended one.
+  int rc = sqlite3_wal_checkpoint_v2(db, db_name, SQLITE_CHECKPOINT_PASSIVE,
+                                     /*pnLog=*/nullptr, /*pnCkpt=*/nullptr);
+  if (StorageFailed(rc)) {
+    state.failure =
+        absl::StatusBuilder(MakeSqliteStatus(rc, sqlite3_errmsg(db)))
+        << "SQLite's checkpoint of the cache database after a commit";
+  }
+  return SQLITE_OK;
+}
+
+// The frames from which SQLite's own hook checkpoints: what PRAGMA
+// wal_autocheckpoint reports while that hook is installed (pragma.c,
+// SQLite 3.53.4), SQLITE_DEFAULT_WAL_AUTOCHECKPOINT unless set.
+absl::StatusOr<int> AutocheckpointFrames(Connection &conn) {
+  ASSIGN_OR_RETURN(Statement pragma,
+                   Statement::Prepare(conn, "PRAGMA wal_autocheckpoint"));
+  ASSIGN_OR_RETURN(bool has_row, pragma.Step());
+  RET_CHECK(has_row) << "PRAGMA wal_autocheckpoint returned no row";
+  return pragma.Column<int>(0);
+}
+
 }  // namespace
 
 absl::StatusOr<Connection> ConnectionFactory::Open() const {
@@ -631,6 +694,12 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   if (rc != SQLITE_OK) return conn.LastErrorStatus();
 
   RETURN_IF_ERROR(ApplyOpenPragmas(conn));
+  ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));
+  conn.wal_ =
+      std::make_unique<WalState>(WalState{.autocheckpoint_frames = frames});
+  // Replaces SQLite's own hook (sqlite3_wal_autocheckpoint installs it with
+  // sqlite3_wal_hook; each replaces the other: main.c, SQLite 3.53.4).
+  sqlite3_wal_hook(db, &CheckpointAfterCommit, conn.wal_.get());
   ASSIGN_OR_RETURN(conn.durable_version_, conn.DataVersion());
   return conn;
 }

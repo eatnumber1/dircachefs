@@ -166,7 +166,7 @@ AutoCheckpoint ==
 
 \* The same, failing (its fsync of the WAL, walCheckpoint in wal.c, or of
 \* the database file, an I/O error of the cache disk): dcfs's wal hook
-\* records it (sqlite3::Connection's CheckpointAfterCommit), unless the
+\* records it (CheckpointAfterCommit in dcfs/sqlite.cc), unless the
 \* hook is SQLite's own, which drops it.
 AutoCheckpointFails ==
     /\ failed' = TRUE /\ stuck' = (stuck \/ ~BugCheckpointErrorIgnored)
