@@ -77,12 +77,11 @@ code, not as rules. Each item below links the rule files it replaces.
    It judges the range once, not each commit (russ, 2026-12-12: "I want
    to change how the gate works. A full stack should be tests-first, not
    each commit"; and "Also, cached passes count"). It runs the range
-   checks and the weakens check (a deleted test case or a changed expected
-   value needs a `Weakens:` trailer), then every test of the tree at TIP
-   through Bazel, with `--keep_going`; a result Bazel serves from its cache
-   is a pass. So the gate is only as green as main: a test that fails
-   intermittently on main is a red test on main and is fixed first (russ,
-   2026-12-12, on that: "I'll take your recommendation.").
+   checks, whose refusals say what to do, then every test of the tree at
+   TIP through Bazel, with `--keep_going`; a result Bazel serves from its
+   cache is a pass. So the gate is only as green as main: a test that
+   fails intermittently on main is a red test on main and is fixed first
+   (russ, 2026-12-12, on that: "I'll take your recommendation.").
    `Local-tests-deferred:` leaves the local tests out only if every commit
    of the range carries it (russ, 2026-12-12: "Every commit in the stack
    needs the trailer"). The gate does not prove test-first: that is the

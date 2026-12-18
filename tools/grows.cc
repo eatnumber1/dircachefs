@@ -733,6 +733,22 @@ absl::StatusOr<GrowsReport> CheckGrows(CommandRunner &runner,
   return report;
 }
 
+namespace {
+
+// What a refused range is told: the refusal is the one place its author is
+// sure to read (russ, 2026-12-17).
+constexpr std::string_view kGrowsFix =
+    "fix: a list whose header has `# shrink-only:` takes no new entry: fix "
+    "what the new entry admits and take it out. If the entry has to stay, "
+    "add a line `Grows: PATH REASON` (the list's path, then why) to the last "
+    "paragraph of the message of the commit that adds it, beside its other "
+    "trailers; a list marked `approval=russ` takes only `Grows: PATH russ "
+    "YYYY-MM-DD Fnnnn`, the day he approved and the followups row that "
+    "records it, so ask him first. A marker is not edited to make room, and "
+    "a `Grows:` line for a list that did not grow is taken out.\n";
+
+}  // namespace
+
 std::string FormatGrowsReport(const GrowsReport &report) {
   auto short_id = [](std::string_view id) {
     return std::string(id.substr(0, kShortIdLength));
@@ -753,6 +769,7 @@ std::string FormatGrowsReport(const GrowsReport &report) {
       absl::StrAppend(&text, "  waived by Grows: ", waived, "\n");
     }
   }
+  if (!report.Accepted()) absl::StrAppend(&text, kGrowsFix);
   return text;
 }
 

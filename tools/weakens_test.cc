@@ -867,6 +867,10 @@ TEST(Weakens, FormatReportNamesTheFindings) {
 
   std::string text = FormatWeakensReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: REJECTED"));
+  // A refusal says the way out and names its rule.
+  EXPECT_THAT(text, HasSubstr("fix: "));
+  EXPECT_THAT(text, HasSubstr("`Weakens: REASON`"));
+  EXPECT_THAT(text, HasSubstr("docs/rules/process/test-weakening.md"));
   EXPECT_THAT(text, HasSubstr("slice: aaaaaaaaaaaa..bbbbbbbbbbbb"));
   EXPECT_THAT(text, HasSubstr("commit bbbbbbbbbbbb:"));
   EXPECT_THAT(text, HasSubstr("deleted test case: FooTest.Works at "
@@ -891,6 +895,7 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
 
   std::string text = FormatWeakensReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: ACCEPTED"));
+  EXPECT_THAT(text, testing::Not(HasSubstr("fix: ")));
   EXPECT_THAT(text, HasSubstr("changed expected value at dcfs/foo_test.cc:2"));
   EXPECT_THAT(text, HasSubstr("- EXPECT_EQ(a, 42);"));
   EXPECT_THAT(text, HasSubstr("+ EXPECT_EQ(a, 43);"));

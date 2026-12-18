@@ -1350,6 +1350,19 @@ std::string FormatFindings(const std::vector<WeakensFinding> &findings) {
 
 }  // namespace
 
+namespace {
+
+// What a refused range is told: the refusal is the one place its author is
+// sure to read (russ, 2026-12-17).
+constexpr std::string_view kWeakensFix =
+    "fix: if the test is weakened by mistake, restore the case or the value; "
+    "if it is meant, add one line `Weakens: REASON` (the true reason) to the "
+    "last paragraph of the message of the commit that does "
+    "it, beside its other trailers, and send the reason to its judge: Main, "
+    "or russ for a dcfs test; see docs/rules/process/test-weakening.md\n";
+
+}  // namespace
+
 std::string FormatWeakensReport(const WeakensReport &report) {
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
@@ -1369,6 +1382,7 @@ std::string FormatWeakensReport(const WeakensReport &report) {
   for (const auto &[id, reason] : report.range_waivers) {
     absl::StrAppend(&text, "Weakens (", ShortId(id), "): ", reason, "\n");
   }
+  if (!report.Accepted()) absl::StrAppend(&text, kWeakensFix);
   return text;
 }
 

@@ -673,6 +673,10 @@ TEST(CheckGrows, JudgesEachCommitOfTheRangeWithItsOwnTrailers) {
   EXPECT_EQ(report.commits[0].findings[0].entry, "b.cc check");
   std::string text = FormatGrowsReport(report);
   EXPECT_THAT(text, HasSubstr("grows: REJECTED"));
+  // A refusal says the way out.
+  EXPECT_THAT(text, HasSubstr("fix: "));
+  EXPECT_THAT(text, HasSubstr("`Grows: PATH REASON`"));
+  EXPECT_THAT(text, HasSubstr("`Grows: PATH russ YYYY-MM-DD Fnnnn`"));
   EXPECT_THAT(text, HasSubstr("list grew: tools/list.txt: b.cc check"));
   EXPECT_THAT(text, HasSubstr("+ b.cc|G|check|1"));
 }
@@ -685,6 +689,7 @@ TEST(CheckGrows, ATrailerOfTheCommitWaivesAndTheReportSaysSo) {
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(FormatGrowsReport(report),
               HasSubstr("waived by Grows: tools/list.txt: a site the check"));
+  EXPECT_THAT(FormatGrowsReport(report), testing::Not(HasSubstr("fix: ")));
 }
 
 TEST(CheckGrows, AnAcceptedRangeWithNothingToSayReportsNoFindings) {
