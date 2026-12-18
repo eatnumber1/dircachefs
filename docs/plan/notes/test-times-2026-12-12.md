@@ -6,7 +6,8 @@ figure out how to speed them up or move them into postsubmit".
 
 ## The measurement
 
-Measured again on 2026-12-16 at 762d3af41: a whole-tree
+Measured again on 2026-12-16 at 762d3af41 and on 2026-12-18 at 4d38b64ef
+(that run left out the tests tagged no-remote-exec): a whole-tree
 `bazel test --config=remote --keep_going --test_summary=short //...` right
 after the gate passed that tree, so every result came from the cache and
 the summary line of each test gives the time of the run that made it (a
@@ -15,18 +16,32 @@ from an emulating executor or from this machine with KVM, and the two
 differ. Measure again after each whole-tree run and replace the table; a
 row follows a test that stays long.
 
-| | 2026-12-12 (5aa6e566e) | 2026-12-16 (762d3af41) |
-|---|---|---|
-| Tests with a time | 1517 | 1710 |
-| Sum of their times | 44,344 s (12.3 hours) | 37,387 s (10.4 hours) |
-| Over 15 minutes | 2 | 0 |
-| Over 5 minutes | 33 | 6 |
-| Over 3 minutes | | 43 |
-| Over 1 minute | 167 | 207 |
+| | 2026-12-12 (5aa6e566e) | 2026-12-16 (762d3af41) | 2026-12-18 (4d38b64ef) |
+|---|---|---|---|
+| Tests with a time | 1517 | 1710 | 1793 |
+| Sum of their times | 44,344 s (12.3 hours) | 37,387 s (10.4 hours) | 24,249 s (6.7 hours) |
+| Over 15 minutes | 2 | 0 | 0 |
+| Over 5 minutes | 33 | 6 | 3 |
+| Over 3 minutes | | 43 | 20 |
+| Over 1 minute | 167 | 207 | 112 |
 
 A change under `dcfs/` reruns nearly every guest test. The executors run
 them side by side, so such a landing cannot take less than its longest
-test: 27 minutes on 12-12, about 10 minutes on 12-16.
+test: 27 minutes on 12-12, about 10 minutes on 12-16, about 6 minutes
+on 12-18.
+
+## The tests over 5 minutes (2026-12-18)
+
+| Seconds | Test | What next |
+|---|---|---|
+| 344 | `//formal:rename2_test` | a TLC model check; Product's model |
+| 310 | `//test/qemu:sqlite_durability_test_ext4` | one guest, all test-side CPU (dcfs CPU 0 on 12-13); the `_test` alias reports the same run |
+| 282 | `//formal:large_test` | under 5 minutes now |
+
+The next ones are 258 to 269 s (`//formal:nolock_test`,
+`rename2_nolock_test`) and 243 s (`pynfs_2_test`). The model checks lead
+the list; `dir_cache_fs_slope_test` (610 s) and the xfstests shards over
+5 minutes on 12-16 are under 4 minutes now.
 
 ## The tests over 5 minutes (2026-12-16)
 
