@@ -180,6 +180,90 @@ BAD(Tag<13>) {
   syscalls::_Exit(kMountExitFailure);
 }
 
+// The one-statement ExitIfNotRestored the exit function is called from, and a
+// plain overload of the exit function for the overloads below to call (in an
+// unnamed namespace: the good fixture defines the same two, and the fixtures
+// are linked together).
+namespace {
+
+[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
+    const absl::Status &restored) {
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+void ExitIfNotRestored(const absl::Status &restored) {
+  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
+}
+
+}  // namespace
+
+// ExitIfNotRestored runs between the failed restore and the exit, as the
+// wrong user: its body is that one `if` and nothing else.
+// An extra statement before the if.
+void ExitIfNotRestored(const absl::Status &status, Tag<20>) {  // HIT
+  (void)status.ok();
+  if (!status.ok()) ExitAfterFailedCredentialRestore(status);
+}
+
+// An else.
+void ExitIfNotRestored(const absl::Status &status, Tag<21>) {  // HIT
+  if (!status.ok()) ExitAfterFailedCredentialRestore(status);
+  else {
+  }
+}
+
+// A second statement in the if.
+void ExitIfNotRestored(const absl::Status &status, Tag<22>) {  // HIT
+  if (!status.ok()) {
+    ExitAfterFailedCredentialRestore(status);
+    ExitAfterFailedCredentialRestore(status);
+  }
+}
+
+// Another condition.
+void ExitIfNotRestored(const absl::Status &status, Tag<23>) {  // HIT
+  if (status.ok()) ExitAfterFailedCredentialRestore(status);
+}
+
+// An init statement.
+void ExitIfNotRestored(const absl::Status &status, Tag<24>) {  // HIT
+  if ((void)status.ok(); !status.ok()) ExitAfterFailedCredentialRestore(status);
+}
+
+// A call of the exit function with more arguments than the status.
+void ExitIfNotRestored(const absl::Status &status, Tag<25>) {  // HIT
+  if (!status.ok()) ExitAfterFailedCredentialRestore(status, Tag<1>());
+}
+
+// A status that is not the parameter, in the condition or in the call.
+void ExitIfNotRestored(const absl::Status &status,  // HIT
+                       const absl::Status &other) {
+  if (!other.ok()) ExitAfterFailedCredentialRestore(status);
+}
+
+void ExitIfNotRestored(const absl::Status &status,  // HIT
+                       const absl::Status &other, Tag<26>) {
+  if (!status.ok()) ExitAfterFailedCredentialRestore(other);
+}
+
+// No parameter to test.
+void ExitIfNotRestored() {}  // HIT
+
+// The exit function called, or its address taken, from anywhere else.
+void Elsewhere(const absl::Status &status) {
+  ExitAfterFailedCredentialRestore(status);  // HIT
+}
+
+[[maybe_unused]] void (*const kExitFunction)(const absl::Status &) =
+    &ExitAfterFailedCredentialRestore;  // HIT
+
+// A call of ExitIfNotRestored whose argument is not a call: something may run
+// between the failed restore and here.
+void NotDirect(const absl::Status &status) {
+  ExitIfNotRestored(status);  // HIT
+}
+
 // No noinline.
 [[noreturn]] void ExitAfterFailedCredentialRestore(  // HIT
     const absl::Status &restored, Tag<14>) {

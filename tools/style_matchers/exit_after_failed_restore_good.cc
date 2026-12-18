@@ -30,6 +30,23 @@ constexpr int kMountExitFailure = 32;
   syscalls::_Exit(kMountExitFailure);
 }
 
+// The caller: its body is the one if, and the real call sites pass the call
+// that restored (or failed to) as the argument.
+void ExitIfNotRestored(const absl::Status &restored) {
+  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
+}
+
+absl::Status Restore(int value);
+
+void RestoreRoot() {
+  ExitIfNotRestored(Restore(0));
+  ExitIfNotRestored(Restore(1));
+}
+
+void RestoreInCleanup() {
+  [] { ExitIfNotRestored(Restore(2)); }();
+}
+
 // A function of another name may do what it likes.
 void SomethingElse(const absl::Status &status) {
   std::string text = status.ToString();

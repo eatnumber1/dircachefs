@@ -33,6 +33,21 @@
 # run by a function that is not in the body (a signal handler, an atexit
 # function: _Exit runs none). A second function that calls syscalls::_Exit is
 # refused by tools/banned_symbols.txt, so it is not judged here.
+#
+# The caller, ExitIfNotRestored, runs under the same wrong credentials between
+# the failed restore and the exit, so it is judged as strictly: its body is
+# the one statement `if (!<parameter>.ok()) ExitAfterFailedCredentialRestore(
+# <parameter>);` (the first parameter; no other statement, no else, no init statement, a then that
+# is that call alone or a block of it alone), which
+# leaves nothing in it that is not a call of those two, so it is judged as a
+# whole by its shape; ExitAfterFailedCredentialRestore is named nowhere else
+# (a call from another function, or its address taken, is a reference outside
+# it); and every call of ExitIfNotRestored has a call as its argument, so
+# nothing of ours runs between the failed restore returning and the caller
+# being entered (the call's own destructors run after, and _Exit runs none).
+# What this does not see: what the restoring function itself runs after its
+# failed syscall and before it returns (RaiseCapFsetid in dcfs/backing.cc is
+# one: capget, then `return syscalls::capset(sets)`, trivial locals).
 let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
 let logMessageMember cxxMethodDecl(anyOf(allOf(ofClass(hasName("::absl::log_internal::LogMessage")), hasAnyName("InternalStream", "operator<<")), allOf(ofClass(hasName("::absl::log_internal::Voidify")), hasName("operator&&"))))
 match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
@@ -43,3 +58,10 @@ match varDecl(inExitAfterRestore, unless(parmVarDecl()), ours).bind("exit_after_
 match stmt(anyOf(lambdaExpr(), cxxNewExpr(), cxxDeleteExpr(), asmStmt()), inExitAfterRestore, ours).bind("exit_after_failed_restore")
 match cxxOperatorCallExpr(inExitAfterRestore, callee(cxxMethodDecl(ofClass(hasName("::absl::log_internal::LogMessage")))), hasArgument(1, unless(anyOf(ignoringParenImpCasts(stringLiteral()), hasType(isInteger()), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(hasName("::absl::Status"))))))))), ours).bind("exit_after_failed_restore")
 match functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition(), unless(allOf(isNoReturn(), hasAttr("attr::NoInline"))), ours).bind("exit_after_failed_restore")
+let inExitIfNotRestored hasAncestor(functionDecl(hasName("ExitIfNotRestored"), isDefinition()))
+let statusParameter ignoringParenImpCasts(declRefExpr(to(parmVarDecl(equalsBoundNode("parameter")))))
+let exitCallOfIt callExpr(callee(functionDecl(hasName("ExitAfterFailedCredentialRestore"))), argumentCountIs(1), hasArgument(0, statusParameter))
+let ifOnlyExits ifStmt(unless(hasElse(stmt())), unless(hasInitStatement(stmt())), hasCondition(unaryOperator(hasOperatorName("!"), hasUnaryOperand(ignoringParenImpCasts(cxxMemberCallExpr(callee(cxxMethodDecl(hasName("::absl::Status::ok"))), on(statusParameter)))))), hasThen(anyOf(exitCallOfIt, compoundStmt(statementCountIs(1), has(exitCallOfIt)))))
+match functionDecl(hasName("ExitIfNotRestored"), isDefinition(), anyOf(unless(hasParameter(0, parmVarDecl())), allOf(hasParameter(0, parmVarDecl().bind("parameter")), unless(hasBody(compoundStmt(statementCountIs(1), has(ifOnlyExits)))))), ours).bind("exit_after_failed_restore")
+match declRefExpr(to(functionDecl(hasName("ExitAfterFailedCredentialRestore"))), unless(inExitIfNotRestored), ours).bind("exit_after_failed_restore")
+match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(hasArgument(0, ignoringImplicit(callExpr()))), ours).bind("exit_after_failed_restore")
