@@ -1173,7 +1173,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_clock_*.cfg`, `MC_sync_xfs_a_clock_*.cfg`, `MC_sync_btrfs_c_clock_*.cfg` | `sync_ext4_a_clock_wb_loss_test` and the others by name (small) | reach witnesses of the kernel's clock, `"aged"` with its test free: 1 slot, F's writes, sync points; expected, one each: `WritebackInPointLossUnreached` (`KernelWriteback` between a young point's steps and its `ClearDirty`, then a power loss), `YoungPointsUnreached` (two points while F's change stays young; `ClockWitness`), `WritebackTwiceUnreached` (two `KernelWriteback`s with no point between; `ClockWitness`) is violated | 137, 155, 251 each | 3-7 s (nine at once, 2026-11-16) |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
-| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
+| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 558 (764 before row F1581's `stuck`, 2026-12-17; 440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
 | `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits, the start's checkpoint | 58,103, 58,103, 38,398, 58,103 | 4-5 s (remote, 2026-12-17) |
 | `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
@@ -3973,7 +3973,8 @@ a discrete clock and keeps only what the question needs:
 | `oldest` | ticks since the first commit a power loss may lose (`None`: nothing to lose) | the WAL frames since its last fsync |
 | `dirty` | the dirty set may be non-empty | `DirCacheFS::SyncDue` |
 | `busy`, `due` | a request is being served; its sync point's durable point is due | `DirCacheFS::durable_point_due_` |
-| `failed` | a durable point failed since the start; stays set until `PowerLossAndRestart` | its WARNING, or an FSYNC's `EIO` |
+| `failed` | an fsync of the WAL failed since the start, a durable point's, a kSync commit's or SQLite's checkpoint's; stays set until `PowerLossAndRestart` | its WARNING, or an FSYNC's `EIO` |
+| `stuck` | the connection holds that failure, and every later durable point returns it (row F1581) | `sqlite3::Connection`'s `wal_->failure` |
 | `owed`, `ended` | the request started with a losable commit an interval old; the last step ended a request | (checking only) |
 | `fsynced` | an FSYNC replied OK and nothing committed since | (checking only) |
 
@@ -3981,11 +3982,13 @@ a discrete clock and keeps only what the question needs:
 |---|---|---|
 | `Commit` | A normal commit (a fill, a phase 3) | every transaction at `Durability::kNormal` |
 | `Phase1` | A kSync commit that marks a row dirty: everything so far durable (`Durable`: unless a durable point failed before it) | `BeginMutation` |
-| `AutoCheckpoint` | SQLite's own checkpoint, every 1000 pages (`Durable` too) | SQLite |
+| `Phase1Fails` | The same, its COMMIT's fsync of the WAL failing: rolled back, the mutation replies `EIO`; sets `failed`, and `stuck` (row F1581; not under `BugCommitErrorForgotten`) | `Connection::RunTransaction` |
+| `AutoCheckpoint` | SQLite's own checkpoint, every 1000 pages (`Durable` too) | SQLite, under dcfs's wal hook |
+| `AutoCheckpointFails` | The same, failing (an I/O error of the cache disk): sets `failed`, and `stuck` (row F1581; not under `BugCheckpointErrorIgnored`) | `CheckpointAfterCommit` in `dcfs/sqlite.cc` |
 | `Start` | A request starts: the periodic sync point's backing half first, once `Interval` ticks have passed since the last (`SyncNow`) | `DirCacheFS::MaybeSyncNow` |
-| `Fsync` | An FSYNC or FSYNCDIR (step 25.28b): a sync point of a file that runs no `syncfs` (the clock and the dirty set stay), but the cache's durable point before its reply | `DirCacheFS::Fsync`, `Fsyncdir`, `MakeCacheDurable` |
-| `FsyncFails` | The same with a durable point that fails: the request replies `EIO` | the same |
-| `Finish` | The request ends: its reply, then the durable point if one is due | `DirCacheFS::FinishSyncPoint` |
+| `Fsync` | An FSYNC or FSYNCDIR (step 25.28b): a sync point of a file that runs no `syncfs` (the clock and the dirty set stay), but the cache's durable point before its reply; only while not `stuck` | `DirCacheFS::Fsync`, `Fsyncdir`, `MakeCacheDurable` |
+| `FsyncFails` | The same with a durable point that fails (its fsync, or the failure the connection holds): the request replies `EIO`, and the connection holds the failure (`stuck`) | the same |
+| `Finish` | The request ends: its reply, then the durable point if one is due (which succeeds only while not `stuck`) | `DirCacheFS::FinishSyncPoint` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk) | its WARNING |
 | `Tick` | One tick of time passes (saturating at `Interval`) | the clock |
 | `PowerLossAndRestart` | The commits a power loss may lose are lost; the next process's clock starts | `StartRun` |
@@ -4007,25 +4010,37 @@ without dirtying them again, `fs/ext4/page-io.c:114`). SQLite's recovery
 stops at the first WAL frame whose checksum chain breaks, so every commit
 after the gap is lost with it, kSync commits included. So `failed` stays
 set until `PowerLossAndRestart`, and every durable point after a failure
-leaves `oldest` as it is (`Durable`). `dcfs.tla`'s `dbOpts` makes the
-same assumption as the abstraction above and does not model this; step
-25.28d replaces it with a poison (a failed durable point ends the run
-with the cache discarded) and models that.
+leaves `oldest` as it is (`Durable`). So the connection holds the
+failure (`stuck`) and every later durable point returns it: an FSYNC
+after one replies `EIO`, never an OK it cannot keep (row F1581). The
+failure may be a kSync commit's, which SQLite rolls back, or SQLite's
+own checkpoint after a commit, which fsyncs the
+WAL before it copies a frame (`walCheckpoint` in `wal.c`): SQLite's hook
+for it, `sqlite3WalDefaultHook` (`main.c`, SQLite 3.53.4), returns
+`SQLITE_OK` whatever the checkpoint returned, and the error it consumed
+is gone from the next fsync, so dcfs runs that checkpoint from a hook of
+its own that records a failure of the cache's storage
+(`dcfs/sqlite.cc`'s `CheckpointAfterCommit`; `sqlite_durable_test`'s
+`FailedAutocheckpointFailsEveryLaterDurablePoint`). `dcfs.tla`'s
+`dbOpts` makes the same assumption as the abstraction above and does not
+model this; step 25.28d replaces it with a poison (a failed durable point
+ends the run with the cache discarded) and models that.
 
-Properties, each holding while no durable point has failed in the run:
-`BoundAtRequestEnd`, the bound, says that a request that starts while a
+Properties, the first two holding while no fsync of the WAL has failed in
+the run: `BoundAtRequestEnd`, the bound, says that a request that starts while a
 commit a power loss may lose is an interval old (`owed`) ends with every
 commit durable (`oldest = None`); `LostOnlySinceSync`, the reason, says
 that between requests every commit a power loss may lose came after the
-last sync point (`oldest <= since`); `FsyncedDurable` says that once an
-FSYNC has replied OK, and until the next commit, a power loss loses
-nothing (`oldest = None`): what the FSYNC's durable point is for, the
-inode rows an NFS client's handles name among it. (`dcfs.tla`'s
+last sync point (`oldest <= since`); `FsyncedDurable`, which holds after
+a failure too, says that once an FSYNC has replied OK, and until the next
+commit, a power loss loses nothing (`oldest = None`): what the FSYNC's
+durable point is for, the inode rows an NFS client's handles name among
+it. (`dcfs.tla`'s
 `FsyncedCacheDurable` says the same of `FsyncDurable`, in the
 `MC_litmus_fsync_*` configurations.) The bound is at requests, not at
 every moment: with no timer (docs/style.md, "No timers") an idle daemon
 runs nothing, so its last interval's commits wait for its next request.
-`MC_durability.cfg` checks the three at an interval of three ticks (764
+`MC_durability.cfg` checks the three at an interval of three ticks (558
 distinct states). The limitations, each a small test that expects its
 property violated:
 
@@ -4034,14 +4049,17 @@ property violated:
 | `limitations/durability_durable_point_fails.cfg` | `BoundIgnoringFailures`, the bound without its exception | a failed durable point leaves every commit losable until the next start |
 | `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < Interval`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
 
-Known bugs, the code before this step and one change the properties must
-catch (`Bug*` constants, FALSE in the real configuration; small tests):
+Known bugs, the code before this step and row F1581's, and one change the
+properties must catch (`Bug*` constants, FALSE in the real configuration; small tests):
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
 | `durability_never_checkpoint` | before step 25.28: no sync point checkpointed the WAL (made the cache durable) | `BoundAtRequestEnd` | a fill, three ticks, a request starts and ends with the fill still losable |
 | `durability_sync_point_skips_checkpoint` | step 25.28: a sync point that clears a dirty set resets the clock without a durable point (its `MaybeCheckpointWal` ran only when no sync point was due) | `BoundAtRequestEnd` | a phase 1, a phase 3, three ticks; the request whose sync point clears the dirty set ends with phase 3's commit losable |
 | `durability_fsync_skips_durable_point` | not the code (the 25.28b Opus review's S3): an FSYNC that replies without the cache's durable point | `FsyncedDurable` | a fill, a tick, a request whose FSYNC replies with the fill still losable |
+| `durability_checkpoint_error_ignored` | before row F1581: SQLite's autocheckpoint under its own hook, which drops a failed checkpoint (`BugCheckpointErrorIgnored`) | `FsyncedDurable` | a fill, a failed autocheckpoint, a request whose FSYNC replies OK with the fill still losable |
+| `durability_commit_error_forgotten` | before row F1581: a kSync commit whose fsync of the WAL failed, rolled back and reported to its mutation only (`BugCommitErrorForgotten`) | `FsyncedDurable` | a fill, a failed phase 1, a request whose FSYNC replies OK with the fill still losable |
+| `durability_durable_point_error_forgotten` | before row F1581: a durable point's failed fsync reported once, the next one fsyncing again (`BugDurablePointErrorForgotten`) | `FsyncedDurable` | a fill, a request whose FSYNC fails and then replies OK to a second FSYNC with the fill still losable |
 
 `premise_lost_only_since_sync_test` checks `LostOnlySinceSync` alone on
 the second. Its links to the code: `CacheDurable` is the periodic sync
@@ -4057,6 +4075,9 @@ and without: the one before survives, the one after does not; and
 bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoint_test \
            //formal:known_bug_durability_sync_point_skips_checkpoint_test \
            //formal:known_bug_durability_fsync_skips_durable_point_test \
+           //formal:known_bug_durability_checkpoint_error_ignored_test \
+           //formal:known_bug_durability_commit_error_forgotten_test \
+           //formal:known_bug_durability_durable_point_error_forgotten_test \
            //formal:premise_lost_only_since_sync_test \
            //formal:limitation_durability_durable_point_fails_test \
            //formal:limitation_durability_idle_test

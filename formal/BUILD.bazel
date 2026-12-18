@@ -1604,6 +1604,27 @@ tlc_test(
     srcs = ["durability.tla"],
 )
 
+# The code before row F1581: a failed fsync of the WAL that the connection
+# forgets, SQLite's autocheckpoint's, a kSync commit's or a durable point's
+# own, so a later FSYNC replies OK. FsyncedDurable catches each.
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant FsyncedDurable is violated",
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["durability.tla"],
+    )
+    for bug in [
+        "durability_checkpoint_error_ignored",
+        "durability_commit_error_forgotten",
+        "durability_durable_point_error_forgotten",
+    ]
+]
+
 # What the bound leaves out: its exception, a durable point that fails;
 # and, with no timer, the moments between requests.
 [
