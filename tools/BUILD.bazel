@@ -452,6 +452,7 @@ SHIPPED_BINARIES = [
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
+    "//tools:buildbuddy_log",
     "//tools:ci_test_driver",
     "//tools:commit_subjects",
     "//tools:fhtest",
@@ -1029,6 +1030,83 @@ cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Prints a file of a remote test from a BuildBuddy invocation, with the API key
+# of ~/.bazelrc (buildbuddy_log.h).
+cc_library(
+    name = "buildbuddy_log_lib",
+    srcs = ["buildbuddy_log.cc"],
+    hdrs = ["buildbuddy_log.h"],
+    deps = [
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "buildbuddy_log",
+    srcs = ["buildbuddy_log_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":buildbuddy_log_lib",
+        ":environment",
+        ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# A curl that records what it was started with, for :buildbuddy_log_test.
+cc_binary(
+    name = "fake_curl",
+    testonly = True,
+    srcs = ["fake_curl.cc"],
+    deps = [
+        ":environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "buildbuddy_log_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["buildbuddy_log_test.cc"],
+    data = [":fake_curl"],
+    env = {"FAKE_CURL": "$(rootpath :fake_curl)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":buildbuddy_log_lib",
+        ":test_environment",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

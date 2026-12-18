@@ -13,6 +13,7 @@
 dcfs/proc_file.cc|ReadProcFile|thin_syscall_twin|1
 dcfs/startup_channel.cc|ReadReport|thin_syscall_twin|1
 dcfs/subprocess.cc|ReadAll|thin_syscall_twin|1
+dcfs/subprocess.cc|ReadSome|thin_syscall_twin|1
 # syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
 dcfs/syscalls_test.cc|TEST|thin_syscall_twin|4
 test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1

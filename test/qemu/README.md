@@ -831,6 +831,23 @@ derives what the sources show and fails on a missing, stale or unsorted row.
 `formal/trace.bzl`'s trace tests and the tools' tests keep their own
 `no-remote-exec` tags. Without `--config=remote` the tag changes nothing.
 
+### Reading the log of a remote test
+
+A remote test that hangs to its limit leaves its guest's log only in
+BuildBuddy (its undeclared output). Print it from the invocation id that
+`--config=remote` printed (`Invocation ID: ...`):
+
+    bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME
+    bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME \
+        test.outputs/serial.log
+
+The second argument is the target, the optional third the file (`test.log` by
+default). The tool calls BuildBuddy's `GetAction` and `GetFile` once each and
+reads the API key from `~/.bazelrc` (`tools/buildbuddy_log.h`); it exits 1
+when a call fails, naming it and its HTTP status, and 2 on a usage error or a
+bazelrc with no key. A file that is not in the invocation is an error that
+lists the files it does have.
+
 ## CI
 
 `.github/workflows/ci.yml` runs the three tiers as three jobs (`fast`,

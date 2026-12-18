@@ -2,6 +2,7 @@
 #ifndef DCFS_SUBPROCESS_H_
 #define DCFS_SUBPROCESS_H_
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,14 +43,20 @@ struct ProgramSetting {
   // Whether `environment` is the child's whole environment: the child clears
   // the one it inherited (clearenv(3)) before it sets them.
   bool replace_environment = false;
+  // What the child reads on its standard input, then the end of it: none
+  // (not absent, but empty) is zero bytes and the end. Absent, the child
+  // has the caller's own. RunProgram sends it while it reads the output, so a
+  // program that writes as it reads, as cat(1) does, never blocks both.
+  std::optional<std::string_view> input;
 };
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for
 // itself; `path` is not searched for) and waits for it. A program that cannot
 // be executed, whose directory cannot be entered or whose environment cannot
-// be set (a name that setenv(3) refuses) exits 127 (126 when its output could
-// not be redirected). The error is that of starting the child, reading its
-// output or waiting for it; a child that was started is always waited for.
+// be set (a name that setenv(3) refuses) exits 127 (126 when its output or
+// input could not be redirected). The error is that of starting the child,
+// reading its output or waiting for it; a child that was started is always
+// waited for.
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       std::span<const std::string> argv,
                                       Capture capture,

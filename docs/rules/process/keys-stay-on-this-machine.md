@@ -51,6 +51,10 @@ service it authenticates to is its use, and a test's fake credential is not
 one. Today they are `tools/agents/cloudflare_meter.py` (the Cloudflare token
 in `cloudflare.toml`), Erlang's API forwarder (`anthropic.key`, read per
 request) and Erlang's meter for the API credit balance on the Console
-billing page (the cookies, sent only to the Console). (Reading, not russ's
-or Main's words:) no other code in this repository reads a credential file
-under `~/.config/dcfs/`.
+billing page (the cookies, sent only to the Console), and
+`//tools:buildbuddy_log` (the BuildBuddy API key, which it reads from the
+`--remote_header` or `--bes_header` option of `~/.bazelrc` at each run and
+sends only to app.buildbuddy.io, in curl's configuration on curl's standard
+input: never in an argument, an environment variable or a file). (Reading,
+not russ's or Main's words:) no other code in this repository reads a
+credential file under `~/.config/dcfs/`.

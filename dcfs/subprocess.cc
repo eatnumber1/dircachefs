@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/subprocess.h"
 
+#include <sys/poll.h>
+
 // setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C
 // header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): it is defined here.
 #include <stdlib.h>
 #include <sys/socket.h>
-#include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +23,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -47,6 +53,10 @@ absl::Status Redirect(Capture capture, const FileDescriptor &fd) {
   }
   return absl::OkStatus();
 }
+
+// The status subprocess.h gives a program whose output or input could not be
+// redirected.
+constexpr int kNotRedirected = 126;
 
 // In the child: adds `setting`'s environment to the one that execv(2) hands on
 // (execve(2) is banned, tools/banned_symbols.txt), or makes it that. An error
@@ -81,6 +91,107 @@ absl::Status SetEnvironment(const ProgramSetting &setting) {
   syscalls::_exit(kNotExecuted);
 }
 
+// In the child: its standard input becomes `fd`, if it has input.
+absl::Status RedirectInput(const ProgramSetting &setting,
+                           const FileDescriptor &fd) {
+  if (!setting.input.has_value()) return absl::OkStatus();
+  return syscalls::dup2(fd, STDIN_FILENO);
+}
+
+// The parent's two streams with the child: what is left of its input to send
+// (absent: none was asked for) and the output to read, each on the socket
+// whose other end the child has.
+struct Streams {
+  std::pair<FileDescriptor, FileDescriptor> &input_socket;
+  std::pair<FileDescriptor, FileDescriptor> &output_socket;
+  std::optional<std::string_view> input;
+  bool reading;
+  std::string &output;
+};
+
+// Sends what the socket takes of the input now, and ends the input (the child
+// reads the end of it) when it is all sent or the child has gone (EPIPE or
+// ECONNRESET, with no SIGPIPE): its wait status says why, not this call.
+absl::Status SendSome(Streams &streams, std::string_view &rest) {
+  // chosen: 64 KiB per send; the output of a run does not depend on it.
+  constexpr size_t kSendBytes = 65536;
+  absl::StatusOr<size_t> sent = syscalls::send(
+      streams.input_socket.first, rest.data(),
+      std::min(rest.size(), kSendBytes), MSG_NOSIGNAL | MSG_DONTWAIT);
+  if (sent.ok()) {
+    rest.remove_prefix(*sent);
+  } else {
+    // The send follows a POLLOUT, with MSG_DONTWAIT: on a unix socket it then
+    // gets neither EAGAIN nor EINTR. POLLOUT is unix_writable (net/unix/
+    // af_unix.c), the socket's allocated memory times four within its send
+    // buffer, so the check of sock_alloc_send_pskb (net/core/sock.c) for room
+    // passes; and with no wait to interrupt, a signal has no EINTR to cause.
+    // SendSome also runs when poll wakes with POLLHUP or POLLERR and no
+    // POLLOUT, the child gone while the buffer is full: unix_release_sock
+    // (net/unix/af_unix.c) has then set SEND_SHUTDOWN on this end, and
+    // unix_stream_sendmsg answers that with EPIPE before it looks at room.
+    // Both are pinned in the kernel facts test (UnixSocketFactsTest).
+    int error = StatusToErrno(sent.status());
+    if (error != EPIPE && error != ECONNRESET) return sent.status();
+    rest = {};
+  }
+  if (rest.empty()) {
+    streams.input.reset();
+    streams.input_socket.first.Close().IgnoreError();
+  }
+  return absl::OkStatus();
+}
+
+// Reads what the child's output has now; its end ends the reading.
+absl::Status ReadSome(Streams &streams) {
+  // chosen: 4 KiB, one page on x86-64; the output does not depend on it.
+  constexpr size_t kReadBytes = 4096;
+  size_t old_size = streams.output.size();
+  streams.output.resize(old_size + kReadBytes);
+  absl::StatusOr<size_t> got =
+      syscalls::read(streams.output_socket.first,
+                     streams.output.data() + old_size, kReadBytes);
+  streams.output.resize(old_size + got.value_or(0));
+  RETURN_IF_ERROR(got.status());
+  if (*got == 0) streams.reading = false;
+  return absl::OkStatus();
+}
+
+// `fd` if it is to be polled, else none (poll ignores it).
+absl::optional_ref<const FileDescriptor> Watched(bool active,
+                                                 const FileDescriptor &fd) {
+  if (active) return fd;
+  return {};
+}
+
+// Sends the input and reads the output together, until both are done: one
+// that waited for the other would block when the child, as `cat` does, writes
+// before it has read it all. It waits for the sockets, with no time limit.
+absl::Status Exchange(Streams &streams) {
+  if (streams.input.has_value() && streams.input->empty()) {
+    streams.input.reset();
+    streams.input_socket.first.Close().IgnoreError();
+  }
+  while (streams.input.has_value() || streams.reading) {
+    std::array<syscalls::PollEntry, 2> entries{
+        {{.fd = Watched(streams.input.has_value(), streams.input_socket.first),
+          .events = POLLOUT},
+         {.fd = Watched(streams.reading, streams.output_socket.first),
+          .events = POLLIN}}};
+    absl::StatusOr<int> ready =
+        syscalls::poll(entries, absl::InfiniteDuration());
+    if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
+    RETURN_IF_ERROR(ready.status());
+    if (streams.input.has_value() && entries[0].revents != 0) {
+      RETURN_IF_ERROR(SendSome(streams, *streams.input));
+    }
+    if (streams.reading && entries[1].revents != 0) {
+      RETURN_IF_ERROR(ReadSome(streams));
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
@@ -91,30 +202,42 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   if (capture != Capture::kNothing) {
     ASSIGN_OR_RETURN(pipe, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   }
-  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
+  std::pair<FileDescriptor, FileDescriptor> standard_input;
+  if (setting.input.has_value()) {
+    ASSIGN_OR_RETURN(standard_input,
+                     syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  }
+  ASSIGN_OR_RETURN(auto child, syscalls::fork());
   if (child == 0) {
     // dup2 can fail even for open descriptors (EBUSY, racing an open of the
     // new one, on Linux): the program does not run, as the doc says.
-    if (!Redirect(capture, pipe.second).ok()) syscalls::_exit(126);
+    if (!Redirect(capture, pipe.second).ok() ||
+        !RedirectInput(setting, standard_input.second).ok()) {
+      syscalls::_exit(kNotRedirected);
+    }
     Exec(path, argv, setting);
   }
   ProgramRun run;
+  standard_input.second.Close().IgnoreError();
+  pipe.second.Close().IgnoreError();
+  Streams streams{.input_socket = standard_input,
+                  .output_socket = pipe,
+                  .input = setting.input,
+                  .reading = capture != Capture::kNothing,
+                  .output = run.output};
+  absl::Status exchanged = Exchange(streams);
   absl::Status read = absl::OkStatus();
-  if (capture != Capture::kNothing) {
-    pipe.second.Close().IgnoreError();
-    absl::StatusOr<std::string> output = ReadAll(pipe.first);
-    if (output.ok()) {
-      run.output = *std::move(output);
-    } else {
-      read = output.status();
-      // A child with output pending is blocked writing it; it ends only when
-      // nobody can read it any more (EPIPE).
-      pipe.first.Close().IgnoreError();
-    }
+  if (!exchanged.ok()) {
+    read = exchanged;
+    // A child with output pending is blocked writing it, and one with input
+    // pending reading it; it ends only when nobody can use either any more
+    // (EPIPE).
+    pipe.first.Close().IgnoreError();
+    standard_input.first.Close().IgnoreError();
+    run.output.clear();
   }
   while (true) {
-    absl::StatusOr<pid_t> reaped =
-        syscalls::waitpid(child, &run.wait_status, 0);
+    auto reaped = syscalls::waitpid(child, &run.wait_status, 0);
     if (reaped.ok()) break;
     if (StatusToErrno(reaped.status()) != EINTR) {
       return absl::StatusBuilder(reaped.status())

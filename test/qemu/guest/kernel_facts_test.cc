@@ -48,10 +48,12 @@
 #include <sys/inotify.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
+#include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -95,6 +97,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -3211,6 +3214,80 @@ class FactsEnvironment : public ::testing::Environment {
   std::unique_ptr<DcfsMount> mount_;
   uint64_t reclaim_before_ = 0;
 };
+
+// RunProgram (dcfs/subprocess.cc) sends a child its input with MSG_DONTWAIT
+// after poll reports POLLOUT, and does not handle EAGAIN or EINTR from that
+// send. The fact it relies on: on an AF_UNIX stream socket, POLLOUT is
+// unix_writable (net/unix/af_unix.c), the socket's allocated memory times four
+// within its send buffer, and a send then passes the check for room of
+// sock_alloc_send_pskb (net/core/sock.c: sk_wmem_alloc_get(sk) <
+// sk->sk_sndbuf) and, never waiting, has no EINTR to give. So a send after
+// POLLOUT, of more than the free space, sends part of it. No timer: the reads
+// free the space, and each poll is a check with no wait.
+TEST(UnixSocketFactsTest, ASendAfterPolloutOfMoreThanTheRoomSendsPartOfIt) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  // chosen: 64 KiB per send and read, 4 MiB for the last send, which is more
+  // than any socket buffer has room for.
+  constexpr size_t kChunkBytes = size_t{1} << 16;
+  constexpr size_t kBigBytes = size_t{1} << 22;
+  std::string chunk(kChunkBytes, 'x');
+  // Fill the sender until the kernel says there is no room.
+  while (true) {
+    absl::StatusOr<size_t> sent = syscalls::send(
+        pair.first, chunk.data(), chunk.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (!sent.ok()) {
+      ASSERT_EQ(StatusToErrno(sent.status()), EAGAIN);
+      break;
+    }
+  }
+  // Read from the peer until poll reports POLLOUT: it does so only after the
+  // reads have taken the socket's memory to a quarter of its send buffer.
+  std::string sink(kChunkBytes, '\0');
+  while (true) {
+    ASSERT_OK_AND_ASSIGN(size_t got,
+                         BackingRead(pair.second, sink.data(), sink.size()));
+    ASSERT_GT(got, 0u);
+    std::array<syscalls::PollEntry, 1> entries{
+        {{.fd = pair.first, .events = POLLOUT}}};
+    ASSERT_OK_AND_ASSIGN(int ready,
+                         syscalls::poll(entries, absl::ZeroDuration()));
+    if (ready == 1 && (entries[0].revents & POLLOUT) != 0) break;
+  }
+  std::string big(kBigBytes, 'y');
+  ASSERT_OK_AND_ASSIGN(size_t sent,
+                       syscalls::send(pair.first, big.data(), big.size(),
+                                      MSG_DONTWAIT | MSG_NOSIGNAL));
+  EXPECT_GT(sent, 0u);
+  EXPECT_LT(sent, big.size());
+}
+
+// The other wakeup of RunProgram's send (dcfs/subprocess.cc, SendSome): poll
+// reports POLLHUP and no POLLOUT when the child has gone while the sender's
+// buffer is full. unix_release_sock (net/unix/af_unix.c) sets SHUTDOWN_MASK on
+// the peer's socket, and unix_stream_sendmsg checks SEND_SHUTDOWN, answering
+// EPIPE, before it asks for room: so a full socket whose peer has closed gives
+// EPIPE, never EAGAIN.
+TEST(UnixSocketFactsTest, ASendToAClosedPeerOfAFullSocketIsEpipeNotEagain) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  // chosen: 64 KiB per send.
+  constexpr size_t kChunkBytes = size_t{1} << 16;
+  std::string chunk(kChunkBytes, 'x');
+  while (true) {
+    absl::StatusOr<size_t> sent = syscalls::send(
+        pair.first, chunk.data(), chunk.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (!sent.ok()) {
+      ASSERT_EQ(StatusToErrno(sent.status()), EAGAIN);
+      break;
+    }
+  }
+  ASSERT_THAT(pair.second.Close(), IsOk());
+  absl::StatusOr<size_t> sent = syscalls::send(
+      pair.first, chunk.data(), chunk.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+  ASSERT_FALSE(sent.ok());
+  EXPECT_EQ(StatusToErrno(sent.status()), EPIPE);
+}
 
 ::testing::Environment *const kEnvironment =
     ::testing::AddGlobalTestEnvironment(new FactsEnvironment);

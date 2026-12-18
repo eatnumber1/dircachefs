@@ -4,6 +4,7 @@
 #include "dcfs/subprocess.h"
 
 #include <fcntl.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 // WIFEXITED, WEXITSTATUS, WIFSIGNALED and WTERMSIG: misc-include-cleaner
@@ -21,7 +22,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
@@ -29,6 +32,13 @@
 
 extern "C" {
 ssize_t __real_read(int fd, void *buf, size_t count);
+ssize_t __real_send(int fd, const void *buf, size_t count, int flags);
+int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
+int __real_socketpair(int domain, int type, int protocol, int fds[2]);
+// pid_t is an int: this names no pid_t, whose header the style checks would
+// then ask for.
+int __real_fork();
+int __real_dup2(int oldfd, int newfd);
 }
 
 namespace {
@@ -36,6 +46,16 @@ namespace {
 // The error the next read answers with (0: the real call). The parent's read
 // of a child's output fails the way a socket can (EIO).
 int g_read_error = 0;
+
+// The error the next call of each of these answers with (0: the real call).
+int g_send_error = 0;
+int g_poll_error = 0;
+int g_fork_error = 0;
+// The call of socketpair that fails: 1 is the next one (0: none does).
+int g_socketpair_countdown = 0;
+// dup2 is called by the child only: the parent's copy of the error stays set
+// until the test clears it.
+int g_dup2_error = 0;
 
 }  // namespace
 
@@ -52,6 +72,76 @@ ssize_t __wrap_read(int fd, void *buf, size_t count) {
     return -1;
   }
   return __real_read(fd, buf, count);
+}
+ssize_t __wrap_send(int fd, const void *buf, size_t count, int flags) {
+  if (g_send_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "send"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = std::exchange(g_send_error, 0);
+    return -1;
+  }
+  return __real_send(fd, buf, count, flags);
+}
+int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
+  if (g_poll_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "poll"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = std::exchange(g_poll_error, 0);
+    return -1;
+  }
+  return __real_poll(fds, nfds, timeout);
+}
+int __wrap_socketpair(int domain, int type, int protocol, int fds[2]) {
+  bool failing = false;
+  if (g_socketpair_countdown > 0) {
+    --g_socketpair_countdown;
+    failing = g_socketpair_countdown == 0;
+  }
+  if (failing) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "socketpair"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = EMFILE;
+    return -1;
+  }
+  return __real_socketpair(domain, type, protocol, fds);
+}
+int __wrap_fork() {
+  if (g_fork_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fork"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = std::exchange(g_fork_error, 0);
+    return -1;
+  }
+  return __real_fork();
+}
+int __wrap_dup2(int oldfd, int newfd) {
+  if (g_dup2_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "dup2"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = g_dup2_error;
+    return -1;
+  }
+  return __real_dup2(oldfd, newfd);
 }
 }
 
@@ -192,6 +282,162 @@ TEST(RunProgramTest, AnEnvironmentThatCannotBeSetExits127) {
 TEST(RunProgramTest, AFailedReadOfPendingOutputStillEndsTheChild) {
   g_read_error = EIO;
   EXPECT_THAT(RunSh("head -c 300000 /dev/zero", Capture::kStdout), Not(IsOk()));
+}
+
+TEST(RunProgramTest, TheInputIsTheChildsStandardInputUpToTheEnd) {
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.input = "first\nsecond\n"}));
+  EXPECT_EQ(run.output, "first\nsecond\n");
+}
+
+TEST(RunProgramTest, AChildThatNeverReadsItsInputIsNotAnError) {
+  std::vector<std::string> argv = {"sh", "-c", "exit 4"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kNothing, {.input = "unread"}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 4);
+}
+
+TEST(RunProgramTest, InputAndOutputLargerThanSocketBuffersAreBothComplete) {
+  // 4 MiB: far more than the buffers of two sockets, so that a parent that sent
+  // all of it before it read any output would wait for ever on a cat that
+  // waits for it to read.
+  constexpr size_t kInputBytes = size_t{4} << 20;
+  // Letters in a pattern of the length of a prime, so that a block of the
+  // output out of place would show.
+  constexpr size_t kLetters = 26;
+  constexpr size_t kPrime = 251;
+  std::string input(kInputBytes, 'a');
+  for (size_t i = 0; i < input.size(); ++i) {
+    input[i] = static_cast<char>('a' + ((i % kPrime) % kLetters));
+  }
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = input}));
+  EXPECT_EQ(run.output, input);
+}
+
+TEST(RunProgramTest, EmptyInputIsAnInputAtItsEnd) {
+  // The child's standard input is a socket (not the caller's), and at its end.
+  std::vector<std::string> argv = {"sh", "-c",
+                                   "test -S /proc/self/fd/0 && cat"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = ""}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 0);
+  EXPECT_EQ(run.output, "");
+}
+
+TEST(RunProgramTest, AChildThatHasGoneBeforeAllItsInputWasSentIsNotAnError) {
+  // More than a socket buffer, to a child that exits without reading: a send
+  // after it is gone fails with EPIPE or ECONNRESET, and no SIGPIPE ends this
+  // test's process.
+  constexpr size_t kInputBytes = size_t{8} << 20;
+  std::string input(kInputBytes, 'x');
+  std::vector<std::string> argv = {"sh", "-c", "exit 4"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = input}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 4);
+  EXPECT_EQ(run.output, "");
+}
+
+// That no child is left unreaped (none is: RunProgram always waits).
+void ExpectNoChildLeft() {
+  int wait_status = 0;
+  auto left = syscalls::waitpid(-1, &wait_status, WNOHANG);
+  ASSERT_FALSE(left.ok());
+  EXPECT_EQ(StatusToErrno(left.status()), ECHILD);
+}
+
+TEST(RunProgramTest, ASendToAChildThatHasGoneWithEconnresetIsItsStatus) {
+  g_send_error = ECONNRESET;
+  std::vector<std::string> argv = {"sh", "-c", "exit 4"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "unread"}));
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 4);
+}
+
+TEST(RunProgramTest, AnotherErrorOfASendIsReportedAndTheChildIsReaped) {
+  g_send_error = ENOBUFS;
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "text"});
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), ENOBUFS);
+  ExpectNoChildLeft();
+}
+
+TEST(RunProgramTest, APollThatIsInterruptedIsTakenAgain) {
+  g_poll_error = EINTR;
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "text"}));
+  EXPECT_EQ(run.output, "text");
+}
+
+TEST(RunProgramTest, APollThatFailsIsReportedAndTheChildIsReaped) {
+  g_poll_error = ENOMEM;
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "text"});
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), ENOMEM);
+  ExpectNoChildLeft();
+}
+
+TEST(RunProgramTest, ASocketpairThatFailsFailsTheRun) {
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  for (int call : {1, 2}) {
+    g_socketpair_countdown = call;
+    EXPECT_THAT(
+        RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "text"}),
+        Not(IsOk()))
+        << "socketpair call " << call;
+  }
+  ExpectNoChildLeft();
+}
+
+TEST(RunProgramTest, AForkThatFailsFailsTheRun) {
+  g_fork_error = EAGAIN;
+  std::vector<std::string> argv = {"sh", "-c", "cat"};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kStdout, {.input = "text"});
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), EAGAIN);
+}
+
+TEST(RunProgramTest, AChildWhoseOutputCannotBeRedirectedExits126) {
+  g_dup2_error = EBUSY;
+  std::vector<std::string> argv = {"sh", "-c", "exit 0"};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kStdout);
+  g_dup2_error = 0;
+  ASSERT_OK_AND_ASSIGN(ProgramRun done, std::move(run));
+  ASSERT_TRUE(WIFEXITED(done.wait_status));
+  EXPECT_EQ(WEXITSTATUS(done.wait_status), 126);
+}
+
+TEST(RunProgramTest, AChildWhoseInputCannotBeRedirectedExits126) {
+  // With nothing captured the output is not redirected: the input's dup2 is
+  // the one that fails.
+  g_dup2_error = EBUSY;
+  std::vector<std::string> argv = {"sh", "-c", "exit 0"};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kNothing, {.input = "text"});
+  g_dup2_error = 0;
+  ASSERT_OK_AND_ASSIGN(ProgramRun done, std::move(run));
+  ASSERT_TRUE(WIFEXITED(done.wait_status));
+  EXPECT_EQ(WEXITSTATUS(done.wait_status), 126);
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
