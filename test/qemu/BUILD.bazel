@@ -1020,6 +1020,31 @@ qemu_cc_test(
     ],
 )
 
+# The layout of the guest's memory, the same on every boot
+# (guest/time_travel_memory_test.cc, row F1540): its MemTotal and the spanned
+# and present pages of its zones, logged by two boots, and a kernel that adds
+# the host's randomized brk gap to its memory fails the boot (uml_verdict.h).
+# Fails on an executor without
+# third_party/linux/0003-um-no-exec-shield-gap.patch.
+qemu_cc_test(
+    name = "time_travel_memory_test",
+    size = "small",
+    srcs = ["guest/time_travel_memory_test.cc"],
+    disks = [("vda", "raw", "16M")],
+    time_travel = "ext",
+    uml = True,
+    uml_boots = 2,
+    deps = [
+        "//dcfs:proc_file",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
 # A mounted file system's work on its disk at a seeded guest's clock
 # (guest/time_travel_mounted_test.cc, row F1540): two boots log the same bytes
 # only from the same image, which uml_runner makes once and copies for each
@@ -1074,6 +1099,34 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
+)
+
+# A seeded guest under a dcfs workload is the same guest on every boot (row
+# F1600): guest/stress.sh with fixed seeds (fsstress -p 8 -n 60, fsx -N 600),
+# booted twice, and the host's TT-REQ lines of the boots, less their boot
+# numbers, must be the same bytes: every request, its sector, its size and its
+# virtual times. A guest request is split by the block layer where the pages
+# of the buffer are not contiguous, so a different split is the first sign of
+# a guest whose memory is not the same. The one target that pays for the two
+# boots of a workload (uml_boots is not a mode of every test).
+qemu_test(
+    name = "time_travel_stress_determinism_test",
+    cpus = 1,
+    # The same two disks as idle_long_test: vda is raw, so that nothing mounts
+    # it and ext4lazyinit does not start at a random guest time.
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "512M"),
+    ],
+    cmdline = ("stress_seed=1 stress_fsx_seed=1 stress_ops=60 " +
+               "stress_fsx_ops=600"),
+    guest_script = "guest/stress_random.sh",
+    mem = 320,
+    size = "medium",
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
 )
 
 # What a disk's counters say about 100 known direct reads

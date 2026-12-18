@@ -372,6 +372,22 @@ def uml_boots_refusal(name, time_travel, boots, macro = "qemu_cc_test"):
         ) % (macro, name, boots)
     return None
 
+def uml_shell_boots_refusal(name, boots, request_log):
+    """Why qemu_test(name, uml_boots = boots) refuses this call, or None.
+
+    A shell test prints no TT-LOG lines, so the boots of one can be compared
+    only on the host's request log (uml_runner compares its TT-REQ lines).
+    """
+    if boots > 1 and not request_log:
+        return (
+            "qemu_test(%s): uml_boots = %d has nothing to compare, because " +
+            "a shell test prints no TT-LOG lines; fix: set " +
+            "time_travel_request_log = True, whose TT-REQ lines the boots " +
+            "are compared on; see test/qemu/README.md, \"A UML guest with " +
+            "time travel\""
+        ) % (name, boots)
+    return None
+
 # The seed of a time-travel=ext guest's randomness (a hexadecimal number: the
 # kernel's `dcfs_seed=` word, third_party/linux/0002-um-seeded-random.patch)
 # unless the target says another.

@@ -386,6 +386,14 @@ std::string UmlCutBootsProblem(const std::vector<bool> &cuts) {
 std::string UmlVerdict::StartFailureReason() const {
   if (Rebooted()) return "the guest rebooted (its /init ran twice)";
   if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
+  if (!memory_gap_.empty()) {
+    return absl::StrCat(
+        "the kernel added the host's brk gap to the guest's memory ('",
+        memory_gap_,
+        "'); fix: build the kernel with "
+        "third_party/linux/0003-um-no-exec-shield-gap.patch; see "
+        "test/qemu/README.md, \"A UML guest with time travel\"");
+  }
   return "";
 }
 
@@ -416,10 +424,16 @@ std::string UmlVerdict::CutFailureReason() const {
   return "";
 }
 
-std::string UmlBootLogsDifference(
-    const std::vector<std::vector<std::string>> &logs) {
+namespace {
+
+// The first difference between the boots' lines (`kind` names them in the
+// messages), or "".
+std::string FirstLinesDifference(
+    const std::vector<std::vector<std::string>> &logs, std::string_view kind) {
   if (logs.empty()) return "no boots to compare";
-  if (logs[0].empty()) return "boot 1 printed no TT-LOG lines";
+  if (logs[0].empty()) {
+    return absl::StrCat("boot 1 printed no ", kind, " lines");
+  }
   for (std::size_t boot = 1; boot < logs.size(); ++boot) {
     if (logs[boot].size() != logs[0].size()) {
       return absl::StrCat("boot ", boot + 1, " has ", logs[boot].size(),
@@ -432,6 +446,37 @@ std::string UmlBootLogsDifference(
     }
   }
   return "";
+}
+
+}  // namespace
+
+std::string UmlBootLogsDifference(
+    const std::vector<std::vector<std::string>> &logs) {
+  return FirstLinesDifference(logs, "TT-LOG");
+}
+
+std::vector<std::string> UmlRequestLines(std::string_view text) {
+  std::vector<std::string> lines;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (!absl::StartsWith(line, "TT-")) continue;
+    // "TT-REQ boot=1 index=...": the field is the second word.
+    std::size_t first = line.find(' ');
+    std::string_view rest =
+        first == std::string_view::npos ? "" : line.substr(first + 1);
+    if (absl::StartsWith(rest, "boot=")) {
+      std::size_t end = rest.find(' ');
+      rest = end == std::string_view::npos ? "" : rest.substr(end + 1);
+      lines.push_back(absl::StrCat(line.substr(0, first), " ", rest));
+    } else {
+      lines.emplace_back(line);
+    }
+  }
+  return lines;
+}
+
+std::string UmlBootRequestsDifference(
+    const std::vector<std::vector<std::string>> &requests) {
+  return FirstLinesDifference(requests, "TT-REQ");
 }
 
 std::string UmlUnseededBootsProblem(
@@ -552,6 +597,12 @@ void UmlVerdict::Feed(std::string_view line) {
     first_failure_ = std::string(line);
   }
   if (oom_.empty() && IsOutOfMemory(line)) oom_ = std::string(line);
+  if (memory_gap_.empty() && absl::StartsWith(line, "Adding ") &&
+      absl::EndsWith(line,
+                     " bytes to physical memory to account for "
+                     "exec-shield gap")) {
+    memory_gap_ = std::string(line);
+  }
   if (invariant_.empty() &&
       absl::StartsWith(line, "DCFS-INVARIANT-VIOLATION ")) {
     invariant_ = std::string(line);

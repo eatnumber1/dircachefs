@@ -32,6 +32,7 @@ load(
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
     "uml_seed_refusal",
+    "uml_shell_boots_refusal",
     "uml_sanitizers_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -780,6 +781,23 @@ def _time_travel_ext_impl(ctx):
     )
     return unittest.end(env)
 
+def _uml_shell_boots_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # One boot compares nothing; several compare the request log's lines.
+    asserts.equals(env, None, uml_shell_boots_refusal("s", 1, False))
+    asserts.equals(env, None, uml_shell_boots_refusal("s", 2, True))
+    asserts.equals(
+        env,
+        "qemu_test(s): uml_boots = 2 has nothing to compare, because a " +
+        "shell test prints no TT-LOG lines; fix: set " +
+        "time_travel_request_log = True, whose TT-REQ lines the boots are " +
+        "compared on; see test/qemu/README.md, \"A UML guest with time " +
+        "travel\"",
+        uml_shell_boots_refusal("s", 2, False),
+    )
+    return unittest.end(env)
+
 def _uml_sanitizers_impl(ctx):
     env = unittest.begin(ctx)
 
@@ -977,6 +995,7 @@ _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
 _expect_hang_test = unittest.make(_expect_hang_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
+_uml_shell_boots_test = unittest.make(_uml_shell_boots_impl)
 _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
@@ -1017,6 +1036,7 @@ _TESTS = {
     "time_travel": _time_travel_test,
     "time_travel_ext": _time_travel_ext_test,
     "qemu_test_targets": _qemu_test_targets_test,
+    "uml_shell_boots": _uml_shell_boots_test,
     "uml_sanitizers": _uml_sanitizers_test,
     "uml_qemu_test": _uml_qemu_test_test,
     "block_size": _block_size_test,

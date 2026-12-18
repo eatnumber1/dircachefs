@@ -40,8 +40,10 @@ load(
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "UML_DEFAULT_SEED",
+    "uml_boots_refusal",
     "uml_qemu_test_refusal",
     "uml_sanitizers_refusal",
+    "uml_shell_boots_refusal",
     "uml_time_travel_args",
     "virtio_devices",
 )
@@ -423,6 +425,7 @@ def qemu_test(
         time_travel = False,
         time_travel_schedule = "",
         time_travel_request_log = False,
+        uml_boots = 1,
         uml_sanitizers = False,
         sanitized = False):
     """Declares a QEMU end-to-end test.
@@ -579,6 +582,11 @@ def qemu_test(
             error (read it with `--test_output=all`); see test/qemu/README.md,
             "The request log". Default off. Refused with any other
             time_travel (time_travel_request_log_refusal).
+        uml_boots: with time_travel = "ext" and time_travel_request_log, how
+            many times the UML guest is booted (the oracle of
+            guest/stress.sh's determinism: one target, not a mode of every
+            test). The boots' TT-REQ lines, less their boot numbers, must be
+            the same bytes (uml_boots_refusal, uml_shell_boots_refusal).
         uml_sanitizers: the UML target runs in the --config=asan and
             --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
             QEMU guest does), which the other UML targets do not yet. Needs
@@ -624,6 +632,12 @@ def qemu_test(
     if refusal:
         fail(refusal)
     refusal = time_travel_request_log_refusal(name, time_travel, time_travel_request_log, "qemu_test")
+    if refusal:
+        fail(refusal)
+    refusal = uml_boots_refusal(name, time_travel, uml_boots, "qemu_test")
+    if refusal:
+        fail(refusal)
+    refusal = uml_shell_boots_refusal(name, uml_boots, time_travel_request_log)
     if refusal:
         fail(refusal)
     refusal = uml_sanitizers_refusal(name, uml, uml_sanitizers)
@@ -802,6 +816,7 @@ def qemu_test(
             time_travel = time_travel,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
+            boots = uml_boots,
             sanitizers = uml_sanitizers,
         )
     if not targets["qemu"]:

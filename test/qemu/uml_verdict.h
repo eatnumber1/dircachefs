@@ -176,6 +176,19 @@ std::string UmlCutBootsProblem(const std::vector<bool> &cuts);
 std::string UmlBootLogsDifference(
     const std::vector<std::vector<std::string>> &logs);
 
+// The lines of a time-travel host's request log (`text`, what it wrote to
+// its standard error: lines that begin "TT-"), in order, each without its
+// " boot=N" field, which names the boot and so differs between boots. Other
+// lines (the host's own messages) are left out.
+std::vector<std::string> UmlRequestLines(std::string_view text);
+
+// "" when every boot's request lines (UmlRequestLines) are the same bytes and
+// there is something to compare, else the first difference: two boots of a
+// deterministic guest submit and complete the same requests at the same
+// virtual times.
+std::string UmlBootRequestsDifference(
+    const std::vector<std::vector<std::string>> &requests);
+
 // "" when uml_runner's --schedule (`schedule`, empty for none) means
 // something: only a time-travel=ext guest has a controller to schedule.
 std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
@@ -278,6 +291,11 @@ class UmlVerdict {
 
   UmlMode mode_;
   std::string last_exit_, first_failure_, oom_, invariant_;
+  // The line UML prints when it adds the host's randomized brk gap to the
+  // guest's memory (arch/um/kernel/um_arch.c, linux_main, before
+  // third_party/linux/0003-um-no-exec-shield-gap.patch), which makes the
+  // guest's memory differ from boot to boot.
+  std::string memory_gap_;
   std::string first_gtest_failure_;
   bool armed_ = false;
   std::vector<std::string> time_log_;

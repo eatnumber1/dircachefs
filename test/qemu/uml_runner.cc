@@ -138,7 +138,8 @@ struct Options {
   // empty for none.
   std::string time_travel_request_log;
   // How many times the guest is booted (--boots): the TT-LOG lines of every
-  // boot must be the same bytes.
+  // boot must be the same bytes, and with --time-travel-request-log so must
+  // the host's request lines (CompareRequests).
   std::string boots = "1";
   int boot_count = 1;
   // --seed: the kernel's dcfs_seed= (hexadecimal), which makes the guest's
@@ -153,6 +154,10 @@ struct Options {
 // the kernel both run in it, so the names are relative: a Unix socket's path
 // holds under 108 bytes, and the test's directory can be longer).
 constexpr char kTimeTravelSocket[] = "tt.sock";
+
+// The host's standard error in a boot's directory when the boots' request
+// lines are compared: the runner reads it after the host exits.
+constexpr char kRequestLogName[] = "requests.log";
 static_assert(sizeof kTimeTravelSocket < sizeof(sockaddr_un::sun_path));
 
 // The socket of the `index`th disk of a time-travel=ext guest (0 is vda).
@@ -384,6 +389,22 @@ int BootAndStream(const std::vector<std::string> &argv,
   return waitpid(pid, &status, 0) == pid ? status : -1;
 }
 
+// Whether the boots' request lines are compared: the host logs requests and
+// there are several boots to compare.
+bool CompareRequests(const Options &options) {
+  return !options.time_travel_request_log.empty() && options.boot_count > 1;
+}
+
+// The host's request log of the boot in `directory`, as it would have been on
+// our standard error: printed, and returned ("" when it cannot be read).
+std::string EchoRequestLog(const std::string &directory) {
+  std::string text;
+  if (ReadFile(absl::StrCat(directory, "/", kRequestLogName), &text)) {
+    static_cast<void>(std::fputs(text.c_str(), stderr));
+  }
+  return text;
+}
+
 // The time-travel host of one boot (uml_time_travel_host): its process, and
 // the runner's end of the socket that is its standard input and output. The
 // runner closes it when it is done with the guest, which the host sees as the
@@ -398,6 +419,8 @@ struct TimeTravelHost {
 // sockets listen from then on, so the guest, started next, is never refused.
 // Nullopt, having said why, when it ended first. `schedule` is the boot's
 // (--schedule, or none for the boot after a cut); `boot` its number from 1.
+// The host's standard error is `kRequestLogName` in `directory` when the
+// request lines of the boots are compared (CompareRequests), else ours.
 std::optional<TimeTravelHost> StartHost(const Options &options,
                                         const Environment &environment,
                                         const std::string &directory,
@@ -447,6 +470,11 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
         dcfs::syscalls::SpawnAction::Chdir(directory),
         dcfs::syscalls::SpawnAction::Dup2(number, 0),
         dcfs::syscalls::SpawnAction::Dup2(number, 1)};
+    if (CompareRequests(options)) {
+      actions.push_back(dcfs::syscalls::SpawnAction::Open(
+          2, absl::StrCat(directory, "/", kRequestLogName),
+          O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR));
+    }
     return dcfs::syscalls::posix_spawn(program, actions, argv, environment);
   }();
   if (!spawned.ok()) {
@@ -465,6 +493,7 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
   if (!dcfs::syscalls::waitpid(*spawned, &status, 0).ok()) status = -1;
   Fail(absl::StrCat("the time-travel host did not become ready (wait status ",
                     status, ")"));
+  if (CompareRequests(options)) static_cast<void>(EchoRequestLog(directory));
   return std::nullopt;
 }
 
@@ -714,17 +743,16 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
 // then, for time-travel=ext, the host, then the kernel. `boot` is its number
 // from 1. Nullopt, having said
 // why, when it could not be set up; otherwise the failure reason of the
-// boot, "" for a pass, the guest's TT-LOG lines in `time_log`, and in `cut`
+// boot, "" for a pass, the guest's TT-LOG lines in `time_log`, the host's
+// request lines in `requests` (when CompareRequests), and in `cut`
 // whether the host cut the power as scheduled. `cut_images`: the directory
 // of the cut boot this one follows, whose images it starts from with no
 // schedule; null for a boot from the formatted images in `work`.
-std::optional<std::string> RunBoot(const Options &options,
-                                   const Environment &environment, bool noisy,
-                                   const std::string &work,
-                                   const std::string &directory, int boot,
-                                   const std::string *cut_images,
-                                   std::vector<std::string> *time_log,
-                                   bool *cut) {
+std::optional<std::string> RunBoot(
+    const Options &options, const Environment &environment, bool noisy,
+    const std::string &work, const std::string &directory, int boot,
+    const std::string *cut_images, std::vector<std::string> *time_log,
+    std::vector<std::string> *requests, bool *cut) {
   absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
   if (!made.ok() && !absl::IsAlreadyExists(made)) {
     Fail(absl::StrCat("cannot make ", directory, ": ", made.ToString()));
@@ -766,6 +794,11 @@ std::optional<std::string> RunBoot(const Options &options,
   if (host.has_value()) {
     host_status = FinishHost(&*host);
     std::printf("uml_runner: time-travel host wait status %d\n", *host_status);
+    if (CompareRequests(options)) {
+      // The host's log, as it would have been on our standard error.
+      std::string text = EchoRequestLog(directory);
+      *requests = dcfs::UmlRequestLines(text);
+    }
   }
   // A host that cut the power as scheduled left the images of `directory` as
   // the cut kept them, for the next boot.
@@ -776,8 +809,10 @@ std::optional<std::string> RunBoot(const Options &options,
 // What fails a run of boots that each passed (`cuts` and `time_logs` per
 // boot), or "": a cut no boot checked, and the TT-LOG comparison, which a
 // run with a cut skips (a cut boot logs less than the boot after it).
-std::string BootsProblem(const Options &options, const std::vector<bool> &cuts,
-                         const std::vector<std::vector<std::string>> &logs) {
+std::string BootsProblem(
+    const Options &options, const std::vector<bool> &cuts,
+    const std::vector<std::vector<std::string>> &logs,
+    const std::vector<std::vector<std::string>> &requests) {
   std::string unchecked = dcfs::UmlCutBootsProblem(cuts);
   if (!unchecked.empty() || absl::c_linear_search(cuts, true)) {
     return unchecked;
@@ -787,6 +822,14 @@ std::string BootsProblem(const Options &options, const std::vector<bool> &cuts,
     return problem.empty() ? "" : absl::StrCat("unseeded boots: ", problem);
   }
   if (options.boot_count == 1) return "";
+  if (CompareRequests(options)) {
+    std::string difference = dcfs::UmlBootRequestsDifference(requests);
+    if (!difference.empty()) {
+      return absl::StrCat("the boots' requests differ: ", difference);
+    }
+    // A shell test logs no TT-LOG lines: the requests are its whole log.
+    if (logs[0].empty()) return "";
+  }
   std::string difference = dcfs::UmlBootLogsDifference(logs);
   return difference.empty() ? ""
                             : absl::StrCat("the boots differ: ", difference);
@@ -802,17 +845,19 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
              const std::string &work) {
   if (!FormatDisks(options, environment, work)) return 2;
   std::vector<std::vector<std::string>> time_logs;
+  std::vector<std::vector<std::string>> requests;
   std::vector<bool> cuts;
   std::string cut_directory;
   for (int boot = 1; boot <= options.boot_count; ++boot) {
     std::string directory =
         options.boot_count == 1 ? work : absl::StrCat(work, "/boot", boot);
     time_logs.emplace_back();
+    requests.emplace_back();
     bool cut = false;
     std::optional<std::string> reason =
         RunBoot(options, environment, noisy, work, directory, boot,
                 cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
-                &time_logs.back(), &cut);
+                &time_logs.back(), &requests.back(), &cut);
     if (!reason.has_value()) return 2;
     if (!reason->empty()) {
       std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
@@ -821,7 +866,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     cuts.push_back(cut);
     cut_directory = directory;
   }
-  std::string problem = BootsProblem(options, cuts, time_logs);
+  std::string problem = BootsProblem(options, cuts, time_logs, requests);
   if (!problem.empty()) {
     std::printf("== RESULT: FAIL (%s) ==\n", problem.c_str());
     return 1;

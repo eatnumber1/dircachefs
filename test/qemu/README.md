@@ -3216,7 +3216,38 @@ mounts: the disk tests use it, because a mounted ext4 starts ext4lazyinit at a
 random guest time, which would shift their `TT-LOG` lines (the host seeds the
 guest's randomness). `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
-(`time_travel_determinism_test`: 20 of 20 boots equal). The guest's
+(`time_travel_determinism_test`: 20 of 20 boots equal). A shell test
+(`qemu_test`) prints no `TT-LOG` lines, so its `uml_boots = 2` needs
+`time_travel_request_log = True` (`uml_shell_boots_refusal`) and the boots are
+compared on the host's request lines, less their `boot=N` field:
+`uml_runner` sends the host's standard error to `requests.log` in the boot's
+directory, prints it to its own standard error after the boot, and
+`UmlBootRequestsDifference` names the first line that differs. The one target
+that does it is `time_travel_stress_determinism_test` (`guest/stress.sh`,
+`fsstress -p 8 -n 60` and `fsx -N 600` at fixed seeds): a seeded guest under a
+dcfs workload must submit the same requests at the same virtual times on
+every boot (row F1600). What made it fail: the UML kernel adds the gap
+between its end and the host's randomized `brk` to the guest's memory
+(`arch/um/kernel/um_arch.c`, `linux_main`, "Adding N bytes to physical memory
+to account for exec-shield gap") and reserves memory up to the `brk` rounded to
+4 MiB, so the guest had 16 MiB to 1 GiB more memory on each boot (150 boots
+measured), and its page allocator, writeback and request splits followed.
+An executor refuses `personality(ADDR_NO_RANDOMIZE)` (ENOSYS), so the fix is
+in the kernel: `third_party/linux/0003-um-no-exec-shield-gap.patch` reserves
+the address space to the end of the largest `brk` the host gives a 64-bit
+`ET_EXEC` (1 GiB, `arch_randomize_brk` in `arch/x86/kernel/process.c`), a
+constant after the image, and adds that much to the memory it is asked for,
+so the layout does not depend on the `brk`; a `brk` beyond the reserve
+refuses to boot. `UmlVerdict` fails a boot whose kernel prints the gap's
+line, and `time_travel_memory_test` boots twice and compares MemTotal and the
+zones' spanned and present pages (it failed 3 of 3 on an executor before the
+patch: MemTotal 177312 against 179508 kB, spanned 105215 against 268211
+pages; after, 158616 kB and 312320 pages in every boot; the oracle passes 50
+of 50 there, uncached). The memory map of the reserve costs the guest 16 MiB
+of its memory (64 bytes for each 4 KiB page of the 1 GiB). At
+`stress_ops=250 stress_fsx_ops=2500` the boots still differ, first at request
+4794 of 7887 (one write batch merged in one boot and split in the other): a
+second cause. The guest's
 randomness is a function of the test, not the host: uml_runner puts
 `dcfs_seed=<hex>` (`uml_seed`, default `dcf5`) on the command line, and
 `third_party/linux/0002-um-seeded-random.patch` makes the two places where

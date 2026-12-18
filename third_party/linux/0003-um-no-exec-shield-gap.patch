@@ -1,0 +1,137 @@
+UML: the guest's memory layout is not a function of the host's randomized brk.
+
+Linux v6.18, arch/um/kernel/um_arch.c, linux_main: brk_start = sbrk(0) is
+randomized by the host; physmem_size is raised by the gap between the end of
+the image and brk_start ("Adding N bytes to physical memory to account for
+exec-shield gap"), and uml_reserved = ROUND_4M(brk_start) + (1 << 22).
+setup_physmem (arch/um/kernel/physmem.c) reserves [uml_physmem, uml_reserved)
+and the FLATMEM memory map covers the whole span, so the span of the zone, the
+size of the memory map and MemTotal followed the host's brk (MemTotal 177272
+against 179152 kB, spanned pages 293128 against 128055, in two boots on an
+executor); and arch_mm_preinit in arch/um/kernel/mem.c frees the memory
+between the brk and uml_reserved, so what the guest could use followed it too.
+The gap was 16 MiB to 1 GiB in 150 boots.
+
+This patch makes the layout a function of the image. UM_BRK_RANGE is 1 GiB,
+the most the host moves the start of the heap of a 64-bit ET_EXEC:
+arch_randomize_brk, arch/x86/kernel/process.c, Linux v6.18 line 1031,
+randomize_page(mm->brk, SZ_1G). The heap starts at most PAGE_ALIGN(elf_brk) +
+PAGE_SIZE + UM_BRK_RANGE (fs/binfmt_elf.c, v6.18 lines 1330-1340), and libc
+and UML's main() grow it (TLS, the copies of the arguments and the path,
+malloc's top pad of at least 128 KiB) before linux_main reads sbrk(0). So
+uml_reserved is ROUND_4M(PAGE_ALIGN(&_end) + PAGE_SIZE + UM_BRK_RANGE) + 8M, and
+any heap growth under 4M before linux_main still boots. The exec-shield
+addition to physmem_size is gone; the reserve beyond ROUND_4M(&_end) + 4M is
+added in its place, so the memory the guest is asked to have is what it had
+with the brk at the image (less the image and the 4M). arch_mm_preinit no
+longer maps and frees the part after the brk (that reserve is address
+space: the memory file is sparse and setup_physmem maps it from
+uml_reserved on; it is never RAM). A boot
+whose brk is not below uml_reserved less 4M refuses to start rather than map
+the memory over the host's heap. Nothing else in arch/um reads brk_start or
+sbrk(0) (virtio_uml.c and vfio_user.c use uml_reserved, which is now one
+constant).
+
+Cost: the memory map (struct page, 64 bytes for each 4 KiB page) is made for
+the reserve too, 16 MiB for 1 GiB of it, out of the guest's memory.
+
+--- a/arch/um/kernel/mem.c
++++ b/arch/um/kernel/mem.c
+@@ -57,9 +57,6 @@
+ /* Initialized at boot time, and readonly after that */
+ int kmalloc_ok = 0;
+
+-/* Used during early boot */
+-static unsigned long brk_end;
+-
+ void __init arch_mm_preinit(void)
+ {
+ 	/* Safe to call after jump_label_init(). Enables KASAN. */
+@@ -68,14 +65,11 @@
+ 	/* clear the zero-page */
+ 	memset(empty_zero_page, 0, PAGE_SIZE);
+
+-	/* Map in the area just after the brk now that kmalloc is about
+-	 * to be turned on.
++	/*
++	 * The area after the brk stays reserved, and unmapped: it is what the
++	 * host's randomization of the brk may take (um_arch.c, UM_BRK_RANGE),
++	 * and the memory the guest has must not depend on where the brk is.
+ 	 */
+-	brk_end = (unsigned long) UML_ROUND_UP(sbrk(0));
+-	map_memory(brk_end, __pa(brk_end), uml_reserved - brk_end, 1, 1, 0);
+-	memblock_free((void *)brk_end, uml_reserved - brk_end);
+-	uml_reserved = brk_end;
+-	min_low_pfn = PFN_UP(__pa(uml_reserved));
+ 	max_pfn = max_low_pfn;
+ }
+
+--- a/arch/um/kernel/um_arch.c
++++ b/arch/um/kernel/um_arch.c
+@@ -263,6 +263,13 @@
+
+ #define MIN_VMALLOC (32 * 1024 * 1024)
+
++/*
++ * The most the host moves the start of the heap of a 64-bit ET_EXEC away from
++ * the end of its bss: arch_randomize_brk, arch/x86/kernel/process.c
++ * (randomize_page(mm->brk, SZ_1G)), Linux v6.18.
++ */
++#define UM_BRK_RANGE (1UL << 30)
++
+ static void __init parse_host_cpu_flags(char *line)
+ {
+ 	int i;
+@@ -307,7 +314,7 @@
+
+ int __init linux_main(int argc, char **argv, char **envp)
+ {
+-	unsigned long avail, diff;
++	unsigned long avail;
+ 	unsigned long virtmem_size, max_physmem;
+ 	unsigned long stack;
+ 	unsigned int i;
+@@ -350,23 +357,29 @@
+
+ 	brk_start = (unsigned long) sbrk(0);
+
++	uml_physmem = (unsigned long) __binary_start & PAGE_MASK;
++
+ 	/*
+-	 * Increase physical memory size for exec-shield users
+-	 * so they actually get what they asked for. This should
+-	 * add zero for non-exec shield users
++	 * Reserve the address space up to the end of the largest start of the
++	 * heap the host can give this image (a page after the page-aligned
++	 * end of the bss, and UM_BRK_RANGE at most: fs/binfmt_elf.c,
++	 * Linux v6.18 lines 1330-1340), and 8M more for what libc and the
++	 * runtime grow the heap by before this point (TLS, the arguments,
++	 * malloc's top pad): the layout of the guest's memory (the span of its
++	 * zone, the size of its memory map, MemTotal) is then the same on
++	 * every boot, whatever the host's randomization does. The reserve is
++	 * address space (the memory file is sparse and is mapped from
++	 * uml_reserved on), but the memory map (64 bytes for each 4K page) is
++	 * made for it. It is on top of the memory the guest is asked to have.
+ 	 */
+-
+-	diff = UML_ROUND_UP(brk_start) - UML_ROUND_UP(&_end);
+-	if (diff > 1024 * 1024) {
+-		os_info("Adding %ld bytes to physical memory to account for "
+-			"exec-shield gap\n", diff);
+-		physmem_size += UML_ROUND_UP(brk_start) - UML_ROUND_UP(&_end);
++	uml_reserved = ROUND_4M(UML_ROUND_UP(&_end) + PAGE_SIZE +
++				UM_BRK_RANGE) + (1 << 23);
++	if (brk_start >= uml_reserved - (1 << 22)) {
++		os_warn("The host's brk (0x%lx) is not below the memory of "
++			"the guest (0x%lx)\n", brk_start, uml_reserved);
++		exit(1);
+ 	}
+-
+-	uml_physmem = (unsigned long) __binary_start & PAGE_MASK;
+-
+-	/* Reserve up to 4M after the current brk */
+-	uml_reserved = ROUND_4M(brk_start) + (1 << 22);
++	physmem_size += uml_reserved - ROUND_4M(&_end) - (1 << 22);
+
+ 	setup_machinename(init_utsname()->machine);
+

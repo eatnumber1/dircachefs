@@ -75,6 +75,19 @@ TEST(UmlVerdictTest, OutOfMemoryFails) {
   }
 }
 
+// A kernel that adds the host's randomized brk gap to its memory is a guest
+// whose RAM differs from boot to boot (row F1600).
+TEST(UmlVerdictTest, TheKernelsExecShieldGapFails) {
+  EXPECT_EQ(Reason(Passed("Adding 286347264 bytes to physical memory to "
+                          "account for exec-shield gap\n")),
+            "the kernel added the host's brk gap to the guest's memory "
+            "('Adding 286347264 bytes to physical memory to account for "
+            "exec-shield gap'); fix: build the kernel with "
+            "third_party/linux/0003-um-no-exec-shield-gap.patch; see "
+            "test/qemu/README.md, \"A UML guest with time travel\"");
+  EXPECT_THAT(Reason(Passed("Adding the first of the guests\n")), IsEmpty());
+}
+
 TEST(UmlVerdictTest, NoMemLineFails) {
   EXPECT_THAT(Reason("UML-GUEST-INIT\nTEST first PASS\nDCFS-TEST-EXIT=0\n"),
               HasSubstr("no MEM line"));
@@ -964,6 +977,39 @@ TEST(UmlExtTest, BootsAgreeOnlyWhenTheirNonEmptyLogsAreIdentical) {
               HasSubstr("boot 2 has 1 lines"));
   EXPECT_THAT(UmlBootLogsDifference({{}, {}}), HasSubstr("no TT-LOG"));
   EXPECT_THAT(UmlBootLogsDifference({}), HasSubstr("no boots"));
+}
+
+// The host's request log is its standard error: the runner compares the
+// boots on the TT- lines, without the boot's own number.
+TEST(UmlExtTest, RequestLinesAreTheHostsLogWithoutTheBootNumber) {
+  std::string text =
+      "uml_time_travel_host: a message of the host's\n"
+      "TT-REQ boot=2 index=0 disk=0 kind=read k=0 sector=0 bytes=4096 "
+      "submit_ns=1 complete_ns=2\n"
+      "TT-CUT boot=2 index=1 disk=0 kind=flush k=0 sector=0 bytes=0 "
+      "submit_ns=3\n"
+      "TT-ODD without a boot field\n";
+  EXPECT_THAT(UmlRequestLines(text),
+              ElementsAre("TT-REQ index=0 disk=0 kind=read k=0 sector=0 "
+                          "bytes=4096 submit_ns=1 complete_ns=2",
+                          "TT-CUT index=1 disk=0 kind=flush k=0 sector=0 "
+                          "bytes=0 submit_ns=3",
+                          "TT-ODD without a boot field"));
+  EXPECT_THAT(UmlRequestLines(""), IsEmpty());
+}
+
+// Two boots that submit a request in a different split, as the first
+// difference of the stress workload does, are not the same boot.
+TEST(UmlExtTest, BootsAgreeOnlyWhenTheirRequestLinesAreIdentical) {
+  std::vector<std::string> requests = {"TT-REQ a", "TT-REQ b"};
+  EXPECT_THAT(UmlBootRequestsDifference({requests, requests}), IsEmpty());
+  EXPECT_EQ(UmlBootRequestsDifference({requests, {"TT-REQ a", "TT-REQ c"}}),
+            "boot 2 line 2 differs: 'TT-REQ c' against 'TT-REQ b'");
+  EXPECT_EQ(UmlBootRequestsDifference({requests, {"TT-REQ a"}}),
+            "boot 2 has 1 lines, boot 1 has 2");
+  EXPECT_EQ(UmlBootRequestsDifference({{}, {}}),
+            "boot 1 printed no TT-REQ lines");
+  EXPECT_EQ(UmlBootRequestsDifference({}), "no boots to compare");
 }
 
 }  // namespace

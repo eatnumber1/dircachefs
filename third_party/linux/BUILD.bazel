@@ -13,6 +13,7 @@ tree_files()
 exports_files([
     "0001-um-stub-static-stack.patch",
     "0002-um-seeded-random.patch",
+    "0003-um-no-exec-shield-gap.patch",
     "linux.bzl",
     "required_options.txt",
 ])
@@ -31,6 +32,7 @@ uml_kernel(
     patches = [
         "0001-um-stub-static-stack.patch",
         "0002-um-seeded-random.patch",
+        "0003-um-no-exec-shield-gap.patch",
     ],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
