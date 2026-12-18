@@ -548,19 +548,6 @@ Lang LangOf(std::string_view path) {
   return Lang::kHash;
 }
 
-// The end of the number that starts at `text[i]`, with its digit separators
-// (1'000). A name such as u8 is read whole by NameEnd, so the quote after it
-// is a char literal's; and a quote after a number that is no separator is
-// one too.
-size_t NumberWithSeparatorsEnd(std::string_view text, size_t i) {
-  size_t j = NumberEnd(text, i);
-  while (j + 1 < text.size() && text[j] == '\'' &&
-         absl::ascii_isxdigit(static_cast<unsigned char>(text[j + 1]))) {
-    j = NumberEnd(text, j + 1);
-  }
-  return j;
-}
-
 // The end of the token that starts at `text[i]`: a literal or a comment (of
 // the file's syntax, to the end of its line), a name, a number, or one
 // character.
@@ -577,7 +564,7 @@ size_t TokenEnd(std::string_view text, size_t i, Lang lang) {
     return NameEnd(text, i);
   }
   if (absl::ascii_isdigit(static_cast<unsigned char>(c))) {
-    return NumberWithSeparatorsEnd(text, i);
+    return NumberEnd(text, i);
   }
   return i + 1;
 }
@@ -651,7 +638,7 @@ bool IsLiteralArg(std::string_view arg) {
     arg = absl::StripLeadingAsciiWhitespace(arg.substr(1));
   }
   if (arg.find_first_of("0123456789") == 0) {
-    return NumberWithSeparatorsEnd(arg, 0) == arg.size();
+    return NumberEnd(arg, 0) == arg.size();
   }
   bool any = false;
   while (!arg.empty()) {
@@ -1084,10 +1071,21 @@ bool IsHexStart(std::string_view text, size_t i) {
          (text[i + 1] == 'x' || text[i + 1] == 'X');
 }
 
-// The end of the hex digits of the literal whose 0x starts at `text[i]`.
-size_t HexDigitsEnd(std::string_view text, size_t i) {
-  while (i < text.size() &&
-         absl::ascii_isxdigit(static_cast<unsigned char>(text[i]))) {
+// The end of the run of digits that starts at `text[i]`, `is_digit` saying
+// which characters are digits: a `'` between two digits is a separator
+// (1'000, 0xDEAD'BEEF), part of the run.
+size_t DigitsEnd(std::string_view text, size_t i,
+                 bool (*is_digit)(unsigned char)) {
+  auto digit_at = [&](size_t k) {
+    return k < text.size() && is_digit(static_cast<unsigned char>(text[k]));
+  };
+  auto separator_at = [&](size_t k) {
+    // Inside a run the character before a quote is a digit, so only the
+    // digit after it is checked; 0x'1, invalid in C++ and Python, reads as one
+    // number.
+    return k < text.size() && text[k] == '\'' && digit_at(k + 1);
+  };
+  while (digit_at(i) || separator_at(i)) {
     ++i;
   }
   return i;
@@ -1096,26 +1094,20 @@ size_t HexDigitsEnd(std::string_view text, size_t i) {
 // The end of the decimal literal that starts at `text[i]`: the digits, and
 // the digits after a decimal point.
 size_t DecimalEnd(std::string_view text, size_t i) {
-  while (i < text.size() &&
-         absl::ascii_isdigit(static_cast<unsigned char>(text[i]))) {
-    ++i;
-  }
+  i = DigitsEnd(text, i, absl::ascii_isdigit);
   if (i < text.size() && text[i] == '.') {
-    ++i;
-    while (i < text.size() &&
-           absl::ascii_isdigit(static_cast<unsigned char>(text[i]))) {
-      ++i;
-    }
+    i = DigitsEnd(text, i + 1, absl::ascii_isdigit);
   }
   return i;
 }
 
 // The end of the numeric literal that starts at `text[i]`: hex or decimal,
-// and the u/U/l/L/f/F suffixes.
+// with its digit separators, and the u/U/l/L/f/F suffixes. A name such as u8
+// is read whole by NameEnd, so a quote after it opens a char literal.
 size_t NumberEnd(std::string_view text, size_t i) {
   size_t j = 0;
   if (IsHexStart(text, i)) {
-    j = HexDigitsEnd(text, i + 2);
+    j = DigitsEnd(text, i + 2, absl::ascii_isxdigit);
   } else {
     j = DecimalEnd(text, i);
   }

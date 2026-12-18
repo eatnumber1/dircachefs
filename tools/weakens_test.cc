@@ -1807,6 +1807,17 @@ TEST(Weakens, ADigitSeparatorIsNoCharLiteral) {
   EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Wait(0xFF'FF), 1);",
                                 "  EXPECT_EQ(Wait(0xFF'FF), 2);"),
               IsEmpty());
+  // A hex group after a separator may start with a letter, and one number
+  // may hold several separators.
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Read(), 0xDEAD'BEEF);",
+                                "  EXPECT_EQ(Read(), 0xDEAD'BEE0);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Read(), 0xAB'CD'EF);",
+                                "  EXPECT_EQ(Read(), 0xAB'CD'E0);"),
+              IsEmpty());
+  EXPECT_THAT(FindingsOfCppLine("  EXPECT_EQ(Read(), 1'000'000);",
+                                "  EXPECT_EQ(Read(), 1'000'001);"),
+              IsEmpty());
 }
 
 // A value changed in a re-indented line is still a change.
