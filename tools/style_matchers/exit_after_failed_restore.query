@@ -50,19 +50,17 @@
 #   taken, or a reference to it, would hide its calls; a callee is under an
 #   implicit conversion in the AST, so the reference is judged by that);
 # - every call of it has exactly one argument, and that is directly (no
-#   conversion function, no other call around it) a call of one of the five
-#   functions the restore is made of: syscalls::setfsuid, setgroups, setfsgid,
-#   capset, and RaiseCapFsetid of dcfs/backing.cc, which is only a dcfs
-#   function here: its owner is making it a syscalls:: call too, and the name
-#   leaves this list then. So nothing of ours runs between the failed restore
-#   returning and the caller being entered (the temporaries' destructors run
+#   conversion function, no other call around it) a call of one of the four
+#   functions the restore is made of: syscalls::setfsuid, setgroups, setfsgid
+#   and capset, by their qualified names (a function of ours of the same
+#   name elsewhere is refused). So nothing of ours runs between the failed
+#   syscall returning and the caller being entered (the temporaries' destructors run
 #   after, and _Exit runs none). The AST of
 #   `ExitIfNotRestored(absl::Status(syscalls::setfsuid(0)))` has the
 #   functional cast between the call and its argument, which is not an
 #   implicit node, so it is refused too.
-# What this does not see: what a restoring function itself runs after its
-# failed syscall and before it returns (RaiseCapFsetid is one: capget, then
-# `return syscalls::capset(sets)`, trivial locals).
+# What this does not see: what those four wrappers of dcfs/syscalls.cc
+# themselves run after the system call fails and before they return.
 let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
 let logMessageMember cxxMethodDecl(anyOf(allOf(ofClass(hasName("::absl::log_internal::LogMessage")), hasAnyName("InternalStream", "operator<<")), allOf(ofClass(hasName("::absl::log_internal::Voidify")), hasName("operator&&"))))
 match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
@@ -80,5 +78,5 @@ let ifOnlyExits ifStmt(unless(hasElse(stmt())), unless(hasInitStatement(stmt()))
 match functionDecl(hasName("ExitIfNotRestored"), isDefinition(), anyOf(unless(parameterCountIs(1)), hasParameter(0, parmVarDecl(hasDefaultArgument())), allOf(hasParameter(0, parmVarDecl().bind("parameter")), unless(hasBody(compoundStmt(statementCountIs(1), has(ifOnlyExits)))))), ours).bind("exit_after_failed_restore")
 match declRefExpr(to(functionDecl(hasName("ExitAfterFailedCredentialRestore"))), unless(inExitIfNotRestored), ours).bind("exit_after_failed_restore")
 match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(argumentCountIs(1)), ours).bind("exit_after_failed_restore")
-match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(hasArgument(0, ignoringImplicit(callExpr(callee(functionDecl(hasAnyName("::dcfs::syscalls::setfsuid", "::dcfs::syscalls::setgroups", "::dcfs::syscalls::setfsgid", "::dcfs::syscalls::capset", "RaiseCapFsetid"))))))), ours).bind("exit_after_failed_restore")
+match callExpr(callee(functionDecl(hasName("ExitIfNotRestored"))), unless(hasArgument(0, ignoringImplicit(callExpr(callee(functionDecl(hasAnyName("::dcfs::syscalls::setfsuid", "::dcfs::syscalls::setgroups", "::dcfs::syscalls::setfsgid", "::dcfs::syscalls::capset"))))))), ours).bind("exit_after_failed_restore")
 match declRefExpr(to(functionDecl(hasName("ExitIfNotRestored"))), unless(hasParent(implicitCastExpr(hasParent(callExpr(callee(functionDecl(hasName("ExitIfNotRestored")))))))), ours).bind("exit_after_failed_restore")

@@ -23,10 +23,7 @@ namespace dcfs {
 namespace syscalls {
 
 [[noreturn]] void _Exit(int status);
-// Declared through a macro: tools/raw_syscalls_test.py reads a bare name
-// followed by `(` as a call of the libc function.
-#define DECLARE_STATUS_FUNCTION(name, ...) absl::Status name(__VA_ARGS__)
-DECLARE_STATUS_FUNCTION(setfsuid, unsigned uid);
+absl::Status setfsuid(unsigned uid);
 
 }  // namespace syscalls
 
@@ -344,6 +341,19 @@ void NotDirect(const absl::Status &status) {
 
 void NotARestore() {
   ExitIfNotRestored(Make());  // HIT
+}
+
+// A function of ours that restores (it calls the wrapper and more), and one
+// of a wrapper's name outside dcfs::syscalls.
+absl::Status RaiseCapFsetid();
+absl::Status capset(int sets);
+
+void OursNotAWrapper() {
+  ExitIfNotRestored(RaiseCapFsetid());  // HIT
+}
+
+void AWrappersNameElsewhere() {
+  ExitIfNotRestored(capset(1));  // HIT
 }
 
 void Wrapped() {

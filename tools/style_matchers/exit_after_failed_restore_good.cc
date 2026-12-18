@@ -18,13 +18,10 @@ namespace dcfs {
 namespace syscalls {
 
 [[noreturn]] void _Exit(int status);
-// Declared through a macro: tools/raw_syscalls_test.py reads a bare name
-// followed by `(` as a call of the libc function.
-#define DECLARE_STATUS_FUNCTION(name, ...) absl::Status name(__VA_ARGS__)
-DECLARE_STATUS_FUNCTION(setfsuid, unsigned uid);
-DECLARE_STATUS_FUNCTION(setgroups, std::span<const unsigned> groups);
-DECLARE_STATUS_FUNCTION(setfsgid, unsigned gid);
-DECLARE_STATUS_FUNCTION(capset, int sets);
+absl::Status setfsuid(unsigned uid);
+absl::Status setgroups(std::span<const unsigned> groups);
+absl::Status setfsgid(unsigned gid);
+absl::Status capset(int sets);
 
 }  // namespace syscalls
 
@@ -44,8 +41,6 @@ void ExitIfNotRestored(const absl::Status &restored) {
   if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
 }
 
-absl::Status RaiseCapFsetid();
-
 void RestoreRoot(std::span<const unsigned> groups) {
   ExitIfNotRestored(syscalls::setfsuid(0));
   ExitIfNotRestored(syscalls::setgroups(groups));
@@ -54,7 +49,7 @@ void RestoreRoot(std::span<const unsigned> groups) {
 }
 
 void RestoreInCleanup() {
-  [] { ExitIfNotRestored(RaiseCapFsetid()); }();
+  [] { ExitIfNotRestored(syscalls::capset(2)); }();
 }
 
 // A function of another name may do what it likes.
