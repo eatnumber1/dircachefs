@@ -629,6 +629,12 @@ class ProtocolEvents {
   // guard event, like Mutation::End). Not modelled (writable opens are a
   // file's, see formal/README.md); recorded so a trace shows it.
   virtual void WritesEnded(Context &ctx, Ino id) {}
+  // DirCacheFS::EndAdopted: the writable opens of `id` that a dead mount of
+  // an earlier run held, which this run adopted, ended (F1555), on the
+  // serving thread once a rescan's result says so (F1596). Not modelled
+  // (formal/dcfs_atime.tla's FReleaseFrom is the end); counted, so that a
+  // guest test can wait for the result of a rescan it cannot see.
+  virtual void AdoptedEnded(Context &ctx, Ino id) {}
 
   // --- Files: the revalidation model (formal/reval.tla) --------------
   //

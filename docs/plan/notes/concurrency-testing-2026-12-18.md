@@ -41,7 +41,8 @@ from the GitHub API's licence field or the README, as stated.
   validation (exact for the run recorded), proof (exact, at the cost of a
   proof).
 - For dcfs the finding that shapes the advice: the daemon is
-  single-threaded today (`docs/design.md`, "Today"; `dcfs/session_loop.h`),
+  single-threaded today (`docs/design.md`, "Today"; `dcfs/session_loop.h`;
+  F1596's adoption scan thread shares only its inputs and result, section 7),
   so there is no thread interleaving inside it for a controlled scheduler to
   explore. The schedules dcfs has are the environment's: which request the
   kernel delivers next, when a FUSE_INTERRUPT lands, when a disk request
@@ -793,9 +794,20 @@ an unread tool) for what the UML guest already gives.
   for `std::thread`, `jthread`, `pthread_create`, `std::async`, mutexes and
   pools outside tests and found none outside `dcfs/testonly/thread_at_fsuid.h`
   (test-only). `main.cc` forks the daemon before any thread (`ForkDaemon`)
-  and `SessionLoop` is single-threaded. The helper thread of row F1596 (an
-  adoption scan off the loop) is an open row, not built in this tree.
-  Kernel-side threads of the backing filesystem are not the daemon's.
+  and `SessionLoop` is single-threaded. Since F1596 the daemon has one
+  other thread, `DeadHolderScan` (`dcfs/dead_holder_scan.h`), made only
+  when a start adopts a dead mount's writer (the only thread
+  `tools/banned_symbols.txt` allows). It shares nothing with the loop but
+  its inputs (a copy of the held mounts, the const `ProcReader`) and its
+  result, handed back under an `absl::Mutex` and signalled through an
+  eventfd the loop polls; the loop applies the result. Its tests are
+  `DirCacheFSTest.ARequestIsServedWhileARescanWaits` and
+  `AdoptionScanTest.*` (a gated fake `/proc`), with
+  `-Wthread-safety-analysis` on its `ABSL_GUARDED_BY` fields; the repo has
+  no TSan config, so no TSan run. The scan itself can miss a holder (row
+  F1605, `formal/limitations/scan_misses_a_holder`), a property of reading
+  `/proc` and not of the thread. Kernel-side threads of the backing
+  filesystem are not the daemon's.
 - The 100-canary counts are the earlier note's estimates, not measurements.
 - That device-level independence cannot be used to merge guest runs is my
   reasoning, not a published result; it follows from DPOR's definition

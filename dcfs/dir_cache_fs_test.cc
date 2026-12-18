@@ -51,6 +51,7 @@
 #include <stdlib.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -95,6 +96,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
@@ -118,6 +120,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
@@ -1076,6 +1079,89 @@ struct Reply {
   std::string payload;
 };
 
+// F1596: a /proc whose scans the test holds, for the helper thread's
+// scans (DeadHolderScan). A scan reads the FakeProc set when it began (at
+// its first read, Pids), whatever Set says while it runs, and that first
+// read returns only while the gate is open. Read from the scan's thread; a
+// first read on the thread that closed the gate would wait for itself, so
+// it fails at once instead (FAILED_PRECONDITION) and is recorded
+// (OnHoldersThread).
+class GatedProc final : public ProcReader {
+ public:
+  // The /proc of the scans that begin from now on.
+  void Set(FakeProc proc) {
+    absl::MutexLock lock(mu_);
+    next_ = std::move(proc);
+  }
+  // Closes and opens the gate.
+  void Hold() {
+    absl::MutexLock lock(mu_);
+    open_ = false;
+    holder_ = std::this_thread::get_id();
+  }
+  void Open() {
+    absl::MutexLock lock(mu_);
+    open_ = true;
+    changed_.SignalAll();
+  }
+  // How many scans have begun.
+  int Begun() {
+    absl::MutexLock lock(mu_);
+    return begun_;
+  }
+  // Whether a scan began on the thread that closed the gate.
+  bool OnHoldersThread() {
+    absl::MutexLock lock(mu_);
+    return on_holders_thread_;
+  }
+  // Waits until `n` scans have begun.
+  void AwaitBegun(int n) {
+    absl::MutexLock lock(mu_);
+    while (begun_ < n) changed_.Wait(&mu_);
+  }
+
+  absl::StatusOr<std::vector<pid_t>> Pids() const override {
+    absl::MutexLock lock(mu_);
+    read_ = next_;
+    ++begun_;
+    changed_.SignalAll();
+    if (!open_ && std::this_thread::get_id() == holder_) {
+      on_holders_thread_ = true;
+      return absl::FailedPreconditionError(
+          "a scan on the thread that holds the gate");
+    }
+    while (!open_) changed_.Wait(&mu_);
+    return read_.Pids();
+  }
+  absl::StatusOr<std::vector<int>> Fds(pid_t pid) const override {
+    absl::MutexLock lock(mu_);
+    return read_.Fds(pid);
+  }
+  absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const override {
+    absl::MutexLock lock(mu_);
+    return read_.FdLink(pid, fd);
+  }
+  absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override {
+    absl::MutexLock lock(mu_);
+    return read_.FdInfoText(pid, fd);
+  }
+  absl::StatusOr<std::pair<int, std::string>> Handle(pid_t pid,
+                                                     int fd) const override {
+    absl::MutexLock lock(mu_);
+    return read_.Handle(pid, fd);
+  }
+
+ private:
+  mutable absl::Mutex mu_;
+  mutable absl::CondVar changed_;
+  FakeProc next_ ABSL_GUARDED_BY(mu_);
+  mutable FakeProc read_ ABSL_GUARDED_BY(mu_);
+  mutable int begun_ ABSL_GUARDED_BY(mu_) = 0;
+  bool open_ ABSL_GUARDED_BY(mu_) = true;
+  std::thread::id holder_ ABSL_GUARDED_BY(mu_);
+  mutable bool on_holders_thread_ ABSL_GUARDED_BY(mu_) = false;
+};
+
 class DirCacheFSTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -1980,6 +2066,8 @@ class DirCacheFSTest : public ::testing::Test {
       .proc_dir = ProcDir::Open().value()};
   // The /proc a test's DirCacheFS::Adopt scans: it outlives fs_.
   FakeProc dead_proc_;
+  // Or this one, whose scans the test holds (F1596): it outlives fs_ too.
+  GatedProc gated_proc_;
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
   const Bookkeeping *Book() const {
@@ -10475,6 +10563,184 @@ TEST_F(DirCacheFSTest, AFailedWritableCreateKeepsTheAdoptedWritesGoing) {
   EXPECT_EQ(Getattr(f).first.error, 0);
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_FALSE(after.valid);
+}
+
+// F1596: a request is served while a rescan of /proc waits, here for
+// gated_proc_'s gate, in the daemon for a kernel lock that a process waiting
+// for this daemon holds (dcfs/dead_holder_scan.h): the rescan does not run on
+// the thread that serves. Its result comes by the stop at the latest
+// (DESTROY waits for it).
+TEST_F(DirCacheFSTest, ARequestIsServedWhileARescanWaits) {
+  // chosen: a dead mount, and a process of it holding descriptor 3.
+  constexpr uint64_t kDeadMount = 30;
+  constexpr pid_t kHolder = 10;
+  constexpr int kFd = 3;
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  FakeProc holder;
+  holder.procs[kHolder][kFd] =
+      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
+  gated_proc_.Set(std::move(holder));
+  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, gated_proc_),
+              IsOk());
+  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
+
+  // The holder's last close, and the rescan its event starts, held.
+  gated_proc_.Set(FakeProc{});
+  gated_proc_.Hold();
+  int begun = gated_proc_.Begun();
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor closed,
+                         BackingOpenat(DirFd::Cwd(), Path("f"), O_WRONLY));
+    ASSERT_THAT(closed.Close(), IsOk());
+  }
+  fs_->OnAdoptedCloses();
+  gated_proc_.AwaitBegun(begun + 1);
+  EXPECT_FALSE(gated_proc_.OnHoldersThread());
+  EXPECT_EQ(Lookup(kRootInode, "g").first.error, 0);
+  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
+
+  gated_proc_.Open();
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  // No writer left: the adopted open ended before the stop's own ends.
+  EXPECT_FALSE(fs_->WritersLeft());
+}
+
+// F1596: what the adoption's rescans on the helper thread (DeadHolderScan)
+// leave behind them. Each test adopts a dead mount's writable open of
+// `name` (process `holder`, descriptor 3, on mount 30) through gated_proc_,
+// whose FakeProc then lists `holders`.
+class AdoptionScanTest : public DirCacheFSTest {
+ protected:
+  // chosen: the dead mount and the holders' descriptor.
+  static constexpr uint64_t kDeadMount = 30;
+  static constexpr int kFd = 3;
+
+  // chosen: the first holder's pid; the next ones follow it.
+  static constexpr pid_t kFirstHolder = 10;
+
+  // Adopts the writable opens of the files of `names`, held by processes
+  // kFirstHolder, kFirstHolder + 1, ... in that order: their inodes, in
+  // `ids`.
+  void AdoptAll(const std::vector<std::string> &names,
+                std::vector<InodeId> &ids) {
+    FakeProc holders;
+    pid_t holder = kFirstHolder;
+    for (const std::string &name : names) {
+      auto [lookup, entry] = Lookup(kRootInode, name);
+      ASSERT_EQ(lookup.error, 0);
+      InodeId id = static_cast<InodeId>(entry.nodeid);
+      ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, id));
+      holders.procs[holder++][kFd] = FakeOpen(
+          O_WRONLY, kDeadMount, static_cast<uint64_t>(id), row.fuse_gen);
+      ids.push_back(id);
+    }
+    gated_proc_.Set(std::move(holders));
+    ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, gated_proc_),
+                IsOk());
+    for (InodeId id : ids) ASSERT_TRUE(fs_->bookkeeping().IsAdopted(id));
+  }
+
+  // A writable open of the backing file `name` and its close: the
+  // IN_CLOSE_WRITE an adopted open's watch sees (DirCacheFS::Adopt).
+  absl::Status CloseAWriter(std::string_view name) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::Cwd(), Path(name), O_WRONLY));
+    return fd.Close();
+  }
+
+  // The loop's wake for a close, and the scan it starts, which has read
+  // the /proc gated_proc_ lists now when this returns.
+  void SeeCloseAndBeginScan(std::string_view name) {
+    int begun = gated_proc_.Begun();
+    ASSERT_THAT(CloseAWriter(name), IsOk());
+    fs_->OnAdoptedCloses();
+    gated_proc_.AwaitBegun(begun + 1);
+  }
+
+  // The loop's wake for the end of the running scan (it waits for it).
+  void SeeScanDone() {
+    ASSERT_THAT(syscalls::poll(fs_->ScanDone(), POLLIN, /*timeout_ms=*/-1),
+                IsOkAndHolds(POLLIN));
+    fs_->OnScanDone();
+  }
+};
+
+// A close seen while a scan runs waits for the next scan: the running one
+// may have read the holder's descriptors before that close, and its result,
+// which still finds the holder, ends nothing. The next scan's does.
+TEST_F(AdoptionScanTest, ACloseDuringAScanWaitsForTheNextScan) {
+  WriteFile(Path("f"));
+  Start();
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f"}, ids));
+  ASSERT_EQ(ids.size(), 1u);
+  InodeId f = ids[0];
+  gated_proc_.Hold();
+  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("f"));
+  // The holder's last close, after the scan read its descriptor.
+  gated_proc_.Set(FakeProc{});
+  ASSERT_THAT(CloseAWriter("f"), IsOk());
+  fs_->OnAdoptedCloses();
+  gated_proc_.Open();
+
+  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
+  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
+  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
+  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
+  EXPECT_FALSE(fs_->bookkeeping().IsOpenForWrite(f));
+}
+
+// A scan's result is applied to the state when it arrives: a writable open
+// of this run made while the scan ran keeps the writes going after the
+// adopted open ends, until its own release.
+TEST_F(AdoptionScanTest, AnOwnOpenDuringTheScanKeepsTheWritesGoing) {
+  WriteFile(Path("f"));
+  Start();
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f"}, ids));
+  ASSERT_EQ(ids.size(), 1u);
+  InodeId f = ids[0];
+  gated_proc_.Hold();
+  gated_proc_.Set(FakeProc{});
+  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("f"));
+  auto [opened, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  gated_proc_.Open();
+
+  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
+  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
+  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsOpenForWrite(f));
+}
+
+// DESTROY ends the adopted opens closed by then: it waits for the running
+// scan (g's close) and scans for the close the loop had not read (f's), so
+// the stop leaves no writer and forgets the held mounts (main.cc).
+TEST_F(AdoptionScanTest, DestroyEndsTheAdoptedOpensClosedByThen) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f", "g"}, ids));
+  ASSERT_EQ(ids.size(), 2u);
+  gated_proc_.Hold();
+  gated_proc_.Set(FakeProc{});
+  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("g"));
+  ASSERT_THAT(CloseAWriter("f"), IsOk());
+  gated_proc_.Open();
+
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  EXPECT_FALSE(fs_->WritersLeft());
+  for (InodeId id : ids) EXPECT_FALSE(fs_->bookkeeping().IsAdopted(id));
 }
 
 // DESTROY with a file open for writing whose phase 1 there cannot be

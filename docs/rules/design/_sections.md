@@ -1215,7 +1215,9 @@ readdirs per directory, except a lookup that revalidates a positive cached
 entry (row F1076).
 
 Within one thread, nothing can interleave with a request, so today every
-request sees the cache in a consistent state between its own steps.
+request sees the cache in a consistent state between its own steps. The
+one other thread, the adoption's scans of `/proc` (F1596, "Access times"),
+touches no dcfs state: it reads `/proc` and hands back what it found.
 
 <!-- rules: no-interim-compromises -->
 
@@ -1542,7 +1544,29 @@ file", `formal/dcfs.tla`):
   each close event, since the event says that an open ended, not which.
   An inode no scan finds any more ends as a last writable release does
   (`EndWriting`, its attributes recorded afresh). `SessionLoop` polls the
-  watches' descriptor beside `/dev/fuse`, between requests: no timer. A
+  watches' descriptor beside `/dev/fuse`, between requests: no timer.
+  The scans after the start's first run on one helper thread
+  (`dcfs/dead_holder_scan.h`, F1596), never the serving thread: reading
+  another process's `/proc` can wait for a lock that process holds while
+  it waits for this daemon (an epoll's `ep->mtx` across `ep_insert`'s
+  `FUSE_POLL`; on Linux v7.2, `exec_update_lock` across a close-on-exec
+  file's `FUSE_FLUSH`; `rtnl_lock` in `tun_chr_show_fdinfo`). The thread
+  touches nothing of dcfs but its inputs and its result, which an eventfd
+  `SessionLoop` also polls hands back; the serving thread applies it
+  against the state then (an inode still adopted, this run's own
+  writable open keeping the writes going), for the closes seen before
+  the scan began. A close seen while a scan runs waits for the next one:
+  one scan at a time, one pending set of closes. `Destroy` waits for the
+  running scan and makes one for the closes still pending, after
+  `AbortConnection` has failed every request a lock holder could wait
+  for; the thread is joined when `DirCacheFS` goes. The model splits a
+  holder's last close from the open's end (`DeadClose`,
+  `ScanSeesNoHolder`). The scan is not exact: it lists `/proc` once and
+  then reads each process's descriptors, so it misses a holder that forks
+  and closes while it runs (the child is not in its list), a descriptor
+  in flight in an `SCM_RIGHTS` message, and a thread-group leader that
+  has exited while its threads live; the open then ends while it is
+  still written (`formal/limitations/scan_misses_a_holder`, row F1605). A
   scan costs one procfs open per descriptor on the machine (the fdinfo
   read, which touches no other filesystem; a walk through
   `/proc/PID/fd/N` could block on a 9p or NFS server, so only a

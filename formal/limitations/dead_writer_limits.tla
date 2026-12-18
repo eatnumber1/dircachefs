@@ -13,6 +13,28 @@
 (*    makes them stale (AdoptStep <- AdoptNothing, as F1555's first version    *)
 (*    was everywhere). CacheNeverWrong is violated: a writable open of F;  *)
 (*    the stop; the start; a getattr; a write through the dead mount.      *)
+(*                                                                         *)
+(*  - dead_close_before_start: a dead mount's writer that writes and then  *)
+(*    closes before the next start's look (DeadCloseWhen <-               *)
+(*    DeadCloseAnyTime): the look finds no open to adopt, so nothing marks *)
+(*    F for the write, which may not be synced yet; the start's records of *)
+(*    F then rest on it. ClearedMeansSynced is violated: a writable open   *)
+(*    of F; the clean stop; the start; a write and the last close through  *)
+(*    the dead mount; the look, which adopts nothing. (Found by F1596's    *)
+(*    model of the close; not F1596's to fix.)                             *)
+(*                                                                         *)
+(*  - scan_misses_a_holder: the rescan of /proc that ends an adopted open  *)
+(*    (DirCacheFS::EndUnheld) can miss a process that still has it: one    *)
+(*    that forks and closes while the scan runs, a descriptor in flight in *)
+(*    SCM_RIGHTS, a thread-group leader gone while its threads live        *)
+(*    (ScanMissesAHolder <- ScanMissesOne). The open's writes then go on   *)
+(*    with nothing kept unknown. CacheNeverWrong is violated: a writable   *)
+(*    open of F; the stop; the start adopts it; its end with the holder's  *)
+(*    open still live; a record of F; a write through the dead mount.     *)
+(*    (Row F1605.)                                                         *)
 (***************************************************************************)
 EXTENDS MC
+
+DeadCloseAnyTime == TRUE
+ScanMissesOne == TRUE
 =============================================================================

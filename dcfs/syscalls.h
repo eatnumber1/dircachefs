@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -316,6 +317,25 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 // inotify_rm_watch(2): watch descriptor `wd` of `fd` goes (an IN_IGNORED
 // event is queued for it).
 absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
+
+// eventfd(2) with EFD_CLOEXEC and EFD_NONBLOCK: a counter that polls
+// readable while it is not 0. eventfd_read(3) takes the counter and sets it
+// to 0 (EAGAIN while it is 0); eventfd_write(3) adds `value` to it (EINVAL
+// for 2^64-1; EAGAIN for a sum above 2^64-2).
+absl::StatusOr<FileDescriptor> eventfd(unsigned int initval);
+absl::StatusOr<uint64_t> eventfd_read(const FileDescriptor &fd);
+absl::Status eventfd_write(const FileDescriptor &fd, uint64_t value);
+
+// pthread_create(3) of a thread that runs `start` and ends, with every
+// signal blocked from its first instruction (pthread_attr_setsigmask_np(3)
+// of a full set), so that a signal meant for the process interrupts the
+// thread that waits for it and never this one. `start` is the caller's and
+// must live until pthread_join has returned. EAGAIN when the system has no
+// thread to give (RLIMIT_NPROC, threads-max, no memory for its stack).
+absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start);
+// pthread_join(3): waits for `thread` to end. EDEADLK for the calling
+// thread itself.
+absl::Status pthread_join(pthread_t thread);
 
 // --- The thin layer of the backing-reaching calls ---------------------------
 //

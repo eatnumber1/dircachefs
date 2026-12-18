@@ -704,7 +704,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // become this run's, before it serves (DirCacheFS::Adopt).
   ASSIGN_OR_RETURN(std::vector<HeldMount> held_mounts,
                    LiveHeldMounts(db, fuse_connections));
-  RETURN_IF_ERROR(fs.Adopt(std::move(held_mounts), request.dirs.proc));
+  RETURN_IF_ERROR(fs.Adopt(held_mounts, request.dirs.proc));
   // What the kernel shows for the mount (mountinfo, df, findmnt): the spec
   // as written, with the type fuse.dcfs. libfuse's own escape for a comma.
   std::string fsname = absl::StrCat(
@@ -826,7 +826,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // first request sees (the checking build's observers; the cost counter
   // publishes there, so no op's window counts them).
   ctx.events->CheckRunStarted(ctx);
-  loop.SetOnReadable(fs.AdoptedCloses(), [&fs] { fs.OnAdoptedCloses(); });
+  loop.AddOnReadable(fs.AdoptedCloses(), [&fs] { fs.OnAdoptedCloses(); });
+  loop.AddOnReadable(fs.ScanDone(), [&fs] { fs.OnScanDone(); });
   ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();

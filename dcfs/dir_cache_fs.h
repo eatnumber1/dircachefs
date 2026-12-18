@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,6 +28,8 @@
 #include "absl/types/source_location.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/dead_holder_scan.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_request.h"
@@ -131,6 +134,10 @@ class DirCacheFS : private Bookkeeping {
   void set_session(struct fuse_session *session) { session_ = session; }
 
   absl::Status Init(struct fuse_conn_info &conn);
+  // F1596: first waits for the running scan of /proc, if one runs, and
+  // makes the one the closes seen since need, applying both: so it must
+  // run once the FUSE connection has ended (main.cc, AbortConnection: no
+  // lock holder waits for this daemon then).
   absl::Status Destroy();
 
   // F1555 (docs/design.md, "Access times"; formal/dcfs_steps.tla, Adopt):
@@ -142,15 +149,26 @@ class DirCacheFS : private Bookkeeping {
   // is the /proc this and every later scan reads (main.cc: the daemon's
   // own, Options::proc_dir's); it must outlive this DirCacheFS. Called
   // once, before dcfs serves; an error is the start's failure.
-  absl::Status Adopt(std::vector<HeldMount> mounts, const ProcReader &proc);
+  absl::Status Adopt(const std::vector<HeldMount> &mounts,
+                     const ProcReader &proc);
   // The inotify descriptor of the adopted opens' watches, readable when one
   // of their backing files was closed: SessionLoop polls it beside
   // /dev/fuse and calls OnAdoptedCloses. Invalid when Adopt adopted none.
   const FileDescriptor &AdoptedCloses() const { return adopted_closes_; }
-  // Reads the queued events, and ends each adopted open no dead mount holds
-  // any more (EndUnheld): its writes end (EndWriting, unless this run has a
-  // writable open of its own), and its attributes are recorded afresh.
+  // Reads the queued events, and has the helper thread scan /proc again for
+  // their inodes (F1596: a scan on this thread could wait for a lock that a
+  // process waiting for this thread holds; DeadHolderScan). A close seen
+  // while a scan runs waits for the next one.
   void OnAdoptedCloses();
+  // The descriptor readable when the helper thread's scan has ended:
+  // SessionLoop polls it too and calls OnScanDone. Invalid when Adopt
+  // adopted none.
+  const FileDescriptor &ScanDone() const { return scan_done_; }
+  // Ends each adopted open of a close the scan began after that no dead
+  // mount holds any more (EndUnheld): its writes end (EndWriting, unless
+  // this run has a writable open of its own), and its attributes are
+  // recorded afresh. Then starts the scan of the closes seen meanwhile.
+  void OnScanDone();
   // Whether a writable open may be left on this run's mount, this run's or
   // an adopted one: what Destroy found, or, without a DESTROY (a signal
   // before the INIT was answered), what is open now. main.cc then keeps
@@ -649,18 +667,40 @@ class DirCacheFS : private Bookkeeping {
   // attributes unknown (they are already). The mutation ends at once.
   absl::Status DestroyPhase1(InodeId id);
 
-  // F1555: ends the adopted opens of the inodes in `ids` (all of them if
-  // null) that a scan of /proc no longer finds on a held mount: their
-  // watch goes, and EndAdopted. A failed scan ends none (it is logged).
-  void EndUnheld(const absl::flat_hash_set<InodeId> *ids);
+  // F1555, F1596: the adopted inodes a scan is to look at again, because
+  // their backing file was closed since the last scan began: `ids`, or
+  // every one (`all`: an inotify overflow, a failed read of the events).
+  struct Closes {
+    bool all = false;
+    absl::flat_hash_set<InodeId> ids;
+
+    bool empty() const { return !all && ids.empty(); }
+    bool Has(InodeId id) const { return all || ids.contains(id); }
+  };
+  // F1555: ends the adopted opens of the inodes `closed` names that
+  // `holders`, a scan of /proc begun after their close, no longer finds on
+  // a held mount (a failed scan ends none). Judged against the state now
+  // (F1596): an inode no longer adopted is skipped, and this run's own
+  // writable open keeps the writes going. The scan can miss a holder that
+  // still has the open (a fork and close during it, SCM_RIGHTS in flight,
+  // a leader gone while its threads live: docs/design.md, "Access times";
+  // formal/limitations/scan_misses_a_holder, row F1605).
+  void EndUnheld(const absl::StatusOr<std::vector<DeadHolder>> &holders,
+                 const Closes &closed);
   // Reads the events queued for the adopted opens' watches into `closed`
-  // (the inodes whose backing file was closed): whether every adopted
-  // inode needs a look (an overflow, a failed read).
-  bool TakeAdoptedCloses(absl::flat_hash_set<InodeId> &closed);
+  // (the inodes whose backing file was closed; all of them after an
+  // overflow or a failed read).
+  void TakeAdoptedCloses(Closes &closed);
   // One such event: its inode goes into `closed`, and a watch that went
   // (IN_IGNORED) out of the maps.
-  void NoteAdoptedClose(const struct inotify_event &event,
-                        absl::flat_hash_set<InodeId> &closed);
+  void NoteAdoptedClose(const struct inotify_event &event, Closes &closed);
+  // F1596: starts a scan for the closes waiting (waiting_closes_) unless
+  // one runs, which then answers the closes it began after
+  // (scanning_closes_).
+  void StartWaitingScan();
+  // DESTROY's: the running scan's result, and a scan of the closes still
+  // waiting (unread ones included), applied.
+  void FinishScans();
   // The end of `id`'s adopted opens: EndWriting and a refresh of its
   // attributes, unless this run has a writable open of its own (whose last
   // release then does both).
@@ -985,16 +1025,22 @@ class DirCacheFS : private Bookkeeping {
   // F1555: the inodes with adopted writable opens of a dead mount (Adopt),
   // which ctx_.adopted points to, each with its inotify watch (-1 for none:
   // its watch could not be added, or went with its inode); the watches'
-  // inotify descriptor; the held mounts Adopt was given, which every later
-  // scan looks for, and the /proc it reads; and whether Destroy found a
-  // writable open left.
+  // inotify descriptor; and whether Destroy found a writable open left.
   absl::flat_hash_set<int64_t> adopted_;
   absl::flat_hash_map<InodeId, int> adopted_watch_;
   absl::flat_hash_map<int, InodeId> watched_;
   FileDescriptor adopted_closes_;
-  std::vector<HeldMount> held_mounts_;
-  const ProcReader *held_proc_ = nullptr;
   bool writers_left_ = false;
+  // F1596: the helper thread that scans /proc for the held mounts Adopt was
+  // given (made by Adopt when it adopts an open), the closes its running
+  // scan began after, and those seen since, for the next scan: one scan at
+  // a time, and every close waits for at most one more.
+  // (scan_done_ is the eventfd scan_ signals: declared first, so that it
+  // outlives the thread, which the destruction of scan_ joins.)
+  FileDescriptor scan_done_;
+  std::unique_ptr<DeadHolderScan> scan_;
+  Closes scanning_closes_;
+  Closes waiting_closes_;
   // When the last sync point ran (or was attempted); see MaybeSyncNow.
   // Set only by MaybeSyncNow, which leaves a durable point due: a reset
   // without one would let commits older than one interval wait

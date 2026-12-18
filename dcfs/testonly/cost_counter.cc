@@ -67,6 +67,11 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
   Write();
 }
 
+void CostCounter::AdoptedEnded(Context & /*ctx*/, Ino /*id*/) {
+  ++counts_.adopted_ended;
+  Write();
+}
+
 void CostCounter::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
                                     const ProtocolRequest &request) {
   op_in_request_ = std::string(OpName(request.op));
@@ -158,9 +163,10 @@ std::string CostCounter::Text() const {
   for (const auto &[op, n] : counts_.ok) ok[op] = n;
   std::string text = absl::StrFormat(
       "steps %d\ntransactions %d\ndurable_transactions %d\n"
-      "backing_calls %d\ncache_durable_points %d\n",
+      "backing_calls %d\ncache_durable_points %d\nadopted_ended %d\n",
       counts_.steps, counts_.transactions, counts_.durable_transactions,
-      counts_.backing_calls, counts_.cache_durable_points);
+      counts_.backing_calls, counts_.cache_durable_points,
+      counts_.adopted_ended);
   for (const auto &[op, n] : requests) {
     absl::StrAppendFormat(&text, "request.%s %d\n", op, n);
   }

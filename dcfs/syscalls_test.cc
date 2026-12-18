@@ -16,6 +16,7 @@
 #include <linux/nsfs.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
+#include <pthread.h>
 #include <sched.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
@@ -29,6 +30,7 @@
 #include <sys/types.h>
 
 #include <cerrno>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -44,10 +46,16 @@
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -1150,6 +1158,56 @@ TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
       StatusToErrno(
           syscalls::inotify_add_watch(fd, dir + "/none", IN_CREATE).status()),
       ENOENT);
+}
+
+// The counter adds what is written and is taken whole by a read, which
+// finds it 0 (EAGAIN) after; 2^64-1 cannot be written (eventfd(2)).
+TEST_F(SyscallsTest, EventfdCountsWritesAndAReadTakesThem) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::eventfd(/*initval=*/0));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(fd));
+  EXPECT_NE(flags & FD_CLOEXEC, 0);
+  EXPECT_EQ(StatusToErrno(syscalls::eventfd_read(fd).status()), EAGAIN);
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
+  ASSERT_THAT(syscalls::eventfd_write(fd, 1), IsOk());
+  ASSERT_THAT(syscalls::eventfd_write(fd, 2), IsOk());
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(POLLIN));
+  EXPECT_THAT(syscalls::eventfd_read(fd), IsOkAndHolds(3u));
+  EXPECT_EQ(StatusToErrno(syscalls::eventfd_read(fd).status()), EAGAIN);
+  EXPECT_EQ(StatusToErrno(syscalls::eventfd_write(fd, UINT64_MAX)), EINVAL);
+}
+
+// The blocked-signal mask of the calling thread, from the SigBlk line of
+// /proc/thread-self/status (proc(5): a hexadecimal mask, bit N-1 for
+// signal N).
+absl::StatusOr<uint64_t> BlockedSignals() {
+  ASSIGN_OR_RETURN(std::string status,
+                   ReadFileToString("/proc/thread-self/status"));
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
+    if (absl::ConsumePrefix(&line, "SigBlk:")) {
+      uint64_t mask = 0;
+      if (!absl::SimpleHexAtoi(absl::StripAsciiWhitespace(line), &mask)) {
+        return absl::InternalError(absl::StrCat("SigBlk: ", line));
+      }
+      return mask;
+    }
+  }
+  return absl::NotFoundError("no SigBlk line");
+}
+
+// The thread runs its body with SIGTERM and SIGINT blocked from its start,
+// and is joined; joining the calling thread itself is EDEADLK.
+TEST(SyscallsThreadTest, PthreadCreateRunsTheBodyWithSignalsBlocked) {
+  std::promise<absl::StatusOr<uint64_t>> seen;
+  absl::AnyInvocable<void()> body = [&seen] {
+    seen.set_value(BlockedSignals());
+  };
+  ASSERT_OK_AND_ASSIGN(auto thread, syscalls::pthread_create(body));
+  ASSERT_THAT(syscalls::pthread_join(thread), IsOk());
+  absl::StatusOr<uint64_t> blocked = seen.get_future().get();
+  ASSERT_THAT(blocked, IsOk());
+  EXPECT_NE(*blocked & (uint64_t{1} << (SIGTERM - 1)), 0u);
+  EXPECT_NE(*blocked & (uint64_t{1} << (SIGINT - 1)), 0u);
+  EXPECT_EQ(StatusToErrno(syscalls::pthread_join(::pthread_self())), EDEADLK);
 }
 
 }  // namespace

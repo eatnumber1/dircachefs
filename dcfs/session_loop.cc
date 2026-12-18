@@ -7,6 +7,7 @@
 #include <sys/types.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <utility>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/inlined_vector.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -63,7 +65,7 @@ absl::Status SetNonBlocking(const FileDescriptor &device) {
   return syscalls::fcntl<F_SETFL>(device, flags | O_NONBLOCK);
 }
 
-// `fd` to poll if it is set and valid (SetOnReadable), else none: poll then
+// `fd` to poll if it is set and valid (AddOnReadable), else none: poll then
 // ignores the entry.
 absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   if (fd == nullptr || !fd->valid()) return std::nullopt;
@@ -127,13 +129,22 @@ absl::StatusOr<bool> SessionLoop::WaitForRequest() {
   // The session owns its descriptor.
   BorrowedFd session_fd(fuse_session_fd(se_));
   // The only wait for a message: the device is non-blocking (SetNonBlocking).
-  syscalls::PollEntry fds[] = {{.fd = session_fd.get(), .events = POLLIN},
-                               {.fd = Pollable(extra_fd_), .events = POLLIN}};
+  // /dev/fuse first, then the extras.
+  // chosen: room for /dev/fuse and main.cc's two extras without a heap
+  // allocation.
+  constexpr size_t kInlinePolled = 3;
+  absl::InlinedVector<syscalls::PollEntry, kInlinePolled> fds = {
+      {.fd = session_fd.get(), .events = POLLIN}};
+  for (const Extra &extra : extras_) {
+    fds.push_back({.fd = Pollable(extra.fd), .events = POLLIN});
+  }
   absl::StatusOr<int> ready = syscalls::poll(fds, absl::InfiniteDuration());
   // A signal (SIGTERM: the session has exited): Run looks again.
   if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) return false;
   RETURN_IF_ERROR(ready.status()) << "polling /dev/fuse";
-  if (fds[1].revents != 0) on_readable_();
+  for (size_t i = 0; i < extras_.size(); ++i) {
+    if (fds[i + 1].revents != 0) extras_[i].on_readable();
+  }
   return fds[0].revents != 0;
 }
 

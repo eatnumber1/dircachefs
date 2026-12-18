@@ -391,7 +391,15 @@ on the detail:
   included, and `MC_dead_write_power_loss.cfg` a power loss after a dead
   write the next run read. Known bugs: the stop keeping a present record
   (`known_bugs/destroy_writing_keeps_cap`) and a capability recorded while
-  an adopted open lasts (`known_bugs/adopted_cap_recorded`). No adoption,
+  an adopted open lasts (`known_bugs/adopted_cap_recorded`). F1596: the
+  rescan's result comes later, from a helper thread, so a holder's last
+  close (`DeadClose`, a ghost `live` count) and the open's end
+  (`FReleaseFrom`) are two steps with any others between, and the end
+  needs a rescan that finds no holder (`ScanSeesNoHolder`). That rescan
+  can miss a holder that still has the open (a fork and close during it,
+  a descriptor in flight in `SCM_RIGHTS`, a thread-group leader gone
+  while its threads live): `limitations/scan_misses_a_holder`
+  (`CacheNeverWrong`; row F1605). No adoption,
   F1555's first version and the start without fusectl (row F1561), is a
   limitation (`limitations/dead_writers_no_fusectl`, `CacheNeverWrong`).
 - R13 across directories is not modelled: E's listing is never complete or

@@ -39,8 +39,12 @@ ban getgrent* | static glibc loads NSS modules at run time
 ban iconv_open | static glibc loads gconv modules at run time
 
 # Single-threaded by design: allow exactly one when the notifier thread
-# arrives (today: none in our code).
+# arrives. The one thread today is the adoption's rescans of /proc
+# (dcfs/dead_holder_scan.h), made through syscalls::pthread_create.
 ban pthread_create | single-threaded by design (one allowed when the notifier thread arrives)
+ban _ZN4dcfs8syscalls14pthread_create* | single-threaded by design (the syscalls::pthread_create wrapper)
+allow dcfs/_objs/syscalls/* pthread_create | the syscalls::pthread_create wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/dead_holder_scan/* _ZN4dcfs8syscalls14pthread_create* | the one thread: the adoption's rescans of /proc, off the serving thread so that no kernel lock a waiter for dcfs holds can stop it (F1596; russ, 2026-12-18: "Ok to the epoll deadlock fix using a thread")
 
 # Production never reads the time except through Context::clock (an
 # absl::Clock: the real one in production, a SimulatedClock in the tests;

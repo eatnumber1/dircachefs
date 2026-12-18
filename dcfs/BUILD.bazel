@@ -406,7 +406,9 @@ cc_library(
       ":status",
       "@absl//absl/base:core_headers",
       "@absl//absl/base:nullability",
+      "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:any_invocable",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -646,10 +648,12 @@ SYSCALLS_TEST_DEPS = [
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:any_invocable",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@absl//absl/time",
       "@googletest//:gtest_main",
 ]
@@ -937,6 +941,23 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+    ],
+)
+
+# F1596: the adoption's rescans of /proc on one helper thread.
+cc_library(
+    name = "dead_holder_scan",
+    hdrs = ["dead_holder_scan.h"],
+    srcs = ["dead_holder_scan.cc"],
+    deps = [
+      ":dead_holders",
+      ":syscalls",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/container:fixed_array",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/synchronization",
     ],
 )
 
@@ -1755,6 +1776,7 @@ cc_library(
       ":protocol_events",
       ":escape",
       ":backing",
+      ":dead_holder_scan",
       ":dead_holders",
       ":context",
       ":credentials",
@@ -1829,6 +1851,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:trace_recorder",
     "@absl//absl/algorithm:container",
     "@absl//absl/base:log_severity",
+    "@absl//absl/base:core_headers",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/cleanup",
@@ -2594,6 +2617,7 @@ cc_library(
       ":status",
       ":syscalls",
       "@absl//absl/cleanup",
+      "@absl//absl/container:inlined_vector",
       "@absl//absl/functional:any_invocable",
       "@absl//absl/log",
       "@absl//absl/status",

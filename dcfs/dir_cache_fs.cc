@@ -45,6 +45,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
+#include "dcfs/dead_holder_scan.h"
 #include "dcfs/dead_holders.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
@@ -374,6 +375,9 @@ absl::Status DirCacheFS::Destroy() {
   // sync point after this clear their rows, so that the shutdown is clean.
   // A read the kernel still makes afterwards is not seen, as a write
   // through a mapping after unmount is not (README "Limitations").
+  // F1596: the adopted opens closed by now end first, so that a clean stop
+  // with none left forgets the held mounts.
+  if (scan_ != nullptr) FinishScans();
   writers_left_ = !adopted_.empty();
   for (const auto &[id, backing_file] : backing_files_) {
     if (backing_file.writable_refs > 0) {
@@ -446,15 +450,14 @@ absl::Status DirCacheFS::DestroyPhase1(InodeId id) {
   return begun.status();
 }
 
-absl::Status DirCacheFS::Adopt(std::vector<HeldMount> mounts,
+absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
                                const ProcReader &proc) {
-  held_mounts_ = std::move(mounts);
-  held_proc_ = &proc;
-  if (held_mounts_.empty()) return absl::OkStatus();
-  LOG(INFO) << "looking for the writable opens of " << held_mounts_.size()
+  if (mounts.empty()) return absl::OkStatus();
+  LOG(INFO) << "looking for the writable opens of " << mounts.size()
             << " dead dcfs mount(s) of earlier runs";
+  // On this thread: dcfs serves nothing yet, so nobody waits for it.
   ASSIGN_OR_RETURN(std::vector<DeadHolder> holders,
-                   FindDeadHolders(proc, held_mounts_));
+                   FindDeadHolders(proc, mounts));
   absl::flat_hash_set<InodeId> found;
   for (const DeadHolder &holder : holders) {
     InodeId id = static_cast<InodeId>(holder.node.nodeid);
@@ -476,6 +479,8 @@ absl::Status DirCacheFS::Adopt(std::vector<HeldMount> mounts,
     return absl::OkStatus();
   }
   ASSIGN_OR_RETURN(adopted_closes_, syscalls::inotify_init1(IN_NONBLOCK));
+  ASSIGN_OR_RETURN(scan_done_, syscalls::eventfd(/*initval=*/0));
+  ASSIGN_OR_RETURN(scan_, DeadHolderScan::Create(mounts, proc, scan_done_));
   for (InodeId id : found) {
     // BeginWriting's phase 1, but no written_ entry: the kernel holds no
     // nodeid of this run for it, so no FORGET will come.
@@ -507,8 +512,10 @@ absl::Status DirCacheFS::Adopt(std::vector<HeldMount> mounts,
   }
   LOG(INFO) << "adopted the writable opens of " << found.size()
             << " inode(s) that a dead dcfs mount of an earlier run holds";
-  // An open closed between the scan and its watch queued no event.
-  EndUnheld(nullptr);
+  // An open closed between the scan and its watch queued no event. (On the
+  // helper thread, as every later scan, though nothing waits for this one.)
+  scan_->Start();
+  EndUnheld(scan_->Finish(), Closes{.all = true});
   return absl::OkStatus();
 }
 
@@ -527,8 +534,7 @@ std::vector<const inotify_event *> InotifyEvents(std::span<const char> bytes) {
 
 }  // namespace
 
-bool DirCacheFS::TakeAdoptedCloses(absl::flat_hash_set<InodeId> &closed) {
-  bool all = false;
+void DirCacheFS::TakeAdoptedCloses(Closes &closed) {
   // inotify(7) needs room for one event only; a page holds many.
   constexpr size_t kEventBytes = 4096;
   alignas(inotify_event) char buf[kEventBytes];
@@ -536,24 +542,24 @@ bool DirCacheFS::TakeAdoptedCloses(absl::flat_hash_set<InodeId> &closed) {
     absl::StatusOr<size_t> n =
         ReadInotifyEvents(adopted_closes_, buf, sizeof(buf));
     if (!n.ok()) {
-      if (StatusToErrno(n.status()) == EAGAIN) return all;
+      if (StatusToErrno(n.status()) == EAGAIN) return;
       LOG(WARNING) << "reading the closes of adopted opens: " << n.status();
-      return true;
+      closed.all = true;
+      return;
     }
     for (const inotify_event *event :
          InotifyEvents(std::span<const char>(buf, *n))) {
       // An overflow lost some: look at every one.
-      if ((event->mask & IN_Q_OVERFLOW) != 0) all = true;
+      if ((event->mask & IN_Q_OVERFLOW) != 0) closed.all = true;
       NoteAdoptedClose(*event, closed);
     }
   }
 }
 
-void DirCacheFS::NoteAdoptedClose(const inotify_event &event,
-                                  absl::flat_hash_set<InodeId> &closed) {
+void DirCacheFS::NoteAdoptedClose(const inotify_event &event, Closes &closed) {
   auto it = watched_.find(event.wd);
   if (it == watched_.end()) return;
-  closed.insert(it->second);
+  closed.ids.insert(it->second);
   // The watch went with its inode (deleted, or its filesystem gone).
   if ((event.mask & IN_IGNORED) != 0) {
     adopted_watch_[it->second] = -1;
@@ -562,17 +568,40 @@ void DirCacheFS::NoteAdoptedClose(const inotify_event &event,
 }
 
 void DirCacheFS::OnAdoptedCloses() {
-  absl::flat_hash_set<InodeId> closed;
-  if (TakeAdoptedCloses(closed)) {
-    EndUnheld(nullptr);
-  } else if (!closed.empty()) {
-    EndUnheld(&closed);
+  TakeAdoptedCloses(waiting_closes_);
+  StartWaitingScan();
+}
+
+void DirCacheFS::OnScanDone() {
+  EndUnheld(scan_->Finish(), std::exchange(scanning_closes_, {}));
+  StartWaitingScan();
+}
+
+void DirCacheFS::FinishScans() {
+  // On this thread, which no lock holder waits for once the connection has
+  // ended (main.cc, AbortConnection, before fuse_session_destroy calls
+  // Destroy).
+  TakeAdoptedCloses(waiting_closes_);
+  if (scan_->running()) {
+    EndUnheld(scan_->Finish(), std::exchange(scanning_closes_, {}));
+  }
+  if (!waiting_closes_.empty()) {
+    scan_->Start();
+    EndUnheld(scan_->Finish(), std::exchange(waiting_closes_, {}));
   }
 }
 
-void DirCacheFS::EndUnheld(const absl::flat_hash_set<InodeId> *ids) {
-  absl::StatusOr<std::vector<DeadHolder>> holders =
-      FindDeadHolders(*held_proc_, held_mounts_);
+void DirCacheFS::StartWaitingScan() {
+  // A close seen while a scan runs may have come after that scan read its
+  // holder's descriptors: it waits for the next scan (OnScanDone).
+  if (scan_->running() || waiting_closes_.empty()) return;
+  scanning_closes_ = std::exchange(waiting_closes_, {});
+  scan_->Start();
+}
+
+void DirCacheFS::EndUnheld(
+    const absl::StatusOr<std::vector<DeadHolder>> &holders,
+    const Closes &closed) {
   if (!holders.ok()) {
     LOG(WARNING) << "looking for the writable opens dead dcfs mounts still "
                     "hold (the adopted ones stay as they are): "
@@ -585,7 +614,7 @@ void DirCacheFS::EndUnheld(const absl::flat_hash_set<InodeId> *ids) {
   }
   std::vector<InodeId> ended;
   for (int64_t id : adopted_) {
-    if (held.contains(id) || (ids != nullptr && !ids->contains(id))) continue;
+    if (held.contains(id) || !closed.Has(id)) continue;
     ended.push_back(id);
   }
   for (InodeId id : ended) EndAdopted(id);
@@ -606,6 +635,7 @@ void DirCacheFS::EndAdopted(InodeId id) {
   adopted_.erase(id);
   LOG(INFO) << "the last writable open of inode " << id
             << " that a dead dcfs mount held is closed";
+  ctx_.events->AdoptedEnded(ctx_, id);
   // This run's own writable open keeps the writes going: its last release
   // ends them.
   auto own = backing_files_.find(id);

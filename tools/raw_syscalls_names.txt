@@ -190,3 +190,8 @@ io_destroy
 rseq
 bpf
 reboot
+eventfd
+eventfd_read
+eventfd_write
+pthread_create
+pthread_join

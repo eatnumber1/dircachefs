@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls.h"
 
+// include-cleaner attributes pthread_t and pthread_attr_t to this header,
+// not <pthread.h>.
+#include <bits/pthreadtypes.h>
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -11,11 +14,13 @@
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sched.h>
 // include-cleaner looks for pthread_sigmask and sigset_t in <signal.h>, not
 // <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header
 #include <signal.h>
+#include <sys/eventfd.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -48,7 +53,9 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -657,6 +664,60 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd) {
   if (::inotify_rm_watch(FdAccess::Get(fd), wd) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("inotify_rm_watch(", wd, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> eventfd(unsigned int initval) {
+  int fd = ::eventfd(initval, EFD_CLOEXEC | EFD_NONBLOCK);
+  if (fd == -1) return ErrnoToStatus(errno, "eventfd");
+  return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<uint64_t> eventfd_read(const FileDescriptor &fd) {
+  eventfd_t value = 0;
+  if (::eventfd_read(FdAccess::Get(fd), &value) == -1) {
+    return ErrnoToStatus(errno, "eventfd_read");
+  }
+  return value;
+}
+
+absl::Status eventfd_write(const FileDescriptor &fd, uint64_t value) {
+  if (::eventfd_write(FdAccess::Get(fd), value) == -1) {
+    return ErrnoToStatus(errno, "eventfd_write");
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start) {
+  sigset_t blocked;
+  // Fails only for a null set (sigsetops(3)).
+  sigfillset(&blocked);
+  pthread_attr_t attr;
+  // glibc's pthread_attr_init and pthread_attr_destroy always return 0
+  // (glibc 2.41, nptl/pthread_attr_init.c, nptl/pthread_attr_destroy.c).
+  ::pthread_attr_init(&attr);
+  absl::Cleanup destroy = [&attr] { ::pthread_attr_destroy(&attr); };
+  // ENOMEM: the attribute's extension, which holds the mask, is allocated
+  // (glibc 2.41, nptl/pthread_attr_setsigmask.c).
+  if (int rc = ::pthread_attr_setsigmask_np(&attr, &blocked); rc != 0) {
+    return ErrnoToStatus(rc, "pthread_attr_setsigmask_np");
+  }
+  pthread_t thread{};
+  int rc = ::pthread_create(
+      &thread, &attr,
+      [](void *arg) -> void * {
+        (*static_cast<absl::AnyInvocable<void()> *>(arg))();
+        return nullptr;
+      },
+      &start);
+  if (rc != 0) return ErrnoToStatus(rc, "pthread_create");
+  return thread;
+}
+
+absl::Status pthread_join(pthread_t thread) {
+  if (int rc = ::pthread_join(thread, nullptr); rc != 0) {
+    return ErrnoToStatus(rc, "pthread_join");
   }
   return absl::OkStatus();
 }

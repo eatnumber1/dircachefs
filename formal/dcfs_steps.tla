@@ -301,7 +301,8 @@ PowerLoss ==
 \* those it adopted, OwnWriters: the kernel's files outlive the daemon.)
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts>>
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead + OwnWriters]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead + OwnWriters,
+                         !.live = fm.live + OwnWriters]
 \* This crash drops every lock the daemon held in one step; the kernel lets
 \* go of them one at a time, in an order nothing promises. instance.tla
 \* (step 12.30) has those steps, and shows that the start after the umount
@@ -492,7 +493,8 @@ DestroyWriting ==
               FSetSync)
     /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
                         !.seq = @ + 1, !.durable = @ \/ FSetSync,
-                        !.dead = fm.dead + OwnWriters, !.adopted = FALSE]
+                        !.dead = fm.dead + OwnWriters, !.adopted = FALSE,
+                        !.live = fm.live + OwnWriters]
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
     /\ fm.dead = 0 \/ fm.scanned
@@ -505,23 +507,42 @@ BeginShutdown ==
                    running, ps, servedWrong, stamp, muts, crashes>>
 
 \* F1555: a write through a writable open of F that a dead mount holds
-\* (`dead`), at any moment: passthrough writes need no daemon
-\* (fs/fuse/passthrough.c:fuse_passthrough_write_iter checks no
-\* connection), and the kernel's file_remove_privs of the FUSE file gets
-\* ENOTCONN, so the backing filesystem removes F's security.capability
+\* and its holder still has open (`live`), at any moment: passthrough
+\* writes need no daemon (fs/fuse/passthrough.c:fuse_passthrough_write_iter
+\* checks no connection), and the kernel's file_remove_privs of the FUSE
+\* file gets ENOTCONN, so the backing filesystem removes F's security.capability
 \* itself (fs/backing-file.c:backing_file_write_iter;
 \* kernel_facts_dead_mount_test, DeadMountFactsTest). dcfs sees nothing of
 \* it; until the start adopts the open (Adopt), F's row holds nothing such
 \* a write could make wrong (DeadRowUnknown), and once it has, the write is
 \* one of a writable open's, as FPWrite's, but for the capability.
 DeadWrite ==
-    /\ fm.dead > 0 /\ running = None /\ muts < MaxMutations
+    /\ fm.live > 0 /\ running = None /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp,
                            !.fc = FALSE])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
     /\ fm' = Written(fm)
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes>>
+
+\* F1596: a holder's last close of a writable open of F on a dead mount,
+\* at any moment, the daemon up or not: nothing of it reaches dcfs but the
+\* event a watch of the backing file sees, after which the open's end
+\* (FReleaseFrom) may come at any later point, between other requests (the
+\* rescan of /proc runs on a helper thread, DeadHolderScan, and its result
+\* is applied when the serving thread next waits). Only of an adopted open,
+\* while the run that adopted it serves (DeadCloseWhen): a close before the
+\* next start's look leaves that start nothing to adopt, and the dead
+\* mount's writes before it unmarked, which no configuration but
+\* limitations/dead_close_before_start checks (F1555's gap, found by this
+\* step; F1596 is about the closes of adopted opens).
+DeadCloseWhen == mode = "up" /\ fm.adopted
+DeadClose ==
+    /\ fm.live > 0 /\ DeadCloseWhen
+    /\ fm' = [fm EXCEPT !.live = @ - 1]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes>>
 
 \* F1555: the start's scan for the writable opens a dead mount of an
 \* earlier run holds (ProcDir::FindDeadHolders, before dcfs
@@ -532,16 +553,21 @@ DeadWrite ==
 \* (FReleaseFrom). AdoptCode is the code; AdoptNothing is F1555's first
 \* version, and a start without fusectl, which skips the scan
 \* (limitations/dead_writers_no_fusectl, AdoptStep <- AdoptNothing).
+\* (F1596: the scan finds the opens their holders still have, `live`; the
+\* others were closed before it, and their ends are past. None found, none
+\* is adopted.)
 AdoptCode ==
     LET sync == FSetSync IN
-    /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                            !.fDirty = "mut", !.fWritten = TRUE,
-                            !.fCap = "unknown"],
-              sync)
-    /\ fm' = [fm EXCEPT !.opens = @ + fm.dead, !.held = @ + fm.dead,
-                        !.writers = @ + fm.dead, !.durable = @ \/ sync,
-                        !.seq = @ + 1, !.lost = FALSE, !.scanned = TRUE,
-                        !.adopted = TRUE]
+    IF fm.live = 0
+    THEN UnchangedDB /\ fm' = [fm EXCEPT !.scanned = TRUE, !.dead = 0]
+    ELSE /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                                 !.fDirty = "mut", !.fWritten = TRUE,
+                                 !.fCap = "unknown"],
+                   sync)
+         /\ fm' = [fm EXCEPT !.opens = @ + fm.live, !.held = @ + fm.live,
+                             !.writers = @ + fm.live, !.durable = @ \/ sync,
+                             !.seq = @ + 1, !.lost = FALSE, !.scanned = TRUE,
+                             !.adopted = TRUE, !.dead = fm.live]
 AdoptNothing ==
     UnchangedDB /\ fm' = [fm EXCEPT !.scanned = TRUE]
 AdoptStep == AdoptCode
@@ -581,7 +607,7 @@ StopFlag ==
     /\ Commit([dbCur EXCEPT !.clean = TRUE], TRUE)
     /\ mode' = "down"
     /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead, !.live = fm.live]
     /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------
@@ -673,7 +699,7 @@ Next ==
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
-    \/ DeadWrite \/ Adopt
+    \/ DeadWrite \/ DeadClose \/ Adopt
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

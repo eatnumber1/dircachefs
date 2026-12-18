@@ -1255,6 +1255,33 @@ tlc_test(
     srcs = MODEL,
 )
 
+# The rescan of /proc can miss a holder of an adopted open (row F1605;
+# limitations/dead_writer_limits.tla).
+tlc_test(
+    name = "limitation_scan_misses_a_holder_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/scan_misses_a_holder.cfg",
+    expect_violation = "Invariant CacheNeverWrong is violated",
+    spec = "limitations/dead_writer_limits.tla",
+    srcs = MODEL,
+)
+
+# F1596's model of a dead mount's writer closing found this: a close before
+# the start's look leaves the dead mount's writes unmarked
+# (limitations/dead_writer_limits.tla).
+tlc_test(
+    name = "limitation_dead_close_before_start_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/dead_close_before_start.cfg",
+    expect_violation = "Invariant ClearedMeansSynced is violated",
+    spec = "limitations/dead_writer_limits.tla",
+    srcs = MODEL,
+)
+
 # The backing disk's spin-ups (spinup.tla; README.md, "Spin-ups").
 SPINUP = MODEL + ["spinup.tla"]
 

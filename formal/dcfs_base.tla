@@ -335,11 +335,15 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* them; the kernel goes on writing through them: dcfs_steps.tla,
 \* DeadWrite); `scanned`, whether this run's start has looked for them
 \* (Adopt), and `adopted`, whether it found them: they are counted in
-\* `writers` (and `opens`, `held`) then, as this run's own.
+\* `writers` (and `opens`, `held`) then, as this run's own. F1596: `live`,
+\* how many of the dead mount's writable opens of F their holders still
+\* have open (a ghost of the world: `dead` is what dcfs counts); a holder's
+\* last close (DeadClose) comes before dcfs ends the open, which it does
+\* only for a close that a scan of /proc began after (FReleaseFrom).
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
          young |-> FALSE, clk |-> "none", writers |-> 0, dead |-> 0,
-         scanned |-> FALSE, adopted |-> FALSE]
+         scanned |-> FALSE, adopted |-> FALSE, live |-> 0]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -410,7 +414,7 @@ TypeOK ==
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
               writers : Nat, dead : Nat, scanned : BOOLEAN,
-              adopted : BOOLEAN]
+              adopted : BOOLEAN, live : Nat]
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens
     /\ fm.adopted => fm.dead <= fm.writers
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations

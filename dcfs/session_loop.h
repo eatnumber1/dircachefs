@@ -70,12 +70,13 @@ class SessionLoop final : public Interrupts, public KernelCache {
 
   // A descriptor to poll beside /dev/fuse while the loop waits for the next
   // request, and what to do when it is readable, between two requests
-  // (DirCacheFS::AdoptedCloses and OnAdoptedCloses, F1555). `fd` must
-  // outlive the loop; an invalid one is not polled.
-  void SetOnReadable(const FileDescriptor &fd,
+  // (DirCacheFS::AdoptedCloses and OnAdoptedCloses, F1555; ScanDone and
+  // OnScanDone, F1596). `fd` must outlive the loop; an invalid one is not
+  // polled. Each readable one is served, in the order added, before the
+  // request that arrived with it.
+  void AddOnReadable(const FileDescriptor &fd,
                      absl::AnyInvocable<void()> on_readable) {
-    extra_fd_ = &fd;
-    on_readable_ = std::move(on_readable);
+    extras_.push_back(Extra{.fd = &fd, .on_readable = std::move(on_readable)});
   }
 
   void Begin(fuse_req *req) override;
@@ -103,10 +104,14 @@ class SessionLoop final : public Interrupts, public KernelCache {
   struct fuse_session *se_;
   uint64_t &unique_out_;
   absl::AnyInvocable<void()> on_init_;
-  const FileDescriptor *extra_fd_ = nullptr;
-  absl::AnyInvocable<void()> on_readable_;
-  // Waits until /dev/fuse or extra_fd_ is readable, and serves extra_fd_
-  // if it is (on_readable_): whether /dev/fuse is readable now.
+  struct Extra {
+    const FileDescriptor *fd = nullptr;
+    absl::AnyInvocable<void()> on_readable;
+  };
+  std::vector<Extra> extras_;
+  // Waits until /dev/fuse or a valid one of extras_ is readable, and serves
+  // each of those that is (its on_readable): whether /dev/fuse is readable
+  // now.
   absl::StatusOr<bool> WaitForRequest();
   // The requests being served, innermost last (one at a time in the
   // blocking loop; Begin and End pair like a stack).

@@ -193,7 +193,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
                                    ReleaseDescriptor(std::move(*dummy))),
             0);
   if (before.exited) fuse_session_exit(se);
-  // Outlives the loop, as SetOnReadable requires.
+  // Outlives the loop, as AddOnReadable requires.
   absl::StatusOr<FileDescriptor> polled =
       BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
   absl::Status served;
@@ -205,7 +205,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     }
     if (before.record_polls) {
       EXPECT_THAT(polled, absl_testing::IsOk());
-      loop.SetOnReadable(*polled,
+      loop.AddOnReadable(*polled,
                          [&script] { script.events.emplace_back("poll"); });
     }
     served = loop.Run();

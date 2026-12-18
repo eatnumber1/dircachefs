@@ -150,10 +150,23 @@ FStat(p, label, next) ==
 \* cannot record after it.)
 \* (F1555: a writable open the start adopted from a dead mount ends the
 \* same way, at the close a watch of its backing file sees: `dead` counts
-\* at most the writers left.)
+\* at most the writers left. F1596: when a rescan of /proc begun after
+\* that close finds no holder, ScanSeesNoHolder; any number of other steps
+\* may come between. The scan finds none after the holder's last close,
+\* DeadClose (dead > live), and it may also miss one that still has the
+\* open, ScanMissesAHolder: it lists /proc once and then reads each
+\* process's descriptors in turn, so a holder that forks and closes during
+\* the scan leaves the open in a child it never lists, a descriptor in
+\* flight in an SCM_RIGHTS message is in no process's table, and a
+\* thread-group leader that has exited while its threads live shows none.
+\* limitations/scan_misses_a_holder lets it miss (CacheNeverWrong); the
+\* other configurations take the scan as exact (row F1605).)
+ScanMissesAHolder == FALSE
+ScanSeesNoHolder == fm.dead > fm.live \/ ScanMissesAHolder
 FReleaseFrom(p, r) ==
     /\ \E w \in BOOLEAN :
          /\ IF w THEN fm.writers > 0 ELSE fm.opens > fm.writers
+         /\ w /\ fm.adopted /\ fm.dead = fm.writers => ScanSeesNoHolder
          /\ fm' = [fm EXCEPT !.opens = @ - 1,
                              !.writers = IF w THEN @ - 1 ELSE @,
                              !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @,

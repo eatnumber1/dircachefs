@@ -250,6 +250,22 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
+constexpr std::string_view kTestutil = "/test/data/testutil";
+
+// Waits, with no timer, until the daemon `daemon` counting into `counters`
+// (CountInto) has ended `n` adopted opens in all (the counters' line
+// "adopted_ended", dcfs/testonly/cost_counter.h). The end comes on the
+// serving thread once a rescan of /proc on the helper thread has answered
+// (DirCacheFS::OnScanDone, F1596), not with the request that followed the
+// close.
+absl::Status WaitForAdoptedEnds(const std::string &counters,
+                                const DcfsMount &daemon, int n) {
+  ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
+  return RunCommand({std::string(kTestutil), "waitcount", counters,
+                     absl::StrCat("adopted_ended>=", n), "--",
+                     absl::StrCat(pid)});
+}
+
 // F1555: a writer still holding a file open on the dead mount of a run
 // goes on writing it (a passthrough write needs no daemon). The next start
 // finds that open in /proc and adopts it as a writable open of its own
@@ -287,6 +303,8 @@ void ExpectTheDeadWriterAdopted(Stop stop) {
   // The writer keeps the dead mount busy: the administrator's `umount -l`.
   ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
 
+  std::string counters = absl::StrCat("/tmp/adopt_", tag, "-counters");
+  ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
@@ -301,13 +319,13 @@ void ExpectTheDeadWriterAdopted(Stop stop) {
   ASSERT_OK_AND_ASSIGN(struct stat after,
                        BackingFstatat(DirFd::Cwd(), served_w));
   EXPECT_EQ(after.st_size, 6);
-  // The last close ends the adopted open. Its event is queued in the
-  // close, before the stat's request, so the daemon has seen it when the
-  // stat returns.
+  // The last close ends the adopted open, once the rescan its event starts
+  // has answered (WaitForAdoptedEnds).
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   ASSERT_OK_AND_ASSIGN(struct stat closed,
                        BackingFstatat(DirFd::Cwd(), served_w));
   EXPECT_EQ(closed.st_size, 6);
+  ASSERT_THAT(WaitForAdoptedEnds(counters, *again, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, "that a dead dcfs mount held is closed"))
       << log;
@@ -443,8 +461,6 @@ absl::StatusOr<FileDescriptor> LeaveAWriter(const MountSpec &spec,
   RETURN_IF_ERROR(BackingUmount2(spec.mountpoint, MNT_DETACH));
   return writer;
 }
-
-constexpr std::string_view kTestutil = "/test/data/testutil";
 
 // The daemon's count of the RELEASEs it ended, from `counters` (0 before
 // its first).
@@ -743,7 +759,8 @@ constexpr size_t kDcfsMaxWrite = size_t{256} * 4096;
 // the FUSE_POLL off the connection itself, so the add waits until the test
 // answers, and queues the adopted writer's close; the resumed daemon serves
 // the close first (SessionLoop::WaitForRequest), so the rescan runs while
-// the add waits, and the lookup after it is answered only once it is over.
+// the add waits; the open's end, which a rescan that read the epoll's
+// fdinfo could not reach, comes before the test answers (F1596).
 TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
   ASSERT_THAT(MountFusectl(), IsOk());
   MountSpec spec = AdoptSpec("epoll");
@@ -752,6 +769,8 @@ TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
   ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/p"), "p"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
+  std::string counters = "/tmp/epoll-counters";
+  ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, again->Running());
@@ -798,6 +817,7 @@ TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
   EXPECT_THAT(
       BackingFstatat(DirFd::Cwd(), absl::StrCat(spec.mountpoint, "/absent")),
       StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(WaitForAdoptedEnds(counters, *again, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, "that a dead dcfs mount held is closed"))
       << log;
