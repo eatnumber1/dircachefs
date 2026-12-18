@@ -9279,6 +9279,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "//dcfs:syscalls",
         "//tools:script_test",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

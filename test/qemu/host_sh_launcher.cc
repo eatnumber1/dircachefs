@@ -55,7 +55,12 @@ int main(int argc, char **argv) {
 
   // The line a script written for this sh begins with (its interpreter is
   // DIRECTORY/sh) is read by the kernel only up to BINPRM_BUF_SIZE (256,
-  // linux/binfmts.h) bytes.
+  // linux/binfmts.h) bytes. A sandbox stages the tools as links under its own,
+  // longer directory; the directory the files are in is then the one used.
+  if (directory.size() + kShebangOverhead > kShebangLimit) {
+    absl::StatusOr<std::string> real = dcfs::syscalls::realpath(*tools);
+    if (real.ok()) directory = real->substr(0, real->rfind('/'));
+  }
   if (directory.size() + kShebangOverhead > kShebangLimit) {
     return Fail("the tools directory is too long for a #! line: " + directory,
                 kUsageExit);

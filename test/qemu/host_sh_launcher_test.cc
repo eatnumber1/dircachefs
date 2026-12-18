@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -25,6 +27,7 @@ constexpr int kRefused = 2;
 constexpr int kNotFound = 127;
 constexpr size_t kShebangLimit = 255;  // BINPRM_BUF_SIZE less one.
 constexpr size_t kShebangMargin = 32;
+constexpr size_t kStagedPartLength = 40;  // a name part of a deep staged path
 
 // Runs the launcher on a script of `body`, with `args`, and DCFS_HOST_TOOLS as
 // `tools` (not set when empty). The environment holds nothing else but a
@@ -114,6 +117,27 @@ TEST(HostShLauncher, TheShebangLineFitsTheKernelsLimit) {
                 std::string("/sh").size();
   EXPECT_LE(line, kShebangLimit - kShebangMargin)
       << "a written shebang is " << line << " bytes";
+}
+
+// A sandbox stages the tools as links under a long path (the runfiles of a
+// deep test, under the sandbox's own directory): the directory named would
+// not fit a #! line, but the one the files are in does, and is used.
+TEST(HostShLauncher, ALongStagedToolsPathRunsFromTheRealDirectory) {
+  absl::StatusOr<std::string> real =
+      syscalls::realpath(ScriptPathFromEnv("DCFS_HOST_TOOLS"));
+  ASSERT_TRUE(real.ok()) << real.status();
+  absl::StatusOr<std::string> staged = ScriptNewDirectory("staged");
+  ASSERT_TRUE(staged.ok()) << staged.status();
+  std::string deep = *staged;
+  while (deep.size() <= kShebangLimit) {
+    absl::StrAppend(&deep, "/", std::string(kStagedPartLength, 'd'));
+    ASSERT_TRUE(syscalls::mkdir(deep, 0755).ok()) << deep;
+  }
+  std::string applets = absl::StrCat(deep, "/APPLETS");
+  ASSERT_TRUE(syscalls::symlink(*real, applets).ok());
+  ScriptOutcome outcome = RunLauncher("echo \"$PATH\"\n", {}, applets);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_EQ(outcome.output, real->substr(0, real->rfind('/')) + "\n");
 }
 
 TEST(HostShLauncher, ArgumentsReachTheScript) {
