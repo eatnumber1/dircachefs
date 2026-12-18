@@ -2477,10 +2477,12 @@ GRAPH_WITHOUT_CHECKOUT = (
     "-e 's|\\( name=\"generator_location\" value=\"\\)[^\"]*/|\\1|' $< > $@"
 )
 
+# The file keeps the name the query had: tools/agents/bazel_gate.py opens
+# bazel-bin/tools/test_graph by its path.
 genrule(
-    name = "test_graph",
+    name = "test_graph_without_checkout",
     srcs = [":test_graph_query"],
-    outs = ["test_graph.xml"],
+    outs = ["test_graph"],
     cmd = GRAPH_WITHOUT_CHECKOUT,
     visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
 )
@@ -2615,9 +2617,9 @@ genquery(
 )
 
 genrule(
-    name = "manual_test_graph",
+    name = "manual_test_graph_without_checkout",
     srcs = [":manual_test_graph_query"],
-    outs = ["manual_test_graph.xml"],
+    outs = ["manual_test_graph"],
     cmd = GRAPH_WITHOUT_CHECKOUT,
 )
 
