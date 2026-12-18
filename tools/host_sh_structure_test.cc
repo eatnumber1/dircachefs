@@ -168,13 +168,18 @@ bool NamesFile(std::string_view text, std::string_view name) {
 }
 
 // Whether `line`, which follows `before`, is text that runs nothing wherever
-// it stands: it starts with `#`, holds no quote, `$`, backquote or backslash,
+// it stands: after its spaces and tabs (the shell's blanks: a carriage
+// return, form feed or vertical tab before the `#` makes a word of it) it
+// starts with `#`, holds no quote, `$`, backquote or backslash,
 // and `before` does not end in a backslash. In code it is a comment (it is
 // not joined to the line before); inside a string or a here-document it is
 // data that the line can neither close nor expand. This is no shell lexer:
 // a comment that holds one of those characters is not told from code, and
 // is a line like any other.
 bool IsInert(std::string_view before, std::string_view line) {
+  size_t start = line.find_first_not_of(" \t");
+  if (start == std::string_view::npos) return false;
+  line.remove_prefix(start);
   return absl::StartsWith(line, "#") && !absl::EndsWith(before, "\\") &&
          line.find_first_of("\"'$`\\") == std::string_view::npos;
 }
@@ -190,7 +195,7 @@ std::vector<std::string> NamingLines(std::string_view text,
   std::string_view before;
   for (std::string_view raw : absl::StrSplit(text, '\n')) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
-    if (NamesFile(line, name) && !IsInert(before, line)) {
+    if (NamesFile(line, name) && !IsInert(before, raw)) {
       lines.emplace_back(line);
     }
     before = raw;
@@ -562,7 +567,12 @@ TEST(HostShStructure, FindsAGuestScriptAHostScriptNamesAndNoListHolds) {
         // line before, or the end of a string.
         "echo foo\\\n#; . ./g.sh", "x=\"a\n# c\"; . ./g.sh",
         "x='a\n  # c'; . ./g.sh", "cat <<E\n# $(. ./g.sh)\nE",
-        "cat <<E\n# `. ./g.sh`\nE", "# \\\n. g.sh"}) {
+        "cat <<E\n# `. ./g.sh`\nE",
+        // A backslash alone: an escape that ends the comment once the string
+        // is run.
+        "x=$'a\n#\\x0a. ./g.sh\n'; eval \"$x\"",
+        // Not the shell's blanks: the `#` is inside a word.
+        "\r# ; . ./g.sh", "\f# ; . ./g.sh", " \v# ; . ./g.sh"}) {
     EXPECT_THAT(named(std::string(line)), ElementsAre("t/guest/g.sh")) << line;
   }
   // A whole-line comment that can close and expand nothing, or the end of
