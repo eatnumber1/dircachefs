@@ -2155,6 +2155,88 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   EXPECT_EQ(StatusToErrno(written.status()), ENOENT);
 }
 
+// What SessionLoop's reads rely on (F1583): a request the server has not read
+// leaves /dev/fuse when its caller is killed, so a poll that saw the device
+// readable does not promise that the next read finds a message. A fatal signal
+// ends the caller's wait in request_wait_answer, which takes a request still
+// FR_PENDING off the queue (fs/fuse/dev.c:request_wait_answer and
+// fuse_remove_pending_req, Linux v7.3-rc7; inline in request_wait_answer at
+// v6.12). A read of the emptied device then fails with EAGAIN on a
+// non-blocking open, and on a blocking one sleeps until the next message
+// (fs/fuse/dev.c:fuse_dev_do_read, wait_event_interruptible_exclusive).
+TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
+  std::string mnt = Path(TestTmp(), "withdrawn_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  absl::Cleanup remove_mnt = [&] {
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor device,
+      BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+  std::string data = FuseMountData(device);
+  ASSERT_THAT(BackingMount("withdrawn-fact", mnt, "fuse", 0, data.c_str()),
+              IsOk());
+  absl::Cleanup unmount = [&] { EXPECT_THAT(BackingUmount2(mnt, 0), IsOk()); };
+
+  // The smallest buffer fuse_dev_do_read takes (FUSE_MIN_READ_BUFFER), enough
+  // for the max_write the INIT reply grants: 4096, the least the kernel takes
+  // (fs/fuse/inode.c:process_init_reply).
+  constexpr uint32_t kMaxWrite = 4096;
+  absl::FixedArray<char> buffer(FUSE_MIN_READ_BUFFER);
+  // The mount queued the INIT (fs/fuse/inode.c:fuse_fill_super,
+  // fuse_send_init), and the kernel holds back every other request until it is
+  // answered.
+  ASSERT_OK_AND_ASSIGN(size_t n,
+                       BackingRead(device, buffer.data(), buffer.size()));
+  ASSERT_GE(n, sizeof(fuse_in_header) + sizeof(fuse_init_in));
+  fuse_in_header init = {};
+  std::memcpy(&init, buffer.data(), sizeof(init));
+  ASSERT_EQ(init.opcode, FUSE_INIT);
+  fuse_init_in init_in = {};
+  std::memcpy(&init_in, buffer.data() + sizeof(init), sizeof(init_in));
+  struct {
+    fuse_out_header header;
+    fuse_init_out out;
+  } reply = {};
+  reply.header.len = sizeof(reply);
+  reply.header.unique = init.unique;
+  reply.out.major = FUSE_KERNEL_VERSION;
+  reply.out.minor =
+      std::min<uint32_t>(init_in.minor, FUSE_KERNEL_MINOR_VERSION);
+  reply.out.max_write = kMaxWrite;
+  ASSERT_THAT(BackingWrite(device, &reply, sizeof(reply)),
+              IsOkAndHolds(sizeof(reply)));
+
+  // The caller: its stat waits for the server's answer until it is killed.
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    syscalls::stat(Path(mnt, "x")).IgnoreError();
+    syscalls::_exit(0);
+  }
+  absl::Cleanup reap = [&] {
+    syscalls::kill(pid, SIGKILL).IgnoreError();
+    syscalls::waitpid(pid, nullptr, 0).IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor caller, syscalls::pidfd_open(pid));
+  // The caller's request is queued, or it ended without asking (a failure).
+  syscalls::PollEntry fds[] = {{.fd = device, .events = POLLIN},
+                               {.fd = caller, .events = POLLIN}};
+  ASSERT_THAT(syscalls::poll(fds, absl::InfiniteDuration()), IsOk());
+  ASSERT_EQ(fds[1].revents, 0) << "the caller ended without a request";
+  ASSERT_EQ(fds[0].revents, POLLIN);
+
+  ASSERT_THAT(syscalls::kill(pid, SIGKILL), IsOk());
+  int wait_status = 0;
+  ASSERT_THAT(syscalls::waitpid(pid, &wait_status, 0), IsOk());
+  std::move(reap).Cancel();
+  ASSERT_TRUE(WIFSIGNALED(wait_status)) << DescribeWaitStatus(wait_status);
+
+  EXPECT_THAT(syscalls::poll(device, POLLIN, 0), IsOkAndHolds(0));
+  absl::StatusOr<size_t> emptied =
+      BackingRead(device, buffer.data(), buffer.size());
+  EXPECT_EQ(StatusToErrno(emptied.status()), EAGAIN);
+}
+
 // ---------------------------------------------------------------------------
 // The requests of a FUSE file without passthrough or a writeback cache
 //

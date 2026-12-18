@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/session_loop.h"
 
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/poll.h>
 #include <sys/types.h>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <utility>
 
 #include "absl/cleanup/cleanup.h"
@@ -17,6 +19,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/status.h"
@@ -47,6 +50,26 @@ void Process(struct fuse_session *se, struct fuse_buf *buf,
   unique_out = outer;
 }
 
+// F1583: a request a poll saw leaves /dev/fuse if its caller is killed first
+// (fs/fuse/dev.c:fuse_remove_pending_req, Linux v7.3-rc7; kernel_facts_test.cc:
+// AKilledCallersUnreadRequestLeavesTheDevice), and a blocking read then
+// sleeps until the next message (fuse_dev_do_read): in a drain, with the
+// request being served unanswered. libfuse opens the device blocking
+// (3.18.2 lib/mount.c:fuse_mount_sys); non-blocking, the read fails with
+// EAGAIN, which libfuse returns unlogged (_fuse_session_receive_buf). Every
+// wait for a message is then WaitForRequest's poll.
+absl::Status SetNonBlocking(const FileDescriptor &device) {
+  ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(device));
+  return syscalls::fcntl<F_SETFL>(device, flags | O_NONBLOCK);
+}
+
+// `fd` to poll if it is set and valid (SetOnReadable), else none: poll then
+// ignores the entry.
+absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
+  if (fd == nullptr || !fd->valid()) return std::nullopt;
+  return *fd;
+}
+
 }  // namespace
 
 SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out)
@@ -57,6 +80,9 @@ SessionLoop::~SessionLoop() {
 }
 
 absl::Status SessionLoop::Run() {
+  // The session owns its descriptor.
+  BorrowedFd session_fd(fuse_session_fd(se_));
+  RETURN_IF_ERROR(SetNonBlocking(session_fd.get()));
   struct fuse_buf fbuf = {};
   absl::Cleanup free_fbuf = [&fbuf] { std::free(fbuf.mem); };
   while (true) {
@@ -79,7 +105,9 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
     return true;
   }
   int res = fuse_session_receive_buf(se_, &fbuf);
-  if (res == -EINTR) return true;
+  // -EAGAIN: what the poll saw readable was taken back (SetNonBlocking); Run
+  // polls again, which waits for the next message.
+  if (res == -EINTR || res == -EAGAIN) return true;
   if (res == 0) return false;
   if (res < 0) return ErrnoToStatus(-res, "fuse_session_receive_buf");
   const uint32_t opcode = HeaderOf(fbuf).opcode;
@@ -96,11 +124,11 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
 }
 
 absl::StatusOr<bool> SessionLoop::WaitForRequest() {
-  if (extra_fd_ == nullptr || !extra_fd_->valid()) return true;
   // The session owns its descriptor.
   BorrowedFd session_fd(fuse_session_fd(se_));
+  // The only wait for a message: the device is non-blocking (SetNonBlocking).
   syscalls::PollEntry fds[] = {{.fd = session_fd.get(), .events = POLLIN},
-                               {.fd = *extra_fd_, .events = POLLIN}};
+                               {.fd = Pollable(extra_fd_), .events = POLLIN}};
   absl::StatusOr<int> ready = syscalls::poll(fds, absl::InfiniteDuration());
   // A signal (SIGTERM: the session has exited): Run looks again.
   if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) return false;
@@ -141,6 +169,10 @@ void SessionLoop::Drain() {
   // The session owns its descriptor.
   BorrowedFd session_fd(fuse_session_fd(se_));
   while (fuse_session_exited(se_) == 0) {
+    // The poll spares the read, and libfuse's allocation of a whole request
+    // buffer for it, when nothing is there. It promises nothing: what it saw
+    // can be taken back before the read, which on the non-blocking device
+    // (SetNonBlocking) then fails with -EAGAIN.
     absl::StatusOr<short> ready = syscalls::poll(session_fd.get(), POLLIN, 0);
     if (!ready.ok()) {
       LOG(WARNING) << "checkpoint: " << ready.status();
@@ -149,7 +181,7 @@ void SessionLoop::Drain() {
     if ((*ready & POLLIN) == 0) return;
     struct fuse_buf buf = {};
     const int res = fuse_session_receive_buf(se_, &buf);
-    if (res <= 0) {  // -EAGAIN (nothing after all), -EINTR, the device gone
+    if (res <= 0) {  // -EAGAIN (taken back), -EINTR, the device gone
       std::free(buf.mem);
       return;
     }

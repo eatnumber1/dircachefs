@@ -2037,9 +2037,16 @@ class DirCacheFSTest : public ::testing::Test {
 
  private:
   // Messages "the kernel" queued for the next read of the device
-  // (QueueInterrupt), which only SessionLoop's draining does.
+  // (QueueInterrupt), which only SessionLoop's draining does. An empty one
+  // is the device's end (QueueDeviceGone).
   std::deque<std::string> kernel_reads_;
 
+  // The device stand-in, /dev/null, always polls readable, where /dev/fuse
+  // polls readable only while a message is queued (fs/fuse/dev.c:
+  // fuse_dev_poll, Linux v7.3-rc7). So a read of the empty queue is the
+  // drain's EAGAIN, and a test whose SessionLoop::Run must end queues the
+  // device's end: Run takes an EAGAIN of its own read as a message taken
+  // back, and polls again (F1583).
   ssize_t ReadQueued(void *buf, size_t size) {
     if (kernel_reads_.empty()) {
       errno = EAGAIN;
@@ -2047,6 +2054,10 @@ class DirCacheFSTest : public ::testing::Test {
     }
     std::string msg = std::move(kernel_reads_.front());
     kernel_reads_.pop_front();
+    if (msg.empty()) {
+      errno = ENODEV;
+      return -1;
+    }
     const size_t n = std::min(size, msg.size());
     std::memcpy(buf, msg.data(), n);
     return static_cast<ssize_t>(n);
@@ -2077,6 +2088,10 @@ class DirCacheFSTest : public ::testing::Test {
     return unique;
   }
   bool KernelReadsEmpty() const { return kernel_reads_.empty(); }
+  // Queues the device's end, as an unmount makes it: libfuse exits the
+  // session on the read's ENODEV (_fuse_session_receive_buf), and
+  // SessionLoop::Run returns OK.
+  void QueueDeviceGone() { kernel_reads_.emplace_back(); }
   // Queues the FUSE_INTERRUPT the kernel sends for request `unique` (its
   // caller got a signal).
   // A second session over `fs` (the same forged I/O as Start's), with
@@ -12000,6 +12015,7 @@ class FailedRestoreTest : public DirCacheFSTest {
     ASSERT_THAT(List(pub, false), IsOk());
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
     QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
+    QueueDeviceGone();
     SessionLoop loop(se_, ctx_.request_unique);
     fail_restore();
     loop.Run().IgnoreError();
@@ -13697,9 +13713,12 @@ class FuseRequestLiveTest : public DirCacheFSTest {
     struct fuse_session *se = NewSession(fs_.get(), {});
     if (se == nullptr) return nullptr;
     QueueInit();
+    QueueDeviceGone();
     SessionLoop loop(se, ctx_.request_unique);
-    // INIT served, nothing more queued.
-    EXPECT_EQ(ErrnoOf(loop.Run()), EAGAIN);
+    // INIT served, then the device's end.
+    EXPECT_THAT(loop.Run(), IsOk());
+    // The end exited the session; the tests go on sending on it (SendOn).
+    fuse_session_reset(se);
     return se;
   }
 };
@@ -13841,8 +13860,10 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   // The interrupt and the first GETATTR were read; the second was not.
   EXPECT_EQ(KernelReadsLeft(), 1u);
   EXPECT_EQ(TakeReply(first).error, -EIO);  // not served yet
-  // The loop serves the queued GETATTR, then reads the next one.
-  EXPECT_EQ(ErrnoOf(loop.Run()), EAGAIN);  // nothing more to read
+  QueueDeviceGone();
+  // The loop serves the queued GETATTR, then reads the next one, then the
+  // device's end.
+  EXPECT_THAT(loop.Run(), IsOk());
   EXPECT_EQ(TakeReply(first).error, 0);
   EXPECT_EQ(TakeReply(second).error, 0);
   // Each queued request began under its own unique, and none is left over.
