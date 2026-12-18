@@ -110,17 +110,21 @@ void CheckFields(const Line &line,
                  absl::FunctionRef<bool(const std::string &)> row_exists,
                  std::vector<std::string> *problems) {
   if (!Tags().contains(line.tag)) {
-    problems->push_back(absl::StrCat(Where(line), " names the tag ", line.tag,
-                                     ", which is not one the list covers"));
+    problems->push_back(absl::StrCat(
+        Where(line), " names the tag ", line.tag,
+        ", which is not one the list covers; fix: use a tag the header of ",
+        kAllowlist, " lists"));
   }
   if (line.reason.empty()) {
     problems->push_back(
         absl::StrCat(Where(line), " has no reason: say why the test needs it"));
   }
   if (!row_exists(line.row)) {
-    problems->push_back(absl::StrCat(Where(line), " names the row ", line.row,
-                                     ", which has no file docs/plan/followups/",
-                                     line.row, ".tsv"));
+    problems->push_back(absl::StrCat(
+        Where(line), " names the row ", line.row,
+        ", which has no file docs/plan/followups/", line.row,
+        ".tsv; fix: name a row that has its file (ls docs/plan/followups/); a "
+        "new row comes from f-number allocate"));
   }
 }
 

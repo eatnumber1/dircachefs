@@ -131,13 +131,18 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
     } else if (!absl::c_linear_search(roots, package)) {
       failures.push_back(absl::StrCat(
           build,
-          " defines tests but its package is not in TEST_ROOT_PACKAGES"));
+          " defines tests but its package is not in TEST_ROOT_PACKAGES; fix: "
+          "add the package to TEST_ROOT_PACKAGES in tools/test_roots.bzl"));
     } else {
       absl::StatusOr<std::string> text =
           Capture(runner, {"cat", std::string(build)});
       if (!text.ok() || !absl::StrContains(*text, kEveryTest)) {
         failures.push_back(
-            absl::StrCat(build, " defines no test_suite every_test"));
+            absl::StrCat(build,
+                         " defines no test_suite every_test; fix: add "
+                         "test_suite(name = \"every_test\") to the "
+                         "BUILD file: with no tests it holds the "
+                         "package's tests (tools/test_roots.bzl)"));
       }
     }
   }
@@ -148,7 +153,9 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
       failures.push_back(
           absl::StrCat("TEST_ROOT_PACKAGES lists ", root,
                        ", whose BUILD.bazel is not among the declared "
-                       "ones (TREE_PACKAGES, tools/tree_files.bzl)"));
+                       "ones (TREE_PACKAGES, tools/tree_files.bzl); fix: "
+                       "remove it from TEST_ROOT_PACKAGES, or declare its "
+                       "package in TREE_PACKAGES"));
     }
   }
   EXPECT_THAT(failures, IsEmpty());

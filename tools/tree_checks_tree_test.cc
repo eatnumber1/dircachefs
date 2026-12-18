@@ -73,9 +73,18 @@ TEST(TreeChecks, TheSuiteIsEveryWholeTreeTest) {
 TEST(TreeChecks, TheInputsDoNotNameTheCheckout) {
   std::string xml = Contents("TREE_TEST_INPUTS");
   // By position: a failed matcher would print the whole file.
-  EXPECT_EQ(xml.find("generator_location"), std::string::npos);
-  EXPECT_EQ(xml.find(" location=\""), std::string::npos);
-  EXPECT_EQ(xml.find("/BUILD.bazel"), std::string::npos);
+  EXPECT_EQ(xml.find("generator_location"), std::string::npos)
+      << "the query's XML names the checkout (generator_location); fix: the "
+         "genrule that writes tree_test_inputs.xml in tools/BUILD.bazel must "
+         "delete the generator_location lines";
+  EXPECT_EQ(xml.find(" location=\""), std::string::npos)
+      << "the query's XML names the checkout (a rule's location); fix: the "
+         "genrule that writes tree_test_inputs.xml in tools/BUILD.bazel must "
+         "strip each rule's location";
+  EXPECT_EQ(xml.find("/BUILD.bazel"), std::string::npos)
+      << "the query's XML names a BUILD.bazel path; fix: the genrule that "
+         "writes tree_test_inputs.xml in tools/BUILD.bazel must leave none in "
+         "it";
 }
 
 TEST(TreeChecks, ATestOfThreePackagesIsInTheSuiteOrListedWithAReason) {

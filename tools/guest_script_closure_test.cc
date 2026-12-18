@@ -99,7 +99,11 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
     if (archive.empty()) {
-      wrong.push_back(absl::StrCat(label, ": no scripts archive in its data"));
+      wrong.push_back(absl::StrCat(
+          label,
+          ": no scripts archive in its data; fix: build the test with "
+          "qemu_test, which gives it its archive (test/qemu/qemu_test.bzl, "
+          "scripts_cpio)"));
       continue;
     }
     std::set<std::string> list = ListOf(archive, root_);
@@ -112,8 +116,11 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
       if (!list.contains(name)) missing.push_back(name);
     }
     if (!missing.empty()) {
-      wrong.push_back(absl::StrCat(label, ": its list lacks ",
-                                   absl::StrJoin(missing, " ")));
+      wrong.push_back(absl::StrCat(
+          label, ": its list lacks ", absl::StrJoin(missing, " "),
+          "; fix: the list is the closure of the script the test runs "
+          "(test/qemu/guest_closure.h): make that script name the file, or "
+          "pass the right script to its qemu_test"));
     }
   }
   if (wrong.size() > kListedFailures) wrong.resize(kListedFailures);
@@ -137,7 +144,11 @@ TEST_F(GuestScriptClosure, OnlyTheTestsThatRunCancelHoldIt) {
     }
   }
   EXPECT_THAT(runners, ::testing::Not(::testing::IsEmpty()));
-  EXPECT_EQ(holders, runners);
+  EXPECT_EQ(holders, runners)
+      << "the tests whose archive lists guest/cancel.sh are not the tests "
+         "that run it; fix: a test that holds it without running it has a "
+         "script that names cancel.sh: stop it naming it, or run it "
+         "(test/qemu/qemu_test.bzl)";
 }
 
 }  // namespace

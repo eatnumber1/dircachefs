@@ -88,8 +88,10 @@ const NeedKernel &KernelOf(const std::string &label, const GuestRule &rule,
   for (const NeedKernel &kernel : kernels) {
     if (!absl::c_linear_search(rule.inputs, kernel.label)) continue;
     if (on != nullptr) {
-      problems.push_back(absl::StrCat(label, " names two kernels: ", on->label,
-                                      " and ", kernel.label));
+      problems.push_back(absl::StrCat(
+          label, " names two kernels: ", on->label, " and ", kernel.label,
+          "; fix: name one kernel in the test's inputs, the one it runs on; "
+          "see docs/rules/style/test-says-what-it-needs.md"));
     }
     on = &kernel;
   }
@@ -106,8 +108,11 @@ void NeedsAgainstKernel(const std::string &label,
                         std::vector<std::string> &problems) {
   for (const std::string &need : mine) {
     if (any.contains(need) && !on.provides.contains(need)) {
-      problems.push_back(absl::StrCat(label, " | ", need, ": ", on.label,
-                                      " does not provide it"));
+      problems.push_back(absl::StrCat(
+          label, " | ", need, ": ", on.label, " does not provide it",
+          "; fix: drop the row if the test does not need ", need,
+          ", or name in its inputs a kernel that provides it; see "
+          "docs/rules/style/test-says-what-it-needs.md"));
     }
   }
   for (const std::string &need : on.provides) {
@@ -178,21 +183,32 @@ std::string VariantProblem(const std::string &label, const NeedKernel &kernel,
   std::string variant = VariantLabel(label, kernel);
   auto rule = rules.find(variant);
   if (rule == rules.end()) {
-    return absl::StrCat(label, " has no variant ", variant, " on ",
-                        kernel.label, ", which provides its needs");
+    return absl::StrCat(
+        label, " has no variant ", variant, " on ", kernel.label,
+        ", which provides its needs; fix: add the target ", variant,
+        ": the test itself, with ", kernel.label,
+        " among its inputs (the suffix is what follows //test/env:kernel "
+        "in the kernel's label); see "
+        "docs/rules/style/test-says-what-it-needs.md");
   }
   std::vector<std::string> ignored;
   if (&KernelOf(variant, rule->second, kernels, ignored) != &kernel) {
-    return absl::StrCat(variant, " is the variant of ", label, " on ",
-                        kernel.label, " but runs on another kernel");
+    return absl::StrCat(
+        variant, " is the variant of ", label, " on ", kernel.label,
+        " but runs on another kernel; fix: make it name ", kernel.label,
+        " among its inputs and no other kernel; see "
+        "docs/rules/style/test-says-what-it-needs.md");
   }
   auto mine = needs.find(label);
   auto theirs = needs.find(variant);
   std::set<std::string> none;
   if ((mine == needs.end() ? none : mine->second) !=
       (theirs == needs.end() ? none : theirs->second)) {
-    return absl::StrCat(variant, " has other rows than ", label,
-                        ": the variant is the same test");
+    return absl::StrCat(
+        variant, " has other rows than ", label,
+        ": the variant is the same test; fix: give it the rows of ", label,
+        " in test/qemu/test_needs.txt; see "
+        "docs/rules/style/test-says-what-it-needs.md");
   }
   return "";
 }

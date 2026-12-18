@@ -45,7 +45,9 @@ TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
     }
   }
   EXPECT_THAT(untagged, ::testing::IsEmpty())
-      << "tests that declare needs = [\"smp\"] but lack no-remote-exec";
+      << "tests that declare needs = [\"smp\"] but lack no-remote-exec; fix: "
+         "add the tag to the test with a comment naming why, or take smp out "
+         "of its needs (test/qemu/README.md, \"Under --config=remote\")";
 }
 
 }  // namespace
