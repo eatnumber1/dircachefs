@@ -1947,6 +1947,25 @@ fs::path XfstestsTests() {
   return {};
 }
 
+// The graphs name no checkout (row F1580): a query's XML holds each rule's
+// location and, as generator_location, the absolute path of the BUILD file
+// of the macro call, so a test that read it would have its lane in its cache
+// key. The build cuts the first out and the second down to the file's name
+// and line, which is what ReadGuestGraph's readers compare.
+TEST(GraphFilesTest, NameNoCheckout) {
+  for (std::string_view variable : {"TEST_GRAPH", "MANUAL_TEST_GRAPH"}) {
+    std::string xml = Slurp(variable);
+    // By position: a failed matcher would print the whole file.
+    EXPECT_EQ(xml.find(" location=\""), std::string::npos) << variable;
+    EXPECT_EQ(xml.find("name=\"generator_location\" value=\"/"),
+              std::string::npos)
+        << variable;
+    EXPECT_NE(xml.find("name=\"generator_location\" value=\"BUILD"),
+              std::string::npos)
+        << variable;
+  }
+}
+
 class RealTreeTest : public ::testing::Test {
  protected:
   void SetUp() override {

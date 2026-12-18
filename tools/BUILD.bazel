@@ -2458,14 +2458,31 @@ cc_test(
 # per element: its srcs and its inputs; --noimplicit_deps keeps out the
 # toolchains), the second the test targets themselves.
 genquery(
-    name = "test_graph",
-    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
+    name = "test_graph_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(TEST_ROOTS),
     opts = [
         "--output=xml",
         "--noimplicit_deps",
     ],
     scope = TEST_ROOTS,
+)
+
+# A query's XML names the checkout: each rule's location, and
+# generator_location, the absolute path and line of the macro call that made
+# the rule. A test that read it would have a cache key of its lane (row
+# F1580). This drops the first and keeps of the second the BUILD file's name
+# and the line, which is what guest_test_graph.cc compares, inside a package.
+GRAPH_WITHOUT_CHECKOUT = (
+    "sed -e 's/ location=\"[^\"]*\"//' " +
+    "-e 's|\\( name=\"generator_location\" value=\"\\)[^\"]*/|\\1|' $< > $@"
+)
+
+genrule(
+    name = "test_graph",
+    srcs = [":test_graph_query"],
+    outs = ["test_graph.xml"],
+    cmd = GRAPH_WITHOUT_CHECKOUT,
+    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
 )
 
 genquery(
@@ -2588,13 +2605,20 @@ cc_test(
 # The manual guest tests and what they link, as test_graph has the others
 # (test_graph's scope, each package's every_test, leaves out a manual test).
 genquery(
-    name = "manual_test_graph",
+    name = "manual_test_graph_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(MANUAL_TEST_ROOTS),
     opts = [
         "--output=xml",
         "--noimplicit_deps",
     ],
     scope = MANUAL_TEST_ROOTS,
+)
+
+genrule(
+    name = "manual_test_graph",
+    srcs = [":manual_test_graph_query"],
+    outs = ["manual_test_graph.xml"],
+    cmd = GRAPH_WITHOUT_CHECKOUT,
 )
 
 # The linked test binaries that carry a -Wl,--wrap (F1546): the cc rules of
