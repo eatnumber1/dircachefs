@@ -524,6 +524,10 @@ std::vector<std::string> UmlTimeTravelHostArguments(
   if (!command.schedule.empty()) {
     argv.push_back(absl::StrCat("--schedule=", command.schedule));
   }
+  if (command.unscheduled_disks > 0) {
+    argv.push_back(
+        absl::StrCat("--unscheduled_disks=", command.unscheduled_disks));
+  }
   if (command.request_log) {
     argv.emplace_back("--request_log");
     argv.push_back(absl::StrCat("--request_log_boot=", command.boot));
@@ -606,6 +610,15 @@ void UmlVerdict::Feed(std::string_view line) {
   if (invariant_.empty() &&
       absl::StartsWith(line, "DCFS-INVARIANT-VIOLATION ")) {
     invariant_ = std::string(line);
+  }
+  FeedCoverageLine(line);
+}
+
+void UmlVerdict::FeedCoverageLine(std::string_view line) {
+  // The profile runtime's error for a profile it could not write (run-qemu.sh
+  // greps its serial log for the same words).
+  if (lost_profile_.empty() && absl::StrContains(line, "LLVM Profile Error")) {
+    lost_profile_ = std::string(line);
   }
 }
 

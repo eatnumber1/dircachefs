@@ -15,10 +15,16 @@ test/qemu/guest/init for the guest side.
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
-load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
+load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
+load(
+    "//test/qemu:host_only.bzl",
+    "HOST_ONLY_COMPATIBLE",
+    "NOT_COVERAGE_COMPATIBLE",
+    "UML_COVERAGE_COMPATIBLE",
+    "UML_SANITIZED_COVERAGE_COMPATIBLE",
+)
 load(
     "//test/qemu:refusals.bzl",
     "ONE_LIMIT",
@@ -238,6 +244,16 @@ _UML_MKFS_DATA = [
     "//test/env:mkfs_btrfs",
 ]
 
+def _uml_compatibility(time_travel, sanitizers):
+    """The builds a UML target runs in (see host_only.bzl)."""
+    if sanitizers:
+        if time_travel:
+            return UML_SANITIZED_COVERAGE_COMPATIBLE
+        return NOT_COVERAGE_COMPATIBLE
+    if time_travel:
+        return UML_COVERAGE_COMPATIBLE
+    return HOST_ONLY_COMPATIBLE
+
 def uml_test_target(
         label_name,
         initramfs,
@@ -257,7 +273,8 @@ def uml_test_target(
         schedule = "",
         request_log = False,
         sanitizers = False,
-        env = {}):
+        env = {},
+        cov_objects = []):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -301,6 +318,10 @@ def uml_test_target(
             (time_travel_request_log_refusal).
         sanitizers: the target also runs in the ASan and UBSan builds: the
             guest's kernel command line says which sanitizer its daemon has.
+        env: the runner's environment variables (TESTBRIDGE_TEST_ONLY).
+        cov_objects: the instrumented binaries the guest runs, whose profiles
+            a `bazel coverage` run of a time-travel target turns into lcov
+            (coverage_args, as for the QEMU target).
     """
     disk_args = [
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
@@ -329,7 +350,15 @@ def uml_test_target(
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = ONE_LIMIT,
-        env = env,
+        # A coverage run's cov_collect runs cov-lcov.sh with the declared host
+        # tools alone, as run-qemu.sh does (row F1523).
+        env = select({
+            COVERAGE_BUILD: dict(
+                env,
+                DCFS_HOST_TOOLS = "$(rootpath //test/qemu:host_tools)",
+            ),
+            "//conditions:default": env,
+        }),
         deps = ["//test/qemu:uml_runner_lib"],
         data = _UML_MKFS_DATA + [
             "//third_party/linux:uml_6_18",
@@ -340,7 +369,7 @@ def uml_test_target(
             "//test/qemu:uml_provides.txt",
         ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
             ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
-        ),
+        ) + coverage_data(cov_objects),
         args = [
             "--mke2fs",
             "$(rootpath //test/env:mke2fs)",
@@ -369,7 +398,7 @@ def uml_test_target(
             seed,
             schedule,
             request_log,
-        ) + e2e_args + rootfs_args +
+        ) + coverage_args(cov_objects) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
             mem,
@@ -381,10 +410,14 @@ def uml_test_target(
         # Sanitizer and coverage builds change the test binary and its guest,
         # not the UML kernel. A target runs in the sanitizer builds only when
         # its test says so (`sanitizers`: the guest is told which sanitizer
-        # its daemon has, as run-qemu.sh's --cmdline does); no UML guest runs
-        # the coverage builds' profiles.
-        target_compatible_with = (
-            NOT_COVERAGE_COMPATIBLE if sanitizers else HOST_ONLY_COMPATIBLE
+        # its daemon has, as run-qemu.sh's --cmdline does). A time-travel
+        # target is the only way of its behaviour, so it runs in `bazel
+        # coverage` too and ships its profiles as a QEMU guest does
+        # (coverage_args); one with a QEMU target leaves the coverage to
+        # that.
+        target_compatible_with = _uml_compatibility(
+            time_travel,
+            sanitizers,
         ) + target_compatible_with,
         tags = [
             "cpu:1",
@@ -818,6 +851,7 @@ def qemu_test(
             request_log = time_travel_request_log,
             boots = uml_boots,
             sanitizers = uml_sanitizers,
+            cov_objects = cov_objects,
         )
     if not targets["qemu"]:
         return

@@ -32,8 +32,28 @@ HOST_ONLY_COMPATIBLE = select({
 
 HOST_ONLY_CC_COMPATIBLE = []
 
-# The tools of a UML guest's run (uml_guest, the archive tools) are built by
-# every sanitizer configuration, as the guest's own binaries are.
+# A UML guest test that is the only way of its behaviour (a time-travel test:
+# it has no QEMU target) contributes its coverage as a QEMU guest does (rows
+# F1598, F1540; uml_runner's --cov-* flags), so it runs under `bazel coverage`
+# but not in the sanitizer builds, which have their own UML targets
+# (NOT_COVERAGE_COMPATIBLE).
+UML_COVERAGE_COMPATIBLE = select({
+    "//test/qemu:asan_build": ["@platforms//:incompatible"],
+    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# The same for a time-travel target that also runs in the sanitizer builds
+# (`sanitizers = True`): in `bazel coverage`, but not in coverage with a
+# sanitizer.
+UML_SANITIZED_COVERAGE_COMPATIBLE = select({
+    "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],
+    "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# The sanitizer UML targets (`sanitizers = True`) with a QEMU target: not in
+# the coverage builds.
 NOT_COVERAGE_COMPATIBLE = select({
     "//test/qemu:coverage_build": ["@platforms//:incompatible"],
     "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],

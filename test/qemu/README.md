@@ -908,7 +908,27 @@ source-based coverage and collects it from the guests:
   dropped, `/proc/self/cwd/` paths made relative) to write
   `COVERAGE_DIR/qemu-<target>.dat`, which Bazel's lcov merger folds into
   the test's `coverage.dat` and the combined report. The test's lcov is also
-  kept beside the serial log as an undeclared output.
+  kept beside the serial log as an undeclared output. The unpacking and the
+  script's call are `cov_collect` (`cov_collect.h`), a C++ program both
+  runners call. It runs the script as the declared host tools' `sh`
+  (`DCFS_HOST_TOOLS`, row F1523) with that directory as PATH, and is built
+  without coverage so that its own run leaves no profile in `COVERAGE_DIR`.
+- `uml_runner` (rows F1598, F1540): the same flags and the same `guest/init`.
+  A UML guest of a time-travel target (which has no QEMU target, so the only
+  way of its behaviour; the other `_uml` targets are left out of
+  `bazel coverage`, their QEMU target covers them) gets the coverage disk
+  after its disks and rootfs as a `ubd` file, or, under `time-travel=ext`, as
+  one more vhost-user disk the host program serves (`kUmlExtMaxDisks` counts
+  the test's disks only). That disk is outside the schedule and the request
+  log (`--unscheduled_disks`): `cut at N` and the TT-REQ lines count the
+  test's disks alone, with or without coverage. The tar is on the same kind
+  of disk as under
+  QEMU, so the guest side is identical; after the boot the runner calls
+  `cov_collect`, which writes `COVERAGE_DIR/uml-<target>.dat` (`-bootN` when
+  the runner boots more than once). A profile the guest could not write
+  fails the boot (`UmlVerdict::LostProfile`). `uml_runner_coverage_test`
+  pins this with a fake kernel; the coverage builds give the guest the same
+  extra memory as QEMU's (`mem_args_for`).
 - Profiles are written in continuous mode (`LLVM_PROFILE_FILE=/cov/%m%c.profraw`,
   with `-mllvm -runtime-counter-relocation` in `.bazelrc`): the counters live
   in the profile file's mapping, so a process killed mid-exit or by SIGKILL still

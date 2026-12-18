@@ -87,6 +87,8 @@
 # F1540: the two-disk test sizes its guest memory and images (BackingFtruncate)
 //test/qemu:combined_link_disks_test
 //test/qemu:stacked_backing_test_bin
+# F1598: the host half of a guest's coverage reads the tar on its disk (BackingRead)
+//test/qemu:cov_collect_lib
 //test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs
 
@@ -98,6 +100,10 @@
 //test/qemu:deployment_test_ext4_bin
 //test/qemu:deployment_test_xfs_bin
 //test/qemu:destroy_open_file_test_bin
+# F1598: the fake kernel writes the canned profile tar to the coverage disk (BackingPwrite)
+//test/qemu:fake_qemu
+# F1598: the fake time-travel host writes the arguments it got (testonly files)
+//test/qemu:fake_uml_host
 
 # the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
 //tools:nfs_stock_trace

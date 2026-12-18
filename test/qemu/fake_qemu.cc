@@ -8,6 +8,9 @@
 // whose command line has the word FAKE_QEMU_STAYS_AT names (dcfs_boot=1, the
 // boot a power cut kills) goes on running after its last line, until killed.
 // FAKE_QEMU_ENV names a file it appends its PATH and SHELL to.
+#include <fcntl.h>
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <future>
@@ -21,6 +24,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -84,6 +90,33 @@ bool CopyToStdout(const std::string &path) {
   return ok && std::fflush(stdout) == 0;
 }
 
+// Writes the file at `tar` over the start of the image of the coverage disk
+// the command line names (dcfs_cov=/dev/vd<letter>, with the ubd<n>= word of
+// that letter, as uml_runner gives it): what a guest's dump_profraw leaves.
+// True too for a tool, which has no such word.
+bool WriteCoverageTar(const std::string &tar,
+                      std::span<const std::string_view> args) {
+  constexpr std::string_view kCov = "dcfs_cov=/dev/vd";
+  auto cov = std::ranges::find_if(args, [&](std::string_view arg) {
+    return arg.starts_with(kCov) && arg.size() == kCov.size() + 1;
+  });
+  if (cov == args.end()) return true;  // a tool, not the guest
+  std::string word = absl::StrCat("ubd", cov->back() - 'a', "=");
+  auto image = std::ranges::find_if(
+      args, [&](std::string_view arg) { return arg.starts_with(word); });
+  // A time-travel=ext guest has no ubd word: its disk is the host program's
+  // image vd<letter>.img in the directory the kernel runs in.
+  std::string path =
+      image == args.end()
+          ? absl::StrCat("vd", std::string(1, cov->back()), ".img")
+          : std::string(image->substr(word.size()));
+  absl::StatusOr<std::string> bytes = dcfs::ReadFileToString(tar);
+  absl::StatusOr<dcfs::FileDescriptor> disk =
+      dcfs::BackingOpenat(dcfs::DirFd::Cwd(), path, O_WRONLY);
+  return bytes.ok() && disk.ok() &&
+         dcfs::BackingPwrite(*disk, bytes->data(), bytes->size(), 0).ok();
+}
+
 // Goes on running until the harness kills it, if an argument has the word.
 void StayIfNamed(const std::optional<std::string> &stays_at,
                  std::span<const std::string_view> args) {
@@ -116,6 +149,10 @@ int main(int argc, char **argv) {
   // For a test of the shell that runs run-qemu.sh (run_qemu_boot_test).
   if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ENV")) {
     if (!AppendShellEnvironment(*list, *environment)) return 1;
+  }
+  // For a test of a guest's coverage disk (uml_runner_coverage_test).
+  if (std::optional<std::string> tar = environment->Get("FAKE_QEMU_COV_TAR")) {
+    if (!WriteCoverageTar(*tar, args)) return 1;
   }
   if (!CopyToStdout(BootLog(*path, args))) return 1;
   StayIfNamed(environment->Get("FAKE_QEMU_STAYS_AT"), args);

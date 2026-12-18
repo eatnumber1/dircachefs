@@ -213,6 +213,9 @@ struct UmlHostCommand {
   // which the log's lines carry.
   bool request_log;
   int boot;
+  // How many of the last disks are outside the schedule and the log
+  // (UmlTimeTravelHostOptions::unscheduled_disks): the coverage disk.
+  std::size_t unscheduled_disks = 0;
 };
 
 // The host's argv: the program, then its flags, the disk latencies of
@@ -265,6 +268,10 @@ class UmlVerdict {
   // own clock (UmlBootLogsDifference compares them across boots).
   const std::vector<std::string> &TimeLog() const { return time_log_; }
 
+  // The first "LLVM Profile Error" line, "" for none: a coverage profile the
+  // guest could not write (its root tmpfs full), which fails a coverage run.
+  const std::string &LostProfile() const { return lost_profile_; }
+
   // "" for a pass, else why not. The checks and their order are run-qemu.sh's
   // after the guest ends (lines 1272-1404): out of memory, the MEM line (or a
   // failed unpack), a kernel failure, a violated invariant, then the last
@@ -288,9 +295,11 @@ class UmlVerdict {
   std::string StartFailureReason() const;
   // The part of Feed that only CutFailureReason reads.
   void FeedCutLine(std::string_view line);
+  // The part of Feed that only LostProfile reads.
+  void FeedCoverageLine(std::string_view line);
 
   UmlMode mode_;
-  std::string last_exit_, first_failure_, oom_, invariant_;
+  std::string last_exit_, first_failure_, oom_, invariant_, lost_profile_;
   // The line UML prints when it adds the host's randomized brk gap to the
   // guest's memory (arch/um/kernel/um_arch.c, linux_main, before
   // third_party/linux/0003-um-no-exec-shield-gap.patch), which makes the

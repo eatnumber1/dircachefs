@@ -945,6 +945,50 @@ TEST_F(UmlTimeTravelHostCutTest, TheLogCountsEachKindOnEachDiskFromZero) {
             "bytes=1024 submit_ns=1000 held=0\n");
 }
 
+// A disk outside the schedule (the guest's coverage disk) has no numbered
+// requests, no log lines, and takes no part in a cut: its write is submitted
+// first, and `cut at 1` still falls on the second request of disk 0.
+TEST_F(UmlTimeTravelHostCutTest, ADiskOutsideTheScheduleIsNotCounted) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  options_.unscheduled_disks = 1;
+  options_.schedule = "cut at 1 keep {}";
+  options_.latencies.write_ns = kLoggedWriteNs;
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  DeviceGuest second;
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(second, 1));
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  second.Close();
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  std::string text = TakeLog(log);
+  EXPECT_THAT(text, testing::HasSubstr("TT-CUT boot=1 index=1 disk=0 "
+                                       "kind=flush k=0"));
+  EXPECT_THAT(text, testing::Not(testing::HasSubstr("disk=1")));
+}
+
+// A schedule that names the disk outside it is refused.
+TEST_F(UmlTimeTravelHostCutTest,
+       ARuleNamingTheDiskOutsideTheScheduleIsRefused) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  options_.unscheduled_disks = 1;
+  options_.schedule = "cut at 1 keep {disk 1 write 0}";
+  EXPECT_THAT(RunUmlTimeTravelHost(
+                  options_, abandon_,
+                  [] { return absl::InternalError("ready was called"); }),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 // A request a rule held and the rule released is open at the cut, not held.
 // The released flush is due at its latency, after the guest's sleep, so it is
 // still open when the second flush cuts the power.

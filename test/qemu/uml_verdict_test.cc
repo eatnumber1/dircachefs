@@ -64,6 +64,31 @@ TEST(UmlVerdictTest, ACleanRunPasses) {
   EXPECT_THAT(Reason(Passed(), kExitedZero, /*crlf=*/false), IsEmpty());
 }
 
+// A coverage profile the guest could not write is named, so that the runner
+// fails the run instead of reporting less coverage than ran (run-qemu.sh does
+// the same on its serial log).
+TEST(UmlVerdictTest, ALostCoverageProfileIsNamed) {
+  UmlVerdict verdict;
+  verdict.Feed("TEST first PASS");
+  EXPECT_THAT(verdict.LostProfile(), IsEmpty());
+  constexpr std::string_view kLost =
+      "LLVM Profile Error: Failed to write file \"/cov/1_0.profraw\": No "
+      "space left on device";
+  verdict.Feed(absl::StrCat(kLost, "\r"));
+  verdict.Feed("LLVM Profile Error: another");
+  EXPECT_EQ(verdict.LostProfile(), kLost);
+}
+
+// run-qemu.sh's grep matches anywhere in a line, and so does the verdict: a
+// line another process's output ran into is still a lost profile.
+TEST(UmlVerdictTest, ALostProfileMidLineIsNamed) {
+  UmlVerdict verdict;
+  constexpr std::string_view kLine =
+      "dcfs: mounted LLVM Profile Error: Failed to write file";
+  verdict.Feed(kLine);
+  EXPECT_EQ(verdict.LostProfile(), kLine);
+}
+
 TEST(UmlVerdictTest, OutOfMemoryFails) {
   for (std::string_view line :
        {"MEM-OOM: Out of memory: Killed process 412 (dcfs) total-vm:9000kB",
@@ -803,6 +828,19 @@ TEST(UmlExtTest, TheHostCommandCarriesTheRequestLogAndTheBoot) {
                   "--latency_write_ns=2097152", "--latency_flush_ns=4194304",
                   "--epoch=7", "--schedule=order 1 before 0", "--request_log",
                   "--request_log_boot=2"));
+}
+
+// The coverage disk is outside the host's schedule and log: the flag says how
+// many of the last disks are.
+TEST(UmlExtTest, TheHostCommandNamesTheDisksOutsideTheSchedule) {
+  UmlHostCommand command = ACommand();
+  command.unscheduled_disks = 1;
+  EXPECT_THAT(
+      UmlTimeTravelHostArguments(command),
+      ElementsAre("/h", "--tt=tt.sock", "--vu=a.sock,b.sock",
+                  "--image=a.img,b.img", "--latency_read_ns=1048576",
+                  "--latency_write_ns=2097152", "--latency_flush_ns=4194304",
+                  "--epoch=7", "--unscheduled_disks=1"));
 }
 
 // The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,

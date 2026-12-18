@@ -5,7 +5,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load(":block_size_env_test.bzl", "block_size_env_test")
 load(":exec_properties_test.bzl", "exec_properties_test")
 load(":host_sh.bzl", "host_sh_test")
@@ -4986,6 +4986,8 @@ cc_binary(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -7738,7 +7740,6 @@ cc_library(
     testonly = 1,
     srcs = ["cpio_newc.cc"],
     hdrs = ["cpio_newc.h"],
-    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     visibility = ["//third_party/linux:__pkg__"],
     deps = [
         "@absl//absl/strings",
@@ -7765,7 +7766,6 @@ cc_library(
     testonly = 1,
     srcs = ["guest_closure.cc"],
     hdrs = ["guest_closure.h"],
-    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":cpio_newc",
         "@absl//absl/algorithm:container",
@@ -7781,7 +7781,6 @@ cc_binary(
     name = "make_scripts_archive",
     testonly = 1,
     srcs = ["make_scripts_archive.cc"],
-    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":guest_closure",
         "@absl//absl/status",
@@ -8113,6 +8112,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//visibility:public"],
     deps = [
+        ":cov_collect_lib",
         ":cpio_newc",
         ":cut_boot",
         ":gtest_filter_word",
@@ -8192,6 +8192,142 @@ cc_test(
         "//dcfs/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Stands for uml_time_travel_host in uml_runner_coverage_test: records its
+# arguments, says READY and ends with the runner's socket.
+cc_binary(
+    name = "fake_uml_host",
+    testonly = 1,
+    srcs = ["fake_uml_host.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# uml_runner under `bazel coverage` (rows F1598, F1540): the extra disk, and the
+# profiles on it becoming the run's lcov, with the fake kernel.
+cc_test(
+    name = "uml_runner_coverage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_runner_coverage_test.cc"],
+    data = [
+        ":cov_collect",
+        ":fake_cov_script",
+        ":fake_qemu",
+        ":fake_uml_host",
+        ":uml_runner_main",
+        ":uml_time_travel_host",
+    ],
+    env = {
+        "COV_COLLECT": "$(rootpath :cov_collect)",
+        "FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
+        "UML_RUNNER": "$(rootpath :uml_runner_main)",
+        "UML_TIME_TRAVEL_HOST": "$(rootpath :uml_time_travel_host)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        ":uml_boot_marker",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The host's half of a guest test's coverage (rows F1598, F1540): the profiles
+# the guest tars onto a disk become the test's lcov file in COVERAGE_DIR. Both
+# runners call it, run-qemu.sh as cov_collect and uml_runner as a program.
+cc_library(
+    name = "cov_collect_lib",
+    testonly = 1,
+    srcs = ["cov_collect.cc"],
+    hdrs = ["cov_collect.h"],
+    features = ["-coverage"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Run on the host inside a test, so, like pressure_probe, it must not write a
+# coverage profile into the run's COVERAGE_DIR.
+cc_binary(
+    name = "cov_collect",
+    testonly = 1,
+    srcs = ["cov_collect_main.cc"],
+    features = ["-coverage"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cov_collect_lib",
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Stands for scripts/cov-lcov.sh in the tests of cov_collect: writes its
+# arguments and the names of the profiles it is given to its lcov file.
+cc_binary(
+    name = "fake_cov_script",
+    testonly = 1,
+    srcs = ["fake_cov_script.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "cov_collect_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cov_collect_test.cc"],
+    data = [":fake_cov_script"],
+    env = {"FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cov_collect_lib",
+        ":test_environment_value",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
@@ -8792,7 +8928,7 @@ cc_test(
 # the ASan and UBSan builds (a `_uml` target with uml_sanitizers runs there):
 # glibc cannot be fully statically linked with ASan or UBSan, so it is linked
 # dynamically and the sanitizer initramfs carries its loader and libraries.
-# Not part of a coverage build.
+# In a coverage build too, for the time-travel `_uml` targets.
 cc_binary(
     name = "uml_guest",
     testonly = 1,
@@ -8803,7 +8939,6 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
-    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     visibility = ["//visibility:public"],
     deps = [
         ":uml_boot_marker",
@@ -8845,6 +8980,7 @@ qemu_cc_test(
     tags = ["no-remote-exec"],
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
+        ":cov_collect",
         ":fake_clock",
         ":pressure_probe",
         "scripts/run-qemu.sh",

@@ -55,6 +55,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/syscalls_extra.h"
+#include "test/qemu/cov_collect.h"
 #include "test/qemu/cpio_newc.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/gtest_filter_word.h"
@@ -148,7 +149,21 @@ struct Options {
   std::string seed;
   bool unseeded = false;
   std::vector<std::string> disk_specs;
+  // Coverage (run-qemu.sh's --cov-* flags, test/qemu/coverage.bzl): the
+  // collector (cov_collect.h), the script and LLVM tools it is given and the
+  // instrumented binaries. They count only under `bazel coverage`, which sets
+  // COVERAGE_DIR; `coverage_name` is the run's name in it (TEST_TARGET).
+  std::string cov_collect, cov_script, cov_profdata, cov_llvm_cov;
+  std::vector<std::string> cov_objects;
+  std::string coverage_dir, coverage_name;
 };
+
+// Whether this run collects the guest's coverage: run-qemu.sh's condition.
+bool CoverageOn(const Options &options) {
+  return !options.coverage_dir.empty() && !options.cov_objects.empty() &&
+         !options.cov_profdata.empty() && !options.cov_llvm_cov.empty() &&
+         !options.cov_script.empty() && !options.cov_collect.empty();
+}
 
 // The sockets of the time-travel host, in each boot's directory (the host and
 // the kernel both run in it, so the names are relative: a Unix socket's path
@@ -168,9 +183,15 @@ std::string VhostUserSocket(std::size_t index) {
 // How many disks the time-travel=ext guest of `options` has: its disks and
 // the rootfs image after them, or the one raw vda that a test with neither
 // gets (CheckExtDisks).
-std::size_t ExtDiskCount(const Options &options) {
+std::size_t ExtTestDiskCount(const Options &options) {
   return std::max<std::size_t>(
       options.disk_specs.size() + (options.rootfs.empty() ? 0 : 1), 1);
+}
+
+// The same and the coverage disk after them, which the host program serves
+// like the others (kUmlExtMaxDisks counts the test's disks alone).
+std::size_t ExtDiskCount(const Options &options) {
+  return ExtTestDiskCount(options) + (CoverageOn(options) ? 1 : 0);
 }
 
 // The sockets of those disks, in the order of vda, vdb, ...
@@ -220,6 +241,10 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--boots", &options->boots},
       {"--seed", &options->seed},
       {"--scripts", &options->scripts},
+      {"--cov-collect", &options->cov_collect},
+      {"--cov-script", &options->cov_script},
+      {"--cov-llvm-profdata", &options->cov_profdata},
+      {"--cov-llvm-cov", &options->cov_llvm_cov},
       {"--needs", &options->needs_file},
       {"--provides", &options->provides_file}};
   for (const auto &[name, place] : table) {
@@ -249,24 +274,33 @@ bool CheckTimeTravelOptions(Options *options) {
   return true;
 }
 
+// Takes the argument at `*index` when it is a switch or repeated option:
+// --time-travel, --time-travel=ext, --unseeded, and --cov-object with its
+// value (`*index` then moves to the value). False for any other argument.
+bool TakeSwitch(Options *options, const std::vector<std::string> &arguments,
+                std::size_t *index) {
+  const std::string &argument = arguments[*index];
+  if (argument == "--time-travel") {
+    options->time_travel = true;
+  } else if (argument == "--unseeded") {
+    options->unseeded = true;
+  } else if (argument == "--time-travel=ext") {
+    options->time_travel = true;
+    options->time_travel_ext = true;
+  } else if (argument == "--cov-object" && *index + 1 < arguments.size()) {
+    options->cov_objects.push_back(arguments[++*index]);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool ParseArguments(const std::vector<std::string> &arguments,
                     Options *options) {
   std::vector<std::string> positional;
   for (std::size_t index = 1; index < arguments.size(); ++index) {
     const std::string &argument = arguments[index];
-    if (argument == "--time-travel") {
-      options->time_travel = true;
-      continue;
-    }
-    if (argument == "--unseeded") {
-      options->unseeded = true;
-      continue;
-    }
-    if (argument == "--time-travel=ext") {
-      options->time_travel = true;
-      options->time_travel_ext = true;
-      continue;
-    }
+    if (TakeSwitch(options, arguments, &index)) continue;
     std::string *value = OptionValue(options, argument);
     if (value == nullptr) {
       positional.push_back(argument);
@@ -451,7 +485,9 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
        .epoch_ns = kEpochNs,
        .schedule = schedule,
        .request_log = !options.time_travel_request_log.empty(),
-       .boot = boot});
+       .boot = boot,
+       // The coverage disk is outside the schedule and the request log.
+       .unscheduled_disks = CoverageOn(options) ? 1U : 0U});
   // One socket is the host's standard input and output. Both ends are
   // close-on-exec, so that the kernel started later holds neither: the host
   // sees the end of its input when this runner closes its end.
@@ -513,6 +549,20 @@ void PadToAlignment(std::string *archive) {
       '\0');
 }
 
+// Makes the unformatted sparse image `image` of `bytes`; says why when it
+// cannot.
+bool MakeSizedImage(const std::string &image, std::size_t bytes) {
+  absl::StatusOr<dcfs::FileDescriptor> file =
+      dcfs::syscalls::open(image, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+  absl::Status sized =
+      file.ok() ? dcfs::BackingFtruncate(*file, static_cast<off_t>(bytes))
+                : file.status();
+  if (!sized.ok()) {
+    return Fail(absl::StrCat("cannot make ", image, ": ", sized.ToString()));
+  }
+  return true;
+}
+
 // For time-travel=ext: whether the host program can serve the test's `disks`
 // (UmlExtDiskRefusal). With no disk it gets an unformatted /dev/vda in
 // `work`, which no init mounts (a rootfs, copied after it, replaces it), or
@@ -528,16 +578,7 @@ bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
         dcfs::UmlCopySparseImage(absl::StrCat(*cut_images, "/vda.img"), image);
     return error.empty() || Fail(error);
   }
-  absl::StatusOr<dcfs::FileDescriptor> file =
-      dcfs::syscalls::open(image, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
-  absl::Status sized =
-      file.ok() ? dcfs::BackingFtruncate(
-                      *file, static_cast<off_t>(dcfs::kUmlExtRawDiskBytes))
-                : file.status();
-  if (!sized.ok()) {
-    return Fail(absl::StrCat("cannot make ", image, ": ", sized.ToString()));
-  }
-  return true;
+  return MakeSizedImage(image, dcfs::kUmlExtRawDiskBytes);
 }
 
 // The path of the image of the disk `letter` in `directory`.
@@ -612,18 +653,27 @@ std::optional<char> MakeRootfs(const Options &options,
   return letter;
 }
 
+// The letters of the disks a boot has besides the test's own: the rootfs
+// image's and the coverage disk's, '\0' for none.
+struct GuestDisks {
+  char rootfs = '\0';
+  char coverage = '\0';
+};
+
 // Gives the boot its disk images in `directory`: a copy of each image
 // FormatDisks made in `work` (the images themselves when the boot runs in
 // `work`; UML writes its disks), or, for the boot after a cut, of each image
 // the cut left in `cut_images`; then the rootfs one if asked. Adds the
-// kernel's ubd words for them to `ubds` and returns the rootfs disk's letter
-// ('\0' for none), or nullopt, having said why.
-std::optional<char> MakeDisks(const Options &options, const std::string &work,
-                              const std::string &directory,
-                              const std::string *cut_images,
-                              std::vector<std::string> *ubds) {
+// kernel's ubd words for them to `ubds`, the test's `disks` to `disks` and
+// returns the rootfs disk's letter ('\0' for none), or nullopt, having said
+// why.
+std::optional<char> MakeTestDisks(const Options &options,
+                                  const std::string &work,
+                                  const std::string &directory,
+                                  const std::string *cut_images,
+                                  std::vector<std::string> *ubds,
+                                  std::vector<UmlDisk> *disks) {
   const std::string &source = cut_images != nullptr ? *cut_images : work;
-  std::vector<UmlDisk> disks;
   for (const std::string &spec : options.disk_specs) {
     UmlDisk disk;
     std::string error;
@@ -631,7 +681,7 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
       Fail(error);
       return std::nullopt;
     }
-    disks.push_back(disk);
+    disks->push_back(disk);
     std::string image = ImagePath(directory, disk);
     if (directory != source) {
       error = dcfs::UmlCopySparseImage(ImagePath(source, disk), image);
@@ -647,10 +697,54 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
     if (ubd.has_value()) ubds->push_back(*ubd);
   }
   if (options.time_travel_ext &&
-      !CheckExtDisks(options, disks, directory, cut_images)) {
+      !CheckExtDisks(options, *disks, directory, cut_images)) {
     return std::nullopt;
   }
-  return MakeRootfs(options, disks, directory, cut_images, ubds);
+  return MakeRootfs(options, *disks, directory, cut_images, ubds);
+}
+
+// The coverage disk of a boot: an empty image after the test's `disks` and
+// the rootfs (`rootfs_letter`), as under QEMU (an ext guest with no disk has
+// the raw vda before it). The guest writes a tar of its profiles to it
+// (guest/init, dump_profraw). Adds its ubd word to `ubds` and returns its
+// letter, or nullopt, having said why.
+std::optional<char> MakeCoverageDisk(const Options &options,
+                                     const std::string &directory,
+                                     const std::vector<UmlDisk> &disks,
+                                     char rootfs_letter,
+                                     std::vector<std::string> *ubds) {
+  char highest = options.time_travel_ext
+                     ? static_cast<char>('a' + ExtTestDiskCount(options) - 1)
+                     : static_cast<char>('a' - 1);
+  for (const UmlDisk &disk : disks) highest = std::max(highest, disk.letter);
+  highest = std::max(highest, rootfs_letter);
+  char letter = static_cast<char>(highest + 1);
+  std::string image = ImagePath(directory, letter);
+  if (!MakeSizedImage(image, dcfs::kCoverageDiskBytes)) return std::nullopt;
+  std::optional<std::string> ubd =
+      dcfs::UmlUbdWord(options.time_travel_ext, letter, image);
+  if (ubd.has_value()) ubds->push_back(*ubd);
+  return letter;
+}
+
+// All of a boot's disks (MakeTestDisks, then the coverage disk of a coverage
+// run), or nullopt, having said why.
+std::optional<GuestDisks> MakeDisks(const Options &options,
+                                    const std::string &work,
+                                    const std::string &directory,
+                                    const std::string *cut_images,
+                                    std::vector<std::string> *ubds) {
+  std::vector<UmlDisk> disks;
+  std::optional<char> rootfs =
+      MakeTestDisks(options, work, directory, cut_images, ubds, &disks);
+  if (!rootfs.has_value()) return std::nullopt;
+  GuestDisks made = {.rootfs = *rootfs};
+  if (!CoverageOn(options)) return made;
+  std::optional<char> coverage =
+      MakeCoverageDisk(options, directory, disks, *rootfs, ubds);
+  if (!coverage.has_value()) return std::nullopt;
+  made.coverage = *coverage;
+  return made;
 }
 
 // The kernel's command line: its memory and console words (seccomp=on is a
@@ -662,7 +756,8 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
 std::vector<std::string> KernelCommand(const Options &options,
                                        const std::string &initrd, bool noisy,
                                        char rootfs_letter, bool after_cut,
-                                       const std::vector<std::string> &ubds) {
+                                       const std::vector<std::string> &ubds,
+                                       char coverage_letter) {
   std::vector<std::string> command = {
       options.kernel, absl::StrCat("mem=", options.mem, "M"),
       "seccomp=on",   absl::StrCat("initrd=", initrd),
@@ -689,6 +784,11 @@ std::vector<std::string> KernelCommand(const Options &options,
     command.push_back(absl::StrCat("dcfs_xfs_mkfs=", options.mkfs_xfs_options));
   }
   command.insert(command.end(), ubds.begin(), ubds.end());
+  if (coverage_letter != '\0') {
+    // guest/init's dump_profraw writes the profiles' tar here.
+    command.push_back(
+        absl::StrCat("dcfs_cov=/dev/vd", std::string(1, coverage_letter)));
+  }
   if (after_cut) command.emplace_back(dcfs::kUmlAfterCutWord);
   return command;
 }
@@ -738,6 +838,58 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
               status);
 }
 
+// After a boot with a coverage disk (letter `coverage_letter`, in
+// `directory`): the profiles the guest wrote there become the boot's lcov file
+// in COVERAGE_DIR (cov_collect, as run-qemu.sh runs it). "" when they did,
+// else why the boot fails: less coverage than ran must not pass.
+std::string CollectCoverage(const Options &options,
+                            const std::string &directory, char coverage_letter,
+                            int boot, const UmlVerdict &verdict) {
+  if (!verdict.LostProfile().empty()) {
+    return absl::StrCat(options.coverage_name,
+                        " lost a coverage profile: ", verdict.LostProfile());
+  }
+  std::vector<std::string> argv = {
+      options.cov_collect,
+      "--disk",
+      ImagePath(directory, coverage_letter),
+      "--script",
+      options.cov_script,
+      "--llvm-profdata",
+      options.cov_profdata,
+      "--llvm-cov",
+      options.cov_llvm_cov,
+      "--coverage-dir",
+      options.coverage_dir,
+      "--name",
+      absl::StrCat("uml-", options.coverage_name,
+                   options.boot_count > 1 ? absl::StrCat("-boot", boot) : "")};
+  argv.insert(argv.end(), options.cov_objects.begin(),
+              options.cov_objects.end());
+  absl::StatusOr<dcfs::ProgramRun> ran =
+      dcfs::RunProgram(options.cov_collect, argv, dcfs::Capture::kOutput);
+  if (!ran.ok()) return absl::StrCat("cov_collect: ", ran.status().ToString());
+  static_cast<void>(std::fputs(ran->output.c_str(), stdout));
+  if (ran->wait_status != 0) {
+    return absl::StrCat(
+        "the profiles could not be turned into lcov (cov_collect wait status ",
+        ran->wait_status, "); the test fails rather than report less coverage");
+  }
+  return "";
+}
+
+// `reason`, a boot's failure reason, or when it passed and the boot has a
+// coverage disk (letter `coverage_letter`) the failure of CollectCoverage. A
+// boot that failed has its coverage collected too, as run-qemu.sh does.
+std::string WithCoverage(const Options &options, const std::string &directory,
+                         char coverage_letter, int boot,
+                         const UmlVerdict &verdict, std::string reason) {
+  if (coverage_letter == '\0') return reason;
+  std::string problem =
+      CollectCoverage(options, directory, coverage_letter, boot, verdict);
+  return reason.empty() ? problem : reason;
+}
+
 // One boot of the guest in `directory` (made here; `work` holds the formatted
 // images): its disks and initramfs,
 // then, for time-travel=ext, the host, then the kernel. `boot` is its number
@@ -759,14 +911,15 @@ std::optional<std::string> RunBoot(
     return std::nullopt;
   }
   std::vector<std::string> ubds;
-  std::optional<char> rootfs_letter =
+  std::optional<GuestDisks> guest_disks =
       MakeDisks(options, work, directory, cut_images, &ubds);
-  if (!rootfs_letter.has_value()) return std::nullopt;
+  if (!guest_disks.has_value()) return std::nullopt;
   std::string initrd = absl::StrCat(directory, "/initrd.cpio.gz");
   if (!WriteInitrd(options, initrd)) return std::nullopt;
 
-  std::vector<std::string> command = KernelCommand(
-      options, initrd, noisy, *rootfs_letter, cut_images != nullptr, ubds);
+  std::vector<std::string> command =
+      KernelCommand(options, initrd, noisy, guest_disks->rootfs,
+                    cut_images != nullptr, ubds, guest_disks->coverage);
   std::error_code error;
   std::filesystem::path absolute =
       std::filesystem::canonical(command[0], error);
@@ -803,7 +956,8 @@ std::optional<std::string> RunBoot(
   // A host that cut the power as scheduled left the images of `directory` as
   // the cut kept them, for the next boot.
   *cut = dcfs::UmlHostCut(host_status);
-  return dcfs::UmlBootFailureReason(verdict, status, host_status);
+  return WithCoverage(options, directory, guest_disks->coverage, boot, verdict,
+                      dcfs::UmlBootFailureReason(verdict, status, host_status));
 }
 
 // What fails a run of boots that each passed (`cuts` and `time_logs` per
@@ -903,6 +1057,8 @@ int main(int argc, char **argv, char **envp) {
     return Fail(filter_word.status().ToString()), 2;
   }
   options.filter_word = *filter_word;
+  options.coverage_dir = get("COVERAGE_DIR").value_or("");
+  options.coverage_name = get("TEST_TARGET").value_or("test");
 
   // A test's own directory (Bazel sets it): UML maps its memory file from
   // here, so it must not be mounted noexec.

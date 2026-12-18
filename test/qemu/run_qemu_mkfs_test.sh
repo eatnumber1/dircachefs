@@ -206,8 +206,8 @@ mkdir "$WORK/cov"
 COVERAGE_DIR="$WORK/cov"
 export COVERAGE_DIR
 layout --systemd-image "$WORK/image" --qemu-img "$WORK/bin/qemu-img" \
-	--cov-script x --cov-llvm-profdata x --cov-llvm-cov x --cov-object x -- \
-	sda:ext4:8M sdb:xfs:16M
+	--cov-script x --cov-llvm-profdata x --cov-llvm-cov x \
+	--cov-collect x --cov-object x -- sda:ext4:8M sdb:xfs:16M
 unset COVERAGE_DIR
 ran "systemd image with SCSI disks"
 grep -q 'dcfs_systemd=/dev/vda1' "$WORK/qemu-args" ||

@@ -6,6 +6,7 @@
 #ifndef TEST_QEMU_UML_TIME_TRAVEL_HOST_H_
 #define TEST_QEMU_UML_TIME_TRAVEL_HOST_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -69,6 +70,13 @@ struct UmlTimeTravelHostOptions {
   // The number of this boot, from 1, which every line of the log carries as
   // `boot=N` (a cut run has a second boot, whose requests count from 0 again).
   std::uint64_t request_log_boot = 1;
+  // How many of the last `disks` are outside the schedule and the log: their
+  // requests are not numbered, no rule names them, a cut keeps nothing of
+  // them and the log has no line for them. The coverage disk of a guest
+  // (cov_collect.h) is one: it writes its profiles at the end of the run,
+  // and what a `cut at N` counts or a boot's TT-REQ lines say must not
+  // depend on whether coverage is collected.
+  std::size_t unscheduled_disks = 0;
 };
 
 // What `--request_log` means: the sink of the log, the host's standard

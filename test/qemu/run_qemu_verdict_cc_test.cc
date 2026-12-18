@@ -267,7 +267,11 @@ class RunQemuVerdictTest : public testing::Test {
   // Runs run-qemu.sh --unit as `bazel coverage` does: COVERAGE_DIR and the
   // --cov-* flags, with the fake mke2fs (it exits 0) for each tool, over a
   // fake guest that passed and printed `extra` before its MEM line.
-  Outcome CoverageRun(std::string_view extra) {
+  // `script` is the file (under the work directory) the cov-lcov.sh stand-in
+  // is, and `more` are more run-qemu.sh options.
+  Outcome CoverageRun(std::string_view extra,
+                      std::string_view script = "bin/mke2fs",
+                      const std::vector<std::string> &more = {}) {
     Write("canned",
           absl::StrCat("TEST first PASS\n", extra,
                        "MEM total=268435456 min_avail=200000000 "
@@ -280,10 +284,19 @@ class RunQemuVerdictTest : public testing::Test {
     env_ = env_.With("COVERAGE_DIR", (work_ / "coverage").string());
     PointPressureAtCannedFiles();
     std::string tool = work_ / "bin/mke2fs";
-    Outcome outcome =
-        RunQemu({"--unit", "--cov-script", tool, "--cov-llvm-profdata", tool,
-                 "--cov-llvm-cov", tool, "--cov-object", work_ / "object"},
-                {work_ / "kernel", work_ / "initrd"});
+    std::vector<std::string> mode = {"--unit",
+                                     "--cov-script",
+                                     (work_ / script).string(),
+                                     "--cov-llvm-profdata",
+                                     tool,
+                                     "--cov-llvm-cov",
+                                     tool,
+                                     "--cov-collect",
+                                     (srcdir_ / "cov_collect").string(),
+                                     "--cov-object",
+                                     (work_ / "object").string()};
+    mode.insert(mode.end(), more.begin(), more.end());
+    Outcome outcome = RunQemu(mode, {work_ / "kernel", work_ / "initrd"});
     env_ = without_coverage;
     return outcome;
   }
@@ -528,6 +541,23 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   EXPECT_THAT(Verdict(unmeasured),
               testing::StartsWith("== RESULT: FAIL (disk counts not measured"))
       << unmeasured.output;
+}
+
+// The run's lcov is COVERAGE_DIR/qemu-<target>[-<log name>].dat, the target
+// made safe for a file name: cov_collect is given the name and the script
+// writes where it is told (its fourth argument).
+TEST_F(RunQemuVerdictTest, TheCoverageFileIsNamedForTheTargetAndTheLog) {
+  Write("cov.sh", "echo lcov >\"$4\"\n", false);
+  env_ = env_.With("TEST_TARGET", "//t:a b");
+  Outcome plain = CoverageRun("", "cov.sh");
+  EXPECT_EQ(plain.exit_code, 0) << plain.output;
+  EXPECT_TRUE(FileSize((work_ / "coverage/qemu-__t_a_b.dat").string()).ok())
+      << plain.output;
+  Outcome named = CoverageRun("", "cov.sh", {"--log-name", "second.log"});
+  EXPECT_EQ(named.exit_code, 0) << named.output;
+  EXPECT_TRUE(
+      FileSize((work_ / "coverage/qemu-__t_a_b-second.dat").string()).ok())
+      << named.output;
 }
 
 // A coverage run whose every profile was written passes (the fakes above are

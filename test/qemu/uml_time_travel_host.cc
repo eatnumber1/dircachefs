@@ -180,6 +180,24 @@ absl::StatusOr<UmlTimeTravelHostEnd> EndWithoutCut(
   return ended;
 }
 
+// Opens each disk's image into `disks`. Only a cut needs writes held off the
+// image (`cut`); any other run writes through, as it did before there was a
+// cut. A disk outside the schedule (after the first `scheduled_disks`) is
+// never cut.
+absl::Status OpenImages(const UmlTimeTravelHostOptions &options, bool cut,
+                        std::size_t scheduled_disks,
+                        std::vector<HostDisk> &disks) {
+  for (std::size_t i = 0; i < disks.size(); ++i) {
+    WriteCache cache =
+        cut && i < scheduled_disks ? WriteCache::kVolatile : WriteCache::kNone;
+    ASSIGN_OR_RETURN(FileDescriptor image,
+                     syscalls::open(options.disks[i].image, O_RDWR));
+    ASSIGN_OR_RETURN(disks[i].store,
+                     FileBlockStore::Create(std::move(image), cache));
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 const FileDescriptor *UmlRequestLogFor(bool requested,
@@ -218,22 +236,18 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
     const UmlTimeTravelHostOptions &options, const FileDescriptor &abandon,
     absl::FunctionRef<absl::Status()> ready) {
   if (options.disks.empty()) return absl::InvalidArgumentError("no disk");
-  // One schedule for every disk: a rule may name requests of two of them. It
-  // outlives the devices, whose held requests call back into it.
-  ASSIGN_OR_RETURN(
-      RequestSchedule schedule,
-      RequestSchedule::Parse(options.schedule, options.disks.size()));
-  std::vector<HostDisk> disks(options.disks.size());
-  // Only a cut needs writes held off the image; any other run writes
-  // through, as it did before there was a cut.
-  WriteCache cache =
-      schedule.cut().has_value() ? WriteCache::kVolatile : WriteCache::kNone;
-  for (std::size_t i = 0; i < disks.size(); ++i) {
-    ASSIGN_OR_RETURN(FileDescriptor image,
-                     syscalls::open(options.disks[i].image, O_RDWR));
-    ASSIGN_OR_RETURN(disks[i].store,
-                     FileBlockStore::Create(std::move(image), cache));
+  if (options.unscheduled_disks >= options.disks.size()) {
+    return absl::InvalidArgumentError("every disk is outside the schedule");
   }
+  std::size_t scheduled_disks =
+      options.disks.size() - options.unscheduled_disks;
+  // One schedule for every scheduled disk: a rule may name requests of two
+  // of them. It outlives the devices, whose held requests call back into it.
+  ASSIGN_OR_RETURN(RequestSchedule schedule,
+                   RequestSchedule::Parse(options.schedule, scheduled_disks));
+  std::vector<HostDisk> disks(options.disks.size());
+  RETURN_IF_ERROR(
+      OpenImages(options, schedule.cut().has_value(), scheduled_disks, disks));
   ASSIGN_OR_RETURN(FileDescriptor time_travel_listener,
                    ListenUnix(options.time_travel_socket, kBacklog));
   std::vector<UnixVhostUserLink *> links;
@@ -269,9 +283,10 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
   for (std::size_t i = 0; i < disks.size(); ++i) {
     ASSIGN_OR_RETURN(
         std::unique_ptr<VhostUserBlk> device,
-        VhostUserBlk::Create(disks[i].link.get(), &disks[i].memory,
-                             disks[i].store.get(), controller.get(),
-                             options.latencies, &schedule, i, &request_log));
+        VhostUserBlk::Create(
+            disks[i].link.get(), &disks[i].memory, disks[i].store.get(),
+            controller.get(), options.latencies,
+            i < scheduled_disks ? &schedule : nullptr, i, &request_log));
     RETURN_IF_ERROR(link_view->SetDevice(i, device.get()));
     devices.push_back(std::move(device));
   }

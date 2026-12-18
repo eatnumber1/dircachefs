@@ -258,7 +258,7 @@ EXPECT_KERNEL_FAILURE=""
 # (cov-lcov.sh), which Bazel's lcov merger picks up. A guest that dies
 # (power-cut tests, SIGKILLed daemons) writes no profile: that is not a
 # failure, just no coverage from that process.
-COV_SCRIPT="" COV_PROFDATA="" COV_LLVM_COV="" COV_OBJECTS=""
+COV_SCRIPT="" COV_PROFDATA="" COV_LLVM_COV="" COV_OBJECTS="" COV_COLLECT=""
 # --power-cut: this script again, twice per scenario (see the usage above),
 # over a fresh set of disk images each. The option is removed from the
 # arguments the children get; "$@" keeps their order and quoting.
@@ -486,6 +486,10 @@ while :; do
 		;;
 	--cov-llvm-cov)
 		COV_LLVM_COV=$2
+		shift 2
+		;;
+	--cov-collect)
+		COV_COLLECT=$2
 		shift 2
 		;;
 	--cov-object)
@@ -848,7 +852,8 @@ fi
 COVDISK_IMG=""
 cov_append=""
 if [ -n "${COVERAGE_DIR:-}" ] && [ -n "$COV_OBJECTS" ] &&
-	[ -n "$COV_PROFDATA" ] && [ -n "$COV_LLVM_COV" ] && [ -n "$COV_SCRIPT" ]; then
+	[ -n "$COV_PROFDATA" ] && [ -n "$COV_LLVM_COV" ] && [ -n "$COV_SCRIPT" ] &&
+	[ -n "$COV_COLLECT" ]; then
 	cov_index=$((max_index + 1))
 	if [ -n "$ROOTFS" ] || [ -n "$SYSTEMD_IMAGE" ]; then
 		cov_index=$((cov_index + 1))
@@ -1211,27 +1216,22 @@ load_report
 # Step 7.2: the profiles the guest wrote to the coverage disk (a tar, see
 # guest/init's dump_profraw) become this test's lcov file in COVERAGE_DIR.
 if [ "$COVERAGE" -eq 1 ]; then
-	rawdir=$(mktemp -d "$WORKDIR/profraw.XXXXXX")
-	tar -x -C "$rawdir" -f "$COVDISK_IMG" ||
-		echo "run-qemu.sh: no profiles on the coverage disk (no instrumented process exited normally)"
-	rm -f "$COVDISK_IMG"
 	# A profile the guest could not write (its root tmpfs full) fails the run.
 	lost=$(grep -am1 "LLVM Profile Error" "$LOG") && { echo "run-qemu.sh: ERROR:" \
 		"${TEST_TARGET:-this run} lost a coverage profile: $lost" >&2; exit 1; }
+	# DCFS_KEEP_PROFRAW=1 (bazel coverage --test_env=DCFS_KEEP_PROFRAW=1):
+	# the raw profiles and the merged one are kept as undeclared outputs, for
+	# looking at counters with llvm-profdata/llvm-cov (step 26.14c). The
+	# test's own lcov is kept beside the serial log for inspection.
 	# shellcheck disable=SC2086 # COV_OBJECTS is a list of paths
-	"$COV_SCRIPT" "$COV_PROFDATA" "$COV_LLVM_COV" "$rawdir" \
-		"$COVERAGE_DIR/qemu-$(printf '%s' "${TEST_TARGET:-test}${LOG_NAME:+-${LOG_NAME%.log}}" | tr -c 'A-Za-z0-9_.-' _).dat" $COV_OBJECTS || {
+	"$COV_COLLECT" --disk "$COVDISK_IMG" --script "$COV_SCRIPT" \
+		--llvm-profdata "$COV_PROFDATA" --llvm-cov "$COV_LLVM_COV" \
+		--coverage-dir "$COVERAGE_DIR" \
+		--name "qemu-${TEST_TARGET:-test}${LOG_NAME:+-${LOG_NAME%.log}}" \
+		--lcov-copy "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}" $COV_OBJECTS || {
 		echo "run-qemu.sh: ERROR: the profiles could not be turned into lcov; the test fails rather than report less coverage" >&2
 		exit 1
 	}
-	# DCFS_KEEP_PROFRAW=1 (bazel coverage --test_env=DCFS_KEEP_PROFRAW=1):
-	# the raw profiles and the merged one are kept as undeclared outputs, for
-	# looking at counters with llvm-profdata/llvm-cov (step 26.14c).
-	if [ "${DCFS_KEEP_PROFRAW:-}" = 1 ] && [ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]; then
-		cp -r "$rawdir/." "$TEST_UNDECLARED_OUTPUTS_DIR/profraw" || true
-	fi
-	# The test's own lcov, kept beside the serial log for inspection.
-	cp "$COVERAGE_DIR"/qemu-*.dat "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}/" 2>/dev/null || true
 fi
 
 echo

@@ -55,6 +55,9 @@ ABSL_FLAG(bool, request_log, false,
 ABSL_FLAG(std::uint64_t, request_log_boot, 1,
           "The number of this boot (from 1), which the request log's lines "
           "carry as boot=N.");
+ABSL_FLAG(std::uint64_t, unscheduled_disks, 0,
+          "How many of the last disks are outside the schedule and the "
+          "request log (uml_time_travel_host.h).");
 ABSL_FLAG(std::uint64_t, epoch, 0,
           "What the guest's GET_TOD answers, in ns since 1970.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -102,7 +105,8 @@ int main(int argc, char **argv) {
                     .write_ns = absl::GetFlag(FLAGS_latency_write_ns),
                     .flush_ns = absl::GetFlag(FLAGS_latency_flush_ns)},
       .schedule = absl::GetFlag(FLAGS_schedule),
-      .epoch_ns = absl::GetFlag(FLAGS_epoch)};
+      .epoch_ns = absl::GetFlag(FLAGS_epoch),
+      .unscheduled_disks = absl::GetFlag(FLAGS_unscheduled_disks)};
   options.disks = *std::move(disks);
   // The runner's end of the socket is standard input and output.
   absl::StatusOr<dcfs::FileDescriptor> runner =
