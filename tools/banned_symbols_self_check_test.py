@@ -7,6 +7,7 @@ line must silence exactly the origin and symbol it names, and one with `via`
 exactly the functions it names.
 """
 
+import fnmatch
 import sys
 import unittest
 
@@ -102,6 +103,26 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
         problems = [p for p in allowed if "symbol alarm " in p]
         self.assertTrue([p for p in problems if " from data (" in p], allowed)
         self.assertFalse([p for p in problems if " in main:" in p], allowed)
+
+    def test_the_exit_allow_names_the_one_exit_function_not_a_longer_name(self):
+        # The one intentional crash (dcfs/backing.cc, in an anonymous
+        # namespace): a function whose name only starts with the same words
+        # is not it, so it may not call _Exit.
+        _, allows = banned_symbols.parse_deny_list(deny_text())
+        vias = [via for _, symbol, via, _ in allows
+                if symbol == "_ZN4dcfs8syscalls5_ExitEi" and via]
+        self.assertEqual(1, len(vias), vias)
+        prefix = "_ZN4dcfs12_GLOBAL__N_1"
+        suffix = "ERKN4absl6StatusE"
+        self.assertTrue(
+            fnmatch.fnmatchcase(
+                prefix + "32ExitAfterFailedCredentialRestore" + suffix,
+                vias[0]), vias)
+        for other in ("37ExitAfterFailedCredentialRestoreLater",
+                      "38PreExitAfterFailedCredentialRestore"):
+            self.assertFalse(
+                fnmatch.fnmatchcase(prefix + other + suffix, vias[0]),
+                (other, vias))
 
     def test_malformed_lines_are_rejected(self):
         for bad in ("ban realpath\n", "allow realpath | why\n", "x | y\n",

@@ -150,7 +150,7 @@ allow abseil-cpp+/* snprintf | Abseil's own number, float, stack-trace and Mutex
 allow abseil-cpp+/* strerror_r | absl::base_internal::StrError
 allow abseil-cpp+/absl/strings/_objs/str_format_internal/parser* fprintf | the `#if defined(__clang__)` debug dump in str_format/constexpr_parser.h (clang only)
 allow dcfs/_objs/syscalls_process/* _Exit | the syscalls::_Exit wrapper itself; its callers are gated by the wrapper's own ban
-allow dcfs/_objs/backing/* _ZN4dcfs8syscalls5_ExitEi via *ExitAfterFailedCredentialRestore* | the one intentional crash in dcfs: russ, 2026-12-17: "I permit this to be the only place in dcfs with an intentional crash"
+allow dcfs/_objs/backing/* _ZN4dcfs8syscalls5_ExitEi via _ZN4dcfs12_GLOBAL__N_132ExitAfterFailedCredentialRestoreE* | the one intentional crash in dcfs: russ, 2026-12-17: "I permit this to be the only place in dcfs with an intentional crash"
 allow abseil-cpp+/* __assert_fail | Abseil's own asserts (the fastbuild does not define NDEBUG)
 allow abseil-cpp+/absl/base/_objs/throw_delegate/* abort | absl/base/throw_delegate.cc, ThrowStd* functions: upstream's ABSL_HAVE_EXCEPTIONS-disabled branches log fatally and abort instead of throwing; the global no-exceptions policy selects them, not a first-party abort
 allow <runtime> _ZSt9terminatev | still defined in the prebuilt C++ runtime with exceptions disabled in source builds; no scanned object references it, so any first-party reference remains banned
