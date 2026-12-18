@@ -3725,7 +3725,7 @@ py_test(
 # depends on a genquery, a linked_objects target (every object of a binary),
 # or a tree-wide filegroup, named all_*_files, all_*_sources, *cxx_sources,
 # tree_*, rule_files or docs_for_totw. Data assembled any other way is not
-# found: give it one of those names. `manual` tests are in no TEST_ROOTS.
+# found: give it one of those names. `manual` tests are in it too (F1585).
 # The second criterion reads the graph, where a name cannot hide a test: a test
 # whose srcs and data reach the source files of three or more packages, through
 # filegroups and aliases (:tree_test_inputs, tools/tree_checks.h), is in TREE_CHECKS or
@@ -3800,7 +3800,7 @@ genquery(
 # The inputs of the tests of the closure of TEST_ROOTS, for
 # :tree_checks_tree_test: every test, filegroup, alias and library with its
 # labels, and the source files, which are the labels that count. `manual`
-# tests are in no TEST_ROOTS, as in :tree_check_candidates.
+# tests are in the closure too, as in :tree_check_candidates (row F1585).
 genquery(
     name = "tree_test_inputs_query",
     expression = (
