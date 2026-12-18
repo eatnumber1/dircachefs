@@ -3261,8 +3261,9 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
 
     def test_bars_beyond_what_grows_reads_are_reported(self):
         # tools/grows.cc reads bars:1 to bars:kMostKeyFields only.
-        for marker, count in (("bars:9", 0), ("bars:10", 1),
-                              ("bars:99", 1), ("bars:0", 1)):
+        for marker, count in (("bars:1", 0), ("bars:9", 0), ("bars:10", 1),
+                              ("bars:99", 1), ("bars:0", 1),
+                              ("bars:01", 1)):
             with self.subTest(marker=marker):
                 self.assertEqual(count, len(self.problems({
                     "tools/a.txt": "# a list\n# shrink-only: %s\nrow\n" %
