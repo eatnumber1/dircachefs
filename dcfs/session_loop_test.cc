@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing_syscalls.h"
@@ -170,6 +171,8 @@ struct BeforeRun {
   // Whether the loop also polls an always-readable descriptor (/dev/null),
   // whose callback records each of its polls as the event "poll".
   bool record_polls = false;
+  // The loop's end check (SetEndCheck), if any.
+  absl::AnyInvocable<absl::Status()> end_check;
 };
 
 // Runs a SessionLoop over `script`; returns Run()'s result.
@@ -208,6 +211,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
       loop.AddOnReadable(*polled,
                          [&script] { script.events.emplace_back("poll"); });
     }
+    if (before.end_check) loop.SetEndCheck(std::move(before.end_check));
     served = loop.Run();
     script.loop = nullptr;
   }
@@ -317,6 +321,42 @@ TEST(SessionLoopDrainTest, ADeviceThatCannotBeMadeNonBlockingStopsTheLoop) {
                                          {.device_flags = O_PATH})),
               absl_testing::IsOkAndHolds(EBADF));
   EXPECT_THAT(script.events, ::testing::IsEmpty());
+}
+
+// A failed end check (main.cc: the failure of the cache's
+// storage its connection holds) ends the loop with that status after the
+// request it failed in, before the loop serves anything else: the request
+// read ahead stays unserved.
+TEST(SessionLoopEndCheckTest, AFailedCheckEndsTheLoopAfterTheRequest) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + 1;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kFirst + 1)};
+  // Fails once the first statfs has run.
+  absl::Status failed = absl::DataLossError("the cache failed");
+  absl::Status served =
+      RunLoop(script, /*set_callback=*/true,
+              {.end_check = [&script, failed]() -> absl::Status {
+                return script.uniques.size() < 2 ? absl::OkStatus() : failed;
+              }});
+  EXPECT_EQ(served, failed);
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
+}
+
+// The same after a readable extra's callback (DirCacheFS::OnScanDone
+// commits too): the loop ends before it serves the request that came with
+// it.
+TEST(SessionLoopEndCheckTest, AFailedCheckAfterAnExtraEndsTheLoop) {
+  Script script;
+  script.requests = {InitRequest()};
+  absl::Status failed = absl::DataLossError("the cache failed");
+  absl::Status served = RunLoop(
+      script, /*set_callback=*/true,
+      {.record_polls = true, .end_check = [&script, failed]() -> absl::Status {
+         return script.events.empty() ? absl::OkStatus() : failed;
+       }});
+  EXPECT_EQ(served, failed);
+  EXPECT_THAT(script.events, ElementsAre("poll"));
 }
 
 }  // namespace

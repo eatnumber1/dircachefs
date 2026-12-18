@@ -89,8 +89,9 @@ absl::Status CheckRootMatchesCache(Context &ctx,
 
 // Binds an already-migrated cache to the source root: checks that the
 // database was built for this filesystem (FailedPrecondition otherwise),
-// refreshes the root row's handle and attributes, and registers
-// `source_fd` as the source filesystem's mount fd. `source_fd` must be a
+// registers `source_fd` as the source filesystem's mount fd, pays the
+// sync a fresh database owes (cache_state.sync_owed), and only then
+// refreshes the root row's handle and attributes. `source_fd` must be a
 // real (non-O_PATH) fd on the source directory: open_by_handle_at's mount
 // fd argument is resolved via the kernel's non-raw fd class (fs/fhandle.c
 // get_path_from_fd()), which rejects O_PATH descriptors with EBADF.
@@ -914,8 +915,8 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
                                               std::string_view boot_id);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
-// use: StartRun, InitRoot(source_fd), the sync a fresh start owes
-// (cache_state.sync_owed), StartupPurge, then the probe of the
+// use: StartRun, InitRoot(source_fd) (with the sync a fresh database
+// owes), StartupPurge, then the probe of the
 // rows StartRun recovered (by handle: the mount fds must exist), which
 // deletes those whose object is gone or has no link left (a removal a
 // crash cut between its syscall and its phase 3; step 12.4b).

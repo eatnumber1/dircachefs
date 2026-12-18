@@ -740,8 +740,9 @@ cc_library(
 )
 
 # The holds of //dcfs:main_static_hold, the daemon of the rename crash tests
-# (dcfs/testonly/hold_hooks.cc): linked only with the -Wl,--wrap of pwrite64 and
-# BackingRenameat2 that target sets, so no other binary changes.
+# (dcfs/testonly/hold_hooks.cc), and its failing fsync of a -wal file
+# (poison_cache_test): linked only with the -Wl,--wrap of pwrite64,
+# BackingRenameat2 and fsync that target sets, so no other binary changes.
 cc_library(
     name = "hold_hooks",
     srcs = ["hold_hooks.cc"],

@@ -236,6 +236,24 @@ absl::Status SqliteFilesAt::Reaches(const sqlite3::Connection &db) {
                    g_held->dir_path, ": its calls on it would go by path"));
 }
 
+absl::Status SqliteFilesAt::RenameAside(std::string_view name) {
+  if (g_held == nullptr) {
+    return absl::FailedPreconditionError(
+        "SQLite's calls are not made on a held directory");
+  }
+  const FileDescriptor &dir = g_held->dir;
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    std::string file = absl::StrCat(name, suffix);
+    std::string aside = absl::StrCat(file, ".poisoned");
+    absl::Status renamed = BackingRenameat2(dir, file, dir, aside, 0);
+    if (renamed.ok()) continue;
+    if (StatusToErrno(renamed) != ENOENT) return renamed;
+    absl::Status removed = BackingUnlinkat(dir, aside, 0);
+    if (!removed.ok() && StatusToErrno(removed) != ENOENT) return removed;
+  }
+  return absl::OkStatus();
+}
+
 SqliteFilesAt::~SqliteFilesAt() { Uninstall(sqlite3_vfs_find("unix")); }
 
 }  // namespace dcfs

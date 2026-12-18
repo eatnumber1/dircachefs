@@ -89,7 +89,7 @@ formal/trace.bzl 4
 .github/ci/collect-logs.sh 1
 .github/ci/coverage.sh 1
 .github/ci/profile.sh 1
-README.md 17
+README.md 16
 test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1

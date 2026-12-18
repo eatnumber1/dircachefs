@@ -432,8 +432,9 @@ requests.
   reaches its object or `ESTALE`, never another object and never `EIO`; a row
   whose object is gone is caught at every entry point (7 invariants besides
   `TypeOK`).
-- `durability.tla`: `BoundAtRequestEnd`, `LostOnlySinceSync`,
-  `FsyncedDurable`.
+- `durability.tla`: `FailureKnown`, `BoundAtRequestEnd`,
+  `LostOnlySinceSync`, `FsyncedDurable`, each with no exception for a
+  failed fsync of the WAL, which ends the run (step 25.28d).
 
 `CrashRefines` is a crash-refinement check in the style of Yggdrasil
 (`formal/README.md`, "Properties"). A refinement mapping from the whole

@@ -480,9 +480,9 @@ BAns(r, b) ==
 (* reach the disk, and SQLite's recovery stops at the gap, so no later      *)
 (* commit is durable (docs/design.md, "The cache's durable point";          *)
 (* durability.tla's `failed`). Not modelled here: durability.tla has the   *)
-(* failure, SQLite's autocheckpoint's included, and the connection holding *)
-(* it so that no later durable point succeeds (`stuck`, row F1581); step   *)
-(* 25.28d's model work ends the run instead, the cache discarded.          *)
+(* failure, SQLite's autocheckpoint's included, and the run it poisons     *)
+(* (`poisoned`, step 25.28d), which serves nothing more and ends with its  *)
+(* cache renamed aside, so the next start makes a fresh one.               *)
 (* cachefs_wal.tla checks this rule, with PowerLoss's, against SQLite's    *)
 (* WAL on the cache filesystem (README.md, "The cache filesystem's WAL").  *)
 \* A commit after the durable states `durable` (dbOpts, unless a durable

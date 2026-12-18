@@ -14,8 +14,8 @@
 #    mutates again.
 # 2. A write error at a sync point: the backing filesystem is synced, then
 #    the dirty set is cleared in the cache database, which fails (the cache
-#    filesystem's journal aborted, so it is read-only). The dirty set must
-#    survive: after the disk is healed and dcfs restarted the recovery names
+#    filesystem's journal aborted, so it is read-only). The daemon ends,
+#    its cache poisoned. The dirty set must survive: after the disk is healed and dcfs restarted the recovery names
 #    the rows, and everything served matches the backing filesystem.
 #
 # Run as /tests/fault_cache.sh by guest/init when booted with
@@ -181,25 +181,25 @@ fd_pass_sync_interval
 # testutil's getdents64, not busybox ls, which shows a failed getdents64 as
 # an empty directory.
 $TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
-if alive; then
-	if grep -q "^made " /tmp/d1.list; then
-		pass sync-error-still-serves
-	elif cat "$DB" 2>&1 >/dev/null | grep -q "Input/output error" &&
-		grep -qx "ERR EIO" /tmp/d1.list; then
-		# Linux 6.6 to 6.14 shut an ext4 down when an error remounts it
-		# read-only (fs/ext4/super.c:704, Linux v6.12; 6.15 keeps reads
-		# working), so the cache filesystem refuses reads too: dcfs can
-		# serve nothing from its cache, and must answer EIO, not wrong
-		# data.
-		echo "fault_cache.sh: the cache filesystem refuses reads too;" \
-			"the listing said: $(cat /tmp/d1.list)"
-		pass sync-error-still-serves
+# The failed commit poisons the cache (docs/rules/design/sync-points.md): the
+# daemon serves nothing after the request that ran the sync point, so the
+# listing's next request is failed by the connection's end (ECONNABORTED if
+# it was queued before the daemon aborted the connection, ENOTCONN if
+# after), and the daemon exits 32. The cache filesystem is read-only by then,
+# so renaming the database aside fails (logged), and the restart below finds
+# it. Waited for only once the listing failed so: a daemon that serves on
+# fails the test rather than hang it.
+if grep -qx -e "ERR ECONNABORTED" -e "ERR ENOTCONN" /tmp/d1.list; then
+	wait "$DAEMON_PID"
+	status=$?
+	DAEMON_PID=""
+	if [ "$status" -eq 32 ]; then
+		pass sync-error-ends-the-daemon
 	else
-		fail sync-error-still-serves "listing d1: $(cat /tmp/d1.list)"
+		fail sync-error-ends-the-daemon "exit status $status, not 32"
 	fi
 else
-	echo "fault_cache.sh: the daemon stopped serving after the sync-point error (allowed)"
-	pass sync-error-still-serves
+	fail sync-error-ends-the-daemon "listing d1: $(cat /tmp/d1.list)"
 fi
 echo "fault_cache.sh: the daemon's log after the sync point:"
 grep -i -e sync -e warning -e error "$LOG3" | tail -5

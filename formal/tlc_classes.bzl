@@ -97,6 +97,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388
     "known_bug_durability_never_checkpoint_test": "small",  # 372
+    "known_bug_durability_poisoned_run_goes_on_test": "small",  # not yet measured
     "known_bug_durability_sync_point_skips_checkpoint_test": "small",  # 429
     "known_bug_effect_after_syscall_test": "small",  # 314
     "known_bug_effect_before_syscall_test": "small",  # 144
@@ -223,8 +224,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_unlink_reply_eagain_test": "small",  # 3,743
     "limitation_atime_power_loss_while_open_test": "small",  # 918
     "limitation_dir_atime_cache_only_test": "small",  # 170
-    "limitation_durability_durable_point_fails_test": "small",  # 339
-    "limitation_durability_idle_test": "small",  # 176
     "limitation_ident_btime_only_drop_test": "small",  # 141
     "limitation_ident_net_same_identity_test": "small",  # 710
     "limitation_ident_net_swap_while_running_test": "small",  # 176

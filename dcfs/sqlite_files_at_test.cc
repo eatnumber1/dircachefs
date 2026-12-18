@@ -8,6 +8,7 @@
 #include <sys/resource.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -23,9 +24,11 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -352,6 +355,114 @@ TEST(SqliteFilesAtTest,
   int wait_status = -1;
   ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOk());
   EXPECT_EQ(wait_status, 0);
+}
+
+// The cache database's files, as RenameAside renames them.
+constexpr std::string_view kSuffixes[] = {"", "-wal", "-shm"};
+
+// The database, its -wal and its -shm are renamed to
+// NAME.poisoned and so on, in the held directory whatever its path has
+// become, over an older set, which is replaced.
+TEST(SqliteFilesAtTest, RenameAsideRenamesTheFilesOverAnOlderSet) {
+  std::string dir = TestTmp("aside");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
+  for (std::string_view suffix : kSuffixes) {
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
+                IsOk());
+    ASSERT_THAT(WriteStringToFile(
+                    absl::StrCat(dir, "/c.db", suffix, ".poisoned"), "old"),
+                IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
+                       SqliteFilesAt::Install(std::move(held), dir));
+  std::string moved = TestTmp("aside_moved");
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), dir, DirFd::Cwd(), moved, 0),
+              IsOk());
+
+  EXPECT_THAT(SqliteFilesAt::RenameAside("c.db"), IsOk());
+
+  for (std::string_view suffix : kSuffixes) {
+    EXPECT_FALSE(Exists(absl::StrCat(moved, "/c.db", suffix))) << suffix;
+    EXPECT_THAT(
+        ReadFileToString(absl::StrCat(moved, "/c.db", suffix, ".poisoned")),
+        IsOkAndHolds("new"))
+        << suffix;
+  }
+}
+
+// A file of the set that is not there takes the older set's file of its
+// name away, so that the .poisoned files are one set.
+TEST(SqliteFilesAtTest, RenameAsideRemovesTheOlderFileOfOneNotThere) {
+  std::string dir = TestTmp("aside_partial");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
+  for (std::string_view suffix : {"", "-wal"}) {
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
+                IsOk());
+  }
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db-shm.poisoned"), "old"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
+                       SqliteFilesAt::Install(std::move(held), dir));
+
+  EXPECT_THAT(SqliteFilesAt::RenameAside("c.db"), IsOk());
+
+  EXPECT_FALSE(Exists(absl::StrCat(dir, "/c.db-shm.poisoned")));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(dir, "/c.db-wal.poisoned")),
+              IsOkAndHolds("new"));
+}
+
+// A rename that fails is the error, and nothing more is tried: here the
+// -wal's, onto a directory (EISDIR); the database was renamed first and the
+// -shm stays.
+TEST(SqliteFilesAtTest, RenameAsideStopsAtAFailedRename) {
+  std::string dir = TestTmp("aside_failed");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
+  for (std::string_view suffix : kSuffixes) {
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
+                IsOk());
+  }
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+                             absl::StrCat(dir, "/c.db-wal.poisoned"), kDirMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
+                       SqliteFilesAt::Install(std::move(held), dir));
+
+  absl::Status renamed = SqliteFilesAt::RenameAside("c.db");
+
+  EXPECT_EQ(StatusToErrno(renamed), EISDIR) << renamed;
+  EXPECT_THAT(ReadFileToString(absl::StrCat(dir, "/c.db.poisoned")),
+              IsOkAndHolds("new"));
+  EXPECT_TRUE(Exists(absl::StrCat(dir, "/c.db-wal")));
+  EXPECT_TRUE(Exists(absl::StrCat(dir, "/c.db-shm")));
+  EXPECT_FALSE(Exists(absl::StrCat(dir, "/c.db-shm.poisoned")));
+}
+
+// So does a removal of an older file that fails: here a directory in the
+// place of the older -shm (unlink(2): EISDIR).
+TEST(SqliteFilesAtTest, RenameAsideStopsAtAFailedRemoval) {
+  std::string dir = TestTmp("aside_removal");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(dir));
+  for (std::string_view suffix : {"", "-wal"}) {
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(dir, "/c.db", suffix), "new"),
+                IsOk());
+  }
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+                             absl::StrCat(dir, "/c.db-shm.poisoned"), kDirMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SqliteFilesAt> files,
+                       SqliteFilesAt::Install(std::move(held), dir));
+
+  absl::Status renamed = SqliteFilesAt::RenameAside("c.db");
+
+  EXPECT_EQ(StatusToErrno(renamed), EISDIR) << renamed;
+  EXPECT_THAT(ReadFileToString(absl::StrCat(dir, "/c.db-wal.poisoned")),
+              IsOkAndHolds("new"));
+}
+
+// With nothing installed there is no directory to rename in.
+TEST(SqliteFilesAtTest, RenameAsideWithNothingInstalledIsAnError) {
+  EXPECT_THAT(SqliteFilesAt::RenameAside("c.db"),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 }  // namespace

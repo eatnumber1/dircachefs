@@ -54,8 +54,10 @@ until 2026-10-10; this section is it.)
   `FuseRequest::ReplyNone` refuses and logs a second
   reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
   `_exit`s with. Any other fatal end of the daemon is a chain of failed
-  `Status` returned up to and from `main()`, with no `exit` call (design
-  intent for plan step 25.28d, not built yet; russ, 2026-12-17: "because
+  `Status` returned up to and from `main()`, with no `exit` call (built
+  by step 25.28d: a failed fsync of the cache's WAL ends the session loop
+  with that failure, `SessionLoop::SetEndCheck`, and `RunDaemon` returns
+  it after renaming the cache aside; russ, 2026-12-17: "because
   the runtime state of the program isn't corrupt (e.g. we're still the
   right user) we can do this by returning all the way up to and from
   main(). So no _Exit or exit() call. Only a chain of failed Status.").

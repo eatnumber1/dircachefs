@@ -350,25 +350,35 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
 }
 
-// An older cache whose last run ended cleanly with no dirty row owes no
-// sync; one that ended cleanly but holds a dirty row does.
-TEST_F(MigrateTest, AFreshStartOwesASyncOnlyAfterAnUncleanRun) {
-  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
-  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
-  auto older = [&] {
-    return db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                                 kSchemaVersion - 1, ", clean_shutdown = 1"));
-  };
-  ASSERT_THAT(older(), IsOk());
-  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
-  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
-
-  ASSERT_THAT(older(), IsOk());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode) VALUES (1)"), IsOk());
+// Every fresh database owes the backing a sync before it caches anything:
+// the first mount's, and one that replaces an older cache, whatever that
+// cache's last run left. The backing may hold changes not yet durable (a
+// run whose cache was lost or poisoned, or no dcfs at all), and a fresh
+// cache has no dirty set to say which.
+TEST_F(MigrateTest, EveryFreshDatabaseOwesASync) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  // An existing database of this version keeps its own.
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  // An older cache whose last run ended cleanly with no dirty row.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 1")),
+      IsOk());
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  // An older cache whose last run ended cleanly but holds a dirty row.
+  ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 1")),
+      IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode) VALUES (1)"), IsOk());
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
 }
 
 // A subvolume row of an older cache does not stop it starting fresh: dropping
@@ -433,7 +443,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
   EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(other.device_id));
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  // Its last run did not end cleanly: the start syncs the backing once.
+  // A fresh database: the start syncs the backing once.
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   EXPECT_THAT(
       CountRows(db_, absl::StrCat("inodes WHERE id = 1 AND backing_ino = ",

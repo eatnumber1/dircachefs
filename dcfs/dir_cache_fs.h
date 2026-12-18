@@ -139,6 +139,16 @@ class DirCacheFS : private Bookkeeping {
   // run once the FUSE connection has ended (main.cc, AbortConnection: no
   // lock holder waits for this daemon then).
   absl::Status Destroy();
+  // Destroy's stand-in for a poisoned cache (its connection
+  // holds a failed fsync of the WAL: CacheFailure), which main.cc renames
+  // aside: nothing Destroy would record could last. It ends and joins the
+  // helper thread (DeadHolderScan) without applying its scan, so it too
+  // must run once the FUSE connection has ended. ~DirCacheFS joins the
+  // thread when no DESTROY came (an INIT never answered).
+  void Discard() { scan_.reset(); }
+  // The failure of the cache's storage its connection holds
+  // (sqlite3::Connection::StorageFailure): OK while there is none.
+  absl::Status CacheFailure() const { return ctx_.db.StorageFailure(); }
 
   // F1555 (docs/design.md, "Access times"; formal/dcfs_steps.tla, Adopt):
   // the writable opens dead dcfs mounts of earlier runs (`mounts`) still
@@ -310,12 +320,13 @@ class DirCacheFS : private Bookkeeping {
   // re-read after a crash larger. The bound (step 25.28b,
   // formal/durability.tla's BoundAtRequestEnd): a request that starts while
   // a cache commit a power cut could lose is one interval old ends with
-  // every commit durable, unless its durable point failed (logged at
-  // WARNING).
+  // every commit durable; a durable point that fails ends the daemon with
+  // the cache discarded.
   void MaybeSyncNow();
   // The sync point's last step, after the request's reply and before the
   // next request is served (see fuse_ops.cc): the durable point
-  // MaybeSyncNow left due.
+  // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
+  // holds it, which ends the session loop (main.cc).
   void FinishSyncPoint();
   // Whether a sync point's backing half has a reason to run now (see
   // MaybeSyncNow).

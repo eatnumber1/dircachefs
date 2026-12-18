@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Test-only holds for the daemon's crash tests (test/qemu/guest/
 // rename_crash_test.cc), by link-time --wrap
-// (docs/rules/design/link-time-fault-injection.md) of `pwrite64` and
-// BackingRenameat2, in //dcfs:main_static_hold only.
+// (docs/rules/design/link-time-fault-injection.md) of `pwrite64`,
+// BackingRenameat2 and `fsync`, in //dcfs:main_static_hold only.
 //
 // While `$DCFS_HOLD_DIR/armed` exists, every pwrite to a file under
 // `$DCFS_HOLD_CACHE_PREFIX` and every backing rename writes 'W' or 'R' to the
@@ -11,14 +11,22 @@
 // 'r' and blocks once it is done (the daemon with its lock file at its
 // device's name, before it serves: startup_window_test). The test sees where
 // the daemon is without polling and cuts the power or releases it.
+//
+// While `$DCFS_HOLD_DIR/fail_wal_fsync` exists, every fsync of a -wal file
+// under `$DCFS_HOLD_CACHE_PREFIX` fails with EIO, as a cache disk's I/O
+// error makes it (poison_cache_test). SQLite's unix VFS syncs
+// with fsync (os_unix.c defines fdatasync to fsync unless HAVE_FDATASYNC).
 
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
@@ -32,9 +40,10 @@
 #include "dcfs/syscalls.h"
 
 extern "C" {
-// The wrapped libc function: the linker resolves this name.
+// The wrapped libc functions: the linker resolves these names.
 ssize_t __real_pwrite64(int fd, const void *absl_nullable buf, size_t count,
                         off64_t offset);
+int __real_fsync(int fd);
 }
 
 namespace dcfs {
@@ -97,14 +106,28 @@ void Hold(char what) {
   BackingRead(*kChannel->gate, &released, 1).status().IgnoreError();
 }
 
-bool UnderCachePrefix(int fd) {
+// The path `fd` names if it is a file under $DCFS_HOLD_CACHE_PREFIX, else
+// nullopt.
+std::optional<std::string> CacheFile(int fd) {
   std::string directory = Env("DCFS_HOLD_CACHE_PREFIX");
-  if (directory.empty()) return false;
+  if (directory.empty()) return std::nullopt;
   // The directory's files: /cache must not match /cache2.
   std::string prefix = absl::StrCat(directory, "/");
   absl::StatusOr<std::string> target =
       syscalls::readlink(absl::StrCat("/proc/self/fd/", fd));
-  return target.ok() && target->starts_with(prefix);
+  if (!target.ok() || !target->starts_with(prefix)) return std::nullopt;
+  return *std::move(target);
+}
+
+bool UnderCachePrefix(int fd) { return CacheFile(fd).has_value(); }
+
+// Whether an fsync of `fd` fails: a -wal file under the cache prefix while
+// `fail_wal_fsync` exists.
+bool FailsWalFsync(int fd) {
+  std::string armed = HoldPath("fail_wal_fsync");
+  if (armed.empty() || !syscalls::stat(armed).ok()) return false;
+  std::optional<std::string> file = CacheFile(fd);
+  return file.has_value() && file->ends_with("-wal");
 }
 
 // Whether `dir` is $DCFS_COUNTERS_DIR: the testonly daemon's counters files
@@ -149,6 +172,15 @@ ssize_t __wrap_pwrite64(int fd, const void *absl_nullable buf, size_t count,
     dcfs::Hold('W');
   }
   return __real_pwrite64(fd, buf, count, offset);
+}
+
+// The linker resolves this name.
+int __wrap_fsync(int fd) {
+  if (dcfs::FailsWalFsync(fd)) {
+    errno = EIO;
+    return -1;
+  }
+  return __real_fsync(fd);
 }
 
 }  // extern "C"

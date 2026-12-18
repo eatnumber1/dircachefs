@@ -358,6 +358,14 @@ absl::Status Connection::LastErrorStatus() const {
 
 absl::Status Connection::Close() {
   if (db_ == nullptr) return absl::OkStatus();
+  if (!StorageFailure().ok()) {
+    // SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE takes an int (1: on) and an int* to
+    // report the setting (null: not wanted); sqlite3_db_config fails only
+    // for an op it does not know.
+    RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,
+                                   static_cast<int *>(nullptr)),
+                 SQLITE_OK);
+  }
   // Finalize every statement we cached before closing, so sqlite3_close
   // doesn't fail with SQLITE_BUSY because of our own outstanding statements.
   statement_cache_.clear();
@@ -378,9 +386,18 @@ absl::Status Connection::Checkpoint() {
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
                                 /*pnCkpt=*/nullptr) != SQLITE_OK) {
-    return LastErrorStatus();
+    absl::Status failed = LastErrorStatus();
+    // Its fsync of the WAL, or of the database file, failed: no later fsync
+    // can tell whether the pages reached the disk (MakeDurable).
+    if (IsStorageFailure(failed)) wal_->failure = failed;
+    return failed;
   }
   return absl::OkStatus();
+}
+
+absl::Status Connection::StorageFailure() const {
+  // A default-constructed or moved-from connection has none.
+  return wal_ == nullptr ? absl::OkStatus() : wal_->failure;
 }
 
 absl::Status Connection::MakeDurable() {
@@ -401,7 +418,7 @@ absl::Status Connection::MakeDurable() {
       << "a commit since the last durable point opened the WAL";
   // An earlier failure, this function's or a checkpoint's, cannot be
   // repaired by fsyncing again (below), so it is every durable point's
-  // from then on (formal/durability.tla's `stuck`, FsyncedDurable).
+  // from then on (formal/durability.tla's `poisoned`, FsyncedDurable).
   RETURN_IF_ERROR(wal_->failure);
   // Why an fsync of the WAL is enough: a commit writes its frames into the
   // WAL (pwrite(2), nothing held back in SQLite) before COMMIT returns, and
@@ -490,6 +507,9 @@ absl::Status Connection::Transaction(absl::FunctionRef<absl::Status()> body,
     }
     return RunTransaction(body);
   }
+  // Its COMMIT's fsync of the WAL would return 0 whether or
+  // not the frames before it reached the disk (MakeDurable).
+  RETURN_IF_ERROR(StorageFailure());
   // The safety level can only change outside a transaction (sqlite3.c:
   // "Safety level may not be changed inside a transaction").
   RETURN_IF_ERROR(Exec("PRAGMA synchronous=FULL"));

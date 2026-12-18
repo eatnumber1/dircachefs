@@ -162,9 +162,11 @@ qemu_cc_test(
       ":backing_syscalls",
       ":sqlite",
       ":sqlite_files_at",
+      ":status",
       ":syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/base:no_destructor",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -1600,6 +1602,7 @@ qemu_cc_test(
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
+      "@absl//absl/functional:any_invocable",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
@@ -3053,6 +3056,7 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = [
+        "-Wl,--wrap=fsync",
         "-Wl,--wrap=pwrite64",
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
         "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +

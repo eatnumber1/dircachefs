@@ -164,10 +164,9 @@ syscall is made for a durable point alone, so the periodic sync point
 costs at most one cache fsync per interval.
 
 The bound: a request that starts while a commit a power loss could lose is
-one sync interval old ends with every commit durable, unless its durable
-point, or one before it in the run, failed (`formal/durability.tla`'s
-`BoundAtRequestEnd`); after a failed one, every commit may stay losable
-until a power loss or a clean shutdown (below). So, counted at
+one sync interval old ends with every commit durable
+(`formal/durability.tla`'s `BoundAtRequestEnd`, with no exception: a
+durable point that fails ends the daemon, below). So, counted at
 requests, a power loss loses only about the last interval of cache commits
 before the last request's start. `fault_power_test`'s `lag` and `lagclean`
 scenarios show, on real disks, a fill older than the interval surviving a
@@ -191,38 +190,66 @@ It is a backing-free step between requests, so it needs no
 interruption point. An `FSYNC`'s does make its caller wait: the caller asked for
 durability.
 
-A durable point that fails (the cache disk's I/O error) is logged at
-WARNING at a sync point, and fails an `FSYNC` or `FSYNCDIR` with `EIO`
-(what dcfs cached about the file may not survive a power loss). Nothing
-marked its commits durable, and no later durable point can: Linux reports
-a writeback error to one fsync only: "After an error has been reported on
+A durable point that fails (the cache disk's I/O error) fails an `FSYNC`
+or `FSYNCDIR` with `EIO` (what dcfs cached about the file may not survive
+a power loss), and is logged at ERROR at a sync point. Nothing marked its
+commits durable, and no later durable point can: Linux reports a
+writeback error to one fsync only: "After an error has been reported on
 one request, subsequent requests on the same file descriptor should
 return 0, unless further writeback errors have occurred"
 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), and the pages
 the failed writeback could not write may never reach the disk (ext4, for
 one, records the error and ends the folio's writeback without dirtying it
-again, so nothing writes it later: `fs/ext4/page-io.c:114`). So the cache
-database's connection holds the failure, and every later durable point
-returns it without fsyncing (`sqlite3::Connection::MakeDurable`; row
-F1581): every later sync point logs it again and every later `FSYNC`
-replies `EIO`, until the daemon restarts. The failure may also be a
-COMMIT's (a kSync one fsyncs the WAL: `Connection::RunTransaction` keeps
-it), or SQLite's own checkpoint after a commit (every 1000 WAL frames),
-which fsyncs the WAL before it copies a frame: SQLite's hook for it drops the
-checkpoint's result (`sqlite3WalDefaultHook`, `main.c`, SQLite 3.53.4),
+again, so nothing writes it later: `fs/ext4/page-io.c:114`). SQLite's
+recovery stops at the first frame whose checksum chain breaks, so every
+commit after the gap would be lost with it, kSync commits included, and
+their phase 1s' dirty marks with them: stale entries. The failure may also
+be a COMMIT's (a kSync one fsyncs the WAL: `Connection::RunTransaction`
+keeps it), SQLite's own checkpoint after a commit (every 1000 WAL frames),
+which fsyncs the WAL before it copies a frame (SQLite's hook for it drops
+the checkpoint's result, `sqlite3WalDefaultHook`, `main.c`, SQLite 3.53.4,
 so dcfs runs that checkpoint from a wal hook of its own that keeps a
-failure of the cache's storage (`CheckpointAfterCommit` in `dcfs/sqlite.cc`).
-SQLite's recovery stops at the first frame whose checksum chain breaks,
-so every commit after the gap is lost with it, kSync commits included.
-Until a power loss (or a clean shutdown's `TRUNCATE` checkpoint; a crash
-and restart in the same boot keeps the on-disk gap), then, a power loss
-can take away any commit since the last good durable point: fills, which
-cost re-reads, but also phase 1s' dirty marks, whose loss leaves stale
-entries (a row that names the state before a backing change that did
-reach the disk). `BoundAtRequestEnd` and `LostOnlySinceSync` hold only
-while no fsync of the WAL has failed in the run (`formal/durability.tla`'s
-`failed` stays set until `PowerLossAndRestart`); `FsyncedDurable` holds
-always (its `stuck`). A kSync commit after the failure still succeeds, its
-fsync returning 0, though it is no more durable than the rest. Step 25.28d
-replaces this with a poison: the first failed fsync of the WAL discards the
-cache and ends the daemon.
+failure of the cache's storage: `CheckpointAfterCommit` in
+`dcfs/sqlite.cc`), or the clean shutdown's checkpoint
+(`Connection::Checkpoint`).
+
+So the first failure poisons the cache (step 25.28d; russ, 2026-10-17:
+"I care about a simple codebase in addition to all the other properties.
+What we're talking about here should be extraordinarily rare. Let's do a
+blanket poison."). The cache database's connection holds it
+(`sqlite3::Connection::StorageFailure`, row F1581): every later durable
+point returns it without fsyncing, and a kSync transaction is refused with
+it before it begins, so no request after it is told of a durability dcfs
+cannot give. An `FSYNC`'s or `FSYNCDIR`'s durable point, or a phase 1,
+that fails replies `EIO`; the periodic sync point's durable point runs
+after its request's reply, and SQLite's checkpoint after a commit that
+stands, so those requests' replies are their own. The session loop serves
+nothing after that request (`SessionLoop::SetEndCheck`, main.cc), the
+stop's order runs (the FUSE connection aborted, then the session
+destroyed, whose `DESTROY` only joins the helper thread:
+`DirCacheFS::Discard`), with no clean shutdown, and the connection closes
+without SQLite's checkpoint on close. Then, with the instance lock still
+held, dcfs renames `dcfs.db`, `dcfs.db-wal` and `dcfs.db-shm` to
+`*.poisoned`, the database first, over an older set (russ: "Maybe rename
+it to a .poisoned file for forensics at a later time"), logs where they
+went, and ends with exit status 32: a failed `Status` returned up to and
+out of `main()` (russ, 2026-12-17: "because the runtime state of the
+program isn't corrupt (e.g. we're still the right user) we can do this by
+returning all the way up to and from main(). So no _Exit or exit() call.
+Only a chain of failed Status."). A failed rename is logged, and nothing
+more is tried. There is no reinitialisation in the process: the kernel
+holds inode numbers that live in the database. The next start finds no
+database and makes a fresh one (the first mount's path), which syncs the
+backing before it caches anything, as every fresh database does: the
+dirty marks of the backing's changes went aside with the old one
+(`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
+Writers the dead mount still holds are not taken in by that start (row
+F1607; README, "Limitations"). A power loss
+before the rename is an ordinary one: recovery stops at the gap, which
+lies after the last durable point that succeeded, and nothing after the
+failure was promised durable. `formal/durability.tla` models it
+(`poisoned`, `DiscardAndRestart`): `BoundAtRequestEnd`,
+`LostOnlySinceSync` and `FsyncedDurable` hold with no exception for
+failures, and `known_bugs/durability_poisoned_run_goes_on` shows the run
+that served on violating the bound. `test/qemu/guest/poison_cache_test.cc`
+fails the WAL's fsync under the daemon.

@@ -6900,6 +6900,33 @@ qemu_cc_test(
     ],
 )
 
+# A failed fsync of the cache's WAL poisons the cache: the
+# request gets EIO, the daemon renames the database's files to *.poisoned
+# (over an older set) and exits 32 by a Status returned from main(), and the
+# next start makes a fresh database. The hold build fails the -wal's fsync
+# on request (dcfs/testonly/hold_hooks.cc).
+qemu_cc_test(
+    name = "poison_cache_test",
+    size = "small",
+    srcs = ["guest/poison_cache_test.cc"],
+    dcfs = "//dcfs:main_static_hold",
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:exit_status",
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The umount helper run between a daemon's mount and the renames that give
 # its files in /run/dcfs the mount's device's names ("Option 1": what can fail
 # is done before the mount): it finds no daemon and does not wait, and the

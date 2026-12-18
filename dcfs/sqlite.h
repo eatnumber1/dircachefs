@@ -247,7 +247,12 @@ class Connection {
   // COMMIT/ROLLBACK, whatever the outcome; neither pragma does I/O. A
   // nested Transaction() asking for kSync inside an outer kNormal one is a
   // FailedPrecondition error (its commit is the outer one's, which would
-  // not be synced); inside an outer kSync one it simply nests.
+  // not be synced); inside an outer kSync one it simply nests. A connection
+  // that holds a failure of the cache's storage (StorageFailure) refuses an
+  // outermost kSync one with it, before BEGIN: its COMMIT's fsync would
+  // return 0 though the WAL may have a gap on disk (MakeDurable), so it
+  // would claim a durability it cannot give. A kNormal one,
+  // which claims none, still runs.
   absl::Status Transaction(absl::FunctionRef<absl::Status()> body,
                            Durability durability = Durability::kNormal);
 
@@ -269,7 +274,9 @@ class Connection {
   // SQLITE_CHECKPOINT_TRUNCATE): copies every frame into the database file
   // and truncates the WAL to zero bytes, or fails (SQLITE_BUSY, Unavailable)
   // while another connection reads. A no-op when the database is not in WAL
-  // mode (an in-memory one).
+  // mode (an in-memory one). It fsyncs the WAL first (walCheckpoint in
+  // wal.c, SQLite 3.53.4): a failure of the cache's storage is held, as
+  // MakeDurable's is.
   absl::Status Checkpoint();
 
   // A durable point: fsyncs the WAL, after which every transaction committed
@@ -280,8 +287,16 @@ class Connection {
   // checkpoint after a commit failed on the cache's storage: no later fsync
   // of the WAL can tell whether the pages reached the disk (sqlite.cc says
   // why; row F1581). The connection holds the failure until it closes
-  // (formal/durability.tla's `stuck`).
+  // (formal/durability.tla's `poisoned`).
   absl::Status MakeDurable();
+
+  // The failure of the cache's storage this connection holds (an fsync of
+  // the WAL that failed, in MakeDurable, a kSync COMMIT, SQLite's
+  // checkpoint after a commit or Checkpoint), still after Close(); OK while
+  // there is none. Dcfs ends the daemon on it and renames the
+  // database's files aside (main.cc), so that no later run recovers a WAL
+  // with a gap (formal/durability.tla's `poisoned`).
+  absl::Status StorageFailure() const;
 
   // Whether a transaction committed since the last MakeDurable() (or since
   // the connection opened). Read from SQLite's data version
@@ -296,10 +311,15 @@ class Connection {
   ::sqlite3 *absl_nullable Get() const;
 
   // Finalizes cached statements and closes the underlying database. Safe to
-  // call more than once. The destructor calls this and discards any error,
-  // since there is nowhere useful to report it -- call Close() explicitly if
-  // you need to observe failures (e.g. SQLITE_BUSY from a statement this
-  // connection didn't itself cache).
+  // call more than once. A connection that holds a failure of the cache's
+  // storage (StorageFailure) closes without SQLite's checkpoint on close,
+  // which would copy the WAL's frames into the database file and delete
+  // the WAL (sqlite3WalClose in wal.c, SQLite 3.53.4): its files stay as
+  // the failure left them, for forensics. The destructor
+  // calls this and discards any error, since there is nowhere useful to
+  // report it -- call Close() explicitly if you need to observe failures
+  // (e.g. SQLITE_BUSY from a statement this connection didn't itself
+  // cache).
   absl::Status Close();
 
   Connection(Connection &&) noexcept;

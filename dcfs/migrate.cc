@@ -88,6 +88,11 @@ absl::StatusOr<bool> RootInodeExists(sqlite3::Connection &db) {
   return exists;
 }
 
+// A fresh database, for `root`. It owes the backing a sync before the start
+// caches anything (cache_state.sync_owed 1; InitRoot pays it): the backing
+// may hold changes not yet durable, by an earlier run whose cache was lost
+// or poisoned, or by anything at all, and a fresh cache has no dirty set
+// to say which, so a fill would make durable what a power loss may undo.
 absl::Status CreateSchema(sqlite3::Connection &db, const RootIdentity &root) {
   RETURN_IF_ERROR(db.ExecScript(kSchemaSql));
 
@@ -140,21 +145,6 @@ absl::Status DropAllTables(sqlite3::Connection &db) {
   return absl::OkStatus();
 }
 
-// Whether the run that left the older cache `db` (of schema `version`) may
-// have changed the backing without making it durable: it did not end
-// cleanly, or left dirty rows. A v1 cache kept neither, so may have.
-absl::StatusOr<bool> LastRunMayNotBeDurable(sqlite3::Connection &db,
-                                            int version) {
-  if (version == 1) return true;
-  ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(db));
-  ASSIGN_OR_RETURN(bool dirty,
-                   ReadCacheState<bool>(db, kSqlMigrateAnyDirty,
-                                        [](sqlite3::Statement &row) {
-                                          return row.Column<bool>(0);
-                                        }));
-  return !clean || dirty;
-}
-
 // An existing database of this build's version is kept; one of an older
 // version starts fresh, for `root`: dcfs has no migrations before it ships
 // (russ, 2026-12-10, "We haven't shipped dcfs yet, so schema migrations are
@@ -170,16 +160,11 @@ absl::Status StartFreshIfOlder(sqlite3::Connection &db,
              << ", this build understands 1 through " << kSchemaVersion;
     }
     if (version == kSchemaVersion) return absl::OkStatus();
-    ASSIGN_OR_RETURN(bool owed, LastRunMayNotBeDurable(db, version));
     LOG(WARNING) << "the cache is of schema version " << version
                  << ", older than this build's " << kSchemaVersion
-                 << ": starting a cold cache in its place"
-                 << (owed ? "; its last run did not end cleanly, so the "
-                            "backing is synced before serving"
-                          : "");
+                 << ": starting a cold cache in its place";
     RETURN_IF_ERROR(DropAllTables(db));
-    RETURN_IF_ERROR(CreateSchema(db, root));
-    return SetSyncOwed(db, owed);
+    return CreateSchema(db, root);
   });
 }
 

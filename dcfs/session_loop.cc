@@ -91,11 +91,17 @@ absl::Status SessionLoop::Run() {
     if (fuse_session_exited(se_) != 0) return absl::OkStatus();
     if (queued_.empty()) {
       ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());
+      RETURN_IF_ERROR(CheckEnd());
       if (!request_ready) continue;
     }
     ASSIGN_OR_RETURN(bool device_open, ServeNext(fbuf));
+    RETURN_IF_ERROR(CheckEnd());
     if (!device_open) return absl::OkStatus();
   }
+}
+
+absl::Status SessionLoop::CheckEnd() {
+  return end_check_ ? end_check_() : absl::OkStatus();
 }
 
 absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {

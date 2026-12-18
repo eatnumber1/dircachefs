@@ -72,9 +72,6 @@ DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE atime_only
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 | Migration probe checks SQLite catalog table which has no user indexes.
 
-SELECT EXISTS (SELECT 1 FROM dirty)
-| A fresh start asks whether an older cache's dirty set is empty: one row.
-
 SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 'sqlite\_%' ESCAPE '\'
 | A fresh start lists the catalog's tables, which has no user indexes.

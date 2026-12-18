@@ -179,6 +179,95 @@ TEST_F(MakeDurableTest, FailedSyncCommitFailsEveryLaterDurablePoint) {
   }
 }
 
+// The failure the connection holds is what main.cc reads to
+// end the daemon (SessionLoop's end check): OK until an fsync of the WAL
+// fails, then that failure, still after the connection is closed.
+TEST_F(MakeDurableTest, StorageFailureIsTheHeldFailure) {
+  EXPECT_THAT(conn_->StorageFailure(), IsOk());
+  FsyncFailure() = EIO;
+
+  absl::Status failed = conn_->MakeDurable();
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(failed),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_EQ(conn_->StorageFailure(), failed);
+  FsyncFailure() = 0;
+  ASSERT_THAT(conn_->Close(), IsOk());
+  EXPECT_EQ(conn_->StorageFailure(), failed);
+}
+
+// A connection that holds a failed fsync of the WAL refuses a
+// kSync transaction with that failure, before it begins: its COMMIT's own
+// fsync would return 0 (Linux reported the error to the failed one: see
+// MakeDurable), so it would report a durability it cannot give. Nothing
+// is fsynced, and no transaction is left open.
+TEST_F(MakeDurableTest, APoisonedConnectionRefusesASyncTransaction) {
+  FsyncFailure() = EIO;
+  ASSERT_THAT(conn_->MakeDurable(), StatusIs(_, HasSubstr("WAL")));
+  FsyncFailure() = 0;
+  Fsyncs().clear();
+
+  absl::Status commit = conn_->Transaction(
+      [&] { return conn_->Exec("INSERT INTO t VALUES (1)"); },
+      Durability::kSync);
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(commit),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_EQ(StatusToErrno(commit), EIO);
+  EXPECT_THAT(Fsyncs(), IsEmpty());
+  EXPECT_FALSE(conn_->InTransaction());
+}
+
+// A kNormal transaction promises no durability, so a poisoned connection
+// still commits one (the request the failure came in finishes its work).
+TEST_F(MakeDurableTest, APoisonedConnectionStillCommitsANormalTransaction) {
+  FsyncFailure() = EIO;
+  ASSERT_THAT(conn_->MakeDurable(), StatusIs(_, HasSubstr("WAL")));
+  FsyncFailure() = 0;
+
+  EXPECT_THAT(conn_->Transaction(
+                  [&] { return conn_->Exec("INSERT INTO t VALUES (1)"); }),
+              IsOk());
+}
+
+// The clean shutdown's checkpoint (Connection::Checkpoint) fsyncs the WAL
+// before it copies a frame (walCheckpoint in wal.c, SQLite 3.53.4): a
+// failure there is held as a durable point's is, and every later durable
+// point returns it.
+TEST_F(MakeDurableTest, FailedCheckpointFailsEveryLaterDurablePoint) {
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  FsyncFailure() = EIO;
+
+  absl::Status checkpoint = conn_->Checkpoint();
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(checkpoint),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  FsyncFailure() = 0;
+  absl::Status later = conn_->MakeDurable();
+  EXPECT_THAT(GetSqliteCodeFromStatus(later), IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_EQ(StatusToErrno(later), EIO);
+}
+
+// A poisoned connection closes without SQLite's checkpoint on
+// close, which would copy the WAL's frames into the database file and
+// delete the WAL (sqlite3WalClose in wal.c, SQLite 3.53.4): the files stay
+// as the failure left them, to be renamed aside for forensics.
+TEST_F(MakeDurableTest, APoisonedConnectionClosesWithoutACheckpoint) {
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  FsyncFailure() = EIO;
+  ASSERT_THAT(conn_->MakeDurable(), StatusIs(_, HasSubstr("WAL")));
+  FsyncFailure() = 0;
+  Fsyncs().clear();
+
+  ASSERT_THAT(conn_->Close(), IsOk());
+
+  absl::StatusOr<struct stat> wal =
+      BackingFstatat(DirFd::Cwd(), absl::StrCat(path_, "-wal"));
+  ASSERT_THAT(wal, IsOk());
+  EXPECT_GT(wal->st_size, 0);
+  EXPECT_THAT(Fsyncs(), IsEmpty());
+}
+
 // A COMMIT that fails for a cause other than the cache's storage is no
 // failure of a durable point: here a deferred foreign key a row of the
 // transaction breaks, which SQLite checks at the COMMIT, before it writes

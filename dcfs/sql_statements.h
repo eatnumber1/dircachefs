@@ -435,7 +435,7 @@ inline constexpr std::string_view kSqlRootInodeExists =
 inline constexpr std::string_view kSqlCreateSchemaState =
     "INSERT INTO cache_state "
     "(id, schema_version, source_device_id, clean_shutdown, "
-    " boot_id) VALUES (1, ?, ?, 1, NULL)";
+    " boot_id, sync_owed) VALUES (1, ?, ?, 1, NULL, 1)";
 
 inline constexpr std::string_view kSqlCreateSchemaFilesystem =
     "INSERT INTO filesystems "
@@ -493,11 +493,6 @@ inline constexpr std::string_view kSqlRemoveHeldMount =
 
 inline constexpr std::string_view kSqlClearHeldMounts =
     "DELETE FROM held_mounts";
-
-// Whether a cache of v2 or later holds a dirty row (migrate.cc's fresh
-// start); the table is there from v2.
-inline constexpr std::string_view kSqlMigrateAnyDirty =
-    "SELECT EXISTS (SELECT 1 FROM dirty)";
 
 // Every table of a database, whatever its schema (migrate.cc's fresh start
 // drops them); SQLite's own (sqlite_sequence) cannot be dropped.
@@ -611,7 +606,6 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
     kSqlClearHeldMounts,
-    kSqlMigrateAnyDirty,
     kSqlFsckInspectDirty,
 };
 

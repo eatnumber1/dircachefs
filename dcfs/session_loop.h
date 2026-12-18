@@ -55,7 +55,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // fuse_session_loop: serves requests until the session exits or the
   // device is gone (OK), or until something stops it: a refused FUSE_INIT
   // (an EPROTO status, what libfuse's private se->error says then), a
-  // failed read of the device (its errno). It first makes the session's
+  // failed read of the device (its errno), a failed end check
+  // (SetEndCheck: its status). It first makes the session's
   // descriptor non-blocking, for good (failing with fcntl's errno), so that
   // no read of the device sleeps: the loop waits for a message only in poll
   // (session_loop.cc, SetNonBlocking).
@@ -66,6 +67,17 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // for that, is told here (dcfs/startup_channel.h).
   void SetOnInit(absl::AnyInvocable<void()> on_init) {
     on_init_ = std::move(on_init);
+  }
+
+  // Asked after each message served and after each wait that served a
+  // readable extra (AddOnReadable), before the loop serves anything else: a
+  // failed status ends Run with it. main.cc's is the failure of the cache's
+  // storage its connection holds, which a request's handler,
+  // its sync point after the reply, or an extra's callback may leave: the
+  // loop serves nothing after it, and the requests still queued (read
+  // ahead, or in the kernel) are failed by the connection's end.
+  void SetEndCheck(absl::AnyInvocable<absl::Status()> end_check) {
+    end_check_ = std::move(end_check);
   }
 
   // A descriptor to poll beside /dev/fuse while the loop waits for the next
@@ -100,10 +112,13 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // FUSE_INIT, a failed read).
   absl::StatusOr<bool> ServeNext(struct fuse_buf &fbuf);
   void Drain();
+  // The end check's status, OK without one.
+  absl::Status CheckEnd();
 
   struct fuse_session *se_;
   uint64_t &unique_out_;
   absl::AnyInvocable<void()> on_init_;
+  absl::AnyInvocable<absl::Status()> end_check_;
   struct Extra {
     const FileDescriptor *fd = nullptr;
     absl::AnyInvocable<void()> on_readable;

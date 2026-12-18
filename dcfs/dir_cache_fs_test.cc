@@ -8048,11 +8048,11 @@ class SyncfsCalls final : public ProtocolEvents {
   int count = 0;
 };
 
-// A fresh start over an older cache that did not end cleanly first makes
-// the backing durable, once (one syncfs): the dropped dirty set can no
-// longer say what the last run changed, so nothing the new cache reads may
-// be lost by a power loss after it. Over a clean older cache, no syncfs.
-TEST_F(DirCacheFSTest, AFreshStartOverAnUncleanCacheSyncsTheSourceOnce) {
+// A fresh start over an older cache first makes the backing durable, once
+// (one syncfs): a fresh cache has no dirty set to say what an earlier run
+// changed, so nothing the new cache reads may be lost by a power loss after
+// it. So over a clean older cache too.
+TEST_F(DirCacheFSTest, AFreshStartOverAnOlderCacheSyncsTheSourceOnce) {
   WriteFile(Path("f"));
   Start();
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
@@ -8074,7 +8074,7 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnUncleanCacheSyncsTheSourceOnce) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(again.count, 0);
 
-  // A clean older cache: no syncfs.
+  // A clean older cache: a syncfs too.
   ASSERT_THAT(
       db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                             kSchemaVersion - 1, ", clean_shutdown = 1")),
@@ -8084,8 +8084,73 @@ TEST_F(DirCacheFSTest, AFreshStartOverAnUncleanCacheSyncsTheSourceOnce) {
   SyncfsCalls clean;
   ctx_.events = &clean;
   ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_EQ(clean.count, 0);
+  EXPECT_EQ(clean.count, 1);
   ctx_.events = &NoProtocolEvents();
+}
+
+// The order of a start's syncfs calls and its recording of the root.
+class StartOrder final : public ProtocolEvents {
+ public:
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == "syncfs") events.emplace_back("syncfs");
+  }
+  void RootRecorded(Context & /*ctx*/, bool /*filled*/) override {
+    events.emplace_back("root");
+  }
+  std::vector<std::string> events;
+};
+
+// The sync a fresh database owes comes before the start caches anything it
+// read from the backing (the root's attributes, InitRoot): a fill committed
+// before it could reach the cache's disk while the backing's state it read
+// was still only in the page cache, and a power loss would then leave the
+// cache naming a state the backing lost, with no dirty row to say so.
+TEST_F(DirCacheFSTest, AFreshDatabaseSyncsTheBackingBeforeItRecordsTheRoot) {
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+  // An older cache, so that Migrate starts a fresh one.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 1")),
+      IsOk());
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  StartOrder order;
+  ctx_.events = &order;
+
+  ASSERT_THAT(Restart("boot"), IsOk());
+
+  EXPECT_THAT(order.events, ElementsAre("syncfs", "root"));
+  ctx_.events = &NoProtocolEvents();
+}
+
+// An FSYNC replies with the failure the connection holds though nothing
+// committed since its last durable point: a kNormal COMMIT that failed and
+// rolled back leaves the data version where the durable point found it.
+// Here the first COMMIT after a TRUNCATE checkpoint, which restarts the WAL
+// and fsyncs its header (walFrames, SQLite 3.53.4), as a request's fill or
+// phase 3 would be.
+TEST_F(ClockTest, FsyncAfterAFailedNormalCommitRepliesTheHeldFailure) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Fsync(f, fh).error, 0) << "a durable point";
+  ASSERT_THAT(db_.Checkpoint(), IsOk());
+  FsyncFailsFor() = WalInode();
+  ASSERT_THAT(db_.Transaction([&] {
+    return db_.Exec("UPDATE cache_state SET boot_id = 'x'");
+  }),
+              Not(IsOk()));
+  FsyncFailsFor() = 0;
+  ASSERT_THAT(db_.StorageFailure(), Not(IsOk()));
+
+  EXPECT_EQ(Fsync(f, fh).error, -EIO);
+  ASSERT_EQ(Release(f, fh).error, 0);
 }
 
 // A listing that met an unidentifiable subvolume and could not be recorded

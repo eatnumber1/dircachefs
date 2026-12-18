@@ -243,7 +243,10 @@ not supported.
 `mount.dcfs` returns once dcfs answers the kernel's first request (it is
 serving) or with the failure's message on its standard error and a non-zero
 exit status, in `mount(8)`'s terms: 1 for a usage mistake or a refusal to run
-(an unknown option, not root), and 32 for a start that failed. Relative paths (SOURCE,
+(an unknown option, not root), and 32 for a start that failed. A daemon
+that stops serving for a failure (a refused FUSE_INIT, a failed read of
+`/dev/fuse`, a failed fsync of the cache's WAL, which discards the cache)
+also exits with 32. Relative paths (SOURCE,
 MOUNTPOINT, `dcfs.cache_db`) are resolved against the working directory at
 that moment. It must run as root: FUSE passthrough needs `CAP_SYS_ADMIN`, `open_by_handle_at` needs
 `CAP_DAC_READ_SEARCH`, and acting with each caller's credentials needs
@@ -301,7 +304,7 @@ flag is set as the option `dcfs.<flag>`, e.g. `dcfs.sync_interval_sec=2`.
 |---|---|---|
 | `dcfs.attr_timeout_sec` | `3600` | How long the kernel may cache an inode's attributes. Long by design, since dcfs has exclusive access. While a file is open for writing, its attributes are always returned with a timeout of 0. |
 | `dcfs.entry_timeout_sec` | `3600` | How long the kernel may cache a lookup result, including a negative one. |
-| `dcfs.sync_interval_sec` | `5` | The first request this many seconds after the last sync point runs a new one: while mutations have left dirty cache entries, a `syncfs` of the backing filesystem, then the dirty set is cleared; and, after that request's reply, if anything was cached since the cache was last made durable, an fsync of the cache database's WAL, which makes it durable. Bounds how much is re-read after a power loss: the entries changed, and what was cached, in about one interval before the last request's start (unless such an fsync failed earlier in the run: an I/O error of the cache disk, logged at WARNING; see "What the log messages mean"). An `fsync` through dcfs is no sync point and does not restart the interval. Must be positive and finite. |
+| `dcfs.sync_interval_sec` | `5` | The first request this many seconds after the last sync point runs a new one: while mutations have left dirty cache entries, a `syncfs` of the backing filesystem, then the dirty set is cleared; and, after that request's reply, if anything was cached since the cache was last made durable, an fsync of the cache database's WAL, which makes it durable. Bounds how much is re-read after a power loss: the entries changed, and what was cached, in about one interval before the last request's start (such an fsync that fails, an I/O error of the cache disk, ends dcfs with its cache discarded; see "What the log messages mean"). An `fsync` through dcfs is no sync point and does not restart the interval. Must be positive and finite. |
 
 dcfs uses Abseil logging, so Abseil's logging flags work too, as options with
 Abseil's semantics:
@@ -790,9 +793,9 @@ at every sync point and every `fsync` (an fsync of its WAL) and at a
 start, and rows recorded after it (by lookups, listings, and the objects a
 change creates) are lost, with their NFS handles. Since a sync point runs
 at the first request `dcfs.sync_interval_sec` seconds after the last, that
-is about one interval's rows before the last request's start, unless such
-an fsync failed earlier in the run (the cache disk's I/O error, logged at
-WARNING; see "What the log messages mean"). Those fail
+is about one interval's rows before the last request's start. (If such an
+fsync fails, the cache disk's I/O error, dcfs discards the cache and stops:
+see "What the log messages mean".) Those fail
 with `ESTALE`; a nodeid handed out again gets a fresh random generation,
 so an old handle resolves to a different file only with probability 2^-32
 (docs/design.md, "Generations").
@@ -931,7 +934,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
 | WARNING `periodic sync of the backing filesystems failed, keeping the dirty set: ...` | `syncfs` of the backing filesystem failed: the filesystem has errors, went read-only or is gone. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash). Look at the kernel log; it is retried at the next request past the interval. |
-| WARNING `sync point: fsync of the cache's WAL failed; the cache's commits since its last durable point may not survive a power loss: ...` | The fsync that makes the cache's recent work durable failed: the cache database's disk has an I/O error. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing. So until a power loss or a clean shutdown (a crash and restart in the same boot keeps the gap on the disk) a power loss can take away every cache commit since the last good durable point, the dirty set's marks included: entries changed in that time can then be stale after the restart, not only re-read. (An `fsync` through dcfs whose fsync of the WAL fails returns `EIO`.) Fix the cache's disk. |
+| ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache database's disk failed an fsync of its WAL (an I/O error), or a write of a commit. Linux reports a failed writeback to one fsync only; later fsyncs return 0 (`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), while the pages it could not write may never reach the disk (`fs/ext4/page-io.c:114` and `:137`, Linux v7.3-rc7), and SQLite's recovery stops at the first WAL frame that is missing, so no later commit could be trusted to survive a power loss. The request that hit it got `EIO` (an `fsync` through dcfs, or a change whose first step failed); dcfs serves nothing more, renames the cache database, its `-wal` and its `-shm` to `*.poisoned` (replacing an older set) for a later look, and exits with status 32, leaving its mount dead (`Transport endpoint is not connected`). Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again: the next start makes a fresh cache. Delete the `*.poisoned` files when you no longer want them. If the line says the rename failed, delete the cache database and its `-wal` and `-shm` before mounting again. |
 | ERROR `...: database disk image is malformed [...] [rus.har.mn/dcfs/status/errno='EIO'] ...` | SQLite could not read the cache database: its disk or filesystem refused a read (SQLite reports a read's I/O error as a malformed database; on Linux 6.6 to 6.14 an ext4 that hits an error under `errors=remount-ro` refuses every read after it), or the file is damaged. The request got `EIO`, as every request that needs the cache will. Fix the cache's disk and restart dcfs; if the database itself is damaged, stop dcfs and delete it (the next start begins with an empty cache). |
 | INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | A mount got the device number an earlier mount had, and that mount's daemon is still finishing (syncing, closing its database). The new daemon waits for it, with no timeout, and goes on; the mount point is not served until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](#limitations). |
 | WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | The last sync at shutdown failed (same causes as the line above). The next start recovers by itself. |
@@ -1748,6 +1751,13 @@ recovery protocol, concurrency, and the test strategy.
   can lose them while dcfs keeps what it read, as before F1555. Mount
   fusectl (`mount -t fusectl fusectl /sys/fs/fuse/connections`) to close
   it.
+- **After a poisoned cache, a writer left on the dead mount is not taken
+  in.** When dcfs discards its cache after a failed fsync of the WAL (see
+  "What the log messages mean"), the record of its own mount, and of the
+  dead mounts it had taken in, goes aside with the database, so the next
+  start does not look for their writable opens: their writes can leave the
+  new cache stale, as without fusectl above (row F1607). Restart the
+  programs that held files open for writing through the dead mount.
 - **NFS handles do not survive deleting the cache database.** They fail
   with `ESTALE`, never by resolving to a different file. Handles do survive
   restarts of dcfs, and crashes, but a power loss can lose those of rows

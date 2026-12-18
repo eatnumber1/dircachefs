@@ -100,8 +100,8 @@ absl::StatusOr<std::optional<std::string>> GetBootId(sqlite3::Connection &db);
 absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
 
 // cache_state.sync_owed: whether the start must sync the backing once
-// before serving (Migrate's fresh start over a cache whose last run did not
-// end cleanly; Startup clears it).
+// before it caches anything (every fresh database owes it; InitRoot pays
+// it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 

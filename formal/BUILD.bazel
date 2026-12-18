@@ -1243,7 +1243,8 @@ tlc_test(
 
 # What F1555's adoption does not deliver (limitations/dead_writer_limits.tla):
 # without fusectl the start adopts no dead mount's writer (row F1561), as
-# F1555's first version adopted none.
+# F1555's first version adopted none, and as the start after a poisoned
+# cache adopts none (row F1607).
 tlc_test(
     name = "limitation_dead_writers_no_fusectl_test",
     resources = "small",
@@ -1587,8 +1588,9 @@ tlc_test(
     spec = "durability.tla",
 )
 
-# Its known bugs: the code before 25.28 (no durable point at a sync point)
-# and 25.28's (none at a sync point that clears a dirty set).
+# Its known bugs: the code before 25.28 (no durable point at a sync point),
+# 25.28's (none at a sync point that clears a dirty set), and the code
+# before 25.28d (a run that serves on after a failed fsync of the WAL).
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
@@ -1602,9 +1604,37 @@ tlc_test(
     )
     for bug in [
         "durability_never_checkpoint",
+        "durability_poisoned_run_goes_on",
         "durability_sync_point_skips_checkpoint",
     ]
 ]
+
+# Not the code: a fresh start after a poisoned run that caches before it
+# syncs the backing (the poison's review, finding 1). UnsyncedIsDirty
+# catches it.
+tlc_test(
+    name = "known_bug_durability_discard_skips_sync_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/durability_discard_skips_sync.cfg",
+    expect_violation = "Invariant UnsyncedIsDirty is violated",
+    spec = "known_bugs/durability_discard_skips_sync.tla",
+    srcs = ["durability.tla"],
+)
+
+# Not the code: a fill before a fresh database's owed sync (the poison's
+# review). NoFillOfUnsynced catches it.
+tlc_test(
+    name = "known_bug_durability_fill_before_owed_sync_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/durability_fill_before_owed_sync.cfg",
+    expect_violation = "Invariant NoFillOfUnsynced is violated",
+    spec = "known_bugs/durability_fill_before_owed_sync.tla",
+    srcs = ["durability.tla"],
+)
 
 # The reason, LostOnlySinceSync, bites on 25.28's.
 tlc_test(
@@ -1652,23 +1682,16 @@ tlc_test(
     ]
 ]
 
-# What the bound leaves out: its exception, a durable point that fails;
-# and, with no timer, the moments between requests.
-[
-    tlc_test(
-        name = "limitation_durability_%s_test" % limitation,
-        resources = tlc_class("limitation_durability_%s_test" % limitation),
-        size = "small",
-        timeout = "short",
-        config = "limitations/durability_%s.cfg" % limitation,
-        expect_violation = "Invariant %s is violated" % violation,
-        spec = "durability.tla",
-    )
-    for limitation, violation in {
-        "durable_point_fails": "BoundIgnoringFailures",
-        "idle": "LostWithinInterval",
-    }.items()
-]
+# What the bound leaves out: with no timer, the moments between requests.
+tlc_test(
+    name = "limitation_durability_idle_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/durability_idle.cfg",
+    expect_violation = "Invariant LostWithinInterval is violated",
+    spec = "durability.tla",
+)
 
 # The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
 # filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the

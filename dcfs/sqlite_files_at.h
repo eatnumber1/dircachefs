@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -35,6 +36,16 @@ class SqliteFilesAt {
   // deleted directory or a name that is not canonical would leave those
   // calls going by path. The daemon checks it once its database is open.
   static absl::Status Reaches(const sqlite3::Connection &db);
+
+  // Renames the cache database `name`, a file of the held directory, then
+  // its -wal and its -shm to NAME.poisoned and so on, over an older one
+  // (rename(2) replaces it); one not there takes the older file of its name
+  // away, so the .poisoned files are one set. The database first: a -wal
+  // left beside the fresh database the next start makes is deleted by
+  // SQLite, not recovered (pagerOpenWalIfPresent, SQLite 3.53.4). Stops at
+  // the first failure. FailedPrecondition if none is installed. Only once
+  // the database is closed: SQLite's own calls on the files go by name.
+  static absl::Status RenameAside(std::string_view name);
 
   // Puts SQLite's own calls back. Only once no connection is open: an open
   // database's later calls would go by path again.

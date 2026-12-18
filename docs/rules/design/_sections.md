@@ -892,9 +892,12 @@ forget the ones that are not. The comment at `LogRefusedBoundary()` in
 transaction, keeps one of this version, and refuses a version newer than the
 build's. A cache of an older version is not upgraded: dcfs keeps no
 migrations before it ships (russ, 2026-12-10), so every table goes and the
-database is created again for the source, in one transaction, with a WARNING
-(and `sync_owed` set if the old run did not end cleanly, so the start syncs
-the backing once before serving). The history, for reading an old cache
+database is created again for the source, in one transaction, with a
+WARNING. Every fresh database, this one or the first mount's, has
+`sync_owed` set, so the start syncs the backing once before it caches
+anything (`InitRoot`): the backing may hold changes not yet durable that
+no dirty row covers, as after a poisoned cache (`formal/durability.tla`'s
+`UnsyncedIsDirty`). The history, for reading an old cache
 (`kSchemaVersion` in `dcfs/migrate.h`): version 4 added the `stubs` table;
 version 5 `cache_state.last_stub_id` (a stub's nodeid is never handed out
 again) and the partial index `inodes_unlinked`; version 6 `dirty.atime_only`:
@@ -913,7 +916,7 @@ nodeid derived from the tree id, not handed out), `last_stub_id` with
 | `source_device_id` | `DeviceId::Serialize()` of the source filesystem, written once at creation. |
 | `clean_shutdown` | 1 after a clean shutdown (backing synced, dirty set empty, WAL checkpointed); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start, so that recovery can log whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
-| `sync_owed` | 1 when this cache replaced an older one that did not end cleanly (or held dirty rows): the start syncs the backing once before serving, then clears it. |
+| `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |
 | `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
 
 History: until version 8 this table had `last_stub_id`, the highest boundary

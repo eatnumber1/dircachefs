@@ -960,6 +960,11 @@ absl::Status CheckRootMatchesCache(Context &ctx,
   return absl::OkStatus();
 }
 
+namespace {
+// The sync a fresh database owes (defined below, beside SyncEveryBacking).
+absl::Status SyncIfOwed(Context &ctx);
+}  // namespace
+
 absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
   const DeviceId &device = probe.identity.device_id;
@@ -973,14 +978,6 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ctx.source_device = stored;
   BackingCall(ctx, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd, device));
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(
-        UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
-    return EnsureDirectory(ctx, kRootInode);
-  }));
-  // Model: a whole getattr fill of the root (nothing is in flight yet); a
-  // statx whose times are not times leaves the root's attributes unknown.
-  ctx.events->RootRecorded(ctx, StatxTimesAreTimes(probe.stx));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
@@ -997,6 +994,21 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ctx.name_max = probe.name_max;
   absl::Status inserted = ctx.mounts.Insert(device, std::move(source_fd));
   if (!inserted.ok() && !absl::IsAlreadyExists(inserted)) return inserted;
+  // Before the first fill, which the root's is: a commit of what the
+  // backing holds could reach the cache's disk before the backing's own
+  // writeback, and a power loss would leave the cache naming a state the
+  // backing lost with no dirty row to say so (formal/durability.tla,
+  // UnsyncedIsDirty). Needs ctx.mounts and the read-only and stopped-source
+  // facts above (SyncfsMadeDurable).
+  RETURN_IF_ERROR(SyncIfOwed(ctx));
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(
+        UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
+    return EnsureDirectory(ctx, kRootInode);
+  }));
+  // Model: a whole getattr fill of the root (nothing is in flight yet); a
+  // statx whose times are not times leaves the root's attributes unknown.
+  ctx.events->RootRecorded(ctx, StatxTimesAreTimes(probe.stx));
   return absl::OkStatus();
 }
 
@@ -3576,19 +3588,19 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
 
 namespace {
 
-// The sync a fresh start owes (cache_state.sync_owed, set by Migrate over an
-// older cache whose last run did not end cleanly): one syncfs of each
+// The sync a fresh database owes (cache_state.sync_owed, which every fresh
+// database starts with: migrate.cc, CreateSchema): one syncfs of each
 // backing filesystem, checked as a sync point's (SyncEveryBacking), before
-// anything is served from what the backing now holds, then the debt cleared
-// durably. A failure fails the start and leaves the debt for the next.
+// the start caches anything (InitRoot), then the debt cleared durably. A
+// failure fails the start and leaves the debt for the next.
 absl::Status SyncIfOwed(Context &ctx) {
   ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
   if (!owed) return absl::OkStatus();
   RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync a fresh start owes";
   RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncOwed(ctx.db, false); },
                                      sqlite3::Durability::kSync));
-  LOG(INFO) << "startup: synced the backing once, for the older cache this "
-               "one replaced, whose last run did not end cleanly";
+  LOG(INFO) << "startup: synced the backing once, before a fresh cache "
+               "records anything";
   return absl::OkStatus();
 }
 
@@ -3598,7 +3610,6 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id) {
   ASSIGN_OR_RETURN(std::vector<InodeId> recovered, StartRun(ctx, boot_id));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
-  RETURN_IF_ERROR(SyncIfOwed(ctx));
   RETURN_IF_ERROR(StartupPurge(ctx));
   ProbeRecoveredRows(ctx, recovered);
   // After the probe: the start-up's full check sees the state the first
