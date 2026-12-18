@@ -292,6 +292,33 @@ until it is flushed. NFS clients keep their handles through a restart on
 the same database; after a crash the rows since the last sync point are
 lost and those handles get `ESTALE`.
 
+### Access through the mount hangs
+
+Three dcfs guest tests on btrfs have each hung once, every process asleep,
+with the cause unknown (followups F1573, F1578). If a process stalls on
+`/mnt/btrfs.cached` and dcfs uses no CPU, capture the kernel's stacks
+before anything else, then restart:
+
+```bash
+echo w > /proc/sysrq-trigger   # tasks blocked in uninterruptible sleep
+echo t > /proc/sysrq-trigger   # every task, dcfs's included
+journalctl -k -b > /root/dcfs-hang-$(date +%F-%H%M).txt
+```
+
+Then stop the daemon by its PID (`pgrep -x dcfs` lists it; check it is
+the one serving `/mnt/btrfs.cached`) with `kill -TERM PID` and follow "A
+dead daemon" above. Keep the saved file: its stacks name what dcfs and
+the stalled process were waiting on, which no test has caught yet.
+
+### The cache was poisoned
+
+If an fsync of the cache database fails (the cache disk's I/O error),
+dcfs fails the request with `EIO`, renames `dcfs.db` and its `-wal` and
+`-shm` to `*.poisoned` beside it for later inspection, and exits with
+status 32, logging where the files went. Its mount is then dead: follow
+"A dead daemon" above. The next start makes a fresh cache, which re-reads
+the pool (a cold cache, step 5). Check the cache disk first.
+
 ### A start that refuses
 
 The reason is on the standard error of `mount`, in the journal under
