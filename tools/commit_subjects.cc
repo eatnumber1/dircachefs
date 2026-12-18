@@ -167,8 +167,9 @@ std::vector<std::string> CheckCoAuthors(std::string_view trailers,
         absl::StrCat("missing Co-Authored-By trailer in the final trailer "
                      "block: ",
                      subject_line,
-                     "; fix: add `Co-Authored-By: Name <address>` or "
-                     "`Co-Authored-By: N/A` to the final trailer block; see "
+                     "; fix: name the model that wrote the commit, as "
+                     "`Co-Authored-By: Name <address>`; `Co-Authored-By: N/A` "
+                     "only if none did; see "
                      "docs/rules/process/coauthor-trailer.md"));
   }
   return problems;

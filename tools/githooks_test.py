@@ -259,6 +259,27 @@ class GitHooksTest(unittest.TestCase):
             lambda: (self.repo / "stray.txt").write_text(
                 "stray\n", encoding="utf-8"))
 
+    def test_main_is_never_deleted(self):
+        self.main_with_a_passed_branch()
+        result = self.git("update-ref", "-d", "refs/heads/main")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "refused to move main: main is never deleted; fix: do not delete "
+            "main", result.stderr)
+
+    def test_main_only_fast_forwards(self):
+        old, _ = self.main_with_a_passed_branch()
+        tree = self.git("mktree", input="", check=True).stdout.strip()
+        unrelated = self.git(
+            "commit-tree", tree, "-m", "unrelated", check=True).stdout.strip()
+        result = self.git("update-ref", "refs/heads/main", unrelated)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "(main only fast-forwards); fix: rebase the lane on main, then "
+            "gate again", result.stderr)
+        self.assertEqual(
+            self.git("rev-parse", "main", check=True).stdout.strip(), old)
+
     def test_hook_fails_when_message_file_is_missing(self):
         result = subprocess.run(
             [str(self.repo / "tools/githooks/commit-msg"), "missing message"],

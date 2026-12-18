@@ -118,8 +118,8 @@ std::vector<std::string> DeferredRefusals(
   if (code && !qemu) {
     return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
                          ": needs a change under test/qemu or "
-                         "third_party/linux; fix: drop the trailer, or add "
-                         "such a change to this commit")};
+                         "third_party/linux; fix: drop the trailer, or move "
+                         "the code change to a commit without it")};
   }
   return {};
 }

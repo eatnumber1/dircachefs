@@ -587,8 +587,12 @@ TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {
   EXPECT_THAT(refused.findings[0].entry, HasSubstr("russ YYYY-MM-DD Fnnnn"));
   GrowsReport report;
   report.commits.push_back(refused);
-  EXPECT_THAT(FormatGrowsReport(report),
-              HasSubstr("; fix: name the list's PATH and a reason"));
+  EXPECT_THAT(
+      FormatGrowsReport(report),
+      HasSubstr("; fix: name the list's PATH and a reason, `Grows: PATH "
+                "REASON`, on one line the gate reads whole (`is over N "
+                "columns` gives its limit); a russ list cites `russ "
+                "YYYY-MM-DD Fnnnn`"));
   EXPECT_EQ(refused.findings[1].kind, GrowsFindingKind::kGrew);
   // The real long path, with the citation, fits in a trailer line.
   std::string cited =
@@ -917,13 +921,28 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
                              .new_text = "a.md 2"});
   report.commits.push_back(commit);
   std::string text = FormatGrowsReport(report);
-  for (std::string_view want :
-       {"list no longer shrink-only: l.txt: why", "unreadable marker: l.txt",
-        "row not of the list's format: l.txt",
-        "Grows: trailer cannot waive: l.txt", "did not grow: l.txt: why",
-        "no # shrink-only: line: u.txt; fix: add the marker line",
-        "list grew: g.txt: a.md (before 1, after 2)\n", "    - a.md 1\n",
-        "    + a.md 2\n"}) {
+  for (
+      std::string_view want :
+      {"list no longer shrink-only: l.txt: why; fix: put the list back with "
+       "its `# shrink-only:` line, or add a `Grows:` line for it as for "
+       "growth; see docs/rules/process/test-weakening.md",
+       "unreadable marker: l.txt: why; fix: write the marker as one line, "
+       "`# shrink-only: FORMAT [approval=russ] [prefix=P]`, FORMAT one of "
+       "lines, word, count, bar-count or bars:N",
+       "row not of the list's format: l.txt: why; fix: make the row of the "
+       "list's FORMAT, the word on its marker line, or take the row out",
+       "Grows: trailer cannot waive: l.txt: why; fix: name the list's PATH and "
+       "a reason, `Grows: PATH REASON`, on one line the gate reads whole "
+       "(`is over N columns` gives its limit); a russ list cites `russ "
+       "YYYY-MM-DD Fnnnn`",
+       "Grows: trailer for a list that did not grow: l.txt: why; fix: take the "
+       "`Grows:` line out of the message: the list did not grow",
+       "list's marker changed: l.txt: why; fix: write the marker back as it "
+       "was, or waive the change with a `Grows:` line as for growth",
+       "no # shrink-only: line: u.txt; fix: add the marker line for the list's "
+       "FORMAT, or take out of its header the words that say it only shrinks",
+       "list grew: g.txt: a.md (before 1, after 2)\n", "    - a.md 1\n",
+       "    + a.md 2\n"}) {
     EXPECT_THAT(text, HasSubstr(want));
   }
 }
@@ -952,7 +971,10 @@ TEST(CheckGrows, AListWhoseHeaderSaysItOnlyShrinksNeedsItsMarker) {
             GrowsFindingKind::kUnmarked);
   EXPECT_THAT(
       FormatGrowsReport(report),
-      HasSubstr("no # shrink-only: line: tools/new_list.txt; fix: add"));
+      HasSubstr(
+          "no # shrink-only: line: tools/new_list.txt; fix: add the marker "
+          "line for the list's FORMAT, or take out of its header the words "
+          "that say it only shrinks"));
 }
 
 TEST(CheckGrows, ARenameWithoutItsNewPathIsIgnored) {

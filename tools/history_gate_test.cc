@@ -445,6 +445,16 @@ std::string CiStep() { return CiStep("History gate over the pushed range"); }
 
 // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
 // runs the gate --local, on a runner prepared with KVM.
+// A checkout with an uncommitted file is refused before any check runs, and
+// the advice is to put the work aside, not to throw it away.
+TEST_F(HistoryGateTest, ADirtyCheckoutIsRefusedBeforeAnyCheckRuns) {
+  Put("stray.txt", "stray\n");
+  Expect(2,
+         "is not clean; fix: commit or stash what it holds (untracked files "
+         "count), then gate again",
+         {base_, "HEAD"});
+}
+
 TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
   ASSERT_OK_AND_ASSIGN(std::string ci,
                        ScriptReadFile(ScriptPathFromEnv("CI_YML")));
@@ -461,7 +471,10 @@ TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
   Change("lower the baseline",
          [&] { Replace("dcfs/coverage_baseline.txt", "90.00", "89.00"); });
   ForgetLogs();
-  Refuses("gated_files_tool refused");
+  Result gated = Refuses("gated_files_tool refused");
+  EXPECT_THAT(gated.out,
+              HasSubstr("; fix: the report above from gated_files_tool "
+                        "says what to change"));
   // The first refusal ends the gate: no tree-wide check runs after it.
   EXPECT_EQ(Log(), "") << "the gate ran on after a refusal";
 }
@@ -710,6 +723,8 @@ TEST_F(HistoryGateTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
   Append("tools/known_allow.txt", "new_one\n");
   Commit("add a row", kNoCoAuthor);
   Result run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("; fix: the report above from grows_tool says "
+                                 "what to change"));
   EXPECT_THAT(run.out, HasSubstr("list grew: tools/known_allow.txt: new_one"))
       << "the refusal does not name the added row";
   Git({"commit", "-q", "--amend", "-m", "add a row", "-m",
@@ -1128,7 +1143,8 @@ TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
   Git({"merge", "-q", "--no-ff", "-m", "merge", "side"});
   Refuses("has a merge commit");
   Expect(1, "does not descend", {Rev("side"), "clean"});
-  Expect(1, "fix: rebase the lane on main", {Rev("side"), "clean"});
+  Expect(1, "; fix: rebase the lane on main, then gate again",
+         {Rev("side"), "clean"});
 }
 
 TEST_F(HistoryGateTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
@@ -1148,6 +1164,12 @@ TEST_F(HistoryGateTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
   Refuses("missing Co-Authored-By trailer");
 }
 
+// What a refused push to main says to do: only russ pushes (never-push.md).
+constexpr char kGoneSha[] = "1111111111111111111111111111111111111111";
+constexpr char kPushedFix[] =
+    "tell russ; only he pushes, and main on the remote must be put back "
+    "(docs/rules/process/never-push.md)";
+
 // CI's modes. A push to main that created it (an all-zero BEFORE), or whose
 // BEFORE is gone or no ancestor, rewrote main: refused, never an empty range.
 // A pull request is judged from its branch point, all that it adds.
@@ -1162,12 +1184,21 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Change("docs after it", [&] { Append("README.md", "again\n"); });
   Expect(1, "created main",
          {"--pushed", "0000000000000000000000000000000000000000", "HEAD"});
-  Expect(1, "fix: none to make here",
+  Expect(1,
+         absl::StrCat(
+             "the push created main (BEFORE is all zeros); fix: ", kPushedFix,
+             "; for a hand run, use BASE TIP or "
+             "--pull-request"),
          {"--pushed", "0000000000000000000000000000000000000000", "HEAD"});
-  Expect(1, "is gone",
+  Expect(1,
+         absl::StrCat("the push rewrote main (", kGoneSha,
+                      " is gone); fix: ", kPushedFix),
          {"--pushed", "1111111111111111111111111111111111111111", "HEAD"});
   Expect(1, "no ancestor", {"--pushed", Rev("clean"), "HEAD"});
-  Expect(1, "fix: main only fast-forwards", {"--pushed", Rev("clean"), "HEAD"});
+  Expect(1,
+         absl::StrCat("the push rewrote main (", Rev("clean"),
+                      " is no ancestor of HEAD); fix: ", kPushedFix),
+         {"--pushed", Rev("clean"), "HEAD"});
   Expect(1, "weakens_tool refused", {"--pushed", base_, "HEAD"});
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
@@ -1692,7 +1723,12 @@ TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
   // Nothing under dcfs/ may change, a BUILD file included.
   DeferredCommit("a product change", "smp: one cpu",
                  {"test/qemu/run-qemu.sh", "dcfs/product.cc"});
-  Expect(1, "changes dcfs/product.cc", {deferred_base_, "HEAD"});
+  Expect(
+      1,
+      "covers only work that moves tests off this machine, and this commit "
+      "changes dcfs/product.cc; fix: drop the trailer, or move the change to "
+      "a commit without it",
+      {deferred_base_, "HEAD"});
   // A path git quotes (a byte beyond ASCII) is still a path under dcfs/.
   std::string quoted = "dcfs/na\303\257ve.cc";
   DeferredCommit("a quoted product path", "smp: one cpu",
@@ -1706,7 +1742,10 @@ TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
   DeferredCommit("an unrelated change", "smp: one cpu",
                  {"tools/other_tool.py"});
   Expect(1, "needs a change under test/qemu", {deferred_base_, "HEAD"});
-  Expect(1, "fix: drop the trailer, or add", {deferred_base_, "HEAD"});
+  Expect(1,
+         "needs a change under test/qemu or third_party/linux; fix: drop the "
+         "trailer, or move the code change to a commit without it",
+         {deferred_base_, "HEAD"});
   DeferredCommit("an own kernel", "real_time: an own kernel",
                  {"third_party/linux/config"});
   Expect(0, "PASSED", {deferred_base_, "HEAD"});
@@ -1715,6 +1754,8 @@ TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
   DeferredCommit("the runner once more", "smp: one cpu",
                  {"test/qemu/run-qemu.sh"});
   Expect(1, "cannot be read at the commit, so none is left out",
+         {deferred_base_, "HEAD"}, {{"FAKE_TAGGED_STATUS", "1"}});
+  Expect(1, "; fix: what the query error names, at TIP",
          {deferred_base_, "HEAD"}, {{"FAKE_TAGGED_STATUS", "1"}});
 }
 
@@ -1773,7 +1814,8 @@ TEST_F(HistoryGateTest, ADocsCommitWithoutTheTrailerRidesNoDeferredRange) {
   Git({"commit", "-q", "--amend", "-m", "docs", "-m",
        "Local-tests-deferred: it is faster\nCo-Authored-By: N/A"});
   Expect(1, "must name no-remote-exec or a need", {deferred_base_, "HEAD"});
-  Expect(1, "fix: reword the reason", {deferred_base_, "HEAD"});
+  Expect(1, "; fix: reword the reason to name one of them",
+         {deferred_base_, "HEAD"});
 }
 
 // A deferred commit that changes only a row (evidence, no test) needs no
@@ -2130,6 +2172,9 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
       Refuses("branch 0.1 was never taken",
               Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
+  EXPECT_THAT(run.out,
+              HasSubstr("; fix: the report above from diff_coverage/check "
+                        "says what to change"));
   // One run of the tests that depend on the file, then the check over the
   // report that run wrote, for that file alone.
   std::string coverage = Log(".coverage");
@@ -2628,9 +2673,10 @@ os.execv(")py",
                 IsOk());
     Run("chmod", {"+x", script});
   }
-  Expect(2, "is not clean at", {base_, "HEAD"},
-         Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
-  Expect(2, "fix: commit or stash", {base_, "HEAD"},
+  Expect(2,
+         "; fix: a tool of the gate wrote this file into the checkout; delete "
+         "it, and fix the tool on main that writes there",
+         {base_, "HEAD"},
          Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
 }
 
@@ -2672,7 +2718,9 @@ TEST_F(HistoryGateTest, TheRefusalsOfDeferredCommitsAreListedTogether) {
         "changes dcfs/x.cc"}) {
     EXPECT_THAT(run.out, HasSubstr(want)) << "in the refusals";
   }
-  EXPECT_THAT(run.out, HasSubstr("fix: the report above from weakens_tool"));
+  EXPECT_THAT(run.out,
+              HasSubstr("; fix: the report above from weakens_tool says "
+                        "what to change"));
   EXPECT_EQ(Log(), "");
   EXPECT_EQ(Log(".tagged"), "") << "a stage ran after the cheap checks refused";
 }
@@ -2688,7 +2736,10 @@ TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
   EXPECT_THAT(run.out, HasSubstr("also refused: "));
   EXPECT_THAT(run.out, HasSubstr("has a commit that fails"))
       << "a no verdict lost the refusals found before it";
-  EXPECT_THAT(run.out, HasSubstr("fix: fix the subject, body or trailers"));
+  EXPECT_THAT(run.out,
+              HasSubstr("; fix: fix the subject, body or trailers that "
+                        "commit_subjects names above (docs/rules/style/"
+                        "commit-subject.md, commit-body.md)"));
 }
 
 // A SIGTERM ends the tool the gate started, by its pid, before the checkout is

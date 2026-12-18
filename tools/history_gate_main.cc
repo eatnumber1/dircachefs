@@ -176,6 +176,11 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
     {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"});
 constexpr int kToolRefusal = 3;
+// What a refusal of a push to main says: CI runs --pushed only on a push that
+// already landed, so only russ can put main back (never-push.md).
+constexpr char kPushedFix[] =
+    "tell russ; only he pushes, and main on the remote must be put back "
+    "(docs/rules/process/never-push.md)";
 // The diff-coverage check, built at BASE when a range needs it (it refuses
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
@@ -600,21 +605,18 @@ bool Gate::Resolve() {
     // A push to main: BEFORE is main's old tip. Main is never created again,
     // and a BEFORE that is gone or no ancestor means the push rewrote it.
     if (base_arg_.find_first_not_of('0') == std::string::npos) {
-      return Refuse(
-          "the push created main (BEFORE is all zeros); fix: none to make "
-          "here: main is never created again");
+      return Refuse(absl::StrCat(
+          "the push created main (BEFORE is all zeros); fix: ", kPushedFix,
+          "; for a hand run, use BASE TIP or --pull-request"));
     }
     if (!RevParse(base_arg_ + "^{commit}")) {
-      return Refuse(
-          absl::StrCat("the push rewrote main (", base_arg_,
-                       " is gone); fix: main only fast-forwards: "
-                       "rebase the commits on it, then fast-forward"));
+      return Refuse(absl::StrCat("the push rewrote main (", base_arg_,
+                                 " is gone); fix: ", kPushedFix));
     }
     if (Git({"merge-base", "--is-ancestor", base_arg_, tip_}).code != 0) {
       return Refuse(absl::StrCat("the push rewrote main (", base_arg_,
                                  " is no ancestor of ", tip_arg_,
-                                 "); fix: main only fast-forwards: rebase "
-                                 "the commits on it, then fast-forward"));
+                                 "); fix: ", kPushedFix));
     }
   } else if (mode_ == "--pull-request") {
     // What the branch adds to main, wherever main is now.
@@ -881,8 +883,7 @@ bool Gate::DeferRange(std::string_view reasons) {
                      ": the tests tagged no-remote-exec cannot be read at the "
                      "commit, so none is left out (",
                      found.status().ToString(),
-                     "); fix: gate again, or drop the trailer so its tests "
-                     "run here"));
+                     "); fix: what the query error names, at TIP"));
     return true;
   }
   filter_flags_ = {"--test_tag_filters=-no-remote-exec"};
@@ -1245,8 +1246,9 @@ bool Gate::AtTip() {
   if (!Git({"status", "--porcelain"}).out.empty()) {
     return Die(absl::StrCat("the checkout ", wt_, " is not clean at ",
                             Short(tip_),
-                            "; fix: commit or stash what it holds "
-                            "(untracked files count), then gate again"));
+                            "; fix: a tool of the gate wrote this file into "
+                            "the checkout; delete it, and fix the tool on main "
+                            "that writes there"));
   }
   return ReadRoots();
 }
@@ -1286,10 +1288,12 @@ bool Gate::CheckRange() {
   }
   std::string range = absl::StrCat(base_, "..", tip_);
   if (!Git({"rev-list", "--min-parents=2", range}).out.empty()) {
-    return Refuse(
-        absl::StrCat(range,
-                     " has a merge commit; fix: rebase the "
-                     "lane on main, which keeps no merge (AGENTS.md)"));
+    // CI's --pushed judges a range that already landed: only russ can fix it.
+    std::string_view fix =
+        mode_ == "--pushed"
+            ? kPushedFix
+            : "rebase the lane on main, which keeps no merge (AGENTS.md)";
+    return Refuse(absl::StrCat(range, " has a merge commit; fix: ", fix));
   }
   commits_ = SplitLines(Git({"rev-list", "--reverse", range}).out);
   common_ = Trimmed(
