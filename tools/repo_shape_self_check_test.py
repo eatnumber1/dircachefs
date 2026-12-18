@@ -2996,6 +2996,116 @@ class TreeWideGlobsNamedTest(unittest.TestCase):
         self.assertEqual([], self.problems(
             {"tools/m.bzl": macro % "tree_cpp"}))
 
+    def test_a_recursive_glob_held_in_a_variable_is_reported(self):
+        # Form a: the glob is bound to a name and the target reads the name.
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'FILES = glob(["**/*.cc"])\n'
+            'filegroup(name = "sources", srcs = FILES)\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("assigned to a variable", problems[0])
+        self.assertIn("dcfs/BUILD.bazel", problems[0])
+
+    def test_patterns_held_in_a_variable_are_read(self):
+        # Form b: the patterns are a module-level list; a list that cannot be
+        # read counts as recursive.
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'P = ["**"]\n'
+            'filegroup(name = "sources", srcs = glob(P))\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:sources", problems[0])
+        self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+            'P = ["*.cc"]\n'
+            'filegroup(name = "sources", srcs = glob(P))\n')}))
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "sources", srcs = glob(unknown()))\n')})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_a_recursive_glob_in_a_target_made_in_a_loop_is_reported(self):
+        # Form c: no constant name to hold to the naming rule.
+        for text in (
+                '[filegroup(name = n, srcs = glob(["**"])) '
+                'for n in ["a", "b"]]\n',
+                'filegroup(name = "x", srcs = [f for f in glob(["**"])])\n',
+                'for n in ["a"]:\n'
+                '    filegroup(name = n, srcs = glob(["**"]))\n'):
+            with self.subTest(text=text):
+                problems = self.problems({"dcfs/BUILD.bazel": text})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("dcfs/BUILD.bazel", problems[0])
+
+    def test_a_recursive_glob_in_a_macro_is_reported_unless_listed(self):
+        # Form d: the glob is in a .bzl macro, the name a parameter.
+        macro = ('def f(name):\n    native.filegroup(name = name, '
+                 'srcs = native.glob(["**"]))\n')
+        problems = self.problems({"tools/m.bzl": macro})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/m.bzl", problems[0])
+        self.assertIn("macro", problems[0])
+        self.listed("tools/m.bzl:f | a macro of one unit's data\n")
+        call = 'load("//tools:m.bzl", "f")\nf(name = "%s")\n'
+        self.assertEqual([], self.problems({
+            "tools/m.bzl": macro, "dcfs/BUILD.bazel": call % "tree_x"}))
+        problems = self.problems({
+            "tools/m.bzl": macro, "dcfs/BUILD.bazel": call % "other"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:other", problems[0])
+        problems = self.problems({
+            "tools/m.bzl": macro, "dcfs/BUILD.bazel": (
+                'load("//tools:m.bzl", "f")\n'
+                '[f(name = n) for n in ["a"]]\n')})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_only_the_compiled_code_of_a_cc_target_is_exempt(self):
+        for call in ('cc_library(name = "l", srcs = glob(["**/*.cc"]), '
+                     'hdrs = glob(["**/*.h"]))',
+                     'cc_binary(name = "b", srcs = glob(["**/*.cc"]))'):
+            with self.subTest(call=call):
+                self.assertEqual([], self.problems(
+                    {"dcfs/BUILD.bazel": call + "\n"}))
+        for call in ('py_library(name = "l", srcs = glob(["**/*.py"]))',
+                     'cc_library(name = "l", data = glob(["**"]))'):
+            with self.subTest(call=call):
+                self.assertEqual(1, len(self.problems(
+                    {"dcfs/BUILD.bazel": call + "\n"})))
+
+    def test_a_listed_macro_is_found_by_a_package_relative_or_aliased_load(
+            self):
+        macro = ('def f(name):\n    native.filegroup(name = name, '
+                 'srcs = native.glob(["**"]))\n')
+        self.listed("tools/m.bzl:f | a macro of one unit's data\n")
+        for load in ('load(":m.bzl", "f")\nf(name = "x")\n',
+                     'load(":m.bzl", g = "f")\ng(name = "x")\n',
+                     'load("@r//:m.bzl", "f")\nf(name = "tree_x")\n'):
+            with self.subTest(load=load):
+                problems = self.problems({
+                    "tools/m.bzl": macro, "tools/BUILD.bazel": load})
+                self.assertEqual(
+                    0 if "@r" in load else 1, len([
+                        p for p in problems if "//tools:x" in p]), problems)
+
+    def test_a_recursive_glob_in_any_attribute_or_kind_is_reported(self):
+        # Forms e and f.
+        for call in ('tlc_test(name = "t", inputs = glob(["**"]))',
+                     'py_library(name = "l", data = glob(["**"]))',
+                     'genrule(name = "g", srcs = glob(["**"]))',
+                     'filegroup(name = "d", data = glob(["**"]))'):
+            with self.subTest(call=call):
+                problems = self.problems({"dcfs/BUILD.bazel": call + "\n"})
+                self.assertEqual(1, len(problems), problems)
+
+    def test_an_exclude_pattern_does_not_make_a_glob_recursive(self):
+        # Only the positional and `include` patterns make a glob recursive;
+        # `exclude` and the other keywords do not.
+        for text in ('glob(["*.cc"], exclude = ["**/gen/*"])',
+                     'glob(include = ["*.cc"], exclude = ["**"])',
+                     'glob(["*.cc"], allow_empty = True)'):
+            with self.subTest(text=text):
+                self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+                    'filegroup(name = "sources", srcs = %s)\n' % text)}))
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "sources", srcs = glob(include = ["**"]))\n')})
+        self.assertEqual(1, len(problems), problems)
+
     LIST = "tools/repo_shape_recursive_globs.txt"
 
     def listed(self, rows):

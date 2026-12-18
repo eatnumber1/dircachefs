@@ -94,14 +94,19 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_test_tiers.txt, a list that only shrinks. A BUILD call
   of a macro that takes no size is not read (the test inside the macro
   is). Whether the tier fits the measured duration is not checked;
-- tree_wide_globs_named: a filegroup or a test whose srcs or data hold a
-  recursive glob (`**`) is named like the tree-wide inputs of
+- tree_wide_globs_named: every glob call of a BUILD or .bzl file with a
+  `**` among its positional or `include` patterns (patterns that are not
+  constants count) is an attribute value of a rule call with a constant name:
+  a filegroup named like the tree-wide inputs of
   //tools:tree_check_candidates (all_*_files, all_*_sources, *cxx_sources,
-  tree_*, rule_files, docs_for_totw) or is in tools/repo_shape_recursive_globs.txt, a list that only shrinks, with
-  its reason, so a test that reads the tree through another name cannot
-  escape //tools:tree_checks (a genquery cannot see glob patterns); a
-  stale exception, and a tools/BUILD.bazel whose tree_check_candidates lacks the names, are
-  problems;
+  tree_*, rule_files, docs_for_totw), or any rule listed in
+  tools/repo_shape_recursive_globs.txt, a list that only shrinks, with its
+  reason, so a test that reads the tree through another name cannot escape
+  //tools:tree_checks (a genquery cannot see glob patterns). A glob in a
+  variable, a comprehension or a call with no constant name is a problem,
+  unless it is in a listed .bzl macro whose BUILD calls all have such a name;
+  a stale exception, and a tools/BUILD.bazel whose tree_check_candidates lacks
+  the names, are problems;
 - shrink_only_markers: every tracked .txt list outside docs/, test data,
   fixtures and captures (a directory named testdata or captures, or ending
   in fixtures), that has a comment header and is not generated
@@ -228,6 +233,7 @@ any. Commit subjects are checked by tools/commit_subjects.cc, not here.
 
 import argparse
 import ast
+import collections
 import fnmatch
 import functools
 import glob
@@ -2204,38 +2210,172 @@ def glob_call_name(func):
     return None
 
 
-def recursive_glob_targets(tree):
-    """The (kind, name) of each call of a filegroup or a `*_test` rule or
-    macro, with a constant `name`, whose `srcs` or `data` hold a glob with a
-    pattern that has `**`. A library's or a binary's own glob is its own
-    code and not read."""
-    found = []
+def module_lists(tree):
+    """{name: expression} of the names bound once in the whole file, at its
+    top level, to a list, a tuple or a sum of them."""
+    stores = collections.Counter(
+        node.id for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
+    return {
+        statement.targets[0].id: statement.value
+        for statement in tree.body
+        if isinstance(statement, ast.Assign) and
+        len(statement.targets) == 1 and
+        isinstance(statement.targets[0], ast.Name) and
+        stores[statement.targets[0].id] == 1 and
+        isinstance(statement.value, (ast.List, ast.Tuple, ast.BinOp))}
+
+
+def glob_patterns(expression, lists, depth=0):
+    """The string constants of a glob's pattern list `expression`, resolving
+    names through `lists`; None when some part is not a constant."""
+    if depth > 8:
+        return None
+    if isinstance(expression, ast.Constant) and isinstance(
+            expression.value, str):
+        return [expression.value]
+    if isinstance(expression, (ast.List, ast.Tuple)):
+        found = []
+        for element in expression.elts:
+            if not (isinstance(element, ast.Constant) and
+                    isinstance(element.value, str)):
+                return None
+            found.append(element.value)
+        return found
+    if isinstance(expression, ast.Name) and expression.id in lists:
+        return glob_patterns(lists[expression.id], lists, depth + 1)
+    if isinstance(expression, ast.BinOp) and isinstance(
+            expression.op, ast.Add):
+        left = glob_patterns(expression.left, lists, depth + 1)
+        right = glob_patterns(expression.right, lists, depth + 1)
+        return None if left is None or right is None else left + right
+    return None
+
+
+def glob_is_recursive(call, lists):
+    """Whether the glob `call` has a `**` among its positional and
+    `include` patterns. `exclude` does not count. Patterns that cannot be
+    read as constants count as recursive: the check fails closed."""
+    if any(keyword.arg is None for keyword in call.keywords):
+        return True
+    included = call.args[:1] + [
+        keyword.value for keyword in call.keywords
+        if keyword.arg == "include"]
+    for expression in included:
+        patterns = glob_patterns(expression, lists)
+        if patterns is None or any("**" in pattern for pattern in patterns):
+            return True
+    return False
+
+
+# The compiled code of a C++ library or binary is linked, not read as data (a
+# test that reads sources goes through a genquery or linked_objects). Any
+# other kind, a py_library's srcs included, can hand files to a test.
+OWN_CODE_KINDS = ("cc_library", "cc_binary")
+OWN_CODE_ATTRIBUTES = ("srcs", "hdrs", "textual_hdrs", "private_hdrs")
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
+                  ast.comprehension)
+
+
+def glob_site(call, parent):
+    """Where the glob `call` stands: (rule call, attribute) when it is, or
+    the part of an attribute value of a call, else (None, what the problem
+    says)."""
+    node = call
+    while True:
+        above = parent.get(node)
+        if isinstance(above, (ast.BinOp, ast.IfExp, ast.List, ast.Tuple)):
+            node = above
+        elif isinstance(above, ast.keyword) and above.arg:
+            return parent[above], above.arg
+        elif isinstance(above, (ast.Assign, ast.AnnAssign)):
+            return None, "assigned to a variable"
+        elif isinstance(above, COMPREHENSIONS):
+            return None, "inside a comprehension"
+        elif isinstance(above, ast.Call):
+            return None, "an argument of a call"
+        else:
+            return None, "in a place the check does not read (%s)" % (
+                type(above).__name__,)
+
+
+def call_kind(call):
+    """The name a call is made by: `f` for `f(...)` and `native.f(...)`."""
+    func = call.func
+    return (func.id if isinstance(func, ast.Name) else
+            func.attr if isinstance(func, ast.Attribute) else "")
+
+
+def constant_name(call):
+    """The constant string `name` of a rule call, else None."""
+    for keyword in call.keywords:
+        if keyword.arg == "name" and isinstance(
+                keyword.value, ast.Constant) and isinstance(
+                    keyword.value.value, str):
+            return keyword.value.value
+    return None
+
+
+def recursive_glob_sites(tree):
+    """One (line, kind, name, attribute, where, function) for each glob call
+    of the parsed file that is recursive: the rule call it is an attribute of
+    (its kind, constant name or None, attribute), or `where` when it is not
+    directly an attribute of a rule call, and the `def` it is in or None.
+    The srcs and hdrs of a cc_library or a cc_binary are compiled code and
+    not listed."""
+    lists = module_lists(tree)
+    parent = {child: node for node in ast.walk(tree)
+              for child in ast.iter_child_nodes(node)}
+    sites = []
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and glob_call_name(call.func)):
+            continue
+        if not glob_is_recursive(call, lists):
+            continue
+        rule, attribute = glob_site(call, parent)
+        function = call
+        while function is not None and not isinstance(
+                function, ast.FunctionDef):
+            function = parent.get(function)
+        in_def = function.name if function else None
+        if rule is None:
+            sites.append((call.lineno, "", None, None, attribute, in_def))
+            continue
+        kind = call_kind(rule)
+        if kind in OWN_CODE_KINDS and attribute in OWN_CODE_ATTRIBUTES:
+            continue
+        name = constant_name(rule)
+        where = None if name else "in %s with no constant name" % (
+            kind or "a call")
+        sites.append((call.lineno, kind, name, attribute, where, in_def))
+    return sites
+
+
+def load_macros(tree, path):
+    """{local name: (bzl path, name there)} of the loads of a BUILD file,
+    with the labels `//pkg:f.bzl` and `:f.bzl` made into paths."""
+    found = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "load" and node.args and
+                isinstance(node.args[0], ast.Constant) and
+                isinstance(node.args[0].value, str)):
             continue
-        func = node.func
-        kind = (func.id if isinstance(func, ast.Name) else
-                func.attr if isinstance(func, ast.Attribute) else "")
-        if kind != "filegroup" and not kind.endswith("_test"):
+        label = node.args[0].value
+        if label.startswith("//"):
+            package, _, target = label[2:].partition(":")
+        elif label.startswith(":"):
+            package, target = os.path.dirname(path), label[1:]
+        else:
             continue
-        keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-        name = keywords.get("name")
-        if not (isinstance(name, ast.Constant) and
-                isinstance(name.value, str)):
-            continue
-        for attribute in ("srcs", "data"):
-            value = keywords.get(attribute)
-            if value is None:
-                continue
-            for call in ast.walk(value):
-                if isinstance(call, ast.Call) and glob_call_name(call.func):
-                    patterns = [
-                        arg.value for arg in ast.walk(call)
-                        if isinstance(arg, ast.Constant) and
-                        isinstance(arg.value, str)]
-                    if any("**" in pattern for pattern in patterns):
-                        found.append((kind, name.value))
-    return sorted(set(found))
+        bzl = os.path.join(package, target)
+        for argument in node.args[1:]:
+            if isinstance(argument, ast.Constant):
+                found[argument.value] = (bzl, argument.value)
+        for keyword in node.keywords:
+            if keyword.arg and isinstance(keyword.value, ast.Constant):
+                found[keyword.arg] = (bzl, keyword.value.value)
+    return found
 
 
 def tree_wide_globs_named(root, tracked=None):
@@ -2247,11 +2387,21 @@ def tree_wide_globs_named(root, tracked=None):
     //tools:tree_checks. Bazel stops a glob at a package boundary, so "beyond
     its own package" is only the recursion into subdirectories. A genquery
     cannot see a glob's patterns, so the text of the BUILD and .bzl files is
-    read. A listed exception that is not a current offender (no such package or
-    target, or no recursive glob), and a
+    read: every glob call of them, wherever written. One with a `**` among
+    its positional or `include` patterns (patterns that are not constants
+    count as having one) must be an attribute value of a rule call with a
+    constant name, in any attribute and of any kind but the sources and
+    headers of a cc_library or a cc_binary. Any other place (a variable, a
+    comprehension, a call's argument, a call with a name that is not a
+    constant) is a problem, except in a `def` of a .bzl file that is listed as
+    `path:function`: then each call of the macro in a BUILD file needs a
+    constant name that the rule accepts. A listed exception that is not a
+    current offender (no such package or target, or no recursive glob), and a
     tools/BUILD.bazel whose query lacks TREE_INPUT_NAMES, are problems."""
     exceptions, problems = recursive_glob_list(root)
     seen = set()
+    macros = set()
+    builds = {}
     for path in tracked_files(root, tracked):
         in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
         if not (in_build or path.endswith(".bzl")):
@@ -2261,7 +2411,27 @@ def tree_wide_globs_named(root, tracked=None):
         except (SyntaxError, ValueError, OSError):
             continue  # explicit_test_tier reports a file that does not parse
         owner = "//%s" % os.path.dirname(path) if in_build else path
-        for kind, name in recursive_glob_targets(tree):
+        if in_build:
+            builds[path] = tree
+        for line, kind, name, attribute, where, function in (
+                recursive_glob_sites(tree)):
+            if where is not None:
+                label = "%s:%s" % (path, function)
+                if not in_build and function and label in exceptions:
+                    seen.add(label)
+                    macros.add((path, function))
+                    continue
+                problems.append(problem(
+                    "%s:%d" % (path, line),
+                    "a recursive glob is %s%s, where a check cannot tell "
+                    "what reads it" % (where, " in a macro" if function else
+                                       ""),
+                    "write it directly as an attribute of a rule with a "
+                    "constant name (the tree-wide name, or listed in "
+                    "tools/repo_shape_recursive_globs.txt), or, for a macro "
+                    "of a .bzl file, list `path:function` there",
+                    "docs/rules/process/quiet-output.md"))
+                continue
             label = "%s:%s" % (owner, name)
             seen.add(label)
             if label in exceptions:
@@ -2279,6 +2449,28 @@ def tree_wide_globs_named(root, tracked=None):
                 "ratchet: the commit needs a Grows: line)" %
                 TREE_INPUT_NAMES,
                 "docs/rules/process/quiet-output.md"))
+    for path, tree in sorted(builds.items()):
+        loaded = load_macros(tree, path)
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and
+                    isinstance(call.func, ast.Name) and
+                    loaded.get(call.func.id) in macros):
+                continue
+            name = constant_name(call)
+            label = "//%s:%s" % (os.path.dirname(path), name)
+            if name is None or not (TREE_INPUT_NAME_RE.match(name) or
+                                    label in exceptions):
+                problems.append(problem(
+                    "%s:%d" % (path, call.lineno),
+                    "%s globs recursively and is called here with %s" % (
+                        call.func.id, "a name that is not a constant"
+                        if name is None else "the name %s, which "
+                        "//tools:tree_check_candidates does not find" %
+                        label),
+                    "call it with a constant, tree-wide name",
+                    "docs/rules/process/quiet-output.md"))
+            elif label in exceptions:
+                seen.add(label)
     for label in sorted(set(exceptions) - seen):
         problems.append(problem(
             "tools/repo_shape_recursive_globs.txt",
