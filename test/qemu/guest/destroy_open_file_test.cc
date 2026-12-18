@@ -13,6 +13,7 @@
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/wait.h>
@@ -780,6 +781,10 @@ TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
   };
   absl::FixedArray<char> request(sizeof(fuse_in_header) +
                                  sizeof(fuse_write_in) + kDcfsMaxWrite);
+  // The device's file is the daemon's, which it made non-blocking
+  // (SessionLoop): the read waits for the add's FUSE_POLL here.
+  ASSERT_THAT(syscalls::poll(device, POLLIN, /*timeout_ms=*/-1),
+              IsOkAndHolds(POLLIN));
   ASSERT_OK_AND_ASSIGN(size_t n,
                        BackingRead(device, request.data(), request.size()));
   ASSERT_GE(n, sizeof(fuse_in_header));
