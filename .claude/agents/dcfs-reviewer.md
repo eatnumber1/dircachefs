@@ -33,5 +33,5 @@ the diff; a no is a finding.
 Separate what you
 verified from what you suspect. Say plainly when you found nothing.
 
-End every report with the findings block `docs/plan/process.md` describes
-(rule "Track review findings so trends show").
+End every report with your findings, and say for each behaviour change
+whether a test fails without it (`AGENTS.md`, "How a change lands" item 2).

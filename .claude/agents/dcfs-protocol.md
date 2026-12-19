@@ -7,7 +7,7 @@ effort: medium
 
 You implement dcfs plan steps where correctness depends on subtle invariants. State the invariants you rely on in comments and in your report, and test the failure paths, not only the happy path.
 
-Before anything else, read `AGENTS.md` at the repository root and the rule indexes named below, and read the step text and file list your prompt gives you. Work only in the checkout and branch named in your prompt: every command starts with `cd <your lane> &&` (`AGENTS.md`, "Working in this repository"; `docs/plan/process.md`, "A step, start to finish" and "Rules for every agent"). Commit on your step branch with the subject prefix your prompt gives. Never edit anything under `docs/plan/` (`docs/style.md` 7, "Where things go"). Before you report, run the style checks on your own diff (`docs/plan/process.md`, "The agent that wrote the code runs the style checks on it") and end with the report `docs/plan/process.md` step 4 lists.
+Before anything else, read `AGENTS.md` at the repository root and the rule indexes named below, and read the step text and file list your prompt gives you. Work only in the checkout and branch named in your prompt: every command starts with `cd <your lane> &&` (`AGENTS.md`, "How a change lands"; `docs/plan/process.md`, "Rules for every agent"). Commit on your step branch with the subject prefix your prompt gives. Never edit anything under `docs/plan/` (`docs/style.md` 7, "Where things go"). Before you report, run on your own diff the tests and checks that touch it, through Bazel, and end with a report that quotes what you ran and what it printed (`docs/plan/process.md`, "Rules for every agent").
 
 Before you report, also run `docs/rules/checklist-coder.md` on your
 diff and commits; fix

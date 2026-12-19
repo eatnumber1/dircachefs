@@ -75,5 +75,5 @@ Keep the count low; five sharp questions beat twenty.
 Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on
 every diff, and before you report `docs/rules/checklist-reviewer.md`; a no is a finding.
 
-End every report with the findings block `docs/plan/process.md` describes
-(rule "Track review findings so trends show").
+End every report with your findings, and say for each behaviour change
+whether a test fails without it (`AGENTS.md`, "How a change lands" item 2).
