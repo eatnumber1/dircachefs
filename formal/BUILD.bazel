@@ -2536,6 +2536,80 @@ SUBVOL_PINS_KNOWN_BUGS = {
     for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
 ]
 
+# The kernel cache model (kcache.tla; README.md, "The kernel cache model";
+# plan 12.20a): what the kernel serves from its dentries and attributes with
+# no request is the backing's, with effectively infinite timeouts and with
+# finite ones, without the client behaviours today's code gets wrong; and
+# with them, under the proposed fixes (_fixed).
+# Distinct states (README.md, "The kernel cache model"): 817,632, 283,685
+# and 323,587, hence the class; kcache_test took 3 min 24 s remotely.
+[
+    tlc_test(
+        name = "kcache%s_test" % suffix,
+        resources = resources,
+        size = "small",
+        timeout = "long",
+        config = "MC_kcache%s.cfg" % suffix,
+        spec = "MCkcache.tla",
+        srcs = ["kcache.tla"],
+    )
+    for suffix, resources in [
+        ("", "default"),
+        ("_expiring", "default"),
+        ("_fixed", "default"),
+    ]
+]
+
+# Its known bugs: the code before a104c9078 (no drop after a chattr) and
+# before audit-races F1b (a writer's attributes kept), and a proposed
+# fix's drop made before the change it covers.
+KCACHE_KNOWN_BUGS = {
+    "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
+    "kcache_writer_attr_timeout": "Invariant KernelServesCurrent is violated",
+    "kcache_drop_before_change": "Invariant KernelServesCurrent is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["kcache.tla"],
+    )
+    for bug, violation in KCACHE_KNOWN_BUGS.items()
+]
+
+# The client behaviours today's code gets wrong (12.20a's review), each
+# red: stores through a mapping (attributes cached before a writable
+# open), a GETATTR racing a change, the error
+# replies after a backing change, and 26.40b's mapping that outlives its
+# open (red under every proposed fix too).
+KCACHE_LIMITATIONS = [
+    "kcache_create_eexist",
+    "kcache_create_error",
+    "kcache_getattr_race",
+    "kcache_map_store_after_close",
+    "kcache_map_store_cached_attrs",
+    "kcache_setattr_error",
+]
+
+[
+    tlc_test(
+        name = "limitation_%s_test" % limitation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/%s.cfg" % limitation,
+        expect_violation = "Invariant KernelServesCurrent is violated",
+        spec = "kcache.tla",
+    )
+    for limitation in KCACHE_LIMITATIONS
+]
+
 IDENT = [
     "MCident.tla",
     "ident.tla",

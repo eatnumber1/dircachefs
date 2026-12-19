@@ -45,6 +45,13 @@ serves as stubs: every reply carries the current ones, from a descriptor
 pinned on the subvolume's root until dcfs stops: see
 [The pinned subvolume roots model](#the-pinned-subvolume-roots-model).
 
+`kcache.tla` covers the kernel's caches between a client and dcfs (its
+dentries, negative dentries and attributes, field by field): what the kernel
+serves with no request is what the backing holds, for any timeout. Today's
+code holds it only without six client behaviours, each a red
+configuration, and the proposed fixes close all but 26.40b's: see
+[The kernel cache model](#the-kernel-cache-model).
+
 A seventh, `gate.tla`, is not about dcfs: it models the Bazel gate
 (`tools/agents/bazel_gate.py`), which admits Bazel clients by weight, and
 checks that no unit is leaked or held twice, that no waiter holds admission,
@@ -76,20 +83,21 @@ Contents:
 20. [The durability model](#the-durability-model)
 21. [The instance model](#the-instance-model)
 22. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
-23. [The foreman model](#the-foreman-model)
-24. [The gate model](#the-gate-model)
-25. [The merge gate model](#the-merge-gate-model)
+23. [The kernel cache model](#the-kernel-cache-model)
+24. [The foreman model](#the-foreman-model)
+25. [The gate model](#the-gate-model)
+26. [The merge gate model](#the-merge-gate-model)
     ([the combined merge gate model](#the-combined-merge-gate-model))
-26. [The allocator model](README-allocator.md)
-27. [The lane-containment model](README-lane-containment.md)
-28. [The flight-recorder model](README-flight-recorder.md)
-29. [The land-hold model](README-land-hold.md)
-30. [The land-lock model](README-land-lock.md)
-31. [The admission models: withdrawing a join that gave no
+27. [The allocator model](README-allocator.md)
+28. [The lane-containment model](README-lane-containment.md)
+29. [The flight-recorder model](README-flight-recorder.md)
+30. [The land-hold model](README-land-hold.md)
+31. [The land-lock model](README-land-lock.md)
+32. [The admission models: withdrawing a join that gave no
     answer](README-admission-join-withdraw.md)
-32. [The gate-order model](README-gate-order.md)
-33. [The merge-queue model](README-merge_queue.md)
-34. [The deferred-record model](README-deferred-record.md)
+33. [The gate-order model](README-gate-order.md)
+34. [The merge-queue model](README-merge_queue.md)
+35. [The deferred-record model](README-deferred-record.md)
 
 ## Running it
 
@@ -2934,6 +2942,10 @@ model in the same change (AGENTS.md). In practice:
 - A change to when a sync point runs, or to what makes the cache's commits
   durable (the durable points, the kSync commits), updates
   `durability.tla` too (see [The durability model](#the-durability-model)).
+- A change to what dcfs tells the kernel's caches (an entry's or the
+  attributes' timeout, an invalidation, what a reply carries) or to a
+  kernel step that changes a name or attributes updates `kcache.tla` (see
+  [The kernel cache model](#the-kernel-cache-model)).
 - A change to which locks a daemon holds, the order a shutdown lets go of
   them, the files in `/run/dcfs` (the lock files whose flock the umount
   helper waits for), what the helper waits on, or what a start checks before
@@ -4802,6 +4814,215 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `known_bugs/subvol_pins_no_liveness_check` | the code before russ's "Check on each stat": a pin answers with no check (`BugNoLivenessCheck`) | `DeadNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a `GETATTR` replies from the pin |
 | `known_bugs/subvol_pins_no_sweep` | nothing drops a deleted, unlisted subvolume's pin (`BugNoSweep`) | `DeadUnlistedPinDropped` | a `LOOKUP` of name 1 pins v1; the kernel forgets it; the host deletes it; a probe drops the row; the pin stays for ever |
 | `known_bugs/subvol_pins_pin_without_row` | the pin answers after the row is gone (`BugPinWithoutRow`) | `UnlistedNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a probe drops its row; a `GETATTR` replies from the pin |
+
+## The kernel cache model
+
+`kcache.tla` (plan step 12.20a) is the kernel's caches between a client and
+dcfs: its dentries, negative dentries and attributes, which serve a client
+without asking dcfs. russ, 2026-10-17: "this kind of subtle cache
+invalidation interaction with the kernel needs to be part of the formal
+model", and "I want invalidation to be part of the formal model, but after
+that you can make attr/entry timeouts effectively infinite" (26.40c).
+
+How it relates to `dcfs.tla`: it shares no module and no state, as
+`reval.tla` does not. `dcfs.tla` shows that what dcfs's cache answers is
+what the backing holds (`CacheNeverWrong`, `ReplyObservable`); here that is
+the starting assumption, and the property is stated against the backing
+("before 12.16, what the backing holds where the cache is complete", in
+12.20's words: 12.16a has delivered the pinned reading reference of
+SibylFS's model, `third_party/sibylfs`, and no `Ideal.tla` yet). dcfs's
+records of files' attributes are in the state for the one place the
+assumption is known to fail (26.40b), and `DcfsRecordsCurrent` checks them.
+
+**What it says: effectively infinite timeouts are not safe yet.** Today's
+code is right only without six client behaviours, each a red
+configuration below; with a finite timeout each is stale until the timeout,
+with an infinite one until the inode is evicted. The proposed fixes close
+all but 26.40b's in the model (`MC_kcache_fixed.cfg`).
+
+```sh
+bazel test //formal:kcache_test //formal:kcache_expiring_test \
+    //formal:kcache_fixed_test
+bazel test //formal:known_bug_kcache_setflags_no_drop_test  # and the other
+bazel test //formal:limitation_kcache_getattr_race_test  # and the others
+```
+
+### What is in it
+
+The kernel decides per field whether a stat asks dcfs: it asks when a field
+the caller wants is marked stale (`inval_mask`) or the attribute timeout has
+ended (`fs/fuse/dir.c:fuse_update_get_attr`, Linux v7.3-rc7 and v6.12), so a
+`statx(STATX_MTIME)` or an `ls -l`, which want no access time, is served
+cached fields whenever only the access time is marked. The model has three
+groups of fields, by how the kernel marks them: `A` the access time
+(`fuse_invalidate_atime`), `T` the modify group (mtime, ctime, size, blocks:
+`FUSE_STATX_MODSIZE`), `P` the mode and owners. Each field of `T` and `P`
+holds a version; `A` is only ever marked.
+
+| Variable | Meaning | In dcfs or the kernel |
+|---|---|---|
+| `bN`, `b`, `used` | D's names on the backing, each inode's fields (D's too), the objects made so far | the backing |
+| `dA`, `written` | dcfs's record of each object's fields, or `Unknown`; whether it had a writable open in this run | `inodes.attrs_valid` and attributes; `DirCacheFS::written_` |
+| `kE`, `kEV` | the kernel's dentry of each name (an object, negative, or none) and whether its timeout has not ended | the dcache, `fuse_dentry_time` |
+| `kv`, `kinv`, `kt` | the kernel's cached fields of each inode, the fields marked stale, whether the attribute timeout has not ended | `fuse_inode`'s attributes, `inval_mask`, `i_time` |
+| `fly` | a GETATTR between dcfs's reply and the kernel's install, and whether the inode's `attr_version` moved since it was sent | `fuse_change_attributes`'s `attr_version` check |
+| `wOpen`, `mapped` | the client's writable passthrough open of each object, and its writable `MAP_SHARED` mapping: none, live (its open is still open) or outlived | the client |
+| `changes` | changes of the backing so far (the bound) | (checking only) |
+
+What moves `attr_version`, so that a GETATTR in flight is not installed:
+an install (`fuse_change_attributes_common`), `fuse_entry_unlinked`,
+`fuse_write_update_attr` and dcfs's `notify_inval_inode`
+(`fuse_reverse_inval_inode`, which also marks every basic field). What marks
+fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
+`fuse_invalidate_atime`.
+
+| Action | What it does | Kernel (fs/fuse) | dcfs |
+|---|---|---|---|
+| `Lookup(n)` | LOOKUP when the kernel has no unexpired dentry: the entry (a negative one for its timeout) and the attributes installed | `dir.c`: `fuse_lookup`, `fuse_dentry_revalidate` | `Lookup`, `EntryFor`, `AttrTimeoutFor` |
+| `Getattr(i)`; with `getattr_race`, `GetattrSend(i)` and `GetattrInstall` | GETATTR of an inode whose stat needs dcfs: in one step, or dcfs's reply and, later, the install, skipped if `attr_version` moved | `dir.c:fuse_do_getattr`, `inode.c:fuse_change_attributes` | `Getattr` |
+| `ExpireEntry`, `ExpireAttrs` | a timeout ends, only with `Expires` | `fuse_dentry_time`, `i_time` | `--entry_timeout_sec`, `--attr_timeout_sec` |
+| `Evict(n)` | the kernel drops an unused dentry | the dcache's shrinker | `Forget` |
+| `Create(n, o)` | the kernel instantiates the reply and marks D's modify fields | `dir.c`: `create_new_entry`, `fuse_dir_changed` | `CreateChild` |
+| `CreateFails(n, o)` | with `create_error` or `create_eexist`: the backing made the object, the reply is an error; the kernel drops its negative dentry on EEXIST only, and marks nothing of D's | `dir.c`: `create_new_entry`, `fuse_atomic_open` | `RecordNewChild`, `CreatedButNotCompleted` |
+| `Unlink(n, o)` | the kernel marks D's modify fields and o's ctime (moving `attr_version`), and leaves an expired negative dentry | `dir.c`: `fuse_unlink`, `fuse_entry_unlinked` | `RemoveChild` |
+| `Rename(n, m, o)`, `Exchange(n, m, o, p)` | the kernel marks the ctimes and D's, moves the dentries | `dir.c:fuse_rename_common` | `Rename` |
+| `Setattr(o)`; with `setattr_error`, `SetattrFails(o)` | the kernel installs the reply; on an error (the size changed, a later step failed) it keeps what it had | `dir.c:fuse_do_setattr` | `Setattr`, `backing.cc:SetAttr` |
+| `Setxattr(o)` | the kernel marks the ctime | `xattr.c:fuse_setxattr` | `Setxattr`, `Removexattr` |
+| `SetFlags(o)` | the ctime, maybe the mode (xfs); the kernel does nothing, dcfs drops its attributes before it replies | `ioctl.c:fuse_fileattr_set` | `Ioctl`, `KernelCache::DropAttributes` |
+| `OpenW(n, o)`, `ReleaseW(o)` | a writable open (the kernel keeps its attributes) and its release (dcfs records the fields it reads) | `file.c:fuse_open` | `Open`, `BeginWriting`; `Release`, `RecordWrittenAttrs` |
+| `Write(o)` | a passthrough write: the kernel marks the modify fields with a move of `attr_version`. Setuid and setgid are not the write's: the kernel removes them first, as the caller, with a SETATTR (`fs/backing-file.c:backing_file_write_iter`'s `file_remove_privs` on the FUSE file; `fuse_setattr` sends it for `ATTR_FORCE`), a `Setattr` step here; the backing write runs with dcfs's credentials (`backing.c`'s `fb->cred`, `CAP_FSETID`) and clears nothing. Suspected, not modelled: the kernel decides from the FUSE inode's cached mode, with no refresh, and skips an `S_NOSEC` inode (`fs/inode.c:file_remove_privs_flags`), so with a stale cached mode (a `setattr_error` that set setuid and then failed on the times) a non-owner's write sends no SETATTR and the backing keeps setuid where a native write clears it; `error_paths`' drop marks the mode stale, but `file_remove_privs` does not read the marks | `file.c:fuse_write_update_attr` | none (passthrough); the SETATTR: `Setattr` |
+| `Mmap(o)`, `MapStore(o)`, `Munmap(o)` | the kernel marks the access time alone when the mapping is made; with `map_store` a store changes the modify fields, no request (through an outlived mapping only with `map_store_after_close`) | `passthrough.c:fuse_passthrough_mmap`, `fs/backing-file.c:backing_file_mmap` | none |
+
+| Property | Kind | Says |
+|---|---|---|
+| `KernelServesCurrent` | invariant | an unexpired dentry, positive or negative, is the backing's; and every field of `T` and `P` the kernel would serve with no request (not marked, timeout not ended) is the backing's now |
+| `DcfsRecordsCurrent` | invariant | dcfs's record of a named object's fields is unknown or current |
+| `TypeOK` | invariant | every variable has the expected shape |
+
+`Gaps` turns on the client behaviours above that today's code gets wrong,
+`Fixes` the proposed changes: `drop_at_open` (dcfs's `notify_inval_inode`
+of the file at a writable OPEN, before its reply), `drop_after_change` (of
+every inode a change through dcfs touched, before its reply), `error_paths`
+(after a backing change, an error reply drops it too, and a create replies
+EEXIST).
+
+Abstractions, each in the module's header: one directory, no hard links
+(the link count is the kernel's own), objects never reused (`ident.tla`'s;
+`//test/qemu:handle_open_test` checks the kernel's side: `open_by_handle_at`
+through dcfs after a removal, a rename and a reuse answers as natively, on
+the default kernel and 6.12); one GETATTR in flight; LOOKUP's attributes
+installed in its own step (the same race exists there, and the same fix
+covers it); the FORGET in the same step as the eviction (it can come
+later, as that test's wait shows, which delays only `ReconcileWritten`).
+Not modelled: readdir, readdirplus, the lockless revalidation of an entry
+racing a rename, xattr values and ACLs, `RENAME_WHITEOUT`, out-of-band
+changes.
+
+### The gaps, and the proposed fixes
+
+Each is red with today's code (`limitations/`, below), green in
+`MC_kcache_fixed.cfg` with the fix. Every fix is a `notify_inval_inode` with
+a negative offset, attributes only: it takes no inode lock
+(`inode.c:fuse_reverse_inval_inode`: `fc->killsb`, `fi->lock`), so it is
+safe inside any request, as `DirCacheFS::Ioctl`'s is today. None needs an
+entry invalidation, and none needs deferring past the reply.
+
+**Where the drop goes.** After the change it covers (the backing call,
+dcfs's record and its writer state: `BeginWriting`, phase 3) and before
+the reply. A drop before the change would let a GETATTR sent after it, and
+answered before the change, install the old fields with the full timeout:
+`known_bugs/kcache_drop_before_change` makes `drop_at_open`'s drop a step
+of its own before the open, with requests answered between, and is red.
+Today dcfs serves one request at a time, so no GETATTR is answered between
+a handler's drop and its state change; the order is still an assumption
+the code must keep, for when serving is not single-threaded (row F1552).
+Only `drop_at_open`'s order is checked. `drop_after_change`'s and
+`error_paths`' drops are made in the same step as the change they cover,
+so their order is assumed, not checked: a `drop_after_change` placed
+before the backing change would reopen `getattr_race` once serving is
+concurrent, and no configuration can show it.
+
+1. **Stores through a mapping, attributes cached before the open**
+   (`map_store`). A writable open drops nothing (`fuse_open`) and the
+   mapping marks the access time alone, so the modify fields cached before
+   the open stay served to a `statx` that does not ask for the access time.
+   (A passthrough write is not one of these: it marks the modify fields,
+   and the kernel removes setuid itself with a SETATTR first.) The
+   writer's zero timeout never applies: no reply comes after the open.
+   Fix: `drop_at_open`. With it, every later reply carries the zero
+   timeout, which `known_bugs/kcache_writer_attr_timeout` checks.
+2. **A GETATTR racing a change** (`getattr_race`). dcfs answers it with the
+   old fields, then makes the change; `fuse_dir_changed` and
+   `fuse_update_ctime` mark fields without moving `attr_version`, so the
+   late install is accepted, clears the marks and sets the full timeout.
+   Fix: `drop_after_change`, which moves `attr_version` (the install is
+   skipped) or, if the install came first, marks the fields after it.
+3. **Error replies after a backing change.**
+   (a) `create_error`: the create's backing syscall made the object, a
+   later step failed (`RecordNewChild`'s open of it), and the error reply
+   leaves the kernel's negative dentry: ENOENT served for a name the
+   backing has. (b) `create_eexist`: `CreatedButNotCompleted`'s EEXIST drops
+   the negative dentry, but no `fuse_dir_changed` runs, so D's mtime stays.
+   (c) `setattr_error`: `SetAttr` changed the size, a later step failed,
+   and `fuse_do_setattr` marks nothing on an error but EINTR. Fix:
+   `error_paths`: a create that made the object replies EEXIST (the
+   kernel then drops the dentry itself: no entry invalidation, which would
+   take D's lock the kernel holds) and drops D's attributes; a setattr
+   that changed something drops the file's.
+4. **A mapping that outlives its open** (`map_store_after_close`, 26.40b).
+   Red with every fix above: dcfs's record, current at the release, and
+   the kernel's fields from it go stale at the next store, also while the
+   file is open again. 26.40b's fix has to cover it.
+
+The model has no entry invalidation (`notify_inval_entry`,
+`notify_delete`): every name change goes through the kernel, which updates
+its own dentries, and the one error path that leaves a dentry wrong (3a)
+is fixed by its reply.
+
+### Configurations
+
+Distinct states from TLC's report (the runs of 2026-12-18, remote).
+`MCkcache.tla` declares the names and the objects symmetric (D starts
+empty, so no element of either is special).
+
+| Configuration | Test | Checks | States | Depth |
+|---|---|---|---|---|
+| `MC_kcache.cfg` | `kcache_test` (default class, 3 min 24 s) | today's code without the gaps: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 817,632 | 30 |
+| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class) | the same with any timeout ending at any step, 2 objects, 3 changes | 283,685 | 22 |
+| `MC_kcache_fixed.cfg` | `kcache_fixed_test` (default class) | every proposed fix against every gap but 26.40b's, 2 objects, 3 changes, nothing expires | 323,587 | 25 |
+
+Why these bounds. Five changes over three objects did not finish in five
+minutes (over 1.1 million states and growing), so `MC_kcache.cfg` has
+four: enough for three objects at once with one of them unnamed and held
+(create o1, open it, unlink it, create o2 at the name, create o3), but not
+for a rename after that (the review's example needs five). A third object
+needs four changes (two names: a third create needs an unlink first), so
+with three changes a third object adds nothing (283,685 states either
+way). Every red trace below uses one object and at most two changes
+(the longest, 8 states, `kcache_map_store_after_close` and
+`kcache_drop_before_change`), so the expiring and fixed configurations'
+three changes hold each trace with a change to spare, interleaved
+anywhere; behaviours that need a trace and two further changes are not
+covered there. No configuration, the fixed one included, checks a held
+unlinked third object together with an exchange or a replacing rename of
+two named objects (3 objects, 5 changes).
+
+### Known bugs and limitations
+
+Each test passes only if TLC reports `KernelServesCurrent` violated (small
+class, a second each). Lengths in states, the initial one included.
+
+| Variant | Bug or gap | The counterexample |
+|---|---|---|
+| `known_bugs/kcache_setflags_no_drop` | no drop after a chattr (before a104c9078; the 2026-10-17 note's first gap) | 4: lookup, create, `SETFLAGS` |
+| `known_bugs/kcache_writer_attr_timeout` | a writer answered with the configured timeout (before audit-races F1b), with `drop_at_open` | 7: lookup, create, writable open (the drop), getattr (kept), mmap, a store |
+| `known_bugs/kcache_drop_before_change` | `drop_at_open`'s drop made before the open changes dcfs's state, a GETATTR answered between | 8: lookup, create, the early drop, getattr (full timeout: not yet open for writing), the writable open, mmap, a store |
+| `limitations/kcache_map_store_cached_attrs` | gap 1, a store | 6: lookup, create (fields cached), writable open, mmap (the access time alone), a store |
+| `limitations/kcache_getattr_race` | gap 2 | 5: lookup, GETATTR of D sent (old fields), create (D's modify fields marked), the install |
+| `limitations/kcache_create_error` | gap 3a | 3: lookup (negative), a create that fails after its syscall |
+| `limitations/kcache_create_eexist` | gap 3b | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
+| `limitations/kcache_setattr_error` | gap 3c | 4: lookup, create, a setattr that fails after changing the size |
+| `limitations/kcache_map_store_after_close` | gap 4, 26.40b, with every fix | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
 
 ## The foreman model
 

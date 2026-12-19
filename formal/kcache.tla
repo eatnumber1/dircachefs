@@ -1,0 +1,587 @@
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+------------------------------- MODULE kcache --------------------------------
+(***************************************************************************)
+(* The kernel's caches between a client and dcfs (plan step 12.20a; russ, *)
+(* 2026-10-17: "this kind of subtle cache invalidation interaction with  *)
+(* the kernel needs to be part of the formal model"). README.md ("The     *)
+(* kernel cache model") explains it; this comment says what is in it.     *)
+(*                                                                         *)
+(* The kernel serves a client from its dentries (positive and negative)   *)
+(* and its inodes' attributes without asking dcfs. A stat asks only when *)
+(* a field it wants is marked stale (`inval_mask`) or the attribute       *)
+(* timeout has ended (fs/fuse/dir.c:fuse_update_get_attr), so staleness   *)
+(* is per field. The property (KernelServesCurrent): every field the      *)
+(* kernel would serve with no request, and every unexpired dentry, is     *)
+(* the backing's now. dcfs.tla shows that what dcfs's cache answers is    *)
+(* what the backing holds (CacheNeverWrong, ReplyObservable); here that is *)
+(* the starting assumption, standing in for 12.16's ideal filesystem      *)
+(* (12.16a has only the reading pin). dcfs's own attribute records are in *)
+(* the state for the one place it fails (26.40b): DcfsRecordsCurrent.     *)
+(*                                                                         *)
+(* `Gaps` turns on the client behaviours that today's code does not       *)
+(* handle, one limitation each; `Fixes` turns on the changes proposed for *)
+(* them. The real configurations have both empty: they check the code as *)
+(* it is, without the behaviours it gets wrong.                           *)
+(*                                                                         *)
+(* Timeouts: with `Expires` anything cached may expire at any step;      *)
+(* without it nothing does (an effectively infinite timeout, 26.40c).    *)
+(*                                                                         *)
+(* Abstractions:                                                           *)
+(*  - One directory D (an inode the kernel always holds) whose names are  *)
+(*    `Names`; objects never reused (ident.tla's; the handle-open test,   *)
+(*    test/qemu/guest/handle_open_test.cc, checks the kernel's side); no  *)
+(*    hard links. The link count is the kernel's own (drop_nlink).        *)
+(*  - Attribute fields in three groups, by how the kernel marks them      *)
+(*    stale: "A" the access time (fuse_invalidate_atime), "T" the modify  *)
+(*    group (mtime, ctime, size, blocks: FUSE_STATX_MODSIZE; a ctime-only *)
+(*    mark, fuse_update_ctime, comes only with changes of the ctime       *)
+(*    alone), "P" the mode and owners. Each holds a version; "A" never    *)
+(*    changes value here, it is only marked stale.                        *)
+(*  - A request is one step, but with "getattr_race" a GETATTR is two:   *)
+(*    dcfs's reply, then the kernel's install of it, which it skips if   *)
+(*    the inode's attr_version moved since it sent the request            *)
+(*    (fs/fuse/inode.c:fuse_change_attributes). One GETATTR in flight.    *)
+(*    LOOKUP's attributes are installed in the same step (the same race   *)
+(*    exists there; the same fixes cover it).                             *)
+(*  - A FUSE inode goes when its last reference does (inode_just_drop):   *)
+(*    its dentry, a writable open, a mapping, a GETATTR in flight. Its    *)
+(*    FORGET reaches dcfs in the same step (it can come later:            *)
+(*    handle_open_test's wait; that delays only ReconcileWritten).        *)
+(*  - One writable passthrough open per object; one mapping.             *)
+(*  - Not modelled: readdir, readdirplus, the lockless revalidation of an *)
+(*    entry racing a rename, xattr values and ACLs, RENAME_WHITEOUT,     *)
+(*    out-of-band changes.                                                *)
+(*                                                                         *)
+(* Kernel facts (Linux v7.3-rc7 and v6.12, fs/fuse unless named): dir.c   *)
+(* fuse_dentry_revalidate, fuse_lookup, create_new_entry and               *)
+(* fuse_atomic_open (a negative dentry dropped only on EEXIST, and no     *)
+(* fuse_dir_changed on an error), fuse_unlink, fuse_entry_unlinked (bumps *)
+(* attr_version), fuse_rename_common, fuse_dir_changed and                *)
+(* fuse_update_ctime (no bump), fuse_update_get_attr, fuse_do_setattr     *)
+(* (nothing on an error but EINTR); inode.c fuse_change_attributes,       *)
+(* fuse_change_attributes_common (clears inval_mask, sets i_time, bumps), *)
+(* fuse_reverse_inval_inode (bumps, marks every basic field); xattr.c     *)
+(* fuse_setxattr; ioctl.c fuse_fileattr_set (nothing); file.c fuse_open   *)
+(* (nothing), fuse_write_update_attr (bumps, MODSIZE); passthrough.c      *)
+(* fuse_passthrough_mmap (fuse_file_accessed: the access time alone);     *)
+(* fs/backing-file.c backing_file_mmap.                                   *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS
+    Names,        \* D's names
+    Objs,         \* object identities
+    MaxChanges,   \* bound on changes of the backing
+    Expires,      \* TRUE: anything cached may expire (finite timeouts)
+    Gaps,         \* the client behaviours today's code gets wrong that the
+                  \* configuration lets happen (GapKinds)
+    Fixes,        \* the proposed changes the configuration makes (FixKinds)
+    BugNoSetflagsDrop,    \* FS_IOC_SETFLAGS replies without dropping the
+                          \* kernel's attributes (before a104c9078)
+    BugWriterAttrTimeout, \* a file open for writing is answered with the
+                          \* configured attribute timeout, not zero
+                          \* (before audit-races F1b: AttrTimeoutFor)
+    BugDropBeforeChange,  \* "drop_at_open"'s drop sent before the open's
+                          \* change of dcfs's state, with replies answered
+                          \* between (only a dcfs serving more than one
+                          \* request at a time could: FixKinds)
+    Unknown       \* a model value: dcfs's record unknown
+
+GapKinds == {"map_store",              \* stores through a live mapping
+             "map_store_after_close",  \* and through one that outlived
+                                       \* its open (26.40b)
+             "getattr_race",           \* a GETATTR in flight across a
+                                       \* change
+             "create_error",           \* a create that fails after the
+                                       \* backing made the object (3a)
+             "create_eexist",          \* CreatedButNotCompleted's EEXIST
+             "setattr_error"}          \* a setattr that fails part way
+\* Each fix's notify_inval_inode comes after the change it covers (the
+\* backing call, dcfs's record and writer state: BeginWriting, phase 3)
+\* and before the reply. A drop before the change would let a GETATTR sent
+\* after it, answered before the change, install the old fields with the
+\* full timeout (known_bugs/kcache_drop_before_change). Today dcfs serves
+\* one request at a time, so no GETATTR is answered between a handler's
+\* steps; the order is still required of the code, for when serving is
+\* not single-threaded (row F1552). Only drop_at_open's order is checked
+\* (DropEarly). drop_after_change's and error_paths' drops are made in the
+\* step of the change they cover, so their order is assumed: one placed
+\* before the backing change would reopen getattr_race once serving is
+\* concurrent, and the model cannot show it.
+FixKinds == {"drop_at_open",       \* notify_inval_inode at a writable
+                                   \* open, after BeginWriting
+             "drop_after_change",  \* notify_inval_inode of every inode a
+                                   \* change made through dcfs touched,
+                                   \* after its phase 3
+             "error_paths"}        \* after a backing change, an error
+                                   \* reply drops what it changed: EEXIST
+                                   \* for a create, notify_inval_inode
+
+ASSUME /\ Gaps \subseteq GapKinds /\ Fixes \subseteq FixKinds
+
+D == "D"            \* the directory's inode
+NoObj == "none"     \* a name that holds nothing
+Neg == "neg"        \* a negative dentry
+NoDentry == "nodentry"
+NoMap == "nomap"
+Live == "live"
+Outlived == "outlived"
+
+Inodes == Objs \cup {D}
+Fields == {"T", "P"}          \* the fields with values
+AllMarks == {"A", "T", "P"}   \* every basic field, as a stale mark
+Fresh == [f \in Fields |-> 0]
+
+ASSUME /\ Names # {} /\ Objs # {}
+       /\ {D, NoObj, Neg, NoDentry} \cap Objs = {}
+
+Gap(g) == g \in Gaps
+Fix(x) == x \in Fixes
+\* A fix's drop made with the change it covers, in its place.
+Placed(x) == Fix(x) /\ ~(x = "drop_at_open" /\ BugDropBeforeChange)
+EarlyOpen == BugDropBeforeChange /\ Fix("drop_at_open")
+
+VARIABLES
+    bN,      \* bN[n]: the object D's name n holds on the backing, or NoObj
+    b,       \* b[i]: inode i's fields on the backing
+    used,    \* the objects made so far
+    dA,      \* dA[o]: dcfs's record of o's fields, or Unknown
+    written, \* written[o]: o had a writable open in this run and the kernel
+             \* has not forgotten it since (DirCacheFS::written_)
+    kE,      \* kE[n]: the kernel's dentry of n: an object, Neg or NoDentry
+    kEV,     \* kEV[n]: the dentry's timeout has not ended
+    kv,      \* kv[i]: the kernel's cached fields of inode i
+    kinv,    \* kinv[i]: its fields marked stale (fuse_inode's inval_mask)
+    kt,      \* kt[i]: its attribute timeout has not ended (i_time)
+    fly,     \* the GETATTR between dcfs's reply and the kernel's install,
+             \* a set of at most one [i, v, z (zero timeout), stale
+             \* (attr_version moved since it was sent)]
+    wOpen,   \* wOpen[o]: the client holds o open for writing (passthrough)
+    mapped,  \* mapped[o]: its writable MAP_SHARED mapping: NoMap, Live (its
+             \* open is still open) or Outlived
+    changes, \* changes of the backing so far (the bound)
+    early    \* with BugDropBeforeChange: the files whose open's drop was
+             \* made and whose open has not changed dcfs's state yet
+
+vars == <<bN, b, used, dA, written, kE, kEV, kv, kinv, kt, fly, wOpen,
+          mapped, changes, early>>
+
+Versions == 0..MaxChanges
+Values == [Fields -> Versions]
+
+TypeOK ==
+    /\ bN \in [Names -> Objs \cup {NoObj}]
+    /\ b \in [Inodes -> Values]
+    /\ used \subseteq Objs
+    /\ DOMAIN dA = Objs /\ \A o \in Objs : dA[o] = Unknown \/ dA[o] \in Values
+    /\ written \in [Objs -> BOOLEAN]
+    /\ kE \in [Names -> Objs \cup {Neg, NoDentry}]
+    /\ kEV \in [Names -> BOOLEAN]
+    /\ kv \in [Inodes -> Values]
+    /\ kinv \in [Inodes -> SUBSET AllMarks]
+    /\ kt \in [Inodes -> BOOLEAN]
+    /\ Cardinality(fly) <= 1
+    /\ fly \subseteq [i : Inodes, v : Values, z : BOOLEAN, stale : BOOLEAN]
+    /\ wOpen \in [Objs -> BOOLEAN]
+    /\ mapped \in [Objs -> {NoMap, Live, Outlived}]
+    /\ changes \in 0..MaxChanges
+    /\ early \subseteq Objs
+
+Init ==
+    /\ bN = [n \in Names |-> NoObj]
+    /\ b = [i \in Inodes |-> Fresh]
+    /\ used = {}
+    /\ dA = [o \in Objs |-> Unknown]
+    /\ written = [o \in Objs |-> FALSE]
+    /\ kE = [n \in Names |-> NoDentry]
+    /\ kEV = [n \in Names |-> FALSE]
+    /\ kv = [i \in Inodes |-> Fresh]
+    /\ kinv = [i \in Inodes |-> AllMarks]
+    /\ kt = [i \in Inodes |-> FALSE]
+    /\ fly = {}
+    /\ wOpen = [o \in Objs |-> FALSE]
+    /\ mapped = [o \in Objs |-> NoMap]
+    /\ changes = 0
+    /\ early = {}
+
+-----------------------------------------------------------------------------
+(* What each side holds.                                                   *)
+
+BEntry(n) == IF bN[n] = NoObj THEN Neg ELSE bN[n]
+Named(o) == \E n \in Names : bN[n] = o
+KValid(n) == kE[n] # NoDentry /\ kEV[n]
+
+\* What holds inode i in the kernel, given the next state's dentries, opens,
+\* mappings and GETATTR in flight. D always.
+Held(i, e, w, m, fl) ==
+    IF i = D THEN TRUE
+    ELSE \/ \E n \in Names : e[n] = i
+         \/ w[i] \/ m[i] # NoMap
+         \/ \E r \in fl : r.i = i
+
+\* The fields dcfs replies for inode i (DirCacheFS::Getattr, EntryFor):
+\* D's and an unrecorded object's from a statx, a recorded one's from its
+\* record (for a removed object, from the descriptor held across the
+\* removal: RequireAttrOrRemoved).
+Reply(i) == IF i # D /\ Named(i) /\ dA[i] # Unknown THEN dA[i] ELSE b[i]
+
+\* dcfs's record of o after it answers for o: filled if unknown
+\* (FillAttrs), never while o is open for writing (dcfs.tla's
+\* WritableOpenUnknown).
+Filled(o) ==
+    IF wOpen[o] THEN Unknown
+    ELSE IF dA[o] = Unknown /\ Named(o) THEN b[o]
+    ELSE dA[o]
+
+FillOf(i) == IF i = D THEN dA ELSE [dA EXCEPT ![i] = Filled(i)]
+
+\* dcfs's reply carries a zero attribute timeout for a file open for writing
+\* (DirCacheFS::AttrTimeoutFor).
+Zero(i) == i # D /\ wOpen[i] /\ ~BugWriterAttrTimeout
+
+\* dcfs's record after a change of o through dcfs (phase 3's read back,
+\* unknown while open for writing).
+Recorded(o, v) == IF wOpen[o] THEN Unknown ELSE v
+
+-----------------------------------------------------------------------------
+(* The kernel's attribute caches, as functions of the next state: `K` is a *)
+(* record [v, inv, t, fly] that each step transforms.                      *)
+
+KNow == [v |-> kv, inv |-> kinv, t |-> kt, fly |-> fly]
+
+\* attr_version of i moves (fuse_change_attributes_common,
+\* fuse_entry_unlinked, fuse_write_update_attr, fuse_reverse_inval_inode):
+\* a GETATTR of i in flight will not be installed.
+KBump(K, i) ==
+    [K EXCEPT !.fly = {IF r.i = i THEN [r EXCEPT !.stale = TRUE] ELSE r :
+                       r \in @}]
+
+\* fields `S` of i marked stale, attr_version left alone (fuse_dir_changed,
+\* fuse_update_ctime, fuse_invalidate_atime).
+KMark(K, i, S) == [K EXCEPT !.inv[i] = @ \cup S]
+
+\* A reply's fields installed (fuse_change_attributes_common): marks
+\* cleared, the timeout set (expired at once for a zero one), a bump.
+KInstall(K, i, v, z) ==
+    KBump([K EXCEPT !.v[i] = v, !.inv[i] = {}, !.t[i] = ~z], i)
+
+\* dcfs's notify_inval_inode of i, attributes only
+\* (fuse_reverse_inval_inode): every field stale, and a bump.
+KDrop(K, i) == KBump(KMark(K, i, AllMarks), i)
+
+\* KDrop of each of `I` where `cond`.
+KDropAllIf(K, I, cond) ==
+    IF ~cond THEN K
+    ELSE [K EXCEPT !.inv = [i \in Inodes |-> IF i \in I THEN AllMarks
+                                              ELSE @[i]],
+                   !.fly = {IF r.i \in I THEN [r EXCEPT !.stale = TRUE]
+                            ELSE r : r \in @}]
+
+-----------------------------------------------------------------------------
+(* Every step ends here: the kernel lets go of each inode nothing holds   *)
+(* any more (its attributes go with it), and dcfs, at its FORGET,         *)
+(* reconciles a written file's record (DirCacheFS::Forget,                *)
+(* ReconcileWritten).                                                     *)
+StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea) ==
+    LET gone == {o \in Objs : Held(o, kE, wOpen, mapped, fly)
+                              /\ ~Held(o, e, w, m, K.fly)}
+    IN /\ bN' = bn /\ b' = bb /\ used' = us
+       /\ dA' = [o \in Objs |-> IF o \in gone /\ wr[o] THEN bb[o] ELSE da[o]]
+       /\ written' = [o \in Objs |-> IF o \in gone THEN FALSE ELSE wr[o]]
+       /\ kE' = e /\ kEV' = ev
+       /\ kv' = K.v
+       /\ kinv' = [i \in Inodes |-> IF Held(i, e, w, m, K.fly) THEN K.inv[i]
+                                     ELSE AllMarks]
+       /\ kt' = [i \in Inodes |-> Held(i, e, w, m, K.fly) /\ K.t[i]]
+       /\ fly' = K.fly
+       /\ wOpen' = w /\ mapped' = m /\ changes' = ch /\ early' = ea
+
+Step(bn, bb, us, da, wr, e, ev, K, w, m, ch) ==
+    StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, early)
+
+KernelStep(e, ev, K) ==
+    Step(bN, b, used, dA, written, e, ev, K, wOpen, mapped, changes)
+
+\* A step of the kernel's attribute caches alone.
+CacheStep(K) == KernelStep(kE, kEV, K)
+
+\* A change of the backing through dcfs: its fields, dcfs's records, the
+\* kernel's caches after the reply.
+Change(bn, bb, us, da, e, ev, K) ==
+    Step(bn, bb, us, da, written, e, ev, K, wOpen, mapped, changes + 1)
+
+CanChange == changes < MaxChanges
+
+-----------------------------------------------------------------------------
+(* Requests the client's kernel sends, and what it does with the replies. *)
+
+\* A stat that needs dcfs: some field is stale or the timeout has ended.
+NeedsAsk(i) == kinv[i] # {} \/ ~kt[i]
+
+\* LOOKUP of n, when the kernel has no unexpired dentry of it: the entry
+\* and, for a positive one, its attributes installed; dcfs fills its record.
+Lookup(n) ==
+    /\ ~KValid(n)
+    /\ LET r == BEntry(n)
+       IN Step(bN, b, used, IF r \in Objs THEN FillOf(r) ELSE dA, written,
+               [kE EXCEPT ![n] = r], [kEV EXCEPT ![n] = TRUE],
+               IF r \in Objs THEN KInstall(KNow, r, Reply(r), Zero(r))
+               ELSE KNow,
+               wOpen, mapped, changes)
+
+\* GETATTR of an inode whose stat needs dcfs, in one step.
+Getattr(i) ==
+    /\ ~Gap("getattr_race")
+    /\ Held(i, kE, wOpen, mapped, fly) /\ NeedsAsk(i)
+    /\ Step(bN, b, used, FillOf(i), written, kE, kEV,
+            KInstall(KNow, i, Reply(i), Zero(i)), wOpen, mapped, changes)
+
+\* With "getattr_race": dcfs's reply, read now ...
+GetattrSend(i) ==
+    /\ Gap("getattr_race") /\ fly = {}
+    /\ Held(i, kE, wOpen, mapped, fly) /\ NeedsAsk(i)
+    /\ Step(bN, b, used, FillOf(i), written, kE, kEV,
+            [KNow EXCEPT !.fly = {[i |-> i, v |-> Reply(i), z |-> Zero(i),
+                                   stale |-> FALSE]}],
+            wOpen, mapped, changes)
+
+\* ... and the kernel's install of it, later, unless attr_version moved.
+GetattrInstall ==
+    \E r \in fly :
+       LET K == [KNow EXCEPT !.fly = {}]
+       IN CacheStep(IF r.stale THEN K ELSE KInstall(K, r.i, r.v, r.z))
+
+ExpireEntry(n) ==
+    /\ Expires /\ KValid(n)
+    /\ KernelStep(kE, [kEV EXCEPT ![n] = FALSE], KNow)
+
+ExpireAttrs(i) ==
+    /\ Expires /\ kt[i]
+    /\ CacheStep([KNow EXCEPT !.t[i] = FALSE])
+
+\* The kernel drops n's dentry (memory pressure, drop_caches); not one in
+\* use by an open file or a mapping.
+Evict(n) ==
+    /\ kE[n] # NoDentry
+    /\ kE[n] \in Objs => ~wOpen[kE[n]] /\ mapped[kE[n]] = NoMap
+    /\ KernelStep([kE EXCEPT ![n] = NoDentry], [kEV EXCEPT ![n] = FALSE],
+                  KNow)
+
+Walked(n, o) == KValid(n) /\ kE[n] = o /\ bN[n] = o
+
+\* With "drop_after_change": dcfs drops the kernel's attributes of every
+\* inode `I` the change touched, before it replies.
+AfterChange(K, I) == KDropAllIf(K, I, Placed("drop_after_change"))
+
+\* MKNOD or CREATE of n, looked up as negative: the kernel instantiates the
+\* reply and marks D's modify fields stale (create_new_entry,
+\* fuse_dir_changed: FUSE_STATX_MODDIR).
+Create(n, o) ==
+    /\ CanChange
+    /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj /\ o \notin used
+    /\ Change([bN EXCEPT ![n] = o], [b EXCEPT ![D].T = @ + 1],
+              used \cup {o}, [dA EXCEPT ![o] = Fresh],
+              [kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
+              AfterChange(KMark(KInstall(KNow, o, Fresh, FALSE), D, {"T"}),
+                          {D}))
+
+\* A create whose backing syscall made o but whose reply is an error:
+\* "create_error" any error but EEXIST (RecordNewChild's open of the new
+\* object failing), "create_eexist" CreatedButNotCompleted's EEXIST. The
+\* kernel drops its negative dentry on EEXIST only, and marks nothing of
+\* D's on an error. With "error_paths" dcfs replies EEXIST and drops D's
+\* attributes.
+CreateFails(n, o) ==
+    /\ CanChange
+    /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj /\ o \notin used
+    /\ \E eexist \in BOOLEAN :
+         /\ IF eexist THEN Gap("create_eexist") ELSE Gap("create_error")
+         /\ LET fixed == Fix("error_paths")
+                drops == eexist \/ fixed
+            IN Change([bN EXCEPT ![n] = o], [b EXCEPT ![D].T = @ + 1],
+                      used \cup {o}, dA,
+                      IF drops THEN [kE EXCEPT ![n] = NoDentry] ELSE kE,
+                      IF drops THEN [kEV EXCEPT ![n] = FALSE] ELSE kEV,
+                      KDropAllIf(KNow, {D}, Placed("error_paths")))
+
+\* UNLINK of n: o's ctime and D's modify fields change. The kernel marks
+\* D's stale, o's ctime stale with a bump (fuse_entry_unlinked), and leaves
+\* an expired negative dentry.
+Unlink(n, o) ==
+    /\ CanChange
+    /\ Walked(n, o)
+    /\ Change([bN EXCEPT ![n] = NoObj],
+              [b EXCEPT ![o].T = @ + 1, ![D].T = @ + 1], used,
+              [dA EXCEPT ![o] = Unknown],
+              [kE EXCEPT ![n] = Neg], [kEV EXCEPT ![n] = FALSE],
+              AfterChange(KMark(KBump(KMark(KNow, o, {"T"}), o), D, {"T"}),
+                          {D, o}))
+
+\* RENAME of n to m: the moved object's ctime, a replaced one's, D's
+\* modify fields. The kernel marks the moved one's ctime stale (no bump),
+\* the replaced one's with a bump, D's (fuse_rename_common), and moves the
+\* dentry.
+Rename(n, m, o) ==
+    /\ CanChange
+    /\ n # m /\ Walked(n, o) /\ KValid(m) /\ kE[m] = BEntry(m)
+    /\ LET old == bN[m]
+           touched == IF old = NoObj THEN {o} ELSE {o, old}
+           K1 == KMark(KMark(KNow, o, {"T"}), D, {"T"})
+           K2 == IF old = NoObj THEN K1 ELSE KBump(KMark(K1, old, {"T"}), old)
+       IN Change([bN EXCEPT ![m] = o, ![n] = NoObj],
+                 [i \in Inodes |-> IF i \in touched \cup {D}
+                                   THEN [b[i] EXCEPT !.T = @ + 1] ELSE b[i]],
+                 used,
+                 [x \in Objs |-> IF x \in touched THEN Unknown ELSE dA[x]],
+                 [kE EXCEPT ![m] = o, ![n] = NoDentry],
+                 [kEV EXCEPT ![m] = kEV[n], ![n] = FALSE],
+                 AfterChange(K2, touched \cup {D}))
+
+\* RENAME_EXCHANGE: both ctimes and D's; the kernel marks both and D's
+\* (no bump) and swaps the dentries.
+Exchange(n, m, o, p) ==
+    /\ CanChange
+    /\ n # m /\ Walked(n, o) /\ Walked(m, p)
+    /\ Change([bN EXCEPT ![m] = o, ![n] = p],
+              [b EXCEPT ![o].T = @ + 1, ![p].T = @ + 1, ![D].T = @ + 1],
+              used, [dA EXCEPT ![o] = Unknown, ![p] = Unknown],
+              [kE EXCEPT ![m] = o, ![n] = p],
+              [kEV EXCEPT ![m] = kEV[n], ![n] = kEV[m]],
+              AfterChange(KMark(KMark(KMark(KNow, o, {"T"}), p, {"T"}),
+                                D, {"T"}), {o, p, D}))
+
+\* The fields of o after a change of `S` (the ctime always changes).
+Changed(o, S) == [f \in Fields |-> IF f \in S THEN b[o][f] + 1 ELSE b[o][f]]
+
+HeldNow(o) == Held(o, kE, wOpen, mapped, fly)
+
+\* SETATTR changing `S`: the kernel installs the reply (fuse_do_setattr).
+Setattr(o) ==
+    /\ CanChange /\ HeldNow(o)
+    /\ \E S \in {{"T"}, {"T", "P"}} :
+         Change(bN, [b EXCEPT ![o] = Changed(o, S)], used,
+                [dA EXCEPT ![o] = Recorded(o, Changed(o, S))], kE, kEV,
+                KInstall(KNow, o, Changed(o, S), Zero(o)))
+
+\* "setattr_error": a SETATTR whose first backing call (the size) succeeds
+\* and a later one fails (backing.cc:SetAttr); dcfs replies the error and
+\* the kernel keeps what it had. With "error_paths" dcfs drops it.
+SetattrFails(o) ==
+    /\ CanChange /\ HeldNow(o) /\ Gap("setattr_error")
+    /\ Change(bN, [b EXCEPT ![o] = Changed(o, {"T"})], used,
+              [dA EXCEPT ![o] = Unknown], kE, kEV,
+              KDropAllIf(KNow, {o}, Placed("error_paths")))
+
+\* SETXATTR or REMOVEXATTR: the ctime; the kernel marks it stale.
+Setxattr(o) ==
+    /\ CanChange /\ HeldNow(o)
+    /\ Change(bN, [b EXCEPT ![o] = Changed(o, {"T"})], used,
+              [dA EXCEPT ![o] = Recorded(o, Changed(o, {"T"}))], kE, kEV,
+              AfterChange(KMark(KNow, o, {"T"}), {o}))
+
+\* FS_IOC_SETFLAGS or FS_IOC_FSSETXATTR: the ctime, and on xfs maybe
+\* setuid cleared; the kernel does nothing (fuse_fileattr_set), so dcfs
+\* drops its attributes before it replies (DirCacheFS::Ioctl,
+\* KernelCache::DropAttributes).
+SetFlags(o) ==
+    /\ CanChange /\ HeldNow(o)
+    /\ \E S \in {{"T"}, {"T", "P"}} :
+         Change(bN, [b EXCEPT ![o] = Changed(o, S)], used,
+                [dA EXCEPT ![o] = Recorded(o, Changed(o, S))], kE, kEV,
+                IF BugNoSetflagsDrop THEN KNow ELSE KDrop(KNow, o))
+
+\* OPEN of o for writing: the kernel keeps its attributes (fuse_open);
+\* dcfs makes its record unknown (BeginWriting). With "drop_at_open" dcfs
+\* drops the kernel's attributes before it replies.
+OpenW(n, o) ==
+    /\ Walked(n, o) /\ ~wOpen[o]
+    /\ EarlyOpen => o \in early
+    /\ StepE(bN, b, used, [dA EXCEPT ![o] = Unknown],
+             [written EXCEPT ![o] = TRUE], kE, kEV,
+             KDropAllIf(KNow, {o}, Placed("drop_at_open")),
+             [wOpen EXCEPT ![o] = TRUE], mapped, changes, early \ {o})
+
+\* A passthrough write: the modify fields; the kernel marks them stale
+\* with a bump (fuse_write_update_attr). Setuid and setgid are not the
+\* write's: the kernel removes them first, as the caller, with a SETATTR
+\* (backing_file_write_iter's file_remove_privs on the FUSE file, which
+\* fuse_setattr sends for ATTR_FORCE; dcfs answers it,
+\* DirCacheFS::Setattr), a Setattr step here; the backing write runs with
+\* dcfs's credentials (fs/fuse/backing.c's fb->cred, CAP_FSETID) and
+\* clears nothing.
+Write(o) ==
+    /\ CanChange /\ wOpen[o]
+    /\ Change(bN, [b EXCEPT ![o] = Changed(o, {"T"})], used, dA, kE, kEV,
+              KBump(KMark(KNow, o, {"T"}), o))
+
+\* mmap(MAP_SHARED, PROT_WRITE): the kernel marks the access time alone
+\* stale (fuse_file_accessed).
+Mmap(o) ==
+    /\ wOpen[o] /\ mapped[o] = NoMap
+    /\ Step(bN, b, used, dA, written, kE, kEV, KMark(KNow, o, {"A"}),
+            wOpen, [mapped EXCEPT ![o] = Live], changes)
+
+\* A store through the mapping ("map_store"; through one that outlived its
+\* open with "map_store_after_close"): the modify fields, no request.
+MapStore(o) ==
+    /\ CanChange /\ Gap("map_store")
+    /\ mapped[o] = Live
+       \/ (mapped[o] = Outlived /\ Gap("map_store_after_close"))
+    /\ Change(bN, [b EXCEPT ![o] = Changed(o, {"T"})], used, dA, kE, kEV,
+              KNow)
+
+Munmap(o) ==
+    /\ mapped[o] # NoMap
+    /\ Step(bN, b, used, dA, written, kE, kEV, KNow, wOpen,
+            [mapped EXCEPT ![o] = NoMap], changes)
+
+\* The last RELEASE (at close(2), with a mapping too): dcfs records the
+\* fields it reads as current (EndWriting, RecordWrittenAttrs).
+ReleaseW(o) ==
+    /\ wOpen[o]
+    /\ Step(bN, b, used,
+            [dA EXCEPT ![o] = IF Named(o) THEN b[o] ELSE Unknown],
+            written, kE, kEV, KNow, [wOpen EXCEPT ![o] = FALSE],
+            [mapped EXCEPT ![o] = IF @ = Live THEN Outlived ELSE @], changes)
+
+\* With BugDropBeforeChange, "drop_at_open"'s drop is made as a step of its
+\* own, before the open changes dcfs's state (OpenW then requires it), and
+\* other requests may be answered between.
+DropEarly(n, o) ==
+    /\ EarlyOpen /\ Walked(n, o) /\ ~wOpen[o] /\ o \notin early
+    /\ StepE(bN, b, used, dA, written, kE, kEV, KDrop(KNow, o), wOpen,
+             mapped, changes, early \cup {o})
+
+Next ==
+    \/ \E n \in Names : Lookup(n) \/ ExpireEntry(n) \/ Evict(n)
+    \/ \E n \in Names, o \in Objs : DropEarly(n, o)
+    \/ \E i \in Inodes : Getattr(i) \/ GetattrSend(i) \/ ExpireAttrs(i)
+    \/ GetattrInstall
+    \/ \E n \in Names, o \in Objs :
+          Create(n, o) \/ CreateFails(n, o) \/ Unlink(n, o) \/ OpenW(n, o)
+    \/ \E n, m \in Names, o \in Objs : Rename(n, m, o)
+    \/ \E n, m \in Names, o, p \in Objs : Exchange(n, m, o, p)
+    \/ \E o \in Objs :
+          \/ Setattr(o) \/ SetattrFails(o) \/ Setxattr(o) \/ SetFlags(o)
+          \/ Write(o) \/ Mmap(o) \/ MapStore(o) \/ Munmap(o) \/ ReleaseW(o)
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* Properties.                                                             *)
+
+\* What the kernel serves with no request is the backing's now: an
+\* unexpired dentry, positive or negative, and each field with a value of
+\* each inode it holds that is not marked stale while its timeout lasts (a
+\* statx asking for that field alone is served it: fuse_update_get_attr).
+KernelServesCurrent ==
+    /\ \A n \in Names : KValid(n) => kE[n] = BEntry(n)
+    /\ \A i \in Inodes, f \in Fields :
+          kt[i] /\ f \notin kinv[i] => kv[i][f] = b[i][f]
+
+\* dcfs's records of named objects are unknown or current (dcfs.tla's
+\* CacheNeverWrong, where this model has more: mappings).
+DcfsRecordsCurrent ==
+    \A o \in Objs : Named(o) /\ dA[o] # Unknown => dA[o] = b[o]
+
+=============================================================================
