@@ -14,7 +14,7 @@ exports_files([
     ".claude/settings.json",  # //tools/agents:bash_guard_test
     ".clang-tidy",  # //tools:style_checks_test (25.21)
     ".github/ci/collect-logs.sh",  # //tools:collect_logs_test (26.22)
-    ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test
+    ".github/ci/filter_lcov.sh",  # .github/ci/coverage.sh
     ".github/ci/noisy.sh",  # //tools:noisy_verdicts_test
     ".github/ci/prepare.sh",
     ".github/ci/trim-disk-cache.sh",  # //tools:trim_disk_cache_test

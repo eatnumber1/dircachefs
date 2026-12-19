@@ -22,11 +22,6 @@
 # come from.
 # shrink-only: bars:1 prefix=gap:
 
-# premerge.py: the pre-merge record of a lane's passing run, consulted by the
-# merge gate.
-premerge | tools/agents/premerge.py | - | -
-gap: premerge | no model: no formal/ file mentions premerge, and MergeTrace.tla replays merge_lane.py runs, not the records premerge.py writes
-
 # The dcfs daemon (dcfs/): the write-through protocol, then what the other
 # models of formal/ cover of the same directory. dcfs.tla's wait and retry of
 # an unlink or rename whose phase 1 does not verify (U_wait, R_wait; P6-S1)

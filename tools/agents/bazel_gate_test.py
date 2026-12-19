@@ -976,7 +976,7 @@ class ExecLoopTest(unittest.TestCase):
         source = pathlib.Path(bash_guard.bazel_gate.__file__).resolve().parent
         self.gate_dir = self.root / "gate"
         self.gate_dir.mkdir()
-        for name in ("bazel_gate.py", "premerge.py", "test_graph.py"):
+        for name in ("bazel_gate.py",):
             copy = self.gate_dir / name
             shutil.copy(source / name, copy)
             copy.chmod(0o755)

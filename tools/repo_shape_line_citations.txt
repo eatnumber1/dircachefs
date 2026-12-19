@@ -100,6 +100,5 @@ docs/rules/style/statusbuilder.md 11
 docs/rules/style/tla-conventions.md 1
 docs/testing.md 1
 formal/flight_recorder.tla 1
-tools/agents/README.md 1
 tools/mutation/README.md 17
 tools/stress_phase.cc 1

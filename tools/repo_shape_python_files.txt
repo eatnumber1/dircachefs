@@ -48,11 +48,6 @@ tools/agents/followups.py
 tools/agents/followups_test.py
 tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
-tools/agents/premerge.py
-tools/agents/premerge_set_test.py
-tools/agents/premerge_test.py
-tools/agents/testonly/python_script.py
-tools/agents/testonly/python_script_test.py
 tools/approved_macros.py
 tools/approved_macros_test.py
 tools/backing_syscalls_users.py
@@ -160,9 +155,6 @@ tools/totw_citations_test.py
 //tools/agents:bazel_gate_lib
 //tools/agents:followups_lib
 //tools/agents:gate_adversary_lib
-//tools/agents:premerge_lib
-//tools/agents:python_script
-//tools/agents:test_graph_lib
 //tools/badges:badge_json
 //tools/badges:badge_json_lib
 //tools/dedup:ir_dups

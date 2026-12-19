@@ -1689,10 +1689,9 @@ class EntryPointTest(unittest.TestCase):
     def test_a_module_the_hook_imports_that_does_not_import_leaves_it(
             self):
         # F1132: the hook runs the main checkout's copy, so a dirty or
-        # half-edited bazel_gate, premerge or test_graph there must not
-        # make every Bash call in every lane refuse: the rules that need no
-        # import stay in force.
-        for module in ("bazel_gate", "premerge", "test_graph"):
+        # half-edited bazel_gate there must not make every Bash call in
+        # every lane refuse: the rules that need no import stay in force.
+        for module in ("bazel_gate",):
             allowed = self.run_with_broken(module, "git status")
             self.assertEqual((allowed.returncode, allowed.stderr), (0, ""),
                              module)
@@ -1724,13 +1723,12 @@ class EntryPointTest(unittest.TestCase):
     def test_a_module_that_exits_at_import_leaves_the_hook_judging(self):
         for command, code in (("git status", 0), ("pkill -f bazel", 2)):
             done = self.run_with_broken(
-                "test_graph", command, "import sys\nsys.exit(0)\n")
+                "bazel_gate", command, "import sys\nsys.exit(0)\n")
             self.assertEqual(done.returncode, code, command)
 
-    # F1132: when bazel_gate, premerge or test_graph fails to import, the
-    # refusal names the module.
+    # F1132: when bazel_gate fails to import, the refusal names the module.
     def test_without_bazel_gate_an_ungated_bazel_is_refused_naming_it(self):
-        for module in ("bazel_gate", "premerge", "test_graph"):
+        for module in ("bazel_gate",):
             done = self.run_with_broken(module, "bazel test //x")
             self.assertEqual(done.returncode, 2, module)
             self.assertIn("rule-parallelism-and-budget", done.stderr, module)

@@ -2374,7 +2374,6 @@ py_test(
         "$(locations //dcfs:all_cxx_sources)",
         "$(locations //dcfs/testonly:all_cxx_sources)",
         "$(locations //test/qemu:all_cxx_sources)",
-        "$(locations //tools/agents:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/mutation:all_cxx_sources)",
         "$(locations //tools/warnings:all_cxx_sources)",
@@ -2389,7 +2388,6 @@ py_test(
         "//dcfs:all_cxx_sources",
         "//dcfs/testonly:all_cxx_sources",
         "//test/qemu:all_cxx_sources",
-        "//tools/agents:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/mutation:all_cxx_sources",
         "//tools/warnings:all_cxx_sources",
@@ -2547,7 +2545,7 @@ cc_test(
     ],
 )
 
-# What the tests of this package and tools/agents need to know about the
+# What the tests of this package need to know about the
 # tests, built by Bazel before they run, so they query no test graph of their
 # own: the targets of the repository that the tests reach (--noimplicit_deps
 # keeps out the toolchains), then the test targets themselves. The roots are
@@ -2576,19 +2574,17 @@ GRAPH_WITHOUT_CHECKOUT = (
     "-e 's|\\( name=\"generator_location\" value=\"\\)[^\"]*/|\\1|' $< > $@"
 )
 
-# The file keeps the name the query had: tools/agents/bazel_gate.py opens
-# bazel-bin/tools/test_graph by its path.
+# The file keeps the name the query had: bazel-bin/tools/test_graph
+# (test_needs_test checks it).
 genrule(
     name = "test_graph_without_checkout",
     srcs = [":test_graph_query"],
     outs = ["test_graph"],
     cmd = GRAPH_WITHOUT_CHECKOUT,
-    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
 )
 
 genquery(
     name = "test_list",
-    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
     expression = "tests(set(%s))" % " ".join(TEST_ROOTS),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
@@ -4070,7 +4066,6 @@ TREE_CHECKS = [
     "//formal:dcfs_modules_test",
     "//formal/spec_check:spec_check_test",
     "//tools/agents:bash_guard_test",
-    "//tools/agents:premerge_set_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",

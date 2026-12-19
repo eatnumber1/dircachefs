@@ -26,11 +26,10 @@ shared on 2026-10-18.
   reporting, it runs the tiers its brief names (usually `--config=fast` for
   the affected packages plus `//tools/...`, and `--config=presubmit` for the
   affected targets); the coverage run is CI's unless the brief asks. That is
-  the loop and the report, not the pre-merge tier: before the merge, the lane
-  runs `bazel test --config=presubmit //...` whole, with no hand-picked
-  targets, through `tools/agents/bazel_gate.py`, and `merge_lane` refuses a
-  merge without its record
-  ([broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
+  the loop and the report, not what lands a change: the history gate runs
+  every test of the tree at the tip, with no hand-picked targets (`AGENTS.md`,
+  "How a change lands", item 5;
+  [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
   test-tier rows describe the tiers, not this loop
   ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
 - The edit loop checks style with

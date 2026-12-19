@@ -130,9 +130,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   per-lane command caps stay (russ, 2026-10-31).
   [process](/docs/rules/process/parallelism-and-budget.md)
 - Every Bazel invocation in the repository's tools, CI and tests goes through
-  the Bazel wrapper, so its disk-space check and the pre-merge record hold
-  (russ, 2026-10-31: "Ok to your rule", relayed by Main; the queue was deleted
-  by russ, 2026-12-19).
+  the Bazel wrapper, so its disk-space check holds (russ, 2026-10-31: "Ok to
+  your rule", relayed by Main; the queue was deleted by russ, 2026-12-19).
   [process](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a

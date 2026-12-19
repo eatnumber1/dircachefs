@@ -51,9 +51,9 @@ try:
     BAZEL_GATE_FAILURE = None
 except (Exception, SystemExit) as error:  # F1132: a broken module
     # The hook runs the main checkout's copy, so a dirty or half-edited
-    # main checkout whose bazel_gate or a module it imports (premerge,
-    # test_graph) does not import would make the hook fail, and with
-    # onFailure block every Bash call in every lane is refused. Every rule
+    # main checkout whose bazel_gate does not import would make the hook
+    # fail, and with onFailure block every Bash call in every lane is
+    # refused. Every rule
     # that needs no import stays in force instead, and a Bazel command
     # outside the wrapper is refused naming this failure. The stand-in knows
     # no startup syntax and no free command.
@@ -1253,8 +1253,8 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
         elif is_bazel(simple):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
-            # --config=remote needs the wrapper too: its disk check and its
-            # pre-merge record are for every command that may run an action.
+            # --config=remote needs the wrapper too: its disk check is for
+            # every command that may run an action.
             if (wrapped is None and bazel_command(simple)[0]
                     not in bazel_gate.NO_ACTION):
                 note, fix = "", "use `python3 -I %s bazel ...`." % BAZEL_GATE

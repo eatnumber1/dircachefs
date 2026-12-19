@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Supervises a Bazel client: the disk check, signal forwarding, the record.
+"""Supervises a Bazel client: the disk check and signal forwarding.
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
 A command that may run an action is refused while the output base's disk is
@@ -10,9 +10,7 @@ SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
 a `bazel run`'s program it runs itself, and a signal before the program may
 start cancels the program (exit 128+N).
 The disk check is always on: no environment variable or argument turns it
-off (russ, F214, "no escape hatch"). The pre-merge command
-(premerge.COMMAND) is also supervised, so that its result can be recorded
-(tools/agents/README.md, "The pre-merge record").
+off (russ, F214, "no escape hatch").
 """
 
 import argparse
@@ -24,12 +22,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-
-# python3 -I leaves the script's directory off sys.path:
-# https://docs.python.org/3/using/cmdline.html#cmdoption-I
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import premerge  # noqa: E402
-import test_graph  # noqa: E402
 
 
 # The commands that run no action and start no compile or test worker, read
@@ -150,60 +142,6 @@ def exec_loop(executable, environ):
             "it by path (for example /usr/bin/bazel)." % (found, why))
 
 
-def affected_tests(bazel, root, changed):
-    """The tests of the presubmit tier that read the changed files:
-    test_graph.TestGraph.tests_reading over the same two genquery outputs
-    (//tools:test_graph, //tools:test_list), so that this and the merge cannot
-    disagree about what a change reaches. Bazel builds them and says where:
-    `bazel info bazel-bin` is the directory that holds their output files
-    (`bazel help info`: "each should be one of the keys (e.g. "bazel-bin")",
-    and only its value is printed). A failure to know is a
-    premerge.CoverageError, never an empty set.
-
-    `bazel(args, capture)`: runs Bazel with the lane's startup options and
-    returns (exit status, stdout).
-    """
-    status, _ = bazel(["build", "//tools:test_graph", "//tools:test_list"],
-                      False)
-    if status != 0:
-        raise premerge.CoverageError(
-            "bazel build of the test graph exited with status %d" % status)
-    status, out = bazel(["info", "bazel-bin"], True)
-    if status != 0 or not out.strip():
-        raise premerge.CoverageError(
-            "bazel info bazel-bin exited with status %d" % status)
-    directory = os.path.join(out.strip(), "tools")
-    try:
-        graph = test_graph.TestGraph.load(
-            os.path.join(directory, "test_graph"),
-            os.path.join(directory, "test_list"))
-        packages = {}
-        labels = [test_graph.label_of(root, path, "HEAD", packages)
-                  for path in changed]
-    except test_graph.Refusal as refusal:
-        raise premerge.CoverageError(str(refusal))
-    tier = set(graph.presubmit_tests())
-    return [t for t in graph.tests_reading(labels) if t in tier]
-
-
-def diff_coverage(run, executable, startup, spawn):
-    """Runs the diff-coverage step of `run` (premerge.Run.cover) with Bazel's
-    `startup` options, through `spawn(command, capture)`, which returns (exit
-    status, output). Prints what it found and returns the status the command
-    exits with: 0 for an answer that clears the merge (the step has no C++ to
-    check, or the tool said ok), else 1."""
-    def bazel(args, capture):
-        # `test` prints its output on stderr; `info` is read from stdout, and
-        # a startup warning on stderr is not a part of the path.
-        return spawn([executable] + startup + args, capture and (
-            "all" if args[0] == "test" else "stdout"))
-
-    part, message = run.cover(
-        bazel, lambda changed: affected_tests(bazel, run.root, changed))
-    print("bazel_gate: diff coverage: " + message, file=sys.stderr)
-    return 0 if part["verdict"] in ("none", "ok") else 1
-
-
 def startup_end(argv):
     """Returns the command boundary, or None for ambiguous startup syntax."""
     i = 0
@@ -273,22 +211,11 @@ def main(argv):
                   file=sys.stderr)
             return 1
 
-    class Cancelled(Exception):
-        """Unwinds the pre-merge run when a signal comes between clients."""
-
-    # The gate stays to write the record once Bazel has exited.
-    recorded = premerge.is_premerge_command(bazel_args)
-    bep_directory = tempfile.mkdtemp(prefix="dcfs-bep-") if recorded else None
     try:
         child = None
         # A signal that comes while no client exists yet waits here, and is
         # sent to the client once it is bound.
         pending = []
-        # Whether another client may start: a pre-merge run whose client has
-        # not failed runs the coverage step's, one after the other. A signal
-        # between two of them would be lost on the exited `child`, so it
-        # cancels the run instead.
-        more = recorded
         # A `bazel run` whose program the wrapper runs is `building` until
         # the program may start; a signal then is kept in `cancels`, and no
         # program follows it (README, bazel_gate). Handlers run in the main
@@ -307,35 +234,6 @@ def main(argv):
                 pending.append(signum)
                 return
             child.send_signal(signum)
-            if child.returncode is None:
-                return
-            # send_signal does nothing once the client has exited: after
-            # the last client's child.wait() returned, until the handlers
-            # are restored, the signal is lost (README).
-            if more:
-                raise Cancelled(signum)
-
-        def spawn(command, capture):
-            """Runs one Bazel command of the coverage step as the client
-            was, so that a signal reaches it; returns (status, output).
-            `capture`: False, "stdout" (stderr passes through) or "all"."""
-            nonlocal child
-            # A signal while one starts waits in `pending`, as for the
-            # presubmit client, and `child` is reset so that it never names
-            # the client that has already exited.
-            child = None
-            process = subprocess.Popen(
-                command, close_fds=True,
-                stdout=subprocess.PIPE if capture else None,
-                stderr=subprocess.STDOUT if capture == "all" else None,
-                text=True)
-            child = process
-            for signum in pending:
-                child.send_signal(signum)
-            pending.clear()
-            output, _ = process.communicate()
-            code = process.returncode
-            return code if code >= 0 else 128 - code, output or ""
 
         # https://docs.python.org/3/library/signal.html#signal.signal
         # Unknown native handlers are reported as None, not restorable values.
@@ -346,12 +244,6 @@ def main(argv):
                 handlers.callback(signal.signal, signum,
                                   previous if previous is not None
                                   else signal.SIG_DFL)
-            run = None
-            bep_path = None
-            if recorded:
-                run = premerge.Run(os.getcwd(),
-                                   premerge.dashboard_dir(os.environ))
-                bep_path = os.path.join(bep_directory, "bep.json")
             client = list(bazel_args)
             script = None
             if building:
@@ -370,10 +262,6 @@ def main(argv):
                                       "run.sh")
                 end = client.index("--") if "--" in client else len(client)
                 client[end:end] = ["--script_path=%s" % script]
-            if recorded:
-                # The command has no `--`: a flag appended at the end is a
-                # flag of Bazel's.
-                client.append("%s=%s" % (premerge.BUILD_EVENT_FLAG, bep_path))
             # Popen's close_fds keeps descriptors of the gate out of a Bazel
             # server that outlives the client.
             # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
@@ -384,19 +272,6 @@ def main(argv):
                     child.send_signal(signum)
                 pending.clear()
                 status = child.wait()
-                more = more and status == 0
-            if run is not None:
-                # Popen returns -N for a client killed by signal N; as
-                # below.
-                status = status if status >= 0 else 128 - status
-                print("bazel_gate: " + run.finish(status, bep_path),
-                      file=sys.stderr)
-                more = more and run.recorded
-                if more:
-                    status = diff_coverage(
-                        run, executable, bazel_args[:startup_end(bazel_args)],
-                        spawn)
-                    more = False
             if script is not None and status != 0:
                 # A failed build runs no program, so `building` stays set and
                 # every signal up to here is in `cancels`.
@@ -416,18 +291,11 @@ def main(argv):
                         child.send_signal(signum)
                     pending.clear()
                     status = child.wait()
-    except Cancelled as error:
-        # Bash Exit Status: a signal N maps to 128+N.
-        # https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html
-        return 128 + error.args[0]
     except (OSError, ValueError) as error:
         print("bazel_gate: %s: %s" % (executable, error), file=sys.stderr)
         return 1
-    finally:
-        if bep_directory is not None:
-            shutil.rmtree(bep_directory, ignore_errors=True)
     # Popen returns -N for a client killed by signal N; Bash maps it to 128+N
-    # as above.
+    # (https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html).
     return status if status >= 0 else 128 - status
 
 

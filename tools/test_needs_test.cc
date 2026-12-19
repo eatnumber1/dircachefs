@@ -2381,8 +2381,7 @@ fs::path XfstestsTests() {
 // of the macro call, so a test that read it would have its lane in its cache
 // key. The build cuts the first out and the second down to the file's name
 // and line, which is what ReadGuestGraph's readers compare.
-// tools/agents/bazel_gate.py (affected_tests) builds //tools:test_graph and
-// opens bazel-bin/tools/test_graph by that path, so the file keeps the name.
+// The file is bazel-bin/tools/test_graph, so it keeps the name of the query.
 TEST(GraphFilesTest, TheTestGraphKeepsItsPath) {
   EXPECT_THAT(dcfs::RequiredVariable("TEST_GRAPH"),
               testing::EndsWith("tools/test_graph"));

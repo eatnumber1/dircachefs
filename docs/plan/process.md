@@ -815,14 +815,13 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
   - Shut down agents, background loops and Bazel servers that are no longer
     needed.
 **Every Bazel invocation in the repository's tools, CI and tests goes through
-the Bazel wrapper, so its disk-space check and the pre-merge record hold.** A
+the Bazel wrapper, so its disk-space check holds.** A
 script or tool that runs Bazel runs it as
 `python3 -I tools/agents/bazel_gate.py bazel ...`: the wrapper refuses a
 command that may run an action while the output base's disk is short of space
-(F1109), and it writes the record of the pre-merge run that the merge reads.
-It queues nothing and limits nothing (russ, 2026-12-19: "Delete the queue.";
-"Keep it mandatory"). The check is always on: it has no switch (F214), so a CI
-runner runs the same commands under it.
+(F1109). It queues nothing and limits nothing (russ, 2026-12-19: "Delete the
+queue."; "Keep it mandatory"). The check is always on: it has no switch (F214),
+so a CI runner runs the same commands under it.
 
 A program that runs Bazel plain is a client nothing covers. The check reads the
 command position of a shell or workflow line and the first element of a Python
@@ -832,8 +831,8 @@ lists the files that run Bazel another way, each with its reason; the list only
 shrinks.
 
 Reasoning: a client outside the wrapper skips the disk check that keeps a full
-output base from failing every run with ENOSPC (F1109), and its pre-merge run
-leaves no record. The check names each such file and line.
+output base from failing every run with ENOSPC (F1109). The check names each
+such file and line.
 
 russ, 2026-10-31: "Ok to your rule" (relayed by Main, which had the proposal
 from the orchestrator on 2026-10-31).
@@ -1063,11 +1062,10 @@ for the rule is recorded there and not here.
     reporting, it runs the tiers its brief names (usually `--config=fast` for
     the affected packages plus `//tools/...`, and `--config=presubmit` for the
     affected targets); the coverage run is CI's unless the brief asks. That is
-    the loop and the report, not the pre-merge tier: before the merge, the lane
-    runs `bazel test --config=presubmit //...` whole, with no hand-picked
-    targets, through `tools/agents/bazel_gate.py`, and `merge_lane` refuses a
-    merge without its record
-    ([broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
+    the loop and the report, not what lands a change: the history gate runs
+    every test of the tree at the tip, with no hand-picked targets (`AGENTS.md`,
+    "How a change lands", item 5;
+    [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
     test-tier rows describe the tiers, not this loop
     ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
   - The edit loop checks style with
@@ -1270,23 +1268,11 @@ zero, missing, an error, all filtered, didn't run), and each of them yields "no
 answer", never a pass.
 
 `mechanized: none`: the rule's scope is every verdict, and a check covers one
-verdict each; only checks that exist today are listed under it. One exists: the
-evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`;
-`tools/agents/README.md`, "The pre-merge record"). It
-refuses an empty listing, results that are not the listing (a cached result
-counts as a result: "Executed 0 out of 19 tests: 19 tests pass" is 19), a
-record without its completion marker, a record of another tree and a record it
-cannot read, each with its own test in `premerge_test`.
-For a merge that changes C++ it also refuses the diff-coverage part of the
-record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
-(`coverage_missing`), one taken on another tree (`coverage_stale`), one whose
-range does not start at the merge base of main and the tip
-(`coverage_stale_base`), a changed non-test `.cc` that the report has no record
-of (`no_lcov_record`), uncovered changed lines (`uncovered`), a tool or run
-error (`coverage_error`) and deferred coverage, which has no verifier yet
-(`coverage_deferred`). Its refusal message names this file and the shape. One
-more exists. The CI test driver (`//tools:ci_test_driver`) exits 1 when the
-listing of a shard fails or is empty, and never runs `bazel test` on it
+verdict each; only checks that exist today are listed under it. One exists
+(the evidence check of the pre-merge record went with that record, russ,
+2026-12-19: "Delete it"). The CI test driver (`//tools:ci_test_driver`) exits
+1 when the listing of a shard fails or is empty, and never runs `bazel test` on
+it
 (`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). The
 planned check is F230 (test_first: zero selected targets is no answer). Each
 check's failure message names this file.

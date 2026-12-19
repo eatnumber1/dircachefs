@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -9,27 +8,8 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The test graph of the build and the label of a changed file: what the
-# coverage step of the gate asks for the tests a change reaches.
-py_library(
-    name = "test_graph_lib",
-    srcs = ["test_graph.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":premerge_lib"],
-)
-
-py_test(
-    name = "test_graph_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["test_graph_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":test_graph_lib"],
-)
-
 # Test helpers that attack a gate with the states it must refuse (F797); the
-# test uses toy gates that fail open in the ways the api-audit found.
+# test uses toy gates that fail open in the ways a gate can.
 py_library(
     name = "gate_adversary_lib",
     srcs = ["gate_adversary.py"],
@@ -55,8 +35,8 @@ py_test(
     shard_count = 4,
     srcs = [
         "bazel_gate_test.py",
-        # Bazel's test sharding, shared with api_credit_model_test; no new
-        # library, as Python is frozen (docs/rules/style/freeze-python.md).
+        # Bazel's test sharding; no new library, as Python is frozen
+        # (docs/rules/style/freeze-python.md).
         "testonly/test_shards.py",
     ],
     main = "bazel_gate_test.py",
@@ -73,73 +53,6 @@ py_library(
     srcs = ["bazel_gate.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    # test_graph's TestGraph: the affected tests of the coverage step are its
-    # `tests_reading`, not a second query.
-    deps = [
-        ":premerge_lib",
-        ":test_graph_lib",
-    ],
-)
-
-# The pre-merge tier: the command bazel_gate.py recognises, the record it writes
-# and the merge once read. See README.md in this directory, "The pre-merge
-# record".
-py_library(
-    name = "premerge_lib",
-    srcs = ["premerge.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_test(
-    name = "premerge_test",
-    size = "small",
-    # The coverage tests make many repositories: 60 s ("short") is too close.
-    timeout = "moderate",
-    srcs = ["premerge_test.py"],
-    # bazel_gate.py runs as a process, as in production; the README's flag
-    # table is checked against premerge.py. The coverage step is run against
-    # real git repositories with the real diff-coverage check, the filter of
-    # coverage.sh and the exemption table, and its commands are compared with
-    # the ones CI has (ci.yml).
-    data = [
-        "README.md",
-        "bazel_gate.py",
-        "//:.github/ci/filter_lcov.sh",
-        "//:.github/workflows/ci.yml",
-        "//:docs/coverage.md",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":bazel_gate_lib",
-        ":premerge_lib",
-        ":python_script",
-        "//tools/diff_coverage:diff_coverage_lib",
-    ],
-)
-
-# The set `bazel test --config=presubmit //...` runs, over the real test graph
-# (//tools:test_graph, //tools:test_list); README.md, "The pre-merge record".
-py_test(
-    name = "premerge_set_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["premerge_set_test.py"],
-    args = [
-        "bazelrc=$(rootpath //:.bazelrc)",
-        "graph=$(rootpath //tools:test_graph)",
-        "list=$(rootpath //tools:test_list)",
-    ],
-    data = [
-        "//:.bazelrc",
-        "//tools:test_graph",
-        "//tools:test_list",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":bazel_gate_lib",
-        ":test_graph_lib",
-    ],
 )
 
 # PreToolUse hook on Bash and Monitor that refuses the commands our process
@@ -183,49 +96,6 @@ py_test(
     ],
 )
 
-# What a fake program written in Python is run through (testonly/py_fake.cc):
-# no `#!` line, which holds 256 bytes, names the interpreter.
-cc_binary(
-    name = "py_fake",
-    testonly = True,
-    srcs = ["testonly/py_fake.cc"],
-    deps = [
-        "//dcfs:syscalls",
-        "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The helper that installs a fake program written in Python, and the launcher
-# it runs through, which testonly/python_script.py finds beside the helper in
-# the runfiles tree (../py_fake).
-py_library(
-    name = "python_script",
-    testonly = True,
-    srcs = ["testonly/python_script.py"],
-    data = [":py_fake"],
-    imports = ["testonly"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_test(
-    name = "python_script_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["testonly/python_script_test.py"],
-    main = "testonly/python_script_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":bazel_gate_lib",
-        ":python_script",
-    ],
-)
-
 # The follow-up rows' reader, which //tools:repo_shape still imports (the
 # exceptions' `closes` check). Kept for that, not as process tooling.
 py_library(
@@ -248,13 +118,6 @@ py_test(
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
-    visibility = ["//tools:__pkg__"],
-)
-
-# The C++ sources of this package, for //tools:approved_macros_test.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob(["testonly/**/*.cc"]),
     visibility = ["//tools:__pkg__"],
 )
 

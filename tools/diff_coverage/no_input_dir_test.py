@@ -33,8 +33,7 @@ SKIPPED_DIRS = {".git", ".logs", ".review", "lanes", "third_party",
                 "node_modules", "plan", "formal"}
 # These tests make a fixture tree that has the directory (to show that the
 # tool leaves it alone) or hold the pattern itself.
-ALLOWED = {"tools/agents/premerge_test.py",
-           "tools/diff_coverage/diff_coverage_run_test.py",
+ALLOWED = {"tools/diff_coverage/diff_coverage_run_test.py",
            "tools/diff_coverage/no_input_dir_test.py"}
 
 

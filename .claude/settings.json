@@ -9,7 +9,6 @@
       "Read(~/Sources/systemd/**)",
       "Read(~/Sources/zfs/**)",
       "Read(~/Sources/qemu/**)",
-      "Read(~/.cache/dcfs-dashboard/**)",
       "Bash(crontab -l)",
       "Bash(gh run watch *)",
       "Bash(findmnt *)",
@@ -29,8 +28,7 @@
       "Edit(~/Sources/liburing/**)",
       "Edit(~/Sources/systemd/**)",
       "Edit(~/Sources/zfs/**)",
-      "Edit(~/Sources/qemu/**)",
-      "Edit(~/.cache/dcfs-dashboard/**)"
+      "Edit(~/Sources/qemu/**)"
     ]
   },
   "hooks": {

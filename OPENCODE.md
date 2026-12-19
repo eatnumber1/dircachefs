@@ -10,8 +10,8 @@ files are skipped.
 
 The project config (`.opencode/opencode.jsonc`) uses strict JSON (also valid
 JSONC). Its external-directory trees have edit denials, with read access
-approved by russ on 2026-10-25, and on 2026-11-14 for
-`~/.cache/dcfs-dashboard`; Bazel test-log symlinks resolve into its cache.
+approved by russ on 2026-10-25; Bazel test-log symlinks resolve into Bazel's
+cache.
 
 ## Shell access is not a read-only sandbox
 
