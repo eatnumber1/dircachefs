@@ -1618,15 +1618,21 @@ qemu_cc_test(
 )
 
 
-# Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach.
+# Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach,
+# those of read and waitpid the wrapper's own read of the report and wait.
 wrapped_qemu_cc_test(
     name = "startup_channel_fault_test",
     wrappers = "suite",
     size = "small",
     srcs = ["startup_channel_fault_test.cc"],
-    linkopts = ["-Wl,--wrap=setsid"],
+    linkopts = [
+        "-Wl,--wrap=setsid",
+        "-Wl,--wrap=read",
+        "-Wl,--wrap=waitpid",
+    ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
+      ":exit_status",
       ":mount_dcfs",
       ":startup_channel",
       ":syscalls",

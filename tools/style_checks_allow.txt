@@ -447,7 +447,6 @@ dcfs/startup_channel.cc|StartupReporter::Fail|const_local_value|1
 dcfs/startup_channel.cc|StartupReporter::Ready|const_local_value|1
 dcfs/startup_channel_fault_test.cc|RunWrapper|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_fault_test.cc|RunWrapper|status_dropped|1
-dcfs/startup_channel_fault_test.cc|Send|const_local_value|1
 dcfs/startup_channel_fault_test.cc|TEST|const_local_value|4
 dcfs/startup_channel_fault_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_test.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1

@@ -2,8 +2,10 @@
 // Step 15.2: ForkDaemon's parent side and its failure paths: a daemon that
 // reports ready, one that reports a failure, one that dies without a word
 // (exiting or killed), and one that cannot detach (a link-time wrap of
-// setsid fails it). The forked child is the "daemon": it runs `body` and exits.
-// The wrapper is a process of its own, since ForkDaemon exits in it
+// setsid fails it); and the wrapper's own failures, a read of the channel
+// and a wait for the daemon (link-time wraps of read and waitpid, set in the
+// wrapper's process only). The forked child is the "daemon": it runs `body` and
+// exits. The wrapper is a process of its own, since ForkDaemon exits in it
 // (step 26.14f). A target of its own because of the wrap (BUILD.bazel).
 
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
@@ -11,6 +13,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -25,9 +28,9 @@
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/startup_channel.h"
@@ -38,18 +41,29 @@
 #include "gtest/gtest.h"
 
 extern "C" pid_t __real_setsid();
+extern "C" ssize_t __real_read(int fd, void *buf, size_t count);
+extern "C" pid_t __real_waitpid(pid_t pid, int *wstatus, int options);
 
 namespace dcfs {
 namespace {
 
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 bool g_setsid_fails = false;
+// Set in the wrapper's process only (RunWrapper's `fault`): the test's own
+// reads and waits are not failed.
+bool g_read_fails = false;
+bool g_waitpid_fails = false;
 
-// Sends each ERROR line to a descriptor (the test's end of a socket pair):
-// the wrapper's process exits inside ForkDaemon, so nothing in it can hand
-// the lines back afterwards.
+// A fault of the wrapper's own process.
+enum class WrapperFault { kNone, kRead, kWaitpid };
+
+// Sends each ERROR line to a descriptor (the test's end of a socket pair),
+// ended by a NUL: a line's message may span lines (a whole Status, with its
+// source location trace). The wrapper's process exits inside ForkDaemon, so
+// nothing in it can hand the lines back afterwards.
 class ErrorLinesTo : public absl::LogSink {
  public:
   explicit ErrorLinesTo(const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND)
@@ -63,7 +77,8 @@ class ErrorLinesTo : public absl::LogSink {
   ~ErrorLinesTo() override { absl::RemoveLogSink(this); }
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() < absl::LogSeverity::kError) return;
-    const std::string line = absl::StrCat(entry.text_message(), "\n");
+    std::string line(entry.text_message());
+    line.push_back('\0');
     BackingWrite(fd_, line.data(), line.size()).status().IgnoreError();
   }
 
@@ -78,10 +93,11 @@ struct WrapperRun {
 
 // Runs the wrapper, a process of its own because ForkDaemon exits in it: it
 // forks a daemon running `body` with its reporter, which then exits with
-// `child_exit`. Returns the wrapper's exit status and the ERROR lines it
-// logged.
+// `child_exit`. `fault` fails a call of the wrapper's process. Returns the
+// wrapper's exit status and the ERROR lines it logged.
 WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
-                      int child_exit = 0) {
+                      int child_exit = 0,
+                      WrapperFault fault = WrapperFault::kNone) {
   auto channel = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   EXPECT_TRUE(channel.ok()) << channel.status();
   auto &[read_end, write_end] = *channel;
@@ -90,9 +106,13 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   if (*wrapper == 0) {
     read_end.Close().IgnoreError();
     ErrorLinesTo errors(write_end);
+    g_read_fails = fault == WrapperFault::kRead;
+    g_waitpid_fails = fault == WrapperFault::kWaitpid;
     // Returns in the daemon only.
     absl::StatusOr<StartupReporter> forked = ForkDaemon();
     if (!forked.ok()) syscalls::_exit(111);
+    g_read_fails = false;
+    g_waitpid_fails = false;
     body(*forked);
     syscalls::_exit(child_exit);
   }
@@ -109,7 +129,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   EXPECT_TRUE(syscalls::waitpid(*wrapper, &wait_status, 0).ok());
   EXPECT_TRUE(WIFEXITED(wait_status)) << "wait status " << wait_status;
   run.exit_status = WEXITSTATUS(wait_status);
-  run.errors = absl::StrSplit(text, '\n', absl::SkipEmpty());
+  run.errors = absl::StrSplit(text, '\0', absl::SkipEmpty());
   return run;
 }
 
@@ -152,6 +172,29 @@ TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
   EXPECT_THAT(run.errors, ElementsAre(HasSubstr("setsid")));
 }
 
+// A read of the channel that fails is no report: the daemon is not said to
+// have exited (it may be serving), and is not waited for.
+TEST(ForkDaemonTest, AFailedReadOfTheReportIsReportedAsSuch) {
+  WrapperRun run = RunWrapper([](StartupReporter &r) { r.Ready(); },
+                              /*child_exit=*/0, WrapperFault::kRead);
+  EXPECT_EQ(run.exit_status, kMountExitFailure);
+  EXPECT_THAT(run.errors,
+              ElementsAre(AllOf(HasSubstr("Could not read the startup report"),
+                                HasSubstr("read("),
+                                Not(HasSubstr("before it was ready")))));
+}
+
+// A wait that fails (ECHILD: whoever ran the wrapper ignores SIGCHLD, so the
+// daemon was reaped already) says so in place of how the daemon ended.
+TEST(ForkDaemonTest, AFailedWaitForASilentDaemonSaysHowIsUnknown) {
+  WrapperRun run = RunWrapper([](StartupReporter &) {},
+                              /*child_exit=*/0, WrapperFault::kWaitpid);
+  EXPECT_EQ(run.exit_status, kMountExitFailure);
+  EXPECT_THAT(run.errors, ElementsAre(AllOf(HasSubstr("before it was ready"),
+                                            HasSubstr("how is unknown"),
+                                            HasSubstr("waitpid("))));
+}
+
 }  // namespace
 }  // namespace dcfs
 
@@ -167,4 +210,32 @@ extern "C" pid_t __wrap_setsid() {
     return -1;
   }
   return __real_setsid();
+}
+
+extern "C" ssize_t __wrap_read(int fd, void *buf, size_t count) {
+  if (dcfs::g_read_fails) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "read"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = EIO;
+    return -1;
+  }
+  return __real_read(fd, buf, count);
+}
+
+extern "C" pid_t __wrap_waitpid(pid_t pid, int *wstatus, int options) {
+  if (dcfs::g_waitpid_fails) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "waitpid"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = ECHILD;
+    return -1;
+  }
+  return __real_waitpid(pid, wstatus, options);
 }
