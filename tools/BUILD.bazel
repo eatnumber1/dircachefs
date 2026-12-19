@@ -3705,7 +3705,10 @@ genrule(
 cc_test(
     name = "graph_diff_graph_test",
     size = "small",
-    timeout = "short",
+    # It parses and compares the tree's whole test graph: 30 s alone,
+    # 59 s under load (measured 2026-12-19), so the short limit of 60 s
+    # failed it by load. The time is being cut (row F1616).
+    timeout = "moderate",
     srcs = ["graph_diff_graph_test.cc"],
     data = [":test_graph_jsonproto"],
     env = {"TEST_GRAPH_JSON": "$(rootpath :test_graph_jsonproto)"},
