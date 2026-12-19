@@ -11,6 +11,19 @@ common --lockfile_mode=error
 # to every Bazel server, local and CI.
 startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 
+# Bound a Bazel server's memory (2026-12-19): 25 lane servers held 23 GB
+# resident and 45 GB of swap was in use, because with no -Xmx each server's
+# maximum heap was a quarter of the machine's memory (16.9 GB) and its idle
+# heap stayed committed for the 3 hours of --max_idle_secs. Measured on
+# Bazel 9.2.0 from a cold server: the peak live heap of `build`, `test` and
+# `coverage --config=presubmit` --nobuild over //... was 318, 359 and
+# 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB. 2g is
+# about 4x that peak: headroom, since a server out of memory fails the build.
+# The periodic G1 collection returns a freed idle heap to the OS.
+startup --host_jvm_args=-Xmx2g
+startup --host_jvm_args=-XX:G1PeriodicGCInterval=60000
+startup --max_idle_secs=900
+
 # Rewrite the download host that no longer resolves
 # (tools/bazel_downloader.cfg). 2026-10-21: libpfm (google_benchmark's
 # dependency) names only netcologne.dl.sourceforge.net in the registry, which

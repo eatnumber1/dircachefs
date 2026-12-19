@@ -4,6 +4,10 @@ tools/bazel_downloader.cfg, and the config rewrites libpfm's registry host,
 which did not resolve on 2026-10-21, to downloads.sourceforge.net. Without
 this test a dropped .bazelrc line passes every warm-cache run.
 
+It also checks .bazelrc's bounds on a Bazel server's memory (2026-12-19; 25
+servers held 23 GB resident because no -Xmx was set): a maximum heap, a
+periodic collection that returns an idle heap, and a short idle exit.
+
 The config is applied as Bazel 9.2 does for the `rewrite` directive this
 config uses (downloader/UrlRewriterConfig.java, tag 9.2.0): lines split on
 whitespace, `#` lines skipped, `rewrite` takes exactly three fields; and
@@ -85,6 +89,29 @@ class DownloaderConfigTest(unittest.TestCase):
             apply_rules(config_rules(), url),
             ["github.com/google/benchmark/archive/v1.tar.gz"],
         )
+
+
+class BazelServerMemoryTest(unittest.TestCase):
+    def jvm_args(self):
+        return [
+            line.split("=", 1)[1]
+            for line in read_lines(BAZELRC)
+            if line.startswith("startup --host_jvm_args=")
+        ]
+
+    def test_the_heap_has_a_maximum(self):
+        maxima = [a for a in self.jvm_args() if a.startswith("-Xmx")]
+        self.assertEqual(len(maxima), 1, maxima)
+        self.assertRegex(maxima[0], r"-Xmx\d+[gGmM]")
+
+    def test_an_idle_heap_is_returned_to_the_os(self):
+        prefix = "-XX:G1PeriodicGCInterval="
+        found = [a for a in self.jvm_args() if a.startswith(prefix)]
+        self.assertEqual(len(found), 1, found)
+        self.assertGreater(int(found[0][len(prefix) :]), 0)
+
+    def test_an_idle_server_exits(self):
+        self.assertIn("startup --max_idle_secs=900", read_lines(BAZELRC))
 
 
 if __name__ == "__main__":

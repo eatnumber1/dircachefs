@@ -2206,7 +2206,8 @@ cc_test(
 )
 
 # Step 25.84: .bazelrc enables the downloader config, and the config rewrites
-# libpfm's dead registry mirror.
+# libpfm's dead registry mirror. Also .bazelrc's bounds on a Bazel server's
+# memory (2026-12-19).
 py_test(
     name = "downloader_config_test",
     size = "small",
