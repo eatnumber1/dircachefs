@@ -139,9 +139,10 @@ tree: a reworded or rebased commit with the same tree needs no new run.
 
 **The trace of the evidence.** With `DCFS_EVIDENCE_TRACE` set to a file,
 `bazel_gate.py` appends one JSON line per write of the record (one `O_APPEND`
-write each; `s` is the branch less `step-`): `{"ev": "record", "tree", "listed",
-"executed" (null when the summary was unreadable), "marker", "coverage" (the
-verdict of the part that write carried, else null), "coverage_marker"}`.
+write each; `s` is the branch less `step-`) with the fields `"ev": "record"`,
+`"tree"`, `"listed"`, `"executed"` (null when the summary was unreadable),
+`"marker"`, `"coverage"` (the verdict of the part that write carried, else
+null) and `"coverage_marker"`.
 
 ### The diff-coverage part
 
@@ -401,9 +402,9 @@ which exit 2 (F813, below). Each message names the rule's anchor and gives
 the one-line fix.
 
 The hook also returns the matching section of
-`docs/rules/checklist-orchestrator.md` as nonblocking context: `opencode run
---session` messages select `before-dispatch` and kill/pkill selects
-`before-stop` (`checklist_moments`; its `foreman.py` and `merge_lane` cases
+`docs/rules/checklist-orchestrator.md` as nonblocking context:
+`opencode run --session` messages select `before-dispatch` and kill/pkill
+selects `before-stop` (`checklist_moments`; its `foreman.py` and `merge_lane` cases
 name tools that are deleted). This uses stdout JSON with
 `hookSpecificOutput.hookEventName: PreToolUse` and `additionalContext`,
 without a permission decision, per Claude Code's
