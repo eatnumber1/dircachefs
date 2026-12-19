@@ -349,6 +349,17 @@ result is never served for a noisy run or the other way round.
 sample below): `dcfs_seed=<n>` on the command line; the noisy job passes the
 run number.
 
+What the noisy run does not bring to every test: dcfs's sync points follow
+the kernel's writeback settings (row F1062), so a test whose verdict rests on
+no sync point of dcfs's own pins the quiet kernel's two settings for its run
+(`testutil quiet-writeback`, which `fd_setup` and `power.sh`'s
+`start_daemon` call, and the `QuietWriteback` of `guest/guest.h`). That
+quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
+dcfs alone, so the noisy run's periodic writeback does not reach those tests:
+the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak.sh`,
+`write.sh`, `sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
+`fault_lookup_test` and the two deployment tests that pin.
+
 Self-check, in both directions (the gate style of the table below):
 
 - `noisy_kernel_test` (manual: the push gate runs the quiet default and must
@@ -1490,9 +1501,10 @@ To update a golden, run the test, read the diff it prints (the full trace and
 raw strace output follow it), and replace the heredoc in
 `guest/syscall_traces.sh`. A golden change needs a sentence of
 `docs/design.md` that explains the new syscalls: the comment above each golden
-names the passage that explains it. Run the daemon with
-`--sync_interval_sec=1000000`, or the periodic `syncfs` lands in whichever
-trace is running at the time.
+names the passage that explains it. Run it on the quiet kernel ("A quiet
+kernel"), whose periodic writeback is off: dcfs's periodic sync point
+follows it (row F1062), or its `syncfs` lands in whichever trace is running
+at the time.
 
 ### Budgets
 
@@ -1892,8 +1904,8 @@ and at most one I/O apart in the rest (the tests drop the caches at defined
 points, `drop_caches_quiesced`). A write count rose with the
 host's load for a test that ran long with ext4 on a host disk:
 `readdir_boundary_test` runs 19 s alone and up to 40 s beside other work, and
-ext4 committed its journal every 5 s and the daemon synced every 5 s
-(`--sync_interval_sec`) for as long as it ran, so its write-side counts grew
+ext4 committed its journal every 5 s and the daemon synced every 5 s for as
+long as it ran, so its write-side counts grew
 with its wall time, and were left out of `io_budgets.txt`. The ACE tests, which
 unmount and sync constantly on RAM disks, did not move more than 2.4% while
 their wall time went from 20 s to 52 s.
@@ -1915,12 +1927,13 @@ the mount registers it, and a remount only returns early from
 btrfs, then xfs, each after the kernel's own EINVAL for a disk of another
 type, so it reads nothing more than the mount does. btrfs and xfs have no
 such reader (their background work, the transaction thread and `xfs_blockgc`,
-works on what the test dirtied). `dcfs_options` also gives dcfs `dcfs.sync_interval_sec=1000000` unless the test
-passes its own (a test that needs the periodic sync passes `5`, as
-`idle.sh` does; one that needs a sync point at a moment steps the clock past
-a 3600 s interval, `fd_pass_sync_interval`). The table above was measured
-before this. The budgets were re-measured after it (2026-12-11, with the
-owner's approval): 15 runs of each target, one guest at a time (4 of
+works on what the test dirtied). dcfs's sync points follow the kernel's
+writeback (row F1062), off on the quiet kernel, so none runs on its own; a
+test that needs one at a moment makes that request under
+`testutil sync-point`, which sets the kernel's periodic writeback off and
+its expiry to zero for it (`idle.sh`, the fault tests). The table above was
+measured before this. The budgets were re-measured after it (2026-12-11,
+with the owner's approval): 15 runs of each target, one guest at a time (4 of
 `xfstests_1_test_ext4`). `readdir_boundary_test` now has its write side: 15
 runs of 23.6 to 34.6 s wall time wrote 1243 to 1267 times (flushes 20 to 21,
 `dcfs_writes` 609 to 621), where before the same wall times gave flushes 27 to

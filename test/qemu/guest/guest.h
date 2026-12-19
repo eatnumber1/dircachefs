@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
@@ -174,6 +175,30 @@ absl::Status Mkdir(std::string_view path);
 
 // Writes `contents` to `path`, which is created (mode 0644) or truncated.
 absl::Status WriteFile(std::string_view path, std::string_view contents = "");
+
+// The kernel's writeback as the quiet kernel has it (guest/init;
+// test/qemu/README.md, "A quiet kernel"), for as long as it lives:
+// periodic writeback off, an expiry of a day; the values before it are
+// written back when it goes. dcfs's sync points follow the two (row F1062),
+// so a test that must see no sync point of its own pins them before it
+// starts dcfs: in a noisy guest (DCFS_NOISY=1) they are the kernel's
+// defaults otherwise. testutil quiet-writeback does the same for a guest
+// script (which has a guest of its own, so it puts nothing back).
+class QuietWriteback {
+ public:
+  static absl::StatusOr<QuietWriteback> Pin();
+  QuietWriteback(QuietWriteback &&other) noexcept
+      : saved_(std::exchange(other.saved_, {})) {}
+  QuietWriteback &operator=(QuietWriteback &&) = delete;
+  QuietWriteback(const QuietWriteback &) = delete;
+  QuietWriteback &operator=(const QuietWriteback &) = delete;
+  ~QuietWriteback();
+
+ private:
+  QuietWriteback() = default;
+  // Each setting's path and its value before the pin.
+  std::vector<std::pair<std::string, std::string>> saved_;
+};
 
 // One line per entry under `dir`, sorted by path, with the path escaped:
 // "<path> <type> <size> <mode> <links>" and, for a regular file, the checksum

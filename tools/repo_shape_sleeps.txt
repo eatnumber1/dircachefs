@@ -11,21 +11,19 @@ test/qemu/guest/boot.sh 2 | `sleep 1000 &` twice: a background process that exis
 test/qemu/guest/cancel.sh 1 | settles after starting a background find so it is in flight (the event is its first backing request)
 test/qemu/guest/cancel_inventory.sh 1 | lets RELEASE requests arrive (the event is the daemon having served them)
 test/qemu/guest/copy.sh 1 | a settle so the next change lands in a later second than a cached ctime (time is the subject)
-test/qemu/guest/enospc_cache.sh 1 | lets a sync point run (the sync interval is time)
 test/qemu/guest/fault_backing.sh 1 | settle after a sync so the backing journal aborts before the check (the event is the abort: dm-flakey cannot signal it)
 test/qemu/guest/fault_dcfs_lib.sh 1 | polls /proc/PID/status for the daemon to block in D state (no event for a blocked syscall)
-test/qemu/guest/fault_freeze.sh 4 | probe polls for the process to end within PROBE_WAIT tenths (a verdict on time: 26.36 audit); a process that holds an open file 0.2 s; lets a sync point run; a SIGTERM that must not take effect while a mutation is held
-test/qemu/guest/fault_power.sh 4 | `exec sleep 600` keeps the guest alive until the host cuts the power (the host's kill is the event); settles after a thaw (two sites: 23.11's held create and born-dirty create); lets a sync point run (time)
+test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PROBE_WAIT tenths (a verdict on time: 26.36 audit); a process that holds an open file 0.2 s; a SIGTERM that must not take effect while a mutation is held
+test/qemu/guest/fault_power.sh 3 | `exec sleep 600` keeps the guest alive until the host cuts the power (the host's kill is the event); settles after a thaw (two sites: 23.11's held create and born-dirty create)
 test/qemu/guest/fault_recover.sh 3 | sleep_until for a timed fault window (11.3c replaces it); a `sleep 100000` that holds a directory busy; a settle
 test/qemu/guest/fault_selftest.sh 2 | a settle after a trigger, sleep_until_uptime for the fault window (11.3c)
-test/qemu/guest/fault_shutdown.sh 3 | a settle after the injected error; waits for sync-interval seconds to pass twice (time is the subject)
-test/qemu/guest/idle.sh 2 | waits out the sync interval before an idle window (time is the subject); polls a helper's READY line; the idle window itself
+test/qemu/guest/fault_shutdown.sh 1 | a settle after the injected error
+test/qemu/guest/idle.sh 1 | polls a helper's READY line; the idle window itself
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
 test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear
 test/qemu/guest/memory.sh 3 | settles after drop_caches so RSS is read after the FORGETs are served (same event gap as quiesce_daemon)
 test/qemu/guest/nfs.sh 3 | settles after starting rpc.idmapd and rpc.mountd (the events are their listening sockets); a polling loop
-test/qemu/guest/power.sh 1 | lets the kernel's attribute cache expire (time)
 test/qemu/guest/quiet_kernel.sh 1 | ten seconds of idle to show that nothing happens by itself (time is the subject)
 test/qemu/guest/release_leak.sh 1 | lets RELEASEs arrive after the sqlite-lock exits (the event is the daemon having served them)
 test/qemu/guest/rename.sh 1 | settles after backgrounding a rename (the event is the rename blocking in its backing syscall)

@@ -21,6 +21,7 @@
 #include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
 #include <linux/magic.h>   // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -54,6 +55,8 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -3220,6 +3223,131 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
 absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
                                          size_t size) {
   return BackingRead(fd, buf, size);
+}
+
+std::vector<const struct inotify_event *> InotifyEvents(
+    std::span<const char> bytes) {
+  std::vector<const struct inotify_event *> events;
+  for (size_t at = 0; at < bytes.size();) {
+    const auto *event =
+        reinterpret_cast<const struct inotify_event *>(&bytes[at]);
+    events.push_back(event);
+    at += sizeof(struct inotify_event) + event->len;
+  }
+  return events;
+}
+
+namespace {
+
+// A writeback setting's file in /proc/sys/vm, and how its value becomes a
+// duration.
+struct WritebackFile {
+  std::string_view name;
+  absl::Duration WritebackSettings::*field;
+  // The value's unit: a centisecond or a second.
+  absl::Duration unit;
+};
+
+// In WritebackWatch::Setting's order.
+constexpr std::string_view kWritebackDir = "/proc/sys/vm/";
+const WritebackFile kWritebackFiles[] = {
+    {.name = "dirty_writeback_centisecs",
+     .field = &WritebackSettings::period,
+     .unit = absl::Milliseconds(10)},
+    {.name = "dirty_expire_centisecs",
+     .field = &WritebackSettings::expiry,
+     .unit = absl::Milliseconds(10)},
+    {.name = "dirtytime_expire_seconds",
+     .field = &WritebackSettings::atime_expiry,
+     .unit = absl::Seconds(1)},
+};
+
+// `text`, a setting's file as the kernel prints it, as a duration. The
+// kernel keeps each in an unsigned int that proc_dointvec reads and writes
+// as an int (mm/page-writeback.c:dirty_writeback_interval,
+// dirty_expire_interval; fs/fs-writeback.c:dirtytime_expire_interval), so
+// a negative value printed is its unsigned value: dirty_writeback_centisecs
+// takes one (proc_dointvec, no minimum), the others have a minimum of 0.
+// The conversion is exact, in 64 bits.
+absl::StatusOr<absl::Duration> ParseWritebackValue(const WritebackFile &file,
+                                                   std::string_view text) {
+  int32_t value = 0;
+  if (!absl::SimpleAtoi(text, &value)) {
+    return InvalidArgumentErrorBuilder()
+           << kWritebackDir << file.name << ": not a number: \""
+           << absl::CEscape(text) << "\"";
+  }
+  return file.unit * static_cast<int64_t>(static_cast<uint32_t>(value));
+}
+
+}  // namespace
+
+absl::StatusOr<WritebackWatch> WritebackWatch::Open(
+    WritebackSettings &settings) {
+  WritebackWatch watch(settings);
+  ASSIGN_OR_RETURN(watch.inotify_, syscalls::inotify_init1(IN_NONBLOCK));
+  for (int which = 0; which < kSettings; ++which) {
+    std::string path = absl::StrCat(kWritebackDir, kWritebackFiles[which].name);
+    File &file = watch.files_[which];
+    ASSIGN_OR_RETURN(file.fd, BackingOpenat(DirFd::Cwd(), path, O_RDONLY),
+                     _ << path);
+    ASSIGN_OR_RETURN(
+        file.watch,
+        syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY),
+        _ << path);
+    RETURN_IF_ERROR(watch.Read(static_cast<Setting>(which))) << path;
+  }
+  LOG(INFO) << "the kernel's writeback: every "
+            << absl::FormatDuration(settings.period) << ", dirty data after "
+            << absl::FormatDuration(settings.expiry) << ", access times after "
+            << absl::FormatDuration(settings.atime_expiry);
+  return watch;
+}
+
+absl::Status WritebackWatch::Read(Setting which) {
+  const WritebackFile &file = kWritebackFiles[which];
+  // Enough for any int the kernel prints (11 characters), and its newline.
+  constexpr size_t kValueBytes = 32;
+  char buf[kValueBytes];
+  ASSIGN_OR_RETURN(size_t n,
+                   BackingPread(files_[which].fd, buf, sizeof(buf), 0));
+  ASSIGN_OR_RETURN(absl::Duration value,
+                   ParseWritebackValue(file, absl::StripAsciiWhitespace(
+                                                 std::string_view(buf, n))));
+  absl::Duration &kept = settings_->*file.field;
+  if (value != kept) {
+    LOG(INFO) << "vm." << file.name << ": " << absl::FormatDuration(value)
+              << " (was " << absl::FormatDuration(kept) << ")";
+  }
+  kept = value;
+  return absl::OkStatus();
+}
+
+absl::Status WritebackWatch::OnChanges() {
+  // inotify(7) needs room for one event only; a page holds many.
+  constexpr size_t kEventBytes = 4096;
+  alignas(struct inotify_event) char buf[kEventBytes];
+  bool changed[kSettings] = {};
+  while (true) {
+    absl::StatusOr<size_t> n = ReadInotifyEvents(inotify_, buf, sizeof(buf));
+    if (!n.ok()) {
+      if (StatusToErrno(n.status()) == EAGAIN) break;
+      return n.status();
+    }
+    for (const struct inotify_event *event :
+         InotifyEvents(std::span<const char>(buf, *n))) {
+      for (int which = 0; which < kSettings; ++which) {
+        // An overflow lost some: read every one.
+        changed[which] = changed[which] || (event->mask & IN_Q_OVERFLOW) != 0 ||
+                         event->wd == files_[which].watch;
+      }
+    }
+  }
+  absl::Status status = absl::OkStatus();
+  for (int which = 0; which < kSettings; ++which) {
+    if (changed[which]) status.Update(Read(static_cast<Setting>(which)));
+  }
+  return status;
 }
 
 absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {

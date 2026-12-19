@@ -39,8 +39,11 @@ constexpr std::string_view kDcfsPrefix = "dcfs.";
 // The Abseil flags a mount can set as `dcfs.<name>=value`: dcfs's own and the
 // logging ones.
 constexpr std::string_view kSettableFlags[] = {
-    "attr_timeout_sec", "entry_timeout_sec", "sync_interval_sec",
-    "stderrthreshold",  "minloglevel",       "v",
+    "attr_timeout_sec",
+    "entry_timeout_sec",
+    "stderrthreshold",
+    "minloglevel",
+    "v",
     "vmodule",
 };
 
@@ -322,7 +325,7 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
                << "Unknown option " << option << " (dcfs options are "
                << "dcfs.ro, dcfs.foreground, dcfs.cache_db, "
                   "dcfs.fuse_opt, dcfs.mountpoints, dcfs.attr_timeout_sec, "
-                  "dcfs.entry_timeout_sec, dcfs.sync_interval_sec, "
+                  "dcfs.entry_timeout_sec, "
                   "dcfs.stderrthreshold, dcfs.minloglevel, dcfs.v and "
                   "dcfs.vmodule)";
       }

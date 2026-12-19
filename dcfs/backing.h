@@ -2,6 +2,7 @@
 #ifndef DCFS_BACKING_H_
 #define DCFS_BACKING_H_
 
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
@@ -998,9 +999,58 @@ bool RunsAChown(int to_set);
 // The events queued on inotify descriptor `fd` (non-blocking), read into
 // `buf`: the bytes read, EAGAIN when there are none (inotify(7)). For the
 // watches of adopted opens' backing files (DirCacheFS::OnAdoptedCloses,
-// F1555), read as the rest of backing.cc's reads.
+// F1555) and of the kernel's writeback settings (WritebackWatch), read as
+// the rest of backing.cc's reads.
 absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
                                          size_t size);
+
+// The inotify events of `bytes`, what ReadInotifyEvents read (inotify(7)'s
+// records, one after another).
+std::vector<const struct inotify_event *> InotifyEvents(
+    std::span<const char> bytes);
+
+// The kernel's writeback settings (Context::writeback) as /proc/sys/vm has
+// them, read at startup and again on each file's IN_MODIFY, which a
+// write(2) to it raises (formal/durability.tla's SeeChange). A write through
+// another proc mount raises none here, and each file is held open so that
+// its dentry, and the watched inode, stays the one a writer's open reaches:
+// docs/rules/design/dirty-row-no-sooner.md says why, with the kernel's
+// sources; SysctlInotifyTest in test/qemu/guest/kernel_facts_test.cc pins
+// both.
+class WritebackWatch {
+ public:
+  // Opens /proc/sys/vm's dirty_writeback_centisecs, dirty_expire_centisecs
+  // and dirtytime_expire_seconds (by path: startup is the one time dcfs uses
+  // paths), reads them into `settings`, which must outlive this, and
+  // watches each. An error if one cannot be opened, read, parsed or
+  // watched: dcfs requires its /proc (docs/rules/design/root-required.md).
+  static absl::StatusOr<WritebackWatch> Open(WritebackSettings &settings);
+
+  // The inotify descriptor, readable when a setting was written: SessionLoop
+  // polls it beside /dev/fuse and calls OnChanges between requests.
+  const FileDescriptor &Changes() const { return inotify_; }
+
+  // Reads the queued events and the settings they name again (every one
+  // after an overflow), logging each that changed at INFO. An error if one
+  // cannot be read or parsed: that setting keeps its last value.
+  absl::Status OnChanges();
+
+ private:
+  // One setting: its file, held open, and its watch.
+  struct File {
+    FileDescriptor fd;
+    int watch = -1;
+  };
+  enum Setting { kPeriod, kExpiry, kAtimeExpiry, kSettings };
+
+  explicit WritebackWatch(WritebackSettings &settings) : settings_(&settings) {}
+  // Reads setting `which` again from its file into settings_.
+  absl::Status Read(Setting which);
+
+  WritebackSettings *settings_;
+  FileDescriptor inotify_;
+  File files_[kSettings];
+};
 
 // The daemon's procfs, opened once at startup (Open): what it reads of a
 // caller's /proc/<tid> for as long as it runs, through this descriptor and

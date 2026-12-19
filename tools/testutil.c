@@ -107,6 +107,26 @@
  *   testutil syncfs <path>
  *       syncfs(2) on the filesystem <path> is on (what a dcfs sync point does
  *       to the backing filesystem); prints "ERR <errno-name>" on failure.
+ *   testutil sync-point <mountpoint> -- <cmd> [args...]
+ *       Runs <cmd> with the kernel's periodic writeback off and its expiry
+ *       at zero (vm.dirty_writeback_centisecs and vm.dirty_expire_centisecs
+ *       0), then puts both back: dcfs, whose sync points follow the two
+ *       (docs/rules/design/dirty-row-no-sooner.md), runs one at the first
+ *       request of <cmd> while a mutation's row is dirty, and at each later
+ *       one while a row stays (DirCacheFS::MaybeSyncNow). A statfs(2) of
+ *       <mountpoint> first, a request dcfs serves after every one queued
+ *       before it (an asynchronous RELEASE among them), so that the change
+ *       is queued on dcfs's watch, which it serves before its next request,
+ *       when no request is in flight. Nothing waits on a clock. Exits with
+ *       <cmd>'s status (128 + the signal if a signal ended it).
+ *   testutil quiet-writeback
+ *       Sets the kernel's writeback as the quiet kernel has it (guest/init):
+ *       vm.dirty_writeback_centisecs 0 and vm.dirty_expire_centisecs
+ *       8640000 (a day). dcfs's sync points follow the two, so a script that
+ *       must see no sync point of its own runs this before it starts dcfs: in
+ *       a noisy guest (DCFS_NOISY=1) they are the kernel's defaults
+ *       otherwise. QuietWriteback (test/qemu/guest/guest.h) is the same
+ *       for a C++ guest test.
  *   testutil fsfreeze <path> <freeze|thaw|cycle>
  *       FIFREEZE/FITHAW on the filesystem <path> is on: while frozen, every
  *       write to it (a rename, say) blocks until it is thawed -- a way to
@@ -398,8 +418,10 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/wait.h>
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
@@ -1275,6 +1297,77 @@ static int write_proc(const char *path, const char *text) {
   close(fd);
   errno = saved;
   return n == (ssize_t)strlen(text) ? 0 : -1;
+}
+
+// sync-point with argv[2..] its <mountpoint> -- <cmd> [args...]: see the
+// header.
+static int cmd_sync_point(char *argv[]) {
+  static const char *const kSettings[] = {
+      "/proc/sys/vm/dirty_writeback_centisecs",
+      "/proc/sys/vm/dirty_expire_centisecs",
+  };
+  enum { kCount = sizeof(kSettings) / sizeof(kSettings[0]) };
+  char saved[kCount][32];
+  struct statfs st;
+  int status = 0;
+
+  if (strcmp(argv[3], "--") != 0) {
+    fprintf(stderr, "testutil sync-point: expected -- before the command\n");
+    return 1;
+  }
+  if (statfs(argv[2], &st) == -1) {
+    print_err(errno);
+    return 1;
+  }
+  for (int i = 0; i < kCount; i++) {
+    int fd = open(kSettings[i], O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd == -1 ? -1 : read(fd, saved[i], sizeof(saved[i]) - 1);
+    int saved_errno = errno;
+
+    if (fd != -1) close(fd);
+    if (n <= 0) {
+      print_err(n == 0 ? EIO : saved_errno);
+      return 1;
+    }
+    saved[i][n] = '\0';
+  }
+  for (int i = 0; i < kCount; i++) {
+    if (write_proc(kSettings[i], "0") == -1) {
+      print_err(errno);
+      status = 1;
+    }
+  }
+  if (status == 0) {
+    pid_t pid = fork();
+
+    if (pid == 0) {
+      execvp(argv[4], &argv[4]);
+      print_err(errno);
+      _exit(127);
+    }
+    if (pid == -1 || waitpid(pid, &status, 0) == -1) {
+      print_err(errno);
+      status = 1;
+    } else {
+      status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    }
+  }
+  for (int i = 0; i < kCount; i++) {
+    if (write_proc(kSettings[i], saved[i]) == -1) {
+      print_err(errno);
+      if (status == 0) status = 1;
+    }
+  }
+  return status;
+}
+
+static int cmd_quiet_writeback(void) {
+  if (write_proc("/proc/sys/vm/dirty_writeback_centisecs", "0") == -1 ||
+      write_proc("/proc/sys/vm/dirty_expire_centisecs", "8640000") == -1) {
+    print_err(errno);
+    return 1;
+  }
+  return 0;
 }
 
 static int cmd_userns(char *argv[]) {
@@ -2993,6 +3086,10 @@ int main(int argc, char *argv[]) {
   if (argc >= 8 && strcmp(argv[1], "runascap") == 0) return cmd_runascap(argv);
   if (argc >= 5 && strcmp(argv[1], "dropcap") == 0) return cmd_dropcap(argv);
   if (argc >= 4 && strcmp(argv[1], "userns") == 0) return cmd_userns(argv);
+  if (argc >= 5 && strcmp(argv[1], "sync-point") == 0)
+    return cmd_sync_point(argv);
+  if (argc == 2 && strcmp(argv[1], "quiet-writeback") == 0)
+    return cmd_quiet_writeback();
   if (argc == 3 && strcmp(argv[1], "opath-hold") == 0)
     return cmd_opath_hold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "opath-hold-tree") == 0)
@@ -3093,6 +3190,8 @@ int main(int argc, char *argv[]) {
       "<gid,...|-> -- <cmd> [args...]\n"
       "       testutil dropcap <capability number> -- <cmd> [args...]\n"
       "       testutil userns -- <cmd> [args...]\n"
+      "       testutil sync-point <mountpoint> -- <cmd> [args...]\n"
+      "       testutil quiet-writeback\n"
       "       testutil readdir-ino <dir> [small-first]\n"
       "       testutil mkfiles <dir> <prefix> <suffix> <count>\n"
       "       testutil btrfs-subvol-create <path>\n"

@@ -2908,7 +2908,12 @@ wrapped_qemu_cc_test(
     cost_attribution = True,
     size = "small",
     srcs = ["backing_test.cc"],
-    linkopts = ["-Wl,--wrap=fstatfs64"],  # NameLimitTest's fake f_namelen
+    # NameLimitTest's fake f_namelen; WritebackWatchTest's failed reads.
+    linkopts = [
+        "-Wl,--wrap=fstatfs64",
+        "-Wl,--wrap=pread64",
+        "-Wl,--wrap=read",
+    ],
     # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
     # tmpfs doesn't support. vdc: StoppedExt4Test's ext4, which it stops.
     disks = [

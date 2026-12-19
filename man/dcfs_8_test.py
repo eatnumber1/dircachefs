@@ -7,15 +7,14 @@ import unittest
 # Flags whose default the page must state, with the README's spelling.
 DEFAULTS = {
     "attr_timeout_sec": "3600", "entry_timeout_sec": "3600",
-    "sync_interval_sec": "5", "ro": "off",
-    "foreground": "off",
+    "ro": "off", "foreground": "off",
 }
 
 # The ABSL_FLAGs of dcfs/main.cc and the options of the mount.dcfs wrapper,
 # each set as the mount option dcfs.<name> (man/flags_consistency_test.py
 # keeps this list and the README honest).
 FLAGS = [
-    "attr_timeout_sec", "entry_timeout_sec", "sync_interval_sec",
+    "attr_timeout_sec", "entry_timeout_sec",
     "cache_db", "ro", "foreground", "fuse_opt",
 ]
 SECTIONS = [

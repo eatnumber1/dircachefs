@@ -630,6 +630,40 @@ TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyWritebackCentisecs) {
       IsOkAndHolds(ElementsAre("modify")));
 }
 
+TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtytimeExpireSeconds) {
+  EXPECT_THAT(
+      EventsOfASysctlWrite("/proc/sys/vm/dirtytime_expire_seconds", IN_MODIFY),
+      IsOkAndHolds(ElementsAre("modify")));
+}
+
+// The watch is on an inode; a dentry of /proc/sys the kernel drops and looks
+// up again gets a new one (fs/proc/proc_sysctl.c:proc_sys_lookup,
+// proc_sys_make_inode). A file held open keeps its dentry in use, and the
+// kernel drops no dentry in use (fs/dcache.c:dentry_lru_isolate), so a
+// writer that opens the path after drop_caches reaches the watched inode
+// (dcfs's WritebackWatch holds each file open for this).
+TEST(SysctlInotifyTest, AHeldFileKeepsItsWatchThroughDropCaches) {
+  std::string path = "/proc/sys/vm/dirty_expire_centisecs";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, syscalls::open(path, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(Notifier notifier, Notifier::Create());
+  ASSERT_THAT(notifier.Watch(path, IN_MODIFY), IsOk());
+  // Documentation/admin-guide/sysctl/vm.rst, drop_caches: 2 frees
+  // reclaimable slab objects, dentries and inodes among them.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor drop,
+                       syscalls::open("/proc/sys/vm/drop_caches", O_WRONLY));
+  ASSERT_THAT(BackingWrite(drop, "2", 1), IsOkAndHolds(1));
+  ASSERT_OK_AND_ASSIGN(int64_t old_value, ReadSysctl(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  absl::Cleanup restore = [&] {
+    std::string text = absl::StrCat(old_value);
+    (void)BackingPwrite(writer, text.data(), text.size(), 0);
+  };
+  std::string text = absl::StrCat(old_value + 1);
+  ASSERT_THAT(BackingWrite(writer, text.data(), text.size()),
+              IsOkAndHolds(text.size()));
+  EXPECT_THAT(notifier.DrainText(), IsOkAndHolds(ElementsAre("modify")));
+}
+
 // A sysctl written through another mount
 //
 // Every proc mount is a superblock of its own (fs/proc/root.c:

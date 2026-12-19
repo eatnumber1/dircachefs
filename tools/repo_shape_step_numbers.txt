@@ -17,7 +17,7 @@ dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 13
 dcfs/backing.h 10
 dcfs/backing_test.cc 6
-dcfs/context.h 4
+dcfs/context.h 3
 dcfs/device_id.cc 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 19
@@ -90,7 +90,7 @@ test/qemu/guest/kernel_mode_lib.sh 1
 test/qemu/guest/lib.sh 6
 test/qemu/guest/lifecycle.sh 1
 test/qemu/guest/memory.sh 1
-test/qemu/guest/mount_dcfs.sh 6
+test/qemu/guest/mount_dcfs.sh 5
 test/qemu/guest/mount_dcfs_systemd.sh 5
 test/qemu/guest/nfs.sh 4
 test/qemu/guest/noisy_kernel.sh 1

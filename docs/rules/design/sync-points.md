@@ -83,12 +83,19 @@ so the result is the same, without a statement per row.
 
 Sync points run:
 
-- at the start of the first request `--sync_interval_sec` (default 5)
-  after the previous sync point (`DirCacheFS::MaybeSyncNow`, called
-  from `fuse_ops.cc`); its backing half (`syncfs`, `ClearDirty`) only
-  while the dirty set may hold a row that is not `atime_only`
-  (`Context::dirty.any`, `DirCacheFS::SyncDue`), and it ends with the
-  cache's durable point (below), after its request's reply;
+- at the start of the first request the kernel's writeback period
+  (`vm.dirty_writeback_centisecs`, 5 s by default) after the previous sync
+  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_ops.cc`); its
+  backing half (`syncfs`, `ClearDirty`) only for a row past the kernel's
+  expiry for its kind ([A dirty row drives no syncfs before the kernel's
+  own writeback](/docs/rules/design/dirty-row-no-sooner.md);
+  `DirCacheFS::SyncDue`), and it ends with the cache's durable point
+  (below), after its request's reply. A period of zero is the kernel's
+  periodic writeback turned off, and dcfs runs no periodic sync point
+  then (russ, 2026-12-18: "No periodic sync"): one runs only at a request
+  that finds a row due, at most once an expiry, and with an expiry of zero
+  not again after a failed `syncfs` until a row is added
+  (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
 - at clean shutdown (`FinishRun`), which is clean only if no row
   of either kind is left.
 
@@ -99,8 +106,8 @@ and, before the reply, makes the cache durable (its durable point, below)
 if anything committed since the last one: what dcfs cached about the file,
 its inode number (which an NFS client's handle carries) among it, is then
 as durable as the file. Nothing more: no `syncfs`, the dirty set stays
-until the next sync point, and the sync interval goes on from the last
-one. The caller gets exactly what the backing filesystem's own fsync gives
+until the next sync point, and the period goes on from the last one. The
+caller gets exactly what the backing filesystem's own fsync gives
 (`formal/no_stronger/` pins what that leaves possible, such as a new
 file's entry lost after the file's fsync under Ferrite's ext4 model), and
 an fsync costs the backing fsync and at most one fsync of the cache's WAL
@@ -121,16 +128,16 @@ staying dirty across the restart until then.
 **The clock.** dcfs reads the time only through `Context::clock`, an
 `absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
 the tests (step 26.10). There are two readers: the periodic sync point
-(`DirCacheFS::MaybeSyncNow`, `--sync_interval_sec`) and the relatime
+(`DirCacheFS::MaybeSyncNow`, against `Context::writeback`) and the relatime
 stamp of a directory's or symlink's access time
 ([Access times](#access-times)). `absl::Now`, `clock_gettime`, `time` and
 `gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
 and from the sources (`//tools:style_checks_test`). The kernel's own clock is
 not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
-`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The sync
-interval is measured on that real (wall) clock, so setting the system clock
-forward brings the next periodic sync point early and setting it back
-delays it.
+`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The period
+and the expiries are measured on that real (wall) clock, so setting the
+system clock forward brings the next periodic sync point early and setting
+it back delays it.
 
 dcfs is single-threaded inside libfuse's blocking loop, which has no idle
 hook, so sync points have no timer: an idle daemon keeps a non-empty dirty
@@ -161,15 +168,17 @@ fsync of its header, three fsyncs where one does. The periodic sync point
 makes one, after its backing half if any; an `FSYNC` or `FSYNCDIR` makes
 one before its reply. With nothing committed neither does, and no backing
 syscall is made for a durable point alone, so the periodic sync point
-costs at most one cache fsync per interval.
+costs at most one cache fsync per period.
 
 The bound: a request that starts while a commit a power loss could lose is
-one sync interval old ends with every commit durable
+one period old ends with every commit durable
 (`formal/durability.tla`'s `BoundAtRequestEnd`, with no exception: a
 durable point that fails ends the daemon, below). So, counted at
-requests, a power loss loses only about the last interval of cache commits
-before the last request's start. `fault_power_test`'s `lag` and `lagclean`
-scenarios show, on real disks, a fill older than the interval surviving a
+requests, a power loss loses only about the last period of cache commits
+before the last request's start. With the kernel's periodic writeback off
+there is no period and no bound (`limitations/durability_zero_period.cfg`).
+`fault_power_test`'s `lag` and `lagclean`
+scenarios show, on real disks, a fill older than the period surviving a
 cut and one after the sync point lost; `sqlite_durability_test` judges the
 crash states around an `FSYNC`'s and a periodic sync point's durable
 points.

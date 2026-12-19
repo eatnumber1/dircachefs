@@ -1180,7 +1180,7 @@ unknown, and, by design, nothing else.
   the backing change to be durable before the record is, which per
   mutation means an fsync of the backing directory or a `syncfs`: roughly
   10 to 30 ms per operation on spinning disks. The dirty set gets the same
-  guarantee with one `syncfs` per sync interval.
+  guarantee with one `syncfs` per sync point that a due row drives.
 - **It costs the read path.** Every fill (populating a directory, caching
   a negative lookup, refreshing attributes) commits; with `FULL` each would
   pay a flush.
@@ -1483,9 +1483,10 @@ file", `formal/dcfs.tla`):
   row dirty.
 - An `atime_only` row does not make a sync point run (see there) until it
   is older than the kernel's dirtytime expiry
-  (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup, 12 hours by
-  default: `Context::dirty.atime_since`, `atime_expiry`), by which time the
-  kernel writes access times back anyway.
+  (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup and on each
+  change, 12 hours by default: `Context::dirty.atime_since`,
+  `WritebackSettings::atime_expiry`), by which time the kernel writes access
+  times back anyway.
 - Recovery after a crash makes an `atime_only` row's attributes unknown and
   nothing else: its names, xattrs, symlink target and the listing it is in
   stay, and the start does not probe it (`ListDirty(mutations_only)`). A
@@ -3217,7 +3218,7 @@ threshold shows, with an example of a line (the `I20261008 12:00:00.001234
 | `FATAL` | a broken invariant found by the testonly invariant checker (`dcfs/testonly/`); production code never crashes | `F... invariant_checker.cc] invariant violated: FAILED_PRECONDITION: <what>` |
 | `ERROR` (default) | the caller got an error dcfs produced, or dcfs refused its job | `E... fuse_request.cc] INTERNAL: RET_CHECK failure: Read on unknown handle 7` |
 | `WARNING` (default) | nothing failed for the caller, state is degraded or surprising | `W... backing.cc] inode 42: out-of-band change on the backing filesystem (unsupported): size 4096 -> 8192; adopting the new attributes` |
-| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions attr_timeout_sec=3600 entry_timeout_sec=3600 sync_interval_sec=5 foreground=true` |
+| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions attr_timeout_sec=3600 entry_timeout_sec=3600 foreground=true` |
 | `--v=1` | one line per request that reached the backing filesystem (the request, how many backing calls, the first), after the lines for the cache decisions behind it | `I... fuse_ops.cc] Lookup(ino=1, name="a") reached the backing: 3 calls, the first getdents64` |
 | `--v=2` | every request, with its reply | `I... fuse_ops.cc] Lookup(ino=1, name="a") -> OK` |
 | `--v=3` | SQL statements and one line per step | `I... sqlite.cc] sqlite3_step: SELECT ...`, then `sqlite3_step: -> row` |
@@ -3234,12 +3235,12 @@ dirty set: <reason>`, because the next start has work to do); and the
 first backing access after an idle period (`first backing access after
 1m12s idle (getdents64)`, the first backing call of that request). "Idle"
 is a gap of more than 60 seconds (`DirCacheFS::kIdleThreshold`, a constant of
-its own: the sync interval is no good, since a sync point only runs while
-the dirty set is non-empty, so a read-only workload would log a line after
-every five-second pause) between two requests that reached the backing
-filesystem, measured from the clock at each request's first backing call
-(`Context::first_backing_at`, read once per such request through
-`Context::clock`, no syscall). Blind spot: only requests served through
+its own: the sync point's period is no good, since a sync point's syncfs
+only runs while the dirty set holds a due row, so a read-only workload
+would log a line after every five-second pause) between two requests that
+reached the backing filesystem, measured from the clock at each request's
+first backing call (`Context::first_backing_at`, read once per such request
+through `Context::clock`, no syscall). Blind spot: only requests served through
 `Serve` (`fuse_ops.cc`) count. Reads and writes of an open file go through
 FUSE passthrough and never reach dcfs, and FORGET, the sync points and the
 start's own reads do not go through `Serve`, so a daemon whose only traffic

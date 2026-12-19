@@ -69,14 +69,6 @@ class DirCacheFS : private Bookkeeping {
     // size".
     std::optional<unsigned int> max_read;
 
-    // The first request this long after the last sync point runs a new one,
-    // whether or not anything is dirty: if the dirty set may be non-empty,
-    // its backing half (SyncBacking: syncfs of the backing
-    // filesystems, then the dirty set is emptied); then, after the
-    // request's reply, the cache's durable point (MakeCacheDurable()). See
-    // MaybeSyncNow() and FinishSyncPoint().
-    absl::Duration sync_interval = absl::Seconds(5);
-
     // At most how many written files hold a descriptor until their last
     // FORGET (written_; design.md "mmap after close" (held-fd workaround)).
     // Beyond it a written file holds none and its FORGET is the phase 1
@@ -308,28 +300,31 @@ class DirCacheFS : private Bookkeeping {
   // it as one to the protocol events: the model's "linkcreate").
   bool IsUnnamedTmpfile(fuse_ino_t ino) const;
 
-  // Called at the start of every request (see fuse_ops.cc): once
-  // opts_.sync_interval has passed since the last one, runs a sync point:
-  // the backing filesystems' syncfs and the dirty set's clearing (if it may
-  // be non-empty, SyncDue), and leaves the cache's durable point due after
-  // the reply (FinishSyncPoint). Logs a failure at WARNING: no request may
+  // Called at the start of every request (see fuse_ops.cc): once the
+  // kernel's writeback period (Context::writeback) has passed since the
+  // last one, runs a sync point: the backing filesystems' syncfs and the
+  // dirty set's clearing (if a row is due, SyncDue), and leaves the cache's
+  // durable point due after the reply (FinishSyncPoint). With a period of
+  // zero, the kernel's periodic writeback off, it runs one only for a due
+  // row, at most once an expiry (after a failed syncfs with an expiry of
+  // zero, not until a row is added). Logs a failure at WARNING: no request may
   // fail over it. dcfs is single-threaded inside libfuse's blocking session
   // loop, which offers no idle hook, so there is no timer: an idle daemon
   // keeps a non-empty dirty set and its unsynced cache commits until its
   // next request or a clean shutdown. That is safe; it only makes the
   // re-read after a crash larger. The bound (step 25.28b,
   // formal/durability.tla's BoundAtRequestEnd): a request that starts while
-  // a cache commit a power cut could lose is one interval old ends with
-  // every commit durable; a durable point that fails ends the daemon with
-  // the cache discarded.
+  // a cache commit a power cut could lose is one period old ends with
+  // every commit durable (no bound with no period); a durable point that
+  // fails ends the daemon with the cache discarded.
   void MaybeSyncNow();
   // The sync point's last step, after the request's reply and before the
   // next request is served (see fuse_ops.cc): the durable point
   // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
   // holds it, which ends the session loop (main.cc).
   void FinishSyncPoint();
-  // Whether a sync point's backing half has a reason to run now (see
-  // MaybeSyncNow).
+  // Whether a sync point's backing half has a reason to run now: a dirty
+  // row past the kernel's expiry for its kind (see MaybeSyncNow).
   bool SyncDue(absl::Time now) const;
 
   // Called by the request handler after a request that reached the backing
@@ -1111,9 +1106,14 @@ class DirCacheFS : private Bookkeeping {
   Closes waiting_closes_;
   // When the last sync point ran (or was attempted); see MaybeSyncNow.
   // Set only by MaybeSyncNow, which leaves a durable point due: a reset
-  // without one would let commits older than one interval wait
+  // without one would let commits older than one period wait
   // (formal/known_bugs/durability_sync_point_skips_checkpoint.tla).
   absl::Time last_sync_;
+  // The dirty table's insert count (Context::dirty.inserts) when the last
+  // sync point's failed syncfs began, nullopt if it did not fail: with no
+  // period and an expiry of zero, MaybeSyncNow runs none again until a row
+  // is added.
+  std::optional<uint64_t> failed_at_inserts_;
   // A sync point ran in this request, and its durable point is due after
   // the reply (FinishSyncPoint).
   bool durable_point_due_ = false;

@@ -960,33 +960,31 @@ and `MC_sync_btrfs_c_keep_born.cfg` check born-dirty create with the
 arms.
 
 **The kernel's writeback clock (step 25.28f).** `"aged"` needs it
-(`WritebackClock`). A write or setattr of F (`FSSys`, `FCSys`) makes F's
-change `young` (`fm.young`); `KernelWriteback`, a step of the kernel's
-and not of dcfs, persists F's attributes (its size and data with them)
-and ends `young`. It stands for three steps taken as one: the inode's
-expiry after `vm.dirty_expire_centisecs`, the flusher's wakeup every
-`vm.dirty_writeback_centisecs`, and the backing filesystem's periodic
-commit (jbd2's, xfs's log worker's, btrfs's `transaction_kthread`'s),
-with their Linux v6.18 citations in `dcfs_sync.tla`. Those are the
-kernel's settings, not dcfs's; dcfs's periodic sync point follows the
-same two (row F1062: `durability.tla`'s `PointDue` and `RowDue`). The clock only makes
-writeback happen: `BCrash` may still keep any part of F earlier, and a
-power loss may land after `KernelWriteback` and before the sync point's
-fsync of F and its `ClearDirty`, when the backing has F's change and the
-cache database may lose the clear. A power loss or a daemon crash ends
-`young` (a new run does not know the change's age, so `"aged"` fsyncs F
-at its first point). Nothing safe depends on the clock: `"aged"` still
-fsyncs F before it clears the row. `Trace.tla` has no action for it: it
-is the kernel's step, like `FRead` and `AtimeExpiry`, and the code emits
-no event for it. Nothing orders it with dcfs's points either; three
-reach witnesses per regime show the model does not
-(`MC_sync_*_clock_*.cfg`): `KernelWriteback` lands between a point's
-steps and its `ClearDirty` and a power loss follows
-(`WritebackInPointLossUnreached`), two points begin while F's change
-stays young (`YoungPointsUnreached`), and two `KernelWriteback`s come
-with no point between (`WritebackTwiceUnreached`). The last two read a
-ghost, `fm.clk`, that only their configurations keep (`ClockWitness`),
-so no other configuration's states change.
+(`WritebackClock`). A write or setattr of F (`FSSys`, `FCSys`) makes F's change
+`young` (`fm.young`); `KernelWriteback`, a step of the kernel's and not of dcfs,
+persists F's attributes (its size and data with them) and ends `young`. It
+stands for three steps taken as one: the inode's expiry after
+`vm.dirty_expire_centisecs`, the flusher's wakeup every
+`vm.dirty_writeback_centisecs`, and the backing filesystem's periodic commit
+(jbd2's, xfs's log worker's, btrfs's `transaction_kthread`'s), with their Linux
+v6.18 citations in `dcfs_sync.tla`. Those are the kernel's settings, not dcfs's;
+dcfs's periodic sync point follows the same two (row F1062: `durability.tla`'s
+`PointDue` and `RowDue`). The clock only makes writeback happen: `BCrash` may
+still keep any part of F earlier, and a power loss may land after
+`KernelWriteback` and before the sync point's fsync of F and its `ClearDirty`,
+when the backing has F's change and the cache database may lose the clear. A
+power loss or a daemon crash ends `young` (a new run does not know the change's
+age, so `"aged"` fsyncs F at its first point). Nothing safe depends on the
+clock: `"aged"` still fsyncs F before it clears the row. `Trace.tla` has no
+action for it: it is the kernel's step, like `FRead` and `AtimeExpiry`, and the
+code emits no event for it. Nothing orders it with dcfs's points either; three
+reach witnesses per regime show the model does not (`MC_sync_*_clock_*.cfg`):
+`KernelWriteback` lands between a point's steps and its `ClearDirty` and a power
+loss follows (`WritebackInPointLossUnreached`), two points begin while F's
+change stays young (`YoungPointsUnreached`), and two `KernelWriteback`s come
+with no point between (`WritebackTwiceUnreached`). The last two read a ghost,
+`fm.clk`, that only their configurations keep (`ClockWitness`), so no other
+configuration's states change.
 
 `ClearDirty`'s transaction is a normal commit (`Commit(.., FALSE)`): a
 power loss before the cache's next durable point may drop it, and the

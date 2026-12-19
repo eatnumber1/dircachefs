@@ -116,7 +116,7 @@ start() {
 	RUN=$((RUN + 1))
 	LOG=/tmp/dcfs-$RUN.log
 	LOGS="$LOGS $LOG"
-	fd_start "$LOG" --sync_interval_sec=3600 "$@"
+	fd_start "$LOG" "$@"
 }
 
 # same_as_backing: success if what the daemon serves is what the backing
@@ -554,9 +554,11 @@ check_born() {
 # syncpoint: held clearing the dirty set, the backing filesystem synced.
 setup_syncpoint() {
 	touch "$MNT/d1/s1"
-	sleep 3
+	# Its RELEASE served before the freeze: a request after it.
+	stat -f "$MNT" >/dev/null
 	fd_freeze cache || fail sync-freeze-cache "FIFREEZE of the cache filesystem failed"
-	ls "$MNT/d1" >/tmp/ls-sync.out 2>&1 &
+	"$TESTUTIL" sync-point "$MNT" -- \
+		ls "$MNT/d1" >/tmp/ls-sync.out 2>&1 &
 	TOUCH_PID=$!
 	if fd_blocked "$DAEMON_PID" "$CACHE_DIR"; then
 		echo "fault_power.sh: held: $(fd_where "$DAEMON_PID")"
@@ -580,19 +582,23 @@ check_syncpoint() {
 	served_equals_backing sync-served
 }
 
-# lag (step 25.28b): the sync interval bounds how old a cache commit a cut
-# can take away. A fresh cache (so that d9 and d10 were never listed) under a
-# daemon with a 60 s interval; the cache filesystem gets no periodic writeback
-# and a journal commit interval longer than the test, so a commit nothing
-# synced is only in memory at the cut. A create in d8 (its phase 1's kSync
-# commit makes everything before it durable, and leaves a dirty row), then
-# d9's listing: a fill, a normal commit. The clock is moved one interval on
-# (no sleep: the daemon reads the real-time clock), and the next request's
-# periodic sync point syncs the backing filesystem, clears the dirty set and
-# fsyncs the cache's WAL after that request's reply; then d10's listing,
-# a fill after it. After the cut the cache has d9's listing, older than the
-# interval, and not d10's, younger than the sync point: the witness that the
-# cut loses an unsynced commit, without which d9's would prove nothing.
+# lag (step 25.28b): the sync point's period bounds how old a cache commit a
+# cut can take away. A fresh cache (so that d9 and d10 were never listed)
+# under a daemon whose period, the kernel's writeback period, is set to 60 s
+# (row F1062; the kernel's expiry stays the quiet kernel's day, which
+# fd_setup pins in a noisy guest too, so its flusher writes nothing of the
+# test's back); the cache filesystem gets a journal commit
+# interval longer than the test, so a commit nothing synced is only in memory
+# at the cut. A create in d8 (its phase 1's kSync commit makes everything
+# before it durable, and leaves a dirty row), then
+# d9's listing: a fill, a normal commit. The clock is moved past the period
+# and the row's expiry (no sleep: the daemon reads the real-time clock), and
+# the next request's periodic sync point syncs the backing filesystem,
+# clears the dirty set and fsyncs the cache's WAL after that request's
+# reply; then d10's listing, a fill after it.
+# After the cut the cache has d9's listing, older than the period, and not
+# d10's, younger than the sync point: the witness that the cut loses an
+# unsynced commit, without which d9's would prove nothing.
 # lagclean: the same with nothing dirty (no create): the sync point is the
 # durable point alone.
 LAG_INTERVAL=60
@@ -600,18 +606,24 @@ LAG_INTERVAL=60
 lag_setup() {
 	fd_crash
 	rm -f "$DB" "$DB-wal" "$DB-shm"
-	if start --sync_interval_sec="$LAG_INTERVAL"; then pass "$1-mount"; else
+	if start; then pass "$1-mount"; else
 		fail "$1-mount" "daemon did not mount within 10s"
 		exit "$FAILED"
 	fi
 	LAG_WRITEBACK=$(cat /proc/sys/vm/dirty_writeback_centisecs)
-	echo 0 >/proc/sys/vm/dirty_writeback_centisecs
+	echo $((LAG_INTERVAL * 100)) >/proc/sys/vm/dirty_writeback_centisecs
 	mount -o remount,commit=600 "$CACHE_DIR" ||
 		fail "$1-remount" "could not remount the cache with commit=600"
 	[ "${2:-}" = create ] && touch "$MNT/d8/lag"
 	ls "$MNT/d9" >/dev/null
-	date -s "@$(($(date +%s) + LAG_INTERVAL + 1))" >/dev/null
+	# Past the period and the row's expiry (the kernel's flusher runs on
+	# jiffies, which this does not move): the sync point syncs the row too.
+	lag_jump=$(($(cat /proc/sys/vm/dirty_expire_centisecs) / 100 + LAG_INTERVAL))
+	date -s "@$(($(date +%s) + lag_jump))" >/dev/null
 	ls "$MNT" >/dev/null
+	lag_dirty=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dirty")
+	[ "${2:-}" != create ] || [ "$lag_dirty" = 0 ] ||
+		fail "$1-dirty-set-cleared" "$lag_dirty dirty rows after it"
 	ls "$MNT/d10" >/dev/null
 }
 setup_lag() { lag_setup lag create; }
@@ -650,13 +662,6 @@ lag_check() {
 check_lag() { lag_check lag; }
 check_lagclean() { lag_check lagclean; }
 
-# The flags dcfs runs the scenario with.
-flags_for() {
-	case "$1" in
-	syncpoint) echo --sync_interval_sec=2 ;;
-	esac
-}
-
 # --- kill mode: one scenario, two boots --------------------------------------
 
 if [ "$CUT_MODE" = kill ]; then
@@ -671,7 +676,7 @@ if [ "$CUT_MODE" = kill ]; then
 		"$TESTUTIL" progress boot1 "fd_setup done"
 		make_tree
 		"$TESTUTIL" progress boot1 "make_tree done" "start begin"
-		start $(flags_for "$SCENARIO") && pass mount ||
+		start && pass mount ||
 			{ fail mount "daemon did not mount within 10s"; exit "$FAILED"; }
 		"$TESTUTIL" progress boot1 "start done"
 		warm
@@ -717,12 +722,13 @@ for scenario in phase1 phase2 ahead frozen_unlink frozen_rename atime born; do
 	"check_$scenario"
 done
 
-# The sync point runs under a daemon with a short sync interval.
+# The sync point: a request with the kernel's expiry at zero
+# (setup_syncpoint, testutil sync-point).
 fd_crash
 fd_umount_disks
 mount "$(fault_dev "$FD_BACK")" "$SRC"
 mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR"
-if start --sync_interval_sec=2; then pass sync-run-mount; else
+if start; then pass sync-run-mount; else
 	fail sync-run-mount "daemon did not mount within 10s"
 	exit "$FAILED"
 fi

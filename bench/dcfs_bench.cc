@@ -406,9 +406,8 @@ void BM_Recovery(benchmark::State &state) {
   for (auto _ : state) {
     state.PauseTiming();
     BenchDcfsProcess p;
-    bool ok =
-        p.Start(cfg.dcfs, cfg.src, db, mnt, {"--sync_interval_sec=100000"}) &&
-        p.WaitMounted(kStartupTimeoutSec);
+    bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
+              p.WaitMounted(kStartupTimeoutSec);
     if (ok) {
       std::string dir = mnt + "/recovery" + std::to_string(round++);
       ok = BackingMkdirat(DirFd::Cwd(), dir, kDirMode).ok();

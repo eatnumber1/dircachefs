@@ -32,6 +32,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
@@ -129,6 +130,14 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // each of those that is (its on_readable): whether /dev/fuse is readable
   // now.
   absl::StatusOr<bool> WaitForRequest();
+  // Serves each valid one of extras_ readable now, waiting for none: what Run
+  // does before a request read ahead (queued_), which no poll reports.
+  absl::Status ServeReadyExtras();
+  // Both: a poll(2) of /dev/fuse (if `with_device`) and the valid extras
+  // for up to `timeout`, then each readable extra served: whether /dev/fuse
+  // is readable now (false after a signal, which Run looks at first).
+  absl::StatusOr<bool> PollAndServeExtras(bool with_device,
+                                          absl::Duration timeout);
   // The requests being served, innermost last (one at a time in the
   // blocking loop; Begin and End pair like a stack).
   std::vector<fuse_req *> serving_;

@@ -143,12 +143,13 @@ normalize_stat() {
 sync
 
 mkdir -p /cache /mnt
-# No periodic sync point (default every 5s while the dirty set is non-empty):
-# one that fires inside the 64 MiB write-large-passthrough window runs
+# No periodic sync point (dcfs's follow the kernel's writeback: the quiet
+# kernel's, pinned in a noisy guest too, testutil quiet-writeback): one that
+# fires inside the 64 MiB write-large-passthrough window runs
 # syncfs over the dirty data, and the disk waits in it are dozens of
 # wakeups that have nothing to do with passthrough (step 6.2). Nothing here
 # asserts on periodic syncs; sync points are tested by their own scripts.
-if start_daemon "$LOG1" --sync_interval_sec=100000; then
+if "$TESTUTIL" quiet-writeback && start_daemon "$LOG1"; then
 	pass mount
 else
 	fail mount "daemon did not mount within 10s"

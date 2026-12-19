@@ -78,6 +78,10 @@
 namespace {
 std::optional<int64_t> g_fake_namelen;
 std::optional<int64_t> g_fake_f_type;
+// While set, every pread(2), or every read(2), fails with EIO: a writeback
+// setting WritebackWatch cannot read again, or its watch's events.
+bool g_fail_pread = false;
+bool g_fail_read = false;
 }  // namespace
 
 extern "C" {
@@ -95,6 +99,34 @@ int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
   if (rc == 0 && g_fake_namelen.has_value()) buf->f_namelen = *g_fake_namelen;
   if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
   return rc;
+}
+ssize_t __real_pread64(int fd, void *buf, size_t count, off_t offset);
+ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
+  if (g_fail_pread) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "pread64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = EIO;
+    return -1;
+  }
+  return __real_pread64(fd, buf, count, offset);
+}
+ssize_t __real_read(int fd, void *buf, size_t count);
+ssize_t __wrap_read(int fd, void *buf, size_t count) {
+  if (g_fail_read) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "read"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    errno = EIO;
+    return -1;
+  }
+  return __real_read(fd, buf, count);
 }
 }
 
@@ -2077,6 +2109,133 @@ TEST_F(BackingTest, ACloneWithProcOnlyInTheChrootServesTheSource) {
         return clone.ok() && BackingFstatat(*clone, "file").ok() ? 0 : 1;
       }),
       IsOkAndHolds(0));
+}
+
+// --- WritebackWatch: the kernel's writeback settings (row F1062) ----------
+
+// Saves the three sysctls before a test and puts them back after it, so
+// that the guest's quiet kernel (test/qemu/README.md, "A quiet kernel")
+// outlives the test's writes.
+class WritebackWatchTest : public ::testing::Test {
+ protected:
+  static constexpr std::string_view kPeriod =
+      "/proc/sys/vm/dirty_writeback_centisecs";
+  static constexpr std::string_view kExpiry =
+      "/proc/sys/vm/dirty_expire_centisecs";
+  static constexpr std::string_view kAtimeExpiry =
+      "/proc/sys/vm/dirtytime_expire_seconds";
+
+  void SetUp() override {
+    for (std::string_view path : {kPeriod, kExpiry, kAtimeExpiry}) {
+      ASSERT_OK_AND_ASSIGN(std::string value, ReadFileToString(path));
+      saved_.emplace_back(path, std::move(value));
+    }
+  }
+  void TearDown() override {
+    for (const auto &[path, value] : saved_) {
+      EXPECT_THAT(WriteStringToFile(path, value), IsOk()) << path;
+    }
+  }
+
+  std::vector<std::pair<std::string_view, std::string>> saved_;
+};
+
+// At its start dcfs takes the three values as the kernel has them, each
+// converted exactly: centiseconds and seconds.
+TEST_F(WritebackWatchTest, ReadsTheKernelsSettings) {
+  ASSERT_THAT(WriteStringToFile(kPeriod, "250"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kExpiry, "1234"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kAtimeExpiry, "600"), IsOk());
+  WritebackSettings settings;
+  ASSERT_OK_AND_ASSIGN(WritebackWatch watch, WritebackWatch::Open(settings));
+  EXPECT_EQ(settings.period, absl::Milliseconds(2500));
+  EXPECT_EQ(settings.expiry, absl::Milliseconds(12340));
+  EXPECT_EQ(settings.atime_expiry, absl::Seconds(600));
+}
+
+// The values whose meaning is not a plain duration: a period of 0, the
+// kernel's periodic writeback off (none for dcfs either); an expiry of 0,
+// every row due at once (the dirtytime expiry too: fs/fs-writeback.c:
+// queue_io expires every lazytime inode then, Linux v7.3-rc7); and a
+// negative period, which proc_dointvec stores in the kernel's unsigned int
+// as its unsigned value.
+TEST_F(WritebackWatchTest, ReadsZeroAndANegativePeriodAsTheKernelDoes) {
+  ASSERT_THAT(WriteStringToFile(kPeriod, "0"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kExpiry, "0"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kAtimeExpiry, "0"), IsOk());
+  WritebackSettings settings;
+  ASSERT_OK_AND_ASSIGN(WritebackWatch watch, WritebackWatch::Open(settings));
+  EXPECT_EQ(settings.period, absl::ZeroDuration());
+  EXPECT_EQ(settings.expiry, absl::ZeroDuration());
+  EXPECT_EQ(settings.atime_expiry, absl::ZeroDuration());
+
+  ASSERT_THAT(WriteStringToFile(kPeriod, "-1"), IsOk());
+  EXPECT_THAT(watch.OnChanges(), IsOk());
+  EXPECT_EQ(settings.period, absl::Milliseconds(int64_t{4294967295} * 10));
+}
+
+// A write through the /proc dcfs opened queues an event on the watch by the
+// time it returns (fs/read_write.c:vfs_write, fsnotify_modify), so
+// OnChanges, which reads without waiting, finds it and reads the value
+// again; a setting nobody wrote keeps its value.
+TEST_F(WritebackWatchTest, FollowsAWriteThroughItsProc) {
+  ASSERT_THAT(WriteStringToFile(kPeriod, "500"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kExpiry, "3000"), IsOk());
+  WritebackSettings settings;
+  ASSERT_OK_AND_ASSIGN(WritebackWatch watch, WritebackWatch::Open(settings));
+  ASSERT_THAT(watch.OnChanges(), IsOk());  // Nothing queued.
+  ASSERT_EQ(settings.period, absl::Seconds(5));
+
+  ASSERT_THAT(WriteStringToFile(kExpiry, "100"), IsOk());
+  EXPECT_THAT(watch.OnChanges(), IsOk());
+  EXPECT_EQ(settings.expiry, absl::Seconds(1));
+  EXPECT_EQ(settings.period, absl::Seconds(5));
+
+  ASSERT_THAT(WriteStringToFile(kPeriod, "0"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kAtimeExpiry, "7"), IsOk());
+  EXPECT_THAT(watch.OnChanges(), IsOk());
+  EXPECT_EQ(settings.period, absl::ZeroDuration());
+  EXPECT_EQ(settings.atime_expiry, absl::Seconds(7));
+}
+
+// A setting OnChanges cannot read again keeps its last value, and OnChanges
+// says why (main.cc logs it): the sync points follow the kernel less closely
+// then, which costs spin-ups, not correctness. Likewise when the watch's
+// events cannot be read.
+TEST_F(WritebackWatchTest, AFailedReadKeepsTheLastValue) {
+  ASSERT_THAT(WriteStringToFile(kExpiry, "3000"), IsOk());
+  WritebackSettings settings;
+  ASSERT_OK_AND_ASSIGN(WritebackWatch watch, WritebackWatch::Open(settings));
+  ASSERT_THAT(WriteStringToFile(kExpiry, "100"), IsOk());
+  g_fail_pread = true;
+  absl::Status reread = watch.OnChanges();
+  g_fail_pread = false;
+  EXPECT_THAT(GetErrnoFromStatus(reread), IsOkAndHolds(EIO));
+  EXPECT_EQ(settings.expiry, absl::Seconds(30)) << "the setting's re-read";
+
+  ASSERT_THAT(WriteStringToFile(kExpiry, "200"), IsOk());
+  g_fail_read = true;
+  absl::Status events = watch.OnChanges();
+  g_fail_read = false;
+  EXPECT_THAT(GetErrnoFromStatus(events), IsOkAndHolds(EIO));
+  EXPECT_EQ(settings.expiry, absl::Seconds(30)) << "the events' read";
+}
+
+// The kernel may drop the cached dentries of /proc/sys between two writes;
+// a new dentry would make a new inode (fs/proc/proc_sysctl.c:
+// proc_sys_lookup, proc_sys_make_inode), which the watch is not on. The
+// watch holds each file open, so its dentry stays in use and is not
+// dropped (fs/dcache.c:dentry_lru_isolate): the write after the drop
+// reaches the watched inode.
+TEST_F(WritebackWatchTest, FollowsAWriteAfterTheKernelDropsItsDentries) {
+  WritebackSettings settings;
+  ASSERT_OK_AND_ASSIGN(WritebackWatch watch, WritebackWatch::Open(settings));
+  // Documentation/admin-guide/sysctl/vm.rst, drop_caches: 2 frees
+  // reclaimable slab objects, dentries and inodes among them.
+  ASSERT_THAT(WriteStringToFile("/proc/sys/vm/drop_caches", "2"), IsOk());
+  ASSERT_THAT(WriteStringToFile(kExpiry, "4200"), IsOk());
+  EXPECT_THAT(watch.OnChanges(), IsOk());
+  EXPECT_EQ(settings.expiry, absl::Seconds(42));
 }
 
 }  // namespace

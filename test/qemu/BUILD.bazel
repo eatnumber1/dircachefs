@@ -7163,6 +7163,33 @@ qemu_cc_test(
     ],
 )
 
+# Row F1062: dcfs's sync points follow the kernel's writeback settings as an
+# administrator changes them (guest/writeback_follow_test.cc): each write to
+# /proc/sys/vm is seen by dcfs's watch before its next request, and that
+# request's sync point, or none, shows the new values. The clock is set, not
+# waited for.
+qemu_cc_test(
+    name = "writeback_follow_test",
+    size = "small",
+    srcs = ["guest/writeback_follow_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a stat through dcfs shows after the changes formal/kcache.tla finds
 # the kernel's caches go stale across (guest/kernel_cache_test.cc): a store
 # through a mapping, a create whose probe failed, a SETATTR that failed after

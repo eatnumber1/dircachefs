@@ -16,7 +16,6 @@
 # dcfs's own flags, each also a mount option (below).
 flag attr_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches attributes
 flag entry_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches entries
-flag sync_interval_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: the interval between sync points
 
 # Abseil's flags (russ, 2026-11-14: "All the debugging and logging flags can
 # stay, and anything else from Abseil.").
@@ -74,7 +73,6 @@ option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount 
 option dcfs.mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
 option dcfs.attr_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag attr_timeout_sec
 option dcfs.entry_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag entry_timeout_sec
-option dcfs.sync_interval_sec | unreviewed, seeded 2026-12-10 | sets the flag sync_interval_sec
 option dcfs.stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
 option dcfs.minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel
 option dcfs.v | russ, 2026-11-14 (Abseil's flags) | sets Abseil's v

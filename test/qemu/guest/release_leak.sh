@@ -74,13 +74,13 @@ mount /dev/vdb /src
 sync
 
 mkdir -p /cache /mnt
-# sync_interval_sec is pushed way out so DirCacheFS::MaybeSyncNow's own
-# periodic sync point (called at the start of every request, once 5s have
-# passed since the last one) never fires during the sqlite lock window
-# below and competes for it -- this test wants only Flush's and Release's
-# own attribute-refresh writes contending for that lock, so the timing math
-# for how long to hold it stays simple.
-if start_daemon "$LOG" --sync_interval_sec=3600; then
+# DirCacheFS::MaybeSyncNow's periodic sync point never fires during the
+# sqlite lock window below and competes for it: it follows the quiet
+# kernel's periodic writeback, which is off, pinned in a noisy guest too
+# (testutil quiet-writeback) -- this test wants only Flush's
+# and Release's own attribute-refresh writes contending for that lock, so
+# the timing math for how long to hold it stays simple.
+if "$TESTUTIL" quiet-writeback && start_daemon "$LOG"; then
 	pass mount
 else
 	fail mount "daemon did not mount within 10s"

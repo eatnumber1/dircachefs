@@ -160,7 +160,7 @@ served_equals_backing() {
 # run over the same database.
 crash_and_restart() {
 	fd_crash
-	start "$1-restart" --sync_interval_sec=3600
+	start "$1-restart"
 	echo "enospc_cache.sh: $1: the restart recovered $(fd_recovered "$LOG") dirty rows"
 }
 
@@ -176,7 +176,7 @@ sync
 
 # --- 1. phase 1 cannot commit ------------------------------------------------
 
-start mount --sync_interval_sec=3600
+start mount
 ls -R "$MNT" >/dev/null
 fill_cache
 out=$(touch "$MNT/d1/new" 2>&1)
@@ -212,7 +212,7 @@ if alive; then
 	fi
 	stop
 fi
-start phase1-restart --sync_interval_sec=3600
+start phase1-restart
 served_equals_backing phase1-served-equals-backing
 
 # --- 1b. a release cannot refresh the attributes --------------------------------
@@ -310,13 +310,13 @@ served_equals_backing phase3-served-equals-backing
 # --- 3. a sync point cannot clear the dirty set --------------------------------
 
 stop
-start sync-run --sync_interval_sec=2
+start sync-run
 ls "$MNT/d3" >/dev/null
 touch "$MNT/d3/s1"
 [ -e "$SRC/d3/s1" ] || fail sync-create "d3/s1 is not on the backing filesystem"
 fill_cache
-sleep 3
-# The first request after the interval runs the sync point.
+# With the kernel's expiry at zero, a request runs the sync point.
+"$TESTUTIL" sync-point "$MNT" -- ls "$MNT/d3" >/dev/null 2>&1
 right_or_nospace sync-listing "keep s1 " list_names "$MNT/d3"
 echo "enospc_cache.sh: sync: the daemon's log: $(grep -i 'sync' "$LOG" | tail -2)"
 free_cache

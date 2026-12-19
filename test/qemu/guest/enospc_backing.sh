@@ -77,7 +77,7 @@ start() {
 	RUN=$((RUN + 1))
 	LOG=/tmp/dcfs-$RUN.log
 	LOGS="$LOGS $LOG"
-	fd_start "$LOG" --sync_interval_sec=3600 "$@"
+	fd_start "$LOG" "$@"
 }
 
 # verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,

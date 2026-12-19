@@ -105,7 +105,7 @@ start() {
 	RUN=$((RUN + 1))
 	LOG=/tmp/dcfs-$RUN.log
 	LOGS="$LOGS $LOG"
-	fd_start "$LOG" --sync_interval_sec=3600 "$@"
+	fd_start "$LOG" "$@"
 }
 
 # stop NAME: SIGTERM (a clean shutdown: FinishRun's sync point), then the wait
@@ -574,7 +574,7 @@ served_equals_backing dirty-served-equals-backing
 # mark mountinfo or statfs shows (ext4_stops_unmarked); 6.12's syncfs then
 # succeeds, and only the sync point's fsync of the root fails.
 stop ro-before
-if start --sync_interval_sec=1; then pass ro-start; else
+if start; then pass ro-start; else
 	fail ro-start "daemon did not mount within 10s"
 	exit "$FAILED"
 fi
@@ -588,11 +588,13 @@ sync -f "$SRC" 2>/dev/null
 sleep 1
 echo "fault_shutdown.sh: ro: the backing mount is now: $(grep " $SRC " /proc/mounts)"
 crashed ro
-# Two requests, each past the interval: two sync points.
-sleep 1.5
-ls "$MNT/ro/a" >/dev/null 2>&1
-sleep 1.5
-ls "$MNT/ro/a" >/dev/null 2>&1
+# With no period and the kernel's expiry at zero (testutil sync-point), the
+# listing's request runs a sync point; after it failed, the next waits for a
+# new dirty row: the create's phase 1 marks ro, clean until now, before its
+# backing call fails on the read-only filesystem, so the second listing runs
+# the second.
+"$TESTUTIL" sync-point "$MNT" -- \
+	sh -c 'ls "$1/a"; touch "$1/y"; ls "$1/a"' sh "$MNT/ro" >/dev/null 2>&1
 echo "fault_shutdown.sh: ro: sync points: $(grep -c 'sync of the backing filesystems failed' "$LOG") failed"
 # On btrfs the second sync point is the read-only guard's: syncfs itself
 # succeeds there. On ext4 stopped without a mark the sync points are the

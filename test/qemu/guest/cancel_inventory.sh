@@ -79,7 +79,7 @@ timed() {
 start_timed() {
 	t0=$(uptime_ms)
 	"${MOUNT_DCFS:-/sbin/mount.dcfs}" \
-		-o "$(dcfs_options --sync_interval_sec=1000000)" "$SRC" "$MNT" >>"$LOG" 2>&1 &
+		-o "$(dcfs_options)" "$SRC" "$MNT" >>"$LOG" 2>&1 &
 	DAEMON_PID=$!
 	"${TESTUTIL:-/bin/testutil}" waitmount "$MNT" present "$DAEMON_PID" ||
 		die "$1" "dcfs did not mount"

@@ -208,7 +208,11 @@ syslogd -C256
 # $WORK/strace.out until the tracer exits with the daemon.
 STRACE_CAT=""
 start_dcfs() {
-	sd_opts="dcfs.cache_db=$DB,dcfs.sync_interval_sec=3600"
+	# The durable points and the commits' kinds this script counts come from
+	# its own sync points alone: the quiet kernel's writeback, which dcfs's
+	# follow, pinned in a noisy guest too (testutil quiet-writeback).
+	"$TESTUTIL" quiet-writeback || return 1
+	sd_opts="dcfs.cache_db=$DB"
 	if [ "$1" = traced ]; then
 		rm -f "$WORK/strace.fifo"
 		mkfifo "$WORK/strace.fifo"
@@ -223,8 +227,7 @@ start_dcfs() {
 		"$MOUNT_DCFS" -o "$sd_opts" "$SRC" "$MNT" >"$WORK/mount.out" 2>&1 ||
 			return 1
 	fi
-	DPID=$(pidof mount.dcfs)
-	[ -n "$DPID" ]
+	DPID=$(pidof mount.dcfs) && [ -n "$DPID" ]
 }
 
 # kill_dcfs: SIGKILL, then wait for the daemon's lock on the database to go
@@ -301,12 +304,12 @@ op() {
 	echo "$OPN $o_kind $o_durable" >>"$WORK/expect"
 }
 
-# sync_point: the periodic sync point, at the next request (a STATFS) once
-# the clock has moved past the daemon's interval (3600 s; no sleep: it reads
-# the real-time clock). record's STATFS that follows is read after its
-# durable point.
+# sync_point: a sync point, at a request (a STATFS) made with the kernel's
+# expiry at zero (testutil sync-point; dcfs's sync points follow the
+# kernel's writeback, row F1062): the dirty rows drive it. record's STATFS
+# that follows is read after its durable point.
 sync_point() {
-	date -s "@$(($(date +%s) + 3601))" >/dev/null && stat -f "$MNT"
+	/bin/testutil sync-point "$MNT" -- stat -f "$MNT"
 }
 
 creates() {

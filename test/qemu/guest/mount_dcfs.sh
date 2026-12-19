@@ -435,19 +435,6 @@ for allow in dcfs.allow_other dcfs.allow_other=0 allow_other; do
 		fail "refuses-$allow" "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 	fi
 done
-# The sync interval must be positive and finite (step 25.28b): it is the
-# cadence of the sync points, so none of 0, a negative, NaN or an infinite
-# one (no periodic sync point ever) means anything. What counts is the
-# duration the seconds become: 1e300 is finite as a number but past
-# absl::Duration's range, so infinite, and 1e-300 rounds to zero.
-for interval in 0 -1 nan inf 1e300 1e-300; do
-	wrapper -o "dcfs.sync_interval_sec=$interval,dcfs.cache_db=$CACHE/si.db" "$SRC" "$MNT"
-	if [ "$WRC" -eq 1 ] && grep -q 'sync_interval_sec must be positive' "$OUT" && nothing_left "$MNT"; then
-		pass "refuses-sync-interval-$interval"
-	else
-		fail "refuses-sync-interval-$interval" "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
-	fi
-done
 # A mount does reach other users: a world-readable file reads as nobody.
 wrapper -o "dcfs.cache_db=$CACHE/ao2.db" "$SRC" "$MNT"
 only_one_daemon
@@ -651,6 +638,11 @@ else
 	else
 		fail umount-helper-daemon-already-gone "rc=$hrc mounts=$(mount_count "$MNT"): $(cat "$OUT")"
 	fi
+	# The killed daemon's lock on the cache database goes with its files too,
+	# not with the lock file above: the closes of its exit come in no order
+	# this can rely on, and its inotify descriptors' release waits for an
+	# RCU grace period (fs/notify/mark.c:fsnotify_wait_marks_destroyed).
+	flock "$CACHE/slow3.db" true
 	wrapper -o "dcfs.cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
 	if [ "$WRC" -eq 0 ]; then
 		pass umount-helper-crashed-instance-mounts-again

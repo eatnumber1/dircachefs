@@ -101,7 +101,7 @@ start() {
 	RUN=$((RUN + 1))
 	LOG=/tmp/dcfs-$RUN.log
 	LOGS="$LOGS $LOG"
-	fd_start "$LOG" --sync_interval_sec=3600 "$@"
+	fd_start "$LOG" "$@"
 }
 
 # sql QUERY: the cache database's answer, rows joined by ";" (read only, and

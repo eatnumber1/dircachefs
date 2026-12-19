@@ -400,6 +400,29 @@ absl::Status WriteFile(std::string_view path, std::string_view contents) {
   return WriteFully(fd, contents);
 }
 
+absl::StatusOr<QuietWriteback> QuietWriteback::Pin() {
+  // guest/init's values (set_sysctl), the quiet kernel's.
+  constexpr std::pair<std::string_view, std::string_view> kQuiet[] = {
+      {"/proc/sys/vm/dirty_writeback_centisecs", "0"},
+      {"/proc/sys/vm/dirty_expire_centisecs", "8640000"},
+  };
+  QuietWriteback pin;
+  for (const auto &[path, value] : kQuiet) {
+    ASSIGN_OR_RETURN(std::string before, ReadFileToString(path));
+    RETURN_IF_ERROR(WriteFile(path, value));
+    pin.saved_.emplace_back(path, std::move(before));
+  }
+  return pin;
+}
+
+QuietWriteback::~QuietWriteback() {
+  for (const auto &[path, value] : saved_) {
+    absl::Status restored = WriteFile(path, value);
+    LOG_IF(WARNING, !restored.ok())
+        << "putting back " << path << ": " << restored;
+  }
+}
+
 absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   ASSIGN_OR_RETURN(std::vector<std::string> paths, ListTree(dir));
   std::vector<std::string> lines;

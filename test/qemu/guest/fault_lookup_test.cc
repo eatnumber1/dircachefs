@@ -165,12 +165,14 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   ASSERT_THAT(MountBacking(*disk_), IsOk());
   backing_mounted_ = true;
 
+  // No periodic sync point: the quiet kernel's periodic writeback is off,
+  // and dcfs's with it (pinned for a noisy guest too).
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   ASSERT_OK_AND_ASSIGN(
-      mount_, DcfsMount::Start({.source = std::string(kSrc),
-                                .mountpoint = std::string(kMnt),
-                                .cache_db = absl::StrCat(TestTmp(), "/dcfs.db"),
-                                // No periodic sync point by the clock.
-                                .flags = {"sync_interval_sec=1000000"}}));
+      mount_,
+      DcfsMount::Start({.source = std::string(kSrc),
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
   ASSERT_THAT(ListDirectory(kMnt), IsOk());
 
   ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());

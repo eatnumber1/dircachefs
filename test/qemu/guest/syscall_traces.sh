@@ -94,7 +94,9 @@ pass strace-runs
 
 SRC=/src/cold
 DB=/cache/cold.db
-if ! start_daemon "$LOG1" --sync_interval_sec=1000000; then
+# No periodic syncfs in a trace, in a noisy guest too: the quiet kernel's
+# writeback, which dcfs's sync points follow (testutil quiet-writeback).
+if ! "$TESTUTIL" quiet-writeback || ! start_daemon "$LOG1"; then
 	fail cold-mount "daemon did not start"
 	exit 1
 fi
@@ -131,7 +133,7 @@ STRACE_COUNTERS=$DCFS_COUNTERS_FILE
 
 SRC=/src/t
 DB=/cache/warm.db
-if ! start_daemon "$LOG2" --sync_interval_sec=1000000; then
+if ! start_daemon "$LOG2"; then
 	fail warm-mount "daemon did not start"
 	exit 1
 fi

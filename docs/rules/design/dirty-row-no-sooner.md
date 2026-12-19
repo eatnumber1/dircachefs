@@ -27,29 +27,39 @@ answer above agreed to it. Church wrote the wording of the items below.
   data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
   is the backing's own: ext4's journal commits every 5 s by default
   (`JBD2_DEFAULT_MAX_COMMIT_AGE` in jbd2's header, Linux v6.8), sooner
-  than the data, and that is not dcfs forcing it. Today's
-  `--sync_interval_sec` (5 s by default, `dcfs/main.cc:sync_interval_sec`)
-  drives a `syncfs` sooner, and breaks this rule; plan step 26.39 keeps
-  the flag. Removing it, and taking the period and the horizon from the
-  kernel's settings, is row F1062, which holds russ's words of
-  2026-11-15.
+  than the data, and that is not dcfs forcing it. The periodic sync point
+  runs every `vm.dirty_writeback_centisecs`, the kernel's flusher's period,
+  and its `syncfs` only for a row older than `vm.dirty_expire_centisecs`
+  (`DirCacheFS::SyncDue`, `Context::dirty.any_since`); with the period at
+  0, the kernel's periodic writeback off, dcfs runs no periodic sync point
+  (russ, 2026-12-18: "No periodic sync"), only one a due row drives, at
+  most once an expiry. Row F1062 holds russ's words of 2026-11-15.
 - **An access time on a `lazytime` mount** (an `atime_only` row) waits for
-  the dirtytime expiry (`dirtytime_expire_seconds`), which
-  `DirCacheFS::SyncDue` keeps today
+  the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
+  due at once, as the kernel's next periodic flush then writes back every
+  lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which
+  `DirCacheFS::SyncDue` keeps
   ([sync points](/docs/rules/design/sync-points.md)).
 - **A new kind of dirty row** must say when the kernel would write its
   state back, and drives no `syncfs` before then.
 
 **A write through another proc mount raises no event on dcfs's watch.**
-dcfs watches `/proc/sys/vm/dirty_expire_centisecs` and
-`dirty_writeback_centisecs` for `IN_MODIFY` to notice a change. Every proc
-mount is a superblock of its own (`fs/proc/root.c:proc_get_tree`,
-`get_tree_nodev`, Linux v6.18) and makes its own inodes for `/proc/sys`
+dcfs reads the three settings at its start and watches each file for
+`IN_MODIFY` to notice a change (`WritebackWatch` in `dcfs/backing.h`),
+which it reads before its next request. Every proc mount is a superblock
+of its own (`fs/proc/root.c:proc_get_tree`, `get_tree_nodev`, Linux v6.18)
+and makes its own inodes for `/proc/sys`
 (`fs/proc/proc_sysctl.c:proc_sys_make_inode`), so a write through a second
 proc mount, such as a container's `/proc`, changes the setting but raises
 nothing on the watch (a bind mount of `/proc/sys` shares the inode and does
-raise it). russ accepted this gap on 2026-12-11; no design change is
-needed. The facts are pinned by `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
+raise it). russ accepted this gap on 2026-12-11, and again on 2026-12-18
+("Inotify anyway"): dcfs keeps the value it read last, and a missed
+increase of the expiry makes it sync sooner than the kernel, which costs
+spin-ups, not correctness (`formal/durability.tla`'s `NoEarlySyncfs`;
+`limitations/durability_missed_change.cfg`). A dropped dentry would make a
+new inode too; dcfs holds each file open, which keeps its dentry in use
+(`fs/dcache.c:dentry_lru_isolate`). The facts are pinned by
+`SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
 
 The rule does not cover two syncs: a client's own `FSYNC` or `FSYNCDIR`,
 which the caller asked for, and the clean shutdown's sync, which keeps
@@ -57,7 +67,8 @@ dcfs's shutdown promise: after a clean shutdown the backing holds every
 mutation it acknowledged and the cache records `clean_shutdown`, so the next
 start needs no recovery (`FinishRun`).
 
-No check enforces the rule yet, because no test of it can pass today: the
-fixed 5 s period breaks it for a mutation's row until row F1062 lands.
-Row F1063 asks for a test of the rule: a simulated clock that counts the
-`syncfs` calls a dirty row drives. It lands with or after F1062.
+The rule is tested on a simulated clock that counts the `syncfs` calls a
+dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`
+and `APeriodOfZeroRunsNoPeriodicSyncPoint` in `dcfs/dir_cache_fs_test.cc`;
+row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which
+`known_bugs/durability_sync_before_expiry` violates).

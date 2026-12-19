@@ -92,14 +92,6 @@ ABSL_FLAG(double, attr_timeout_sec, 3600,
           "How long the kernel may cache an inode's attributes.");
 ABSL_FLAG(double, entry_timeout_sec, 3600,
           "How long the kernel may cache a directory entry (lookup result).");
-ABSL_FLAG(double, sync_interval_sec, 5,
-          "The first request after this many seconds since the last sync "
-          "point runs a new one: while mutations have left cache entries "
-          "dirty (see README \"Crash robustness\"), it syncfs()es the backing "
-          "filesystems and marks them clean; then, if anything was cached "
-          "since the cache was last made durable, it fsyncs the cache "
-          "database's WAL. Bounds how much is re-read after a power loss or "
-          "crash.");
 
 namespace dcfs {
 namespace {
@@ -713,22 +705,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                           << "dcfs.cache_db is required (the cache "
                              "database's path)");
   }
-  // The cadence of the sync points (DirCacheFS::MaybeSyncNow): zero would
-  // run one at every request, an infinite one none, and a negative one
-  // means nothing. Checked as the duration the seconds become, since that
-  // is what the cadence uses: absl::Seconds makes a value past its range
-  // (1e300) infinite, rounds one below its resolution (1e-300) to zero, and
-  // makes NaN negative infinity.
-  const absl::Duration sync_interval =
-      absl::Seconds(absl::GetFlag(FLAGS_sync_interval_sec));
-  if (sync_interval <= absl::ZeroDuration() ||
-      sync_interval == absl::InfiniteDuration()) {
-    return MarkUsageError(InvalidArgumentErrorBuilder()
-                          << "dcfs.sync_interval_sec must be positive and "
-                             "finite as a duration, not "
-                          << absl::GetFlag(FLAGS_sync_interval_sec) << " ("
-                          << absl::FormatDuration(sync_interval) << ")");
-  }
   const std::string cache_db = *options.cache_db;
   const char *mountpoint = args.mountpoint.c_str();
   absl::StatusOr<MountOptions> mount_opts =
@@ -739,7 +715,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " mount_options=" << absl::StrJoin(mount_opts->options, ",")
             << " attr_timeout_sec=" << absl::GetFlag(FLAGS_attr_timeout_sec)
             << " entry_timeout_sec=" << absl::GetFlag(FLAGS_entry_timeout_sec)
-            << " sync_interval_sec=" << absl::GetFlag(FLAGS_sync_interval_sec)
             << " foreground=" << options.foreground;
 
   std::optional<FileDescriptor> fuse_connections = OpenFuseConnections();
@@ -770,20 +745,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Observes nothing, except in the testonly checking and recording builds
   // (see dcfs/protocol_events.h).
   Observe(ctx, &MainProtocolEvents());
-  // How long the kernel lets a lazytime access time stay in memory (step
-  // 23.8): atime-only dirty rows drive a sync point once that old.
-  if (absl::StatusOr<std::string> value =
-          ReadProcValue("/proc/sys/vm/dirtytime_expire_seconds");
-      value.ok()) {
-    int64_t seconds = 0;
-    if (absl::SimpleAtoi(*value, &seconds) && seconds > 0) {
-      ctx.writeback.atime_expiry = absl::Seconds(seconds);
-    }
-  } else {
-    LOG(WARNING) << "vm.dirtytime_expire_seconds: " << value.status()
-                 << "; atime-only dirty rows drive a sync point after "
-                 << absl::FormatDuration(ctx.writeback.atime_expiry);
-  }
+  // The kernel's writeback settings, which the sync points follow
+  // (docs/rules/design/dirty-row-no-sooner.md), read now and again whenever
+  // one changes (the session loop serves the watch).
+  ASSIGN_OR_RETURN(WritebackWatch writeback,
+                   WritebackWatch::Open(ctx.writeback));
 
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,
                    CheckMountpointsOnBacking(source_fd, options.mountpoints));
@@ -814,7 +780,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       .attr_timeout = absl::Seconds(absl::GetFlag(FLAGS_attr_timeout_sec)),
       .entry_timeout = absl::Seconds(absl::GetFlag(FLAGS_entry_timeout_sec)),
       .max_read = mount_opts->max_read,
-      .sync_interval = sync_interval,
       // default_permissions and allow_other ahead of
       // --fuse_opt's; Init() checks the first is there.
       .mount_options = mount_opts->options,
@@ -952,6 +917,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.events->CheckRunStarted(ctx);
   loop.AddOnReadable(fs.AdoptedCloses(), [&fs] { fs.OnAdoptedCloses(); });
   loop.AddOnReadable(fs.ScanDone(), [&fs] { fs.OnScanDone(); });
+  // A setting that cannot be read keeps its last value: the sync points
+  // then follow the kernel less closely, which costs spin-ups, not
+  // correctness (formal/durability.tla holds whatever the values are).
+  loop.AddOnReadable(writeback.Changes(), [&writeback] {
+    absl::Status read = writeback.OnChanges();
+    LOG_IF(WARNING, !read.ok())
+        << "reading the kernel's writeback settings: " << read;
+  });
   // A failed fsync of the cache's WAL, in any request or
   // callback, ends the loop with that failure before it serves anything
   // else (formal/durability.tla's `poisoned`).

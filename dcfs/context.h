@@ -34,7 +34,7 @@ struct DirtyState {
   // skip idle periods without a query per request. These rows drive a sync
   // point's syncfs once the oldest is older than the kernel's expiry
   // (any_since, WritebackSettings::expiry); an atime_only row once older
-  // than the dirtytime expiry (step 23.8), or with one that runs for another
+  // than the dirtytime expiry, or with one that runs for another
   // reason, the clean shutdown's, or recovery.
   bool any = true;
   // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
@@ -68,21 +68,30 @@ struct DirtyState {
 // kernel's (Linux v7.3-rc7), what a Context nothing has initialised has.
 struct WritebackSettings {
   // vm.dirty_writeback_centisecs, how often the kernel's flusher writes back
-  // what has expired (dirty_writeback_interval, mm/page-writeback.c:102): the
+  // what has expired (mm/page-writeback.c:dirty_writeback_interval): the
   // periodic sync point's period. Zero turns the kernel's periodic writeback
   // off (fs/fs-writeback.c:wb_check_old_data_flush), and dcfs's periodic
   // sync point with it (russ, 2026-12-18: "No periodic sync").
-  absl::Duration period = absl::Seconds(5);
+  static constexpr int64_t kKernelPeriodSeconds = 5;
+  static constexpr absl::Duration kKernelPeriod =
+      absl::Seconds(kKernelPeriodSeconds);
+  absl::Duration period = kKernelPeriod;
   // vm.dirty_expire_centisecs, how old dirty data grows before the flusher
-  // writes it back (dirty_expire_interval, mm/page-writeback.c:109): how old
-  // a mutation's dirty row grows before it drives a syncfs.
-  absl::Duration expiry = absl::Seconds(30);
+  // writes it back (mm/page-writeback.c:dirty_expire_interval): how old a
+  // mutation's dirty row grows before it drives a syncfs.
+  static constexpr int64_t kKernelExpirySeconds = 30;
+  static constexpr absl::Duration kKernelExpiry =
+      absl::Seconds(kKernelExpirySeconds);
+  absl::Duration expiry = kKernelExpiry;
   // vm.dirtytime_expire_seconds, how long the kernel keeps a lazytime
-  // access time in memory (dirtytime_expire_interval,
-  // fs/fs-writeback.c:64): how old an atime-only row grows before it drives
-  // a syncfs (step 23.8). Infinite for 0, which turns that writeback off
-  // (dirtytime_interval_handler cancels it, fs/fs-writeback.c:2653).
-  absl::Duration atime_expiry = absl::Hours(12);
+  // access time in memory (fs/fs-writeback.c:dirtytime_expire_interval): how
+  // old an atime-only row grows before it drives a syncfs. 0 makes every
+  // one due at once, as the kernel's next periodic flush then writes back
+  // every lazytime inode (fs/fs-writeback.c:queue_io, Linux v7.3-rc7).
+  static constexpr int64_t kKernelAtimeExpiryHours = 12;
+  static constexpr absl::Duration kKernelAtimeExpiry =
+      absl::Hours(kKernelAtimeExpiryHours);
+  absl::Duration atime_expiry = kKernelAtimeExpiry;
 };
 
 // In-memory bookkeeping that keeps a cache fill (a population: reading the

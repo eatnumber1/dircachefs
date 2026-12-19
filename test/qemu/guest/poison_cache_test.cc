@@ -76,14 +76,15 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "x"), IsOk());
-  // No periodic durable point: the FSYNC's is the WAL's first fsync after
-  // the open's commits. INFO lines in the log: the next start's recovery
-  // line.
-  MountSpec spec = {
-      .source = src,
-      .mountpoint = std::string(kMnt),
-      .cache_db = CacheFile(""),
-      .flags = {"sync_interval_sec=1000000", "stderrthreshold=0"}};
+  // No periodic durable point (the quiet kernel's periodic writeback is
+  // off, and dcfs's with it, pinned for a noisy guest too): the FSYNC's is
+  // the WAL's first fsync after the open's commits.
+  // INFO lines in the log: the next start's recovery line.
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  MountSpec spec = {.source = src,
+                    .mountpoint = std::string(kMnt),
+                    .cache_db = CacheFile(""),
+                    .flags = {"stderrthreshold=0"}};
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
                        DcfsMount::Start(spec));
   // The lookup and the open commit to the cache, so the FSYNC's durable

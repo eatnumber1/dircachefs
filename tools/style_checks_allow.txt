@@ -104,7 +104,7 @@ dcfs/backing_test.cc|TEST_F|const_local_value|16
 dcfs/backing_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|12
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/backing_test.cc|WaitForNextTimestamp|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id.cc|DeviceId::Parse|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/device_id.cc|DeviceId::Serialize|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/device_id.cc|DeviceId::ToString|cppcoreguidelines-avoid-magic-numbers|13
@@ -164,9 +164,8 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Write|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
-dcfs/dir_cache_fs.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
-dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|5
+dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|2
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-unused-parameters|1
 dcfs/dir_cache_fs_test.cc|BackingAtime|misc-include-cleaner|1
@@ -182,7 +181,6 @@ dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 # A tool conflict, not a style defect: 25.23's include-cleaner sweep settles the
 # CLOCK_* case once (a mapping pragma or a syscalls.h constant), not per site.
 dcfs/dir_cache_fs_test.cc|ClockNow|misc-include-cleaner|1
-dcfs/dir_cache_fs_test.cc|ClockTest|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|ForgetOn|const_local_value|1
 dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
 dcfs/dir_cache_fs_test.cc|InjectedFault|const_local_value|1
@@ -309,7 +307,7 @@ dcfs/fuse_request_test.cc|TEST|const_local_value|1
 dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
-dcfs/main.cc|ABSL_FLAG|misc-use-internal-linkage|6
+dcfs/main.cc|ABSL_FLAG|misc-use-internal-linkage|4
 dcfs/main.cc|CheckNoMoreAccessThanRoot|const_local_value|2
 dcfs/main.cc|CheckNoMoreAccessThanRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/main.cc|Main|const_local_value|3
@@ -320,7 +318,7 @@ dcfs/main.cc|OpenHardenedCacheFile|const_local_value|1
 dcfs/main.cc|OpenHardenedCacheFile|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/main.cc|RaiseFileLimit|const_local_value|1
 dcfs/main.cc|ReadProcValue|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/main.cc|RunDaemon|const_local_value|2
+dcfs/main.cc|RunDaemon|const_local_value|1
 dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|1
 dcfs/main.cc|UmountHelperMain|const_local_value|1
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1

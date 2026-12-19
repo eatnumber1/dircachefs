@@ -67,6 +67,10 @@ absl::Status SetNonBlocking(const FileDescriptor &device) {
 
 // `fd` to poll if it is set and valid (AddOnReadable), else none: poll then
 // ignores the entry.
+// chosen: room for /dev/fuse and main.cc's three extras without a heap
+// allocation.
+constexpr size_t kInlinePolled = 4;
+
 absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   if (fd == nullptr || !fd->valid()) return std::nullopt;
   return *fd;
@@ -93,6 +97,13 @@ absl::Status SessionLoop::Run() {
       ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());
       RETURN_IF_ERROR(CheckEnd());
       if (!request_ready) continue;
+    } else {
+      // A request read ahead waits for no poll; an extra readable now is
+      // served before it all the same, as before one the poll would report
+      // (a change of the kernel's writeback settings is read before the
+      // request is decided on).
+      RETURN_IF_ERROR(ServeReadyExtras());
+      RETURN_IF_ERROR(CheckEnd());
     }
     ASSIGN_OR_RETURN(bool device_open, ServeNext(fbuf));
     RETURN_IF_ERROR(CheckEnd());
@@ -132,22 +143,36 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
 }
 
 absl::StatusOr<bool> SessionLoop::WaitForRequest() {
+  // The only wait for a message: the device is non-blocking (SetNonBlocking).
+  return PollAndServeExtras(/*with_device=*/true, absl::InfiniteDuration());
+}
+
+absl::Status SessionLoop::ServeReadyExtras() {
+  return PollAndServeExtras(/*with_device=*/false, absl::ZeroDuration())
+      .status();
+}
+
+absl::StatusOr<bool> SessionLoop::PollAndServeExtras(bool with_device,
+                                                     absl::Duration timeout) {
   // The session owns its descriptor.
   BorrowedFd session_fd(fuse_session_fd(se_));
-  // The only wait for a message: the device is non-blocking (SetNonBlocking).
-  // /dev/fuse first, then the extras.
-  // chosen: room for /dev/fuse and main.cc's two extras without a heap
-  // allocation.
-  constexpr size_t kInlinePolled = 3;
+  // /dev/fuse first (an entry with no descriptor, ignored, without it),
+  // then the extras.
   absl::InlinedVector<syscalls::PollEntry, kInlinePolled> fds = {
-      {.fd = session_fd.get(), .events = POLLIN}};
+      {.fd = with_device
+                 ? absl::optional_ref<const FileDescriptor>(session_fd.get())
+                 : std::nullopt,
+       .events = POLLIN}};
   for (const Extra &extra : extras_) {
     fds.push_back({.fd = Pollable(extra.fd), .events = POLLIN});
   }
-  absl::StatusOr<int> ready = syscalls::poll(fds, absl::InfiniteDuration());
-  // A signal (SIGTERM: the session has exited): Run looks again.
+  absl::StatusOr<int> ready = syscalls::poll(fds, timeout);
+  // A signal (SIGTERM: the session has exited) before anything was ready:
+  // nothing was read or served, so nothing is lost. Run goes on: after a
+  // wait it looks at the session again; before a request read ahead it
+  // serves that request next.
   if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) return false;
-  RETURN_IF_ERROR(ready.status()) << "polling /dev/fuse";
+  RETURN_IF_ERROR(ready.status()) << "polling /dev/fuse and the extras";
   for (size_t i = 0; i < extras_.size(); ++i) {
     if (fds[i + 1].revents != 0) extras_[i].on_readable();
   }

@@ -947,9 +947,11 @@ TEST(DeploymentDirectoryTest, MadeNativelyWhileServedIsNotSeen) {
 TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
   ASSERT_OK_AND_ASSIGN(Layout l,
                        NewDirectoryLayout("unclean", /*snapshots=*/false));
-  // No sync point clears the root's mark before the crash: the first
-  // request this long after the last one runs it (README "Flags").
-  std::vector<std::string> no_sync_point = {"sync_interval_sec=1000000"};
+  // No sync point clears the root's mark before the crash: the quiet
+  // kernel's periodic writeback is off, and its expiry a day
+  // (test/qemu/README.md, "A quiet kernel"), and dcfs's sync points follow
+  // them (pinned for a noisy guest too).
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   {
     // The directory made in a run of its own, whose clean end leaves its row
     // clean, with the attributes the mkdir gave it: recovery keeps them.
@@ -958,8 +960,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
     ASSERT_THAT(mount->Unmount(), IsOk());
   }
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                         StartDaemon(l, no_sync_point));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
     ASSERT_THAT(Bind(l), IsOk());
     ASSERT_THAT(ChangeNatively(l), IsOk());
     // A create in SOURCE's root through dcfs marks the root dirty.
@@ -967,8 +968,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
     // The kill, then `umount -l`, which detaches the binds with the mount.
     ASSERT_THAT(mount->Crash(), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       StartDaemon(l, no_sync_point));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
   ASSERT_THAT(Bind(l), IsOk());
   ASSERT_THAT(ChangeNatively(l), IsOk());
   ASSERT_NO_FATAL_FAILURE(ExpectNativeThroughTheBinds(l));
@@ -1248,10 +1248,11 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   ASSERT_THAT(ChangeNatively(l), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t stable,
                        TreeIdOf(absl::StrCat(l.Below(), "/stable")));
-  std::vector<std::string> no_sync_point = {"sync_interval_sec=1000000"};
+  // No sync point clears the crashed run's rows (dcfs's sync points follow
+  // the quiet kernel's writeback, pinned for a noisy guest too).
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                         StartDaemon(l, no_sync_point));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
     EXPECT_THAT(ListDirectory(l.BindTarget()),
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable", "sub")));
     ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));

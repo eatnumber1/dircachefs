@@ -146,14 +146,14 @@ fd_crash
 
 # --- 2. a cache-disk write error at a sync point -----------------------------
 
-# A third run over the same cache database; its sync point comes when the
-# test moves the clock past the interval (fd_pass_sync_interval), not by
-# waiting.
+# A third run over the same cache database; its sync point comes at the
+# request the test makes with the kernel's expiry at zero (testutil
+# sync-point), not by waiting.
 fd_umount_disks
 fault_mode "$FD_BACK" healthy
 fd_mount_backing
 fd_mount_cache
-if fd_start "$LOG3" --sync_interval_sec=3600; then
+if fd_start "$LOG3"; then
 	pass sync-run-mount
 else
 	fail sync-run-mount "daemon did not mount within 10s"
@@ -161,7 +161,7 @@ else
 fi
 ls "$MNT/d1" "$MNT/d2" >/dev/null
 # A mutation, whose phase 1 puts d1 in the dirty set (durably: the WAL is
-# fsynced), made well within the sync interval.
+# fsynced), which no sync point clears: the quiet kernel's expiry is a day.
 touch "$MNT/d1/made"
 [ -e "$SRC/d1/made" ] || fail sync-run-create "d1/made is not on the backing filesystem"
 # touch's close queues the RELEASE that records made's attributes, and does
@@ -175,12 +175,11 @@ touch "$MNT/d1/made"
 fault_mode "$FD_CACHE" error-writes || fail inject-cache-sync-errors "fault_mode failed"
 echo junk >"$CACHE_DIR/junk" 2>/dev/null || true
 sync
-fd_pass_sync_interval
-# The first request after the interval runs the sync point: the backing
-# filesystem is synced, and clearing the dirty set fails. The listing is
-# testutil's getdents64, not busybox ls, which shows a failed getdents64 as
-# an empty directory.
-$TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
+# The listing's request runs the sync point: the backing filesystem is synced,
+# and clearing the dirty set fails. The listing is testutil's getdents64, not
+# busybox ls, which shows a failed getdents64 as an empty directory.
+$TESTUTIL sync-point "$MNT" -- \
+	$TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
 # The failed commit poisons the cache (docs/rules/design/sync-points.md): the
 # daemon serves nothing after the request that ran the sync point, so the
 # listing's next request is failed by the connection's end (ECONNABORTED if

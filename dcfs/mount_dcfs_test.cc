@@ -150,11 +150,11 @@ TEST(SplitHelperOptionsTest, UnknownDcfsOptionNamesItself) {
 }
 
 TEST(SplitHelperOptionsTest, FlagsKeepTheirValuesInOrder) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.sync_interval_sec=2",
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.entry_timeout_sec=2",
                                          "dcfs.attr_timeout_sec=0.5",
                                          "dcfs.stderrthreshold=0"}),
               IsOkAndHolds(Field(&HelperOptions::flags,
-                                 ElementsAre(Pair("sync_interval_sec", "2"),
+                                 ElementsAre(Pair("entry_timeout_sec", "2"),
                                              Pair("attr_timeout_sec", "0.5"),
                                              Pair("stderrthreshold", "0")))));
 }
@@ -193,9 +193,9 @@ TEST(SplitHelperOptionsTest, ARemountMayCarryAllowOther) {
 }
 
 TEST(SplitHelperOptionsTest, ValuedFlagWithoutValueIsAnError) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.sync_interval_sec"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.entry_timeout_sec"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.sync_interval_sec")));
+                       HasSubstr("dcfs.entry_timeout_sec")));
 }
 
 TEST(SplitHelperOptionsTest, ABooleanTakesOnlyItsFourValues) {

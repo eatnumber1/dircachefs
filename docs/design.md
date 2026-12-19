@@ -2126,12 +2126,19 @@ so the result is the same, without a statement per row.
 
 Sync points run:
 
-- at the start of the first request `--sync_interval_sec` (default 5)
-  after the previous sync point (`DirCacheFS::MaybeSyncNow`, called
-  from `fuse_ops.cc`); its backing half (`syncfs`, `ClearDirty`) only
-  while the dirty set may hold a row that is not `atime_only`
-  (`Context::dirty.any`, `DirCacheFS::SyncDue`), and it ends with the
-  cache's durable point (below), after its request's reply;
+- at the start of the first request the kernel's writeback period
+  (`vm.dirty_writeback_centisecs`, 5 s by default) after the previous sync
+  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_ops.cc`); its
+  backing half (`syncfs`, `ClearDirty`) only for a row past the kernel's
+  expiry for its kind ([A dirty row drives no syncfs before the kernel's
+  own writeback](/docs/rules/design/dirty-row-no-sooner.md);
+  `DirCacheFS::SyncDue`), and it ends with the cache's durable point
+  (below), after its request's reply. A period of zero is the kernel's
+  periodic writeback turned off, and dcfs runs no periodic sync point
+  then (russ, 2026-12-18: "No periodic sync"): one runs only at a request
+  that finds a row due, at most once an expiry, and with an expiry of zero
+  not again after a failed `syncfs` until a row is added
+  (`formal/durability.tla`'s `NoPeriodicPointAtZero`);
 - at clean shutdown (`FinishRun`), which is clean only if no row
   of either kind is left.
 
@@ -2142,8 +2149,8 @@ and, before the reply, makes the cache durable (its durable point, below)
 if anything committed since the last one: what dcfs cached about the file,
 its inode number (which an NFS client's handle carries) among it, is then
 as durable as the file. Nothing more: no `syncfs`, the dirty set stays
-until the next sync point, and the sync interval goes on from the last
-one. The caller gets exactly what the backing filesystem's own fsync gives
+until the next sync point, and the period goes on from the last one. The
+caller gets exactly what the backing filesystem's own fsync gives
 (`formal/no_stronger/` pins what that leaves possible, such as a new
 file's entry lost after the file's fsync under Ferrite's ext4 model), and
 an fsync costs the backing fsync and at most one fsync of the cache's WAL
@@ -2164,16 +2171,16 @@ staying dirty across the restart until then.
 **The clock.** dcfs reads the time only through `Context::clock`, an
 `absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
 the tests (step 26.10). There are two readers: the periodic sync point
-(`DirCacheFS::MaybeSyncNow`, `--sync_interval_sec`) and the relatime
+(`DirCacheFS::MaybeSyncNow`, against `Context::writeback`) and the relatime
 stamp of a directory's or symlink's access time
 ([Access times](#access-times)). `absl::Now`, `clock_gettime`, `time` and
 `gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
 and from the sources (`//tools:style_checks_test`). The kernel's own clock is
 not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
-`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The sync
-interval is measured on that real (wall) clock, so setting the system clock
-forward brings the next periodic sync point early and setting it back
-delays it.
+`backing.cc`'s `utimensat`/`futimens` calls) stay the kernel's. The period
+and the expiries are measured on that real (wall) clock, so setting the
+system clock forward brings the next periodic sync point early and setting
+it back delays it.
 
 dcfs is single-threaded inside libfuse's blocking loop, which has no idle
 hook, so sync points have no timer: an idle daemon keeps a non-empty dirty
@@ -2204,15 +2211,17 @@ fsync of its header, three fsyncs where one does. The periodic sync point
 makes one, after its backing half if any; an `FSYNC` or `FSYNCDIR` makes
 one before its reply. With nothing committed neither does, and no backing
 syscall is made for a durable point alone, so the periodic sync point
-costs at most one cache fsync per interval.
+costs at most one cache fsync per period.
 
 The bound: a request that starts while a commit a power loss could lose is
-one sync interval old ends with every commit durable
+one period old ends with every commit durable
 (`formal/durability.tla`'s `BoundAtRequestEnd`, with no exception: a
 durable point that fails ends the daemon, below). So, counted at
-requests, a power loss loses only about the last interval of cache commits
-before the last request's start. `fault_power_test`'s `lag` and `lagclean`
-scenarios show, on real disks, a fill older than the interval surviving a
+requests, a power loss loses only about the last period of cache commits
+before the last request's start. With the kernel's periodic writeback off
+there is no period and no bound (`limitations/durability_zero_period.cfg`).
+`fault_power_test`'s `lag` and `lagclean`
+scenarios show, on real disks, a fill older than the period surviving a
 cut and one after the sync point lost; `sqlite_durability_test` judges the
 crash states around an `FSYNC`'s and a periodic sync point's durable
 points.
@@ -2311,29 +2320,39 @@ answer above agreed to it. Church wrote the wording of the items below.
   data (`vm.dirty_expire_centisecs`). When the backing writes its metadata
   is the backing's own: ext4's journal commits every 5 s by default
   (`JBD2_DEFAULT_MAX_COMMIT_AGE` in jbd2's header, Linux v6.8), sooner
-  than the data, and that is not dcfs forcing it. Today's
-  `--sync_interval_sec` (5 s by default, `dcfs/main.cc:sync_interval_sec`)
-  drives a `syncfs` sooner, and breaks this rule; plan step 26.39 keeps
-  the flag. Removing it, and taking the period and the horizon from the
-  kernel's settings, is row F1062, which holds russ's words of
-  2026-11-15.
+  than the data, and that is not dcfs forcing it. The periodic sync point
+  runs every `vm.dirty_writeback_centisecs`, the kernel's flusher's period,
+  and its `syncfs` only for a row older than `vm.dirty_expire_centisecs`
+  (`DirCacheFS::SyncDue`, `Context::dirty.any_since`); with the period at
+  0, the kernel's periodic writeback off, dcfs runs no periodic sync point
+  (russ, 2026-12-18: "No periodic sync"), only one a due row drives, at
+  most once an expiry. Row F1062 holds russ's words of 2026-11-15.
 - **An access time on a `lazytime` mount** (an `atime_only` row) waits for
-  the dirtytime expiry (`dirtytime_expire_seconds`), which
-  `DirCacheFS::SyncDue` keeps today
+  the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
+  due at once, as the kernel's next periodic flush then writes back every
+  lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which
+  `DirCacheFS::SyncDue` keeps
   ([sync points](/docs/rules/design/sync-points.md)).
 - **A new kind of dirty row** must say when the kernel would write its
   state back, and drives no `syncfs` before then.
 
 **A write through another proc mount raises no event on dcfs's watch.**
-dcfs watches `/proc/sys/vm/dirty_expire_centisecs` and
-`dirty_writeback_centisecs` for `IN_MODIFY` to notice a change. Every proc
-mount is a superblock of its own (`fs/proc/root.c:proc_get_tree`,
-`get_tree_nodev`, Linux v6.18) and makes its own inodes for `/proc/sys`
+dcfs reads the three settings at its start and watches each file for
+`IN_MODIFY` to notice a change (`WritebackWatch` in `dcfs/backing.h`),
+which it reads before its next request. Every proc mount is a superblock
+of its own (`fs/proc/root.c:proc_get_tree`, `get_tree_nodev`, Linux v6.18)
+and makes its own inodes for `/proc/sys`
 (`fs/proc/proc_sysctl.c:proc_sys_make_inode`), so a write through a second
 proc mount, such as a container's `/proc`, changes the setting but raises
 nothing on the watch (a bind mount of `/proc/sys` shares the inode and does
-raise it). russ accepted this gap on 2026-12-11; no design change is
-needed. The facts are pinned by `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
+raise it). russ accepted this gap on 2026-12-11, and again on 2026-12-18
+("Inotify anyway"): dcfs keeps the value it read last, and a missed
+increase of the expiry makes it sync sooner than the kernel, which costs
+spin-ups, not correctness (`formal/durability.tla`'s `NoEarlySyncfs`;
+`limitations/durability_missed_change.cfg`). A dropped dentry would make a
+new inode too; dcfs holds each file open, which keeps its dentry in use
+(`fs/dcache.c:dentry_lru_isolate`). The facts are pinned by
+`SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
 
 The rule does not cover two syncs: a client's own `FSYNC` or `FSYNCDIR`,
 which the caller asked for, and the clean shutdown's sync, which keeps
@@ -2341,10 +2360,11 @@ dcfs's shutdown promise: after a clean shutdown the backing holds every
 mutation it acknowledged and the cache records `clean_shutdown`, so the next
 start needs no recovery (`FinishRun`).
 
-No check enforces the rule yet, because no test of it can pass today: the
-fixed 5 s period breaks it for a mutation's row until row F1062 lands.
-Row F1063 asks for a test of the rule: a simulated clock that counts the
-`syncfs` calls a dirty row drives. It lands with or after F1062.
+The rule is tested on a simulated clock that counts the `syncfs` calls a
+dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`
+and `APeriodOfZeroRunsNoPeriodicSyncPoint` in `dcfs/dir_cache_fs_test.cc`;
+row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which
+`known_bugs/durability_sync_before_expiry` violates).
 
 ### Why not `synchronous=FULL` everywhere
 
@@ -2353,7 +2373,7 @@ Row F1063 asks for a test of the rule: a simulated clock that counts the
   the backing change to be durable before the record is, which per
   mutation means an fsync of the backing directory or a `syncfs`: roughly
   10 to 30 ms per operation on spinning disks. The dirty set gets the same
-  guarantee with one `syncfs` per sync interval.
+  guarantee with one `syncfs` per sync point that a due row drives.
 - **It costs the read path.** Every fill (populating a directory, caching
   a negative lookup, refreshing attributes) commits; with `FULL` each would
   pay a flush.
@@ -2877,9 +2897,10 @@ file", `formal/dcfs.tla`):
   row dirty.
 - An `atime_only` row does not make a sync point run (see there) until it
   is older than the kernel's dirtytime expiry
-  (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup, 12 hours by
-  default: `Context::dirty.atime_since`, `atime_expiry`), by which time the
-  kernel writes access times back anyway.
+  (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup and on each
+  change, 12 hours by default: `Context::dirty.atime_since`,
+  `WritebackSettings::atime_expiry`), by which time the kernel writes access
+  times back anyway.
 - Recovery after a crash makes an `atime_only` row's attributes unknown and
   nothing else: its names, xattrs, symlink target and the listing it is in
   stay, and the start does not probe it (`ListDirty(mutations_only)`). A
@@ -4666,7 +4687,7 @@ threshold shows, with an example of a line (the `I20261008 12:00:00.001234
 | `FATAL` | a broken invariant found by the testonly invariant checker (`dcfs/testonly/`); production code never crashes | `F... invariant_checker.cc] invariant violated: FAILED_PRECONDITION: <what>` |
 | `ERROR` (default) | the caller got an error dcfs produced, or dcfs refused its job | `E... fuse_request.cc] INTERNAL: RET_CHECK failure: Read on unknown handle 7` |
 | `WARNING` (default) | nothing failed for the caller, state is degraded or surprising | `W... backing.cc] inode 42: out-of-band change on the backing filesystem (unsupported): size 4096 -> 8192; adopting the new attributes` |
-| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions attr_timeout_sec=3600 entry_timeout_sec=3600 sync_interval_sec=5 foreground=true` |
+| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions attr_timeout_sec=3600 entry_timeout_sec=3600 foreground=true` |
 | `--v=1` | one line per request that reached the backing filesystem (the request, how many backing calls, the first), after the lines for the cache decisions behind it | `I... fuse_ops.cc] Lookup(ino=1, name="a") reached the backing: 3 calls, the first getdents64` |
 | `--v=2` | every request, with its reply | `I... fuse_ops.cc] Lookup(ino=1, name="a") -> OK` |
 | `--v=3` | SQL statements and one line per step | `I... sqlite.cc] sqlite3_step: SELECT ...`, then `sqlite3_step: -> row` |
@@ -4683,12 +4704,12 @@ dirty set: <reason>`, because the next start has work to do); and the
 first backing access after an idle period (`first backing access after
 1m12s idle (getdents64)`, the first backing call of that request). "Idle"
 is a gap of more than 60 seconds (`DirCacheFS::kIdleThreshold`, a constant of
-its own: the sync interval is no good, since a sync point only runs while
-the dirty set is non-empty, so a read-only workload would log a line after
-every five-second pause) between two requests that reached the backing
-filesystem, measured from the clock at each request's first backing call
-(`Context::first_backing_at`, read once per such request through
-`Context::clock`, no syscall). Blind spot: only requests served through
+its own: the sync point's period is no good, since a sync point's syncfs
+only runs while the dirty set holds a due row, so a read-only workload
+would log a line after every five-second pause) between two requests that
+reached the backing filesystem, measured from the clock at each request's
+first backing call (`Context::first_backing_at`, read once per such request
+through `Context::clock`, no syscall). Blind spot: only requests served through
 `Serve` (`fuse_ops.cc`) count. Reads and writes of an open file go through
 FUSE passthrough and never reach dcfs, and FORGET, the sync points and the
 start's own reads do not go through `Serve`, so a daemon whose only traffic

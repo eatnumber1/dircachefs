@@ -2040,7 +2040,7 @@ absl::StatusOr<DirtyFlags> CountDirty(Context &ctx) {
 // Context::dirty's flags for the table as CountDirty found it, the rows'
 // age counting from now.
 void SetDirtyFlags(Context &ctx, const DirtyFlags &flags) {
-  const absl::Time now = ctx.clock->TimeNow();
+  absl::Time now = ctx.clock->TimeNow();
   ctx.dirty.any = flags.any;
   ctx.dirty.atime = flags.atime;
   ctx.dirty.any_since = flags.any ? now : absl::InfiniteFuture();

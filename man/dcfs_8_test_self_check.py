@@ -26,7 +26,6 @@ OPTIONS
 FLAGS
   dcfs.attr_timeout_sec (default: 3600)
   dcfs.entry_timeout_sec (default: 3600)
-  dcfs.sync_interval_sec (default: 5)
 EXAMPLE
 THE BIND FORM AND THE NATIVE BIND RECIPE
 RUNNING UNDER SYSTEMD

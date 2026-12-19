@@ -109,7 +109,7 @@ mount /dev/$DEV $SRC || { fail mount-backing "cannot mount /dev/$DEV"; exit 1; }
 sync
 
 mkdir -p /cache /mnt
-if start_daemon "$LOG" --sync_interval_sec=5; then
+if start_daemon "$LOG"; then
 	pass mount
 else
 	fail mount "daemon did not mount within 10s"
@@ -123,13 +123,11 @@ pass warm-find
 # every cache, which evicts its backing inode unless dcfs holds it.
 echo written >"$MNT/written"
 stat "$MNT/written" >/dev/null
-# The create made the dirty set non-empty: let a periodic sync point (the
-# first request --sync_interval_sec, 5 s, given at the start, after the last
-# one) empty it now,
-# so that its syncfs (on ext4, a cache flush the counters show as a write)
-# does not land in the window.
-sleep 6
-stat "$MNT" >/dev/null
+# The create made the dirty set non-empty: let a sync point (a request with
+# the kernel's expiry at zero, testutil sync-point) empty it now, so that its
+# syncfs (on ext4, a cache flush the counters show as a write) does not land
+# in the window.
+"$TESTUTIL" sync-point "$MNT" -- ls "$MNT" >/dev/null
 "$TESTUTIL" opath-hold "$MNT/written" >/tmp/hold.out 2>&1 &
 HOLD_PID=$!
 "$TESTUTIL" waitline /tmp/hold.out READY "$HOLD_PID" || true

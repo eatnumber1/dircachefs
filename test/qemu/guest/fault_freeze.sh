@@ -80,7 +80,7 @@ start() {
 	RUN=$((RUN + 1))
 	LOG=/tmp/dcfs-$RUN.log
 	LOGS="$LOGS $LOG"
-	fd_start "$LOG" --sync_interval_sec=3600 "$@"
+	fd_start "$LOG" "$@"
 }
 
 # quiet: the kernel's caches dropped (without a sync, which would wait on the
@@ -332,19 +332,19 @@ fi
 # --- a sync point during a freeze ---------------------------------------------
 
 fd_crash
-if start --sync_interval_sec=2; then pass sync-run-mount; else
+if start; then pass sync-run-mount; else
 	fail sync-run-mount "daemon did not mount within 10s"
 	exit "$FAILED"
 fi
-# A mutation (the dirty set holds a row, durably), then the sync interval
-# passes with no request, then the freeze: the next request, for a name the
-# kernel has not looked up (this mount is new), runs the sync point, which
-# makes syncfs(2) of the frozen filesystem.
+# A mutation (the dirty set holds a row, durably), then the freeze: the next
+# request, for a name the kernel has not looked up (this mount is new), with
+# the kernel's expiry at zero (testutil sync-point), runs the sync point,
+# which makes syncfs(2) of the frozen filesystem.
 touch "$MNT/d2/s1"
-sleep 3
 dirty_before=$(sql 'SELECT count(*) FROM dirty')
 fd_freeze back || fail sync-freeze "FIFREEZE failed"
-expect_answered sync-point-request-during-freeze stat "$MNT/d2/d"
+expect_answered sync-point-request-during-freeze \
+	"$TESTUTIL" sync-point "$MNT" -- stat "$MNT/d2/d"
 dirty_after=$(sql 'SELECT count(*) FROM dirty')
 expect_answered request-after-the-sync-point stat "$MNT/d1/a"
 echo "freeze-table: a sync point during a freeze: dirty rows ${dirty_before%;} before the first request, ${dirty_after%;} after"

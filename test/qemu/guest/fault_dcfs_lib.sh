@@ -7,8 +7,7 @@
 # mounted at /cache). The scripts set DCFS, SRC, MNT, DB (and use TESTUTIL).
 #
 #   fd_setup              wrap both disks, mount both filesystems
-#   fd_start LOG [flags]  start dcfs (no periodic sync point unless given
-#                         --sync_interval_sec), as lib.sh's start_daemon
+#   fd_start LOG [flags]  start dcfs, as lib.sh's start_daemon
 #   fd_crash              SIGKILL the daemon, lazy-unmount $MNT: no sync
 #                         point, no clean-shutdown mark
 #   fd_cut                a power cut: both disks drop every write from now on
@@ -71,17 +70,12 @@ fd_mount() {
 fd_mount_backing() { fd_mount "$FD_BACK" "$SRC" "$FD_LONG_COMMIT"; }
 fd_mount_cache() { fd_mount "$FD_CACHE" "$CACHE_DIR" "$FD_LONG_COMMIT_CACHE"; }
 
-# fd_pass_sync_interval: moves the real-time clock past the 3600 s
-# --sync_interval_sec that a test gave dcfs, so that the next request runs
-# the periodic sync point (MaybeSyncNow reads the clock at the start of each
-# request); nothing waits, and the count of what the disks did does not
-# depend on how long the test took.
-fd_pass_sync_interval() {
-  date -s "@$(($(date +%s) + 3601))" >/dev/null
-}
-
+# fd_setup [long]: also pins the quiet kernel's writeback (testutil
+# quiet-writeback), in a noisy guest too: dcfs's sync points follow it, and
+# the fault tests' verdicts rest on there being none but the ones they make.
 fd_setup() {
   [ "$1" = long ] && FD_LONG_COMMIT=1 && FD_LONG_COMMIT_CACHE=1
+  "${TESTUTIL:-/bin/testutil}" quiet-writeback || return 1
   fault_wrap "$FD_BACK" "$FD_BACK_DEV" || return 1
   fault_wrap "$FD_CACHE" "$FD_CACHE_DEV" || return 1
   mkdir -p "$SRC" "$CACHE_DIR" "$MNT"

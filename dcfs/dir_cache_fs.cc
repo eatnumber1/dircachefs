@@ -520,21 +520,6 @@ absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
   return absl::OkStatus();
 }
 
-namespace {
-
-// The inotify events of `bytes` (inotify(7)'s records, one after another).
-std::vector<const inotify_event *> InotifyEvents(std::span<const char> bytes) {
-  std::vector<const inotify_event *> events;
-  for (size_t at = 0; at < bytes.size();) {
-    const auto *event = reinterpret_cast<const inotify_event *>(&bytes[at]);
-    events.push_back(event);
-    at += sizeof(inotify_event) + event->len;
-  }
-  return events;
-}
-
-}  // namespace
-
 void DirCacheFS::TakeAdoptedCloses(Closes &closed) {
   // inotify(7) needs room for one event only; a page holds many.
   constexpr size_t kEventBytes = 4096;
@@ -1518,20 +1503,42 @@ struct statx DirCacheFS::AttrChangePhase3(
 }
 
 bool DirCacheFS::SyncDue(absl::Time now) const {
-  // A mutation's row; or atime-only rows (step 23.8) once older than the
-  // kernel's dirtytime expiry, by which it writes access times back anyway:
-  // before that a syncfs would force the write-back lazytime defers.
-  return ctx_.dirty.any || (ctx_.dirty.atime && now - ctx_.dirty.atime_since >=
-                                                    ctx_.writeback.atime_expiry);
+  // docs/rules/design/dirty-row-no-sooner.md (formal/durability.tla's
+  // RowDue): a row drives a syncfs only once the kernel would have written
+  // its state back by itself. A mutation's row once older than
+  // vm.dirty_expire_centisecs; atime-only rows (step 23.8) once older than
+  // the dirtytime expiry: before that a syncfs would force the write-back
+  // lazytime defers.
+  const WritebackSettings &kernel = ctx_.writeback;
+  return (ctx_.dirty.any && now - ctx_.dirty.any_since >= kernel.expiry) ||
+         (ctx_.dirty.atime &&
+          now - ctx_.dirty.atime_since >= kernel.atime_expiry);
 }
 
 void DirCacheFS::MaybeSyncNow() {
   const absl::Time now = ctx_.clock->TimeNow();
-  if (now - last_sync_ < opts_.sync_interval) return;
+  const WritebackSettings &kernel = ctx_.writeback;
+  // formal/durability.tla's PointDue. A period of zero turns the kernel's
+  // periodic writeback off, and dcfs's periodic sync point with it (russ,
+  // 2026-12-18: "No periodic sync"): then one runs only for a due row, and
+  // at most once an expiry, so that a syncfs that failed, which leaves the
+  // rows as old as they were, is not tried again at every request. With an
+  // expiry of zero that spaces nothing: after a failure the next waits for
+  // a new dirty row (Context::dirty.inserts). Either way a clock decides
+  // only how often a failing backing is asked again, not what is durable.
+  bool due = kernel.period > absl::ZeroDuration()
+                 ? now - last_sync_ >= kernel.period
+                 : SyncDue(now) && now - last_sync_ >= kernel.expiry &&
+                       (kernel.expiry > absl::ZeroDuration() ||
+                        failed_at_inserts_ != ctx_.dirty.inserts);
+  if (!due) return;
   last_sync_ = now;
   SweepPins();
-  // With nothing dirty no backing syscall is made: the disks may be spun
+  // With no row due no backing syscall is made: the disks may be spun
   // down.
+  // Counted before the syncfs: a row added during it (a cold open's) is a
+  // new one, which a failure must not hide.
+  uint64_t inserts_before = ctx_.dirty.inserts;
   absl::Status synced = SyncDue(now) ? SyncBacking(ctx_) : absl::OkStatus();
   // Safe to carry on: the dirty entries stay, and only cost a larger
   // re-read after a crash.
@@ -1539,6 +1546,8 @@ void DirCacheFS::MaybeSyncNow() {
       << "periodic sync of the backing filesystems failed, keeping the dirty "
          "set: "
       << synced;
+  failed_at_inserts_ =
+      synced.ok() ? std::nullopt : std::optional(inserts_before);
   // The durable point comes after the backing half, so that it covers the
   // dirty set's clearing too, and after the request's reply
   // (FinishSyncPoint), so that no request waits for it (step 25.28b).

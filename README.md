@@ -299,13 +299,39 @@ written (`/srv/media`, `/srv/raw/media`).
 ### Flags
 
 `dcfs --help` lists the flags and `dcfs --version` prints the version. A
-flag is set as the option `dcfs.<flag>`, e.g. `dcfs.sync_interval_sec=2`.
+flag is set as the option `dcfs.<flag>`, e.g. `dcfs.entry_timeout_sec=60`.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `dcfs.attr_timeout_sec` | `3600` | How long the kernel may cache an inode's attributes. Long by design, since dcfs has exclusive access. While a file is open for writing, its attributes are always returned with a timeout of 0. |
 | `dcfs.entry_timeout_sec` | `3600` | How long the kernel may cache a lookup result, including a negative one. |
-| `dcfs.sync_interval_sec` | `5` | The first request this many seconds after the last sync point runs a new one: while mutations have left dirty cache entries, a `syncfs` of the backing filesystem, then the dirty set is cleared; and, after that request's reply, if anything was cached since the cache was last made durable, an fsync of the cache database's WAL, which makes it durable. Bounds how much is re-read after a power loss: the entries changed, and what was cached, in about one interval before the last request's start (such an fsync that fails, an I/O error of the cache disk, ends dcfs with its cache discarded; see "What the log messages mean"). An `fsync` through dcfs is no sync point and does not restart the interval. Must be positive and finite. |
+
+When dcfs makes what it changed and cached durable has no flag: it follows
+the kernel's own writeback (`/proc/sys/vm`), so that it spins a disk up no
+sooner than the kernel would to write the same changes back by itself.
+
+- **The periodic sync point** runs at the first request a
+  `vm.dirty_writeback_centisecs` after the last one (5 s by default): if a
+  change through dcfs left a dirty cache entry older than
+  `vm.dirty_expire_centisecs` (30 s by default), a `syncfs` of the backing
+  filesystem, then the dirty set is cleared; and, after that request's
+  reply, if anything was cached since the cache was last made durable, an
+  fsync of the cache database's WAL, which makes it durable (such an fsync
+  that fails, an I/O error of the cache disk, ends dcfs with its cache
+  discarded; see "What the log messages mean"). An entry whose only change
+  is a `lazytime` access time waits for `vm.dirtytime_expire_seconds`
+  (12 hours by default) instead.
+- **`vm.dirty_writeback_centisecs = 0`** turns the kernel's periodic
+  writeback off, and dcfs's periodic sync point with it: a sync point then
+  runs only at a request that finds a dirty entry past its expiry (and at
+  most once an expiry; with an expiry of 0, after a failed `syncfs`, not
+  again until a new change), so what was only cached waits for the next
+  `fsync`, change or clean shutdown to become durable.
+- **A change of the three** (`sysctl -w`) takes effect at dcfs's next
+  request: dcfs reads them at its start and watches each file for a write
+  (inotify), which it reads before it serves the next request. A change
+  made through another mount of proc is not seen (see Limitations).
+- An `fsync` through dcfs is no sync point and does not move the next one.
 
 dcfs uses Abseil logging, so Abseil's logging flags work too, as options with
 Abseil's semantics:
@@ -891,8 +917,9 @@ durable commit at the first change through dcfs since the last sync point,
 at every sync point and every `fsync` (an fsync of its WAL) and at a
 start, and rows recorded after it (by lookups, listings, and the objects a
 change creates) are lost, with their NFS handles. Since a sync point runs
-at the first request `dcfs.sync_interval_sec` seconds after the last, that
-is about one interval's rows before the last request's start. (If such an
+at the first request a `vm.dirty_writeback_centisecs` after the last
+("Flags"), that is about one period's rows before the last request's start,
+and with the kernel's periodic writeback off no bound holds. (If such an
 fsync fails, the cache disk's I/O error, dcfs discards the cache and stops:
 see "What the log messages mean".) Those fail
 with `ESTALE`; a nodeid handed out again gets a fresh random generation,
@@ -1773,7 +1800,9 @@ recovery protocol, concurrency, and the test strategy.
     keeps its space allocated until dcfs next stats that name, or until its
     next sync point finds its descriptor unlisted and dead**
     (`DirCacheFS::SweepPins`, which reads no disk, run by the first request
-    after each `dcfs.sync_interval_sec`): btrfs frees a deleted
+    after each `vm.dirty_writeback_centisecs`; with the kernel's periodic
+    writeback off, only at a sync point a dirty entry drives): btrfs frees
+    a deleted
     subvolume's tree only when its last inode is gone
     (`fs/btrfs/inode.c:btrfs_del_inode_from_root` adds it to the dead
     roots then, Linux v6.18). Until then, an unlisted subvolume's
@@ -1927,14 +1956,42 @@ recovery protocol, concurrency, and the test strategy.
   does not read root's capabilities. Their values stay out of its reach
   (the kernel refuses the `getxattr` itself).
 - **Power loss re-reads recent changes.** After a power loss or kernel
-  crash, everything cached about entries changed in the last
-  `dcfs.sync_interval_sec` seconds is forgotten and re-read from the
-  backing filesystem, which spins it up; so is what the cache recorded in
-  that time (lookups and listings) and had not yet made durable (at a sync
-  point or an `fsync`). An idle dcfs has no timer, so a dirty set and the
-  cache's unsynced work left by the last burst of activity are only made
-  durable by the next request or shutdown; that is safe but makes the
-  re-read larger.
+  crash, everything cached about entries changed since the last sync point
+  that cleared them, up to `vm.dirty_expire_centisecs` plus a
+  `vm.dirty_writeback_centisecs` ago (35 s by default), is forgotten and
+  re-read from the backing filesystem, which spins it up; so is what the
+  cache recorded in the last period (lookups and listings) and had not yet
+  made durable (at a sync point or an `fsync`), and, with the kernel's
+  periodic writeback off, all of it since the last `fsync`, change past its
+  expiry or start. An idle dcfs has no timer, so a dirty set and the cache's
+  unsynced work left by the last burst of activity are only made durable by
+  the next request or shutdown; that is safe but makes the re-read larger
+  (`formal/durability.tla`; `limitations/durability_idle.cfg`,
+  `durability_zero_period.cfg`).
+- **A writeback setting changed through another proc mount is not seen.**
+  dcfs follows `vm.dirty_writeback_centisecs`, `vm.dirty_expire_centisecs`
+  and `vm.dirtytime_expire_seconds` with an inotify watch on each file, on
+  the inode its own `/proc` makes. A write through another mount of proc
+  (a container's `/proc`, a second `mount -t proc`) changes the setting
+  through that mount's own inode (every proc mount is a superblock of its
+  own, `fs/proc/root.c:proc_get_tree`, and makes its own inodes,
+  `fs/proc/proc_sysctl.c:proc_sys_make_inode`, Linux v7.3-rc7), so no event
+  reaches dcfs, and it keeps the value it read last until the next change
+  it does see or its next start. The kernel's sysctls offer nothing else
+  to wait on: these files do not support `poll(2)`
+  (`fs/proc/proc_sysctl.c:proc_sys_poll` serves only entries that declare
+  it, the host and domain names). A missed change leaves dcfs on the old
+  value: a missed increase makes it sync sooner than the kernel would
+  write the same changes back, a missed decrease later; either costs
+  spin-ups or re-reads, not correctness (`formal/durability.tla`'s
+  properties hold for any values;
+  `limitations/durability_missed_change.cfg`). A write through a bind
+  mount of `/proc/sys` is seen (the same inode), and so is one after the
+  kernel drops its cached dentries: dcfs holds each file open, which keeps
+  its dentry, and so the watched inode, the one a later open of the path
+  reaches (`fs/dcache.c:dentry_lru_isolate`;
+  `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`,
+  `WritebackWatchTest` in `dcfs/backing_test.cc`).
 - **`fsync` is the backing filesystem's, no stronger.** dcfs passes
   `fsync` and `fdatasync` of a file or a directory through and adds no
   barrier of its own (no `syncfs`), so a program gets the crash guarantees

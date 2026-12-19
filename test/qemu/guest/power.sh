@@ -27,10 +27,10 @@
 # mutations touched shows the backing filesystem's truth, and everything
 # nobody touched is still served warm (zero backing sectors read).
 #
-# It also checks the other half of the protocol: a periodic sync point
-# (--sync_interval_sec) syncfs()es the backing filesystem and empties the
-# dirty set, so a crash after it recovers nothing and stays warm; and a
-# clean unmount is recognized as one at the next start.
+# It also checks the other half of the protocol: a sync point syncfs()es
+# the backing filesystem and empties the dirty set, so a crash after it
+# recovers nothing and stays warm; and a clean unmount is recognized as one
+# at the next start.
 #
 # Run as /tests/power.sh by guest/init when booted with dcfs_test=power.sh;
 # prints one "TEST ... PASS/FAIL" line per check and exits nonzero if any
@@ -72,11 +72,14 @@ echo "power.sh: kernel $(uname -r)"
 
 # start_daemon LOG [extra dcfs flags...]: overrides lib.sh's generic
 # start_daemon only to also track LOG in $LOGS, for cleanup's dump-all-logs
-# loop above.
+# loop above; and pins the quiet kernel's writeback (testutil
+# quiet-writeback) in a noisy guest too: the lost-changes checks rest on no
+# sync point of dcfs's own before the crash.
 start_daemon() {
 	log=$1
 	shift
 	LOGS="$LOGS $log"
+	"${TESTUTIL:-/bin/testutil}" quiet-writeback || return 1
 	"${MOUNT_DCFS:-/sbin/mount.dcfs}" -o "$(dcfs_options "$@")" "$SRC" "$MNT" >"$log" 2>&1 &
 	DAEMON_PID=$!
 	MOUNTED=0
@@ -152,7 +155,7 @@ mkdir -p /cache "$MNT"
 
 # --- a clean shutdown is recognized as one --------------------------------
 
-must_start mount /tmp/dcfs-1.log --sync_interval_sec=3600
+must_start mount /tmp/dcfs-1.log
 find "$MNT" -exec stat -c '%s %a' {} + >/dev/null
 stop_daemon
 if grep -q "did not shut down cleanly" /tmp/dcfs-1.log; then
@@ -161,7 +164,7 @@ else
 	pass clean-first-start
 fi
 
-must_start clean-restart /tmp/dcfs-2.log --sync_interval_sec=3600
+must_start clean-restart /tmp/dcfs-2.log
 if grep -q "did not shut down cleanly" /tmp/dcfs-2.log; then
 	fail clean-shutdown-recognized "$(grep "cleanly" /tmp/dcfs-2.log)"
 else
@@ -172,8 +175,9 @@ warm_check clean-restart-warm
 # --- the backing filesystem loses the last mutations ------------------------
 
 # Phase 1 (dirty set) and phase 3 (new cached state) of each of these are
-# committed; --sync_interval_sec=3600 keeps any sync point from clearing
-# the dirty set before the crash.
+# committed; no sync point clears the dirty set before the crash: dcfs's
+# follow the quiet kernel's writeback, off, and its expiry, a day
+# (test/qemu/README.md, "A quiet kernel").
 touch "$MNT/a/new"
 rm "$MNT/a/a1"
 mv "$MNT/b/b1" "$MNT/b/b2"
@@ -194,7 +198,7 @@ mv "$SRC/b/b2" "$SRC/b/b1"
 chmod 644 "$SRC/f"
 sync
 
-must_start restart-after-loss /tmp/dcfs-3.log --sync_interval_sec=3600
+must_start restart-after-loss /tmp/dcfs-3.log
 # Untouched entries first, before anything repopulates: still warm.
 warm_check untouched-still-warm
 
@@ -236,16 +240,15 @@ stop_daemon
 
 # --- a sync point empties the dirty set -------------------------------------
 
-must_start sync-start /tmp/dcfs-4.log --sync_interval_sec=1
+must_start sync-start /tmp/dcfs-4.log
 touch "$MNT/c/c3"
 rm "$MNT/c/c3"
-# The first request more than a second later runs the sync point. (A
-# readdir, since the kernel would answer a stat from its own attribute
-# cache without asking dcfs.)
-sleep 2
-ls "$MNT" >/dev/null
+# With the kernel's expiry at zero, the next request runs the sync point
+# (testutil sync-point). (A readdir, since the kernel would answer a stat
+# from its own attribute cache without asking dcfs.)
+/bin/testutil sync-point "$MNT" -- ls "$MNT" >/dev/null
 crash_daemon
-must_start restart-after-sync /tmp/dcfs-5.log --sync_interval_sec=3600
+must_start restart-after-sync /tmp/dcfs-5.log
 if grep -q "did not shut down cleanly.*recovered 0 dirty" /tmp/dcfs-5.log; then
 	pass sync-point-emptied-dirty-set
 else

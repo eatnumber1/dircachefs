@@ -161,7 +161,7 @@ ace_rebuild() {
 # begin: a cold daemon over the tree.
 begin() {
 	ace_rebuild
-	if ! fd_start "$LOG" --sync_interval_sec=3600; then
+	if ! fd_start "$LOG"; then
 		fail ace-start "daemon did not mount within 10s"
 		exit "$FAILED"
 	fi
@@ -180,13 +180,12 @@ begin() {
 drop_backing_writes() {
 	fault_mode "$FD_BACK" drop-writes || fail ace-dropahead "fault_mode failed"
 }
-# sync_point_dcfs: a periodic sync point through dcfs: the clock moved past the
-# daemon's interval (3600 s), then a request that surely reaches it (an
-# FSYNCDIR of t, which no cache of the kernel's answers), whose start runs the
-# sync point.
+# sync_point_dcfs: a sync point through dcfs: a request that surely reaches it
+# (an FSYNCDIR of t, which no cache of the kernel's answers) with the kernel's
+# expiry at zero (testutil sync-point), whose start runs the sync point.
 sync_point_dcfs() {
-	fd_pass_sync_interval
-	"$TESTUTIL" fsync "$MNT/t" || fail ace-fsync "fsync of $MNT/t failed"
+	"$TESTUTIL" sync-point "$MNT" -- "$TESTUTIL" fsync "$MNT/t" ||
+		fail ace-fsync "fsync of $MNT/t failed"
 }
 persist_dcfs() {
 	sync_point_dcfs
@@ -216,7 +215,7 @@ cut_and_restart() {
 		fail ace-restore "remounting after the cut failed"
 		exit "$FAILED"
 	}
-	if ! fd_start "$LOG" --sync_interval_sec=3600; then
+	if ! fd_start "$LOG"; then
 		fail "ace-restart" "$1: daemon did not mount within 10s after the cut"
 		exit "$FAILED"
 	fi
@@ -469,7 +468,7 @@ mixed_quiesce_backing() {
 }
 
 mixed_restart_daemon() {
-	if ! fd_start "$LOG" --sync_interval_sec=3600; then
+	if ! fd_start "$LOG"; then
 		fail "ace-restart" "$MIXED_SEQ: daemon did not mount within 10s after $1"
 		exit "$FAILED"
 	fi
