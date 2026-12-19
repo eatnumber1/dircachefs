@@ -81,7 +81,7 @@ formal/known_bugs/sync_written_row_on_commit.tla 1
 test/qemu/cost_bpf.h 1
 test/qemu/flight_channel_pattern.h 1
 test/qemu/flight_decoder.cc 2
-test/qemu/guest/caller_capabilities_test.cc 5
+test/qemu/guest/caller_capabilities_test.cc 3
 test/qemu/guest/fault_cache.sh 1
 test/qemu/guest/fault_recover.sh 1
 test/qemu/guest/fault_shutdown.sh 1

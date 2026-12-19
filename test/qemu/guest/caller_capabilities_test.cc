@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Setuid, setgid and file capabilities through dcfs where the answer turns on
-// capabilities rather than on ids: the daemon's own (a daemon without
-// CAP_SYS_PTRACE, one in a child user namespace) and a caller's in its user
+// capabilities rather than on ids: the daemon's own (one without every
+// capability, one in a child user namespace) and a caller's in its user
 // namespace. Each case runs natively, with dcfs out of the loop, and through
 // the mount; where they differ, the case pins the difference that
 // docs/design.md, "Caller credentials", lists as a price. The cases
@@ -316,58 +316,6 @@ TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
   EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 ENODATA");
 }
 
-// A daemon without CAP_SYS_PTRACE (19), as in Docker's default capability
-// set. A caller's groups come from its /proc status file, which anyone may
-// read, so alice still reaches a directory through group 2000. Its
-// /proc/<pid>/ns links need ptrace access (proc_ns_get_link,
-// fs/proc/namespaces.c:63), which a reader without CAP_SYS_PTRACE lacks for a
-// process holding a capability the reader does not (cap_ptrace_access_check,
-// security/commoncap.c:164 (Linux v7.3-rc7)):
-// root's write of a setuid file with security.capability then clears setuid
-// where the native filesystem keeps it, the safe side.
-TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
-                       SpareMount::Make("noptrace"));
-  const MountSpec &spec = spare->spec();
-  std::string grp = Path(spec.source, "grp");
-  ASSERT_THAT(Mkdir(grp), IsOk());
-  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), grp, 0, 2000, 0), IsOk());
-  ASSERT_THAT(syscalls::chmod(grp, 0770), IsOk());
-  std::string native = Path(Native(), "noptrace-capwrite");
-  ASSERT_THAT(MakeFile(native, 0, 2000, 04666), IsOk());
-  ASSERT_THAT(SetFileCapability(native), IsOk());
-  ASSERT_THAT(Append(native), IsOk());
-  // The daemon is this child's child, which the dropped bounding set denies
-  // CAP_SYS_PTRACE; this child, the writer, keeps it.
-  absl::StatusOr<std::string> served =
-      InChild([&]() -> absl::StatusOr<std::string> {
-        RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(CAP_SYS_PTRACE));
-        ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
-                         DcfsMount::Start(spec));
-        std::string mkdir = Outcome(
-            InChild(
-                [&]() -> absl::StatusOr<std::string> {
-                  RETURN_IF_ERROR(Mkdir(Path(spec.mountpoint, "grp/noptrace")));
-                  return "";
-                },
-                Alice())
-                .status());
-        std::string capwrite = Path(spec.mountpoint, "noptrace-capwrite");
-        RETURN_IF_ERROR(MakeFile(capwrite, 0, 2000, 04666));
-        RETURN_IF_ERROR(SetFileCapability(capwrite));
-        std::string write = Outcome(Append(capwrite));
-        RETURN_IF_ERROR(mount->Unmount());
-        return absl::StrCat("mkdir ", mkdir, ", write ", write);
-      });
-  EXPECT_THAT(served, IsOkAndHolds("mkdir ok, write ok"));
-  ASSERT_OK_AND_ASSIGN(struct stat made,
-                       syscalls::stat(Path(spec.source, "grp/noptrace")));
-  EXPECT_EQ(absl::StrCat(made.st_uid, ":", made.st_gid), "1000:1000");
-  EXPECT_EQ(ModeAndCapability(native), "4666 ENODATA");
-  EXPECT_EQ(ModeAndCapability(Path(spec.source, "noptrace-capwrite")),
-            "666 ENODATA");
-}
-
 // The root of a child user namespace passes the root check, but its
 // capabilities, and those its callers' /proc entries show, count only in that
 // namespace: mount.dcfs refuses to start (dcfs/main.cc's
@@ -403,20 +351,33 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAProcOfAnotherPidNamespace) {
               IsOkAndHolds(HasSubstr("not this pid namespace's")));
 }
 
-// A daemon without CAP_FSETID in its permitted set could not keep it for a
-// truncate, fallocate, copy_file_range or fallback write, or for a chown by a
-// caller that holds it (backing.cc's AsCallerKeepingCapFsetid, the chown's by
-// way of AsCallerWithCapFsetidOf), and would fail each with EPERM: mount.dcfs
-// refuses to start instead.
-TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutCapFsetid) {
+// A daemon whose bounding set lacks a capability, which an exec as root then
+// leaves out of its permitted and effective sets, would serve its callers
+// without it: mount.dcfs refuses to start and names it (backing.cc's
+// RequireFullPrivileges; docs/design.md, "Caller credentials"). CAP_FSETID
+// and CAP_SYS_PTRACE dcfs uses itself; CAP_MKNOD and CAP_SYS_RESOURCE a
+// root caller's backing calls carry (a device's mknod, ext4's reserve).
+TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutEveryCapability) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
-                       SpareMount::Make("nofsetid"));
+                       SpareMount::Make("notfull"));
   const MountSpec &spec = spare->spec();
-  EXPECT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
-                RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(CAP_FSETID));
-                return StartOutcome(spec);
-              }),
-              IsOkAndHolds(HasSubstr("needs CAP_FSETID")));
+  struct Dropped {
+    int cap;
+    std::string_view name;
+  };
+  for (Dropped dropped :
+       {Dropped{.cap = CAP_FSETID, .name = "CAP_FSETID"},
+        Dropped{.cap = CAP_SYS_PTRACE, .name = "CAP_SYS_PTRACE"},
+        Dropped{.cap = CAP_MKNOD, .name = "CAP_MKNOD"},
+        Dropped{.cap = CAP_SYS_RESOURCE, .name = "CAP_SYS_RESOURCE"}}) {
+    EXPECT_THAT(
+        InChild([&]() -> absl::StatusOr<std::string> {
+          RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(dropped.cap));
+          return StartOutcome(spec);
+        }),
+        IsOkAndHolds(HasSubstr(
+            absl::StrCat("lacks ", dropped.name, " (effective, permitted)"))));
+  }
 }
 
 // The root of a user namespace that maps a file's owner (0) and group (2000),

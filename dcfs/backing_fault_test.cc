@@ -541,13 +541,34 @@ TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
 }
 
 // The startup check reads the same capabilities: where capget(2) fails, it
-// fails with capget's errno, not with a verdict on CAP_FSETID.
-TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
-  EXPECT_THAT(RequireCapFsetid("dcfs"), IsOk());
+// fails with capget's errno, not with a verdict on any capability.
+TEST_F(BackingFaultTest, TheCapabilityCheckFailsWhereCapgetFails) {
+  EXPECT_THAT(RequireFullPrivileges("dcfs"), IsOk());
   GetFaultState().capget_errno = EACCES;
-  absl::Status checked = RequireCapFsetid("dcfs");
+  absl::Status checked = RequireFullPrivileges("dcfs");
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(checked), EACCES) << checked;
+}
+
+// A root whose effective set lacks a capability its permitted set holds (a
+// process whose real uid alone is 0 gets no effective set at an exec:
+// security/commoncap.c:handle_privileged_root (Linux v6.18.68)) is not a
+// fully privileged one: the check names the capability and the set, and
+// passes again once the effective set is whole. The thread's own sets, put
+// back by the test.
+TEST_F(BackingFaultTest, TheCapabilityCheckNamesOneMissingFromTheEffectiveSet) {
+  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets whole, syscalls::capget());
+  ASSERT_THAT(
+      syscalls::capset({.effective = Without(whole.effective, CAP_SYS_PTRACE),
+                        .permitted = whole.permitted,
+                        .inheritable = whole.inheritable}),
+      IsOk());
+  absl::Status checked = RequireFullPrivileges("dcfs");
+  ASSERT_THAT(syscalls::capset(whole), IsOk());
+  EXPECT_THAT(checked,
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("dcfs lacks CAP_SYS_PTRACE (effective)")));
+  EXPECT_THAT(RequireFullPrivileges("dcfs"), IsOk());
 }
 
 // A chown by a caller other than root that lacks CAP_FSETID
@@ -762,47 +783,6 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
               /*attr=*/{}, /*to_set=*/0)
         .IgnoreError();
   });
-}
-
-// A caller's filesystem capability that the daemon's thread does not hold
-// (here CAP_LINUX_IMMUTABLE, out of its permitted set, as a bounding set
-// without it leaves a daemon) is not raised over the caller's backing call,
-// and fails nothing: a chown(path, -1, -1), which needs no capability, and a
-// user.* setxattr on root's file of mode 0600, which needs the caller's
-// CAP_DAC_OVERRIDE, both succeed. In a forked child, because the child drops
-// the capability for good.
-TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
-  if (absl::Status set = SetXattr("user.probe", "v"); !set.ok()) {
-    GTEST_SKIP() << "user xattrs unsupported here: " << set;
-  }
-  // chosen: any id but 0; the fixture's file is root's, of mode 0600.
-  constexpr uid_t kNonRoot = 1000;
-  Credentials caller{.uid = kNonRoot, .gid = kNonRoot, .groups = {}};
-  caller.capabilities.Add(CAP_DAC_OVERRIDE);
-  caller.capabilities.Add(CAP_LINUX_IMMUTABLE);
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    absl::StatusOr<syscalls::CapabilitySets> have = syscalls::capget();
-    EXPECT_THAT(have, IsOk());
-    if (have.ok()) {
-      EXPECT_THAT(
-          syscalls::capset(
-              {.effective = Without(have->effective, CAP_LINUX_IMMUTABLE),
-               .permitted = Without(have->permitted, CAP_LINUX_IMMUTABLE),
-               .inheritable = have->inheritable}),
-          IsOk());
-    }
-    EXPECT_THAT(SetAttrFd(caller, file_fd_, /*attr=*/{},
-                          /*to_set=*/0),
-                IsOk());
-    EXPECT_THAT(SetXattrFd(caller, file_fd_, "user.k", "v", 0), IsOk());
-    syscalls::_exit(HasFailure() ? 1 : 0);
-  }
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-  // 0: exited with status 0, every check passed (the child reports any
-  // other).
-  EXPECT_EQ(wait_status, 0);
 }
 
 // The thread's effective set holds CAP_SYS_RESOURCE and CAP_SYS_ADMIN, as
