@@ -32,6 +32,10 @@ class GitHooksTest(unittest.TestCase):
             destination = self.repo / path
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source.parent / path, destination)
+            # A runfile is read-only where Bazel stages it (CI's sandbox):
+            # the installer copies the hook with its mode and a second
+            # install overwrites it, which a read-only copy refuses.
+            destination.chmod(0o755)
         subprocess.run([self.installer], cwd=self.repo, env=self.environ,
                        check=True)
 

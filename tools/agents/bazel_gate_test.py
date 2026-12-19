@@ -2361,7 +2361,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
             # Copies, not links: the tests put their own directory first on
             # the path, by the resolved path of the test file.
             for module in source.resolve().parent.glob("*.py"):
-                shutil.copy(module, copy / module.name)
+                shutil.copyfile(module, copy / module.name)
             # test_shards.py is in testonly/, not beside the gate, and
             # bazel_gate_test imports it.
             shutil.copy(test_shards.__file__, copy / "test_shards.py")

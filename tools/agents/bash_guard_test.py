@@ -1756,7 +1756,8 @@ class EntryPointTest(unittest.TestCase):
         agents = os.path.dirname(os.path.abspath(bash_guard.__file__))
         for name in os.listdir(agents):
             if name.endswith(".py"):
-                shutil.copy(os.path.join(agents, name), scratch.name)
+                shutil.copyfile(os.path.join(agents, name),
+                                os.path.join(scratch.name, name))
         if module is not None:
             with open(os.path.join(scratch.name, module + ".py"), "w",
                       encoding="utf-8") as out:
