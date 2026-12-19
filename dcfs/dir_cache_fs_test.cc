@@ -5723,6 +5723,82 @@ class ScopedVerbosity {
   int saved_;
 };
 
+// A periodic sync point that fails says how many dirty rows it keeps and
+// how long the backing has gone without a sync point that succeeded, at
+// most once a minute while sync points keep failing (row F150), so that a
+// backing that cannot be made durable is seen without a line every period.
+// The first failure after a success is logged whatever the minute, and so
+// is one whose errno differs from the last line's (fault_shutdown_test's
+// read-only case reads the second cause from the log). The backing's
+// read-only mark, or a failing fsync of its root, makes each sync point
+// fail (SyncfsMadeDurable).
+TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  std::string rows = absl::StrCat("keeping ", Dirty().size(), " dirty");
+  AllLogCapture log;
+  constexpr std::string_view kFailed = "periodic sync of the backing";
+  StatvfsReadOnly() = true;
+
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, rows), 1) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      "no sync point has succeeded since the start 5s ago"),
+            1)
+      << log.Dump();
+
+  // A sync point not due (the expiry raised past the rows' age, as a
+  // sysctl write does) is no success: failing again within the minute
+  // logs no line.
+  ctx_.writeback.expiry = absl::Hours(1);
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  ctx_.writeback.expiry = absl::ZeroDuration();
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
+
+  clock_.AdvanceTime(absl::Minutes(1));
+  Tick();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 2) << log.Dump();
+
+  // A failure of another errno within the minute is new: logged; the same
+  // one again is not. The source's fsync after its syncfs fails now.
+  StatvfsReadOnly() = false;
+  ctx_.syncfs_fails_if_stopped = false;
+  ASSERT_OK_AND_ASSIGN(struct stat source,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  FsyncFailsFor() = source.st_ino;
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "refuses an fsync"), 1)
+      << log.Dump();
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
+  FsyncFailsFor() = 0;
+
+  // A success, then a failure within the minute of the last line: logged,
+  // with the success's age.
+  StatvfsReadOnly() = false;
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  ASSERT_THAT(Dirty(), IsEmpty());
+  ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
+  StatvfsReadOnly() = true;
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();
+  StatvfsReadOnly() = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 4) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      "the last sync point that succeeded was 5s ago"),
+            1)
+      << log.Dump();
+}
+
 // A stub whose row cannot be read (a stored birth time with nanoseconds of a
 // second or more, which GetSubvolume refuses) is refused like any other stub:
 // the request gets ENOTSUP, and the log names the stub as unreadable, not
