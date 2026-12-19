@@ -899,6 +899,14 @@ behaviour change); the differential test of slice a is the proof that the
 bodies are equal, the harness that they arrive. Could break:
 `dcfs/fuse_request_test.cc`'s `--wrap` of `fuse_reply_err` and
 `fuse_reply_none` (it moves to wrapping `fuse_reply_buf`).
+A hazard of the port (review of slice a, 2026-12-19): today
+`FuseRequest::ReplyErrno(0)` is a success with no body
+(`fuse_reply_err(req, 0)`), the reply of every successful UNLINK, FLUSH,
+RELEASE and the like. Its wire form is `EncodeReplyHeader(unique, 0)`, not
+an error reply: `ReplyError::FromErrno(0)` refuses 0 with InvalidArgument
+(slice a, `FuseWireErrorTest.ZeroIsNoError`), so a one-for-one port of
+`ReplyErrno` must split it into the success and the error path and not
+pass a 0 through `FromErrno`.
 
 **d. Decoding and dispatch.** `//dcfs:fuse_dispatch` replaces
 `dcfs/fuse_ops.cc`; `SessionLoop` decodes each message after INIT with
