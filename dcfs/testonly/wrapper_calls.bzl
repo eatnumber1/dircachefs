@@ -11,6 +11,7 @@ symbol __dcfs_check_declared_<mode> that //tools:wrap_binds_tree_test looks for.
 """
 
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load(":refusals.bzl", "wrappers_refusal")
 
 def wrapped_qemu_cc_test(name, wrappers, args = [], linkopts = [], **kwargs):
     """qemu_cc_test(name, ...) that declares what its wrappers' check covers.
@@ -22,9 +23,9 @@ def wrapped_qemu_cc_test(name, wrappers, args = [], linkopts = [], **kwargs):
       linkopts: the binary's linkopts, with the -Wl,--wrap flags.
       **kwargs: the rest of qemu_cc_test's arguments.
     """
-    if wrappers not in ["suite", "scenario", "off"]:
-        fail("%s: wrappers is suite, scenario or off: %s" %
-             (name, wrappers))
+    refusal = wrappers_refusal(name, wrappers)
+    if refusal:
+        fail(refusal)
     qemu_cc_test(
         name = name,
         args = ["--dcfs_wrappers=" + wrappers] + args,

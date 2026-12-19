@@ -25,6 +25,7 @@ guest (docs/rules/style/tests-in-qemu.md).
 """
 
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+load(":refusals.bzl", "atime_property_refusal", "atime_result_refusal")
 
 # The properties atime_matrix.tla's Observe records, in its order.
 PROPERTIES = [
@@ -192,7 +193,8 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
       cell: (mode, regime, lazytime).
       result: None for a survey run (every property only recorded, the
         bounds the model's saturation), or (violated, maxima, states,
-        reached): the properties TLC found violated, the counters'
+        reached): the properties TLC found violated (each one of
+        PROPERTIES), the counters'
         maxima in COUNTERS' order, the states (generated, distinct) TLC
         prints last (the distinct ones give the resource class: "small"
         under SMALL_STATES) and the lines a reach witness printed.
@@ -206,8 +208,9 @@ def atime_run(name, spec, design, cell, result, phase = "any", policy = False):
     else:
         violated, maxima, states, reached = result
         for prop in violated:
-            if prop not in PROPERTIES:
-                fail("%s: no property %s" % (name, prop))
+            refusal = atime_property_refusal(name, prop, PROPERTIES)
+            if refusal:
+                fail(refusal)
         holding = [prop for prop in PROPERTIES if prop not in violated]
         bounds = (maxima[0], maxima[1], maxima[2], maxima[3])
         lines = atime_cfg_lines(design, cell, phase, policy, holding, bounds)
@@ -365,8 +368,9 @@ def atime_known_bugs(srcs):
 def _result(name, results, survey):
     if survey:
         return None
-    if name not in results:
-        fail("%s: no recorded result (atime_results.bzl)" % name)
+    refusal = atime_result_refusal(name, results)
+    if refusal:
+        fail(refusal)
     return results[name]
 
 def atime_matrix(spec, results, survey = False):
@@ -374,7 +378,9 @@ def atime_matrix(spec, results, survey = False):
 
     Args:
       spec: the module (atime_matrix.tla).
-      results: {test name without "_test": result} (atime_run's).
+      results: {test name without "_test": result} (atime_run's), one for
+        every pair and every ATIME_EXTRA: a pair with none fails the build
+        unless `survey`.
       survey: run every pair as a survey (no result needed).
     """
     designs = atime_designs()

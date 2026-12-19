@@ -12,6 +12,7 @@ load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":kernel_fragment.bzl", "NEED_TABLE", "kernel_fragment")
 load(":linux.bzl", "linux_kernel")
+load(":refusals.bzl", "kernel_release_refusal")
 
 # What LLVM=1 makes the kernel build run besides clang and ld.lld
 # (linux.bzl's _LLVM_TOOLS): the archiver and the binutils of llvm.
@@ -109,7 +110,8 @@ def qemu_kernel(
     Args:
       name: of the bzImage target.
       tarball: label of the kernel.org tar.xz release.
-      release: what `uname -r` of the kernel prints: the release of the pin.
+      release: what `uname -r` of the kernel prints: the release of the pin,
+        a stable MAJOR.MINOR.PATCH (no -rc and no suffix).
       boot_test: name of the test that boots the kernel.
       provides: labels of files of `need | why` rows (qemu/provides.txt):
         the needs the kernel provides, all of them together.
@@ -122,10 +124,9 @@ def qemu_kernel(
         them out and the config check requires them absent.
       visibility: of the kernel's targets.
     """
-    parts = release.split(".")
-    if len(parts) != 3 or not all([part.isdigit() for part in parts]):
-        fail("release %r of %s is not a stable MAJOR.MINOR.PATCH release" %
-             (release, name))
+    refusal = kernel_release_refusal(name, release)
+    if refusal:
+        fail(refusal)
     all_provides = name + "_provides.txt"
     native.genrule(
         name = name + "_provides",

@@ -17,6 +17,7 @@ load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:refusals.bzl", "ONE_LIMIT", "expected_skips_args", "expected_skips_refusal")
+load(":refusals.bzl", "tla_trace_guest_script_refusal", "tla_trace_timeout_refusal")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -133,9 +134,14 @@ def _tla_trace_test_impl(ctx):
         sp(ctx.file._kernel),
         sp(ctx.file.initramfs),
     ]
+    refusal = tla_trace_guest_script_refusal(
+        ctx.label.name,
+        ctx.attr.unit,
+        ctx.attr.guest_script,
+    )
+    if refusal:
+        fail(refusal)
     if not ctx.attr.unit:
-        if not ctx.attr.guest_script:
-            fail("tla_trace_test(%s): guest_script is required unless unit = True" % ctx.label.name)
         qemu_args.append(ctx.attr.guest_script)
     qemu_args += ctx.attr.disks
 
@@ -357,9 +363,22 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     guest's vCPUs (step 26.14: qemu_test's, one unless concurrency is the point).
     The timeout is the one limit of every guest test, ONE_LIMIT, and no call
     sets its own.
+
+    Args:
+      name: the test's name.
+      tags: more tags.
+      disks: disk specs for run-qemu.sh, e.g. "vdb:ext4:320M".
+      modules: kernel modules beyond the defaults.
+      mem: the guest's memory.
+      asan_mem: the guest's memory under the sanitizers.
+      cpus: the guest's vCPUs.
+      guest_script: (in kwargs) the guest/*.sh script to run; required
+          unless `unit = True`.
+      **kwargs: the rest of _tla_trace_test's attributes and the test's.
     """
-    if "timeout" in kwargs:
-        fail("tla_trace_test(%s): timeout is not a test's to set" % name)
+    refusal = tla_trace_timeout_refusal(name, "timeout" in kwargs)
+    if refusal:
+        fail(refusal)
     refusal = expected_skips_refusal("tla_trace_test", name, kwargs.get("expected_skips", {}))
     if refusal:
         fail(refusal)

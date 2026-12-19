@@ -17,6 +17,7 @@ at all.
 
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(":refusals.bzl", "tlc_order_refusal", "tlc_outcomes_refusal", "tlc_resources_refusal")
 
 # Resource classes (step 12.25), as (workers, -Xmx, memory in MB for Bazel).
 # TLC's -workers and the JVM's -XX:ParallelGCThreads are both `workers`, and
@@ -69,16 +70,20 @@ def tlc_tags(resources, workers):
     ]
 
 def _tlc_test_impl(ctx):
-    if ctx.attr.expect_deadlock and ctx.attr.expect_violation:
-        fail("tlc_test %s: expect_deadlock and expect_violation are " % (
-            ctx.label.name
-        ) + "two different outcomes: say one")
-    if ctx.attr.resources not in TLC_CLASSES:
-        fail("tlc_test %s: resources must be one of %s, got %r" % (
-            ctx.label.name,
-            sorted(TLC_CLASSES.keys()),
-            ctx.attr.resources,
-        ))
+    refusal = tlc_outcomes_refusal(
+        ctx.label.name,
+        ctx.attr.expect_deadlock,
+        ctx.attr.expect_violation,
+    )
+    if refusal:
+        fail(refusal)
+    refusal = tlc_resources_refusal(
+        ctx.label.name,
+        ctx.attr.resources,
+        TLC_CLASSES,
+    )
+    if refusal:
+        fail(refusal)
     class_workers, xmx, _ = TLC_CLASSES[ctx.attr.resources]
     workers = ctx.attr.workers or class_workers
     runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
@@ -197,7 +202,10 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
     """Runs TLC on `spec` with `config`; see _tlc_test.
 
     Args:
-      name: the target name.
+      name: the target name. Declare every tlc_test before //formal's
+        tlc_runs suite: the suite lists the tests declared when it is
+        evaluated, so a later one would drop out of
+        //formal/spec_check:spec_check_test.
       resources: a key of TLC_CLASSES (required, so that a target cannot
         run without declaring what it needs): sets the workers, -Xmx and
         the `cpu:N` and `resources:memory:N` tags Bazel schedules by. An
@@ -205,19 +213,19 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
       workers: overrides the class's workers (and the `cpu:N` tag) where
         the number of workers is what an experiment varies (step 23.8b).
       tags: more tags.
+      expect_deadlock: (in kwargs) TLC must report a deadlock. Not with
+        expect_violation: the two are different outcomes.
+      expect_violation: (in kwargs) the exact text TLC prints for the
+        expected violation. Not with expect_deadlock.
       **kwargs: the rest of _tlc_test's and the test rules' attributes.
 
     The result does not depend on the build configuration, so the test is
     left out of the sanitizer and coverage builds (HOST_ONLY_COMPATIBLE,
     step 6.4a).
-
-    Declare every tlc_test before //formal's tlc_runs suite: the suite lists
-    the tests declared when it is evaluated, so a later one would drop out of
-    //formal/spec_check:spec_check_test.
     """
-    if native.existing_rule("tlc_runs") != None:
-        fail("tlc_test %s is declared after the tlc_runs suite, which " % name +
-             "would leave it out of the spec checks: declare it before")
+    refusal = tlc_order_refusal(name, native.existing_rule("tlc_runs") != None)
+    if refusal:
+        fail(refusal)
     _tlc_test(
         name = name,
         target_compatible_with = HOST_ONLY_COMPATIBLE,

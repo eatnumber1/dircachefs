@@ -8,10 +8,13 @@ select() is resolved), one `generator<TAB>label<TAB>macro` line for the BUILD
 macro that made it (generator_function), one `uncounted<TAB>label<TAB>reason`
 line for each
 binary whose wrappers do not count their firings (`uncounted`, label to
-reason), and carries the executables as runfiles. The test
+reason; a label that is not one of `binaries` is refused), and carries the
+executables as runfiles. The test
 runs llvm-nm on them. An aspect reads the linkopts, since a rule cannot see
 another rule's attributes.
 """
+
+load(":refusals.bzl", "wrap_uncounted_refusal")
 
 WrapOpts = provider(
     doc = "The linkopts of a target that mention wrap, and its macro.",
@@ -52,9 +55,7 @@ def _wrap_manifest_impl(ctx):
     ]
     for label, reason in ctx.attr.uncounted.items():
         if label not in labels:
-            fail(("uncounted lists %s, which is not one of the binaries; " +
-                  "fix: remove it from UNCOUNTED_WRAP_BINARIES, or add the " +
-                  "label to WRAP_BINARIES (tools/BUILD.bazel)") % label)
+            fail(wrap_uncounted_refusal(label, labels))
         lines.append("uncounted\t%s\t%s\n" % (label, reason))
     manifest = ctx.actions.declare_file(ctx.label.name + ".txt")
     ctx.actions.write(manifest, "".join(lines))

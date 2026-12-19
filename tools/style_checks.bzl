@@ -34,6 +34,7 @@ load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolch
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":refusals.bzl", "style_build_refusal", "style_constraint_refusal")
 
 StyleInfo = provider(
     doc = "The clang-tidy and clang-query outputs of a target.",
@@ -250,17 +251,22 @@ def _build_of(name, compatible):
     """The build a target's `target_compatible_with` holds in: "" for the one
     the checks run in (a plain build, in which every select on the sanitizer
     and coverage settings takes its default arm), else "asan" or "ubsan".
-    `compatible` is the attribute as existing_rules() returns it: a list, or
-    a select, which prints as
-    select({Label("//test/qemu:asan_build"): (),
-            Label("//conditions:default"): (...)})."""
+
+    Args:
+      name: the target's name.
+      compatible: the target's non-empty `target_compatible_with` as
+        existing_rules() returns it: a list, or a select, which prints as
+        select({Label("//test/qemu:asan_build"): (),
+                Label("//conditions:default"): (...)}). Only a select()
+        one of whose arms has an empty value and is keyed
+        //conditions:default (the plain build), //test/qemu:asan_build or
+        //test/qemu:ubsan_build is accepted: a list, or a select with no
+        such arm, fails the loading of the package. An absent or empty
+        attribute is not passed here: the target is analysed as it is.
+    """
     text = str(compatible)
     if not text.startswith("select("):
-        fail(("%s: target_compatible_with %s holds in no build; " +
-              "fix: write it as a select() over //conditions:default, " +
-              "//test/qemu:asan_build or //test/qemu:ubsan_build; see " +
-              "style_findings_here in tools/style_checks.bzl")
-             % (name, text))
+        fail(style_constraint_refusal(name, text))
     arms = text.removeprefix("select({").removesuffix("})").split("): ")
     holds = [
         arm.split('"')[-2]
@@ -275,9 +281,7 @@ def _build_of(name, compatible):
     ):
         if key in holds:
             return build
-    fail("%s: target_compatible_with %s holds in no build style_findings " %
-         (name, text) + "knows (plain, asan, ubsan); fix: make an arm of " +
-         "the select one of those builds")
+    fail(style_build_refusal(name, text))
 
 # What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
 # `build:asan --copt` and `build:ubsan --copt` lines, in order.
@@ -366,6 +370,10 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
       source against different deps, and
       analysing it again would repeat the findings at the cost of minutes
       (dir_cache_fs_test.cc is 7800 lines, built into four targets).
+
+    Args:
+      name: the target's name.
+      tidy: "yes" runs clang-tidy too, "no" only clang-query.
     """
     seen = {}
     targets = []

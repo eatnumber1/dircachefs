@@ -7,6 +7,8 @@ tree_files()
 # the lock file (//third_party/debian:version_check_test) and the pins the
 # SBOM test reads (//tools/sbom:sbom_test).
 exports_files([
+    "AGENTS.md",  # //tools:repo_shape_self_check_test (a rule a message cites)
+    "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same
     ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
     ".claude/settings.json",  # //tools/agents:bash_guard_test

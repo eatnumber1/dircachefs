@@ -6075,6 +6075,22 @@ class EveryCheckFailsItsMutationTest(CliFixture, unittest.TestCase):
             ["git", "ls-files"], cwd=self.root, capture_output=True,
             text=True, check=True).stdout.splitlines()
 
+    def assert_message_has_its_parts(self, name, message):
+        """`PATH: what; fix: FIX; see RULE`: the three parts, a fix that is
+        not empty and a rule that begins with a file of the real tree,
+        whatever built the message."""
+        match = re.match(
+            r"(?s)(\S[^;]*?): (.+); fix: (.+); see (\S+?),?(?:\s.*)?$",
+            message)
+        self.assertTrue(match, "%s: %r is not PATH: what; fix: FIX; see RULE" %
+                        (name, message))
+        self.assertTrue(match.group(3).strip(), (name, message))
+        rule = match.group(4).split("#")[0]
+        self.assertTrue(
+            os.path.isfile(os.path.join(REAL["root"], rule)),
+            "%s: %r cites %s, which is no file of the tree" % (
+                name, message, rule))
+
     def test_each_check_is_clean_then_fails_its_mutation(self):
         for check in repo_shape.CHECKS:
             name = check.__name__
@@ -6092,7 +6108,10 @@ class EveryCheckFailsItsMutationTest(CliFixture, unittest.TestCase):
 
                     self.assertEqual([], run())
                     MUTATIONS[name](self.root)
-                    self.assertTrue(run(), name + " reports nothing")
+                    found = run()
+                    self.assertTrue(found, name + " reports nothing")
+                    for message in found:
+                        self.assert_message_has_its_parts(name, message)
                 finally:
                     CliFixture.tearDown(self)
 
@@ -6156,6 +6175,28 @@ class ErrorMessageTest(unittest.TestCase):
                 fix = call.args[2]
                 if isinstance(fix, ast.Constant):
                     self.assertTrue(fix.value.strip())
+
+    def test_no_check_appends_a_bare_string_to_its_problems(self):
+        """A message made outside problem() has no fix clause forced on it:
+        what is appended to a problems list is a call (problem() or a twin
+        of it), never a string, a format or an f-string."""
+        with open(repo_shape.__file__, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        raw = (ast.Constant, ast.BinOp, ast.JoinedStr)
+        found = []
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and
+                    isinstance(node.func, ast.Attribute) and
+                    node.func.attr in ("append", "extend") and
+                    isinstance(node.func.value, ast.Name) and
+                    "problem" in node.func.value.id and node.args):
+                added = node.args[-1]
+                if isinstance(added, ast.List):
+                    found += [e.lineno for e in added.elts
+                              if isinstance(e, raw)]
+                elif isinstance(added, raw):
+                    found.append(added.lineno)
+        self.assertEqual([], found)
 
 
 class RefusalClauseTest(unittest.TestCase):
@@ -6227,6 +6268,38 @@ class RefusalClauseTest(unittest.TestCase):
                 self.assertEqual([], self.problems(
                     'def x_refusal(a):\n'
                     '    return refusal("w", "f", "%s")\n' % rule))
+
+    def test_a_repeated_heading_takes_the_next_free_number(self):
+        # "Dup", "Dup 1", "Dup": GitHub gives dup, dup-1 and then dup-2,
+        # since dup-1 is taken by the second heading.
+        write(self.root, "docs/rules/y.md",
+              "# Y\n\n## Dup\n\n## Dup 1\n\n## Dup\n\n## Dup\n")
+        for anchor, clean in (("dup", True), ("dup-1", True),
+                              ("dup-2", True), ("dup-3", True),
+                              ("dup-4", False)):
+            with self.subTest(anchor=anchor):
+                found = self.problems(
+                    'def x_refusal(a):\n'
+                    '    return refusal("w", "f", "docs/rules/y.md#%s")\n'
+                    % anchor)
+                self.assertEqual(0 if clean else 1, len(found), found)
+
+    def test_a_second_packages_refusals_file_is_read_alike(self):
+        write(self.root, "formal/refusals.bzl",
+              'def y_refusal(a):\n    return refusal("w", "f", '
+              '"docs/rules/x.md, \\"Section\\"")\n'
+              'def z_refusal(a):\n    return "raw"\n')
+        found = repo_shape.refusal_clause(self.root)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("formal/refusals.bzl:4: z_refusal returns something "
+                      "other than a refusal() call", found[0])
+        write(self.root, "formal/refusals.bzl",
+              'def y_refusal(a):\n    return refusal("w", "f", '
+              '"docs/rules/none.md")\n')
+        found = repo_shape.refusal_clause(self.root)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("formal/refusals.bzl:2: y_refusal cites "
+                      "docs/rules/none.md, which is not a", found[0])
 
     def test_a_function_not_named_refusal_is_not_read(self):
         self.assertEqual([], self.problems(
@@ -6364,10 +6437,88 @@ class FailTakesRefusalsTest(unittest.TestCase):
             "test/qemu/refusals.bzl"))
 
     def test_other_files_are_not_read(self):
-        self.assertEqual([], self.problems(
-            'def f():\n    fail("x")\n', "formal/trace.bzl"))
-        self.assertEqual([], self.problems(
-            'def f():\n    fail("x")\n', "test/qemu/BUILD.bazel"))
+        for path in ("third_party/llvm/llvm.bzl", "formal/BUILD.bazel",
+                     "test/qemu/BUILD.bazel"):
+            with self.subTest(path=path):
+                self.assertEqual([], self.problems(
+                    'def f():\n    fail("x")\n', path))
+
+    def test_a_nested_directory_of_a_package_is_read(self):
+        for path in ("test/qemu/sub/m.bzl", "formal/a/b/m.bzl",
+                     "tools/sub/m.bzl"):
+            with self.subTest(path=path):
+                self.reported('def f():\n    fail("text")\n',
+                              "calls fail() with something but a refusal",
+                              path)
+
+    def test_a_nested_package_that_is_not_in_the_table_is_not_read(self):
+        for build in ("BUILD", "BUILD.bazel"):
+            for path in ("tools/warnings/m.bzl", "test/qemu/sub/deep/m.bzl"):
+                with self.subTest(build=build, path=path):
+                    # A root of its own: a BUILD left by another case
+                    # would make this one pass whatever `build` is.
+                    with tempfile.TemporaryDirectory() as root:
+                        write(root, path, 'def f():\n    fail("x")\n')
+                        write(root, os.path.dirname(path) + "/" + build, "")
+                        self.assertEqual([], repo_shape.fail_takes_refusals(
+                            root, tracked=[path]))
+
+    def test_a_relative_load_in_a_nested_file_is_the_packages(self):
+        # A file below a package's directory with no BUILD of its own is in
+        # that package, so ":refusals.bzl" is the package's file.
+        for path in ("third_party/tlaplus/testonly/m.bzl",
+                     "formal/a/b/m.bzl", "test/qemu/sub/m.bzl"):
+            with self.subTest(path=path):
+                self.assertEqual([], self.problems(
+                    'load(":refusals.bzl", "y_refusal")\n'
+                    'def f(a):\n    fail(y_refusal(a))\n', path))
+
+    def test_a_package_in_the_table_is_its_own_though_nested(self):
+        write(self.root, "tools/BUILD.bazel", "")
+        write(self.root, "test/qemu/BUILD.bazel", "")
+        self.reported('def f():\n    fail("text")\n',
+                      "calls fail() with something but a refusal",
+                      "tools/m.bzl")
+
+    def test_a_second_converted_package_is_read_as_the_first(self):
+        formal = 'load("//formal:refusals.bzl", "y_refusal")\n'
+        for text in (
+                formal + 'def f(a):\n    fail(y_refusal(a))\n',
+                'load(":refusals.bzl", "y_refusal")\n'
+                'def f(a):\n    fail(y_refusal(a))\n',
+                LOAD + 'def f(a):\n    fail(x_refusal(a))\n'):
+            with self.subTest(text=text):
+                self.assertEqual([], self.problems(text, "formal/m.bzl"))
+        self.reported('def f():\n    fail("text")\n',
+                      "calls fail() with something but a refusal",
+                      "formal/m.bzl")
+        self.reported('load("//t:o.bzl", "y_refusal")\n'
+                      'def f(a):\n    fail(y_refusal(a))\n',
+                      "calls fail() with something but a refusal",
+                      "formal/m.bzl")
+
+    def test_every_package_of_the_table_is_read_alike(self):
+        self.assertEqual(
+            ["test/qemu", "formal", "third_party/tlaplus",
+             "third_party/linux", "tools", "dcfs/testonly"],
+            [directory for directory, _ in repo_shape.REFUSAL_PACKAGES])
+        for directory, refusals in repo_shape.REFUSAL_PACKAGES:
+            load = 'load("//%s:refusals.bzl", "y_refusal")\n' % (
+                os.path.dirname(refusals))
+            with self.subTest(directory=directory):
+                self.assertEqual("refusals.bzl", os.path.basename(refusals))
+                self.assertEqual(directory, os.path.dirname(refusals))
+                self.assertEqual([], self.problems(
+                    load + 'def f(a):\n    fail(y_refusal(a))\n',
+                    directory + "/m.bzl"))
+                self.reported('def f():\n    fail("text")\n',
+                              "calls fail() with something but a refusal",
+                              directory + "/m.bzl")
+
+    def test_fail_in_a_packages_refusals_file_is_reported(self):
+        self.reported('def refusal(a):\n    fail(a)\n',
+                      "calls fail() in a refusals file",
+                      "formal/refusals.bzl")
 
     def test_a_bare_string_is_reported(self):
         self.reported('def f():\n    fail("text")\n',

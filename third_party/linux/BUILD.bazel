@@ -5,6 +5,7 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "uml_kernel")
 load(":qemu_kernel.bzl", "qemu_kernel")
+load(":refusals_test.bzl", "linux_refusals_test_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -358,6 +359,9 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# Every refusal of qemu_kernel (F1618).
+linux_refusals_test_suite(name = "refusals_test")
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(

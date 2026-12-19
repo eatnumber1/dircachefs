@@ -9,6 +9,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIB
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
+load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load(
     "//tools:toolchain_probe.bzl",
@@ -755,8 +756,10 @@ py_test(
         ":repo_shape_libraries.txt",
         ":repo_shape_models.txt",
         ":repo_shape_one_copy.txt",
+        "//:AGENTS.md",
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
+        "//:docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",
         "//:rule_files",
         "//:tree_build",
         "//dcfs:backing_syscalls.h",
@@ -4521,6 +4524,9 @@ staged_test(
     timeout = "short",
     test = ":stage_parity",
 )
+
+# Every refusal of wrap_manifest and style_findings_here (F1618).
+tools_refusals_test_suite(name = "refusals_test")
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(name = "every_test")

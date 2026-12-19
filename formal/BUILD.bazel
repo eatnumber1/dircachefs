@@ -11,6 +11,7 @@ load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
+load(":refusals_test.bzl", "formal_refusals_test_suite")
 load(":tlc_classes.bzl", "tlc_class")
 
 # The ten-module dcfs.tla chain; srcs of every tlc_test.
@@ -3956,6 +3957,11 @@ daily_manual_tests_suite(
         "gate_recorded_run_alone": _GATE_HELPER,
         "gate_unit_and_real_traces": _GATE_HELPER,
     },
+)
+
+# Every refusal of tla_trace_test and the access-time matrix (F1618).
+formal_refusals_test_suite(
+    name = "refusals_test",
 )
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
