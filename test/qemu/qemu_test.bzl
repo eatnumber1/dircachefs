@@ -274,7 +274,8 @@ def uml_test_target(
         request_log = False,
         sanitizers = False,
         env = {},
-        cov_objects = []):
+        cov_objects = [],
+        modules = None):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -291,7 +292,10 @@ def uml_test_target(
     shows as a Bazel timeout, not as HANG-SUSPECTED.
 
     Args:
-        label_name: the QEMU target's name (its row of test_needs.txt).
+        label_name: the QEMU target's name. Its rows of test_needs.txt are
+            those of the label the runner is given (--label): the QEMU
+            target's, or, for a time-travel test, which has none, the
+            `<label_name>_uml` target's own (tools/test_needs_test.cc).
         initramfs: the initramfs label the QEMU target boots.
         size: the test's tier.
         mem: guest RAM in MiB for the plain build.
@@ -322,6 +326,10 @@ def uml_test_target(
         cov_objects: the instrumented binaries the guest runs, whose profiles
             a `bazel coverage` run of a time-travel target turns into lcov
             (coverage_args, as for the QEMU target).
+        modules: the label of the archive of the modules the test declares,
+            which holds no file (modules.bzl): the UML guest has none to
+            load, and the archive's name is how tools/test_needs_test.cc
+            reads the modules the test needs.
     """
     disk_args = [
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
@@ -367,7 +375,11 @@ def uml_test_target(
             "//test/qemu:uml_guest",
             "//test/qemu:test_needs.txt",
             "//test/qemu:uml_provides.txt",
-        ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
+        ] + (
+            ["//test/qemu:uml_ext_provides.txt"] if time_travel == "ext" else []
+        ) + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
+            [modules] if modules else []
+        ) + (
             ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
         ) + coverage_data(cov_objects) + select({
             # The declared tools cov_collect runs cov-lcov.sh with. Not in
@@ -392,12 +404,21 @@ def uml_test_target(
             "--guest-wrapper",
             "$(rootpath //test/qemu:uml_guest)",
             "--label",
-            "//%s:%s" % (native.package_name(), label_name),
+            "//%s:%s%s" % (
+                native.package_name(),
+                label_name,
+                "_uml" if time_travel else "",
+            ),
             "--needs",
             "$(rootpath //test/qemu:test_needs.txt)",
             "--provides",
             "$(rootpath //test/qemu:uml_provides.txt)",
-        ] + uml_time_travel_args(
+        ] + (
+            [
+                "--provides-ext",
+                "$(rootpath //test/qemu:uml_ext_provides.txt)",
+            ] if time_travel == "ext" else []
+        ) + uml_time_travel_args(
             time_travel,
             boots,
             "$(rootpath //test/qemu:uml_time_travel_host)",
@@ -858,6 +879,7 @@ def qemu_test(
             boots = uml_boots,
             sanitizers = uml_sanitizers,
             cov_objects = cov_objects,
+            modules = modules_archive,
         )
     if not targets["qemu"]:
         return

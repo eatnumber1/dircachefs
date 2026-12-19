@@ -81,10 +81,13 @@ class GuestScriptClosure : public ::testing::Test {
             dcfs::RequiredVariable("TEST_WORKSPACE");
     rules_ = ReadGuestGraph(Slurp(dcfs::RequiredVariable("TEST_GRAPH")));
     for (const auto &[label, rule] : rules_) {
-      if (rule.kind == "_host_sh_test" && dcfs::IsGuestTest(rule) &&
-          !absl::c_linear_search(rule.args, "--unit")) {
-        tests_.push_back(label);
-      }
+      // A qemu_test's QEMU target, or the UML target of one that has none
+      // (its archive is in the --scripts it passes to the runner).
+      bool qemu = rule.kind == "_host_sh_test" && dcfs::IsGuestTest(rule) &&
+                  !absl::c_linear_search(rule.args, "--unit");
+      bool uml = dcfs::IsUmlGuestTest(rule) &&
+                 absl::c_linear_search(rule.args, "--scripts");
+      if (qemu || uml) tests_.push_back(label);
     }
   }
 
@@ -132,6 +135,17 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
 
 // One script of few users: guest/cancel.sh is in the lists of the tests that
 // run it, whichever file system they boot, and of no other test.
+TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
+  for (std::string label :
+       {"//test/qemu:cancel_test_uml", "//test/qemu:mount_dcfs_test_uml",
+        "//test/qemu:idle_long_test_uml",
+        "//test/qemu:pjdfstest_chown_test_ext4_uml"}) {
+    EXPECT_THAT(tests_, ::testing::Contains(label))
+        << label << " has a scripts archive and is no QEMU target: its "
+        << "closure must be checked as a QEMU target's is";
+  }
+}
+
 TEST_F(GuestScriptClosure, OnlyTheTestsThatRunCancelHoldIt) {
   std::set<std::string> holders;
   std::set<std::string> runners;

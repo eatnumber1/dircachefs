@@ -5,7 +5,7 @@
 // DISK-SPEC and --mke2fs, --mke2fs-conf, --mkfs-xfs, --mkfs-btrfs, --mem are
 // run-qemu.sh's (vdb is made as ubdb). --guest-init is guest/init (run as
 // /init.qemu), --guest-wrapper uml_guest (/init and /bin/reboot); --label,
-// --needs, --provides refuse a test whose needs uml_provides.txt lacks.
+// --needs, --provides[-ext] refuse a test whose needs uml_provides.txt lacks.
 // --time-travel adds `time-travel`; --time-travel=ext with --time-travel-host
 // runs the disk on the host program (uml_time_travel_host.h), --boots N boots
 // N times and compares the TT-LOG lines. No time limit: Bazel's guards a hang.
@@ -123,6 +123,8 @@ struct Options {
   std::string mem = "192";
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
+  // uml_ext_provides.txt: what only a time-travel=ext guest provides.
+  std::string provides_ext_file;
   std::string kernel, initramfs, e2e_script, rootfs, append;
   // GuestFilterWord of TESTBRIDGE_TEST_ONLY (`bazel test --test_filter`).
   std::string filter_word;
@@ -246,7 +248,8 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--cov-llvm-profdata", &options->cov_profdata},
       {"--cov-llvm-cov", &options->cov_llvm_cov},
       {"--needs", &options->needs_file},
-      {"--provides", &options->provides_file}};
+      {"--provides", &options->provides_file},
+      {"--provides-ext", &options->provides_ext_file}};
   for (const auto &[name, place] : table) {
     if (argument == name) return place;
   }
@@ -339,11 +342,19 @@ bool ParseArguments(const std::vector<std::string> &arguments,
 bool CheckNeeds(const Options &options) {
   std::string needs;
   std::string provides;
+  std::string provides_ext;
+  if (options.time_travel_ext && options.provides_ext_file.empty()) {
+    return Fail("--time-travel=ext needs --provides-ext");
+  }
   if (!ReadFile(options.needs_file, &needs) ||
-      !ReadFile(options.provides_file, &provides)) {
+      !ReadFile(options.provides_file, &provides) ||
+      (options.time_travel_ext &&
+       !ReadFile(options.provides_ext_file, &provides_ext))) {
     return false;
   }
-  std::string refusal = dcfs::NeedsRefusal(options.label, needs, provides);
+  std::string refusal = dcfs::NeedsRefusal(
+      options.label, needs,
+      dcfs::UmlProvidesText(provides, provides_ext, options.time_travel_ext));
   if (refusal.empty() && options.time_travel) {
     refusal = dcfs::TimeTravelRefusal(options.label, needs);
   }
@@ -976,17 +987,7 @@ std::string BootsProblem(
     return problem.empty() ? "" : absl::StrCat("unseeded boots: ", problem);
   }
   if (options.boot_count == 1) return "";
-  if (CompareRequests(options)) {
-    std::string difference = dcfs::UmlBootRequestsDifference(requests);
-    if (!difference.empty()) {
-      return absl::StrCat("the boots' requests differ: ", difference);
-    }
-    // A shell test logs no TT-LOG lines: the requests are its whole log.
-    if (logs[0].empty()) return "";
-  }
-  std::string difference = dcfs::UmlBootLogsDifference(logs);
-  return difference.empty() ? ""
-                            : absl::StrCat("the boots differ: ", difference);
+  return dcfs::UmlBootsDifference(requests, logs, CompareRequests(options));
 }
 
 // Boots the guest `options.boot_count` times and prints the verdict; the

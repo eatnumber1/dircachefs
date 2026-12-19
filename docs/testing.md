@@ -140,7 +140,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_cache_test` | `test/qemu/guest/sqlite_durability.sh`, `test/qemu/crash_states.c` |
 | Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/{handles,nfs,fault_ace}.sh` (the mixed sequences are `fault_ace.sh` with `dcfs_ace_kinds=mixedfixtures,mixed`) |
 | Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials.sh`; `formal/reval.tla` |
-| Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test` |
+| Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test_uml` |
 | Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `readdir_boundary_test` (time linear in directory size); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
 | Cost: warm metadata touches no disk | Zero-sector assertions in most e2e tests; syscall, FUSE-request and SQL budgets; I/O budgets; slope tests | `test/qemu/guest/*budgets.txt`; `//dcfs:dir_cache_fs_slope_test` |
 | Behave like the backing | pjdfstest and SibylFS differential on three filesystems; xfstests `generic`; native differential tests in the guest suites; `kernel_facts_test` | [Differential testing](#differential-testing-and-conformance) |
@@ -305,8 +305,8 @@ exceptions are listed after the mechanisms. The mechanisms:
   shrinking list (`tools/repo_shape_sleeps.txt`); the project forbids timers
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 
-Open exceptions, where a verdict still depends on time: `cancel_test`'s 2 s
-bound; `readdir_boundary_test`'s ratio of CPU ticks;
+Open exceptions, where a verdict still depends on time:
+`readdir_boundary_test`'s ratio of CPU ticks;
 `fault_freeze_test`'s probe wait (listed in `tools/repo_shape_sleeps.txt` as
 "a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
 event; and the further verdicts on time the step 26.36 audit found outside
@@ -831,12 +831,15 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
   scenario is interrupted at every backing call, and the calls after the
   interrupt must stay within the request kind's run, mirroring the model's
   `InterruptBound`.
-- **Guest** (`cancel_test`, small, one vCPU, on a dm-delay backing):
-  an interrupted or killed `ls` of a cold 20,000-entry directory returns
-  within 2 s of the signal, the daemon keeps serving, and the later full
-  listing equals the backing's. Measured 0.8 s against 12.1 s with the
-  interruption points disabled (`test/qemu/README.md`, gates table).
-  `cancel_inventory_test` records timings only.
+- **Guest** (`cancel_test_uml`, small, UML with `time_travel = "ext"`, on a
+  dm-delay backing): an interrupted or killed `ls` of a cold 20,000-entry
+  directory does under a quarter of the reads the full listing does (about
+  1389 reads, which disabling the interruption points reproduces), the daemon
+  keeps serving, and the later full listing equals the backing's. Two boots
+  print the same counts and request stream (`uml_boots = 2`); the counts are
+  a report, not asserted (`test/qemu/README.md`, gates table).
+  `cancel_inventory_test` prints the time of each request path, which two
+  boots must also print alike.
 - **Model:** the `interrupt_*` configurations, `InterruptBound`,
   `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, and the
   known-bug variants `interrupt_after_syscall`, `interrupt_undo`,
@@ -846,8 +849,7 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
 Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
-a time bound (2 s), which the load-agnostic rule would replace by a count of
-backing requests after the signal (planned, step 26.36 follow-up C). Step 22.7
+a count of backing reads, under the virtual clock. Step 22.7
 (a lookup resolves one name instead of populating the directory, as the backing
 does) is decided in `docs/design.md` but queued; until it lands the first
 lookup in a directory populates it.
@@ -1189,9 +1191,7 @@ or unmodelled and the planned step that would address it, if there is one.
 
 **Flaky and load-sensitive tests, as documented.**
 
-- `cancel_test` uses a 2-second bound (step 26.36 follow-up C would count
-  backing requests instead). The wall-clock hang guards are deliberately
-  generous.
+- The wall-clock hang guards are deliberately generous.
 - I/O write counts of long-running tests move with writeback timing (above).
   CPU time is reported, never held. Step 26.34 triaged the
   load-sensitive tests of 2026-10-17; follow-ups remain open in

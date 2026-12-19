@@ -104,6 +104,7 @@ class GraphReader {
       return;
     }
     rule_ = &rules_[name];
+    rule_->name = name;
     rule_->kind = Attribute(line, "class");
   }
 
@@ -237,16 +238,21 @@ namespace {
 
 // The cc_binary rules that belong to the test: a test made in a list
 // comprehension has a binary whose generator is named for the binary, so the
-// binary named for the test counts too.
+// binary named for the test counts too: `<label>_bin`, and for a UML target
+// `<label without _uml>_bin` (the UML target is `<name>_uml`, the binary
+// `<name>_bin`).
 std::vector<std::string> BinariesBeside(
     const std::string &label, const GuestRule &test,
     const std::map<std::string, GuestRule> &rules) {
   std::string package = label.substr(0, label.find(':') + 1);
+  std::string_view stem = label;
+  absl::ConsumeSuffix(&stem, "_uml");
+  std::string named = absl::StrCat(stem, "_bin");
   std::vector<std::string> binaries;
   for (const auto &[other, rule] : rules) {
     if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
         (rule.generator == test.generator ||
-         other == absl::StrCat(label, "_bin")) &&
+         other == absl::StrCat(label, "_bin") || other == named) &&
         rule.location == test.location) {
       binaries.push_back(other);
     }
@@ -347,6 +353,15 @@ std::vector<std::string> SourcedNames(const fs::path &script) {
   return names;
 }
 
+// The guest script a UML target runs, which uml_test_target passes as
+// `--e2e NAME`, or "".
+std::string E2eScript(const GuestRule &test) {
+  if (!IsUmlGuestTest(test)) return "";
+  auto e2e = absl::c_find(test.args, "--e2e");
+  if (e2e == test.args.end() || e2e + 1 == test.args.end()) return "";
+  return absl::StrCat("//test/qemu:guest/", *(e2e + 1));
+}
+
 // A qemu_test's: its guest script and the files in its `data` that the script
 // sources, as far as they go.
 std::vector<std::string> ScriptFiles(const std::string &label,
@@ -363,6 +378,9 @@ std::vector<std::string> ScriptFiles(const std::string &label,
   }
   if (!test.guest_script.empty()) {
     pending.push_back(absl::StrCat("//test/qemu:guest/", test.guest_script));
+  }
+  if (std::string e2e = E2eScript(test); !e2e.empty()) {
+    pending.push_back(std::move(e2e));
   }
   while (!pending.empty()) {
     std::string file = pending.back();
@@ -487,8 +505,17 @@ bool RunsQemu(const GuestRule &rule) {
           absl::c_linear_search(rule.srcs, kGuestRunner));
 }
 
+bool IsUmlGuestTest(const GuestRule &rule) {
+  if (rule.kind != "cc_test") return false;
+  auto label = absl::c_find(rule.args, "--label");
+  return label != rule.args.end() && label + 1 != rule.args.end() &&
+         *(label + 1) == rule.name &&
+         absl::c_linear_search(rule.args, "--needs") &&
+         absl::c_linear_search(rule.args, "--provides");
+}
+
 bool IsGuestTest(const GuestRule &rule) {
-  return rule.kind == "_tla_trace_test" ||
+  return rule.kind == "_tla_trace_test" || IsUmlGuestTest(rule) ||
          (RunsQemu(rule) && absl::c_linear_search(rule.args, "--modules"));
 }
 
@@ -497,6 +524,9 @@ std::optional<std::string> GuestModulesBundle(const GuestRule &rule) {
   constexpr std::string_view kSuffix = ".cpio.gz";
   std::vector<std::string> candidates = rule.args;
   candidates.push_back(rule.modules);
+  if (IsUmlGuestTest(rule)) {
+    candidates.insert(candidates.end(), rule.data.begin(), rule.data.end());
+  }
   for (const std::string &candidate : candidates) {
     size_t start = candidate.find(absl::StrCat(":", kPrefix));
     size_t end = candidate.find(kSuffix);
@@ -524,7 +554,8 @@ std::vector<std::string> ExistingGuestOwnFiles(
     const std::string &label, const std::map<std::string, GuestRule> &rules,
     const fs::path &root, std::vector<std::string> *problems) {
   std::vector<std::string> existing;
-  for (const std::string &file : GuestOwnFiles(label, rules, root, problems)) {
+  std::vector<std::string> own = GuestOwnFiles(label, rules, root, problems);
+  for (const std::string &file : own) {
     // A label that is a rule is a generated file: not a source to read.
     if (!absl::StartsWith(file, "//") || rules.contains(file)) continue;
     if (fs::exists(GuestPathOf(file, root))) {
@@ -533,6 +564,15 @@ std::vector<std::string> ExistingGuestOwnFiles(
       problems->push_back(
           absl::StrCat(label, ": its own file ", file, " does not exist"));
     }
+  }
+  // A guest whose source is not found would derive no need and pass: a
+  // finding, not an empty list.
+  if (own.empty() && IsUmlGuestTest(rules.at(label))) {
+    problems->push_back(absl::StrCat(
+        label,
+        ": no own source file of its binary or its script was found, "
+        "so no need can be derived from it; fix: name the test's "
+        "binary `<name>_bin` beside it or give it an --e2e script"));
   }
   return existing;
 }

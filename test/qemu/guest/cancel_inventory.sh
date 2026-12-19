@@ -7,7 +7,12 @@
 # cache database on a fast disk. Each line "inventory: NAME MS ms" is the
 # wall time of one operation through dcfs, the kernel's and the backing
 # filesystem's caches dropped first where the line says "cold". The verdict
-# is only that every step ran: VM timing is too noisy to pass or fail on.
+# is that every step ran, and that two boots of the guest print the same
+# times: under the time-travel UML guest the clock is virtual, so a time is a
+# function of the workload and of what dcfs does for it, and each is also
+# printed as a TT-LOG line, which uml_runner compares across the boots
+# (test/qemu/README.md, "A UML guest with time travel"). The numbers are a
+# report: no value is asserted, because dcfs's code moves them.
 #
 # A spin-up (the first I/O to a sleeping disk: seconds) is not something a
 # delay target can make; it adds once to the first cold line after idling.
@@ -48,67 +53,55 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# timed NAME CMD...: runs CMD, prints its wall time.
+# die NAME WHY: fails the check and ends the run.
+die() { fail "$1" "$2"; exit 1; }
+
+# report NAME MS [CHECK]: prints the time, as a line to read and as a TT-LOG
+# line for the boots to be compared on, and passes CHECK (NAME unless given):
+# the step ran.
+report() {
+	echo "inventory: $1 $2 ms"
+	echo "TT-LOG cancel_inventory $1 $2 ms"
+	pass "${3:-$1}"
+}
+
+# timed NAME CMD...: runs CMD, reports its wall time.
 timed() {
 	name=$1
 	shift
 	t0=$(uptime_ms)
-	if "$@" >/dev/null 2>&1; then
-		t1=$(uptime_ms)
-		echo "inventory: $name $((t1 - t0)) ms"
-		pass "$name"
-	else
-		fail "$name" "$* failed"
-	fi
+	"$@" >/dev/null 2>&1 || { fail "$name" "$* failed"; return; }
+	report "$name" $(($(uptime_ms) - t0))
 }
 
-# start_timed NAME: starts dcfs and prints the time until it is mounted (the
+# start_timed NAME: starts dcfs and reports the time until it is mounted (the
 # same event wait as start_daemon's: testutil waitmount).
 start_timed() {
 	t0=$(uptime_ms)
 	"${MOUNT_DCFS:-/sbin/mount.dcfs}" \
 		-o "$(dcfs_options --sync_interval_sec=1000000)" "$SRC" "$MNT" >>"$LOG" 2>&1 &
 	DAEMON_PID=$!
-	if "${TESTUTIL:-/bin/testutil}" waitmount "$MNT" present "$DAEMON_PID"; then
-		t1=$(uptime_ms)
-		MOUNTED=1
-		echo "inventory: $1 $((t1 - t0)) ms"
-		pass "$1"
-		return 0
-	fi
-	fail "$1" "dcfs did not mount"
-	return 1
+	"${TESTUTIL:-/bin/testutil}" waitmount "$MNT" present "$DAEMON_PID" ||
+		die "$1" "dcfs did not mount"
+	MOUNTED=1
+	report "$1" $(($(uptime_ms) - t0))
 }
 
 echo "cancel_inventory.sh: kernel $(uname -r), DELAY_MS=$DELAY_MS ENTRIES=$ENTRIES BIG=$BIG FILES=$FILES"
 mkdir -p /prep "$SRC" "$MNT" /cache
-mount /dev/vdb /cache || {
-	fail mount-cache "could not mount /dev/vdb"
-	exit 1
-}
+mount /dev/vdb /cache || die mount-cache "could not mount /dev/vdb"
 # The tree is made at full speed, then seen through the delay target.
-mount /dev/vdc /prep || {
-	fail mount-prep "could not mount /dev/vdc"
-	exit 1
-}
-"$BENCH" mktree /prep "$ENTRIES" "$BIG" || {
-	fail mktree "could not make the tree"
-	exit 1
-}
+mount /dev/vdc /prep || die mount-prep "could not mount /dev/vdc"
+"$BENCH" mktree /prep "$ENTRIES" "$BIG" || die mktree "could not make the tree"
 mkdir -p /prep/w
 umount /prep
-slow_dev=$("$BENCH" dm-delay slow /dev/vdc "$DELAY_MS") || {
-	fail dm-delay "could not create the delay device"
-	exit 1
-}
-mount "$slow_dev" "$SRC" || {
-	fail mount-slow "could not mount $slow_dev"
-	exit 1
-}
+slow_dev=$("$BENCH" dm-delay slow /dev/vdc "$DELAY_MS") ||
+	die dm-delay "could not create the delay device"
+mount "$slow_dev" "$SRC" || die mount-slow "could not mount $slow_dev"
 drop_caches
 
 # Start-up with a new cache (StartRun, InitRoot: the root's probe).
-start_timed start-new-cache || exit 1
+start_timed start-new-cache
 
 # LOOKUP of a name in an uncached directory three levels down: each level
 # is populated (getdents64, then a probe of every name: openat O_PATH,
@@ -163,13 +156,12 @@ kill -TERM "$DAEMON_PID"
 wait "$DAEMON_PID"
 t1=$(uptime_ms)
 DAEMON_PID=""
-echo "inventory: destroy-finishrun-$FILES $((t1 - t0)) ms"
-pass destroy
+report "destroy-finishrun-$FILES" $((t1 - t0)) destroy
 umount "$MNT" 2>/dev/null || true
 
 # Start-up after a clean shutdown (nothing to recover), cold.
 drop_caches
-start_timed start-clean || exit 1
+start_timed start-clean
 
 # Start-up after a crash with FILES creations unsynced (the dirty set):
 # RecoverDirty, the sweep, and 12.4b's probe of every recovered inode by
@@ -186,7 +178,7 @@ wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
 umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null || true
 drop_caches
-start_timed start-after-crash-$FILES-dirty || exit 1
+start_timed start-after-crash-$FILES-dirty
 grep -E "recovered|forgot" "$LOG" | tail -3
 
 exit "$FAILED"

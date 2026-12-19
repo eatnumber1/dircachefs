@@ -84,6 +84,14 @@ std::string UmlMissingOption(
 std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
                          std::string_view provides_text);
 
+// The needs a guest provides: `general_text` (uml_provides.txt, what every
+// UML guest provides) and, when the guest is booted with time-travel=ext,
+// `ext_text` (uml_ext_provides.txt: what only an ext guest provides, such as
+// virtio-blk disk names). Both are the files' contents; the result is one
+// list, for NeedsRefusal.
+std::string UmlProvidesText(std::string_view general_text,
+                            std::string_view ext_text, bool time_travel_ext);
+
 // "" when the rows of test_needs.txt for `label` do not name real_time, else
 // why not: under `time-travel` the guest's clock is not the host's, which is
 // what real_time says a test's verdict needs. `needs_text` is the file's
@@ -188,6 +196,17 @@ std::vector<std::string> UmlRequestLines(std::string_view text);
 // virtual times.
 std::string UmlBootRequestsDifference(
     const std::vector<std::vector<std::string>> &requests);
+
+// "" when several boots that each passed agree, else the first difference,
+// worded as the runner's failure: with `compare_requests` (the host logged
+// requests) the boots' request lines must be the same bytes
+// (UmlBootRequestsDifference), and then so must their TT-LOG lines, unless
+// no boot printed any (a shell test logs none, and its requests are its whole
+// log); a boot with TT-LOG lines against one with none is a difference.
+// Without `compare_requests` the TT-LOG lines are compared and must exist.
+std::string UmlBootsDifference(
+    const std::vector<std::vector<std::string>> &requests,
+    const std::vector<std::vector<std::string>> &logs, bool compare_requests);
 
 // "" when uml_runner's --schedule (`schedule`, empty for none) means
 // something: only a time-travel=ext guest has a controller to schedule.

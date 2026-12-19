@@ -9,7 +9,8 @@ each with its reason.
 ## Gaps that cannot be covered
 
 Lines that no test reaches, and why none can (step 15.6b; measured as the
-union of `//test/qemu:mount_dcfs_test` and the two unit tests of the helper
+union of `//test/qemu:mount_dcfs_test` (now its `_uml`
+target) and the two unit tests of the helper
 under `bazel coverage`).
 
 - **`dcfs/umount_helper.cc`, `HoldDaemonLock`'s blocking `flock(2)` failing

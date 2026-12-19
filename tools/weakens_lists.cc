@@ -28,6 +28,7 @@ constexpr std::string_view kGuestDirectory = "test/qemu/guest";
 constexpr std::string_view kNeedsFile = "test/qemu/test_needs.txt";
 constexpr std::string_view kBaselineFile = "third_party/pynfs/baseline.txt";
 constexpr std::string_view kProvidedFile = "test/qemu/uml_provides.txt";
+constexpr std::string_view kExtProvidedFile = "test/qemu/uml_ext_provides.txt";
 constexpr std::string_view kOptionsFile = "test/qemu/need_kernel_config.txt";
 constexpr std::string_view kTransactionsFile = "dcfs/transaction_counts.txt";
 
@@ -73,7 +74,9 @@ Kind KindOfGuestFile(std::string_view name) {
 Kind KindOf(std::string_view path) {
   if (path == kNeedsFile) return Kind::kNeeds;
   if (path == kBaselineFile) return Kind::kBaseline;
-  if (path == kProvidedFile) return Kind::kProvided;
+  if (path == kProvidedFile || path == kExtProvidedFile) {
+    return Kind::kProvided;
+  }
   if (path == kOptionsFile) return Kind::kOptions;
   if (path == kTransactionsFile) return Kind::kTransactions;
   size_t slash = path.rfind('/');
@@ -289,12 +292,12 @@ WeakensFinding Loosening(const FileDiff &file, const Entry &entry,
 // Lists of tests allowed to fail, not run, be excluded or be slow
 // (test/qemu/guest/*.expected_failures, *.excluded, *.slow, *.backing_failures,
 // *.backing_divergences, *.expected_divergences, *.notrun,
-// third_party/pynfs/baseline.txt) and test/qemu/uml_provides.txt: an ADDED
-// entry is a finding (one moved from another list is added to this one); a
-// removed one is not, since the test must now pass. The raw lines of
-// xfstests.skipped_reasons are awk regexes, so any ADDED or changed line is a
-// finding (a widened regex cannot be told from another). A reason is free
-// text, but a *.notrun reason is compared by the runner
+// third_party/pynfs/baseline.txt) and test/qemu/uml_provides.txt and
+// uml_ext_provides.txt: an ADDED entry is a finding (one moved from another
+// list is added to this one); a removed one is not, since the test must now
+// pass. The raw lines of xfstests.skipped_reasons are awk regexes, so any ADDED
+// or changed line is a finding (a widened regex cannot be told from another). A
+// reason is free text, but a *.notrun reason is compared by the runner
 // (guest/xfstests_lib.sh), so a CHANGED one is a finding. A golden
 // (guest/sync_point.golden) is judged like an assertion: any added or removed
 // line is a finding.

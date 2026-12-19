@@ -39,6 +39,7 @@ struct GuestSwitch {
 const std::vector<GuestSwitch> &GuestSwitches();
 
 struct GuestRule {
+  std::string name;  // the rule's own label
   std::string kind;
   std::string generator;
   std::string location;
@@ -66,10 +67,11 @@ std::filesystem::path GuestPathOf(const std::string &label,
                                   const std::filesystem::path &root);
 
 // The labels of the sources of one guest test: a qemu_cc_test's binary and
-// the repository libraries it links, a qemu_test's guest script and the files
-// it sources. A file a script sources that is in none of the places the guest
-// finds it is dropped (by the callers that pass no `problems`:
-// guest_script_closure_test) or, with `problems`, added to it as a line.
+// the repository libraries it links, a qemu_test's guest script (a UML
+// guest's is the one --e2e names) and the files it sources. A file a script
+// sources that is in none of the places the guest finds it is dropped (by the
+// callers that pass no `problems`: guest_script_closure_test) or, with
+// `problems`, added to it as a line.
 std::vector<std::string> GuestOwnFiles(
     const std::string &label, const std::map<std::string, GuestRule> &rules,
     const std::filesystem::path &root,
@@ -101,13 +103,23 @@ bool RunsQemu(const GuestRule &rule);
 const GuestRule *GuestInitramfsOf(
     const std::string &label, const std::map<std::string, GuestRule> &rules);
 
+// Whether the rule is the UML guest of a test that has no QEMU target
+// (uml_test_target in test/qemu/qemu_test.bzl): a cc_test of the UML runner,
+// whose --label, the label of its rows in test_needs.txt, is its own. A UML
+// target whose --label is another's is that test's second way of running,
+// and its rows are that test's.
+bool IsUmlGuestTest(const GuestRule &rule);
+
 // A guest test: a rule that boots QEMU with a modules bundle (the host-only
-// tests of the runner use a fake qemu and have none).
+// tests of the runner use a fake qemu and have none), or the UML guest of a
+// test that has no QEMU target.
 bool IsGuestTest(const GuestRule &rule);
 
 // The name of the modules bundle of a guest test (modules_<name>.cpio.gz): in
 // the `modules` attribute of a _tla_trace_test, in the arguments of a
-// qemu_test. Empty for a guest test that names none.
+// qemu_test, in the data of a UML guest (which has no modules to load, and
+// names its archive only for this check). Empty for a guest test that names
+// none.
 std::optional<std::string> GuestModulesBundle(const GuestRule &rule);
 
 // The guest's CPUs, from the cpu:N tag qemu_test sets; 1 without one.

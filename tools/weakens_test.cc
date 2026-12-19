@@ -2590,6 +2590,16 @@ TEST(WeakensLists, AnAddedUmlProvidedNeedIsAFinding) {
               IsEmpty());
 }
 
+TEST(WeakensLists, AnAddedUmlExtProvidedNeedIsAFinding) {
+  constexpr char kExt[] = "test/qemu/uml_ext_provides.txt";
+  EXPECT_THAT(Loosened(kExt, "# c\nvirtio_disk_names | why\n",
+                       "# c\nvirtio_disk_names | why\nreal_time | clock\n"),
+              ElementsAre("real_time"));
+  EXPECT_THAT(Loosened(kExt, "virtio_disk_names | why\nreal_time | clock\n",
+                       "virtio_disk_names | other why\n"),
+              IsEmpty());
+}
+
 TEST(WeakensLists, ALooserKernelConfigRowIsAFinding) {
   constexpr char kConfig[] = "test/qemu/need_kernel_config.txt";
   std::string row = "aio | CONFIG_AIO=y CONFIG_X=y | src\n";

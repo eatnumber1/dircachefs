@@ -42,6 +42,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/uml_verdict.h"
 #include "third_party/linux/need_fragment.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
@@ -600,6 +601,59 @@ std::vector<std::string> Problems(const std::map<std::string, GuestRule> &rules,
   return problems;
 }
 
+// The needs a provides file lists: the first word of each row.
+std::set<std::string> ProvidedNeeds(const std::string &text) {
+  std::set<std::string> provided;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (line.empty() || line.front() == '#') continue;
+    provided.insert(std::string(line.substr(0, line.find(" | "))));
+  }
+  return provided;
+}
+
+// The problems of the rows of the UML guests (those with no QEMU target)
+// against what UML provides (`provides_text`, test/qemu/uml_provides.txt; an
+// ext guest, one booted with --time-travel=ext, also what
+// `ext_provides_text`, uml_ext_provides.txt, lists): a need it lacks is one
+// uml_runner refuses (NeedsRefusal), and real_time one a time-travel guest
+// lacks (TimeTravelRefusal).
+std::vector<std::string> UmlProblems(
+    const std::map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows, const std::string &provides_text,
+    const std::string &ext_provides_text) {
+  std::set<std::string> ext_provided = ProvidedNeeds(ext_provides_text);
+  std::vector<std::string> problems;
+  for (const NeedRow &row : rows) {
+    auto rule = rules.find(row.label);
+    if (rule == rules.end() || !dcfs::IsUmlGuestTest(rule->second)) continue;
+    bool time_travel = absl::c_any_of(rule->second.args, [](const auto &arg) {
+      return absl::StartsWith(arg, "--time-travel");
+    });
+    bool ext = absl::c_linear_search(rule->second.args, "--time-travel=ext");
+    // What the runner would hold the guest to, built as it builds it.
+    std::set<std::string> provided = ProvidedNeeds(
+        dcfs::UmlProvidesText(provides_text, ext_provides_text, ext));
+    std::string why;
+    std::string fix = "give the test a QEMU target (no time_travel)";
+    if (!provided.contains(row.need)) {
+      why = "which UML does not provide (test/qemu/uml_provides.txt)";
+      if (ext_provided.contains(row.need)) {
+        fix =
+            "give the target time_travel = \"ext\", which provides it "
+            "(test/qemu/uml_ext_provides.txt)";
+      }
+    } else if (time_travel && row.need == "real_time") {
+      why = "which a guest booted with time-travel does not provide";
+    }
+    if (why.empty()) continue;
+    problems.push_back(
+        absl::StrCat("line ", row.line, ": ", row.label, " needs ", row.need,
+                     ", ", why, ", so uml_runner refuses to run it; fix: ", fix,
+                     ", or drop the row if the test does not need ", row.need));
+  }
+  return problems;
+}
+
 constexpr std::string_view kManualSuite = "manual_guest_tests_suite(";
 // The call that ends a BUILD file after the suite (tools/repo_shape.py,
 // style_findings_last): it declares no test, so the suite misses nothing.
@@ -729,7 +783,46 @@ struct Guest {
   std::string trace_source;  // the unit binary in a trace test's initramfs
   std::string trace_script;  // its guest_script, with the shared initramfs
   bool no_bundle = false;    // no modules bundle
+  // The UML guest of a test, as uml_test_target makes it: a cc_test of the
+  // runner, with the modules archive in its data. `uml_label` is its --label
+  // (its own label if empty): another's is a test with a QEMU target.
+  bool uml = false;
+  std::string uml_label;
+  std::vector<std::string> uml_flags;  // more arguments of the runner
 };
+
+// The rule uml_test_target (test/qemu/qemu_test.bzl) makes: a cc_test of the
+// UML runner; the script is named by --e2e, and the modules archive (which
+// holds no file) is in the data.
+std::string UmlXml(const Guest &guest) {
+  std::string args;
+  for (const std::string &arg :
+       {std::string("--label"),
+        guest.uml_label.empty() ? Label(guest.name) : guest.uml_label,
+        std::string("--needs"), std::string("$(rootpath //t:needs)"),
+        std::string("--provides"), std::string("$(rootpath //t:provides)")}) {
+    absl::StrAppend(&args, "<string value=\"", arg, "\"/>\n");
+  }
+  for (const std::string &flag : guest.uml_flags) {
+    absl::StrAppend(&args, "<string value=\"", flag, "\"/>\n");
+  }
+  absl::StrAppend(&args, "<string value=\"--e2e\"/>\n<string value=\"",
+                  guest.script, "\"/>\n");
+  std::string data = absl::StrCat("<label value=\"//t:modules_", guest.bundle,
+                                  ".cpio.gz\"/>\n");
+  std::string inputs;
+  for (const std::string &file : guest.data) {
+    absl::StrAppend(&data, "<label value=\"", file, "\"/>\n");
+    absl::StrAppend(&inputs, "<rule-input name=\"", file, "\"/>\n");
+  }
+  return absl::StrCat(
+      R"(<rule class="cc_test" location="t:1:1" name=")", Label(guest.name),
+      "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus,
+      "\"/>\n</list>\n<string name=\"generator_name\" value=\"", guest.name,
+      "\"/>\n<string name=\"generator_location\" value=\"t:1:1\"/>\n",
+      "<list name=\"data\">\n", data, "</list>\n<list name=\"args\">\n", args,
+      "</list>\n", inputs, "</rule>\n");
+}
 
 // The rule formal/trace.bzl's _tla_trace_test makes: no srcs, no args, the
 // modules bundle in an attribute.
@@ -785,6 +878,7 @@ std::string TraceXml(const Guest &guest) {
 
 std::string Xml(const Guest &guest) {
   if (guest.trace) return TraceXml(guest);
+  if (guest.uml) return UmlXml(guest);
   std::string args = absl::StrCat(
       "<string value=\"--modules\"/>\n", "<string value=\"$(location ",
       guest.no_bundle ? "//t:vmlinuz"
@@ -1329,6 +1423,79 @@ constexpr int kFewGuests = 100;
 // The three input files of test_needs_fit.
 constexpr int kFitInputs = 2;
 
+// The UML guest of a test that has no QEMU target is a guest test under its
+// own label (`<name>_uml`): its modules, its script and what the script reads
+// need rows as a QEMU guest's do.
+Guest UmlGuest() {
+  return Guest{.name = "a_test_uml",
+               .bundle = "ext4_fuse_virtio_blk_dm_delay",
+               .uml = true};
+}
+
+TEST_F(FixtureTest, ATimeTravelGuestDeclaresTheModulesOfItsArchive) {
+  EXPECT_THAT(Check({UmlGuest()}, {{"test/qemu/guest/a.sh", "echo hi\n"}}, ""),
+              ElementsAre(absl::StrCat(
+                  "//t:a_test_uml lacks need module_dm_delay: "
+                  "the modules bundle has dm_delay",
+                  AddRowFix("//t:a_test_uml", "module_dm_delay"))));
+  EXPECT_THAT(Check({UmlGuest()}, {{"test/qemu/guest/a.sh", "echo hi\n"}},
+                    "//t:a_test_uml | module_dm_delay | the bundle has it\n"),
+              IsEmpty());
+}
+
+TEST_F(FixtureTest, ATimeTravelGuestsScriptShowsItsNeeds) {
+  Guest guest = UmlGuest();
+  guest.bundle = "ext4_fuse_virtio_blk";
+  EXPECT_THAT(
+      Check({guest}, {{"test/qemu/guest/a.sh", "cat /sys/block/ubdb/stat\n"}},
+            ""),
+      ElementsAre(absl::StrCat(
+          "//t:a_test_uml lacks need io_counters: test/qemu/guest/a.sh:1 "
+          "reads a block device's stat file",
+          AddRowFix("//t:a_test_uml", "io_counters"))));
+}
+
+TEST_F(FixtureTest, ATimeTravelGuestsScriptAndWhatItSourcesMustExist) {
+  Guest guest = UmlGuest();
+  guest.bundle = "ext4_fuse_virtio_blk";
+  EXPECT_THAT(Check({guest}, {}, ""),
+              ElementsAre("//t:a_test_uml: its own file "
+                          "//test/qemu:guest/a.sh does not exist"));
+  EXPECT_THAT(Check({guest}, {{"test/qemu/guest/a.sh", ". lib_gone.sh\n"}}, ""),
+              ElementsAre("//t:a_test_uml: //test/qemu:guest/a.sh sources "
+                          "lib_gone.sh, which is no file of the tree"));
+}
+
+// The rows of a time-travel test are under its own label: the label of the
+// test without `_uml` is no test.
+TEST_F(FixtureTest, TheRowsOfATimeTravelGuestAreUnderItsOwnLabel) {
+  Guest guest = UmlGuest();
+  guest.bundle = "ext4_fuse_virtio_blk";
+  EXPECT_THAT(
+      Check({guest}, {{"test/qemu/guest/a.sh", "echo hi\n"}},
+            "//t:a_test | io_counters | x\n"),
+      ElementsAre(
+          "line 1: //t:a_test is not a guest test (stale row); fix: delete "
+          "the line from test/qemu/test_needs.txt, or correct its label to "
+          "the guest test's, as //tools:test_graph spells it"));
+}
+
+// A UML guest whose --label is another test's is that test's second way of
+// running: the QEMU target bears the rows, and the guest has none of its own.
+TEST_F(FixtureTest, ASecondWayOfRunningAQemuTestHasNoRowsOfItsOwn) {
+  Guest guest = UmlGuest();
+  guest.uml_label = "//t:a_test";
+  EXPECT_THAT(Check({guest}, {{"test/qemu/guest/a.sh", "echo hi\n"}}, ""),
+              IsEmpty());
+  EXPECT_THAT(
+      Check({guest}, {{"test/qemu/guest/a.sh", "echo hi\n"}},
+            "//t:a_test_uml | module_dm_delay | x\n"),
+      ElementsAre(
+          "line 1: //t:a_test_uml is not a guest test (stale row); fix: "
+          "delete the line from test/qemu/test_needs.txt, or correct its "
+          "label to the guest test's, as //tools:test_graph spells it"));
+}
+
 class SecondCpuTest : public FixtureTest {
  protected:
   // The problems of an xfstests guest with this command line and fs. The
@@ -1747,6 +1914,88 @@ TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
                "//test/env:kernel_no_nfs; fix: name one kernel in the test's "
                "inputs, the one it runs on; see "
                "docs/rules/style/test-says-what-it-needs.md"));
+}
+
+// The needs uml_provides.txt lacks: the runner refuses the test, and so does
+// this check, before the test runs.
+std::vector<std::string> UmlProvidesOf(const std::vector<Guest> &guests,
+                                       const std::string &rows_text,
+                                       const std::string &provides_text,
+                                       const std::string &ext_text = "") {
+  std::vector<std::string> problems;
+  std::vector<NeedRow> rows = ParseNeedRows(rows_text, &problems);
+  EXPECT_THAT(problems, IsEmpty());
+  return UmlProblems(dcfs::ReadGuestGraph(Guests(guests)), rows, provides_text,
+                     ext_text);
+}
+
+TEST(UmlProvidesTest, ARowOfANeedUmlLacksIsAProblem) {
+  EXPECT_THAT(
+      UmlProvidesOf({UmlGuest()},
+                    "//t:a_test_uml | module_dm_delay | e\n"
+                    "//t:a_test_uml | scsi | e\n",
+                    "# comment\nmodule_dm_delay | CONFIG_DM_DELAY=y\n"),
+      ElementsAre(
+          "line 2: //t:a_test_uml needs scsi, which UML does not provide "
+          "(test/qemu/uml_provides.txt), so uml_runner refuses to run it; "
+          "fix: give the test a QEMU target (no time_travel), or drop the "
+          "row if the test does not need scsi"));
+}
+
+// virtio_disk_names is a fact of an ext guest alone (uml_ext_provides.txt): a
+// plain or a time-travel guest names its disks ubdX, so the runner refuses it.
+TEST(UmlProvidesTest, AnExtOnlyNeedIsAProblemOffExtAndNoneOnExt) {
+  std::string rows = "//t:a_test_uml | virtio_disk_names | e\n";
+  std::string general = "module_dm_delay | CONFIG_DM_DELAY=y\n";
+  std::string ext = "virtio_disk_names | vdX\n";
+  std::string problem =
+      "line 1: //t:a_test_uml needs virtio_disk_names, which UML does not "
+      "provide (test/qemu/uml_provides.txt), so uml_runner refuses to run "
+      "it; fix: give the target time_travel = \"ext\", which provides it "
+      "(test/qemu/uml_ext_provides.txt), or drop the row if the test does "
+      "not need virtio_disk_names";
+  EXPECT_THAT(UmlProvidesOf({UmlGuest()}, rows, general, ext),
+              ElementsAre(problem));
+  Guest plain_time_travel = UmlGuest();
+  plain_time_travel.uml_flags = {"--time-travel"};
+  EXPECT_THAT(UmlProvidesOf({plain_time_travel}, rows, general, ext),
+              ElementsAre(problem));
+  Guest ext_guest = UmlGuest();
+  ext_guest.uml_flags = {"--time-travel=ext"};
+  EXPECT_THAT(UmlProvidesOf({ext_guest}, rows, general, ext), IsEmpty());
+}
+
+TEST(UmlProvidesTest, ARealTimeRowOfATimeTravelGuestIsAProblem) {
+  Guest guest = UmlGuest();
+  guest.uml_flags = {"--time-travel=ext"};
+  EXPECT_THAT(
+      UmlProvidesOf({guest}, "//t:a_test_uml | real_time | e\n",
+                    "real_time | no time travel\n"),
+      ElementsAre(
+          "line 1: //t:a_test_uml needs real_time, which a guest booted "
+          "with time-travel does not provide, so uml_runner refuses to run "
+          "it; fix: give the test a QEMU target (no time_travel), or drop "
+          "the row if the test does not need real_time"));
+}
+
+TEST(UmlProvidesTest, TheRowsOfOtherGuestsAreNotJudgedByUml) {
+  Guest qemu = UmlGuest();
+  qemu.uml = false;
+  qemu.name = "q_test";
+  EXPECT_THAT(UmlProvidesOf({UmlGuest(), qemu},
+                            "//t:q_test | scsi | e\n"
+                            "//t:a_test_uml | module_dm_delay | e\n",
+                            "module_dm_delay | CONFIG_DM_DELAY=y\n"),
+              IsEmpty());
+}
+
+// A UML guest runs on the UML kernel, not on one of //test/env:kernel's: the
+// needs of the QEMU kernels are not its to provide.
+TEST(KernelTest, AUmlGuestIsNotOnAQemuKernel) {
+  Guest guest = UmlGuest();
+  guest.bundle = "ext4_fuse_virtio_blk";
+  EXPECT_THAT(KernelProblemsOf({guest}, "//t:a_test_uml | no_nfs_client | e\n"),
+              IsEmpty());
 }
 
 // With no kernel, nothing is checked: that is a problem, not a pass.
@@ -2257,6 +2506,35 @@ TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
               Contains("//test/env:kernel_no_nfs"));
 }
 
+// A guest with no QEMU target is a guest test under the label of its UML
+// target; one with a QEMU target is the QEMU target's, not a second test.
+TEST_F(RealTreeTest, TheTimeTravelGuestsAreGuestTestsUnderTheirOwnLabel) {
+  for (std::string label :
+       {"//test/qemu:cancel_test_uml", "//test/qemu:idle_long_test_uml",
+        "//test/qemu:pjdfstest_chown_test_ext4_uml",
+        "//test/qemu:time_travel_disks_test_uml"}) {
+    ASSERT_TRUE(rules_.contains(label)) << label;
+    EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
+  }
+  for (std::string label :
+       {"//test/qemu:xfstests_slow_generic_089_test_ext4_uml",
+        "//test/qemu:disk_counters_test_uml"}) {
+    ASSERT_TRUE(rules_.contains(label)) << label;
+    EXPECT_FALSE(dcfs::IsGuestTest(rules_.at(label))) << label;
+  }
+}
+
+// What uml_runner would refuse at run time, found by the check: every row of
+// a guest that has only a UML target is of a need UML provides.
+TEST_F(RealTreeTest, EveryTimeTravelGuestNeedsOnlyWhatUmlProvides) {
+  std::vector<std::string> problems;
+  std::vector<NeedRow> rows = ParseNeedRows(Slurp("TEST_NEEDS"), &problems);
+  ASSERT_THAT(problems, IsEmpty());
+  EXPECT_THAT(UmlProblems(rules_, rows, Slurp("UML_PROVIDES"),
+                          Slurp("UML_EXT_PROVIDES")),
+              IsEmpty());
+}
+
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
   for (std::string label :
        {"//dcfs:dir_cache_fs_trace_a_test", "//test/qemu:trace_create_test"}) {
@@ -2335,6 +2613,28 @@ TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
   EXPECT_THAT(
       dcfs::GuestOwnFiles("//test/qemu:trace_create_test", rules_, root_),
       ::testing::Contains("//test/qemu:guest/create.sh"));
+}
+
+// The UML targets of a list comprehension (`..._test_bin` is the binary of
+// `..._test_uml`) own the source of that binary, so the rows are derived from
+// it.
+TEST_F(RealTreeTest, TheOwnFilesOfAComprehensionUmlTargetAreRead) {
+  EXPECT_THAT(
+      dcfs::GuestOwnFiles("//test/qemu:time_travel_mounted_xfs_test_uml",
+                          rules_, root_),
+      ::testing::Contains("//test/qemu:guest/time_travel_mounted_test.cc"));
+}
+
+// A helper that is handed the disk's name apart from the sysfs path hides
+// that the test names a disk by its kernel name: the path literal says it.
+TEST_F(RealTreeTest, TheCrossDiskTestsNeedTheDiskNames) {
+  EXPECT_THAT(
+      Problems(rules_, "", root_, XfstestsTests()),
+      ::testing::IsSupersetOf(
+          {::testing::HasSubstr("//test/qemu:time_travel_cross_disk_ruled_"
+                                "test_uml lacks need virtio_disk_names"),
+           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_unruled_"
+                                "test_uml lacks need virtio_disk_names")}));
 }
 
 // Every need of the file has a row of the table, which `baseline` joins.
@@ -2513,15 +2813,16 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
 // Positive control: the derivation finds what the file is for, so a clean
 // run above is not a check that sees nothing.
 TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
-  EXPECT_THAT(Problems(rules_, "", root_, XfstestsTests()),
-              ::testing::IsSupersetOf(
-                  {::testing::HasSubstr(
-                       "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
-                   ::testing::HasSubstr(
-                       "//test/qemu:flight_probe_test lacks need kprobes"),
-                   ::testing::HasSubstr(
-                       "//test/qemu:cancel_test lacks need module_dm_delay"),
-                   ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs")}));
+  EXPECT_THAT(
+      Problems(rules_, "", root_, XfstestsTests()),
+      ::testing::IsSupersetOf(
+          {::testing::HasSubstr(
+               "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
+           ::testing::HasSubstr(
+               "//test/qemu:flight_probe_test lacks need kprobes"),
+           ::testing::HasSubstr(
+               "//test/qemu:cancel_test_uml lacks need module_dm_delay"),
+           ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs")}));
 }
 
 }  // namespace

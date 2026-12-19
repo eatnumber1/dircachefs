@@ -2418,7 +2418,13 @@ ext4, xfs and btrfs.
   its own SOURCE, and restarting against a previously-used cache
   database. All of it through `mount.dcfs -o dcfs.cache_db=...,
   dcfs.foreground` (step 15.2: the plain SOURCE command line is gone).
-- `mount_dcfs_test` (`guest/mount_dcfs.sh`): the `mount.dcfs` wrapper
+- `mount_dcfs_test` (`guest/mount_dcfs.sh`; UML with `time_travel = "ext"`
+  only, so the dm-delay waits of its unmount checks are jumps of the clock
+  and a run takes seconds, not 87 s; no QEMU run, so the QEMU kernel with
+  virtio disks under dm-delay is not exercised; its fsck section serves a
+  `strictatime` tmpfs, the access-time rule no other test reaches, measured
+  by `bazel coverage` of the UML target: dcfs/backing.cc's strict branch of
+  `InitRoot` is hit once with it and not without): the `mount.dcfs` wrapper
   (steps 15.1-15.2) on the ext4 image -- the tree is served (the FUSE
   mount's source is the spec as written, `umount` stops dcfs, SIGKILL
   releases the superblock), the option split (native options such as `ro`
@@ -3120,8 +3126,29 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
 | `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
-| `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below |
-| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) ends within 2 s (8 s under TCG; measured 0.7-1.0 s under KVM, 0.8-1.2 s under TCG), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
+| `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran and two boots print the same times (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
+| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
+
+`cancel_test` and `cancel_inventory_test` run on UML with the virtual clock
+and boot twice (`uml_boots = 2`, `time_travel_request_log = True`), and what
+they assert about their numbers is that the boots agree, not what the numbers
+are. Under the clock a read of the delay device and the second of
+`timeout -s INT 1` are fixed spans, so the reads `cancel_test` counts (the
+interrupted `ls`, the killed `find`, the full listing) and the times
+`cancel_inventory_test` takes (sixteen steps) are a function of the workload
+and of what the daemon's code does for it. Each is printed as a `TT-LOG` line
+(`TT-LOG cancel ls-sigint-reads N`, `TT-LOG cancel_inventory create N ms`),
+and `uml_runner` fails the target unless the two boots print the
+same `TT-LOG` lines and the same `TT-REQ` request lines, as for
+`time_travel_stress_determinism_test`. The values are a report. They are not
+asserted because they move with the daemon's code and the build (the
+interrupted `ls` read 139 under ASan and 136 plain; the inventory's times moved
+with a day of dcfs changes), so a table of them would redden on an ordinary
+edit; the verdicts that guard the behaviour stay: the interrupted `ls` and the
+killed `find` read under a quarter of the full listing (disabling the
+interruption points gives about 1389 reads and fails them), the daemon keeps
+serving, and the full listing equals the backing's. The table below is the
+QEMU run's of 2026-10-07, kept as the history of what Phase 22 fixed.
 
 The cancellation inventory (`cancel_inventory_test`, 10 ms per backing I/O,
 fastbuild dcfs, a loaded host, 2026-10-07; each one request unless noted).
@@ -3237,13 +3264,17 @@ random guest time, which would shift their `TT-LOG` lines (the host seeds the
 guest's randomness). `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
 (`time_travel_determinism_test`: 20 of 20 boots equal). A shell test
-(`qemu_test`) prints no `TT-LOG` lines, so its `uml_boots = 2` needs
-`time_travel_request_log = True` (`uml_shell_boots_refusal`) and the boots are
+(`qemu_test`) prints no `TT-LOG` lines unless its script echoes some
+(`cancel.sh` and `cancel_inventory.sh` print their numbers so), so its
+`uml_boots = 2` needs `time_travel_request_log = True`
+(`uml_shell_boots_refusal`) and the boots are
 compared on the host's request lines, less their `boot=N` field:
 `uml_runner` sends the host's standard error to `requests.log` in the boot's
 directory, prints it to its own standard error after the boot, and
-`UmlBootRequestsDifference` names the first line that differs. The one target
-that does it is `time_travel_stress_determinism_test` (`guest/stress.sh`,
+`UmlBootRequestsDifference` names the first line that differs; when the guest
+printed `TT-LOG` lines too, those are compared after them. The targets that
+do it are `cancel_test` and `cancel_inventory_test` (their numbers, above)
+and `time_travel_stress_determinism_test` (`guest/stress.sh`,
 `fsstress -p 8 -n 60` and `fsx -N 600` at fixed seeds): a seeded guest under a
 dcfs workload must submit the same requests at the same virtual times on
 every boot (row F1600). What made it fail: the UML kernel adds the gap

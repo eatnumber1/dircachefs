@@ -6,6 +6,7 @@
 #include <sys/types.h>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -170,6 +171,126 @@ TEST_F(ScriptTest, ATestWithABinaryOfTheImageOwnsNoScript) {
   EXPECT_THAT(GuestOwnFiles("//t:binary_test", rules, root_, &problems),
               IsEmpty());
   EXPECT_THAT(problems, IsEmpty());
+}
+
+// What uml_test_target (test/qemu/qemu_test.bzl) makes of a guest: a cc_test
+// of the UML runner whose --label is the row label of the test.
+std::string UmlXml(const std::string &name, const std::string &label,
+                   const std::vector<std::string> &data) {
+  return RuleXml(
+      "cc_test", name,
+      absl::StrCat(
+          ListXml("data", "label", data),
+          ListXml("args", "string",
+                  {"--label", label, "--needs", "$(rootpath //t:needs)",
+                   "--provides", "$(rootpath //t:provides)", "--e2e", "a.sh",
+                   "--scripts", "$(rootpath //t:scripts_a.cpio.gz)"})));
+}
+
+// A guest that has no QEMU target is a guest test of its own, under its own
+// label; one that has one is a second way of running that target, whose rows
+// the target bears.
+TEST(UmlGuestTest, OnlyATargetWithNoQemuTargetIsAGuestTestOfItsOwn) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+      UmlXml("//t:only_uml", "//t:only_uml", {}),
+      UmlXml("//t:both_uml", "//t:both", {}),
+      RuleXml("cc_test", "//t:plain", ListXml("args", "string", {"--label"}))));
+  EXPECT_TRUE(dcfs::IsUmlGuestTest(rules.at("//t:only_uml")));
+  EXPECT_TRUE(dcfs::IsGuestTest(rules.at("//t:only_uml")));
+  EXPECT_FALSE(dcfs::IsUmlGuestTest(rules.at("//t:both_uml")));
+  EXPECT_FALSE(dcfs::IsGuestTest(rules.at("//t:both_uml")));
+  EXPECT_FALSE(dcfs::IsUmlGuestTest(rules.at("//t:plain")));
+  EXPECT_FALSE(dcfs::RunsQemu(rules.at("//t:only_uml")));
+}
+
+// Arguments that end where a value should follow, or that lack what the
+// runner is always given, are not a UML guest, and own no script.
+TEST_F(ScriptTest, ARunnerCallThatIsCutShortIsNoGuestAndOwnsNoScript) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+      RuleXml("cc_test", "//t:no_label",
+              ListXml("args", "string", {"--needs", "--provides"})),
+      RuleXml("cc_test", "//t:label_last",
+              ListXml("args", "string", {"--needs", "--provides", "--label"})),
+      RuleXml(
+          "cc_test", "//t:no_needs",
+          ListXml("args", "string", {"--label", "//t:no_needs", "--provides"})),
+      RuleXml(
+          "cc_test", "//t:no_provides",
+          ListXml("args", "string", {"--label", "//t:no_provides", "--needs"})),
+      RuleXml("cc_test", "//t:no_script",
+              ListXml("args", "string",
+                      {"--label", "//t:no_script", "--needs", "--provides"})),
+      RuleXml("cc_test", "//t:script_last",
+              ListXml("args", "string",
+                      {"--label", "//t:script_last", "--needs", "--provides",
+                       "--e2e"})),
+      RuleXml(
+          "_host_sh_test", "//t:label_of_sh",
+          ListXml("args", "string",
+                  {"--label", "//t:label_of_sh", "--needs", "--provides"}))));
+  for (std::string label : {"//t:no_label", "//t:label_last", "//t:no_needs",
+                            "//t:no_provides", "//t:label_of_sh"}) {
+    EXPECT_FALSE(dcfs::IsUmlGuestTest(rules.at(label))) << label;
+  }
+  for (std::string label : {"//t:no_script", "//t:script_last"}) {
+    ASSERT_TRUE(dcfs::IsUmlGuestTest(rules.at(label))) << label;
+    EXPECT_THAT(GuestOwnFiles(label, rules, root_), IsEmpty()) << label;
+  }
+}
+
+TEST(UmlGuestTest, ItsModulesBundleIsTheArchiveInItsData) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(
+      UmlXml("//t:a_uml", "//t:a_uml", {"//t:modules_dm_delay.cpio.gz"}));
+  EXPECT_EQ(dcfs::GuestModulesBundle(rules.at("//t:a_uml")),
+            std::optional<std::string>("dm_delay"));
+}
+
+// The script a UML target runs is named by --e2e: its own file, and the files
+// that script sources.
+TEST_F(ScriptTest, AUmlTargetOwnsItsE2eScriptAndWhatItSources) {
+  rules_ = ReadGuestGraph(UmlXml("//t:a_uml", "//t:a_uml", {}));
+  EXPECT_THAT(GuestOwnFiles("//t:a_uml", rules_, root_),
+              UnorderedElementsAre("//test/qemu:guest/a.sh",
+                                   "//test/qemu:guest/lib.sh"));
+}
+
+// A target made in a list comprehension has the binary `<name>_bin` and the
+// UML target `<name>_uml`, whose generator is not the binary's: the binary is
+// the one named for the label without its `_uml`.
+TEST(UmlGuestTest, AComprehensionTargetOwnsTheBinaryNamedForItsName) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+      RuleXml("cc_test", "//t:m_test_uml",
+              absl::StrCat("<string name=\"generator_name\" value=\"one\"/>\n",
+                           ListXml("args", "string",
+                                   {"--label", "//t:m_test_uml", "--needs",
+                                    "--provides", "--time-travel=ext"}))),
+      RuleXml(
+          "cc_binary", "//t:m_test_bin",
+          absl::StrCat("<string name=\"generator_name\" value=\"other\"/>\n",
+                       ListXml("srcs", "label", {"//t:m.cc"}))),
+      RuleXml(
+          "cc_binary", "//t:n_test_bin",
+          absl::StrCat("<string name=\"generator_name\" value=\"other\"/>\n",
+                       ListXml("srcs", "label", {"//t:n.cc"})))));
+  EXPECT_THAT(GuestOwnFiles("//t:m_test_uml", rules, "/nowhere"),
+              ElementsAre("//t:m.cc"));
+}
+
+// A UML guest test whose own source no rule or script gives is a problem,
+// not an empty list that reads as "needs nothing".
+TEST(UmlGuestTest, ATestWithNoOwnSourceIsAProblem) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(
+      RuleXml("cc_test", "//t:m_test_uml",
+              ListXml("args", "string",
+                      {"--label", "//t:m_test_uml", "--needs", "--provides"})));
+  ASSERT_TRUE(dcfs::IsUmlGuestTest(rules.at("//t:m_test_uml")));
+  std::vector<std::string> problems;
+  EXPECT_THAT(dcfs::ExistingGuestOwnFiles("//t:m_test_uml", rules, "/nowhere",
+                                          &problems),
+              IsEmpty());
+  EXPECT_THAT(problems, ElementsAre(HasSubstr("//t:m_test_uml: no own source "
+                                              "file of its binary or its "
+                                              "script was found")));
 }
 
 TEST(CpusTest, TheCountOfTheCpuTagOrOne) {

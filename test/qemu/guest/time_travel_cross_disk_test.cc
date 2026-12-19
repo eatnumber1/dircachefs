@@ -59,10 +59,14 @@ struct FreeDeleter {
   void operator()(std::byte *pointer) const { std::free(pointer); }
 };
 
-// The writes the disk `name` ("vda") has completed since boot.
-absl::StatusOr<std::uint64_t> WritesCompleted(std::string_view name) {
-  ASSIGN_OR_RETURN(std::string text,
-                   ReadProcFile(absl::StrCat("/sys/block/", name, "/stat")));
+// The writes the disk vd<letter> has completed since boot. The path names the
+// disk by its kernel name, which tools/test_needs_test.cc reads as the need
+// virtio_disk_names.
+absl::StatusOr<std::uint64_t> WritesCompleted(char letter) {
+  std::string d(1, letter);
+  std::string name = absl::StrCat("vd", d);
+  std::string path = absl::StrCat("/sys/block/vd", d, "/stat");
+  ASSIGN_OR_RETURN(std::string text, ReadProcFile(path));
   std::vector<std::uint64_t> fields;
   for (std::string_view word :
        absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty())) {
@@ -81,8 +85,8 @@ absl::StatusOr<std::uint64_t> WritesCompleted(std::string_view name) {
 TEST(TimeTravelCrossDiskTest, TheCompletionOrderFollowsTheRuleAcrossDisks) {
   if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
   // The rule counts the writes of each disk since boot: neither has had one.
-  ASSERT_OK_AND_ASSIGN(std::uint64_t first_before, WritesCompleted("vda"));
-  ASSERT_OK_AND_ASSIGN(std::uint64_t second_before, WritesCompleted("vdb"));
+  ASSERT_OK_AND_ASSIGN(std::uint64_t first_before, WritesCompleted('a'));
+  ASSERT_OK_AND_ASSIGN(std::uint64_t second_before, WritesCompleted('b'));
   ASSERT_EQ(first_before, 0u);
   ASSERT_EQ(second_before, 0u);
   ASSERT_OK_AND_ASSIGN(FileDescriptor first,

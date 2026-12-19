@@ -125,6 +125,10 @@ class UmlRunnerCoverageTest : public testing::Test {
                                      Path("needs"),
                                      "--provides",
                                      Path("provides")};
+    // What only an ext guest provides: the one needs file serves both here.
+    if (provides_ext_) {
+      argv.insert(argv.end(), {"--provides-ext", Path("provides")});
+    }
     if (coverage) {
       argv.insert(
           argv.end(),
@@ -156,6 +160,9 @@ class UmlRunnerCoverageTest : public testing::Test {
                              : -1,
             .output = result->output};
   }
+
+  // Whether Run passes --provides-ext.
+  bool provides_ext_ = true;
 
   std::string Path(std::string_view name) const {
     return absl::StrCat(work_, "/", name);
@@ -272,6 +279,20 @@ TEST_F(UmlRunnerCoverageTest, TheHostIsToldTheCoverageDiskIsUnscheduled) {
   ASSERT_TRUE(plain.ok()) << plain.status();
   EXPECT_TRUE(absl::StrContains(*plain, "--vu=vu0.sock")) << *plain;
   EXPECT_FALSE(absl::StrContains(*plain, "unscheduled")) << *plain;
+}
+
+// uml_ext_provides.txt is what a time-travel=ext guest provides beyond the
+// rest: a runner given no such file cannot tell what the guest provides.
+TEST_F(UmlRunnerCoverageTest, UnderExtTheExtProvidesFileIsRequired) {
+  provides_ext_ = false;
+  Outcome outcome =
+      Run(false, {}, "profdata",
+          {"--time-travel=ext", "--time-travel-host",
+           Absolute(TestEnvironmentValue("UML_TIME_TRAVEL_HOST"))});
+  EXPECT_NE(outcome.exit_code, 0);
+  EXPECT_TRUE(absl::StrContains(outcome.output,
+                                "--time-travel=ext needs --provides-ext"))
+      << outcome.output;
 }
 
 // Without coverage the ext guest has no extra disk.

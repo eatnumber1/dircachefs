@@ -31,6 +31,13 @@ BIG=${BIG:-20000}
 # whatever the clock, the load or the accelerator. An interrupted call must
 # do less than a quarter of the reads the complete listing then does (FULL);
 # with no interruption points it does them all.
+# The counts are also printed as TT-LOG lines, and the verdict includes that
+# two boots of the guest print the same ones (uml_boots = 2): under the
+# virtual clock a read of the delay device and the second of
+# `timeout -s INT 1` are fixed spans, so the counts are a function of the
+# workload and of what dcfs does for it. They are a report, not values to
+# assert: dcfs's code moves them (test/qemu/README.md, "A UML guest with
+# time travel", cancel_test).
 
 SRC=/src
 MNT=/mnt
@@ -67,43 +74,29 @@ slow_reads() {
 # small NAME READS: passes if READS is under a quarter of FULL.
 small() {
 	echo "cancel.sh: $1 did $2 reads of the delay device; the full listing $FULL"
-	if [ $(($2 * 4)) -lt "$FULL" ]; then
-		pass "$1"
-	else
-		fail "$1" "did $2 reads, a quarter or more of the full listing's $FULL"
-	fi
+	[ $(($2 * 4)) -lt "$FULL" ] && pass "$1" ||
+		fail "$1" "did $2 reads, not under a quarter of $FULL"
 }
+
+# count NAME N: prints N as a TT-LOG line, which the boots are compared on.
+count() { echo "TT-LOG cancel $1 $2"; }
+
+# die NAME WHY: fails the check and ends the run.
+die() { fail "$1" "$2"; exit 1; }
 
 echo "cancel.sh: kernel $(uname -r), DELAY_MS=$DELAY_MS BIG=$BIG"
 mkdir -p /prep "$SRC" "$MNT" /cache
-mount /dev/vdb /cache || {
-	fail mount-cache "could not mount /dev/vdb"
-	exit 1
-}
-mount /dev/vdc /prep || {
-	fail mount-prep "could not mount /dev/vdc"
-	exit 1
-}
+mount /dev/vdb /cache || die mount-cache "could not mount /dev/vdb"
+mount /dev/vdc /prep || die mount-prep "could not mount /dev/vdc"
 mkdir -p /prep/k
-"$BENCH" mktree /prep 200 "$BIG" && "$BENCH" mktree /prep/k 1 "$BIG" || {
-	fail mktree "could not make the tree"
-	exit 1
-}
+"$BENCH" mktree /prep 200 "$BIG" && "$BENCH" mktree /prep/k 1 "$BIG" ||
+	die mktree "could not make the tree"
 umount /prep
-slow_dev=$("$BENCH" dm-delay slow /dev/vdc "$DELAY_MS") || {
-	fail dm-delay "could not create the delay device"
-	exit 1
-}
-mount "$slow_dev" "$SRC" || {
-	fail mount-slow "could not mount $slow_dev"
-	exit 1
-}
-if start_daemon "$LOG" --stderrthreshold=0 --v=2; then
-	pass mount
-else
-	fail mount "dcfs did not mount"
-	exit 1
-fi
+slow_dev=$("$BENCH" dm-delay slow /dev/vdc "$DELAY_MS") ||
+	die dm-delay "could not create the delay device"
+mount "$slow_dev" "$SRC" || die mount-slow "could not mount $slow_dev"
+start_daemon "$LOG" --stderrthreshold=0 --v=2 || die mount "dcfs did not mount"
+pass mount
 
 # SIGINT during the population: the signal comes at 1 s.
 drop_caches
@@ -154,6 +147,9 @@ ls "$MNT/big" | sort >/tmp/mnt.txt
 FULL=$(($(slow_reads) - r0))
 small ls-sigint "$LS_READS"
 [ -z "${FIND_READS:-}" ] || small find-sigkill "$FIND_READS"
+count ls-sigint-reads "$LS_READS"
+count find-sigkill-reads "${FIND_READS:-none}"
+count full-listing-reads "$FULL"
 ls "$SRC/big" | sort >/tmp/src.txt
 n=$(wc -l </tmp/mnt.txt)
 if [ "$n" -eq "$BIG" ] && cmp -s /tmp/mnt.txt /tmp/src.txt; then

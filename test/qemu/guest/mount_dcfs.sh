@@ -869,7 +869,12 @@ else
 	else
 		fail fsck-y-rebuilds-a-corrupt-cache "rc=$rc_y $(cat "$OUT")"
 	fi
-	rm -f "$CACHE/fs3.db"
+	# A daemon serves $SRC and needs its filesystem's FS_IOC_GETFSUUID: a
+	# tmpfs has it, the ramfs that is the root of a UML guest does not (the
+	# root of a QEMU guest is a tmpfs, so there this changes nothing). That
+	# root has no relatime either, so this one is strictatime: the strict
+	# access-time rule of dcfs/backing.cc, InitRoot, is read from it.
+	rm -f "$CACHE/fs3.db" && mount -t tmpfs -o strictatime tmpfs "$SRC"
 
 	# A database a daemon holds is reported, never waited for or touched.
 	wrapper -o "dcfs.cache_db=$CACHE/fs4.db" "$SRC" "$MNT"

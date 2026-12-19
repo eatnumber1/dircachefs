@@ -141,7 +141,8 @@ std::vector<std::string> NeedKernelProblems(
   std::map<std::string, std::set<std::string>> needs;
   for (const NeedRow &row : rows) needs[row.label].insert(row.need);
   for (const auto &[label, rule] : rules) {
-    if (!IsGuestTest(rule)) continue;
+    // A UML guest runs on the UML kernel, which uml_provides.txt describes.
+    if (!IsGuestTest(rule) || IsUmlGuestTest(rule)) continue;
     const NeedKernel &on = KernelOf(label, rule, kernels, problems);
     NeedsAgainstKernel(label, needs[label], on, kernels, any, problems);
   }
@@ -245,7 +246,7 @@ std::vector<std::string> NeedVariantProblems(
   NeedsByLabel needs;
   for (const NeedRow &row : rows) needs[row.label].insert(row.need);
   for (const auto &[label, rule] : rules) {
-    if (!IsGuestTest(rule)) continue;
+    if (!IsGuestTest(rule) || IsUmlGuestTest(rule)) continue;
     if (!absl::StrContains(label, absl::StrCat(":", family))) continue;
     std::vector<std::string> problems_of_kernel;
     if (&KernelOf(label, rule, kernels, problems_of_kernel) != &first) continue;

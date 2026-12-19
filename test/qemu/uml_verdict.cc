@@ -285,6 +285,12 @@ std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
   return refusal;
 }
 
+std::string UmlProvidesText(std::string_view general_text,
+                            std::string_view ext_text, bool time_travel_ext) {
+  if (!time_travel_ext) return std::string(general_text);
+  return absl::StrCat(general_text, "\n", ext_text);
+}
+
 std::string TimeTravelRefusal(std::string_view label,
                               std::string_view needs_text) {
   for (const auto &row : Rows(needs_text)) {
@@ -477,6 +483,25 @@ std::vector<std::string> UmlRequestLines(std::string_view text) {
 std::string UmlBootRequestsDifference(
     const std::vector<std::vector<std::string>> &requests) {
   return FirstLinesDifference(requests, "TT-REQ");
+}
+
+std::string UmlBootsDifference(
+    const std::vector<std::vector<std::string>> &requests,
+    const std::vector<std::vector<std::string>> &logs, bool compare_requests) {
+  if (compare_requests) {
+    std::string difference = UmlBootRequestsDifference(requests);
+    if (!difference.empty()) {
+      return absl::StrCat("the boots' requests differ: ", difference);
+    }
+    // A shell test logs no TT-LOG lines: the requests are its whole log.
+    if (std::ranges::all_of(logs,
+                            [](const auto &log) { return log.empty(); })) {
+      return "";
+    }
+  }
+  std::string difference = UmlBootLogsDifference(logs);
+  return difference.empty() ? ""
+                            : absl::StrCat("the boots differ: ", difference);
 }
 
 std::string UmlUnseededBootsProblem(

@@ -6,7 +6,9 @@
 #
 # Format: //label | need | evidence, one row for each need of a test; a test
 # may have several. The label is a guest test as //tools:test_graph spells it
-# (a test that runs scripts/run-qemu.sh with a modules bundle). The evidence
+# (a test that runs scripts/run-qemu.sh with a modules bundle; a guest that has
+# no QEMU target, a time_travel test, is its `<name>_uml` target's label, the
+# one qemu_test passes the runner as --label). The evidence
 # says what in the test shows the need. Rows are sorted as lines and have no
 # duplicate (label, need).
 #
@@ -29,6 +31,8 @@
 #     _tla_trace_test, which takes its bundle from its `modules` attribute);
 #   - a test with two or more CPUs without exactly one of an smp and a
 #     cpus_faster row, or either of those on a test with fewer.
+#   - a row of a time_travel test's `_uml` label for a need that
+#     uml_provides.txt lacks (uml_runner refuses it), or real_time.
 #
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
@@ -194,9 +198,9 @@
 //test/qemu:caller_capabilities_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:cancel_inventory_test | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:cancel_test | io_counters | guest/cancel.sh:63 reads a block device's stat file
-//test/qemu:cancel_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:cancel_test_uml | io_counters | guest/cancel.sh:68 reads a block device's stat file
+//test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
 //test/qemu:copy_test_btrfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
@@ -383,6 +387,7 @@
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
@@ -477,7 +482,7 @@
 //test/qemu:mount_dcfs_systemd_test | module_xfs | the modules bundle has xfs
 //test/qemu:mount_dcfs_systemd_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:mount_dcfs_systemd_test | systemd_image | runner flag --systemd-image (qcow2 overlay of a cloud image, two boots)
-//test/qemu:mount_dcfs_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:mount_dcfs_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
@@ -519,6 +524,10 @@
 //test/qemu:per_open_flags_test_xfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_chown_native_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_chown_native_test_xfs_uml | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_chown_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_chown_test_xfs_uml | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rename2_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -675,6 +684,24 @@
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:time_travel_cross_disk_ruled_test_uml | io_counters | guest/time_travel_cross_disk_test.cc:68 reads a block device's stat file
+//test/qemu:time_travel_cross_disk_ruled_test_uml | virtio_disk_names | guest/time_travel_cross_disk_test.cc:68 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_cross_disk_unruled_test_uml | io_counters | guest/time_travel_cross_disk_test.cc:68 reads a block device's stat file
+//test/qemu:time_travel_cross_disk_unruled_test_uml | virtio_disk_names | guest/time_travel_cross_disk_test.cc:68 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_mounted_btrfs_test_uml | io_counters | guest/time_travel_mounted_test.cc:107 reads a block device's stat file
+//test/qemu:time_travel_mounted_btrfs_test_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:time_travel_mounted_btrfs_test_uml | virtio_disk_names | guest/time_travel_mounted_test.cc:107 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_mounted_xfs_test_uml | io_counters | guest/time_travel_mounted_test.cc:107 reads a block device's stat file
+//test/qemu:time_travel_mounted_xfs_test_uml | module_xfs | the modules bundle has xfs
+//test/qemu:time_travel_mounted_xfs_test_uml | virtio_disk_names | guest/time_travel_mounted_test.cc:107 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_random_test_uml | io_counters | guest/time_travel_random_test.cc:73 reads a block device's stat file
+//test/qemu:time_travel_random_test_uml | virtio_disk_names | guest/time_travel_random_test.cc:73 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_schedule_read_first_test_uml | io_counters | guest/time_travel_schedule_test.cc:69 reads a block device's stat file
+//test/qemu:time_travel_schedule_read_first_test_uml | virtio_disk_names | guest/time_travel_schedule_test.cc:69 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_schedule_write_first_test_uml | io_counters | guest/time_travel_schedule_test.cc:69 reads a block device's stat file
+//test/qemu:time_travel_schedule_write_first_test_uml | virtio_disk_names | guest/time_travel_schedule_test.cc:69 names a disk by its kernel name in sysfs
+//test/qemu:time_travel_unseeded_random_test_uml | io_counters | guest/time_travel_random_test.cc:73 reads a block device's stat file
+//test/qemu:time_travel_unseeded_random_test_uml | virtio_disk_names | guest/time_travel_random_test.cc:73 names a disk by its kernel name in sysfs
 //test/qemu:trace_crash_test | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_create_test | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_power_test | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
@@ -1230,6 +1257,16 @@
 //test/qemu:xfstests_dev_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_dev_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_dev_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_ext_generic_192_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_ext_generic_192_test_btrfs_uml | module_loop | the modules bundle has loop
+//test/qemu:xfstests_ext_generic_192_test_btrfs_uml | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_ext_generic_192_test_ext4_uml | module_loop | the modules bundle has loop
+//test/qemu:xfstests_ext_generic_192_test_ext4_uml | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_ext_generic_192_test_xfs_uml | module_loop | the modules bundle has loop
+//test/qemu:xfstests_ext_generic_192_test_xfs_uml | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_ext_generic_192_test_xfs_uml | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_ext_rootfs_test_ext4_uml | module_loop | the modules bundle has loop
+//test/qemu:xfstests_ext_rootfs_test_ext4_uml | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_generic_014_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_generic_014_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_generic_014_test_btrfs | module_loop | the modules bundle has loop

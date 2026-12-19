@@ -3037,6 +3037,8 @@ cc_test(
         "//test/qemu:guest_margin_test_table",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
+        "//test/qemu:uml_ext_provides.txt",
+        "//test/qemu:uml_provides.txt",
     ] + [kernel_provides_label(name) for name in KERNELS],
     env = {
         # Each kernel of //test/env:kernel.bzl's list as `label=file`, the
@@ -3051,6 +3053,8 @@ cc_test(
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
+        "UML_EXT_PROVIDES": "$(rootpath //test/qemu:uml_ext_provides.txt)",
+        "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
         "XFSTESTS_BUSYBOX": "$(rootpath //test/env:busybox)",
@@ -3066,6 +3070,7 @@ cc_test(
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
+        "//test/qemu:uml_verdict_lib",
         "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",

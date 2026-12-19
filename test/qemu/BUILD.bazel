@@ -119,6 +119,7 @@ exports_files([
     "need_kernel_config.txt",
     "sanitized.bzl",
     "test_needs.txt",
+    "uml_ext_provides.txt",
     "uml_provides.txt",
 ])
 
@@ -3699,12 +3700,21 @@ qemu_test(
 # daemonization, the bind and none forms, remount, refusals.
 qemu_test(
     name = "mount_dcfs_test",
-    disks = [("vdb", "ext4", "128M")],
+    # vda is a raw spare that nothing mounts, so that the script's disk stays
+    # vdb.
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "128M"),
+    ],
     guest_script = "guest/mount_dcfs.sh",
     # The unmount's wait for the daemon is checked on a backing device whose
-    # writes are slow (dm-delay).
+    # writes are slow (dm-delay): under time-travel=ext those waits are jumps
+    # of the guest's clock (no QEMU run).
     modules = ["dm_delay"],
     size = "small",
+    time_travel = "ext",
+    uml = True,
+    uml_sanitizers = True,
 )
 
 # Step 15.6: mount.dcfs through util-linux's mount(8), fstab and systemd. A
@@ -5483,11 +5493,16 @@ cc_test(
 
 # Phase 22: request cancellation (docs/design.md, "Cancellation"): on a
 # delayed backing, an interrupted or killed listing of a cold 20,000-entry
-# directory returns within 2 s (8 s under TCG), dcfs keeps serving, and the
-# listing is then complete and right.
+# directory returns having done under a quarter of the full listing's reads,
+# dcfs keeps serving, and the listing is then complete and right. UML with
+# time-travel=ext only (no QEMU run): the second of `timeout -s INT 1` is
+# virtual. The counts are TT-LOG lines that two boots must print alike, with
+# their requests (uml_boots = 2), and are not asserted. vda is a raw spare
+# that nothing mounts, so that the script's disks stay vdb and vdc.
 qemu_test(
     name = "cancel_test",
     disks = [
+        ("vda", "raw", "16M"),
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
     ],
@@ -5496,14 +5511,23 @@ qemu_test(
     mem = 384,  # at the default 256 the cold listing makes kswapd scan 18073 pages (peak_used 90 MiB); 0 at 384
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 23 s four at a time (f304-sizing-2026-10-31.md)
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 )
 
 # Step 22.1: the cancellation inventory's measurements: each request path
 # that waits on the backing filesystem, timed with every backing I/O
-# delayed (dm-delay); prints the numbers, passes if every step ran.
+# delayed (dm-delay); prints the numbers, passes if every step ran. UML with
+# time-travel=ext only (no QEMU run): two boots must print the same times
+# (TT-LOG) and requests (uml_boots = 2); the numbers are not asserted. vda is a
+# raw spare that nothing mounts, so that the script's disks stay vdb and vdc.
 qemu_test(
     name = "cancel_inventory_test",
     disks = [
+        ("vda", "raw", "16M"),
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
     ],
@@ -5511,6 +5535,11 @@ qemu_test(
     modules = ["dm_delay"],
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 )
 
 qemu_test(
@@ -8455,6 +8484,7 @@ cc_library(
     testonly = 1,
     srcs = ["uml_verdict.cc"],
     hdrs = ["uml_verdict.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":cut_boot",
         ":uml_boot_marker",

@@ -580,6 +580,26 @@ TEST(UmlNeedsTest, AnotherTestsRowsAreNotThisTests) {
   EXPECT_THAT(NeedsRefusal("//a:t", "//a:tt | scsi | y\n", ""), IsEmpty());
 }
 
+// What only a time-travel=ext guest provides (uml_ext_provides.txt) is not
+// provided to a plain or a time-travel guest, whose disks are ubdX.
+TEST(UmlNeedsTest, AnExtOnlyNeedIsRefusedOffExtAndAcceptedOnExt) {
+  std::string needs = "//a:t | virtio_disk_names | x\n";
+  std::string general = "module_xfs | z\n";
+  std::string ext = "virtio_disk_names | vdX\n";
+  EXPECT_THAT(
+      NeedsRefusal("//a:t", needs, UmlProvidesText(general, ext, false)),
+      HasSubstr("//a:t needs virtio_disk_names, which UML does not"));
+  EXPECT_THAT(NeedsRefusal("//a:t", needs, UmlProvidesText(general, ext, true)),
+              IsEmpty());
+}
+
+TEST(UmlNeedsTest, AnExtGuestStillGetsTheGeneralNeeds) {
+  EXPECT_THAT(NeedsRefusal("//a:t", "//a:t | module_xfs | x\n",
+                           UmlProvidesText("module_xfs | z\n",
+                                           "virtio_disk_names | v\n", true)),
+              IsEmpty());
+}
+
 TEST(UmlTimeTravelTest, ATestThatNeedsRealTimeIsRefusedAndNamed) {
   std::string refusal = TimeTravelRefusal(
       "//a:t", "//a:t | module_xfs | x\n//a:t | real_time | y\n");
@@ -1048,6 +1068,49 @@ TEST(UmlExtTest, BootsAgreeOnlyWhenTheirRequestLinesAreIdentical) {
   EXPECT_EQ(UmlBootRequestsDifference({{}, {}}),
             "boot 1 printed no TT-REQ lines");
   EXPECT_EQ(UmlBootRequestsDifference({}), "no boots to compare");
+}
+
+// What the runner fails a run of boots on once each boot passed: the request
+// lines, and then the TT-LOG lines, which may differ with the requests equal.
+TEST(UmlBootsTest, EqualRequestsAndDifferingLogsAreAProblemNamingTheLine) {
+  std::vector<std::string> requests = {"TT-REQ a", "TT-REQ b"};
+  EXPECT_EQ(UmlBootsDifference(
+                {requests, requests},
+                {{"TT-LOG x", "TT-LOG y"}, {"TT-LOG x", "TT-LOG z"}}, true),
+            "the boots differ: boot 2 line 2 differs: 'TT-LOG z' against "
+            "'TT-LOG y'");
+  EXPECT_EQ(UmlBootsDifference({requests, requests},
+                               {{"TT-LOG x"}, {"TT-LOG x"}}, true),
+            "");
+}
+
+TEST(UmlBootsTest, DifferingRequestsAreAProblemNamingTheLine) {
+  EXPECT_EQ(UmlBootsDifference({{"TT-REQ a", "TT-REQ b"}, {"TT-REQ a"}},
+                               {{"TT-LOG x"}, {"TT-LOG x"}}, true),
+            "the boots' requests differ: boot 2 has 1 lines, boot 1 has 2");
+  EXPECT_THAT(UmlBootsDifference({{}, {}}, {{}, {}}, true),
+              HasSubstr("boot 1 printed no TT-REQ lines"));
+}
+
+// A shell test logs no TT-LOG lines: its equal requests are its whole log. A
+// boot that logged against one that did not is not the same boot.
+TEST(UmlBootsTest, NoBootLoggingIsFineButOneThatLoggedAloneIsADifference) {
+  std::vector<std::string> requests = {"TT-REQ a"};
+  EXPECT_EQ(UmlBootsDifference({requests, requests}, {{}, {}}, true), "");
+  EXPECT_THAT(
+      UmlBootsDifference({requests, requests}, {{}, {"TT-LOG x"}}, true),
+      HasSubstr("boot 1 printed no TT-LOG lines"));
+  EXPECT_THAT(
+      UmlBootsDifference({requests, requests}, {{"TT-LOG x"}, {}}, true),
+      HasSubstr("boot 2 has 0 lines, boot 1 has 1"));
+}
+
+TEST(UmlBootsTest, WithoutRequestsTheLogsMustExistAndAgree) {
+  EXPECT_THAT(UmlBootsDifference({}, {{}, {}}, false),
+              HasSubstr("boot 1 printed no TT-LOG lines"));
+  EXPECT_EQ(UmlBootsDifference({}, {{"TT-LOG x"}, {"TT-LOG x"}}, false), "");
+  EXPECT_THAT(UmlBootsDifference({}, {{"TT-LOG x"}, {"TT-LOG y"}}, false),
+              HasSubstr("the boots differ: boot 2 line 1 differs"));
 }
 
 }  // namespace
