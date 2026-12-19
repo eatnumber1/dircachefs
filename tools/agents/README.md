@@ -306,25 +306,20 @@ not seen, but the counts in the record are: a record whose counts are far below
 Tests: `premerge_test.py` (the classifier table, the build event counts, the
 record against real git repositories, `problem` and `coverage_problem` shape by
 shape, the coverage step against a fake Bazel with the real check and filter,
-`bazel_gate.py` as a process with a fake `bazel` and a lock directory of the
-test's own, and its trace), `merge_lane_test.py` (`PremergeTest`: one refusal
+`bazel_gate.py` as a process with a fake `bazel`), `merge_lane_test.py` (`PremergeTest`: one refusal
 per shape, with its message and its trace event) and `premerge_set_test.py`
 (the set, and the affected tests over the real graph).
 
 ## bazel_gate
 
-The gate is always on: no environment variable, argument or other switch turns
-it off (F214; `DCFS_BAZEL_GATE`, which did, is deleted, and
-`NoSwitchTest` in `bazel_gate_test.py` runs a heavy command under many names of
-a switch to show that each takes its units; the model's cell
-`known_bugs/gate_disabled` is the record of what the switch was). A test that
-runs the gate gives it a lock directory of its own, the `directory` argument of
-`main` (a process: `python3 -I -c` over `bazel_gate.main(argv, directory)`), so
-that it neither waits for the units of the host nor holds them
+The Bazel wrapper. It checks disk space, supervises the client, and records
+the pre-merge run. It admits nothing, queues nothing and limits nothing (russ,
+2026-12-19, on the admission queue that was here: "I agree with your
+recommendation. Delete the queue."; on its caps: "Delete the caps"). What
+holds a machine's load is Bazel's own limits and the remote executors
 ([rule](/docs/rules/process/parallelism-and-budget.md)).
 
-Weighted admission for heavy Bazel clients, shared by every lane (F180,
-step 25.179). Invoke it directly, not through `bazel run`:
+Invoke it directly, not through `bazel run`:
 
 ```bash
 python3 -I tools/agents/bazel_gate.py test --config=fast //tools/...
@@ -332,484 +327,67 @@ python3 -I tools/agents/bazel_gate.py bazel build //dcfs:dcfs
 python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 ```
 
-The wrapper forwards startup options,
-program arguments after `run --`, exit status and signals. It writes the
-pre-merge record when the command is `test --config=presubmit //...`, the one
-command it supervises to record its result: see merge_lane, "The pre-merge
-record". It refuses (exit 1, naming the file) to run a `bazel` that is a
-wrapper of itself: the file that exec would find (`shutil.which` over `PATH`)
-is a script, with a `#!` line, whose text names `bazel_gate`. A shim named
-`bazel` first on `PATH` that runs the gate once made the gate's own
-`os.execvp("bazel")` find the shim again, and two processes exec'd each other
-for hours with no Bazel started (F277c). Name the real Bazel by path
-(`python3 -I tools/agents/bazel_gate.py /usr/bin/bazel ...`) or put it first
-on `PATH`.
-`build`, `test`, `run` and `coverage` take units;
-`query`, `cquery`, `aquery`, `info`, `shutdown` and `version` take none.
-`help` and `license` are also unmetered, and so are the commands that run
-no action and start no compile or test worker (read from `bazel help` and
-`bazel help COMMAND` of Bazel 9.2.0): `clean` (with or without `--expunge`;
-a `clean --expunge` once waited 39 minutes for two units, 2026-10-31),
-`dump`, `canonicalize-flags`, `mod`, and `fetch` and `vendor`, which
-download repositories as a query's loading does. `mobile-install` and
-`print_action` build as `build` does and cost full weight like any
-command not named here. Any unrecognized or missing
-subcommand conservatively costs full weight and requires the wrapper in
-bash_guard. Both use the same conservative command parser, not a copy of
-Bazel's startup-option table. Use self-contained `--name=value` startup
-options. Bare startup options other than `--batch`/`--nobatch` are ambiguous:
-they cost a full slot, the guard refuses unwrapped invocations, and the
-wrapper refuses execution with a diagnostic rather than guessing the
-command boundary. Even a value spelled `query` cannot grant
-free admission. See Bazel's [startup options](
-https://bazel.build/reference/command-line-reference#startup-options).
+What `main` does, in order:
 
-**Budget:** the host has eight cores; lane `user.bazelrc` caps are four jobs,
-four local CPUs and two local test jobs. Two four-CPU invocations fit. Split
-each full slot into two two-CPU units: **four units total, two per full
-invocation, one per light invocation**. Builds are light. Agent-tool tests
-are host-only and light; other tools selections get one unconfigured query
-over `tests(set(TARGETS))`, filtering test launcher `srcs` for `run-qemu.sh`
-and formal test labels. It expands suites but traverses no dependency graph,
-does no configured analysis and builds nothing. An error costs full weight.
-The exact `--config=fast //tools/...` selection is also light, as specified
-by F180 (`docs/plan/followups/F180.tsv`), and skips the query. This is a narrow
-policy exception despite that wildcard's small QEMU tests; adding an explicit
-guest target still costs full weight. No query is needed for obvious guest or
-agent-tool selections. Relative,
-external, target-pattern-file and unknown selections conservatively cost
-full weight, as do `//dcfs`, `//test/qemu` and `//formal` test runs. Apart from
-the explicit fast-tools exception, filters do not discount a selection.
+1. It refuses (exit 1, naming the file) to run a `bazel` that is a wrapper of
+   itself: the file that exec would find (`shutil.which` over `PATH`) is a
+   script, with a `#!` line, whose text names `bazel_gate`. A shim named
+   `bazel` first on `PATH` that runs the gate once made the gate's own
+   `os.execvp("bazel")` find the shim again, and two processes exec'd each
+   other for hours with no Bazel started (F277c). Name the real Bazel by path
+   (`python3 -I tools/agents/bazel_gate.py /usr/bin/bazel ...`) or put it first
+   on `PATH`.
+2. It refuses (exit 1) any command that may run an action while the
+   filesystem of `~/.cache/bazel` (or of the image behind it, on a loop
+   device) has under 14 GiB or 5% of its inodes free (F1109: a cold lane
+   costs 9.1 GiB, and a full disk failed every run with ENOSPC). The message
+   says what to do: stop, and tell Main. "May run an action" is every command
+   not in `NO_ACTION` (`query`, `cquery`, `aquery`, `info`, `shutdown`,
+   `version`, `help`, `license`, `clean`, `dump`, `canonicalize-flags`, `mod`,
+   `fetch`, `vendor`), a command with startup options it cannot read included.
+   No client has started yet.
+3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
+   client with the arguments as given (startup options, command, `run --`
+   program arguments). A signal that comes before the client is bound waits and
+   is sent to it; one that comes after is forwarded. The gate returns the
+   client's status (128+N for a client killed by signal N). A `bazel run` that
+   names no `--script_path` of its own gets one, before its `--`: the client
+   builds and writes a script, and the gate runs the script as its own child.
+   Bazel 9's client, run plain, goes on to exec the program with no check for
+   a signal after its build, and its handler only cancels the server, so a
+   signal there would be swallowed and the program would run on; the cancel
+   of a CI step reaches `tools/ci_test_driver` through the gate (db7042c84,
+   5d438d0e7). The rule: a SIGINT, SIGTERM, SIGHUP or SIGQUIT reaches the
+   program, or the program never runs and the gate exits 128+N. A signal from
+   the start until the program may start (during the build, after the build
+   client exited, or one the client swallowed) cancels the program; one while
+   the program starts waits and is sent to it; one while it runs is forwarded.
+   Only one that comes after the program exited is lost: the program ran, and
+   the status is the program's. Python runs the handler in the gate's main
+   thread between two bytecodes; the gate drops the exited build client, ends
+   the build phase, then reads the cancels, so each signal is read as a cancel
+   there or waits for the program. A `run` with a `--script_path` of its own is
+   a build, and the gate runs no program.
+4. For the pre-merge command, `test --config=presubmit //...`, it appends
+   `--build_event_json_file=PATH` (the only flag it ever adds besides a run's `--script_path`), and after
+   the client exits it writes the pre-merge record and runs the diff-coverage
+   step: see "The pre-merge record". The step's clients are supervised the same
+   way, one after the other; a signal that comes between two of them cancels
+   the run (exit 128+N) rather than being lost.
 
-Caps are appended after the caller's Bazel arguments (before `run --`):
-light invocations get `--jobs=2 --local_resources=cpu=2`, full invocations
-get four of each, and both get `--local_test_jobs=2`. Charging a light build
-less without reducing its four compiler jobs would admit sixteen jobs on
-eight cores. These are scheduler budgets, not OS CPU isolation; an arbitrary
-`bazel run` program can itself start work outside Bazel's scheduler. The
-wrapper does not rewrite Bazel invocations inside scripts or arbitrary
-programs, and the hook is not a security boundary.
+The disk check is always on: no environment variable, argument or other switch
+turns it off (F214, "no escape hatch"; `NoSwitchTest` in `bazel_gate_test.py`
+runs commands under many names of a switch, and under every kind of command, to
+show that each is refused for want of space and starts no client). Variables of
+the old queue (`DCFS_BAZEL_GATE_LANDING`, `DCFS_BAZEL_GATE_TRACE`,
+`DCFS_GATE_CLAIM`) mean nothing now and are ignored.
 
-**Remote invocations** (russ, 2026-12-11: charge a remote run less *and*
-reduce its local work; then "why limit parallelism of remote runs at all?").
-Only local work needs a bound. A `build`, `test` or `coverage` that names
-`--config=remote` (or `--config remote`; `.bazelrc` sends compiles and most
-tests to BuildBuddy) is classified by one unconfigured query,
-`selection_runs_locally`, over its targets and their tests: does any carry
-a tag that keeps it off an executor (`no-remote-exec`, which is the only one
-the repo sets, in `BUILD` files, `qemu_test.bzl` and `formal/trace.bzl`; also
-`no-remote`, `local` and `exclusive`)? If none does, and no flag is on the
-deny list (`DENIED_FLAGS`, `DENIED_PREFIXES`: the strategies, the remote
-executor and its local fallback, `--modify_execution_info`, workers,
-`--jobs` and the `--local_*` resources, from Bazel's command-line reference)
-and every `--config` is `remote`, `fast` or `presubmit`, it **reserves
-nothing**, as `query` does (russ, 2026-12-14: "Invert to a deny list"; a
-new harmless flag needs no edit here). A flag on the list may undo remote
-execution, so the selection reserves a full slot. So does one with a local
-tag, a failed query, or a selection that cannot be read (no targets,
-`--target_pattern_file`): **two units**, as a local test run, and it fails
-closed. It gets `--local_resources=cpu=4 --local_test_jobs=2`, so two
-guests of two vCPUs run at once (at one unit and `cpu=2` they ran one at a
-time, which made a landing's gate the slowest run here; russ, 2026-12-11).
-An unmetered one gets `cpu=2` as a backstop. Each cap is only lowered, and
-there is **no `--jobs` cap**: `--jobs` bounds remote actions too, so the
-config's `--jobs=64` stays, and local actions and tests are bounded by the cpu
-resource (`bazel help test`, `--local_resources`).
-Arithmetic: a unit is two CPUs, and a local test claims at most `cpu:2`
-(`CONCURRENT_CPUS` in `test/qemu/qemu_test.bzl`; the bound relies on it), so
-two metered remote invocations use at most 2 x 4 = 8 CPUs, the host's cores,
-and an unmetered one runs no local test: its only local load is the Bazel
-client.
-The only non-test target with a local tag is the genrule
-`//tools:cc_toolchain_probe` (one compiler probe, light); a build, or a
-remote test whose data reaches it, runs that action unmetered: the query does
-not follow dependencies. A `run` keeps its weight, as
-its program runs outside Bazel's resource manager, so no cpu cap bounds it.
-An invocation without `--config=remote` is charged and capped as before.
-`bash_guard.py` refuses an unwrapped `--config=remote` command like any other
-heavy one (russ, 2026-12-11), so agents' remote runs go through this gate.
+`bash_guard` still refuses a heavy Bazel command that does not go through the
+wrapper, so the disk check and the record cannot be skipped by mistake.
 
-**A cap only lowers.** Bazel takes the last occurrence of a flag ("When
-specified multiple times, the last instance wins", [user manual](
-https://bazel.build/docs/user-manual), "Options"), so the gate
-reads the caller's last `--jobs` (or `-j`), `--local_test_jobs` and
-`--local_resources=cpu=` (as `--name=value` or `--name value`; a flag's
-value, such as `--test_arg`'s, is not a flag) and appends the caller's own
-value when it is a positive number below the cap, else the cap. A value the
-gate cannot compare gets the cap: Bazel reads `auto`, `HOST_CPUS` and
-`HOST_RAM` with an optional `[-|*]<float>` (the [command-line reference](
-https://bazel.build/reference/command-line-reference), `--jobs`,
-`--local_test_jobs`, `--local_resources`), and `0` for `--local_test_jobs`
-leaves the test jobs to the local resources. Zero for the other two gets the
-cap as well, as a conservative choice. Other resources of `--local_resources`
-are not capped. A value that comes from a `--config` or an rc file is not
-seen.
-
-**Crash safety:** `/tmp/opencode/dcfs-bazel-slots/` is a fixed local shared
-directory, independent of lane, HOME or TMPDIR. `admission` serializes
-weighted acquisition, preventing partial-acquisition deadlock. A bounded
-nonblocking scan takes the free `unit-0` through `unit-3` files; if that is
-not enough, the caller **keeps what it took and keeps admission**, and waits
-on every unit it found occupied at once (below, "The wait"): a thread per
-unit blocks in `flock(LOCK_EX)` on a file description of its own. The unit of
-each call that returns is the claim's, until it has its weight. The scan is
-bounded by four files; there is no timer, sleep or poll/retry of work. A
-partial claim held across the wait is safe because nobody else can hold one:
-admission is held, so no other claim has started, and the holder of a unit
-needs no admission to release it, since an admitted client only runs and
-exits. The one holder that would need it is a gate that started a gate (below,
-"A gate under a held claim"), which the gate refuses. A `bazel run`'s program
-holds no unit (below), so a nested gate does not wait for its parent. A
-signal during the wait raises `AdmissionCancelled` in the claim's own wait;
-the descriptors close, and the units and admission go with them. SIGKILL or a
-crash of the waiter is the same, the kernel removing the locks; its threads
-die with it.
-
-**Order.** The claims are served in the order of admission: a claim that does
-not fit stays at the head of the line, and a claim that comes later (a light
-one included) queues for admission behind it. Until 2026-10-31 a waiter let go
-of admission and blocked on the lowest occupied unit; flock has no FIFO, so a
-full-budget claim, which needs two units free at once, was overtaken for ever
-by the one-unit claims that kept arriving and leaving. The incident: one full
-presubmit and two lights held the four units, eight gates waited (two
-presubmits, a TLC run, `//formal/...` and a `bazel clean --expunge` that
-waited 39 minutes), and the host was at a load of 6.4 on 8 cores.
-`formal/gate_stream.tla` models the stream: the gate before
-(`BugAdmitWhileWaiting`) starves a full claim beside lights that begin again
-(`known_bug_gate_full_starved_test`), and the gate now ends it
-(`gate_full_not_starved_test`). Neither the model nor the code orders the
-callers that wait for admission among themselves (flock(2) promises no order
-to the callers blocked on one lock); the model assumes strong fairness for
-admission: a gate that can take it again and again takes it.
-
-**The queue in front of admission** (`gate_queue.py`, `gate_queue_test.py`;
-2026-11-07). The wake-up order of admission left a land's full claim waiting
-two hours on 2026-11-06 (19 gates competing, nothing landed for three). A claim
-takes a ticket (a file in `queue/`, or `queue-land/` for the pre-merge
-run, with an exclusive flock held while the claim lives) and calls for
-admission only when no live ticket of its class is below its own; it waits on
-the nearest live one with a blocking flock, and the kernel wakes it when that
-owner ends (a ticket of a dead claim is a lock anyone can take, and is
-removed). A land holds `lands-waiting` shared from its arrival until it is
-admitted, and any other claim takes it exclusive, at the head of its queue,
-before it calls for admission: it passes only while no land waits. So a land
-waits for at most the claim that already called for admission. Lands go
-ahead of every other claim (Main, 2026-11-06), so the others are not
-starvation-free: while a land waits, the head of the others waits, and a land
-that comes back each time keeps it waiting (the model's `Returning`). The
-waits are not steps of `formal/gate.tla` (they stutter);
-`formal/gate_order.tla` models them, with the two known bugs `unordered`
-(any waiter passes) and `fifoOnly` (no land priority). The refinement of the
-model by the code is checked by the tests, not by TLC.
-
-**The wait.** The call that waits is the kernel's own: a blocked
-`flock(LOCK_EX)` is woken when the lock is released, by the holder's exit or
-by its death (the kernel removes the locks of a process when its last
-descriptor closes, SIGKILL included, `flock(2)`), and returns with the lock
-taken. No event is waited for, so no wake can be missed. An earlier version
-of this change waited on an inotify watch of the slots directory
-(`IN_CLOSE_WRITE`) so as to wake on the release of any unit; the kernel sends
-the close event before it removes the lock (`__fput` calls `fsnotify_close`,
-then `locks_remove_file`), so a waiter could read the event, find the unit
-still held, and wait again for an event that did not come, while it held
-admission and the host waited behind it (the review of 2026-10-31). The
-blocking flock has no such gap. So a holder does not unlock its units before
-it closes them, which that review asked for while the wait read close events:
-no gate waits on a close event now (nor did any gate on main), and an unlock
-would add a step to the trace and to `formal/gate.tla` that changes nothing a
-waiter sees.
-`test_a_close_before_the_unlock_does_not_wake_the_waiter` shows a close event
-with the lock still held leaving the waiter blocked, and
-`test_a_waiter_woken_by_a_close_event_fails` shows the tests reject that wait.
-
-A blocked flock waits on one lock, so the claim (`_Waits` in
-`bazel_gate.py`) waits on each unit it found occupied in a thread of its own,
-each with an open file description of its own (`flock(2)`: descriptors from
-separate `open` calls "are treated independently"), and the claim's own
-thread waits on a `threading.Condition` until a thread has its lock, then
-takes that file. A release of any unit it waits on wakes the call on that
-unit, so no unit stands idle while the claim waits. The threads block every
-signal, so that a signal reaches the claim's thread (`signal(7)`: "A
-process-directed signal may be delivered to any one of the threads that does
-not currently have the signal blocked"), where Python runs its handler and
-the handler's `AdmissionCancelled` interrupts the wait (`threading`, "Lock
-acquisition can now be interrupted by signals on POSIX").
-
-A thread blocked in flock cannot be stopped from Python: the call is retried
-after a signal unless the handler raised (PEP 475), and handlers run in the
-main thread only; a close of its descriptor does not wake it (the flock system
-call holds the file until it returns, `fs/locks.c`). So the waits that lose
-are not stopped. A thread whose call returns once the claim waits no more (it
-has its weight, or it ended by an exception) lets go of the lock at once
-(`flock(LOCK_UN)`, then the close) and ends: it holds the unit for those two
-calls, and nothing of the claim. The threads that lost are blocked until their
-unit is released, or the gate's process ends, which ends them (daemon
-threads); with them blocked, the gate runs its client as before. A gate's
-threads never wait on a unit its claim holds (`WaitsApartFromClaim`).
-`test_waiters_that_lost_let_go_of_the_units_they_get` shows each wait that
-lost letting go of the unit it got. A wait that lost may wake while the gate
-exits, where Python ends a thread that takes the GIL back once the
-interpreter finalizes, so it touches nothing the exit needs: its file is
-unbuffered, the trace's lines are `os.write`s, and nothing it raises leaves
-the thread (an exception would be printed on `sys.stderr`, and a thread inside
-a standard stream's buffer at the exit aborts the interpreter).
-`test_a_lost_wait_that_wakes_while_the_gate_exits_changes_nothing` has such a
-wait get its unit during the exit, with its unlock raising: the gate exits 0
-and writes nothing on stderr.
-
-**What the order costs.** While the head waits, nothing behind it is
-admitted, and the units it has taken stand idle until it has its weight: a
-light behind a full head that holds one unit waits until a second comes free,
-though it could run on the first. No free unit stands idle: the head waits on
-every unit it found occupied, and the first one released is its own
-(`NoUnitIdleWhileClaimWaits`, `gate_wait_any_test`). From 2026-10-31 to
-2026-11-01 the head blocked on the first unit it found occupied alone, and a
-unit released meanwhile stood idle until that one call returned: a light head
-that found `unit-0` held by a long presubmit and the others by short builds
-kept the lights behind it waiting for the presubmit
-(`known_bug_gate_wait_on_first_test`). The simulation of 2026-11-01
-(`docs/plan/notes/gate-wait-any-2026-11-01/`: four units, a light claim takes
-one and a full one two, Poisson arrivals, lognormal durations) put the mean
-wait of a light claim at one claim per six minutes at 29 minutes for the gate
-before 2026-10-31 (no order), 233 for the wait on the first unit and 27 for
-the wait on any release, with a full claim's longest wait 588, 465 and 111
-minutes. A sample of the host's slots every 30 s for an hour of that day's
-work (`gate_sample.py.txt` there, which reads `/proc/locks`) found a gate
-waiting in 56 of 107 samples, and fewer than four units held while one waited
-in 11 of them: a unit stood free while a claim waited about one time in five,
-under the wait on the first unit.
-
-**A gate under a held claim.** While a gate holds units, the clients it runs
-(the Bazel client, and the coverage step's clients of a pre-merge command) have
-`DCFS_GATE_CLAIM=<pid>:<starttime>` in their environment: the gate's pid and
-field 22 of `/proc/PID/stat` (the kernel's
-`Documentation/filesystems/proc.rst`, `start_time`: the start in clock ticks
-since boot, read from the last `)` of the line because the name of the process
-may hold spaces and parentheses). A gate that starts with it set refuses at
-once:
-"bazel_gate: refusing to start: a gate started under a held claim would wait
-for units its own parent holds", naming the pid, `fail-no-answer.md` and
-`parallelism-and-budget.md`, exit 1, no weight read, no handler, no claim, a
-`refused` trace line. Such a gate would wait for admission behind the claim at
-the head of the line, which waits for the units its own parent holds, and its
-parent's client waits for it: no one of them ends (formal/README.md,
-`known_bug_gate_nested_under_claim_test`; with the refusal,
-`gate_nested_refused_test`). Before this change it deadlocked only when units
-ran short; since the head keeps admission it does so as soon as any other
-claim is at the head, so it is refused. It refuses only a marker that names a
-process that exists with that pid **and** that start time: a dead holder, or a
-live process that has the number now (pid reuse), is no holder, so a marker
-left in the environment of a long-lived Bazel server never refuses a later
-gate. A marker that is not `<digits>:<digits>` is no holder either. A stale or
-malformed marker is written on the `begin` line (`marker`). A run's program
-runs after the claim is let go (F237d) and has no marker, so a gate it starts
-claims as any other (`test_run_program_has_no_marker_and_its_nested_gate_claims`).
-No gate is started under a claim today: the tools that run Bazel through the
-gate (`test_first_tool`, `merge_lane --check`, `sweeps`, the CI scripts) do
-it from a `bazel run` program or from the shell; the coverage step's check
-(`//tools/diff_coverage:check`) runs only git. The refusal makes any that
-does so loud instead of silent. Even a gate that would claim nothing (a
-`query`) is refused: the marker does not read its weight.
-
-*The limit of the refusal.* It is only as good as the marker's way to the
-nested gate, through the environment and the process table, and two things
-break either. A client that clears its environment before it starts the gate
-(`env -i`, a wrapper that rebuilds the environment from nothing, a `sudo` or a
-`bwrap` that resets it) takes `DCFS_GATE_CLAIM` away, and a gate in a pid
-namespace of its own (a sandbox that hides the host's processes) cannot find
-the holder's `/proc/PID`. In both the gate goes on, waits for admission behind
-the claim at the head of the line and, if that claim waits for the units the
-client's own gate holds, never ends, with no message, as it did before the
-marker. That the refusal is blind there is recorded, not closed:
-`test_a_client_that_clears_its_environment_is_not_refused` starts the gate
-under an empty environment and shows it waiting. A client that has to clear its
-environment must keep `DCFS_GATE_CLAIM` (the allow-list of `env -i` and of
-`sudo`'s `env_keep`), or start Bazel from the program of a `bazel run`, which
-holds no claim.
-
-**Lanes still on an older gate.** Each lane runs the `bazel_gate.py` of its own
-checkout, and the units and `admission` are shared by all of them. A lane on
-the gate of before 2026-10-31 lets go of admission to wait, so it is no head of
-the line: it can overtake a waiter of this gate, and while it waits for a unit
-it takes the unit with a blocking flock and lets it go again (`LOCK_UN`), so
-the unit it held is free at once and the line is as unfair as it was. A holder
-of an older gate sets no marker, so a gate its client starts is not refused
-either. The order and the refusal hold between gates of this version only: a
-measurement of the wait before and after needs every lane rebased onto the
-change (or its gate restarted), and one taken before is not a measurement of
-it.
-
-The gate remains the client's parent and owns the locks until the client
-exits, except for the program of `bazel run` (below). Python's non-inheritable
-`open` descriptors and
-[`Popen(close_fds=True)`](https://docs.python.org/3/library/subprocess.html#subprocess.Popen)
-keep locks out of the client and all servers or `bazel run` descendants.
-Unlike inheritable descriptors plus exec, an idle daemon cannot extend a
-claim. Forced `--batch` is no longer needed or inserted.
-An explicitly requested `--batch` is still the caller's responsibility.
-The gate waits for the client, not daemon descendants.
-
-**`bazel run`:** the claim covers the build, not the program (F237d). The
-gate adds `--script_path` to a `run` (one that names its own is left alone),
-so the client builds under the claim and writes a script instead of running
-the program; the gate lets go of the claim, then runs the script, which
-`exec`s the program with the arguments after `--` and the gate's stdin. A
-program that runs Bazel through the gate again (`merge_lane --check` and
-`tools/test_first_tool`, below) is then a nested gate that
-claims while its parent holds nothing; a claim held through the program
-deadlocked two such parents (`formal/README.md`, "The gate model":
-`gate_hold_through_program`; `gate_nested_test`). This is what `bazel help run` advises: "If your script
-needs stdin or execution not constrained by the bazel lock, use 'bazel run
---script_path' to write a script and then execute it." The program's work
-is therefore not charged against the budget, which was already so for what
-it starts outside Bazel's scheduler (above). A failed build runs no program
-and returns the client's status. A signal in the program's phase is
-forwarded to the program as it is to the client. The program is the build's
-next client, so F311's rule holds for it (below): `child` is reset and
-`launching` set before the claim is let go, so a signal that comes from
-there until the program is bound waits in `pending` and is sent to it, as for
-a client that starts; one that comes in the few instructions between the
-build's `child.wait()` returning and that reset is lost, as after any client
-(below), and the program runs; one after the program's `wait` returned is
-swallowed and the gate returns the program's status
-(`test_signal_while_the_program_starts_is_queued_for_it`,
-`test_signal_before_the_claim_of_a_run_is_let_go_is_queued_for_it`,
-`test_signal_after_a_wait_of_a_run_is_lost_and_status_is_the_programs`).
-
-The pre-merge command is a `test`, so it has no script and no program. The
-`bazel run //tools/diff_coverage:check` of its coverage step is not run this
-way either: `spawn` starts it as a client under the pre-merge claim, with no
-`--script_path`, because the step reads its output and the check starts no
-Bazel (a signal reaches it, as it reaches the other coverage clients:
-`test_the_checks_run_is_a_client_of_the_claim_not_a_script`,
-`test_a_signal_while_the_checks_run_client_runs_reaches_it`). The same check
-run by a person through the gate is a `bazel run` like any other.
-
-**Every Bazel client goes through the gate.** Since the claim of a run does
-not cover its program, a program's own Bazel calls are charged only if they
-go through the gate again, as a nested gate under a run that holds nothing
-(`formal/README.md`, "The gate model": `gate_nested_gated_test`). The clients
-of the repository that did not are routed: `tools/test_first_tool` runs
-`python3 -I GATE bazel test ...` with the `--bazel_gate` that `bazel run`
-passes (this directory's `bazel_gate.py` and `premerge.py`, as data of the
-tool: the gate of the checkout the tool was built in, which is main's own in
-the F218 gate checkout); `.github/ci/test.sh`, `coverage.sh`, `noisy.sh`,
-`osv.sh` and `profile.sh`, the steps of `.github/workflows/ci.yml` and
-`mutation.yml`, `tools/reproducible_build.sh` and `tools/style_check.py` run
-`python3 -I tools/agents/bazel_gate.py bazel ...`; `sweeps.py` does the same
-for its `info` and `shutdown` (unmetered, whatever workspace the server
-serves), and `tools/mutation/mutate.py` runs its `--bazel` program through its
-`--gate` (the real workspace's, not the scratch copy's, which a mutant may
-change). `foreman.py` and the C++ foreman run the history check's
-`bazel run //tools:test_first_tool` in the F218 gate checkout through the gate
-that checkout holds
-(`python3 -I tools/agents/bazel_gate.py`, relative to it: main's copy, like
-the other checkers). On a CI runner the gate is on too: a command that takes
-units makes `/tmp/opencode/dcfs-bazel-slots` on demand (`_claim`; `query`,
-`cquery` and `shutdown` take none and make nothing), nothing needs `/dev/kvm`,
-and the only requirement is `python3`, one of `prepare.sh`'s
-`HOST_PACKAGES`. `test.sh` runs its `query`, `cquery` and
-`test` in turn through one gate each, holding no claim between them (the
-model's `gate_wrapper_test`).
-`tools/repo_shape.py` checks it (`bazel_through_the_gate`,
-[the rule](/docs/rules/process/parallelism-and-budget.md)): a script or tool
-of `tools/`, `.github/`, `test/` or `bench/` that runs `bazel` or `bazelisk`
-at the command position of a shell or workflow line, or as the first element
-of a Python or C++ argv, other than through the gate, is reported with its
-file and line, unless `tools/repo_shape_bazel_clients.txt` lists the file
-with a reason. A test file is not read, nor a program held in a variable
-whose name has no `bazel` in it, a multi-line list whose first line ends at
-the opening bracket, or a command built from a string. The list only shrinks.
-It names the gate itself and the Bash hook (which rewrites a parsed command
-line and runs nothing): nothing else.
-
-SIGINT, SIGTERM, SIGHUP and SIGQUIT sent to the gate are forwarded to the
-client; terminal process-group signals also reach the client directly.
-Consequently Ctrl-C can deliver SIGINT twice, directly and via forwarding;
-the gate does not distinguish terminal-group signals from targeted signals.
-The gate retains locks while waiting for client exit, returns normal exit
-codes unchanged and maps signal termination to `128 + signal`, following
-[Bash's exit-status convention](
-https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html).
-Handlers are installed before admission. A signal during an admission or
-unit wait cancels that wait and returns `128 + signal` without starting a
-client or printing a traceback; closing the lock descriptors releases any
-partial claim, as `flock(2)` releases a lock on the last close. Once
-spawning begins, signals are queued until spawn ends and then forwarded.
-Handlers are restored after execution; an unknown native handler (`None` in
-Python) restores to `SIG_DFL`, as Python cannot reinstall that unknown
-handler. A signal that arrives after the last client's `child.wait()`
-returns (a run's program: its `wait`) and before the handlers are restored is
-forwarded to a client that has already exited, and
-[`Popen.send_signal`](
-https://docs.python.org/3/library/subprocess.html#subprocess.Popen.send_signal)
-does nothing for a process that has completed: the signal is swallowed, and
-the gate returns the client's own status, not `128 + signal`. The window
-covers the release of the claim, which happens in the middle of it (a run's
-claim is let go before its program, so for a run the window of the build's
-client is the few instructions before the program is awaited). The
-model checks that a signal is lost only then
-(`NoSignalLostWhileClientRuns`, `formal/README.md`, "The gate model"), and
-`test_signal_after_wait_returns_is_lost_and_status_is_the_clients` pins it. A
-run can have a client after the first: the pre-merge command runs the presubmit
-run, then the coverage step's `bazel build`, `info`, `coverage` and `run` of the
-check, one after the other under the one claim. While the first has exited with
-status 0 and its record is written, the gate cannot know which client is the
-last, so from the exit of the first until the coverage step returns a signal
-that comes while no client runs cancels the gate as one before the first client
-does: it returns `128 + signal`, and no further client starts (the model's
-`NoSignalDroppedBeforeNextClient`, `formal/gate.tla`; `GateCoverageTest` in
-`premerge_test.py` pins it). Each write of the record is whole or not at all
-(`premerge.write_record`); a cancel between the two writes of the presubmit
-record, or after a coverage part was begun, leaves one without its marker, which
-`merge_lane` refuses, as for a killed run. A signal while one of those clients
-starts waits in `pending` and goes to it, as for the first. The trace spec of
-the committed model (`GateTrace.tla`) does not explain a signal in this part of
-a run (`cancel`, `queued` or `forwarded` after the presubmit client's `reaped`
-line, whose coverage clients write no lines of their own):
-`//formal:trace_gate_test` does not run the path. The model has the property
-(`formal/README.md`, "The gate model"). The paragraph above is the case of every
-other run: a run that is not pre-merge, one whose first client failed or wrote
-no record, and the signal after the coverage step returned. These guarantees
-start at admission, after any preliminary classification query. Forwarding is to
-the client (a run's program, once it runs), relying on Bazel to manage its own
-run children, not to a new session that would change terminal/job-control
-behaviour.
-
-**SIGKILL tradeoff:** killing the gate closes its locks immediately but can
-leave its client and run children executing unclaimed. This is accepted;
-do not use SIGKILL as normal cancellation. Linux `PR_SET_PDEATHSIG` could
-kill the immediate client, but adds a pre-exec parent-death race and does not
-cover all run descendants or idle servers. It cannot make whole-tree exit
-and lock release atomic. No claim survives merely because a daemon does.
-Spawn failure and normal client exit also release all locks.
-**Never unlink or replace lock
-files or clean this directory while invocations may exist.** Empty files
-are not stale reservations and need no cleanup.
-
-Prior art: Linux [flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html)
-and Python [fcntl.flock](https://docs.python.org/3/library/fcntl.html#fcntl.flock),
-read before implementation; unlike a PID ledger or process-shared counter,
-the kernel owns cleanup after SIGKILL. The repository already uses flock
-for meter readers. A service or System V semaphore would add lifecycle or
-undo bookkeeping this file-descriptor primitive does not need. Query syntax
-is from the [Bazel query language](https://bazel.build/query/language#attr).
-Tests: `//tools/agents:bazel_gate_test`, with real locks, separate processes,
-pipe rendezvous and daemon/SIGKILL coverage; no timing-based assertions.
-`WaiterMutantsTest` runs the tests of the wait against copies of the gate with
-a waiter that misses a release (a wait on a descriptor that gets no release),
-one that lets go of the unit it woke for, and one that lets go of admission,
-and requires each to fail the test written for it, with the unchanged gate
-passing the same tests.
-The gate is modelled in `formal/gate.tla` (no unit leaked or held twice, no
-waiter holding admission, no deadlock, a claim released when its gate dies),
-and `//formal:trace_gate_test` runs these tests with the gate's trace on
-(`DCFS_BAZEL_GATE_TRACE`, a file the gate appends one JSON line per step to)
-and checks each test's trace against the model: `formal/README.md`, "The gate
-model" and "Trace validation of the gate".
-
-PSI admission and splitting the machine-load/quota rule remain F180 follow-up
-work, not part of this wrapper.
+Tests: `bazel_gate_test.py` (the guard, the disk check, that nothing is
+queued or appended, signals and exit status, the exec loop, the no-switch tests)
+and `premerge_test.py` (the wrapper as a process with a fake `bazel`).
 
 ## bash_guard
 
@@ -860,7 +438,7 @@ with no command string (a Monitor WebSocket watch, which has `ws` instead of
 refused with a message naming the cause (F813): the harness's contract
 changed or the guard broke, and an allow would leave every rule off
 silently. A failed import of `bazel_gate` or of a module it imports
-(`gate_queue`, `premerge`; an exception or a `SystemExit` at import, as a
+(`premerge`, `test_graph`; an exception or a `SystemExit` at import, as a
 dirty main checkout can cause since the hook runs its copy) is caught: every
 rule that needs no import stays in force, an unwrapped Bazel command is
 refused naming the failure (the stand-in has no free command, so

@@ -129,9 +129,9 @@ def output_paths(bin_dir, units):
 
 def bazel(workspace, args, check):
     """Runs the Bazel command `args` in the workspace through its gate,
-    tools/agents/bazel_gate.py, so that it is admitted like any other client
-    (tools/agents/README.md, "bazel_gate"): the run of this tool holds no
-    units while its program works. Returns its standard output, if `check`
+    tools/agents/bazel_gate.py, so that its disk check and signal
+    forwarding apply as to any other client (tools/agents/README.md,
+    "bazel_gate"). Returns its standard output, if `check`
     captures it; a nonzero status, the gate's own included, is a ValueError."""
     gate = os.path.join(workspace, "tools", "agents", "bazel_gate.py")
     result = subprocess.run(["python3", "-I", gate, "bazel"] + args,

@@ -89,8 +89,9 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Parallelism and budget
 
-Bazel admission is always on: the gate has no switch (F214; see
-[the rule](/docs/rules/process/parallelism-and-budget.md)).
+The wrapper's disk check is always on: it has no switch (F214; see
+[the rule](/docs/rules/process/every-bazel-client-through-the-gate.md)), and
+nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch

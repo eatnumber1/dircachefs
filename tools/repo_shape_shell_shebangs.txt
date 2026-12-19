@@ -15,7 +15,7 @@ test/qemu/run_qemu_verdict_cc_test.cc 3
 test/qemu/scripts/mkxfstests_rootfs.py 2
 third_party/linux/required_options.txt 1
 third_party/tlaplus/tlc_test_runner_test.py 1
-tools/agents/bazel_gate_test.py 4
+tools/agents/bazel_gate_test.py 3
 tools/agents/followups_test.py 1
 tools/agents/premerge_test.py 2
 tools/agents/testonly/py_fake.cc 1

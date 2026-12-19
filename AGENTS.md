@@ -100,9 +100,7 @@ code, not as rules. Each item below links the rule files it replaces.
    moved first, rebase and run the gate again: what the other landing
    did not touch comes from the cache. A session whose pass was voided
    this way may send "next: TIP"; the others still gate, and may stack
-   on that tip, but fast-forward only after its tip line. How many gates
-   run at once is the admission tool's business, not a rule to keep by
-   hand: its landing lane has two locks, and a third gate waits there.
+   on that tip, but fast-forward only after its tip line.
    A session that lands a `Local-tests-deferred:` range runs the tests
    the gate listed on main right after its tip line, and fixes a red
    one first.

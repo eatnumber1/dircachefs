@@ -79,12 +79,11 @@
 
 // AFTER's whole-tree test run is two Bazel invocations (russ, 2026-12-12, the
 // design note of that date, section 7): the tests that run on BuildBuddy
-// (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here:
-// the wrapper (tools/agents/bazel_gate.py) gives it weight 0 and a landing
-// command of weight 0 takes no lock, with the landing variable left set; and
-// then the no-remote-exec tests alone, which run here and take a landing
-// lock. With --local, or for a deferred range (which leaves those tests out),
-// there is one invocation. Each stage prints `history gate: time: STAGE N s`;
+// (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here;
+// and then the no-remote-exec tests alone, which run here. Neither waits for
+// another landing: the wrapper (tools/agents/bazel_gate.py) queues nothing.
+// With --local, or for a deferred range (which leaves those tests out), there
+// is one invocation. Each stage prints `history gate: time: STAGE N s`;
 // the times are a report: no verdict reads them, and nothing here waits on a
 
 // clock.
@@ -730,9 +729,8 @@ bool Gate::BazelRun(std::string_view name, std::string_view script) {
   if (!python.ok()) {
     return Die(absl::StrCat(failure, ": ", python.status().ToString()));
   }
-  // Built remotely unless --local: the wrapper admits a remote run that only
-  // builds without a unit, and Bazel still downloads the binary the script
-  // names.
+  // Built remotely unless --local; Bazel still downloads the binary the
+  // script names.
   std::vector<std::string> argv = {
       "python3", "-I", "tools/agents/bazel_gate.py", "bazel", "run"};
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
@@ -1059,12 +1057,11 @@ bool Gate::RefuseFailures() {
   return false;
 }
 
-// The flags of one AFTER run. MODE is `whole` (the flags as given, the landing
-// lane), `remote` (only the tests that run on BuildBuddy: weight 0 to the
-// wrapper, so no lock), `local` (only the no-remote-exec tests, which Bazel
-// exits 4 for when there are none: nothing to run) or `checks` (the named
-// tree checks, not timed as a part). A `filtered` run is the one a deferred
-// range's tag filter applies to.
+// The flags of one AFTER run. MODE is `whole` (the flags as given), `remote`
+// (only the tests that run on BuildBuddy), `local` (only the no-remote-exec
+// tests, which Bazel exits 4 for when there are none: nothing to run) or
+// `checks` (the named tree checks, not timed as a part). A `filtered` run is
+// the one a deferred range's tag filter applies to.
 std::vector<std::string> Gate::AfterFlags(std::string_view mode,
                                           bool filtered) const {
   std::vector<std::string> use = tree_flags_;
@@ -1232,8 +1229,7 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
   std::int64_t started = Monotonic();
   std::vector<std::string> argv = BazelTestArguments(mode, filtered, targets);
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
-                       {"DCFS_BAZEL_GATE_LANDING", "1"}};
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   std::string output;
   std::string partial;
   absl::StatusOr<dcfs::ChildResult> run =
@@ -1335,11 +1331,8 @@ bool Gate::OpenLog() {
 }
 
 // AFTER: the named tree checks at TIP first, then the test roots as one run,
-// or as the remote and the local part. The gate's AFTER runs take the landing
-// lane of tools/agents/bazel_gate.py: they wait for another landing, never for
-// a test run's units. The tool builds and the cheap checks before them are
-// ordinary wrapper commands with no landing lock, so a cheap refusal never
-// waits for one.
+// or as the remote and the local part. Every Bazel command goes through
+// tools/agents/bazel_gate.py, which starts it at once.
 bool Gate::After() {
   if (!OpenLog()) return false;
   // Where the whole-tree run goes (the header): `remote` and `local` are the
@@ -1367,12 +1360,10 @@ bool Gate::After() {
   // depends on (a library, a binary) is built too, as `bazel test //...` does
   // when it is not --build_tests_only: a build failure refuses with the
   // targets that broke (TakeBuildFailures), and a test of the tree, which the
-  // roots hold, is run once. The remote run is weight 0 to the wrapper though
-  // `//...` holds targets tagged to run here: it reads the tests() of a
-  // filtered selection only (filters_out_local).
+  // roots hold, is run once.
   if (!AfterRun(first_mode, true, TreeTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
-  // that failed too: the run here, which takes a slot, is no use to it.
+  // that failed too: the run here is no use to it.
   if (build_failed_) return RefuseFailures();
   if (split && !AfterRun("local", true, roots_)) return false;
   if (!failures_.empty()) return RefuseFailures();
@@ -1528,8 +1519,7 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
   argv.emplace_back("--");
   argv.insert(argv.end(), tests.begin(), tests.end());
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
-                       {"DCFS_BAZEL_GATE_LANDING", "1"}};
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   absl::StatusOr<dcfs::ChildResult> run =
       python.ok()
           ? dcfs::RunWatched(
@@ -1785,8 +1775,7 @@ bool Gate::Judge() {
       if (!BuildTool(name)) return false;
     }
   }
-  StageTime("tools built (with any wait for admission)",
-            Monotonic() - tools_start);
+  StageTime("tools built", Monotonic() - tools_start);
   std::int64_t range_start = Monotonic();
   if (!RangeChecks()) return false;
   StageTime("range checks", Monotonic() - range_start);

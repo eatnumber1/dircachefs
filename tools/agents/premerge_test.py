@@ -1698,15 +1698,12 @@ class GateTest(RepoCase):
             environ["FAKE_DIRTY"] = str(dirty)
         if trace:
             environ[TRACE_ENV] = str(trace)
-        # The gate has no switch to turn it off, so the test gives it a lock
-        # directory of its own: the units of the host are not the test's.
         script = textwrap.dedent("""
             import sys
             sys.path.insert(0, %r)
-            import pathlib, bazel_gate
-            sys.exit(bazel_gate.main(sys.argv[1:],
-                                     pathlib.Path(%r)))
-            """) % (str(GATE.parent), str(self.root / "slots"))
+            import bazel_gate
+            sys.exit(bazel_gate.main(sys.argv[1:]))
+            """) % str(GATE.parent)
         command = [sys.executable, "-I", "-c", script]
         return subprocess.run(
             command + [str(self.fake)] + args, cwd=self.repo, check=False,
@@ -1722,9 +1719,10 @@ class GateTest(RepoCase):
         self.assertEqual(self.written()["result"], "pass")
         self.assertEqual(self.written()["tests"], GOOD_TESTS)
         args = self.seen_args()
+        # What the client gets is the command and the one flag of the record.
         self.assertEqual(args[:3], PREMERGE)
-        self.assertEqual(len([a for a in args if a.startswith(
-            "--build_event_json_file=")]), 1)
+        self.assertEqual(len(args), len(PREMERGE) + 1)
+        self.assertTrue(args[-1].startswith("--build_event_json_file="))
         self.assertIn("premerge record", done.stderr)
 
     def test_a_failing_run_exits_with_bazels_status_and_records_nothing(self):
@@ -1801,9 +1799,6 @@ FAKE_BAZEL_PY = """import json, os, shutil, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps(args) + "\\n")
-# The marker of the gate's claim, as each client sees it.
-with open(os.environ["FAKE_LOG"] + ".claim", "a") as f:
-    f.write(os.environ.get("DCFS_GATE_CLAIM", "unset") + "\\n")
 i = 0
 while i < len(args) and args[i].startswith("--"):
     i += 1
@@ -1900,7 +1895,7 @@ elif at == "graph":
     before(test_graph.TestGraph, "load")
 else:
     subprocess.Popen = SignalledPopen
-sys.exit(bazel_gate.main(sys.argv[1:], pathlib.Path(%(slots)r)))
+sys.exit(bazel_gate.main(sys.argv[1:]))
 """
 
 # A git that signals its parent, the gate, when the coverage step asks for the
@@ -1960,11 +1955,9 @@ class GateCoverageTest(RepoCase):
         script = (HOOKED_GATE if hook else textwrap.dedent("""
             import sys
             sys.path.insert(0, %(lib)r)
-            import pathlib, bazel_gate
-            sys.exit(bazel_gate.main(sys.argv[1:],
-                                     pathlib.Path(%(slots)r)))
-            """)) % {"lib": str(GATE.parent),
-                     "slots": str(self.root / "slots")}
+            import bazel_gate
+            sys.exit(bazel_gate.main(sys.argv[1:]))
+            """)) % {"lib": str(GATE.parent)}
         command = [sys.executable, "-I", "-c", script]
         return command + [str(self.fake), "--output_base=" +
                           str(self.root / "base")] + PREMERGE, env
@@ -2004,8 +1997,9 @@ class GateCoverageTest(RepoCase):
                 call[0], "--output_base=" + str(self.root / "base"))
         coverage = self.calls()[4]
         self.assertIn(A_TEST, coverage)
-        # The coverage client runs under the claim's caps.
-        self.assertIn("--local_test_jobs=2", coverage)
+        # Nothing is capped: the client gets the arguments of the step.
+        self.assertFalse([a for a in coverage if a.startswith(
+            ("--local_test_jobs", "--jobs", "--local_resources"))], coverage)
         part = self.part()
         self.assertEqual(
             (part["verdict"], part["marker"], part["tests"], part["lcov"]),
@@ -2015,20 +2009,6 @@ class GateCoverageTest(RepoCase):
                 self.written(), self.tree(), ["tools/a.cc"],
                 git(self.repo, "rev-parse", "origin/main")))
         self.assertIn("diff coverage: ok", done.stderr)
-
-    def test_every_client_of_the_run_carries_the_marker_of_the_claim(self):
-        # The presubmit client and the coverage step's clients all run under
-        # the claim, so a gate any of them started would be refused
-        # (bazel_gate_test: the marker and the refusal).
-        self.commit("tools/a.cc")
-        done = self.run_gate()
-
-        self.assertEqual(done.returncode, 0, done.stderr)
-        claims = pathlib.Path(str(self.log) + ".claim").read_text(
-            encoding="utf-8").split()
-        self.assertEqual(len(claims), len(self.calls()))
-        self.assertEqual(len(set(claims)), 1)
-        self.assertRegex(claims[0], r"^[0-9]+:[0-9]+$")
 
     def test_the_gate_leaves_the_source_tree_byte_identical(self):
         self.commit("tools/a.cc")
@@ -2095,11 +2075,9 @@ class GateCoverageTest(RepoCase):
         self.assertIsNone(self.record())
 
     # The tests below are about the signals of a run with two or more Bazel
-    # clients under one claim (README, bazel_gate, "Signals"). The property
-    # is NoSignalDroppedBeforeNextClient of formal/gate.tla (formal/README.md,
-    # "The gate model"): a signal that comes between two clients must not be
-    # dropped, the next client not starting as if it had not come. The trace
-    # spec does not check this path: the coverage clients write no trace lines.
+    # clients (README, bazel_gate, "Signals"): a signal that comes between
+    # two clients must not be dropped, the next client not starting as if it
+    # had not come.
 
     def fake_git(self, signum):
         """The environment of a gate whose `git merge-base` signals it."""
@@ -2207,11 +2185,10 @@ class GateCoverageTest(RepoCase):
                 self.assertNotEqual(status, 0)
                 self.assertEqual(self.verbs(), ["test", "build"])
 
-    def test_the_checks_run_is_a_client_of_the_claim_not_a_script(self):
+    def test_the_checks_run_is_a_client_not_a_script(self):
         # The step reads the check's output, so its `bazel run` is a client
-        # that runs the program under the pre-merge claim; bazel_gate's
-        # --script_path (a run's program let go of the claim) is for the
-        # `bazel run` the gate is given. The check starts no Bazel.
+        # that runs the program itself, as every `bazel run` does. The check
+        # starts no Bazel.
         self.commit("tools/a.cc")
 
         done = self.run_gate()
@@ -2222,7 +2199,8 @@ class GateCoverageTest(RepoCase):
         for call in calls:
             self.assertFalse(
                 [a for a in call if a.startswith("--script_path")], call)
-        self.assertIn("--local_test_jobs=2", calls[-1])
+        self.assertFalse([a for a in calls[-1] if a.startswith(
+            ("--local_test_jobs", "--jobs", "--local_resources"))], calls[-1])
         self.assertIn("diff coverage: ok", done.stderr)
 
     def test_a_signal_while_the_checks_run_client_runs_reaches_it(self):

@@ -526,7 +526,8 @@ def function_lines(fn, source):
 def bazel_command(args):
     """The program that runs Bazel: the gate in front of `--bazel`
     (docs/rules/process/parallelism-and-budget.md: every Bazel client goes
-    through it), so that these runs are admitted like any other client's.
+    through it), so that the disk check applies to these runs as to any
+    other client's.
     It is the real workspace's gate, `--gate`, not the scratch copy's, which
     a mutant may change. The gate execs a program named `bazel` or
     `bazelisk` (tools/agents/bazel_gate.py, main)."""

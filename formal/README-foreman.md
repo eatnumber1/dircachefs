@@ -5,7 +5,7 @@ Python implements it**. `MCforeman.tla` supplies finite scopes. The original
 acceptance configurations preceded the model; the added liveness requirements
 also failed before their definitions existed, and so did the owner scope
 (F447, below). Tooling and conventions follow
-[`README.md`](README.md#changing-the-model), `gate.tla`, `GateTrace.tla`, and
+[`README.md`](README.md#changing-the-model) and
 `third_party/tlaplus/tlc.bzl`. No Python implementation is changed here.
 
 ## Actors and abstraction
@@ -139,16 +139,6 @@ delay after reset, not indefinite idleness or an exact wall-clock deadline.
 The passing configuration keeps TLC's deadlock check enabled. Negative
 liveness configurations disable that check **only to isolate temporal
 counterexamples** from the same mutant's terminal deadlock.
-
-### Admission reuse
-
-`foreman_admission_test` reuses `gate_env_test` (all gate invariants,
-`EveryGateEnds`, and deadlock freedom) and the existing nested-invocation
-deadlock witness. This is an assume/guarantee boundary, **not** a synchronized
-product or refinement proof: a child's admission obeys the existing gate
-contract and does not synchronously nest another metered gate. No copy of the
-gate algorithm is introduced. `ChildExit` abstracts eventual external work,
-including admission; arbitrary application deadlocks are not proved absent.
 
 ## Premises and their executable limitations
 
@@ -384,7 +374,7 @@ descendant of a child that the child leaves running after it exits is not
 waited for on a normal end (a stop signals the child's whole group).
 
 No exporter or validator executable is added; a validator that runs on all
-journals of a directory must be C++, like `tools/gate_trace_validate*`.
+journals of a directory must be C++.
 
 **Finite-trace validation cannot establish liveness**, fairness, future resets
 or eventual message delivery. TLC checks those on the finite model's infinite

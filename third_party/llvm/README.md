@@ -266,7 +266,8 @@ Measured 2026-11-02 on this host (8 cores, other lanes running; load average
 (`bazel aquery 'deps(//third_party/llvm:support)'`). CPU is the growth of
 `cutime + cstime` of the Bazel server in `/proc/<pid>/stat`; the times are
 Bazel's own, from `--profile` (wall clock of the command, without the wait
-in `tools/agents/bazel_gate.py` for a free slot, which is not Bazel's time):
+that `tools/agents/bazel_gate.py` then made for a free slot, which is not
+Bazel's time and has since been deleted):
 
 | What | Wall | CPU |
 |---|---:|---:|

@@ -9,8 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-formal/testdata/gate_run_with_recorded_traces.py
-formal/testdata/gate_write_recorded_traces.py
 man/dcfs_8_test.py
 man/dcfs_8_test_self_check.py
 man/flags_consistency_test.py
@@ -50,8 +48,6 @@ tools/agents/followups.py
 tools/agents/followups_test.py
 tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
-tools/agents/gate_queue.py
-tools/agents/gate_queue_test.py
 tools/agents/premerge.py
 tools/agents/premerge_set_test.py
 tools/agents/premerge_test.py
@@ -103,7 +99,6 @@ tools/fd_raw_users_test.py
 tools/flock_users_test.py
 tools/format.py
 tools/format_test.py
-tools/gate_trace_validate_progress_test.py
 tools/githooks_test.py
 tools/gitignore_test.py
 tools/google_section.py

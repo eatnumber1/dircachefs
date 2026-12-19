@@ -86,6 +86,5 @@ docs/plan/review-fixes.md 5
 docs/rules/process/warm-lanes-only.md 3
 formal/README.md 1
 man/dcfs_8_test.py 1
-tools/agents/bazel_gate_test.py 1
 tools/badges/badge_json.py 5
 tools/badges/badge_json_test.py 7

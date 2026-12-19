@@ -1233,8 +1233,9 @@ ASan (and later UBSan) suites are slow, so they are not part of a step's
 
 ## Parallelism and budget
 
-Bazel admission is always on: the gate has no switch (F214; see
-[the rule](/docs/rules/process/parallelism-and-budget.md)).
+The wrapper's disk check is always on: it has no switch (F214; see
+[the rule](/docs/rules/process/every-bazel-client-through-the-gate.md)), and
+nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
@@ -1242,9 +1243,12 @@ Bazel admission is always on: the gate has no switch (F214; see
 - **There is no limit on the number of lanes, foremen or agents running at
   once** (russ, 2026-10-31: "I think this means we can remove the limit on
   number of lanes running at a time?", after the lane launcher landed).
-  The Bazel gate holds the machine's load: every Bazel client goes through
-  it (`tools/agents/bazel_gate.py`), so more lanes wait for admission
-  instead of overloading the machine. The old limit (at most two building
+  What holds the load now is Bazel's own limits (`--jobs`, `--local_test_jobs`
+  and `--local_resources` in each lane's `user.bazelrc` and `.bazelrc`) and
+  the remote executors, which run every build and test but three light tests
+  that read the checkout. The wrapper (`tools/agents/bazel_gate.py`) admits
+  nothing and queues nothing: it checks disk space and supervises (russ,
+  2026-12-19: "Delete the queue."). The old limit (at most two building
   agents plus two non-building ones, then about three lanes) is deleted.
 
   What stays:
@@ -1252,8 +1256,7 @@ Bazel admission is always on: the gate has no switch (F214; see
   - **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
     avoid the quota limit at all costs. In fact, if you _don't_ use it all
     it's basically wasted money for credits. Just pace yourself."). What
-    holds it back is admission, by
-    the quota line alone;
+    holds it back is the quota line alone;
     the daily rate and the count of concurrent Sonnet or
     Opus agents this bullet set until F958 are gone. Opus reviews follow one
     quality bar, not the path;
@@ -1264,7 +1267,7 @@ Bazel admission is always on: the gate has no switch (F214; see
     `--local_test_jobs=2`, 20 GB of build memory and
     `--local_resources=cpu=4` for the build. They limit the width of one
     command (a capped lane cannot start more than one 4-worker TLC beside
-    a guest), which the gate does not (time analysis 2026-10-18,
+    a guest), which nothing else does (time analysis 2026-10-18,
     `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
     without the cap ran uncapped and agents spent 40% of their active
     hours in Bazel on an oversubscribed host).
@@ -1274,30 +1277,32 @@ Bazel admission is always on: the gate has no switch (F214; see
   What has ended: **the per-foreman cap**, at most three warm checkouts per
   foreman plus their gate checkouts (russ, 2026-10-31). russ ended it on
   2026-11-06: "The intent of the lane limit was to prevent machine overload.
-  That reason is now gone entirely." The Bazel gate's slots bound the machine's
-  load, not a count of lanes; the lanes are the trusted set of
-  `numbered-trusted-lanes.md`, and their disk is Hopper's budget (Main,
+  That reason is now gone entirely." Bazel's limits and the remote
+  executors bound the machine's load, not a count of lanes; the lanes are the
+  trusted set of `numbered-trusted-lanes.md`, and their disk is Hopper's budget
+  (Main,
   2026-11-06; in Main's words "F541's free-space floor and the per-lane
   output-base budget", neither yet in the repository).
 **Every Bazel invocation in the repository's tools, CI and tests goes through
-the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds.** A
+the Bazel wrapper, so its disk-space check and the pre-merge record hold.** A
 script or tool that runs Bazel runs it as
-`python3 -I tools/agents/bazel_gate.py bazel ...`, so its CPUs are admitted
-like any other client's. The gate is always on: it has no switch (F214), so a
-CI runner runs the same commands under it.
+`python3 -I tools/agents/bazel_gate.py bazel ...`: the wrapper refuses a
+command that may run an action while the output base's disk is short of space
+(F1109), and it writes the record of the pre-merge run that the merge reads.
+It queues nothing and limits nothing (russ, 2026-12-19: "Delete the queue.";
+"Keep it mandatory"). The check is always on: it has no switch (F214), so a CI
+runner runs the same commands under it.
 
-A `bazel run` lets go of its units before its program does (F237d), so a
-program that runs Bazel plain is a client nothing covers. The check reads the
+A program that runs Bazel plain is a client nothing covers. The check reads the
 command position of a shell or workflow line and the first element of a Python
 or C++ argv. A program held in a variable, or a command built from a string the
 check does not see, is routed by hand. `tools/repo_shape_bazel_clients.txt`
 lists the files that run Bazel another way, each with its reason; the list only
 shrinks.
 
-Reasoning: the gate model (`formal/README.md`, "The gate model") found that a
-client outside the gate can exceed the limit it is meant to hold. The check
-names each such file and line, so the model's findings are checked on the
-code, not on memory.
+Reasoning: a client outside the wrapper skips the disk check that keeps a full
+output base from failing every run with ENOSPC (F1109), and its pre-merge run
+leaves no record. The check names each such file and line.
 
 russ, 2026-10-31: "Ok to your rule" (relayed by Main, which had the proposal
 from the orchestrator on 2026-10-31).
@@ -1711,7 +1716,7 @@ property. If a guest or a host-static test can show it, use that instead.
   dcfs protocol, the lanes, the caches, the foreman and the merge gate all go
   into the formal model in `formal/`, in the same change as the code or in an
   earlier model step of it. Every built model is cross-checked against the
-  traces the real code emits in a test (the `GateTrace`, `MergeTrace` and
+  traces the real code emits in a test (the `MergeTrace` and
   `IdentTrace` pattern; `formal/README.md`, "Trace validation"): a model is
   covered by an existing trace spec only if it adds just properties or
   constants over a traced base with no new or changed actions; a model that

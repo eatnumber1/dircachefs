@@ -61,9 +61,6 @@ constexpr int kNotRun = 127;
 constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kRemoteFilter = "--test_tag_filters=-no-remote-exec";
 constexpr std::string_view kLocalFilter = "--test_tag_filters=no-remote-exec";
-// The words of a line of the fake's log before Bazel's flags: the commit, its
-// tree and the landing variable.
-constexpr int kLogWordsBeforeFlags = 3;
 constexpr std::string_view kRemoteDownload =
     "--remote_download_outputs=minimal";
 
@@ -273,7 +270,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".queryenv", ".env", ".analysis"}) {
+         {"", ".order", ".tagged", ".env", ".analysis"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -542,10 +539,7 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   ForgetLogs();
   Result run = Passes();
   EXPECT_THAT(run.out, Not(HasSubstr("BEFORE")));
-  // The cheap tools log the landing variable they ran with ("unset" when they
-  // have none): AFTER's runs take it, the cheap checks before them do not.
-  EXPECT_THAT(ReadOrEmpty(cheap_), Not(HasSubstr("1\n")));
-  EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects unset"));
+  EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"));
   // AFTER ran once, at TIP, on TIP's tree, through BASE's Bazel gate with no
   // tools/bazel wrapper, built on BuildBuddy and tested as the judged runs are:
   // the test roots and the named checks whatever TIP tags them.
@@ -968,11 +962,8 @@ TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
 
 // The remote run is given the roots and `//...`, with the outputs left on
 // BuildBuddy (the default downloads each target's, guest kernels among them);
-// the local run only the roots. The wrapper's own weight of the remote run is
-// 0, though `//...` holds targets tagged to run here: a run that leaves out
-// the tests tagged no-remote-exec is read through its tests() only
-// (filters_out_local).
-TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTreeAtNoWeight) {
+// the local run only the roots.
+TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -988,33 +979,6 @@ TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTreeAtNoWeight) {
   EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test //...\n"))
       << "--local did not build the tree here";
   EXPECT_THAT(Log(), Not(HasSubstr("--remote_download_outputs")));
-  // The weight, as the wrapper reads the argv the gate gave Bazel: it would
-  // be the full slot, 2, if its query of the targets tagged to run here were
-  // asked of `//...`.
-  ForgetLogs();
-  Passes();
-  std::string line;
-  for (std::string_view candidate : absl::StrSplit(Log(), '\n')) {
-    if (absl::StrContains(candidate, kRemoteFilter) &&
-        absl::StrContains(candidate, "//...")) {
-      line = std::string(candidate);
-    }
-  }
-  ASSERT_NE(line, "");
-  std::vector<std::string> flags = absl::StrSplit(line, ' ');
-  std::string wrapper = ScriptPathFromEnv("BAZEL_GATE_PY");
-  wrapper.erase(wrapper.rfind('/'));
-  std::vector<std::string> argv = {
-      "-I", "-c",
-      "import sys\n"
-      "sys.path.insert(0, sys.argv[1])\n"
-      "import bazel_gate as g\n"
-      "print(g.weight(sys.argv[2:], local_check=lambda targets: True,\n"
-      "               filtered_check=lambda targets: False))\n",
-      wrapper, "test"};
-  argv.insert(argv.end(), flags.begin() + kLogWordsBeforeFlags, flags.end());
-  EXPECT_EQ(Trim(Run("python3", argv)), "0")
-      << "the wrapper would admit the run as a local test run: " << line;
 }
 
 // Bazel exits 1 for a build that failed with tests that failed too, and
@@ -1338,17 +1302,16 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   EXPECT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_))
       << "--record-in wrote no record";
   EXPECT_TRUE(Recorded(repo_, fakebase_));
-  // The tool builds took no landing lock, and were remote builds, which the
-  // wrapper admits without a unit; AFTER's runs (the checks and the two parts
-  // of the tree) took the lane. The gate of BASE is built first, and runs the
-  // rest.
+  // The tool builds were remote builds. The gate of BASE is built first, and
+  // runs the rest.
   std::vector<std::string> lines =
       absl::StrSplit(Trim(ReadOrEmpty(absl::StrCat(root_, "/fake.env"))), '\n');
   absl::c_sort(lines);
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
-            "commit_subjects unset remote\ngated_files_tool unset remote\n"
-            "grows_tool unset remote\nhistory_gate unset remote\ntest 1\n"
-            "test 1\ntest 1\nweakens_tool unset remote");
+            "commit_subjects remote\ngated_files_tool remote\n"
+            "grows_tool remote\nhistory_gate remote\n"
+            "test\ntest\ntest\n"
+            "weakens_tool remote");
 }
 
 // The gate built at BASE judges a CI mode too, and its pass is recorded in
@@ -1361,8 +1324,7 @@ TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
   EXPECT_THAT(run.out, HasSubstr("(CI's mode: not recorded)"));
   EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a CI pass was recorded";
   // Only the named tree checks took a test run.
-  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test 1\n"),
-            1u);
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 1u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
@@ -1542,7 +1504,7 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
   Result run = Expect(0, "judged tools/widget.cc", {fakebase_, "HEAD"},
                       Judged({{"DIFF_COVERAGE_EXIT", "0"}}));
   EXPECT_THAT(ReadOrEmpty(absl::StrCat(root_, "/fake.env")),
-              HasSubstr("diff_coverage/check unset remote\n"));
+              HasSubstr("diff_coverage/check remote\n"));
   // The four tools, the tool of the unchanged lines and the check were all
   // built with BASE checked out.
   EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.head")), fakebase_),
@@ -1686,11 +1648,6 @@ TEST_F(HistoryGateTest, ADeferredRangeLeavesTheTaggedTestsOutAndListsThem) {
   EXPECT_THAT(Log(".tagged"),
               HasSubstr("attr(tags, 'no-remote-exec', tests(set("))
       << "the tagged tests were not asked for";
-  // That query is cheap: it takes no landing lock, so it ran without the
-  // variable.
-  EXPECT_NE(Log(".queryenv"), "");
-  EXPECT_THAT(Log(".queryenv"), Not(HasSubstr("1\n")))
-      << "the tagged query ran with the landing variable";
   EXPECT_THAT(roots_run, HasSubstr("--config=remote"))
       << "a deferred commit lost its other flags";
   // A deferred commit with an ordinary one that touches tests too: the range
@@ -1923,10 +1880,8 @@ TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
 }
 
 // AFTER's whole-tree run is two Bazel invocations: the remote part (the tests
-// that run on BuildBuddy: weight 0 to the wrapper, which takes no landing lock
-// for it, with the landing variable left set) and the local part (the
-// no-remote-exec tests alone, which takes one). Each target is in one of
-// them: FAKE_NRE tags b_test.
+// that run on BuildBuddy) and the local part (the no-remote-exec tests
+// alone). Each target is in one of them: FAKE_NRE tags b_test.
 class SplitAfterTest : public HistoryGateTest {
  protected:
   void SetUp() override {
@@ -1965,7 +1920,7 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
                             "refused: "
                          << run.out;
   std::string env = Log(".env");
-  // One invocation per part, all with the landing variable, and all naming
+  // One invocation per part, and all naming
   // --test_summary=short (a lane's own rc may say terse, which prints no line
   // for a passing test); the tagged b_test is reported by the local part and
   // not the remote one, the untagged a_test the reverse.
@@ -1976,16 +1931,6 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
     // The whole output keeps INFO lines, so no run may name --announce_rc: it
     // would print ~/.bazelrc's BuildBuddy key header there.
     EXPECT_THAT(line, Not(HasSubstr("--announce_rc")));
-    EXPECT_TRUE(absl::StartsWith(line, "1 "))
-        << "a part or a check ran without the landing variable: " << env;
-  }
-  // Only AFTER holds a landing lock: the cheap checks before it (the
-  // gated-files, subjects and weakens tools) ran without the variable.
-  std::string cheap = ReadOrEmpty(cheap_);
-  EXPECT_NE(cheap, "");
-  for (std::string_view line : absl::StrSplit(cheap, '\n', absl::SkipEmpty())) {
-    EXPECT_TRUE(absl::EndsWith(line, " unset"))
-        << "a cheap check ran with the landing variable: " << cheap;
   }
   EXPECT_THAT(Part(kRemoteFilter), HasSubstr("//x:a_test"))
       << "the remote part did not run a_test";
@@ -2076,18 +2021,14 @@ TEST_F(SplitAfterTest, AFailureInEitherPartRefusesAndTheOtherPartStillRuns) {
   Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
 }
 
-// With --local there is one invocation of the tree, with no filter and the
-// landing lane: nothing is split. A deferred range runs its remote part alone,
-// with no landing lane.
+// With --local there is one invocation of the tree, with no filter: nothing is
+// split. A deferred range runs its remote part alone.
 TEST_F(SplitAfterTest, LocalAndDeferredRangesAreNotSplit) {
   ForgetLogs();
   Expect(0, "PASSED", {"--local", base_, "HEAD"});
   std::string env = Log(".env");
   EXPECT_EQ(CountLines(env, "every_test"), 1u);
   EXPECT_THAT(env, Not(HasSubstr("test_tag_filters")));
-  for (std::string_view line : absl::StrSplit(env, '\n', absl::SkipEmpty())) {
-    EXPECT_TRUE(absl::StartsWith(line, "1 ")) << "--local split the tree";
-  }
   MakeDeferredBase();
   Branch("split_deferred", deferred_base_);
   Append("test/qemu/run-qemu.sh", "# one\n");
@@ -2138,11 +2079,9 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
        {"FAKE_NRE", "//x:b_test"},
        {"FAKE_LINES", summary}});
   ASSERT_EQ(run.code, 0) << "a range with slow tests was refused: " << run.out;
-  // The wrapper's wait for admission is inside the tool builds' time, and the
-  // gate cannot see it, so the line says so.
   for (std::string_view stage :
-       {"tools built \\(with any wait for admission\\)", "range checks",
-        "AFTER remote part", "AFTER local part", "tree checks", "total"}) {
+       {"tools built", "range checks", "AFTER remote part", "AFTER local part",
+        "tree checks", "total"}) {
     EXPECT_THAT(run.out, ::testing::ContainsRegex(absl::StrCat(
                              "history gate: time: ", stage, " [0-9]+ s")))
         << "no time line for " << stage;

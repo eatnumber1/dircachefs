@@ -22,19 +22,6 @@
 # come from.
 # shrink-only: bars:1 prefix=gap:
 
-# The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
-# formal/README.md, "The gate model"): the coverage client of a pre-merge run
-# (spawn() in bazel_gate.py) emits no trace events, so a signal at pc "reaped"
-# (where=cancel, forwarded, queued) is outside GateTrace.tla. It is a note and
-# not a gap line, because a row with a model and a trace spec may not have one.
-bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
-
-# gate_queue.py: the order in which bazel_gate.py's claims reach admission
-# (the ticket queue and lands-waiting). formal/gate_order.tla models it; the
-# flocks themselves are formal/gate.tla's.
-gate_queue | tools/agents/gate_queue.py | formal/gate_order.tla | -
-gap: gate_queue | gate_queue.py emits no events a *Trace.tla replays: its waits stutter in formal/gate.tla's trace, and //tools/agents:gate_queue_test and //tools/agents:bazel_gate_test check the order with real flocks and processes (a GateOrderTrace would need the queue's events in bazel_gate's trace)
-
 # premerge.py: the pre-merge record of a lane's passing run, consulted by the
 # merge gate.
 premerge | tools/agents/premerge.py | - | -

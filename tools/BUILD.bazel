@@ -1386,14 +1386,9 @@ cc_test(
         ":unchanged_lines",
         ":weakens_tool",
         "//:.github/workflows/ci.yml",
-        "//tools/agents:bazel_gate.py",
-        "//tools/agents:gate_queue.py",
-        "//tools/agents:premerge.py",
-        "//tools/agents:test_graph.py",
         "githooks/reference-transaction",
     ],
     env = {
-        "BAZEL_GATE_PY": "$(rootpath //tools/agents:bazel_gate.py)",
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "COMMIT_SUBJECTS": "$(rootpath :commit_subjects)",
         "FIXTURE": "$(rootpath :history_gate_fixture)",
@@ -3861,70 +3856,6 @@ cc_test(
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
-)
-
-# The trace validation of the Bazel gate (formal/README.md, "Trace validation
-# of the gate"): what TLC's answer for each trace means, and the tool that runs
-# the gate's tests and TLC (formal/trace.bzl's tla_gate_trace_test).
-cc_library(
-    name = "gate_trace_validate",
-    testonly = True,
-    srcs = ["gate_trace_validate.cc"],
-    hdrs = ["gate_trace_validate.h"],
-    deps = [
-        "//dcfs:status",
-        "//dcfs/testonly:files",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_binary(
-    name = "gate_trace_validate_tool",
-    testonly = True,
-    srcs = ["gate_trace_validate_main.cc"],
-    visibility = ["//formal:__pkg__"],
-    deps = [
-        ":gate_trace_validate",
-        "//dcfs:status",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-qemu_cc_test(
-    name = "gate_trace_validate_test",
-    size = "small",
-    srcs = ["gate_trace_validate_test.cc"],
-    deps = [
-        ":gate_trace_validate",
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-py_test(
-    name = "gate_trace_validate_progress_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["gate_trace_validate_progress_test.py"],
-    data = [":gate_trace_validate_tool"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # The trace validation of a QEMU guest run (formal/README.md, "Trace

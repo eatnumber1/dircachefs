@@ -9,19 +9,6 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The gate and the module it imports, run as `python3 -I bazel_gate.py bazel
-# ...` by //tools:test_first_tool, which has them as data: the gate it runs is
-# the one of the checkout it was built in.
-exports_files(
-    [
-        "bazel_gate.py",
-        "gate_queue.py",
-        "premerge.py",
-        "test_graph.py",
-    ],
-    visibility = ["//tools:__pkg__"],
-)
-
 # The test graph of the build and the label of a changed file: what the
 # coverage step of the gate asks for the tests a change reaches.
 py_library(
@@ -64,8 +51,7 @@ py_test(
     name = "bazel_gate_test",
     size = "small",
     timeout = "short",
-    # About 100 tests start subprocesses: 73 s in one process on the host
-    # (F1109). The test honours TEST_TOTAL_SHARDS (load_tests).
+    # The test honours TEST_TOTAL_SHARDS (load_tests).
     shard_count = 4,
     srcs = [
         "bazel_gate_test.py",
@@ -75,8 +61,6 @@ py_test(
     ],
     main = "bazel_gate_test.py",
     imports = ["testonly"],
-    # //formal:trace_gate_test runs this test with the gate's trace on.
-    visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":bash_guard_lib",
@@ -84,21 +68,9 @@ py_test(
     ],
 )
 
-py_test(
-    name = "gate_queue_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["gate_queue_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":bazel_gate_lib"],
-)
-
 py_library(
     name = "bazel_gate_lib",
-    srcs = [
-        "bazel_gate.py",
-        "gate_queue.py",
-    ],
+    srcs = ["bazel_gate.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # test_graph's TestGraph: the affected tests of the coverage step are its

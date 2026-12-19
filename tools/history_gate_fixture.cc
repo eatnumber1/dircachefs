@@ -2,8 +2,8 @@
 // The programs the self-check of the history gate puts in place of its tools
 // (tools/history_gate_test.cc), by the name it is run as:
 
-//   weakens_tool, gated_files_tool, grows_tool, commit_subjects: log the
-//     landing variable it ran with to $FIXTURE_LOG, then run
+//   weakens_tool, gated_files_tool, grows_tool, commit_subjects: log their
+//     name to $FIXTURE_LOG, then run
 //     $FIXTURE_DIR/NAME, unless
 //     $FIXTURE_CRASH names it (exit 5, no verdict) or $FIXTURE_HANG does (it
 //     writes its pid to the fifo $FIXTURE_FIFO and never ends);
@@ -76,10 +76,7 @@ int Tool(std::string_view name, const Environment &environment,
          const std::vector<std::string> &argv) {
   std::string log = Get(environment, "FIXTURE_LOG");
   if (!log.empty()) {
-    Append(log, absl::StrCat(
-                    name, " ",
-                    Get(environment, "DCFS_BAZEL_GATE_LANDING", "unset"), "\n"))
-        .IgnoreError();
+    Append(log, absl::StrCat(name, "\n")).IgnoreError();
   }
   if (Get(environment, "FIXTURE_CRASH") == name) return kNoVerdict;
   if (Get(environment, "FIXTURE_HANG") == name) {
