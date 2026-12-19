@@ -150,7 +150,7 @@ toolchain reaches `runtime_libs`. What remains:
   Bazel's genrules and `sh_test`s need a shell and coreutils anyway.
 - **The python-build-standalone interpreter** of `rules_python`: Bazel fetches
   it, so it is pinned, but it is a binary that runs on the host's glibc. It
-  runs `extract.py` and `apk.py`.
+  runs `extract.py`.
 - Fetching: `rules_distroless` (the Debian rootfs of `third_party/debian`)
   runs the host's `tar` and `grep` in its repository rules; `@dcfs_llvm`
   itself uses neither (Bazel and `extract.py` unpack the archives).

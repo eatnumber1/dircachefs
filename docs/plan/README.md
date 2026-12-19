@@ -106,10 +106,9 @@ what follows. Phase entries retain the scope and prerequisites.
 ## Queue (russ, 2026-10-19: "Yes I approve proposal 2 as a whole.")
 
 **Follow-up rows** are ordered in [ranking.tsv](ranking.tsv), one row id
-per line, highest priority first (row F1282). What it orders, who writes
-it (the rules foreman, on a new order from russ or Main, and the
-break-glass binary) and what reads it are in principles 1, 9, 10 and 11
-of the [scheduling principles](/docs/rules/process/scheduling-principles.md).
+per line, highest priority first (row F1282). The scheduling principles
+file that once said who writes it and what reads it
+(`docs/rules/process/scheduling-principles.md`) was deleted.
 
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records

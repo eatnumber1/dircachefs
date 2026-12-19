@@ -51,5 +51,3 @@ What is here:
 On a re-pin, `lists_test` names what differs. Copy the new values: `SRC` and
 `TESTSRC` as `$(TOP)/` paths without the prefix (`SRC` less the generated files,
 which go in `GENERATED_SRC`), and the flags as the Makefile expands them.
-The group list of the guest test (`test/qemu/guest/sqlite_groups.txt`) is
-regenerated too (slice 2).

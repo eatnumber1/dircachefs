@@ -8,7 +8,7 @@ cases are the standard kernel test suite for exactly those semantics. This
 pin builds the 29 of the 44 candidates whose asserts are about lock calls
 (the MAP table below classifies each from its source: 29 LOCK, 15 OUT OF
 SCOPE); the verdicts are recorded, not judged (the guest runner's header),
-and F1131's catalogue is the foreman's. The tests run as separate processes
+and F1131 holds the lock catalogue. The tests run as separate processes
 in a QEMU guest through dcfs on ext4 for now, so each is a statically
 linked `testonly` binary, like the other guest test programs.
 
@@ -164,8 +164,8 @@ The 44 fcntl and flock candidates at the pin's tag 20260930, classified
 from each case's source: the LOCK cases are built and run by
 `//test/qemu:ltp_locks_test_ext4`; the OUT OF SCOPE cases are listed here,
 not built (a fcntl case whose asserts are not about lock calls). The
-verdicts are recorded, not judged (the guest runner's header): F1131's
-catalogue is the foreman's.
+verdicts are recorded, not judged (the guest runner's header): F1131
+holds the lock catalogue.
 
 | Case | Verdict | Why |
 |---|---|---|
@@ -216,8 +216,8 @@ catalogue is the foreman's.
 
 The lock cases assert F1131's lock semantics, one line per item: the item,
 the LTP test that covers it, what the test asserts (read from its source),
-and the gaps LTP does not cover (named here, not written: the foreman
-decides whether a gap needs a test of this repository's own).
+and the gaps LTP does not cover (named here, not written: a gap may need a test of this
+repository's own).
 
 - **(b) F_GETLK reports the holder's `l_type` and `l_pid`** (the POSIX
   holder's pid; -1 for an OFD lock): fcntl05 (F_GETLK on an unlocked file
