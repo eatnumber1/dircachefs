@@ -9,12 +9,13 @@
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/refusal.h"
+#include "tools/refusal_testonly.h"
 
 namespace dcfs {
 namespace {
 
 using ::testing::ElementsAre;
-using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Pair;
 using ::testing::UnorderedElementsAre;
@@ -26,25 +27,35 @@ TEST(CheckTreeChecksList, ACompleteSuiteIsClean) {
 }
 
 TEST(CheckTreeChecksList, ATreeWideTestMissingFromTheSuiteIsNamed) {
-  std::vector<std::string> problems = CheckTreeChecksList(
-      {"//tools:a_test", "//dcfs:new_users_test"}, {"//tools:a_test"});
-  ASSERT_THAT(problems, testing::SizeIs(1));
-  EXPECT_THAT(problems[0], HasSubstr("//dcfs:new_users_test"));
-  EXPECT_THAT(problems[0], HasSubstr("not in TREE_CHECKS"));
+  EXPECT_THAT(
+      TextsOfRealRules(CheckTreeChecksList(
+          {"//tools:a_test", "//dcfs:new_users_test"}, {"//tools:a_test"})),
+      ElementsAre(
+          "test //dcfs:new_users_test judges the whole tree and is not in "
+          "TREE_CHECKS (tools/BUILD.bazel), so //tools:tree_checks skips it; "
+          "fix: add //dcfs:new_users_test to TREE_CHECKS in "
+          "tools/BUILD.bazel; see tools/BUILD.bazel"));
 }
 
 TEST(CheckTreeChecksList, ASuiteEntryThatDoesNotMatchIsNamed) {
-  std::vector<std::string> problems = CheckTreeChecksList(
-      {"//tools:a_test"}, {"//tools:a_test", "//tools:unit_test"});
-  ASSERT_THAT(problems, testing::SizeIs(1));
-  EXPECT_THAT(problems[0], HasSubstr("//tools:unit_test"));
-  EXPECT_THAT(problems[0], HasSubstr("does not meet the criterion"));
+  EXPECT_THAT(
+      TextsOfRealRules(CheckTreeChecksList(
+          {"//tools:a_test"}, {"//tools:a_test", "//tools:unit_test"})),
+      ElementsAre(
+          "TREE_CHECKS lists //tools:unit_test, which does not meet the "
+          "criterion (it reads no genquery and no tree-wide filegroup, or is "
+          "no test of the tree); fix: remove //tools:unit_test from "
+          "TREE_CHECKS in tools/BUILD.bazel; see "
+          "tools/BUILD.bazel"));
 }
 
 TEST(CheckTreeChecksList, AnEntryNamedTwiceIsNamed) {
-  EXPECT_THAT(CheckTreeChecksList({"//tools:a_test"},
-                                  {"//tools:a_test", "//tools:a_test"}),
-              ElementsAre(HasSubstr("//tools:a_test twice")));
+  EXPECT_THAT(
+      TextsOfRealRules(CheckTreeChecksList(
+          {"//tools:a_test"}, {"//tools:a_test", "//tools:a_test"})),
+      ElementsAre("TREE_CHECKS lists //tools:a_test twice; fix: remove one of "
+                  "the two entries from TREE_CHECKS in tools/BUILD.bazel; see "
+                  "tools/BUILD.bazel"));
 }
 
 TEST(CheckTreeChecksList, AnEmptyTreeAndSuiteAreClean) {
@@ -219,11 +230,15 @@ TEST(TreeWideTests, ThreePackagesAreWideTwoAreNot) {
 TEST(CheckTreeWideTests, AWideTestInNeitherPlaceIsNamed) {
   TreeInputs tree =
       ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
-  std::vector<std::string> problems = CheckTreeWideTests(tree, {}, {});
-  ASSERT_THAT(problems, testing::SizeIs(1));
-  EXPECT_THAT(problems[0], HasSubstr("//t:chain_test"));
-  EXPECT_THAT(problems[0], HasSubstr("3 packages (//a, //b, //c)"));
-  EXPECT_THAT(problems[0], HasSubstr("not in TREE_CHECKS"));
+  EXPECT_THAT(
+      TextsOfRealRules(CheckTreeWideTests(tree, {}, {})),
+      ElementsAre(
+          "test //t:chain_test reaches the source files of 3 packages (//a, "
+          "//b, //c) and is not in TREE_CHECKS; fix: if its result depends on "
+          "files across the tree, add //t:chain_test to TREE_CHECKS "
+          "(tools/BUILD.bazel); if it reads only the files it names, narrow "
+          "its srcs and data to fewer than 3 packages; see "
+          "tools/BUILD.bazel"));
 }
 
 TEST(CheckTreeWideTests, AWideTestInTheSuiteIsClean) {
@@ -249,35 +264,50 @@ TEST(CheckTreeWideTests, ARowForATestBelowTheLineIsStale) {
   TreeInputs tree =
       ReadTreeInputs(Tree("//t:two_test", "py_test", {"//a:inner"}));
   EXPECT_THAT(
-      CheckTreeWideTests(tree, {}, {{"//t:two_test", "why"}}),
-      ElementsAre(HasSubstr("//t:two_test, which reaches 2 package(s)")));
+      TextsOfRealRules(CheckTreeWideTests(tree, {}, {{"//t:two_test", "why"}})),
+      ElementsAre("tools/tree_wide_tests.txt lists //t:two_test, which "
+                  "reaches 2 package(s), fewer than 3; fix: remove the row of "
+                  "//t:two_test from tools/tree_wide_tests.txt; see "
+                  "tools/tree_wide_tests.txt"));
 }
 
 TEST(CheckTreeWideTests, ARowForNoTestIsStale) {
   TreeInputs tree =
       ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
   EXPECT_THAT(
-      CheckTreeWideTests(tree, {"//t:chain_test"}, {{"//t:gone_test", "why"}}),
-      ElementsAre(HasSubstr("//t:gone_test, which is no test")));
+      TextsOfRealRules(CheckTreeWideTests(tree, {"//t:chain_test"},
+                                          {{"//t:gone_test", "why"}})),
+      ElementsAre("tools/tree_wide_tests.txt lists //t:gone_test, which is no "
+                  "test of the tree; fix: remove the row of //t:gone_test "
+                  "from tools/tree_wide_tests.txt; see "
+                  "tools/tree_wide_tests.txt"));
 }
 
 TEST(CheckTreeWideTests, ARowForATestInTheSuiteIsStale) {
   TreeInputs tree =
       ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
   EXPECT_THAT(
-      CheckTreeWideTests(tree, {"//t:chain_test"}, {{"//t:chain_test", "why"}}),
-      ElementsAre(HasSubstr("which is in TREE_CHECKS")));
+      TextsOfRealRules(CheckTreeWideTests(tree, {"//t:chain_test"},
+                                          {{"//t:chain_test", "why"}})),
+      ElementsAre("tools/tree_wide_tests.txt lists //t:chain_test, which is "
+                  "in TREE_CHECKS; fix: remove the row of //t:chain_test from "
+                  "tools/tree_wide_tests.txt; see "
+                  "tools/tree_wide_tests.txt"));
 }
 
 TEST(CheckTreeWideTests, AFilegroupIsNotATestWhateverItReaches) {
   TreeInputs tree =
       ReadTreeInputs(Tree("//t:two_test", "py_test", {"//a:inner"}));
-  EXPECT_THAT(CheckTreeWideTests(tree, {}, {{"//a:outer", "why"}}),
-              ElementsAre(HasSubstr("//a:outer, which is no test")));
+  EXPECT_THAT(
+      TextsOfRealRules(CheckTreeWideTests(tree, {}, {{"//a:outer", "why"}})),
+      ElementsAre("tools/tree_wide_tests.txt lists //a:outer, which is no "
+                  "test of the tree; fix: remove the row of //a:outer from "
+                  "tools/tree_wide_tests.txt; see "
+                  "tools/tree_wide_tests.txt"));
 }
 
 TEST(ReadTreeWideList, RowsAreLabelsWithReasonsAndCommentsAreSkipped) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   std::map<std::string, std::string> rows = ReadTreeWideList(
       "# header\n# shrink-only: bars:1\n   \n//a:x_test | reads two files\n"
       "//b:y_test|no space | and a bar\n",
@@ -289,11 +319,17 @@ TEST(ReadTreeWideList, RowsAreLabelsWithReasonsAndCommentsAreSkipped) {
 }
 
 TEST(ReadTreeWideList, ARowWithoutAReasonAndARowTwiceAreProblems) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   std::map<std::string, std::string> rows = ReadTreeWideList(
       "//a:x_test\n//b:y_test | why\n//b:y_test | again\n", &problems);
-  EXPECT_THAT(problems, ElementsAre(HasSubstr("//a:x_test has no reason"),
-                                    HasSubstr("//b:y_test twice")));
+  EXPECT_THAT(
+      TextsOfRealRules(problems),
+      ElementsAre("tools/tree_wide_tests.txt: //a:x_test has no reason; fix: "
+                  "write `//a:x_test | what it reads instead of the tree`; "
+                  "see tools/tree_wide_tests.txt",
+                  "tools/tree_wide_tests.txt lists //b:y_test twice; fix: "
+                  "remove one of the two rows; see "
+                  "tools/tree_wide_tests.txt"));
   EXPECT_THAT(rows, UnorderedElementsAre(Pair("//b:y_test", "why")));
 }
 

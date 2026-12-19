@@ -35,6 +35,7 @@
 #include "tools/commit_subjects.h"
 #include "tools/environment.h"
 #include "tools/process_runner.h"
+#include "tools/refusal.h"
 
 namespace {
 
@@ -104,11 +105,9 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
     messages = dcfs::ParseCommitMessages(text);
   }
   dcfs::ProcessRunner runner{std::string(path)};
-  std::vector<std::string> problems =
+  std::vector<dcfs::Refusal> problems =
       dcfs::CheckCommitMessages(messages, trailers, runner);
-  for (const std::string &problem : problems) {
-    absl::FPrintF(stderr, "%s\n", problem);
-  }
+  absl::FPrintF(stderr, "%s", dcfs::Report(problems));
   return problems.empty() ? 0 : 1;
 }
 

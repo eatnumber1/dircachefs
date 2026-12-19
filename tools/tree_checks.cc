@@ -16,33 +16,40 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
-std::vector<std::string> CheckTreeChecksList(
+std::vector<Refusal> CheckTreeChecksList(
     const std::vector<std::string> &matching,
     const std::vector<std::string> &suite) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   absl::flat_hash_set<std::string> matched(matching.begin(), matching.end());
   absl::flat_hash_set<std::string> listed;
   for (const std::string &label : suite) {
     if (!listed.insert(label).second) {
-      problems.push_back(
-          absl::StrCat("TREE_CHECKS lists ", label, " twice: remove one"));
+      problems.emplace_back(
+          Phrase("TREE_CHECKS lists ", label, " twice"),
+          Phrase("remove one of the two entries from TREE_CHECKS in "
+                 "tools/BUILD.bazel"),
+          Rule("tools/BUILD.bazel"));
     } else if (!matched.contains(label)) {
-      problems.push_back(absl::StrCat(
-          "TREE_CHECKS lists ", label,
-          ", which does not meet the criterion (it reads no genquery and no "
-          "tree-wide filegroup, or is no test of the tree): remove it"));
+      problems.emplace_back(
+          Phrase("TREE_CHECKS lists ", label,
+                 ", which does not meet the criterion (it reads no genquery "
+                 "and no tree-wide filegroup, or is no test of the tree)"),
+          Phrase("remove ", label, " from TREE_CHECKS in tools/BUILD.bazel"),
+          Rule("tools/BUILD.bazel"));
     }
   }
   for (const std::string &label : matching) {
     if (!listed.contains(label)) {
-      problems.push_back(
-          absl::StrCat(label,
-                       " judges the whole tree and is not in TREE_CHECKS "
-                       "(tools/BUILD.bazel), so //tools:tree_checks "
-                       "skips it: add it"));
+      problems.emplace_back(
+          Phrase("test ", label,
+                 " judges the whole tree and is not in TREE_CHECKS "
+                 "(tools/BUILD.bazel), so //tools:tree_checks skips it"),
+          Phrase("add ", label, " to TREE_CHECKS in tools/BUILD.bazel"),
+          Rule("tools/BUILD.bazel"));
     }
   }
   return problems;
@@ -182,7 +189,7 @@ std::set<std::string> TreeWideTests(const TreeInputs &inputs) {
 }
 
 std::map<std::string, std::string> ReadTreeWideList(
-    std::string_view contents, std::vector<std::string> *problems) {
+    std::string_view contents, std::vector<Refusal> *problems) {
   std::map<std::string, std::string> rows;
   for (std::string_view raw :
        absl::StrSplit(contents, '\n', absl::SkipEmpty())) {
@@ -194,51 +201,63 @@ std::map<std::string, std::string> ReadTreeWideList(
                            ? ""
                            : absl::StripAsciiWhitespace(line.substr(bar + 1)));
     if (reason.empty()) {
-      problems->push_back(absl::StrCat(
-          "tools/tree_wide_tests.txt: ", label,
-          " has no reason: write `label | what it reads instead of the tree`"));
+      problems->emplace_back(
+          Phrase("tools/tree_wide_tests.txt: ", label, " has no reason"),
+          Phrase("write `", label, " | what it reads instead of the tree`"),
+          Rule("tools/tree_wide_tests.txt"));
     } else if (!rows.emplace(label, reason).second) {
-      problems->push_back(absl::StrCat("tools/tree_wide_tests.txt lists ",
-                                       label, " twice: remove one"));
+      problems->emplace_back(
+          Phrase("tools/tree_wide_tests.txt lists ", label, " twice"),
+          Phrase("remove one of the two rows"),
+          Rule("tools/tree_wide_tests.txt"));
     }
   }
   return rows;
 }
 
-std::vector<std::string> CheckTreeWideTests(
+std::vector<Refusal> CheckTreeWideTests(
     const TreeInputs &inputs, const std::vector<std::string> &suite,
     const std::map<std::string, std::string> &listed) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   absl::flat_hash_set<std::string> in_suite(suite.begin(), suite.end());
   std::map<std::string, std::set<std::string>> reached = TestsReaching(inputs);
   for (const auto &[label, packages] : reached) {
     if (packages.size() >= kTreeWidePackages && !in_suite.contains(label) &&
         !listed.contains(label)) {
-      problems.push_back(absl::StrCat(
-          label, " reaches the source files of ", packages.size(),
-          " packages (", absl::StrJoin(packages, ", "),
-          ") and is not in TREE_CHECKS: if its result depends on files across "
-          "the tree, add it to TREE_CHECKS (tools/BUILD.bazel); if it reads "
-          "only the files it names, add `label | reason` to "
-          "tools/tree_wide_tests.txt"));
+      problems.emplace_back(
+          Phrase("test ", label, " reaches the source files of ",
+                 packages.size(), " packages (", absl::StrJoin(packages, ", "),
+                 ") and is not in TREE_CHECKS"),
+          Phrase("if its result depends on files across the tree, add ", label,
+                 " to TREE_CHECKS (tools/BUILD.bazel); if it reads only the "
+                 "files it names, narrow its srcs and data to fewer than ",
+                 kTreeWidePackages, " packages"),
+          Rule("tools/BUILD.bazel"));
     }
   }
   for (const auto &row : listed) {
     const std::string &label = row.first;
     auto test = reached.find(label);
     if (test == reached.end()) {
-      problems.push_back(absl::StrCat("tools/tree_wide_tests.txt lists ", label,
-                                      ", which is no test of the tree: "
-                                      "remove the row"));
+      problems.emplace_back(Phrase("tools/tree_wide_tests.txt lists ", label,
+                                   ", which is no test of the tree"),
+                            Phrase("remove the row of ", label,
+                                   " from tools/tree_wide_tests.txt"),
+                            Rule("tools/tree_wide_tests.txt"));
     } else if (test->second.size() < kTreeWidePackages) {
-      problems.push_back(absl::StrCat("tools/tree_wide_tests.txt lists ", label,
-                                      ", which reaches ", test->second.size(),
-                                      " package(s), fewer than ",
-                                      kTreeWidePackages, ": remove the row"));
+      problems.emplace_back(
+          Phrase("tools/tree_wide_tests.txt lists ", label, ", which reaches ",
+                 test->second.size(), " package(s), fewer than ",
+                 kTreeWidePackages),
+          Phrase("remove the row of ", label,
+                 " from tools/tree_wide_tests.txt"),
+          Rule("tools/tree_wide_tests.txt"));
     } else if (in_suite.contains(label)) {
-      problems.push_back(
-          absl::StrCat("tools/tree_wide_tests.txt lists ", label,
-                       ", which is in TREE_CHECKS: remove the row"));
+      problems.emplace_back(Phrase("tools/tree_wide_tests.txt lists ", label,
+                                   ", which is in TREE_CHECKS"),
+                            Phrase("remove the row of ", label,
+                                   " from tools/tree_wide_tests.txt"),
+                            Rule("tools/tree_wide_tests.txt"));
     }
   }
   return problems;

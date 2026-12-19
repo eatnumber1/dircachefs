@@ -156,7 +156,9 @@ TEST_F(CommitSubjectsTest, AMessagesSubjectIsAtMost72Columns) {
   RejectsMessage(
       absl::StrCat(kPrefix, Filler(kMaxColumns - kPrefix.size() + 1)), trailer,
       absl::StrCat("subject is 73 columns (max 72): abc1234 26.13: ",
-                   Filler(kMaxColumns - kPrefix.size() + 1)));
+                   Filler(kMaxColumns - kPrefix.size() + 1),
+                   "; fix: shorten the subject to at most 72 columns; see "
+                   "docs/rules/style/commit-subject.md\n"));
 }
 
 // A 73-column body line fails and is named by its number; the same width is
@@ -169,7 +171,10 @@ TEST_F(CommitSubjectsTest, ABodyLineIsAtMost72Columns) {
       "26.13: short",
       absl::StrCat("Para one.\n", Filler(kMaxColumns + 1), "\n\n", kNoCoAuthor),
       absl::StrCat("body line 2 is 73 columns (max 72): abc1234 ",
-                   Filler(kMaxColumns + 1)));
+                   Filler(kMaxColumns + 1),
+                   "; fix: wrap the line at 72 columns, or indent it if it "
+                   "quotes a capture byte for byte; see "
+                   "docs/rules/style/commit-body.md\n"));
 }
 
 // Exempt body lines: a URL, a quote, an indented block, a tab block.
@@ -192,9 +197,12 @@ TEST_F(CommitSubjectsTest, AKnownKeyOutsideTheFinalTrailerBlockIsRefused) {
         "26.13: short",
         absl::StrCat("Did the work.\n\n", key, ": a value\n\nMore text.\n\n",
                      kNoCoAuthor),
-        absl::StrCat(key,
-                     ": starts a line outside the final trailer block; move "
-                     "it into the last paragraph: abc1234 26.13: short"));
+        absl::StrCat("trailer ", key,
+                     ": starts a line outside the final trailer block: "
+                     "abc1234 26.13: short; fix: move the `",
+                     key,
+                     ":` line into the last paragraph; see "
+                     "docs/rules/style/commit-body.md\n"));
     AcceptsMessage("26.13: short",
                    absl::StrCat("Did the work.\n\nMore text.\n\n", key,
                                 ": a value\n", kNoCoAuthor));
@@ -207,13 +215,13 @@ TEST_F(CommitSubjectsTest, ASpaceBeforeTheColonDoesNotHideAKey) {
   RejectsMessage(
       "26.13: short",
       absl::StrCat("Did the work.\n\nWeakens : a value\n\n", kNoCoAuthor),
-      "Weakens: starts a line outside the final trailer block");
+      "trailer Weakens: starts a line outside the final trailer block");
   RejectsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\nRuss-approved: a\n\nMore "
                               "text.\n\nRuss-approved : b\n",
                               kNoCoAuthor),
-                 "Russ-approved: starts a line outside the final trailer "
-                 "block");
+                 "trailer Russ-approved: starts a line outside the final "
+                 "trailer block");
   AcceptsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\nMore text.\n\nWeakens : a "
                               "value\n",
@@ -233,8 +241,8 @@ TEST_F(CommitSubjectsTest, CoAuthoredByIsOneOfTheKeys) {
   RejectsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\n", kClaude,
                               "\n\nReviewed-By: someone\n", kNoCoAuthor),
-                 "Co-Authored-By: starts a line outside the final trailer "
-                 "block");
+                 "trailer Co-Authored-By: starts a line outside the final "
+                 "trailer block");
 }
 
 // A key inside a line, or an indented one, is prose.
@@ -248,15 +256,12 @@ TEST_F(CommitSubjectsTest, AKeyInsideALineOrIndentedIsProse) {
 // A missing Co-Authored-By trailer fails on an agent commit (a Claude-Session
 // line or an agents: subject) and is fine once the trailer is there.
 TEST_F(CommitSubjectsTest, AMissingCoAuthorTrailerFailsOnAnAgentCommit) {
-  RejectsMessage("26.13: short", absl::StrCat("Did the work.\n\n", kSession),
-                 "missing Co-Authored-By trailer in the final trailer block: "
-                 "abc1234 26.13: short");
   RejectsMessage(
       "26.13: short", absl::StrCat("Did the work.\n\n", kSession),
       "missing Co-Authored-By trailer in the final trailer block: abc1234 "
       "26.13: short; fix: name the model that wrote the commit, as "
       "`Co-Authored-By: Name <address>`; `Co-Authored-By: N/A` only "
-      "if none did; see docs/rules/process/coauthor-trailer.md");
+      "if none did; see docs/rules/style/commit-body.md\n");
   AcceptsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\n", kClaude, "\n", kSession));
 }
@@ -322,8 +327,12 @@ TEST_F(CommitSubjectsTest, EveryCommitNamesItsCoAuthor) {
 TEST_F(CommitSubjectsTest, AMalformedCoAuthorValueIsRefused) {
   constexpr std::string_view kReason =
       "malformed Co-Authored-By value: abc1234 26.13: short";
-  RejectsMessage("26.13: short", "Did the work.\n\nCo-Authored-By: Jane Doe",
-                 kReason);
+  RejectsMessage(
+      "26.13: short", "Did the work.\n\nCo-Authored-By: Jane Doe",
+      "malformed Co-Authored-By value: abc1234 26.13: short (want N/A or "
+      "Name <address>): Jane Doe; fix: write "
+      "`Co-Authored-By: Name <address>`, or `Co-Authored-By: N/A` if no "
+      "model wrote the commit; see docs/rules/style/commit-body.md\n");
   RejectsMessage("26.13: short", "Did the work.\n\nCo-Authored-By: N/A (human)",
                  kReason);
   RejectsMessage("26.13: short",
@@ -382,7 +391,10 @@ TEST_F(CommitSubjectsTest, AFailingGitIsReportedAsSuch) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
   std::string path = absl::StrCat(fake_bin, ":", std::getenv("PATH"));
   RejectsMessage("agents: short", absl::StrCat("Did the work.\n\n", kClaude),
-                 "git interpret-trailers failed: abc1234 agents: short",
+                 "git interpret-trailers failed: abc1234 agents: short; fix: "
+                 "check that `git interpret-trailers --parse` runs here and "
+                 "that /tmp is writable, then check the commit again; see "
+                 "docs/rules/style/commit-body.md\n",
                  {{"PATH", path}});
 }
 

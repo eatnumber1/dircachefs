@@ -5,8 +5,8 @@
 # result. One line each, checked by //tools:tree_checks_tree_test:
 #   label | what it reads instead of the tree
 # A line whose test is gone, is in TREE_CHECKS, or reaches fewer than three
-# packages is stale and fails the test; a test at three or more with no line
-# and not in TREE_CHECKS fails it too. Do not add a line for a new test: if its
+# packages is stale and fails the test, as does a label on two lines; a test at
+# three or more with no line and not in TREE_CHECKS fails it too. Do not add a line for a new test: if its
 # result depends on files across the tree, put it in TREE_CHECKS; if not, give
 # it fewer packages' files.
 # shrink-only: bars:1

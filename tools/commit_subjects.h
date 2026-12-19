@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "tools/command_runner.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -25,13 +26,13 @@ struct CommitMessage {
   std::string body;  // the lines after the subject, possibly empty
 };
 
-// The problems of the columns of `message`, one line each.
-std::vector<std::string> CheckCommitColumns(const CommitMessage &message);
+// The refusals for the columns of `message`.
+std::vector<Refusal> CheckCommitColumns(const CommitMessage &message);
 
-// The problems of the trailers of `message`: git's own reading of its final
+// The refusals for the trailers of `message`: git's own reading of its final
 // trailer block (git-interpret-trailers(1)) is asked of `runner`.
-std::vector<std::string> CheckCommitTrailers(const CommitMessage &message,
-                                             CommandRunner &runner);
+std::vector<Refusal> CheckCommitTrailers(const CommitMessage &message,
+                                         CommandRunner &runner);
 
 // Splits NUL-terminated records, each `HASH<TAB>SUBJECT`, a newline and the
 // body (as `git log -z --format='%h%x09%B'` prints them).
@@ -40,8 +41,8 @@ std::vector<CommitMessage> ParseCommitMessages(std::string_view text);
 // One message per line, `HASH<TAB>SUBJECT`: no body.
 std::vector<CommitMessage> ParseCommitLog(std::string_view text);
 
-// Every problem of `messages`; with `trailers`, their trailers too.
-std::vector<std::string> CheckCommitMessages(
+// Every refusal for `messages`; with `trailers`, for their trailers too.
+std::vector<Refusal> CheckCommitMessages(
     const std::vector<CommitMessage> &messages, bool trailers,
     CommandRunner &runner);
 

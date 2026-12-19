@@ -994,6 +994,7 @@ cc_library(
     hdrs = ["commit_subjects.h"],
     deps = [
         ":command_runner",
+        ":refusal",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "@absl//absl/status",
@@ -1010,6 +1011,7 @@ cc_binary(
         ":commit_subjects_lib",
         ":environment",
         ":process_runner",
+        ":refusal",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1017,6 +1019,26 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# That each refusal of commit_subjects_lib cites a file of the tree.
+cc_test(
+    name = "commit_subjects_rules_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["commit_subjects_rules_test.cc"],
+    data = [
+        "//:docs/rules/style/commit-body.md",
+        "//:docs/rules/style/commit-subject.md",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":commit_subjects_lib",
+        ":refusal_testonly",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -4029,7 +4051,7 @@ py_test(
 
 # TREE_CHECKS is that set, kept complete by :tree_checks_tree_test: a test
 # that meets the criterion and is not listed fails it, as does an entry that
-# does not meet it or is gone (tools/tree_checks.h).
+# does not meet it or is gone, or a test listed twice (tools/tree_checks.h).
 TREE_CHECKS = [
     "//formal:dcfs_modules_test",
     "//formal/spec_check:spec_check_test",
@@ -4125,11 +4147,47 @@ genrule(
     cmd = "printf '%s\\n' " + " ".join(TREE_CHECKS) + " > $@",
 )
 
+# The refusal of a check tool (refusal.h): what is wrong, how to fix it and
+# the file that states the rule (F1618).
+cc_library(
+    name = "refusal",
+    srcs = ["refusal.cc"],
+    hdrs = ["refusal.h"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_library(
+    name = "refusal_testonly",
+    testonly = True,
+    srcs = ["refusal_testonly.cc"],
+    hdrs = ["refusal_testonly.h"],
+    deps = [
+        ":refusal",
+        "//dcfs:syscalls",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "refusal_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["refusal_test.cc"],
+    data = ["refusal.h"],
+    deps = [
+        ":refusal",
+        ":refusal_testonly",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "tree_checks_lib",
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
     deps = [
+        ":refusal",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
     ],
@@ -4140,7 +4198,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tree_checks_test.cc"],
+    # The files its refusals cite (refusal_testonly.h).
+    data = [
+        "BUILD.bazel",
+        "tree_wide_tests.txt",
+    ],
     deps = [
+        ":refusal",
+        ":refusal_testonly",
         ":tree_checks_lib",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -4166,6 +4231,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":refusal",
         ":test_environment",
         ":tree_checks_lib",
         "//dcfs/testonly:files",

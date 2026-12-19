@@ -2904,7 +2904,10 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   after it (row F1364). Every commit, human or agent, has a
   `Co-Authored-By` line in its final trailer block (russ, 2026-12-10); a
   human commit with no co-author writes `Co-Authored-By: N/A`. Its value
-  is `N/A` or `Name <address>`. `//tools:commit_subjects` checks
+  is `N/A` or `Name <address>`. The trailer keys `Weakens`,
+  `Russ-approved`, `Local-tests-deferred` and `Co-Authored-By` are read from
+  the final trailer block only, so one that starts a line elsewhere is
+  refused by `//tools:commit_subjects`. `//tools:commit_subjects` checks
   that line in the final trailer block, as
   `git interpret-trailers --parse` reads it, and accepts other trailers
   beside it, a `Claude-Session:` line at any width and any other within

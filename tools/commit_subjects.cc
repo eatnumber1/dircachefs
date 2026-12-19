@@ -19,6 +19,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "tools/command_runner.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {
@@ -86,20 +87,27 @@ bool IsCoAuthor(std::string_view value) {
 
 }  // namespace
 
-std::vector<std::string> CheckCommitColumns(const CommitMessage &message) {
-  std::vector<std::string> problems;
+std::vector<Refusal> CheckCommitColumns(const CommitMessage &message) {
+  std::vector<Refusal> problems;
   if (message.subject.size() > kMaxCommitColumns) {
-    problems.push_back(absl::StrCat("subject is ", message.subject.size(),
-                                    " columns (max ", kMaxCommitColumns,
-                                    "): ", message.hash, " ", message.subject));
+    problems.emplace_back(
+        Phrase("subject is ", message.subject.size(), " columns (max ",
+               kMaxCommitColumns, "): ", message.hash, " ", message.subject),
+        Phrase("shorten the subject to at most ", kMaxCommitColumns,
+               " columns"),
+        Rule("docs/rules/style/commit-subject.md"));
   }
   size_t number = 0;
   for (std::string_view line : absl::StrSplit(message.body, '\n')) {
     ++number;
     if (ExemptFromWidth(line) || line.size() <= kMaxCommitColumns) continue;
-    problems.push_back(absl::StrCat("body line ", number, " is ", line.size(),
-                                    " columns (max ", kMaxCommitColumns,
-                                    "): ", message.hash, " ", line));
+    problems.emplace_back(
+        Phrase("body line ", number, " is ", line.size(), " columns (max ",
+               kMaxCommitColumns, "): ", message.hash, " ", line),
+        Phrase("wrap the line at ", kMaxCommitColumns,
+               " columns, or indent it if it quotes a capture byte for "
+               "byte"),
+        Rule("docs/rules/style/commit-body.md"));
   }
   return problems;
 }
@@ -130,17 +138,18 @@ std::optional<std::string> ReadTrailers(const CommitMessage &message,
 
 // A known trailer key that starts a line outside the final trailer block is
 // ignored by the gate, which reads them from that block only.
-std::vector<std::string> CheckKeys(const CommitMessage &message,
-                                   std::string_view trailers,
-                                   std::string_view subject_line) {
-  std::vector<std::string> problems;
+std::vector<Refusal> CheckKeys(const CommitMessage &message,
+                               std::string_view trailers,
+                               std::string_view subject_line) {
+  std::vector<Refusal> problems;
   for (std::string_view key : kTrailerKeys) {
     if (CountKey(message.body, key) > CountKey(trailers, key)) {
-      problems.push_back(absl::StrCat(
-          key,
-          ": starts a line outside the final trailer block; move it into "
-          "the last paragraph: ",
-          subject_line));
+      problems.emplace_back(
+          Phrase("trailer ", key,
+                 ": starts a line outside the final trailer block: ",
+                 subject_line),
+          Phrase("move the `", key, ":` line into the last paragraph"),
+          Rule("docs/rules/style/commit-body.md"));
     }
   }
   return problems;
@@ -148,9 +157,9 @@ std::vector<std::string> CheckKeys(const CommitMessage &message,
 
 // Every commit needs a Co-Authored-By line in the final trailer block, and
 // each is N/A or `Name <address>`.
-std::vector<std::string> CheckCoAuthors(std::string_view trailers,
-                                        std::string_view subject_line) {
-  std::vector<std::string> problems;
+std::vector<Refusal> CheckCoAuthors(std::string_view trailers,
+                                    std::string_view subject_line) {
+  std::vector<Refusal> problems;
   bool found = false;
   for (std::string_view line : absl::StrSplit(trailers, '\n')) {
     if (!absl::StartsWithIgnoreCase(line, "co-authored-by:")) continue;
@@ -158,35 +167,42 @@ std::vector<std::string> CheckCoAuthors(std::string_view trailers,
     std::string_view value = line.substr(line.find(':') + 1);
     while (!value.empty() && IsSpace(value.front())) value.remove_prefix(1);
     if (value == "N/A" || IsCoAuthor(value)) continue;
-    problems.push_back(
-        absl::StrCat("malformed Co-Authored-By value: ", subject_line,
-                     " (want N/A or Name <address>): ", value));
+    problems.emplace_back(
+        Phrase("malformed Co-Authored-By value: ", subject_line,
+               " (want N/A or Name <address>): ", value),
+        Phrase("write `Co-Authored-By: Name <address>`, or "
+               "`Co-Authored-By: N/A` if no model wrote the commit"),
+        Rule("docs/rules/style/commit-body.md"));
   }
   if (!found) {
-    problems.push_back(
-        absl::StrCat("missing Co-Authored-By trailer in the final trailer "
-                     "block: ",
-                     subject_line,
-                     "; fix: name the model that wrote the commit, as "
-                     "`Co-Authored-By: Name <address>`; `Co-Authored-By: N/A` "
-                     "only if none did; see "
-                     "docs/rules/process/coauthor-trailer.md"));
+    problems.emplace_back(
+        Phrase("missing Co-Authored-By trailer in the final trailer block: ",
+               subject_line),
+        Phrase("name the model that wrote the commit, as "
+               "`Co-Authored-By: Name <address>`; `Co-Authored-By: N/A` "
+               "only if none did"),
+        Rule("docs/rules/style/commit-body.md"));
   }
   return problems;
 }
 
 }  // namespace
 
-std::vector<std::string> CheckCommitTrailers(const CommitMessage &message,
-                                             CommandRunner &runner) {
+std::vector<Refusal> CheckCommitTrailers(const CommitMessage &message,
+                                         CommandRunner &runner) {
   std::string subject_line = absl::StrCat(message.hash, " ", message.subject);
   std::optional<std::string> trailers = ReadTrailers(message, runner);
   if (!trailers.has_value()) {
-    return {absl::StrCat("git interpret-trailers failed: ", subject_line)};
+    std::vector<Refusal> failed;
+    failed.emplace_back(
+        Phrase("git interpret-trailers failed: ", subject_line),
+        Phrase("check that `git interpret-trailers --parse` runs here and "
+               "that /tmp is writable, then check the commit again"),
+        Rule("docs/rules/style/commit-body.md"));
+    return failed;
   }
-  std::vector<std::string> problems =
-      CheckKeys(message, *trailers, subject_line);
-  for (std::string &problem : CheckCoAuthors(*trailers, subject_line)) {
+  std::vector<Refusal> problems = CheckKeys(message, *trailers, subject_line);
+  for (Refusal &problem : CheckCoAuthors(*trailers, subject_line)) {
     problems.push_back(std::move(problem));
   }
   return problems;
@@ -226,16 +242,16 @@ std::vector<CommitMessage> ParseCommitLog(std::string_view text) {
   return messages;
 }
 
-std::vector<std::string> CheckCommitMessages(
+std::vector<Refusal> CheckCommitMessages(
     const std::vector<CommitMessage> &messages, bool trailers,
     CommandRunner &runner) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   for (const CommitMessage &message : messages) {
-    for (std::string &problem : CheckCommitColumns(message)) {
+    for (Refusal &problem : CheckCommitColumns(message)) {
       problems.push_back(std::move(problem));
     }
     if (!trailers) continue;
-    for (std::string &problem : CheckCommitTrailers(message, runner)) {
+    for (Refusal &problem : CheckCommitTrailers(message, runner)) {
       problems.push_back(std::move(problem));
     }
   }

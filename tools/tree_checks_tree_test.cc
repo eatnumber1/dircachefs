@@ -18,11 +18,11 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/refusal.h"
 #include "tools/test_environment.h"
 #include "tools/tree_checks.h"
 
@@ -60,8 +60,8 @@ TEST(TreeChecks, TheSuiteIsEveryWholeTreeTest) {
       matching.push_back(label);
     }
   }
-  std::vector<std::string> problems = CheckTreeChecksList(matching, suite);
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  std::vector<Refusal> problems = CheckTreeChecksList(matching, suite);
+  EXPECT_THAT(problems, IsEmpty()) << Report(problems);
   EXPECT_GT(named, 10u);
 }
 
@@ -89,12 +89,12 @@ TEST(TreeChecks, TheInputsDoNotNameTheCheckout) {
 
 TEST(TreeChecks, ATestOfThreePackagesIsInTheSuiteOrListedWithAReason) {
   TreeInputs tree = ReadTreeInputs(Contents("TREE_TEST_INPUTS"));
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   std::map<std::string, std::string> listed =
       ReadTreeWideList(Contents("WIDE_LIST"), &problems);
   absl::c_copy(CheckTreeWideTests(tree, Lines("SUITE"), listed),
                std::back_inserter(problems));
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  EXPECT_THAT(problems, IsEmpty()) << Report(problems);
   // The tree is read: its tests are in the graph, and so are the wide ones.
   EXPECT_GT(TestsReaching(tree).size(), 1000u);
   EXPECT_GT(TreeWideTests(tree).size(), 10u);

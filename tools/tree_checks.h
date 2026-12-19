@@ -15,13 +15,15 @@
 #include <string_view>
 #include <vector>
 
+#include "tools/refusal.h"
+
 namespace dcfs {
 
-// One problem per label of `matching` (the tests that meet the criterion)
+// One refusal per label of `matching` (the tests that meet the criterion)
 // that `suite` (the tests the suite names) lacks, one per label of `suite`
 // that is not in `matching` (it was removed, renamed, or no longer reads the
 // whole tree), and one per label `suite` names twice.
-std::vector<std::string> CheckTreeChecksList(
+std::vector<Refusal> CheckTreeChecksList(
     const std::vector<std::string> &matching,
     const std::vector<std::string> &suite);
 
@@ -81,12 +83,12 @@ std::set<std::string> TreeWideTests(const TreeInputs &inputs);
 // comment line), label to reason. A row with no reason, or a label twice, is
 // a line of `problems`.
 std::map<std::string, std::string> ReadTreeWideList(
-    std::string_view contents, std::vector<std::string> *problems);
+    std::string_view contents, std::vector<Refusal> *problems);
 
 // One problem per tree-wide test that is in neither `suite` (the labels of
 // TREE_CHECKS) nor `listed`, and per row of `listed` that is no test, is in
 // the suite, or reaches fewer packages than the line.
-std::vector<std::string> CheckTreeWideTests(
+std::vector<Refusal> CheckTreeWideTests(
     const TreeInputs &inputs, const std::vector<std::string> &suite,
     const std::map<std::string, std::string> &listed);
 
