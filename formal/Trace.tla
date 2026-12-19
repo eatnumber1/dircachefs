@@ -668,7 +668,13 @@ T_RenamePhase1Absent ==
     /\ Matches(E, {})
 
 T_BeginShutdown == Ev("shutdown") /\ BeginShutdown /\ Matches(E, {})
-T_StopSync == Ev("stop_sync") /\ StopSync /\ Matches(E, {})
+\* (F1442: over a stopped backing filesystem the snapshot line is no model
+\* step; its failure, "stop_fail", is StopSyncFails.)
+T_StopSync ==
+    /\ Ev("stop_sync")
+    /\ IF StopFailsSync
+       THEN Stutter /\ l' = l + 1 /\ UNCHANGED okey
+       ELSE StopSync /\ Matches(E, {})
 T_StopClear == Ev("stop_clear") /\ StopClear /\ Matches(E, {})
 T_StopCkpt == Ev("checkpoint") /\ StopCkpt /\ Matches(E, {})
 T_StopFlag == Ev("clean") /\ StopFlag /\ Matches(E, {})
@@ -680,13 +686,16 @@ T_Crash == Ev("crash") /\ Crash /\ Matches(E, {})
 T_BackingStop ==
     /\ Ev("backing_stop") /\ BackingStop(E.flag) /\ Matches(E, {})
 \* F1442: the clean shutdown's sync point failed over the stopped backing
-\* filesystem; the process exits, and the next one's first line says the
-\* run did not end clean (T_ExitedUnclean).
-T_StopSyncFails == Ev("stop_sync") /\ StopSyncFails /\ Matches(E, {})
+\* filesystem (the recorder's "stop_fail" line); the process exits, and the
+\* next one's first line says the run did not end clean (T_ExitedUnclean).
+T_StopSyncFails == Ev("stop_fail") /\ StopSyncFails /\ Matches(E, {})
 \* The crash line of a start after a run that exited without the
-\* clean-shutdown flag, the model's daemon being down already.
+\* clean-shutdown flag, the model's daemon being down already. Only after
+\* such a run: a crash line after StopFlag recorded the flag is no step of
+\* the model's (//formal:trace_crash_after_clean_test).
 T_ExitedUnclean ==
-    /\ Ev("crash") /\ mode = "down" /\ Stutter /\ l' = l + 1
+    /\ Ev("crash") /\ mode = "down" /\ ~dbCur.clean
+    /\ Stutter /\ l' = l + 1
     /\ UNCHANGED okey
 \* F1442: the administrator's remount of the stopped backing filesystem and
 \* then the start, with nothing between that dcfs sees (it is down).

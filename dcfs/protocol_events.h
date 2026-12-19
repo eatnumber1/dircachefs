@@ -734,6 +734,10 @@ class ProtocolEvents {
   virtual void CacheMadeDurable(Context &ctx) {}
   // FinishRun's clean_shutdown = 1 committed. Model: StopFlag.
   virtual void CleanShutdownRecorded(Context &ctx) {}
+  // F1442: a FS_IOC_SHUTDOWN dcfs forwarded (DirCacheFS::Ioctl) stopped the
+  // backing filesystem, with the caller's `flag` (kShutdownDefault,
+  // kShutdownLogflush or kShutdownNologflush). Model: BackingStop.
+  virtual void BackingStopped(Context &ctx, uint32_t flag) {}
 
   // --- Steps the model does not have ---------------------------------
 

@@ -223,6 +223,9 @@ class Observers final : public ProtocolEvents {
   void CleanShutdownRecorded(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->CleanShutdownRecorded(ctx);
   }
+  void BackingStopped(Context &ctx, uint32_t flag) override {
+    for (ProtocolEvents *o : observers_) o->BackingStopped(ctx, flag);
+  }
   void OutOfBandChange(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->OutOfBandChange(ctx, id);
   }

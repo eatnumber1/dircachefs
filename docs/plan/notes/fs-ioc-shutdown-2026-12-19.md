@@ -165,10 +165,29 @@ reasons:
   change it between syscall entry and `get_user` too, so that race is the
   caller's own.
 
-`process_vm_readv` would do the same job, but the test kernels leave
-`CROSS_MEMORY_ATTACH` off (`third_party/linux/required_options.txt`), and
-/proc is how dcfs already learns about its callers. The read goes through
-`//dcfs:syscalls`, like every other syscall.
+Correction (2026-12-19, the review of the forward): dcfs reads the flag
+with `process_vm_readv(2)`, not `/proc/<tid>/mem`. The /proc read uses
+`FOLL_FORCE` (`fs/proc/base.c:mem_rw`), so it reads a `PROT_NONE` page:
+a privileged caller whose pointer is in a guard page gets `EFAULT`
+natively and stops nothing, but a forced read there finds zeros and
+stops the backing filesystem. `process_vm_readv` pins without
+`FOLL_FORCE` (`mm/process_vm_access.c:process_vm_rw_single_vec`, v6.12
+and v7.3-rc7), so it reads what the caller may read; the guest kernels
+gained `CONFIG_CROSS_MEMORY_ATTACH` (the need `cross_memory_attach`) for
+it. The read goes through `//dcfs:syscalls`. A kernel without the
+option answers `ENOSYS`; dcfs then answers the ioctl `ENOTTY`, as before
+the forward, and logs one WARNING in the run: the option is needed for
+this ioctl alone, never to run.
+
+A second correction (2026-12-19, the review of the fixes): dcfs reads
+the caller's memory only for a caller that holds `CAP_SYS_ADMIN`, as the
+backing checks the capability before it reads the flag. Any other
+caller's flag goes down as a null pointer and gets the backing's `EPERM`.
+Reading first let any user stall dcfs, which serves on one thread: a
+pointer into a mapped file of the user's own FUSE filesystem makes
+`process_vm_readv` fault the page in, and that server need never answer.
+The residual: a caller with `CAP_SYS_ADMIN` can still do that. The FUSE
+change of row F1635, which would copy the argument in, removes it.
 
 The order of errors must match the backing's. Every backing checks
 `capable(CAP_SYS_ADMIN)` before `get_user`, so `EPERM` comes before

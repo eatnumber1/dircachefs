@@ -1877,6 +1877,49 @@ Step 23.4.
   root sets without `CAP_SYS_RESOURCE`, refused where natively it is not
   (`ARootOutsideDcfsPidNamespaceSetsFlagsWithoutCapSysResource`; "Caller
   credentials", rule 2).
+- **Stopping the backing filesystem** (row F1442; russ, 2026-12-11: "For
+  filesystem shutdown on a dcfs mount, yes I want it. Behave like the
+  backing."; the design is `docs/plan/notes/fs-ioc-shutdown-2026-12-19.md`):
+  `FS_IOC_SHUTDOWN` (xfstests' `godown`) is forwarded on the object's
+  descriptor as the caller, with its capabilities as for a trim
+  (`StopFilesystemFd`): `CAP_SYS_ADMIN` is the one check. Its number says
+  `_IOR`, so FUSE sends the server the caller's pointer alone, with no input
+  (`kernel_facts_test.cc:FuseShutdownFactsTest`); dcfs reads the flag at it
+  in the caller's memory with `process_vm_readv(2)` (russ, 2026-12-19:
+  "Read the caller's memory"; `FuseRequest::ReadCallerMemory`), which it
+  may because the caller waits in the call for the reply, and sends that
+  flag unchanged. The caller's memory is read only for a caller that holds
+  `CAP_SYS_ADMIN`, as the backing would check it first: any other caller's
+  flag goes down unread, as a null pointer, and the backing answers
+  `EPERM` (a read may fault in a page of a filesystem that never answers,
+  and dcfs serves on one thread). `process_vm_readv` reads only what the
+  caller itself may read (no `FOLL_FORCE`: `mm/process_vm_access.c`,
+  Linux v6.12 and v7.3-rc7; `kernel_facts_test.cc:ProcessVmReadvFactsTest`),
+  where
+  `/proc/<tid>/mem` would force its way into a `PROT_NONE` page whose
+  native `get_user` faults. A flag the caller could not read (nothing
+  there, a page it may not read, a flag that runs off its memory) goes down
+  as a null pointer, so the backing filesystem answers as it does natively
+  for a bad pointer (`EPERM` before `EFAULT`, `ENOTTY` where it has no such
+  ioctl: btrfs before Linux 7.1) and stops nothing; a caller that cannot be
+  read at all (no such task, or a security module refusing the daemon's
+  ptrace access, as Yama's `ptrace_scope` 3 does) gets that read's error.
+  The guest kernels have `CONFIG_CROSS_MEMORY_ATTACH` for it (the need
+  `cross_memory_attach`). On a kernel without it a privileged caller's
+  `FS_IOC_SHUTDOWN` is answered `ENOTTY`, as before dcfs forwarded it, with
+  one WARNING in the run naming the option, and an unprivileged caller's
+  still gets the backing's `EPERM` (`AShutdownWithoutProcessVmReadvIsEnotty`);
+  dcfs needs the option for this ioctl alone. A privileged caller can still
+  stall dcfs, which serves on one thread, through a pointer into memory of a
+  filesystem that does not answer the fault; row F1635's FUSE change, which
+  would copy the argument in, removes that. The reply carries
+  no bytes, so the caller's u32 stays as it was, as natively
+  (`dir_cache_fs_test`, `AShutdownGoesToTheBackingWithTheCallersOwnFlag` and
+  the three tests after it; `kernel_facts_shutdown_test.cc` pins the
+  native answers). Then dcfs is over a crashed backing filesystem ("A
+  crashed backing filesystem", under "Power loss and recovery"), with the
+  stop at a request boundary; `shutdown_through_dcfs_test` pins it. Row
+  F1635 is the FUSE change that would carry the flag.
 - **Writable opens and the flags.** The backing filesystem decides at open
   time whether a file may be written (immutable, append-only, a read-only
   filesystem), and the kernel's check on the FUSE side does not see those

@@ -151,6 +151,21 @@ each flavour of the ioctl; on the pre-12.6 code its "recrash" scenario, a
 daemon crash and a re-read before a `nologflush` shutdown, served a name the
 backing filesystem had lost).
 
+A stop sent through dcfs ("Stopping the backing filesystem", under
+"Ioctls"; row F1442) lands between two requests, since dcfs serves one at a
+time: no mutation of dcfs's is between its phase 1 and its phase 3 then,
+and a sync point either finished before it or runs after it and fails. What
+the dirty set covers is what a crash at that instant may lose, and the
+remount gives the next start the state the stop left
+(`formal/dcfs_steps.tla`, `BackingStop`, `Remount`; `StopSafe`,
+`NoClearWhileStopped`). Native ext4 and xfs differ after a stop: ext4
+answers a stat of an inode it holds and xfs fails it with `EIO`
+(`kernel_facts_shutdown_test.cc`, `AStatAfterAStopFailsOnlyOnXfs`); dcfs,
+whose cache and the kernel's answer it, is ext4's there (russ,
+2026-12-19: "As today"). The administrator unmounts dcfs, mounts the
+backing filesystem again and starts dcfs; the daemon logs the stop at
+WARNING.
+
 **A filesystem that went read-only by itself** after an error (btrfs's
 transaction abort; ext4's `errors=remount-ro`, which Linux 6.15 marks
 `emergency_ro`) still shows changes its disk never got. btrfs answers

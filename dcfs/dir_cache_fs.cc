@@ -54,6 +54,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/ioctl_requests.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/libfuse_capabilities.h"
 #include "dcfs/metadata_cache.h"
@@ -4702,14 +4703,22 @@ enum class IoctlEffect {
   // caller, so that the backing filesystem's own check of CAP_SYS_ADMIN
   // decides as natively.
   kAddressesFilesystem,
+  // F1442: stops the backing filesystem (FS_IOC_SHUTDOWN), as
+  // kAddressesFilesystem goes, with the flag the caller's memory holds at
+  // the request's pointer. Nothing dcfs records changes: what the stop
+  // costs the backing filesystem is what a crash at that instant costs it,
+  // which the dirty set already covers, and the sync points that follow
+  // fail (formal/dcfs_steps.tla's BackingStop, StopSafe).
+  kStopsFilesystem,
 };
 
-// The ioctls Ioctl forwards (FITRIM and the label: russ, 2026-12-11,
-// "Behave like the backing"). Their arguments are plain buffers, framed by
-// the kernel from their _IOC direction and size (fs/fuse/ioctl.c:
+// The ioctls Ioctl forwards (FITRIM, the label and FS_IOC_SHUTDOWN: russ,
+// 2026-12-11, "Behave like the backing"). Their arguments are plain buffers,
+// framed by the kernel from their _IOC direction and size (fs/fuse/ioctl.c:
 // fuse_do_ioctl; Linux v6.12 and v7.3-rc7; docs/design.md, "Ioctls" and
-// "Discard and the label", has each one's). `same_in_compat`: the layout is
-// the same for a 32-bit caller (three __u64, a char array), so its ioctl is
+// "Discard and the label", has each one's), which leaves FS_IOC_SHUTDOWN's
+// flag out (StopBacking reads it). `same_in_compat`: the layout is the same
+// for a 32-bit caller (three __u64, a char array, a u32), so its ioctl is
 // forwarded as it is.
 struct ForwardedIoctl {
   unsigned int cmd;
@@ -4741,14 +4750,17 @@ constexpr ForwardedIoctl kForwardedIoctls[] = {
     {.cmd = FS_IOC_SETFSLABEL,
      .effect = IoctlEffect::kAddressesFilesystem,
      .same_in_compat = true},
+    {.cmd = static_cast<unsigned int>(kFsIocShutdown),
+     .effect = IoctlEffect::kStopsFilesystem,
+     .same_in_compat = true},
 };
 
 }  // namespace
 
 absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
-                               unsigned int cmd, fuse_file_info *fi,
-                               unsigned int flags, std::string_view in,
-                               size_t out_size) {
+                               unsigned int cmd, uint64_t arg,
+                               fuse_file_info *fi, unsigned int flags,
+                               std::string_view in, size_t out_size) {
   const InodeId id = static_cast<InodeId>(ino);
   if (IsStub(id)) return RefuseStub(req, id, "ioctl", ENOTTY);
   const ForwardedIoctl *forwarded = nullptr;
@@ -4790,6 +4802,9 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(std::string out, IoctlFd(fd, cmd, in, out_size));
     return req.ReplyIoctl(0, out);
+  }
+  if (forwarded->effect == IoctlEffect::kStopsFilesystem) {
+    return StopBacking(req, fd, arg);
   }
   if (forwarded->effect == IoctlEffect::kAddressesFilesystem) {
     // As the caller, with the capabilities /proc shows for it, root's
@@ -4890,6 +4905,64 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // or not: the kernel's inode is the same).
   DropKernelAttrs(std::to_array({id}), "Ioctl");
   return req.ReplyIoctl(0, *out);
+}
+
+absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
+                                     uint64_t arg) {
+  ASSIGN_OR_RETURN(Credentials caller,
+                   req.CallerWithItsCapabilities(opts_.proc_dir));
+  // The flag, read where the caller's pointer points (FUSE sends no input:
+  // the command is _IOR; kernel_facts_test.cc:FuseShutdownFactsTest), and
+  // only for a caller that holds CAP_SYS_ADMIN, as the backing checks it
+  // before it reads the flag (kernel_facts_shutdown_test.cc). Any other
+  // caller's flag goes down unread, as a null pointer, and the backing
+  // answers EPERM: a read may fault in a page of a filesystem that never
+  // answers, and dcfs serves on one thread. The caller waits in the ioctl,
+  // so its memory is the call's.
+  std::optional<uint32_t> sent;
+  if (caller.capabilities.Has(CAP_SYS_ADMIN)) {
+    uint32_t flag = 0;
+    absl::Status read = req.ReadCallerMemory(
+        arg, std::span<char>(reinterpret_cast<char *>(&flag), sizeof(flag)));
+    // A kernel without CONFIG_CROSS_MEMORY_ATTACH has no process_vm_readv:
+    // dcfs cannot read the flag, so it does not forward the ioctl, and
+    // answers what it answered before it forwarded it, ENOTTY.
+    if (StatusToErrno(read) == ENOSYS) {
+      if (!no_process_vm_readv_logged_) {
+        no_process_vm_readv_logged_ = true;
+        LOG(WARNING) << "FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no "
+                        "process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH), "
+                        "with which dcfs reads the caller's flag; logged once "
+                        "per run";
+      }
+      return req.ReplyErrno(ENOTTY);
+    }
+    // A memory that cannot be read at all (no such task, or a security
+    // module refuses dcfs's ptrace access to it) replies that error (russ,
+    // 2026-12-19). A flag the caller could not read itself (nothing mapped
+    // there, a page it may not read, a flag that runs off its memory) goes
+    // down as a null pointer, whose answer is the backing filesystem's own
+    // for a bad pointer, and stops nothing (StopFilesystemFd).
+    if (!read.ok() && !absl::IsOutOfRange(read)) return read;
+    if (read.ok()) sent = flag;
+  }
+  BackingCall("StopFilesystemFd");
+  ASSIGN_OR_RETURN(int result, StopFilesystemFd(caller, fd, sent));
+  // No bytes: natively nothing is written to the caller's u32
+  // (fs/fuse/ioctl.c:fuse_do_ioctl copies only what the reply carries).
+  RETURN_IF_ERROR(req.ReplyIoctl(result, ""));
+  // Replied already: the failure is returned for the request's log and its
+  // end (fuse_ops.cc's Serve), not to be sent again.
+  if (result != 0) return ErrnoToStatus(-result, "ioctl");
+  // A null pointer never stops (StopFilesystemFd), so a success had a flag.
+  RET_CHECK(sent.has_value()) << "a stop with no flag succeeded";
+  ctx_.events->BackingStopped(ctx_, *sent);
+  LOG(WARNING) << "FS_IOC_SHUTDOWN (flag " << *sent
+               << ") stopped the backing filesystem: dcfs serves what it has "
+                  "cached and fails what reaches the backing until it is "
+                  "unmounted, the backing filesystem mounted again and dcfs "
+                  "started again";
+  return absl::OkStatus();
 }
 
 absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,

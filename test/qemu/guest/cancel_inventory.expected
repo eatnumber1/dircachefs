@@ -57,11 +57,11 @@ asan | start-after-crash-500-dirty | ms | 120
 asan | disk0-read | requests | 1
 asan | disk0-read | bytes | 4096
 asan | disk1-read | requests | 1409
-asan | disk1-read | bytes | 28670976
+asan | disk1-read | bytes | 28683264
 asan | disk2-read | requests | 3217
 asan | disk2-read | bytes | 13166592
-asan | disk1-write | requests | 809
-asan | disk1-write | bytes | 95035392
+asan | disk1-write | requests | 806
+asan | disk1-write | bytes | 95064064
 asan | disk1-flush | requests | 204
 asan | disk1-flush | bytes | 0
 asan | disk2-write | requests | 1879

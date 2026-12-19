@@ -387,7 +387,7 @@ enum class RootCapabilities {
   // The daemon's: every call but those below.
   kTheDaemons,
   // Its own: the calls whose one check is the caller's capability (FITRIM and
-  // a label set: FilesystemIoctlFd).
+  // a label set: FilesystemIoctlFd; FS_IOC_SHUTDOWN: StopFilesystemFd).
   kItsOwn,
   // The daemon's, but CAP_SYS_RESOURCE only if its own holds it: an
   // FS_IOC_SETFLAGS (FlagsSetFd), whose ownership and immutable checks the
@@ -1767,6 +1767,18 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
             .result = done.ok() ? 0 : -StatusToErrno(done.status()),
             .out = std::string(buf.data(), out_size)};
       });
+}
+
+absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
+                                     const FileDescriptor &fd,
+                                     std::optional<uint32_t> flag) {
+  return AsCallerRaising(caller, CapabilitySet(), RootCapabilities::kItsOwn,
+                         [&]() -> absl::StatusOr<int> {
+                           absl::StatusOr<int> done =
+                               BackingIoctl<kFsIocShutdown>(
+                                   fd, flag.has_value() ? &*flag : nullptr);
+                           return done.ok() ? 0 : -StatusToErrno(done.status());
+                         });
 }
 
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {

@@ -28,6 +28,7 @@
 #include "dcfs/proc_status.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
@@ -325,6 +326,28 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
   }
   caller.capabilities = *capabilities;
   return caller;
+}
+
+absl::Status FuseRequest::ReadCallerMemory(uint64_t address,
+                                           std::span<char> out) const {
+  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  // Its one caller reads only for a caller /proc showed CAP_SYS_ADMIN for
+  // (DirCacheFS::StopBacking), which a pid-0 caller never is
+  // (CallerWithItsCapabilities vouches for none of its capabilities).
+  std::optional<pid_t> pid = CallerPid(*fuse_req_ctx(*req_));
+  RET_CHECK(pid.has_value()) << "no thread to read: pid 0";
+  absl::StatusOr<size_t> n = syscalls::process_vm_readv(*pid, out, address);
+  if (!n.ok() && StatusToErrno(n.status()) == EFAULT) {
+    return OutOfRangeErrorBuilder() << "nothing readable at " << address
+                                    << " in thread " << *pid << "'s memory";
+  }
+  RETURN_IF_ERROR(n.status());
+  if (*n != out.size()) {
+    return OutOfRangeErrorBuilder()
+           << "only " << *n << " of " << out.size() << " bytes readable at "
+           << address << " in thread " << *pid << "'s memory";
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid(

@@ -120,6 +120,16 @@ class FuseRequest {
                                                         uid_t file_uid,
                                                         gid_t file_gid) const;
 
+  // F1442: `out.size()` bytes at `address` in the memory of the requesting
+  // thread, with syscalls::process_vm_readv (which reads only what the
+  // thread may), for an ioctl whose argument FUSE sends as a pointer alone.
+  // The thread waits for the reply (fs/fuse/dev.c:request_wait_answer, Linux
+  // v7.3-rc7), so its memory is the call's. OUT_OF_RANGE where it does not
+  // hold all of `out` there (EFAULT, a short count); else the read's error
+  // (ESRCH, EPERM, ENOSYS). The request must name a thread (not pid 0).
+  // Does not consume the request; must be called before a Reply*.
+  absl::Status ReadCallerMemory(uint64_t address, std::span<char> out) const;
+
   // Fills in a fuse_entry_param from `attr` and replies with it.
   absl::Status ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
                           const struct stat &attr, absl::Duration attr_timeout,

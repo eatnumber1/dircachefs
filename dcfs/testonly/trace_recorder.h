@@ -185,6 +185,7 @@ class TraceRecorder final : public ProtocolEvents {
   void ShutdownBegin(Context &ctx) override;
   void Checkpointed(Context &ctx) override;
   void CleanShutdownRecorded(Context &ctx) override;
+  void BackingStopped(Context &ctx, uint32_t flag) override;
 
   void OutOfBandChange(Context &ctx, Ino id) override;
   void InodeForgetting(Context &ctx, Ino id) override;
@@ -391,6 +392,10 @@ class TraceRecorder final : public ProtocolEvents {
   std::vector<Frame> frames_;
   std::map<Ino, Dir> dirs_;
   bool shutdown_ = false;
+  // F1442: a stop of the backing filesystem through dcfs was seen
+  // (BackingStopped): a shutdown's sync point that fails after it is the
+  // model's StopSyncFails ("stop_fail"), not a trace's end.
+  bool backing_stopped_ = false;
   int64_t line_ = 0;
   const char *cause_ = "";  // the callback being handled, for the lines
   int64_t callbacks_ = 0;   // callbacks handled so far

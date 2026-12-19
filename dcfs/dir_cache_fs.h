@@ -267,16 +267,13 @@ class DirCacheFS : private Bookkeeping {
                      fuse_file_info &fi);
 
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
-  // dir_cache_fs.cc): the fileattr ones (chattr/lsattr), FS_IOC_GETVERSION,
-  // FITRIM and the label's. A flag set is a mutation of the object's
-  // attributes, made as the caller, after which the kernel's cached
-  // attributes of `ino` are dropped (Context::kernel_cache); FITRIM and the
-  // label address the backing filesystem, made as the caller with no effect
-  // on anything dcfs records. Anything else: ENOTTY. (FICLONE, FICLONERANGE
-  // and FIDEDUPERANGE never arrive: the VFS handles them itself, and FUSE
-  // has no remap_file_range.)
+  // dir_cache_fs.cc's kForwardedIoctls, which says what each one is to dcfs:
+  // the fileattr ones, FS_IOC_GETVERSION, FITRIM and the label's, and
+  // FS_IOC_SHUTDOWN, whose flag is read at `arg` in the caller's memory).
+  // Anything else: ENOTTY. (FICLONE, FICLONERANGE and FIDEDUPERANGE never
+  // arrive: the VFS handles them itself, and FUSE has no remap_file_range.)
   absl::Status Ioctl(FuseRequest &req, fuse_ino_t ino, unsigned int cmd,
-                     fuse_file_info *fi, unsigned int flags,
+                     uint64_t arg, fuse_file_info *fi, unsigned int flags,
                      std::string_view in, size_t out_size);
 
   // Step 23.4. O_TMPFILE: an unnamed file in `parent`'s backing directory,
@@ -372,6 +369,10 @@ class DirCacheFS : private Bookkeeping {
                                absl::FunctionRef<absl::Status()> handler);
 
  private:
+  // Ioctl's FS_IOC_SHUTDOWN (F1442) on `fd`, the object's descriptor, with
+  // the flag at `arg` in the caller's memory.
+  absl::Status StopBacking(FuseRequest &req, const FileDescriptor &fd,
+                           uint64_t arg);
   // Bookkeeping, over the members below.
   std::optional<uint64_t> Lookups(Ino id) const override;
   size_t LookupEntries() const override { return lookups_.size(); }
@@ -1263,6 +1264,9 @@ class DirCacheFS : private Bookkeeping {
   absl::flat_hash_set<std::string> mountpoints_logged_;
   // The stubs whose refusal RefuseStub has logged in this run.
   absl::flat_hash_set<InodeId> stubs_logged_;
+  // F1442: whether StopBacking has said, in this run, that the kernel has no
+  // process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH), once.
+  bool no_process_vm_readv_logged_ = false;
 
   // An O_PATH descriptor on the root of each stub dcfs has handed out
   // (PinnedRootStat; formal/subvol_pins.tla): writes inside a subvolume

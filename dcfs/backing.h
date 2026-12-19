@@ -377,6 +377,20 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
                                               std::string_view in,
                                               size_t out_size);
 
+// F1442: FS_IOC_SHUTDOWN of the filesystem of `fd` as `caller`, with its
+// capabilities as FilesystemIoctlFd's are (CAP_SYS_ADMIN is the one check,
+// which FUSE does not make: fs/ext4/ioctl.c:ext4_ioctl_shutdown,
+// fs/xfs/xfs_ioctl.c:xfs_file_ioctl, fs/btrfs/ioctl.c:btrfs_ioctl_shutdown,
+// Linux v7.3-rc7), with `flag`, or with a null pointer for a flag the
+// caller's memory did not give: each filesystem checks the capability
+// before it reads the flag and stops nothing on a pointer it cannot read,
+// so it answers as it does natively for a bad pointer
+// (kernel_facts_shutdown_test.cc). The backing's answer: 0 or its -errno;
+// an error Status is dcfs's own (the switch).
+absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
+                                     const FileDescriptor &fd,
+                                     std::optional<uint32_t> flag);
+
 // An unnamed regular file in the already-open directory `parent_fd`
 // (openat(".", O_TMPFILE | O_RDWR), plus O_EXCL if `flags` has it, which
 // makes it unlinkable), as `caller` (its owner, group, umask and default

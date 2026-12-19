@@ -286,7 +286,6 @@ dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fuse_ops.cc|Forget|const_local_value|1
 dcfs/fuse_ops.cc|ForgetMulti|const_local_value|1
-dcfs/fuse_ops.cc|Ioctl|misc-unused-parameters|1
 dcfs/fuse_ops.cc|Link|const_local_value|1
 dcfs/fuse_ops.cc|LogRequest|const_local_value|2
 dcfs/fuse_ops.cc|Serve|const_local_value|1

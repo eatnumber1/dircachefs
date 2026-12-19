@@ -90,6 +90,10 @@ inline absl::StatusBuilder ResourceExhaustedErrorBuilder(
     absl::SourceLocation loc = absl::SourceLocation::current()) {
   return absl::StatusBuilder(absl::StatusCode::kResourceExhausted, loc);
 }
+inline absl::StatusBuilder OutOfRangeErrorBuilder(
+    absl::SourceLocation loc = absl::SourceLocation::current()) {
+  return absl::StatusBuilder(absl::StatusCode::kOutOfRange, loc);
+}
 
 absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status);
 

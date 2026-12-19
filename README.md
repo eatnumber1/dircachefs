@@ -95,6 +95,13 @@ The repository carries forward the history of a 2023 experiment called
   serves that file's reads and writes itself, as it does on a kernel that
   never grants passthrough; then nothing can stack on dcfs either
   (`docs/design.md`, "The stack depth dcfs declares").
+  Optional: `CONFIG_CROSS_MEMORY_ATTACH` (`process_vm_readv(2)`), needed
+  only to forward `FS_IOC_SHUTDOWN` (dcfs reads the caller's flag with
+  it). Without it a privileged caller's `FS_IOC_SHUTDOWN` is answered
+  `ENOTTY` and nothing else changes (`docs/design.md`, "Stopping the
+  backing filesystem"). Yama's `ptrace_scope` 3, or another security
+  module, can refuse even root's `process_vm_readv`; a privileged caller
+  then gets `EPERM`.
 - **A backing filesystem that supports file handles
   (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
   btrfs are all tested (step 5.2: every e2e test runs on all three). ext4
@@ -1070,6 +1077,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
 | WARNING `fusectl is not mounted at ... skipped ...` | See "Limitations". |
+| WARNING `FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH) ...` | The kernel lacks the option dcfs reads a shutdown's flag with; the ioctl is not forwarded. Build the kernel with it to forward `FS_IOC_SHUTDOWN`; nothing else needs it. |
 | WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | ext4 may show stale blocks of a file after a crash, and recovery can keep a commit the crash had lost. Mount it `data=ordered`, or move `dcfs.cache_db`. |
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
 | WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `dcfs.cache_db` to one of them. |

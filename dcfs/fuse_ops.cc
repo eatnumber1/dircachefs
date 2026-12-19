@@ -434,7 +434,7 @@ void Ioctl(fuse_req_t req, fuse_ino_t ino, unsigned int cmd, void *arg,
          .ioctl_arg = ioctl_arg},
         [&](DirCacheFS &fs, FuseRequest &fr) {
           return fs.Ioctl(
-              fr, ino, cmd, fi, flags,
+              fr, ino, cmd, reinterpret_cast<uint64_t>(arg), fi, flags,
               std::string_view(static_cast<const char *>(in_buf), in_bufsz),
               out_bufsz);
         });

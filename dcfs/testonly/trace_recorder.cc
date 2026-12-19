@@ -28,6 +28,7 @@
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
@@ -887,6 +888,14 @@ void TraceRecorder::SyncEnd(Context &ctx, const absl::Status &status) {
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kSync);
   Frame frame = std::move(frames_.back());
   frames_.pop_back();
+  // F1442: the clean shutdown's sync point over a stopped backing
+  // filesystem fails, and FinishRun returns (formal/dcfs_steps.tla's
+  // StopSyncFails).
+  if (shutdown_ && backing_stopped_ && !status.ok()) {
+    for (auto &[dir, state] : dirs_) {
+      if (!state.dead) Emit(ctx, dir, nullptr, "stop_fail");
+    }
+  }
   Close(ctx, frame, status,
         [&](const Req &) { return FrameEnd("a sync point", status); });
   After(ctx);
@@ -1708,6 +1717,23 @@ void TraceRecorder::CleanShutdownRecorded(Context &ctx) {
   Enter("CleanShutdownRecorded");
   for (auto &[dir, state] : dirs_) {
     if (!state.dead) Emit(ctx, dir, nullptr, "clean");
+  }
+  After(ctx);
+}
+
+void TraceRecorder::BackingStopped(Context &ctx, uint32_t flag) {
+  Enter("BackingStopped");
+  backing_stopped_ = true;
+  // The flag by its name in Trace.tla's T_BackingStop (BackingStop(flag));
+  // a stop succeeds with no other (the backing filesystem refuses one).
+  std::string_view name = "nologflush";
+  if (flag == kShutdownDefault) name = "default";
+  if (flag == kShutdownLogflush) name = "logflush";
+  for (auto &[dir, state] : dirs_) {
+    if (!state.dead) {
+      Emit(ctx, dir, nullptr, "backing_stop",
+           absl::StrCat(",\"flag\":", JsonStr(name)));
+    }
   }
   After(ctx);
 }
