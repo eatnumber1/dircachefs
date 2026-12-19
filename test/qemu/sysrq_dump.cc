@@ -63,6 +63,11 @@ constexpr int kCannotRun = 127;
 constexpr absl::Duration kNoDumpLimit = absl::Seconds(20);
 constexpr absl::Duration kBeforeLimit = absl::Seconds(10);
 
+// What the printer says on its socket once it has tried for a session of its
+// own.
+constexpr char kSessionMade = 0;
+constexpr char kSessionNotMade = 1;
+
 // Ctrl-A, the escape character of QEMU's console mux.
 constexpr char kMuxEscape = '\001';
 
@@ -175,8 +180,10 @@ void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
 }
 
 // Starts the printer of QEMU's state; the pair's first end is the watcher's
-// (closed to say the keys are done). Without one (a failure, logged) nothing
-// is printed.
+// (closed to say the keys are done). Returns when the printer has said, on
+// the pair, that it has its session (below): the kill at the limit must find
+// it there, and the keys that bring the limit's dump are sent after. Without
+// a printer (a failure, logged) nothing is printed.
 std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
                                            const FileDescriptor &parent_gone) {
   absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> done =
@@ -192,7 +199,19 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
   }
   if (*printer == 0) {
     done->first = FileDescriptor();
+    // A session of its own: it prints after QEMU has ended, and the signal
+    // that ends QEMU at the limit goes to the whole process group of the
+    // command (GNU timeout's way), so the printer in it would be gone before
+    // it wrote. The byte says it has the session, or (1) that it could not.
+    char outcome = syscalls::setsid().ok() ? kSessionMade : kSessionNotMade;
+    static_cast<void>(
+        syscalls::send(done->second, &outcome, 1, MSG_NOSIGNAL).ok());
     PrintQemuState(monitor, done->second, parent_gone);
+  }
+  absl::StatusOr<std::string> said = ReadAvailable(done->first);
+  if (!said.ok() || said->empty() || said->front() != kSessionMade) {
+    LOG(ERROR) << "sysrq: the printer of QEMU's state has no session of its "
+                  "own: the kill at the limit may take it";
   }
   return std::move(done->first);
 }

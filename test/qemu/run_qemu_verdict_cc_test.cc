@@ -74,6 +74,27 @@ if [ -f "$d/plant-at" ]; then
   ln -sf "$at" "$d/timed-out.at"
   : >"$d/timed-out"
 fi
+# QEMU's monitor, if the command line gives it as run-qemu.sh does (the
+# socket on descriptor 3) and the "monitor" file asks: the banner and a reply
+# to each of the three commands of a guest with no virtio-blk device
+# (qemu_monitor.h).
+case "$*" in
+*"-chardev socket,id=mon,fd=3 -mon chardev=mon"*)
+  if [ -f "$d/monitor" ]; then
+    (
+      printf 'QEMU fake monitor\r\n(qemu) ' >&3
+      for n in 1 2 3; do
+        read -r cmd <&3
+        case "$cmd" in
+        "info virtio") out="No VirtIO devices" ;;
+        *) out="fake: $cmd" ;;
+        esac
+        printf '%s\r\n%s\r\n(qemu) ' "$cmd" "$out" >&3
+      done
+    ) &
+  fi
+  ;;
+esac
 if [ -f "$d/stay" ]; then
   # The host's sysrq keys (each a BREAK, as Ctrl-A b, and a key) come on the
   # console's input, one after the kernel's reply to the one before; the fake
@@ -682,6 +703,33 @@ TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitPrintsItsTasksFirst) {
           .value_or("(unreadable)");
   EXPECT_THAT(log_text, testing::Not(testing::HasSubstr("sysrq: Show State")));
   EXPECT_THAT(log_text, testing::HasSubstr("MEM total="));
+}
+
+// A hung guest has QEMU's state printed in a real run of run-qemu.sh: its
+// command line gives the monitor on descriptor 3 (the fake serves it only so),
+// the printer is forked at the limit and the state is in the output though the
+// guest's last reply never comes, as a real dump's does not before the kill.
+// This covers the wiring and the printing, not the kill: the guest's busybox
+// timeout signals the command alone, where GNU's signals the whole group, so
+// that the printer's session is tested in pressure_probe_test
+// (TheStatePrinterIsInAProcessGroupOfItsOwn) and, with GNU's timeout, in
+// sysrq_hang_test's real run (its output has the QEMU-STATE lines).
+TEST_F(RunQemuVerdictTest,
+       AHangsQemuStateIsPrintedThoughTheLastReplyNeverCame) {
+  env_ = env_.With("TIMEOUT", "22");
+  Write("stay", "", false);
+  Write("monitor", "", false);
+  RemoveFile("reply-3");  // as a real dump's last reply, it never comes
+  Outcome outcome = UnitRun(kMemLine);
+  RemoveFile("stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("QEMU-STATE no virtio-blk device\n"))
+      << outcome.output;
+  EXPECT_THAT(
+      outcome.output,
+      testing::HasSubstr("QEMU-STATE info blockstats: fake: info blockstats\n"))
+      << outcome.output;
 }
 
 // The fake has the limit pass (the dumper's notes, "plant-at") at the byte of

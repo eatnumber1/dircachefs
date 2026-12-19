@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -688,6 +690,82 @@ TEST_F(SysrqAtTest, QemusStateIsNotPrintedWhereTheKeysLookForReplies) {
   EXPECT_EQ(absl::StripAsciiWhitespace(
                 ReadFileToString((work_ / "early").string()).value_or("?")),
             "0");
+}
+
+// The kill at the limit goes to the whole process group of the command, as GNU
+// `timeout` signals the group and not the command alone. The process that
+// prints QEMU's state after the guest has ended must therefore be in a group
+// of its own, or the kill takes it before it writes (a real hang's dump, whose
+// last reply came after the kill, had no QEMU-STATE). The fake reads the
+// first key (the printer is forked before the keys are sent) and lists the
+// processes' /proc/PID/stat files.
+constexpr std::string_view kListsProcesses = R"sh(
+head -c 3 >>"$KEYS"
+echo $$ >"$ME"
+for f in /proc/[0-9]*/stat; do cat "$f"; echo; done >"$STATS" 2>/dev/null
+)sh";
+
+TEST_F(SysrqAtTest, TheStatePrinterIsInAProcessGroupOfItsOwn) {
+  std::vector<std::string> args =
+      SysrqAt("21", {"sh", "-c", std::string(kListsProcesses)});
+  env_ = env_.With("KEYS", (work_ / "keys").string())
+             .With("ME", (work_ / "me").string())
+             .With("STATS", (work_ / "stats").string());
+  EXPECT_EQ(Probe(args).exit_code, 0);
+  // Each line of a stat file: PID (COMM) STATE PPID PGRP ...; COMM may hold
+  // spaces and brackets, so the fields are those after its last bracket.
+  struct Process {
+    int parent = 0;
+    int group = 0;
+    std::string name;
+  };
+  std::map<int, Process> processes;
+  for (std::string_view line : absl::StrSplit(
+           ReadFileToString((work_ / "stats").string()).value_or(""), '\n')) {
+    size_t open = line.find('(');
+    size_t close = line.rfind(')');
+    if (open == std::string_view::npos || close == std::string_view::npos) {
+      continue;
+    }
+    std::vector<std::string_view> rest =
+        absl::StrSplit(absl::StripAsciiWhitespace(line.substr(close + 1)), ' ');
+    // After the bracket: STATE, PPID, PGRP.
+    constexpr size_t kParentField = 1;
+    constexpr size_t kGroupField = 2;
+    int pid = 0;
+    Process process;
+    if (rest.size() <= kGroupField ||
+        !absl::SimpleAtoi(line.substr(0, open - 1), &pid) ||
+        !absl::SimpleAtoi(rest[kParentField], &process.parent) ||
+        !absl::SimpleAtoi(rest[kGroupField], &process.group)) {
+      continue;
+    }
+    process.name = line.substr(open + 1, close - open - 1);
+    processes[pid] = process;
+  }
+  int command = 0;
+  ASSERT_TRUE(absl::SimpleAtoi(
+      absl::StripAsciiWhitespace(
+          ReadFileToString((work_ / "me").string()).value_or("")),
+      &command));
+  // The watcher is the command's child that is the probe's program; the
+  // printer is the watcher's. The printer is made before the first key is
+  // sent, and so before this reads its group.
+  auto child_of = [&](int parent) {
+    for (const auto &[pid, process] : processes) {
+      if (process.parent == parent && process.name == "pressure_probe") {
+        return pid;
+      }
+    }
+    return 0;
+  };
+  int watcher = child_of(command);
+  ASSERT_NE(watcher, 0);
+  int printer = child_of(watcher);
+  ASSERT_NE(printer, 0);
+  // The watcher is in the command's group (forked from it); the printer is
+  // not in the watcher's.
+  EXPECT_NE(processes[printer].group, processes[watcher].group);
 }
 
 // With no standard input the probe's pidfd is the descriptor 0, and the
