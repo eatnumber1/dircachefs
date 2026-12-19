@@ -2143,6 +2143,8 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
 // fixture's (history_gate_fixture.cc).
 class DiffCoverageTest : public HistoryGateTest {
  protected:
+  static constexpr size_t kShortId = 12;
+
   void SetUp() override {
     HistoryGateTest::SetUp();
     Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
@@ -2534,17 +2536,45 @@ TEST_F(DiffCoverageTest, AFileInNoPackageThatTheCheckRefusesRefusesTheRange) {
           Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
 }
 
-// A failing test is AFTER's to report, and a run with no test left (Bazel's
-// exit 4) measured nothing: neither refuses the range, and neither is judged.
-TEST_F(DiffCoverageTest, AMeasurementThatCouldNotBeMadeLeavesTheRangeToAfter) {
+// A run with no test left (Bazel's exit 4) measured nothing: it does not
+// refuse the range, and is not judged.
+TEST_F(DiffCoverageTest, ARunWithNoTestLeftLeavesTheRangeToAfter) {
   ChangeWidget();
-  for (std::string status : {"3", "4"}) {
-    Result run = Passes(Dependents(
-        "//tools:widget_test",
-        {{"FAKE_COVERAGE_STATUS", status}, {"DIFF_COVERAGE_EXIT", "1"}}));
-    EXPECT_THAT(run.out, HasSubstr("diff coverage: no report"));
-    EXPECT_EQ(Log(".diffcov"), "");
-  }
+  Result run =
+      Passes(Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "4"},
+                                                {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("diff coverage: no report (bazel exit 4): "
+                                 "left to AFTER and CI"));
+  EXPECT_EQ(Log(".diffcov"), "");
+}
+
+// A test that fails under coverage (Bazel's exit 3) refuses the range: the
+// default build's AFTER never runs it under coverage, so nothing else would
+// (the tests of f6524193f failed under `bazel coverage` only).
+TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
+  ChangeWidget();
+  Result run = Refuses(
+      absl::StrCat(
+          "history gate: REFUSED: the tests that cover tools/widget.cc fail "
+          "under coverage at ",
+          Rev("HEAD").substr(0, kShortId),
+          ": //tools:widget_test (https://x.example/invocation/9); fix: "
+          "run `bazel coverage --config=presubmit //tools:widget_test` and "
+          "fix the change; if the test fails under coverage on main too, "
+          "that is a red test on main, and is fixed first (AGENTS.md)\n"),
+      Dependents("//tools:widget_test",
+                 {{"FAKE_COVERAGE_STATUS", "3"},
+                  {"FAKE_COVERAGE_OUT",
+                   "Loading: 0 packages loaded\n"
+                   "//tools:widget_test   FAILED in 0.1s\nINFO: Streaming "
+                   "build results to: https://x.example/invocation/9"},
+                  {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_EQ(Log(".diffcov"), "") << "the report of a failed run was judged";
+  EXPECT_EQ(Log(), "") << "AFTER ran after the refusal";
+  // A failure that names no test still refuses, with the set.
+  ForgetLogs();
+  Refuses("fail under coverage at ",
+          Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "3"}}));
 }
 
 // The lines Bazel shows of a failed coverage run are the gate's to show too,

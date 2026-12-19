@@ -499,7 +499,11 @@ class Gate {
                    int *code);
   std::vector<std::string> TreeTargets() const;
   bool CoverageAnalysis();
-  bool MeasureCoverage(const std::vector<std::string> &tests,
+  void RefuseFailedCoverage(const std::vector<std::string> &judged,
+                            const std::vector<std::string> &tests,
+                            const std::string &output);
+  bool MeasureCoverage(const std::vector<std::string> &judged,
+                       const std::vector<std::string> &tests,
                        std::string *report);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
                          std::vector<std::string> tests);
@@ -1545,17 +1549,51 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
   return true;
 }
 
+// A test of `tests` failed under coverage (Bazel's exit 3, `output` is its
+// output): the range is refused, with the tests that failed.
+void Gate::RefuseFailedCoverage(const std::vector<std::string> &judged,
+                                const std::vector<std::string> &tests,
+                                const std::string &output) {
+  std::vector<std::string> failed = dcfs::FailedTargets(output);
+  if (failed.empty()) failed = tests;
+  for (const std::string &line : SplitLines(output)) {
+    if (dcfs::IsShownLine(line)) Warn(line);
+  }
+  std::string link = dcfs::InvocationLink(output);
+  refusals_.push_back(absl::StrCat(
+      "the tests that cover ", absl::StrJoin(judged, ", "),
+      " fail under coverage at ", Short(tip_), ": ",
+      absl::StrJoin(failed, ", "),
+      link.empty() ? "" : absl::StrCat(" (", link, ")"),
+      "; fix: run `bazel coverage --config=presubmit ",
+      absl::StrJoin(tests, " "),
+      "` and fix the change; if the test fails under coverage on main too, "
+      "that is a red test on main, and is fixed first (AGENTS.md)"));
+}
+
 // Measures `tests` and finds the combined report. `report` stays empty when
-// there is none to judge: a test failed (AFTER reports it) or the tiers left
-// no test.
-bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
+// there is none to judge: a test failed (Bazel's exit 3: a refusal of the
+// range, since AFTER runs the default build only and nothing else runs the
+// test under coverage) or the tiers left no test (exit 4: left to AFTER and
+// CI). Any other exit is no verdict.
+bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
+                           const std::vector<std::string> &tests,
                            std::string *report) {
   std::string output;
   int code = 0;
-  if (!RunCoverage(tests, {}, &output, &code)) return false;
-  if (code == kBazelTestsFailed || code == kBazelNoTests) {
-    Say(absl::StrCat("history gate: diff coverage: no report (bazel exit ",
-                     code, "): left to AFTER and CI"));
+  if (!RunCoverage(tests,
+                   {"--test_summary=short", "--test_output=errors",
+                    "--ui_event_filters=+info,+error,+warning"},
+                   &output, &code)) {
+    return false;
+  }
+  if (code == kBazelTestsFailed) {
+    RefuseFailedCoverage(judged, tests, output);
+    return true;
+  }
+  if (code == kBazelNoTests) {
+    Say("history gate: diff coverage: no report (bazel exit 4): left to AFTER "
+        "and CI");
     return true;
   }
   if (code != 0) {
@@ -1590,7 +1628,7 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
     // verdict).
     report = absl::StrCat(scratch_, "/no_coverage.dat");
     WriteFile(report, "", kFileMode).IgnoreError();
-  } else if (!MeasureCoverage(tests, &report)) {
+  } else if (!MeasureCoverage(judged, tests, &report)) {
     return false;
   }
   if (report.empty()) return true;
