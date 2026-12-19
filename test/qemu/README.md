@@ -2262,7 +2262,7 @@ bazel test //test/qemu:setattr_test
 bazel test //test/qemu:create_test
 bazel test //test/qemu:rename_test
 bazel test //test/qemu:write_test
-bazel test //test/qemu:nfs_test
+bazel test //test/qemu:nfs_test_uml
 ```
 
 **Step 11.2b: fsstress and fsx.** `stress_{short,long}_test_<fstype>` run
@@ -2538,7 +2538,12 @@ ext4, xfs and btrfs.
   being served from cache -- surviving a daemon restart against the same
   cache database.
 
-- `nfs_test` (`guest/nfs.sh`): step 5.3's real NFS export -- dcfs mounted
+- `nfs_test` (`guest/nfs.sh`; UML with `time_travel = "ext"` only, as
+  `nfs_test_uml` and `nfs_test_btrfs_uml`, no QEMU run since 2026-12-19: the
+  grace and lease waits are jumps of the guest's clock, 4 s of wall time
+  against 57, and two boots must make the same requests; what is lost is
+  the QEMU kernel's nfsd with virtio disks): step 5.3's real NFS export --
+  dcfs mounted
   and then re-exported over loopback NFSv4 (`rpc.nfsd`/`rpc.mountd`/
   `exportfs`, from a small Debian chroot; see "NFS test and the Debian
   rootfs" below) checks a normalized listing matching `/src`; a metadata

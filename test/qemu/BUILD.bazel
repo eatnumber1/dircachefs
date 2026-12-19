@@ -3952,7 +3952,12 @@ qemu_test_matrix(
 # of the Debian rootfs build's mmdebstrap run (third_party/debian/README.md).
 [qemu_test(
     name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
-    disks = [("vdb", fstype, "256M" if fstype == "ext4" else "320M")],
+    # vda is a raw spare that nothing mounts, so that the script's disk stays
+    # vdb; the Debian image is the disk after them (vdc).
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", fstype, "256M" if fstype == "ext4" else "320M"),
+    ],
     # nfs-boundary-* needs a btrfs subvolume (guest/nfs.sh).
     expected_skips = {} if fstype == "btrfs" else {
         "nfs-boundary-listed-as-stub": "needs btrfs subvolumes",
@@ -3968,6 +3973,14 @@ qemu_test_matrix(
     ] + (["btrfs"] if fstype == "btrfs" else []),
     rootfs = "//third_party/debian:rootfs",
     size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
+    # UML with time-travel=ext only (no QEMU run): the grace and lease waits
+    # are jumps of the guest's clock. Two boots must make the same requests
+    # (uml_boots = 2).
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 ) for fstype in ["ext4", "btrfs"]]
 
 # What an NFS client mount offers as a dcfs backing (identity,

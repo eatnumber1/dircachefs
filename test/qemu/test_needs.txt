@@ -496,15 +496,15 @@
 //test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_test | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
-//test/qemu:nfs_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:nfs_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:nfs_test | nfs_server | the modules bundle has nfsd
-//test/qemu:nfs_test_btrfs | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
-//test/qemu:nfs_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:nfs_test_btrfs | module_nfsd | the modules bundle has nfsd
-//test/qemu:nfs_test_btrfs | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:nfs_test_btrfs | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_test_btrfs_uml | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
+//test/qemu:nfs_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:nfs_test_btrfs_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_test_btrfs_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_test_btrfs_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_test_uml | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
+//test/qemu:nfs_test_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_test_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_test_uml | nfs_server | the modules bundle has nfsd
 //test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
