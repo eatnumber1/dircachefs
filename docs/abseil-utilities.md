@@ -411,9 +411,9 @@ ask why), and `LOG` without a rate limit on a per-request path (1.7).
 
 ## 4. Candidates for a sweep
 
-What the tree still hand-rolls, measured at `89b917c` (2026-10-10; the counts and line numbers
-have drifted since) with the commands below, so a follow-up step can act on each row. A row is a candidate,
-not a defect: the last column says what to check first. No code was changed
+What the tree still hand-rolls, measured at `89b917c` (2026-10-10; the
+counts and line numbers have drifted since) with the commands below, so a
+follow-up step can act on each row. A row is a candidate, not a defect: the last column says what to check first. No code was changed
 by this document. Counts are lines matched, then files.
 
 Scope for the commands (run from the repository root):

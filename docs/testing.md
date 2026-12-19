@@ -297,9 +297,10 @@ exceptions are listed after the mechanisms. The mechanisms:
   `load-starved`, a diagnostic: it is never failed for it
   (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU time
   (below).
-- The `_uml` targets run the guest on User-Mode Linux with `time_travel =
-  "ext"`: the guest's clock jumps over waits, its disks answer at latencies
-  the runner fixes, and two boots must print the same request stream
+- The `_uml` targets run the guest on User-Mode Linux with
+  `time_travel = "ext"`: the guest's clock jumps over waits, its disks
+  answer at latencies the runner fixes, and two boots must print the same
+  request stream
   (`test/qemu/README.md`, "A UML guest with time travel"). `cancel_test_uml`,
   `cancel_inventory_test`, `mount_dcfs_test_uml`, `nfs_test_uml`, the pynfs
   shards, `idle_long_test_uml` and the pjdfstest `chown` shards have no QEMU
@@ -745,7 +746,7 @@ ASan and UBSan on each backing filesystem (`xfstests-sanitizers-weekly`).
 **Not run:** tests needing a raw block device.
 
 **Kernel facts** (`test/qemu/guest/kernel_facts_*_test.cc`, `manual`, each on
-ext4, xfs or btrfs as its name says, and on every kernel series we build:
+ext4, xfs or btrfs as its name says, and on every kernel series built here:
 `NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).
 Each pins a fact about the kernel that dcfs relies on, with its kernel
 citation ([how to cite the kernel](/docs/rules/style/kernel-citation-form.md)),
