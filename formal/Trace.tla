@@ -262,6 +262,7 @@ TraceInit ==
     /\ servedWrong = FALSE
     /\ fm = NoF
     /\ stamp = NumNames + 1 /\ muts = 0 /\ crashes = 0
+    /\ bStop = NoStop
 
 -----------------------------------------------------------------------------
 (* Steps that are more than one model action, or a model action restricted *)
@@ -320,7 +321,7 @@ ArriveAs(p, k, n, m, fl) ==
          [] k = "sync" ->
               /\ S1From(p, NewReq("sync", None, None, "S1", None, None, FALSE))
               /\ UNCHANGED muts
-    /\ UNCHANGED <<mode, crashes>>
+    /\ UNCHANGED <<mode, crashes, bStop>>
     /\ Arrive(p)
 
 \* A whole getattr of the directory, with nothing in between: Arrive
@@ -338,7 +339,7 @@ GetattrWhole ==
        THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = bCur.ver], FALSE)
        ELSE UnchangedDB
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 -----------------------------------------------------------------------------
 (* One action per kind of event (and model action it can be), named T_<the *)
@@ -463,7 +464,7 @@ GetattrWholeUnknown ==
     /\ dbCur.attrValid
     /\ Commit([dbCur EXCEPT !.attrValid = FALSE, !.attr = 0], FALSE)
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 T_GetattrWhole ==
     /\ Ev("child_fill")
     /\ IF E.filled
@@ -673,9 +674,31 @@ T_StopCkpt == Ev("checkpoint") /\ StopCkpt /\ Matches(E, {})
 T_StopFlag == Ev("clean") /\ StopFlag /\ Matches(E, {})
 
 T_Crash == Ev("crash") /\ Crash /\ Matches(E, {})
+\* F1442: a stop of the backing filesystem through dcfs (DirCacheFS::Ioctl
+\* forwarded FS_IOC_SHUTDOWN, and the backing filesystem took it), with the
+\* caller's flag.
+T_BackingStop ==
+    /\ Ev("backing_stop") /\ BackingStop(E.flag) /\ Matches(E, {})
+\* F1442: the clean shutdown's sync point failed over the stopped backing
+\* filesystem; the process exits, and the next one's first line says the
+\* run did not end clean (T_ExitedUnclean).
+T_StopSyncFails == Ev("stop_sync") /\ StopSyncFails /\ Matches(E, {})
+\* The crash line of a start after a run that exited without the
+\* clean-shutdown flag, the model's daemon being down already.
+T_ExitedUnclean ==
+    /\ Ev("crash") /\ mode = "down" /\ Stutter /\ l' = l + 1
+    /\ UNCHANGED okey
+\* F1442: the administrator's remount of the stopped backing filesystem and
+\* then the start, with nothing between that dcfs sees (it is down).
+RemountRestart ==
+    /\ mode = "down" /\ Stopped /\ mode' = "recover"
+    /\ bCur' = StopState /\ bSeq' = <<StopState>> /\ bStop' = NoStop
+    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState)]
+    /\ UNCHANGED <<dbCur, dbOpts, seq, inflight, eseq, durableD, ge, running,
+                   ps, servedWrong, stamp, muts, crashes>>
 \* A new process: the object map starts over (see okey).
 T_Restart ==
-    /\ Ev("restart") /\ Restart
+    /\ Ev("restart") /\ (Restart \/ RemountRestart)
     /\ DbMatches(E.db) /\ Observe(<<>>, DbPairs(E.db)) /\ l' = l + 1
 \* Recover (which may also forget present dentries: the model's children
 \* are not in its dirty set), restricted to what the code's recovery may
@@ -721,6 +744,7 @@ TraceNext ==
     \/ T_BeginShutdown \/ T_StopSync \/ T_StopClear \/ T_StopCkpt
     \/ T_StopFlag
     \/ T_Crash \/ T_Restart \/ T_Recover \/ T_StartRun \/ T_ProbesDone
+    \/ T_BackingStop \/ T_StopSyncFails \/ T_ExitedUnclean
 
 TraceSpec == TraceInit /\ [][TraceNext]_<<vars, traceVars>>
 =============================================================================

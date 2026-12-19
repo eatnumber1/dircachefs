@@ -54,7 +54,7 @@ InterruptArrives(p) ==
     /\ ps' = [ps EXCEPT ![p].intr = TRUE]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
                    durableD, ge, running, servedWrong, fm, stamp, muts,
-                   crashes>>
+                   crashes, bStop>>
 
 \* Putting a rename's source name back (the only resolved name the model
 \* keeps past phase 1): what cancelling the mutation would do.
@@ -84,7 +84,8 @@ InterruptFrom(p, r) ==
              ELSE UnchangedGuards
           /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
     /\ Reply(p, r, Rep("EINTR", {}))
-    /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp, mode, muts, crashes>>
+    /\ UnchangedBacking
+    /\ UNCHANGED <<servedWrong, stamp, mode, muts, crashes, bStop>>
 
 Interrupt(p) == Sees(ps[p]) /\ InterruptFrom(p, ps[p])
 

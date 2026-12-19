@@ -91,6 +91,32 @@ TriState ==
 \* a power loss leave: MetaCrash.)
 CrashSafe == \A s \in dbOpts, t \in MetaCrash : Correct(RecoverDirty(s), t)
 
+\* F1442: once the backing filesystem is stopped (BackingStop), every
+\* database state a crash may leave recovers to a correct cache of the
+\* state the stop left, which is what the administrator's remount (Remount),
+\* or a power loss, gives the next start. CrashSafe at the stop covers the
+\* moment itself (StopState is one of the crash states then); this is what
+\* keeps it true after, while the daemon serves over the stopped filesystem
+\* and its sync points fail.
+StopSafe == Stopped => \A s \in dbOpts : Correct(RecoverDirty(s), StopState)
+
+\* F1442: while the backing filesystem stays stopped, a dirty mark goes
+\* (D's, E's, or F's, to atime-only or none, its row kept) only at the
+\* ClearDirty of a sync point whose backing steps ran before the stop
+\* (`sstop`): every step taken over the stopped filesystem fails
+\* (StopFailsSync), so none clears. The model lets the stop land between a
+\* sync point's steps and its ClearDirty, which the code, serving one
+\* request at a time, does not; the steps' syncfs made the mark's change
+\* durable before the stop, so StopState has it.
+MarkCleared ==
+    \/ dbCur.dirty /\ ~dbCur'.dirty
+    \/ dbCur.edirty /\ ~dbCur'.edirty
+    \/ /\ dbCur'.fRow /\ dbCur'.fDirty # dbCur.fDirty
+       /\ dbCur'.fDirty = "no" \/ dbCur.fDirty = "mut"
+NoClearWhileStopped ==
+    [][Stopped /\ Stopped' /\ MarkCleared =>
+         \E p \in Procs : ps[p].pc = "S2" /\ ~ps[p].sstop]_vars
+
 \* Recovery may crash and start again (FSCQ's crash condition for
 \* recovery, step 12.6): while it runs (from a crash to ProbesDone),
 \* every database state a crash may leave recovers to a correct cache,
@@ -184,6 +210,10 @@ AtimePartF(b) == b.f
 \* premise, kept by every clear of it).
 FNamePartF(b) == b.fn
 
+\* (F1442: not the administrator's remount of a stopped backing filesystem,
+\* which the two properties below check as any other step: it rewinds bCur
+\* only over changes whose marks are already dirty and changes no mark, and
+\* StopSafe checks the state it installs ahead of time.)
 CrashStep == crashes' # crashes
 
 \* F1555: writable opens of F a dead mount holds that this run has not

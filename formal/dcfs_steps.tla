@@ -178,12 +178,12 @@ Arrive(p) ==
           /\ FLookupFrom(p, NewReq("flookup", None, None, None, None, None,
                                    KernelDirLock))
           /\ UNCHANGED muts
-    /\ UNCHANGED <<mode, crashes>>
+    /\ UNCHANGED <<mode, crashes, bStop>>
 
 \* The request steps by name, each with the frame for the variables only
 \* the daemon's lifecycle changes. (Listed one by one in Next so that a
 \* counterexample names the step.)
-F == UNCHANGED <<mode, muts, crashes>>
+F == UNCHANGED <<mode, muts, crashes, bStop>>
 LookupStep(p)      == LK(p) /\ F
 ResolveProbe(p)    == (RNProbe(p) \/ RNProbeFails(p)) /\ F
 ResolveCommit(p)   == RNCommit(p) /\ F
@@ -292,15 +292,19 @@ FBehind(d, b) == d.fDirty = "no" /\ d.fValid /\ d.fAttr # b.f
 \* F1555: this run's writable opens of F that are not a dead mount's it
 \* adopted (those are in `dead` already).
 OwnWriters == IF fm.adopted THEN fm.writers - fm.dead ELSE fm.writers
+\* F1442: a stopped backing filesystem (BackingStop) wrote nothing since its
+\* stop, so a power loss leaves it as the stop left it, and the reboot
+\* mounts it again.
 PowerLoss ==
-    /\ \E s \in dbOpts, t \in BCrash :
+    /\ \E s \in dbOpts, t \in (IF Stopped THEN bStop ELSE BCrash) :
          /\ dbCur' = s /\ dbOpts' = {s}
          /\ bCur' = t /\ bSeq' = <<t>>
          /\ fm' = [NoF EXCEPT !.lost = fm.lost \/ FBehind(s, t)]
+    /\ bStop' = NoStop
 \* (F1555: the dead mount keeps its writable opens, the daemon's own and
 \* those it adopted, OwnWriters: the kernel's files outlive the daemon.)
 DaemonCrash ==
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts>>
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, bStop>>
     /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead + OwnWriters,
                          !.live = fm.live + OwnWriters]
 \* This crash drops every lock the daemon held in one step; the kernel lets
@@ -317,10 +321,18 @@ Crash ==
 \* main.cc starts the daemon again, after taking its instance lock
 \* (instance.tla's Start(R) takes it; HelperReturnedMeansFree says that
 \* succeeds once the umount helper has returned).
+\* F1442: a start over a backing filesystem still stopped (no Remount
+\* first) counts against MaxCrashes, as the stop itself does: each such run
+\* fails its sync points and exits unclean, and its start recovers the
+\* dirty set again (D's epoch moves), so the bound keeps the behaviours
+\* finite.
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
+    /\ IF Stopped
+       THEN crashes < MaxCrashes /\ crashes' = crashes + 1
+       ELSE UNCHANGED crashes
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, crashes>>
+                   fm, running, ps, servedWrong, stamp, muts, bStop>>
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
@@ -400,7 +412,7 @@ Recover ==
                      FALSE)
     /\ mode' = "start"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+                   ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
 \* Then Startup's probe (ProbesDone).
@@ -409,7 +421,7 @@ StartRun ==
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
     /\ mode' = "probe"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+                   ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* Not the code (known_bugs/recover_clears_dirty_first, and trace
 \* validation's variant of it): RecoverDirty split into two transactions,
@@ -423,18 +435,19 @@ RecoverClearsDirtyFirst ==
        /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
        /\ mode' = "recover2"
        /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
-                      running, ps, servedWrong, stamp, muts, crashes>>
+                      running, ps, servedWrong, stamp, muts, crashes, bStop>>
     \/ /\ mode = "recover" /\ ~dbCur.dirty
        /\ mode' = "start"
        /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD,
-                      ge, fm, running, ps, servedWrong, stamp, muts, crashes>>
+                      ge, fm, running, ps, servedWrong, stamp, muts, crashes,
+                      bStop>>
     \/ /\ mode = "recover2"
        /\ LET d == [dbCur EXCEPT !.dirty = TRUE] IN
             \E forget \in SUBSET PresentNames(RecoverDirty(d)) :
               Commit(RecoverForgetting(d, forget), FALSE)
        /\ mode' = "start"
        /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
-                      running, ps, servedWrong, stamp, muts, crashes>>
+                      running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* Startup, after InitRoot: the probe of the recovered rows
 \* (ProbeRecoveredRows, not modelled for D) ends; the rows stay dirty until
@@ -457,7 +470,7 @@ ProbesDone ==
                                            ELSE @], FALSE)
        ELSE UnchangedDB
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* Not the code (known_bugs/recovery_clears_dirty): the start takes the
 \* recovered rows out of the dirty set when its probe ends, with no syncfs
@@ -468,7 +481,7 @@ ProbesDoneClearing ==
     /\ Commit([dbCur EXCEPT !.dirty = FALSE], FALSE)
     /\ mode' = "up"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
-                   ps, servedWrong, stamp, muts, crashes>>
+                   ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* Unmount: the session loop has stopped, no request is in flight. (With F
 \* still open only for reading, DirCacheFS::Destroy makes a last held fill
@@ -504,7 +517,7 @@ BeginShutdown ==
        ELSE UNCHANGED <<dbCur, dbOpts, fm>>
     /\ mode' = "stop_sync"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* F1555: a write through a writable open of F that a dead mount holds
 \* and its holder still has open (`live`), at any moment: passthrough
@@ -523,7 +536,7 @@ DeadWrite ==
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
     /\ fm' = Written(fm)
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, crashes>>
+                   running, ps, servedWrong, crashes, bStop>>
 
 \* F1596: a holder's last close of a writable open of F on a dead mount,
 \* at any moment, the daemon up or not: nothing of it reaches dcfs but the
@@ -542,7 +555,7 @@ DeadClose ==
     /\ fm' = [fm EXCEPT !.live = @ - 1]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
                    durableD, ge, running, ps, servedWrong, stamp, muts,
-                   crashes>>
+                   crashes, bStop>>
 
 \* F1555: the start's scan for the writable opens a dead mount of an
 \* earlier run holds (ProcDir::FindDeadHolders, before dcfs
@@ -575,13 +588,14 @@ Adopt ==
     /\ mode = "up" /\ running = None /\ fm.dead > 0 /\ ~fm.scanned
     /\ AdoptStep
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* FinishRun: a sync point (syncfs, then ClearDirty) ...
 StopSync ==
-    /\ mode = "stop_sync" /\ bSeq' = Syncfs /\ mode' = "stop_clear"
+    /\ mode = "stop_sync" /\ ~StopFailsSync
+    /\ bSeq' = Syncfs /\ mode' = "stop_clear"
     /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 StopClear ==
     /\ mode = "stop_clear"
@@ -592,13 +606,26 @@ StopClear ==
     /\ fm' = [fm EXCEPT !.durable = FALSE]
     /\ ge' = [ge EXCEPT !.durable = FALSE]
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, running, ps, servedWrong,
-                   stamp, muts, crashes>>
+                   stamp, muts, crashes, bStop>>
+
+\* F1442: over a stopped backing filesystem the sync point fails (its
+\* syncfs, or SyncfsMadeDurable's fsync of the source's root; the kernel
+\* facts of kernel_facts_shutdown_test.cc and kernel_facts_test.cc), so
+\* FinishRun returns before ClearDirty, the clean-shutdown flag stays 0 and
+\* the process exits: the dirty set is the next start's to recover.
+StopSyncFails ==
+    /\ mode = "stop_sync" /\ StopFailsSync
+    /\ mode' = "down"
+    /\ ResetMemory
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead, !.live = fm.live]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, servedWrong, stamp, muts, crashes,
+                   bStop>>
 
 \* ... a TRUNCATE checkpoint (everything committed is now durable) ...
 StopCkpt ==
     /\ mode = "stop_ckpt" /\ dbOpts' = {dbCur} /\ mode' = "stop_flag"
     /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* ... and clean_shutdown = 1, kSync (the dirty set is empty: Destroy
 \* ended every writable open's writes). The process exits.
@@ -608,7 +635,63 @@ StopFlag ==
     /\ mode' = "down"
     /\ ResetMemory
     /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead, !.live = fm.live]
-    /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes, bStop>>
+
+-----------------------------------------------------------------------------
+(* F1442: FS_IOC_SHUTDOWN, the stop of the backing filesystem as if it     *)
+(* crashed, as a caller sends it through dcfs (DirCacheFS::Ioctl forwards  *)
+(* it with the caller's flag;                                              *)
+(* docs/plan/notes/fs-ioc-shutdown-2026-12-19.md). From the stop on the    *)
+(* backing filesystem writes nothing to its disk, and every call dcfs      *)
+(* makes of it fails: a later remount by the administrator (Remount), or a *)
+(* power loss (PowerLoss), finds what a crash at the stop leaves. The      *)
+(* model keeps bCur and bSeq moving after the stop (a mutation may still   *)
+(* "succeed" in them): that is the backing filesystem's memory only, which *)
+(* neither a remount nor a power loss keeps, so it is more than the code   *)
+(* meets (whose calls fail with EIO), never less. Sync points fail         *)
+(* (FailOpts, StopSyncFails), as the code's SyncfsMadeDurable makes them;  *)
+(* StoppedSyncFails <- StopIgnored puts back a sync point that "succeeds"  *)
+(* over the stop (known_bugs/stopped_sync_clears: 6.12's ext4 answers      *)
+(* syncfs with 0 once stopped).                                            *)
+(***************************************************************************)
+
+\* The flags a stop may come with (include/uapi/linux/fs.h,
+\* FS_SHUTDOWN_FLAGS_*): none in a configuration that sends no stop
+\* (the default); MC_stop.cfg sends every one (StopFlags <- AllStopFlags).
+StopFlags == {}
+\* What a remount after a stop with `flag` finds: "default" freezes the
+\* filesystem first, which writes everything back (ext4_force_shutdown,
+\* xfs_fs_goingdown, btrfs_ioctl_shutdown: bdev_freeze or freeze_super
+\* before the stop, Linux v7.3-rc7), so the state now; "logflush" commits
+\* the log first and "nologflush" nothing, so any state a crash may leave
+\* (the model's abstraction of data makes the two one: BCrash).
+StopStates(flag) == IF flag = "default" THEN {bCur} ELSE BCrash
+
+\* The stop, at any moment the daemon serves and no request is between two
+\* of its syscalls. The code serves one request at a time, so the stop
+\* lands between two whole requests; the model lets it land inside one as
+\* well (a stop made on the backing mount itself, fault_shutdown.sh's).
+\* A stop counts against MaxCrashes (it is a crash of the backing
+\* filesystem), which keeps the behaviours finite.
+BackingStop(flag) ==
+    /\ mode = "up" /\ running = None /\ ~Stopped
+    /\ crashes < MaxCrashes /\ crashes' = crashes + 1
+    /\ \E t \in StopStates(flag) : bStop' = {t}
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, fm, running, ps, servedWrong, stamp, muts>>
+
+\* The administrator's remount of the stopped backing filesystem while dcfs
+\* is down (docs/design.md, "A crashed backing filesystem"): it is the state
+\* the stop left, and runs again. F's cached attributes may be behind it now
+\* as after a power loss (FBehind). A start over a backing filesystem still
+\* stopped is Restart as ever (ext4's start succeeds and serves nothing new;
+\* fault_shutdown.sh).
+Remount ==
+    /\ mode = "down" /\ Stopped
+    /\ bCur' = StopState /\ bSeq' = <<StopState>> /\ bStop' = NoStop
+    /\ fm' = [fm EXCEPT !.lost = @ \/ FBehind(dbCur, StopState)]
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------
 (* The specification. *)
@@ -644,6 +727,7 @@ InitWith(DB(_)) ==
     /\ fm = NoF
     /\ stamp = NumNames + 1 /\ muts = 0 /\ crashes = 0
     /\ ge = NoE
+    /\ bStop = NoStop
 
 Init == InitWith(NewDB)
 
@@ -699,7 +783,10 @@ Next ==
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
+    \/ StopSyncFails
     \/ DeadWrite \/ DeadClose \/ Adopt
+    \/ \E flag \in StopFlags : BackingStop(flag)
+    \/ Remount
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

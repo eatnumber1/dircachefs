@@ -480,18 +480,19 @@ on the detail:
   and unlink still have no failed-phase-3 step, which is benign: that
   state is the one a daemon crash between the syscall and phase 3 leaves,
   less recovery, and the born-dirty configurations send no requests to D.
-- A `syncfs` that succeeds without making anything durable is outside the
-  model, whose sync makes the backing filesystem's current state the only one
-  a crash may leave. A filesystem that went read-only by itself after an error
-  does that (step 11.5), and so does Linux 6.12's ext4 once it is shut down or
-  stopped by an error (step 24.4); the code guards these two cases instead, so
-  that for them the model's sync stays what a sync point that succeeds did: a
-  sync point fails when the source went read-only during the run, or when a
-  writable source's root fails the fsync that follows its `syncfs` (made
-  before Linux 6.13 only: from 6.13 that `syncfs` fails itself), and dcfs
-  refuses to start over a superblock read-only under a read-write mount
-  (`docs/design.md`, "A crashed backing filesystem" and "A filesystem that
-  went read-only by itself").
+- A `syncfs` that succeeds without making anything durable is outside the model,
+  whose sync makes the backing filesystem's current state the only one a crash
+  may leave (F1442's `BackingStop` models the stop itself: a sync point over it
+  fails, as the code's guards below make it). A filesystem that went read-only
+  by itself after an error does that (step 11.5), and so does Linux 6.12's ext4
+  once it is shut down or stopped by an error (step 24.4); the code guards these
+  two cases instead, so that for them the model's sync stays what a sync point
+  that succeeds did: a sync point fails when the source went read-only during
+  the run, or when a writable source's root fails the fsync that follows its
+  `syncfs` (made before Linux 6.13 only: from 6.13 that `syncfs` fails itself),
+  and dcfs refuses to start over a superblock read-only under a read-write mount
+  (`docs/design.md`, "A crashed backing filesystem" and "A filesystem that went
+  read-only by itself").
 
 ## Variables
 
@@ -510,6 +511,7 @@ on the detail:
 | `servedWrong` | History: an answer served from the cache was wrong when served | (checking only) |
 | `stamp` | The next fresh object identity / attribute stamp | (checking only) |
 | `muts`, `crashes` | How many mutations and crashes so far, for the bounds | (checking only) |
+| `bStop` | F1442: `{}` (`NoStop`), or the set of the one backing state a remount after a stop by `FS_IOC_SHUTDOWN` will find (`StopState`); while it is not empty the backing filesystem is stopped (`Stopped`) | the backing filesystem's shutdown flag, and what its log holds at the stop |
 
 A dentry value is an object (`"o1"`, ...: present), `"absent"`,
 `"unknown"`, or `"none"` (no row: absent if `complete`, else unknown;
@@ -565,6 +567,7 @@ prints. A request's first step runs inside `Arrive`.
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
 | `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again: `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; it keeps the dirty set, which only a sync point clears: step 12.6b), then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
 | `BeginShutdown`, `StopSync`, `StopClear`, `StopCkpt`, `StopFlag` | Unmount, sync point, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync, exit | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
+| `BackingStop(flag)`, `StopSyncFails`, `Remount` | F1442: `FS_IOC_SHUTDOWN` through dcfs, at any moment no request is between two syscalls (`StopFlags`, none outside `MC_stop.cfg`): it fixes the state a remount will find (`StopStates`: `{bCur}` for `default`, which freezes first; `BCrash` for `logflush` and `nologflush`) and counts against `MaxCrashes`. While stopped, a sync point's steps all fail (`FailOpts`), and the clean shutdown's sync point fails and the process exits with the flag unset (`StopSyncFails`). The administrator's remount, while dcfs is down, makes the backing filesystem the stop's state; a power loss while stopped does the same (`PowerLoss`); a start over a filesystem still stopped counts against `MaxCrashes` too. The model keeps `bCur` moving after the stop (a mutation may still succeed in it), which only adds behaviours: neither a remount nor a power loss keeps it | `docs/plan/notes/fs-ioc-shutdown-2026-12-19.md` | `DirCacheFS::Ioctl` (to come), `SyncfsMadeDurable`, `FinishRun` |
 
 ## Properties
 
@@ -579,6 +582,8 @@ prints. A request's first step runs inside `Arrive`.
 | `DurableSetSound` | invariant | If `Context::dirty.durable` has D, every database state a crash may leave has D dirty (the fast path's premise); for F, its mark or no row of F (step 23.11: a born-dirty row) |
 | `BornDirty`, `LostRowProbed`, `DirtyBeforeChange`, `ClearOnlyAfterSync`, `RecoveryForgetsDirty` | invariants and action properties (step 23.11) | See [Born-dirty create](#born-dirty-create-step-2311) |
 | `CleanMeansNoDirty` | invariant | `clean_shutdown = 1` is never durable together with a dirty row |
+| `StopSafe` | invariant (F1442) | While the backing filesystem is stopped, every database state a crash may leave recovers to a correct cache of the state the stop left (`StopState`), which the remount gives the next start. A remount is not a `CrashStep`: `DirtyBeforeChange` and `ClearOnlyAfterSync` check it as any other step, and it passes them (it rewinds `bCur` only over changes whose marks are already dirty, and changes no mark) |
+| `NoClearWhileStopped` | action property (F1442) | While the backing filesystem stays stopped, a dirty mark goes only at the `ClearDirty` of a sync point whose steps ran before the stop (`sstop`, recorded at `S1From`) |
 | `GuardsBalanced` | invariant | `FillGuards::inflight` is the number of requests between their phase 1 and their `End` (an interrupted mutation releases its guard) |
 | `RecoveryIdempotent` | invariant | Recovery may crash and start again (FSCQ's crash condition for recovery, step 12.6): while it runs (from a crash to `ProbesDone`), every database state a crash may leave recovers to a correct cache whatever a crash left of the backing filesystem. It is `CrashSafe` restricted to the recovery modes, named for what a crash during recovery relies on (recovery's own commits never leave a state it cannot start from again: `known_bugs/recover_clears_dirty_first`). Checked by `MC_small.cfg` and `MC_recovery.cfg` (in the large configurations `CrashSafe` already covers it) |
 | `TypeOK` | invariant | Every variable has the expected shape |
@@ -1128,6 +1133,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_small.cfg` | `small_test` (medium) | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds (the attribute change included, step 12.11), all invariants, the three effect-point properties (step 12.7; also in `MC_recovery.cfg`, `MC_liveness.cfg` and `MC_interrupt.cfg`, and in `Trace.cfg`: every recorded trace is checked for them) and `ReplyObservable` (step 12.7b; also in `MC_recovery.cfg`, `MC_large.cfg`, `MC_nolock.cfg`, every `MC_interrupt*.cfg` and `Trace.cfg`), and `NotRefusedUnderTheLock` | 1,942,244 (1,869,733 before D's entries clock `eseq`) | 7 min at load 14 (2026-10-25; 6.1 min at load 19 for 1,869,733; 12 min at load 13 for 1,479,307, 2026-10-08) |
 | `MC_phase1.cfg` | `phase1_test` (medium) | 2 names, 2 slots, 2 mutations, no crash, kernel lock; unlinks and renames with the guard events that hold no lock of D (`UnlockedDKinds`, F's opens, releases and setattrs); `NotRefusedUnderTheLock` (also in `MC_small.cfg`, with every kind that holds the lock), all invariants of D and F and the four action properties | 730,599 | ~3 min at load 7 (2026-10-25) |
 | `MC_recovery.cfg` | `recovery_test` (medium) | 1 name, 1 slot, 2 mutations, 2 crashes (one can come during the recovery of a dirty database: steps 12.6, 12.6b), all request kinds, all invariants and properties | 42,479 | ~12 s |
+| `MC_stop.cfg` | `stop_test` (medium) | F1442: as `MC_recovery`, with 2 crashes, `StopFlags <- AllStopFlags` (a stop, the daemon serving over it, its failed clean shutdown, the remount, the next start); plus `StopSafe` and `NoClearWhileStopped`. Every remount reaches only states a power loss also reaches (TLC's coverage: 0 new of 1,160 at 2026-12-19): a stop adds no outcome to the next start while its sync points fail | 63,268 | ~6 s |
 | `MC_liveness.cfg` | `liveness_test` (medium) | as small with 1 slot, no VIEW; plus `RecoveryTerminates`. It checks the invariants, the three effect-point properties and `RecoveryTerminates` (TLC reads both of its `PROPERTIES` sections), but not `ReplyObservable`: the reply ghost is off (`RecordReply <- ForgetReply`), since without a VIEW the idle slot's last reply tripled the states (338,790) | 244,552 | ~2 min |
 | `MC_large.cfg` | `large_test` (large) | 3 mutations, 2 crashes; `ReplyObservable` | 10,239,570 | ~20 min unloaded (CI 634 s on 2026-10-08 before step 12.6b's daemon crash; 27 min alone at load 11 without `ReplyObservable`, 64 min with it at load 9-12, 2026-10-08) |
 | `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 5,135,486 (8,224,822 while phase 1 retried) | 24 min at load 20-40 (2026-10-25); ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |
@@ -1257,6 +1263,7 @@ FALSE in the real configurations.
 | `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup lists D (a absent); a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
 | `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose population the guard refuses answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `UnrecordedAnswer <- UnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a lists D (reads o1); a create of a runs phase 1 (a unknown); the listing cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
 | `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup populates D; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
+| `stopped_sync_clears` | not historical as a stop (F1442), historical as 6.12's ext4 (step 24.4): a sync point over a stopped backing filesystem whose steps count as done (`StoppedSyncFails <- StopIgnored`) | `StopSafe` | a create of a (phase 1, syscall, phase 3); a stop with `logflush` or `nologflush` that keeps the state without a; a sync point's steps and its `ClearDirty` take D out of the dirty set: the remount brings back the state without a while the cache says a is present |
 | `recover_clears_dirty_first` | `RecoverDirty` in two transactions, the first emptying the dirty set (step 12.6; put in by overriding `Recover` with `RecoverClearsDirtyFirst` from the configuration, no `VIEW`) | `RecoveryIdempotent` | a create of a: syscall, probe, phase 3 (a recorded present); a crash keeps that database and the backing filesystem before the create; the start's first transaction empties the dirty set: a crash may now keep a database that says a is present, with nothing left to make recovery forget it |
 | `sync_during_mutation` | a sync point cleared the dirty rows of mutations in flight (a [finding](#findings) of this model, fixed in plan step R4) | `CrashSafe` | a create of `b`: phase 1 (D dirty, kSync); a sync point: syncfs; the create's syscall, probe and phase 3 (`b` recorded), and its end; the sync point clears D's row. A crash may now keep that database and lose the unsynced create, and recovery has nothing to forget. (Keeping only the inodes in flight at `ClearDirty` would not help: the create had ended.) |
 | `readdirplus_unlocked` | Readdirplus listed after a suspension point without checking completeness again (a finding, fixed in R4); without the kernel lock | `ServedFromCacheIsCurrent` | a lookup populates D (`a` present, complete); a readdirplus finds D complete with its attributes unknown and goes to statx D; a create of `a` begins (phase 1: `a` unknown); the readdirplus fills D's attributes and lists the present rows: none, while `a` exists |

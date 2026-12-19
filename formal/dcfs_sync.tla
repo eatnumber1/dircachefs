@@ -219,7 +219,7 @@ KernelWriteback ==
     /\ bSeq' = ForceKinds(FALSE, FALSE, TRUE, {})
     /\ fm' = Clocked([fm EXCEPT !.young = FALSE], "kw")
     /\ UNCHANGED <<bCur, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
-                   ge, running, ps, servedWrong, stamp, muts, crashes>>
+                   ge, running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* The backing steps a sync point of kind `kind` takes, with the choice
 \* `c` for F.
@@ -267,7 +267,11 @@ PointSteps(kind) ==
 
 \* The steps that may fail together (each on its own: a failed fsync of D
 \* keeps D's mark and no other).
-FailOpts(steps) == IF SyncCanFail THEN SUBSET steps ELSE {{}}
+\* F1442: over a stopped backing filesystem every step fails
+\* (StopFailsSync, dcfs_steps.tla's BackingStop).
+FailOpts(steps) ==
+    IF StopFailsSync THEN {steps}
+    ELSE IF SyncCanFail THEN SUBSET steps ELSE {{}}
 
 \* What the steps `ok` that succeeded persist (the table above). A failed
 \* step persists nothing the model relies on.
@@ -285,6 +289,8 @@ StepsPersist(r, ok) ==
                        \cup (IF "fsyncD" \in ok /\ DirFsyncPersistsFiles
                              THEN NamedObjs ELSE {}))
 
+\* (F1442: `sstop`, whether the steps ran over a stopped backing
+\* filesystem, for NoClearWhileStopped.)
 \* BeginSync (the guards' clock, in `snap`; D's row in the snapshot
 \* of the dirty set is implied: D only becomes dirty through a phase 1,
 \* which moves the clock; E's clock, P6-S7, in `snapE`, likewise), then
@@ -300,7 +306,8 @@ S1From(p, r) ==
                                   !.fyoung = fm.young,
                                   !.ddirty = dbCur.dirty,
                                   !.fwritten = dbCur.fWritten,
-                                  !.steps = steps, !.fail = fail])
+                                  !.steps = steps, !.fail = fail,
+                                  !.sstop = Stopped])
     /\ fm' = IF r.kind = "sync"
              THEN Clocked(fm, IF fm.young THEN "ypoint" ELSE "point")
              ELSE fm
@@ -407,7 +414,7 @@ CacheDurable ==
     /\ mode = "up" /\ running = None
     /\ dbOpts' = {dbCur}
     /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, fm, stamp, muts, crashes>>
+                   running, ps, servedWrong, fm, stamp, muts, crashes, bStop>>
 
 (***************************************************************************)
 (* The kernel's FSYNC of the file a name of D holds ("fsync") and its      *)

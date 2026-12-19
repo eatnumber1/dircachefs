@@ -329,6 +329,18 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F1442: the backing filesystem stopped by FS_IOC_SHUTDOWN through dcfs,
+# served over, shut down, remounted and started again (MC_stop.cfg).
+tlc_test(
+    name = "stop_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_stop.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 tlc_test(
     name = "liveness_test",
     resources = "default",
@@ -960,6 +972,9 @@ KNOWN_BUGS = {
     "rename_end_releases_e": "Invariant TypeOK is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
+    # F1442: a sync point that clears the dirty set over a stopped backing
+    # filesystem (6.12's ext4 answers syncfs with 0 once stopped).
+    "stopped_sync_clears": "Invariant StopSafe is violated",
 }
 
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).

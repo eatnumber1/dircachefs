@@ -43,7 +43,7 @@ Prune ==
     /\ seq' = seq + 1 /\ fm' = [fm EXCEPT !.seq = @ + 1]
     /\ ge' = IF ENames = {} THEN ge ELSE [ge EXCEPT !.seq = @ + 1]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, inflight, eseq,
-                   durableD, running, ps, servedWrong, stamp, crashes>>
+                   durableD, running, ps, servedWrong, stamp, crashes, bStop>>
 
 \* Time passes: F's atime-only row reaches the dirtytime expiry.
 AtimeExpiry ==
@@ -52,7 +52,7 @@ AtimeExpiry ==
     /\ fm' = [fm EXCEPT !.expired = TRUE]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
                    durableD, ge, running, ps, servedWrong, stamp, muts,
-                   crashes>>
+                   crashes, bStop>>
 
 \* CanFill for F.
 CanFillF(s) == fm.inflight = 0 /\ fm.seq <= s
@@ -99,7 +99,7 @@ FRead ==
     /\ BWrite([bCur EXCEPT !.f = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, fm, crashes>>
+                   running, ps, servedWrong, fm, crashes, bStop>>
 
 \* FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
 \* r.fsnap): nothing if the row has exactly that; else, in one transaction,
@@ -369,7 +369,7 @@ FPWrite ==
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
     /\ fm' = Written(fm)
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, crashes>>
+                   running, ps, servedWrong, crashes, bStop>>
 
 \* The getattr's read while F is open for writing (DirCacheFS::FreshAttr,
 \* ReadAttrsFromFd): the reply is the statx; the row, unknown

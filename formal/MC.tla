@@ -150,6 +150,13 @@ NotYet == FALSE
 \* (Phase3CanFail); a rename's syscall may fail with an error the model
 \* does not tell apart (RenameCanRefuse).
 CanFail == TRUE
+
+\* F1442's configurations (MC_stop.cfg): every flag of FS_IOC_SHUTDOWN
+\* (StopFlags <- AllStopFlags); known_bugs/stopped_sync_clears' sync point
+\* that "succeeds" over a stopped backing filesystem (StoppedSyncFails <-
+\* StopIgnored).
+AllStopFlags == {"default", "logflush", "nologflush"}
+StopIgnored == FALSE
 \* Rule A: a child's attributes recorded only if its parent's fill is
 \* allowed too.
 ChildFilledIfDirOk(dirOk, childOk) == dirOk /\ childOk
@@ -202,7 +209,7 @@ ViewWith(run, slots) ==
       IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
       {CrashImage(s) : s \in dbOpts},
       mode, seq, inflight, eseq, durableD, run, slots, servedWrong,
-      [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
+      [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge, bStop>>
 SlotView(q) == IdleView(FSnapView(ps[q]))
 View == ViewWith(running, [q \in Procs |-> SlotView(q)])
 

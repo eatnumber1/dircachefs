@@ -260,7 +260,7 @@ KRead ==
             /\ BWrite([bCur EXCEPT !.f = stamp])
             /\ stamp' = stamp + 1 /\ muts' = muts + 1
             /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
-                           ge, fm, running, ps, servedWrong, crashes>>
+                           ge, fm, running, ps, servedWrong, crashes, bStop>>
             /\ kdirty' = TRUE /\ fresh' = fresh \cup {"F"}
        ELSE UNCHANGED <<vars, kdirty, fresh>>
     /\ Spin({"Fd"}, FALSE, "content", FALSE)
@@ -297,7 +297,7 @@ CachedServe(p) ==
                                         ELSE "ok", {}))]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
                    durableD, running, servedWrong, fm, stamp, muts, crashes,
-                   ge, devVars>>
+                   ge, bStop, devVars>>
 
 -----------------------------------------------------------------------------
 (* The specification. *)

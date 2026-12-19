@@ -302,11 +302,29 @@ VARIABLES
     stamp,       \* next fresh object / attribute stamp (history)
     muts,        \* mutations started so far (for the MaxMutations bound)
     crashes,     \* crashes so far (for the MaxCrashes bound)
-    ge           \* E's FillGuards::touched[E], inflight[E], and E in
+    ge,          \* E's FillGuards::touched[E], inflight[E], and E in
                  \* Context::dirty.durable (P6-S7; NoE)
+    bStop        \* F1442: NoStop, or, once FS_IOC_SHUTDOWN stopped the
+                 \* backing filesystem, the set of the one state its
+                 \* remount will find (StopState; BackingStop, Remount in
+                 \* dcfs_steps.tla)
 
 vars == <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq, durableD,
-          running, ps, servedWrong, fm, stamp, muts, crashes, ge>>
+          running, ps, servedWrong, fm, stamp, muts, crashes, ge, bStop>>
+
+\* bStop's value while the backing filesystem runs (it was never stopped,
+\* or was mounted again since). A set, so that TLC can compare it with a
+\* stopped one.
+NoStop == {}
+\* Whether the backing filesystem is stopped: every backing call fails.
+Stopped == bStop # NoStop
+\* The state a remount of the stopped backing filesystem will find.
+StopState == CHOOSE t \in bStop : TRUE
+\* Whether a sync point over a stopped backing filesystem fails: always in
+\* the code (dcfs/backing.cc:SyncfsMadeDurable; dcfs_steps.tla's
+\* BackingStop). known_bugs/stopped_sync_clears overrides it.
+StoppedSyncFails == TRUE
+StopFailsSync == Stopped /\ StoppedSyncFails
 
 \* E in the daemon's memory: its guard's clock (touched[E]: every guard
 \* event of E is a cross-directory rename's phase 1 or End, so the clock
@@ -395,7 +413,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
              fwritten |-> FALSE, wr |-> FALSE, rdEVer |-> 0, rdEBad |-> FALSE,
              rdDVer |-> 0, rdDBad |-> FALSE, rdCap |-> FALSE, capf |-> FALSE,
-             sc |-> FALSE]
+             sc |-> FALSE, sstop |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -420,6 +438,7 @@ TypeOK ==
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes
     /\ ge \in [seq : Nat, inflight : Nat, durable : BOOLEAN]
+    /\ \A t \in bStop : DOMAIN t = DOMAIN bCur /\ bStop = {t}
 
 -----------------------------------------------------------------------------
 (* Reading the cache: CachedLookup's three-way answer. *)
