@@ -128,7 +128,7 @@ the rule), `-` for none.
 | `status.code() == absl::StatusCode::kNotFound` | `absl::IsNotFound(status)` and the other `Is...` predicates | `status/status.h` | 1.6 |
 | a dropped status | `status.IgnoreError()` (on purpose, with a reason) | `status/status.h` | 1.2 |
 | `assert(...)`, `abort()`, `ABSL_ASSERT`, `ABSL_HARDENING_ASSERT`, `ABSL_UNREACHABLE`, `ABSL_DIE_IF_NULL` in production | `RET_CHECK(...)` (`dcfs/ret_check.h`): returns a `kInternal` `StatusBuilder`. The Abseil crash macros are crashes (russ, 2026-10-09: "no intentional crashes"; plan 25.9) | `base/macros.h`, `log/die_if_null.h` | no |
-| `CHECK` / `CHECK_EQ` / `LOG(FATAL)` in production | the same ban (25.9). `docs/style.md` 1.6 still permits `CHECK` where no `Status` can be returned (a libfuse callback, startup) until 25.9 lands; 25 sites today. Allowed in tests for setup failures | `log/check.h` | no (25.9) |
+| `CHECK` / `CHECK_EQ` / `LOG(FATAL)` in production | the same ban (25.9; landed: no production site remains). Allowed in tests for setup failures | `log/check.h` | no (25.9) |
 | `std::cerr <<`, `fprintf(stderr, ...)` for diagnostics | `LOG(INFO/WARNING/ERROR)`; `VLOG(n)` guarded by `VLOG_IS_ON(n)` when it builds strings | `log/log.h`, `log/vlog_is_on.h` | 1.7 |
 | a log site that can fire per request | `LOG_EVERY_N(sev, n)`, `LOG_EVERY_N_SEC(sev, secs)`, `LOG_FIRST_N(sev, n)`, `LOG_EVERY_POW_2(sev)`; the `_IF_` forms add a condition. `LOG_EVERY_N_SEC` reads the clock: it is a rate limit, not a wait, and is fine under the no-timers rule | `log/log.h` | 1.7 |
 | `DLOG`, `DCHECK` | none: the shipped binary is the tested one | `log/log.h` | `no` (1.7) |
@@ -251,7 +251,7 @@ files that include the header: prod / tests (counted at `89b917c`). Internal
 |---|---|---|
 | `log/log.h` | `LOG(sev)`, `LOG_IF`, `PLOG` (appends errno), `VLOG(n)`, the rate-limited `LOG_EVERY_N`, `LOG_EVERY_N_SEC`, `LOG_FIRST_N`, `LOG_EVERY_POW_2`. `DLOG` is not used. Rule 1.7 | 13 / 3 |
 | `log/vlog_is_on.h` | `VLOG_IS_ON(n)`: guard a log line that builds strings | 0 / 0 (via `log.h`) |
-| `log/check.h` | `CHECK`, `CHECK_EQ`..., `CHECK_OK`, `QCHECK`, `PCHECK`. Crashes: production use is being removed (25.9, 25 sites in `dcfs/`); fine for test setup | 5 / 6 |
+| `log/check.h` | `CHECK`, `CHECK_EQ`..., `CHECK_OK`, `QCHECK`, `PCHECK`. Crashes: banned in production (25.9; no site remains); fine for test setup | 5 / 6 |
 | `log/initialize.h`, `log/globals.h` | `absl::InitializeLog()`, `SetStderrThreshold`, `SetMinLogLevel`: `main.cc` sets the WARNING default | 1 / 1 |
 | `log/log_sink.h`, `log_sink_registry.h`, `log_entry.h` | `absl::LogSink::Send(const LogEntry &)`, `AddLogSink`, `RemoveLogSink`: dcfs's syslog sink is one | 2+1+3 / 4+4+3 |
 | `log/scoped_mock_log.h` | `absl::ScopedMockLog` for gMock expectations on log lines (tests) | 0 / 1 |
@@ -411,8 +411,8 @@ ask why), and `LOG` without a rate limit on a per-request path (1.7).
 
 ## 4. Candidates for a sweep
 
-What the tree still hand-rolls, measured at `89b917c` (2026-10-10) with the
-commands below, so a follow-up step can act on each row. A row is a candidate,
+What the tree still hand-rolls, measured at `89b917c` (2026-10-10; the counts and line numbers
+have drifted since) with the commands below, so a follow-up step can act on each row. A row is a candidate,
 not a defect: the last column says what to check first. No code was changed
 by this document. Counts are lines matched, then files.
 

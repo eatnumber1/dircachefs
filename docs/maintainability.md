@@ -640,7 +640,6 @@ Short, because it is largely infrastructure.
 
 Source: [`docs/plan/process.md`](plan/process.md), "A step, start to finish",
 step 5; [`.claude/agents/`](../.claude/agents/);
-`tools/agents/review_findings.py`;
 [`docs/plan/review-findings/`](plan/review-findings/).
 
 **What happens to every step.**
@@ -662,10 +661,11 @@ step 5; [`.claude/agents/`](../.claude/agents/);
 3. For steps touching the write-through protocol, identity or crash handling,
    the Opus-level `dcfs-reviewer` also reviews: invariants, races, crash
    safety, test quality.
-4. The orchestrator checks the same list again, runs the step's tests and the
-   tier the phase calls for, rebases, runs the commit-subject gate, and
-   fast-forwards `main`. A step that fails review twice moves up one agent
-   tier (`docs/plan/orchestrator.md`, "Orchestration").
+4. To land, the session rebases, runs the history gate (the range checks and
+   every test of the tree at the tip) and fast-forwards `main` (`AGENTS.md`,
+   "How a change lands"). Since 2026-12-10 a code change gets one review of
+   its diff, by one reader, who also checks that each behaviour change has a
+   test that fails without it; steps 2 and 3 describe the earlier practice.
 5. Every gate a step adds must carry a self-check with a known-bad fixture; a
    gate without one is itself a review finding.
 
@@ -674,13 +674,11 @@ one file per review (`<step>/<role>-<round>.tsv`), with its date, step,
 round, reviewer, severity (`blocker`, `should`, `nit`, `none`), category,
 rule violated, file, summary, whether it could be mechanized (`checked`,
 `could`, `no`), and outcome.
-`tools/agents/review_findings.py` maintains it (`add` writes one review's
-file from a block on stdin, `summary` prints statistics) and has a unit
-test. The counts below are of the 183 rows of `docs/plan/review-findings.tsv` at
-commit 44f56f660 (before F854 split it; 25 dated 2026-10-17, 158 dated
-2026-10-18); the directory holds more now (clerk batches recorded further
-reviews dated 2026-10-18 and later), and the main checkout's working copy may be
-ahead of the committed files. 176 of the 183 are findings, from six steps (25.34
+No tool maintains it any more (`tools/agents/review_findings.py` was
+deleted). The counts below are of the 183 rows of
+`docs/plan/review-findings.tsv` at commit 44f56f660 (before F854 split it into
+the directory; 25 dated 2026-10-17, 158 dated 2026-10-18); the directory holds
+more now. 176 of the 183 are findings, from six steps (25.34
 with 77, 22.5 with 40, 25.28b with 23, 17.6 with 16, 12.24 with 10, 17.2e with
 10); the other 7 are clean-review rows (severity `none`: four `agents`, one each
 for 12.24, 25.33 and 25.33b). Treat the percentages below as indications.
@@ -838,7 +836,7 @@ spare-disk trial and the quota reset (`docs/plan/README.md`, Queue item 6).
 | Link-time `--wrap` fakes | works (49-site fault sweep) but is the only way to fake syscalls; fixed in the linker's naming | 25.41 | drafted, awaiting russ |
 | Stale text in the style guide and elsewhere | Appendix A of `docs/style.md` is dated at `e680508` (2026-10-07); its rows F1, F2 and F6 are false now (the format test, pinned clang-format and `.clang-tidy` exist); C3 is 9 lines, not 92; C13 is 642, not 292; D2 is about 207, not 21; N1's `cache` namespace is gone. Other items are in "Where `docs/style.md` and other documents run ahead of the tree" | none specific; 25.39 item 1 would reconcile; another branch is restructuring `docs/style.md` and `AGENTS.md` | open |
 | Young review ledger | the 183 rows of `review-findings.tsv` at 44f56f660 had 18 still `open` | accumulates | ongoing |
-| Plan bookkeeping is large | `log.md` is 4,235 lines; phase 25's file is 1,905 lines and carries stale text (for example, 25.39 item 4 says the findings ledger does not exist, and it does) | orchestrator's clerk | ongoing |
+| Plan bookkeeping is large | `log.md` is 4,235 lines; phase 25's file is 1,905 lines and carries stale text (for example, 25.39 item 4 says the findings ledger does not exist, and it does) | none | ongoing |
 | Style reviews depend on agents | reviewer quality is a variable; the ledger shows reviewers disagree with each other about tests | 25.39 reduces the surface | structural |
 | Enforcement tooling is itself large | `tools/` and the rest outside `dcfs/`, `test/` and `formal/` is 25,157 SLOC against 14,837 SLOC of production code (section 15) | none; a cost of the approach | structural |
 
@@ -863,9 +861,10 @@ Things to worry about, in one list, in the order a reader should weigh them:
 
 ## 15. Metrics
 
-**Size.** `tools/agents/dashboard_lanes.py` (`compute_sloc_rows`) counts
-non-blank, non-comment lines over `git ls-files`, by area and language.
-Its areas: **prod** (`dcfs/` minus tests and `testonly/`), **test**
+**Size.** The figures below count non-blank, non-comment lines over
+`git ls-files`, by area and language (the tool that did,
+`tools/agents/dashboard_lanes.py`, was deleted). The areas: **prod**
+(`dcfs/` minus tests and `testonly/`), **test**
 (`dcfs/*_test.cc`, `dcfs/testonly/`, `test/`), **model** (`formal/`), and
 **tools** (everything else, including `bench/`, `third_party/` overlays and
 `.github/`). Run at `ac3374df`:
@@ -963,12 +962,6 @@ grep -c '^allow ' tools/banned_symbols.txt  # allow lines
 # The repo_shape allowlists (section 5).
 grep -v '^#' tools/repo_shape_guest_shell.txt | grep -c .
 grep -v '^#' tools/repo_shape_sleeps.txt | awk 'NF {n++; s+=$2} END {print n, "files,", s, "sleeps"}'
-
-# The review ledger (section 10).
-python3 tools/agents/review_findings.py summary --repo .
-
-# SLOC by area (section 15).
-python3 -I -c 'import importlib.util as u; s=u.spec_from_file_location("d","tools/agents/dashboard_lanes.py"); d=u.module_from_spec(s); s.loader.exec_module(d); [print(r) for r in d.compute_sloc_rows(".")]'
 
 # Coverage and mutation baselines (section 13).
 cat dcfs/coverage_baseline.txt
