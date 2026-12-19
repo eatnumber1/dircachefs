@@ -71,7 +71,7 @@ docs/rules/design/reuse-existing-paths.md 2
 docs/rules/design/sync-points.md 5
 docs/rules/style/pidfds-over-pids.md 5
 docs/testing.md 4
-formal/README.md 6
+formal/README.md 4
 formal/dcfs_base.tla 5
 formal/dcfs_ns_mutations.tla 1
 formal/dcfs_sync.tla 24
