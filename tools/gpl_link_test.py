@@ -52,7 +52,6 @@ class GplLinkTest(unittest.TestCase):
         # The known shipped binaries must appear: the walk runs on the
         # binaries, not on a subset of their inputs.
         self.assertIn("@@//dcfs:main", self.labels)
-        self.assertIn("@@//dcfs:main_static", self.labels)
 
     def test_the_shipped_binaries_list_matches_the_tree(self):
         build = [gpl_link.canonical(b)
@@ -64,6 +63,12 @@ class GplLinkTest(unittest.TestCase):
     def test_every_link_input_is_declared_and_allowed(self):
         problems = gpl_link.walk(self.labels, self.decl, self.exempt)
         self.assertEqual([], problems)
+
+    def test_no_shipped_binary_links_glibc_statically(self):
+        # F1627: the statically linked builds are testonly.
+        self.assertEqual(
+            "", gpl_link.static_glibc_problems(
+                gpl_link.find_static_binaries(ROOT["root"])))
 
     def test_the_ledger_is_the_violations_of_the_shipped_binaries(self):
         # russ, 2026-11-18: "Ignore GPL and LGPL static linking violations
@@ -78,8 +83,7 @@ class GplLinkTest(unittest.TestCase):
             found |= gpl_link.violations(
                 gpl_link.canonical(binary), labels, self.decl, self.exempt)
         self.assertEqual(
-            "", gpl_link.compare_ledger(
-                entries, found, gpl_link.find_static_binaries(ROOT["root"])))
+            "", gpl_link.compare_ledger(entries, found))
 
 
 def main():

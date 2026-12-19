@@ -352,6 +352,25 @@ py_test(
     deps = [":banned_symbols_lib"],
 )
 
+# F1627: the shipped //dcfs:main links glibc dynamically and nothing else
+# dynamically, and its highest GLIBC_ symbol version is the floor the README
+# states (GLIBC_FLOOR in shipped_glibc_test.py). Read with the pinned llvm-readelf.
+py_test(
+    name = "shipped_glibc_test",
+    size = "small",
+    srcs = ["shipped_glibc_test.py"],
+    args = [
+        "readelf=$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+        "binary=$(rootpath //dcfs:main)",
+    ],
+    data = [
+        "//dcfs:main",
+        "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+)
+
 # Self-check of the gate (26.1): the same checker and the real deny list over
 # a binary that calls realpath must fail and name the symbol and its rule,
 # an allow line must silence exactly its origin and symbol, and one with

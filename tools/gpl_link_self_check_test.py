@@ -33,7 +33,7 @@ def unlisted_problems(labels, decl, exempt):
     """
     found = gpl_link.violations("@@//synthetic:bin", labels, decl, exempt)
     return "\n".join(gpl_link.walk(labels, decl, exempt)
-                     + [gpl_link.compare_ledger([], found, [])])
+                     + [gpl_link.compare_ledger([], found)])
 
 
 class GplLinkSelfCheckTest(unittest.TestCase):
@@ -229,7 +229,7 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         found = gpl_link.violations(
             "@@//dcfs:main", ["@@r+//:lib/a.c", "@@r+//:lib/b.c"], decl, {})
         self.assertEqual({("@@//dcfs:main", "@@r+", "LGPL-2.1-only")}, found)
-        problems = gpl_link.compare_ledger([], found, [])
+        problems = gpl_link.compare_ledger([], found)
         self.assertIn("@@//dcfs:main", problems)
         self.assertIn("@@r+", problems)
         self.assertIn("add it to the ledger", problems)
@@ -242,12 +242,12 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             "# a comment\n\n"
             "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
         self.assertEqual([], parse_problems)
-        self.assertEqual("", gpl_link.compare_ledger(entries, found, []))
+        self.assertEqual("", gpl_link.compare_ledger(entries, found))
 
     def test_a_stale_ledger_entry_fails(self):
         entries, _ = gpl_link.parse_ledger(
             "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
-        problems = gpl_link.compare_ledger(entries, set(), [])
+        problems = gpl_link.compare_ledger(entries, set())
         self.assertIn("@@r+", problems)
         self.assertIn("remove it", problems)
 
@@ -265,28 +265,29 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         self.assertNotIn("@@g+", problems)
         self.assertNotIn("@@k+", problems)
 
-    def test_glibc_rows_follow_the_static_binaries(self):
-        # glibc has no Bazel label (a sysroot input), so its rows are kept
-        # current from the link mode of the binary's BUILD rule.
-        static = ["@@//dcfs:main_static"]
-        problems = gpl_link.compare_ledger([], set(), static)
+    def test_a_shipped_binary_linked_statically_fails(self):
+        # F1627 (russ, 2026-12-19): glibc is shipped dynamically; a shipped
+        # binary that takes the sysroot's libc.a fails, and no ledger row
+        # admits it. Seeded violation: one static shipped binary.
+        problems = gpl_link.static_glibc_problems(["@@//dcfs:main_static"])
         self.assertIn("@@//dcfs:main_static", problems)
         self.assertIn("glibc", problems)
-        self.assertIn("add it to the ledger", problems)
-        entries, _ = gpl_link.parse_ledger(
-            "@@//dcfs:main_static | glibc | LGPL-2.1-or-later | outside "
-            "| F438 | why\n")
-        self.assertEqual("", gpl_link.compare_ledger(entries, set(), static))
-        problems = gpl_link.compare_ledger(entries, set(), [])
-        self.assertIn("remove it", problems)
+        self.assertIn("testonly", problems)
+        self.assertEqual("", gpl_link.static_glibc_problems([]))
+
+    def test_no_ledger_row_admits_glibc(self):
+        for walk in ("outside", "label"):
+            _, problems = gpl_link.parse_ledger(
+                "@@//a:b | glibc | LGPL-2.1-or-later | %s | F438 | why\n"
+                % walk)
+            self.assertEqual(1, len(problems), walk)
+            self.assertIn("glibc", problems[0])
 
     def test_a_malformed_ledger_row_is_a_problem(self):
         for row in ("@@//a:b | @@r+ | LGPL-2.1-only | label | F437",
                     "@@//a:b | @@r+ | LGPL-2.1-only | label | soon | why",
                     "@@//a:b | @@r+ | LGPL-2.1-only | nowhere | F437 | why",
-                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why",
-                    "@@//a:b | glibc | LGPL-2.1-or-later | label | F438 | "
-                    "why"):
+                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why"):
             _, problems = gpl_link.parse_ledger(row + "\n")
             self.assertEqual(1, len(problems), row)
         row = "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
@@ -297,14 +298,6 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             ["ledger line 2: (binary, library, licence) @@//a:b | @@r+ | "
              "LGPL-2.1-only is listed twice; fix: delete one of the two rows "
              "in tools/licenses_violations.txt"], problems)
-        _, outside = gpl_link.parse_ledger(
-            "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why\n")
-        self.assertEqual(
-            ["ledger line 1: 'libc' is outside the label walk and no check "
-             "keeps it current (only glibc); fix: if a label names it, set "
-             "its walk to label; a sysroot library every fully static binary "
-             "links goes in OUTSIDE_LIBRARIES; any other needs the walk to "
-             "find it; see docs/rules/licenses/gpl-no-linking.md"], outside)
 
     def test_two_spellings_of_one_binary_are_one_row(self):
         # compare_ledger reads //dcfs:main and @@//dcfs:main as one binary,

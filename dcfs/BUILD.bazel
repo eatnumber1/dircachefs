@@ -81,6 +81,8 @@ MAIN_DEPS = [
 cc_binary(
     name = "main",
     srcs = ["main.cc"],
+    # //tools:shipped_glibc_test reads the shipped binary's dynamic dependencies.
+    visibility = ["//tools:__pkg__"],
     deps = MAIN_DEPS + [":protocol_events_main"],
 )
 
