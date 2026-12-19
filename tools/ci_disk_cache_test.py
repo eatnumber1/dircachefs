@@ -349,11 +349,506 @@ class RunnerSpaceTest(unittest.TestCase):
                 self.assertIn("du -sh", s["body"])
 
 
+# The kernels' cache (row F1615): the kernel builds took about 75 of the 120
+# minutes of the last `fast` run, one after another, and every job that runs
+# the tests would build them again. One cache of the kernels' outputs, keyed
+# by what the builds do, is restored by each job that runs tests and saved by
+# one job only.
+KERNEL_PREFIX = "bazel-kernels-v1-"
+# Jobs that run tests and have no kernel step, each with its reason.
+EXEMPT = {
+    # `python3 tools/mutation/mutate.py` runs `bazel test` of the small
+    # //dcfs tests, which boot the UML kernel, in a scratch copy of the tree
+    # with an output base of its own and the job's disk cache: a kernel
+    # build step of the job reaches neither. Open: merge the kernel cache
+    # into ~/.cache/bazel-disk-cache before it runs.
+    "mutation-changed": "its mutate.py tests in a scratch output base",
+    # The gate checks out each commit of the range and judges it by that
+    # commit's own tree, whose kernels need not be this tree's.
+    "history": "its gate builds the range's own commits",
+}
+RUN_PATTERN = re.compile(
+    r"bazel (test|coverage)\b|coverage\.sh|noisy\.sh|ci_test_driver"
+    r"|mutate\.py")
+CONFIG_TOKEN = re.compile(
+    r"--config=(asan|ubsan|coverage_build|\$\{\{ matrix\.config \}\})"
+    r"|(\$DCFS_NOISY_CONFIG)")
+TEST_ONLY_CONFIG = ("test", "coverage")
+LABEL = re.compile(r"//[\w/.-]+:\w+")
+
+# The jobs that compute a key of their own, and so save it: the plain key
+# (fast; asan and ubsan have the same, measured) and coverage's. The others
+# restore, and build the kernels they need on a hit only.
+SAVING_JOBS = ("fast", "coverage")
+KERNEL_TARGETS = []  # set from the command line: kernel_target=<label>
+BAZELRC = []  # set from the command line: bazelrc=<path>
+
+
+def run_text(step):
+    """The step's `run` script without its comment lines."""
+    m = re.search(r"^        run:(.*)\n((?:(?!        \S).*\n)*)", step["body"],
+                  re.M)
+    if not m:
+        return ""
+    lines = (m.group(1) + "\n" + m.group(2)).splitlines()
+    return "\n".join(l for l in lines if not l.lstrip().startswith("#"))
+
+
+def test_steps(text):
+    """The steps that run tests, whatever their name, but not history's."""
+    return [s for s in steps(text)
+            if s["job"] not in EXEMPT and RUN_PATTERN.search(run_text(s))]
+
+
+def kernel_restores(text):
+    return [s for s in steps(text)
+            if (s["uses"] or "").startswith("actions/cache/restore@")
+            and KERNEL_PREFIX in s["body"]]
+
+
+def kernel_saves(text):
+    return [s for s in steps(text)
+            if (s["uses"] or "").startswith(
+                ("actions/cache/save@", "actions/cache@"))
+            and "bazel-kernel-cache" in s["body"]]
+
+
+def build_step(job_steps):
+    """The step that builds the kernels, or None."""
+    for s in job_steps:
+        run = run_text(s)
+        if "bazel build" in run and "bazel-kernel-cache" in run:
+            return s
+    return None
+
+
+KEY_COMMAND = re.compile(
+    r"^python3 -I tools/agents/bazel_gate\.py bazel run\s+"
+    r"//tools:ci_kernel_key\s+--(?P<flags>[^>]*?)\s*>>\"\$GITHUB_OUTPUT\"$")
+
+
+def key_step(job_steps):
+    """The step that computes the kernel cache's key, or None. What the key
+    hashes is the tool's (//tools:ci_kernel_key_test); the workflow runs the
+    tool, and nothing else."""
+    for s in job_steps:
+        if "ci_kernel_key" in run_text(s):
+            return s
+    return None
+
+
+def key_flags(step):
+    """The text the key step passes the tool, or None when its command is
+    not the tool's one line."""
+    m = KEY_COMMAND.match(run_text(step).strip())
+    return None if m is None else m.group("flags")
+
+
+def configs(step):
+    """The sanitizer configs a step passes, as a set of strings; `bazel
+    coverage` and coverage.sh run with .bazelrc's coverage options, which
+    are the `coverage_build` config."""
+    run = run_text(step)
+    found = {a or b for a, b in CONFIG_TOKEN.findall(run)}
+    if re.search(r"coverage\.sh|bazel coverage", run):
+        found.add("coverage_build")
+    return found
+
+
+def test_only_configs(bazelrc):
+    """Configs that .bazelrc defines under `test:` or `coverage:` only."""
+    seen = {}
+    for m in re.finditer(r"^(\w+):(\w+)\s", bazelrc, re.M):
+        seen.setdefault(m.group(2), set()).add(m.group(1))
+    return {name for name, commands in seen.items()
+            if commands <= set(TEST_ONLY_CONFIG)}
+
+
+def coverage_problems(bazelrc):
+    """What is wrong with .bazelrc's coverage options: they are the config
+    `coverage_build`, which CI's kernel steps also build with (the options
+    change the kernels' action keys, so the kernels it builds are the ones
+    `bazel coverage` runs on), and `coverage` itself only names it."""
+    out = []
+    if not re.search(r"^coverage --config=coverage_build$", bazelrc, re.M):
+        out.append("coverage does not use --config=coverage_build")
+    if not re.search(r"^build:coverage_build --collect_code_coverage$",
+                     bazelrc, re.M):
+        out.append("build:coverage_build does not collect code coverage")
+    for m in re.finditer(r"^coverage (--\S+)", bazelrc, re.M):
+        # The combined report is the coverage command's alone and changes no
+        # action: a build cannot take it.
+        if m.group(1) not in ("--config=coverage_build",
+                              "--combined_report=lcov"):
+            out.append(f"{m.group(1)}: a coverage option outside "
+                       "coverage_build")
+    return out
+
+
+def kernel_problems(text, bazelrc, targets):
+    """What is wrong with the kernels' cache steps, as strings."""
+    out = []
+    all_steps = steps(text)
+    env = dict(re.findall(r"^  (DCFS_KERNEL_TARGETS): (.*)$", text, re.M))
+    # The workflow-level env of the kernel targets, `$DCFS_KERNEL_TARGETS`.
+    expand = lambda run: run.replace(
+        "$DCFS_KERNEL_TARGETS", env.get("DCFS_KERNEL_TARGETS", ""))
+    expected = sorted(targets)
+    only = test_only_configs(bazelrc)
+    jobs = []
+    for t in test_steps(text):
+        if t["job"] not in jobs:
+            jobs.append(t["job"])
+    for job in jobs:
+        job_steps = [s for s in all_steps if s["job"] == job]
+        first = [s for s in job_steps if s in test_steps(text)][0]
+        before = job_steps[: job_steps.index(first)]
+        where = f"job {job}"
+        if not [s for s in kernel_restores(text) if s in before]:
+            out.append(f"{where}: no kernel cache restore before the Test step")
+        build = build_step(before)
+        if build is None:
+            out.append(f"{where}: the kernel build step is not before the "
+                       "Test step")
+        else:
+            run = expand(run_text(build))
+            for name in re.findall(r"--config=(\w+)", run):
+                if name in only:
+                    out.append(f"{where}: the kernel build passes "
+                               f"--config={name}, which .bazelrc defines "
+                               "only for test")
+            if configs(build) != configs(first):
+                out.append(f"{where}: the kernel build's sanitizer config "
+                           f"{sorted(configs(build))} is not the Test "
+                           f"step's {sorted(configs(first))}")
+            if sorted(set(LABEL.findall(run))) != expected:
+                out.append(f"{where}: the kernel build's targets are not "
+                           "the kernels of test/env/kernel.bzl and uml_6_18")
+        key = key_step(before)
+        if key is None:
+            out.append(f"{where}: no step before the Test step computes the "
+                       "key with //tools:ci_kernel_key")
+        else:
+            if key_flags(key) is None:
+                out.append(f"{where}: the key step is not the one line "
+                           "`bazel run //tools:ci_kernel_key -- FLAGS >> "
+                           "$GITHUB_OUTPUT` through the gate")
+            for name in re.findall(r"--config=(\w+)", run_text(key)):
+                if name in only:
+                    out.append(f"{where}: the key step passes "
+                               f"--config={name}, which .bazelrc defines "
+                               "only for test")
+            if build is not None and configs(key) != configs(build):
+                out.append(f"{where}: the key step's config is not the "
+                           "build's")
+            for restore in [s for s in kernel_restores(text) if s in before]:
+                m = re.search(rf"steps\.{key['id']}\.outputs\.",
+                              restore["body"])
+                if not key["id"] or not m:
+                    out.append(f"{where}: the kernel cache key does not come "
+                               "from the key step")
+    for job in jobs:
+        job_steps = [s for s in all_steps if s["job"] == job]
+        first = [s for s in job_steps if s in test_steps(text)][0]
+        chain = [("key step", key_step(job_steps)),
+                 ("kernel cache restore",
+                  next(iter([s for s in kernel_restores(text)
+                             if s["job"] == job]), None)),
+                 ("kernel build step", build_step(job_steps)),
+                 ("kernel cache save",
+                  next(iter([s for s in kernel_saves(text)
+                             if s["job"] == job]), None)),
+                 ("first Test step", first)]
+        chain = [(n, s) for n, s in chain if s is not None]
+        for (a, x), (b, y) in zip(chain, chain[1:]):
+            if job_steps.index(x) >= job_steps.index(y):
+                out.append(f"job {job}: the {a} is not before the {b}")
+    for job in jobs:
+        saves = [x for x in kernel_saves(text) if x["job"] == job]
+        if job in SAVING_JOBS and not saves:
+            out.append(f"job {job}: no kernel cache save")
+        if job not in SAVING_JOBS and saves:
+            out.append(f"job {job}: saves the kernel cache, which only "
+                       f"{', '.join(SAVING_JOBS)} do")
+        job_steps = [x for x in all_steps if x["job"] == job]
+        build = build_step(job_steps)
+        restore = next(iter([x for x in kernel_restores(text)
+                             if x["job"] == job]), None)
+        if build is None or restore is None:
+            continue
+        # The whole condition, so that `... || always()` is no hit-only.
+        hit_only = ((build["if"] or "").strip() == "${{ steps." + restore["id"]
+                    + ".outputs.cache-hit == 'true' }}")
+        if job in SAVING_JOBS and hit_only:
+            out.append(f"job {job}: the kernel build runs on a hit only, "
+                       "and a miss would never save")
+        if job not in SAVING_JOBS and not hit_only:
+            out.append(f"job {job}: the kernel build does not run on a hit "
+                       "only")
+    for save in kernel_saves(text):
+        where = f"job {save['job']}"
+        if "cache-hit != 'true'" not in (save["if"] or ""):
+            out.append(f"{where}: the kernel cache save does not require a "
+                       "key miss")
+        builds = [s for s in all_steps[: all_steps.index(save)]
+                  if s["job"] == save["job"] and s["id"]
+                  and "bazel-kernel-cache" in run_text(s)
+                  and "bazel build" in run_text(s)]
+        if not builds or (f"steps.{builds[-1]['id']}.outcome == 'success'"
+                          not in (save["if"] or "")):
+            out.append(f"{where}: the kernel cache save does not require "
+                       "its build step to have succeeded")
+    return out
+
+
+def _job(name, flags, test, saver=False):
+    """A job of the good workflow: key, restore, build, save (a saver only),
+    test. A job that does not save builds the kernels on a hit only."""
+    flags = f" {flags}" if flags else ""
+    when = "" if saver else """\
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+"""
+    save = """\
+      - name: Save the kernel cache
+        if: ${{ steps.kernels.outputs.cache-hit != 'true' && \
+            steps.kernelbuild.outcome == 'success' }}
+        uses: actions/cache/save@0000000000000000000000000000000000000000
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: ${{ steps.kernels.outputs.cache-primary-key }}
+""" if saver else ""
+    return f"""\
+  {name}:
+    steps:
+      - name: Compute the kernel cache key
+        id: kernelkey
+        run: python3 -I tools/agents/bazel_gate.py bazel run \
+          //tools:ci_kernel_key --{flags} >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        uses: actions/cache/restore@0000000000000000000000000000000000000000
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-${{{{ steps.kernelkey.outputs.hash }}}}
+      - name: Build the kernels
+        id: kernelbuild
+{when}        run: bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache{flags} \
+          $DCFS_KERNEL_TARGETS
+{save}      - name: Test
+        run: {test}
+"""
+
+
+def _workflow(asan_saves=False):
+    return ("""\
+env:
+  DCFS_KERNEL_TARGETS: //k:a //k:b
+jobs:
+""" + _job("fast", "", "bazel run //tools:ci_test_driver -- --config=fast",
+           saver=True)
+            + _job("asan", "--config=asan",
+                   "bazel run //tools:ci_test_driver -- --config=asan",
+                   saver=asan_saves)
+            + _job("coverage", "--config=coverage_build",
+                   "./.github/ci/coverage.sh --config=presubmit",
+                   saver=True))
+
+
+KERNEL_GOOD = _workflow()
+
+BAZELRC_GOOD = """\
+test:fast --test_size_filters=small
+build:asan --strip=never
+coverage:asan --config=asan
+coverage --config=coverage_build
+build:coverage_build --collect_code_coverage
+"""
+
+TARGETS_GOOD = ["//k:a", "//k:b"]
+
+
+def _drop(text, name, count=1):
+    """The workflow without the first `count` steps named `name`."""
+    return re.sub(rf"      - name: {name}\n(?:        .*\n|          .*\n)*",
+                  "", text, count=count)
+
+
+def _block(name):
+    return rf"      - name: {name}\n(?:        .*\n|          .*\n)*"
+
+
+def _move_after(text, name, after):
+    """The workflow with the first step `name` moved to follow the first
+    step `after` (which comes later in the file)."""
+    block = re.search(_block(name), text).group(0)
+    text = text.replace(block, "", 1)
+    end = re.search(_block(after), text).end()
+    return text[:end] + block + text[end:]
+
+
+def _without(text, needle, count=1):
+    """The workflow with `needle` removed from the first `count` places."""
+    assert needle in text, needle
+    return text.replace(needle, "", count)
+
+
+KERNEL_FIXTURES = (
+    ("a job with no kernel restore before its Test step",
+     lambda t: _drop(t, "Restore the kernel cache", 1),
+     "job fast: no kernel cache restore before"),
+    ("a Test step before the kernel build",
+     lambda t: t.replace("  fast:\n    steps:\n", "  fast:\n    steps:\n"
+                         "      - name: Test early\n"
+                         "        run: bazel test //x\n", 1),
+     "the kernel build step is not before the Test step", 4),
+    ("a kernel build with a test-only config",
+     lambda t: t.replace("bazel build --disk_cache", "bazel build "
+                         "--config=fast --disk_cache", 1),
+     "which .bazelrc defines only for test"),
+    ("a kernel build with another sanitizer than the tests",
+     lambda t: t.replace("bazel-kernel-cache --config=asan",
+                         "bazel-kernel-cache"),
+     "is not the Test step's", 2),
+    ("a kernel build of the wrong targets",
+     lambda t: t.replace("  DCFS_KERNEL_TARGETS: //k:a //k:b",
+                         "  DCFS_KERNEL_TARGETS: //k:a"),
+     "the kernel build's targets are not", 3),
+    ("a key that does not come from the key step",
+     lambda t: t.replace("steps.kernelkey.outputs.hash", "github.sha", 1),
+     "does not come from the key step"),
+    ("no step computing the key with the tool",
+     lambda t: t.replace("//tools:ci_kernel_key", "//tools:other", 1),
+     "no step before the Test step computes the key with"),
+    ("a key step that is not the tool's one line",
+     lambda t: t.replace(' >>"$GITHUB_OUTPUT"', " >/dev/null", 1),
+     "the key step is not the one line"),
+    ("a key step after the restore",
+     lambda t: _move_after(t, "Compute the kernel cache key",
+                           "Restore the kernel cache"),
+     "job fast: the key step is not before the kernel cache restore"),
+    ("a restore after the build",
+     lambda t: _move_after(t, "Restore the kernel cache",
+                           "Build the kernels"),
+     "job fast: the kernel cache restore is not before the kernel build"),
+    ("a save before the build",
+     lambda t: _move_after(t, "Build the kernels", "Save the kernel cache"),
+     "job fast: the kernel build step is not before the kernel cache save",
+     2),
+    ("a save after the tests",
+     lambda t: _move_after(t, "Save the kernel cache", "Test"),
+     "job fast: the kernel cache save is not before the first Test step"),
+    ("a coverage build without coverage's config",
+     lambda t: t.replace("bazel-kernel-cache --config=coverage_build",
+                         "bazel-kernel-cache", 1),
+     "the kernel build's sanitizer config", 2),
+    ("a coverage key without coverage's config",
+     lambda t: t.replace("//tools:ci_kernel_key -- --config=coverage_build",
+                         "//tools:ci_kernel_key --", 1),
+     "the key step's config is not the build's"),
+    ("a job that does not save",
+     lambda t: _drop(t, "Save the kernel cache", 1),
+     "job fast: no kernel cache save"),
+    ("no job that saves",
+     lambda t: t.replace("actions/cache/save@", "actions/other@"),
+     "no kernel cache save", 2),
+    ("a job that must not save but does",
+     lambda t: _workflow(asan_saves=True),
+     "job asan: saves the kernel cache, which only fast, coverage do", 2),
+    ("a non-saving job whose build also runs on a miss",
+     lambda t: t.replace("        if: ${{ steps.kernels.outputs.cache-hit == "
+                         "'true' }}\n", "", 1),
+     "job asan: the kernel build does not run on a hit only"),
+    ("a saving job whose build runs on a hit only",
+     lambda t: t.replace("        id: kernelbuild\n        run: bazel build",
+                         "        id: kernelbuild\n        if: ${{ steps."
+                         "kernels.outputs.cache-hit == 'true' }}\n"
+                         "        run: bazel build", 1),
+     "job fast: the kernel build runs on a hit only"),
+    ("a key step with a test-only config",
+     lambda t: t.replace("//tools:ci_kernel_key -- >>", "//tools:ci_kernel_key "
+                         "-- --config=fast >>", 1),
+     "the key step passes --config=fast"),
+    ("a save that does not require a key miss",
+     lambda t: t.replace("steps.kernels.outputs.cache-hit != 'true' && ",
+                         "", 1),
+     "does not require a key miss"),
+    ("a save that does not require the build to have succeeded",
+     lambda t: t.replace("steps.kernelbuild.outcome == 'success'", "true", 1),
+     "does not require its build step to have succeeded"),
+    ("a save after another step's outcome",
+     lambda t: t.replace("steps.kernelbuild.outcome", "steps.kernels.outcome",
+                         1),
+     "does not require its build step to have succeeded"),
+)
+
+
+class KernelCacheTest(unittest.TestCase):
+    def test_every_test_job_is_seen(self):
+        # Guards the parser: with no Test step found, the checks pass. Every
+        # job that runs tests is named, coverage and noisy as well.
+        jobs = {s["job"] for s in test_steps(read(WORKFLOWS[0]))}
+        self.assertEqual(jobs, {
+            "fast", "presubmit", "coverage", "full", "xfstests", "asan",
+            "ubsan", "noisy", "sanitizers-weekly",
+            "xfstests-sanitizers-weekly"})
+
+    def test_the_kernel_targets_are_listed(self):
+        self.assertTrue(KERNEL_TARGETS)
+        self.assertIn("//third_party/linux:uml_6_18", KERNEL_TARGETS)
+        self.assertIn("//third_party/linux:qemu_6_18", KERNEL_TARGETS)
+
+    def test_the_workflow_caches_the_kernels(self):
+        self.assertEqual(kernel_problems(
+            read(WORKFLOWS[0]), read(BAZELRC[0]), KERNEL_TARGETS), [])
+
+    def test_the_test_only_configs_are_read_from_bazelrc(self):
+        # Guards .bazelrc's parser: fast and presubmit are the ones the
+        # build step must not pass.
+        only = test_only_configs(read(BAZELRC[0]))
+        self.assertTrue({"fast", "presubmit"} <= only, only)
+        self.assertFalse({"asan", "ubsan"} & only, only)
+
+    def test_the_coverage_options_are_one_config(self):
+        self.assertEqual(coverage_problems(read(BAZELRC[0])), [])
+        self.assertEqual(coverage_problems(BAZELRC_GOOD), [])
+        for what, text, message in (
+                ("an option outside the config",
+                 BAZELRC_GOOD + "coverage --copt=-O0\n", "--copt=-O0"),
+                ("no config",
+                 BAZELRC_GOOD.replace("coverage --config=coverage_build\n",
+                                      ""), "does not use"),
+                ("no coverage collection",
+                 BAZELRC_GOOD.replace("build:coverage_build "
+                                      "--collect_code_coverage\n", ""),
+                 "does not collect")):
+            found = coverage_problems(text)
+            self.assertEqual(len(found), 1, (what, found))
+            self.assertIn(message, found[0], what)
+
+    def test_the_good_kernel_fixture_is_accepted(self):
+        self.assertEqual(
+            kernel_problems(KERNEL_GOOD, BAZELRC_GOOD, TARGETS_GOOD), [])
+
+    def test_bad_kernel_fixtures_are_rejected(self):
+        for what, mutate, message, *count in KERNEL_FIXTURES:
+            text = mutate(KERNEL_GOOD)
+            self.assertNotEqual(text, KERNEL_GOOD, what)
+            found = kernel_problems(text, BAZELRC_GOOD, TARGETS_GOOD)
+            # One problem, the one the fixture means to test, unless the
+            # fixture says how many its one defect causes.
+            self.assertEqual(len(found), (count or [1])[0], (what, found))
+            self.assertTrue([f for f in found if message in f], (what, found))
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
     PREPARE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                   if a.startswith("prepare=")]
+    BAZELRC[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                  if a.startswith("bazelrc=")]
+    KERNEL_TARGETS[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                         if a.startswith("kernel_target=")]
     sys.argv[1:] = [a for a in sys.argv[1:]
-                    if not a.startswith(("workflow=", "prepare="))]
+                    if not a.startswith(("workflow=", "prepare=", "bazelrc=",
+                                         "kernel_target="))]
     unittest.main()

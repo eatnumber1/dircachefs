@@ -95,6 +95,29 @@ chmod +x "$HOME/.local/bin/bazel"
 echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
 # --- 3. CI-only Bazel settings ----------------------------------------------
+# GitHub's cache quota is 10 GB for every cache of the repository together
+# (compressed sizes, `gh api repos/OWNER/REPO/actions/caches`, 2026-12-19):
+#   repository cache      3.37 GB
+#   extracted LLVM        0.57 GB
+#   kernel caches         2 keys x 0.3 GB = 0.6 GB: the plain key (asan and
+#                         ubsan have the same: their action keys for the
+#                         kernels are equal, measured) and coverage's. 0.3 GB
+#                         is measured: the UML kernel's build alone wrote
+#                         552 MB to a disk cache (264 MB with zstd -3), the
+#                         five QEMU kernels add 41 MB of outputs
+#   fixed                 about 4.5 GB, leaving about 5.5 GB for the disk caches
+
+# One push saves 16 disk caches (fast, and the shards or backing file systems
+# of presubmit, full, xfstests, asan and ubsan), 1.28 to 2.75 GB each when
+# measured at this limit. 16 x 1.28 GB is 20 GB: no limit that leaves a disk
+# cache worth restoring makes one push's saves fit (5.5 / 16 = 0.34 GB
+# compressed, about 0.5 GiB of files), so GitHub evicts the least recently
+# used and a later push finds only the newest few.
+
+# Proposed, not done here (it is the choice of which caches to drop): fast
+# alone saves a disk cache (2.5 GB) and the other five jobs restore it
+# read-only, as coverage does. That is 4.5 + 2.5 = 7.0 GB: one generation of
+# everything fits, and the next push's entries evict the least recently used.
 DISK_CACHE_MAX_GIB=4
 echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
 	>>"$GITHUB_ENV"

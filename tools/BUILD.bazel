@@ -453,6 +453,7 @@ SHIPPED_BINARIES = [
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
     "//tools:buildbuddy_log",
+    "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
     "//tools:commit_subjects",
     "//tools:fhtest",
@@ -1042,6 +1043,57 @@ cc_test(
     ],
 )
 
+# The key of CI's kernel cache (ci_kernel_key.h), its command and its unit test
+# over a fake Bazel and git.
+cc_library(
+    name = "ci_kernel_key_lib",
+    srcs = ["ci_kernel_key.cc"],
+    hdrs = ["ci_kernel_key.h"],
+    deps = [
+        ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
+    name = "ci_kernel_key",
+    srcs = ["ci_kernel_key_main.cc"],
+    deps = [
+        ":ci_kernel_key_lib",
+        ":environment",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "ci_kernel_key_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_kernel_key_test.cc"],
+    data = ["//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
+    deps = [
+        ":ci_kernel_key_lib",
+        ":script_test",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Self-check of //tools:commit_subjects (the fourth rule, which needs git and
 # therefore runs in CI's fast job) over canned subject lists.
 cc_test(
@@ -1426,8 +1478,14 @@ py_test(
         "workflow=$(rootpath //:.github/workflows/ci.yml)",
         "workflow=$(rootpath //:.github/workflows/mutation.yml)",
         "prepare=$(rootpath //:.github/ci/prepare.sh)",
+        "bazelrc=$(rootpath //:.bazelrc)",
+        "kernel_target=//third_party/linux:uml_6_18",
+    ] + [
+        "kernel_target=//third_party/linux:" + kernel
+        for kernel in KERNELS.values()
     ],
     data = [
+        "//:.bazelrc",
         "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
         "//:.github/workflows/mutation.yml",

@@ -146,7 +146,13 @@ build:ubsan --//test/qemu:sanitizer=ubsan
 # (test/qemu/coverage.bzl, scripts/run-qemu.sh, README.md "Coverage").
 # tools/warnings holds only the deliberately invalid throw fixture, which
 # the no-exceptions check compiles itself; instrumenting it would build it.
-coverage --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
+# One config holds every coverage option, so that a build which must share
+# `bazel coverage`'s configuration (CI's kernel steps: the options change the
+# kernels' action keys) takes them by name: `--config=coverage_build`.
+coverage --config=coverage_build
+build:coverage_build --collect_code_coverage
+build:coverage_build --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
+# (The report is the coverage command's alone; it changes no action.)
 coverage --combined_report=lcov
 # Host tests (plain cc_test) measure too: with these two Bazel's native LLVM
 # coverage is on for them. It sets BAZEL_USE_LLVM_NATIVE_COVERAGE and the
@@ -154,22 +160,22 @@ coverage --combined_report=lcov
 # coverage_files; no host path), and collect_cc_coverage.sh merges the test's
 # .profraw into lcov. Without them Bazel assumed gcov, found no .gcda and
 # reported 0 lines for every host test.
-coverage --experimental_use_llvm_covmap
-coverage --experimental_generate_llvm_lcov
+build:coverage_build --experimental_use_llvm_covmap
+build:coverage_build --experimental_generate_llvm_lcov
 # Continuous mode (guest/init sets LLVM_PROFILE_FILE with %c): the counters
 # live in the profile file's own mapping, so a process killed mid-exit (a
 # test's cleanup SIGTERMs a daemon that is already writing its profile; the
 # default action is back once libfuse's session loop has ended) or by SIGKILL
 # still leaves a complete profile. Linux needs the counters relocatable.
-coverage --copt=-mllvm
-coverage --copt=-runtime-counter-relocation
+build:coverage_build --copt=-mllvm
+build:coverage_build --copt=-runtime-counter-relocation
 # Counter increments are atomic (step 26.14c): the counters of a function are
 # shared by every process of one binary (continuous mode maps one profile
 # file per binary, %m) and by its threads; a plain increment loses updates
 # when two of them run the same code at once (the bench smoke test mounts
 # four dcfs daemons at once), and a function's counters then disagree, which
 # llvm-cov shows as a branch count of 2^32-1 (a negative difference).
-coverage --copt=-fprofile-update=atomic
+build:coverage_build --copt=-fprofile-update=atomic
 
 # Coverage with sanitizers (step 7.2/7.4):
 coverage:asan --config=asan
