@@ -55,6 +55,7 @@
 #include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/kernel_cache.h"
+#include "dcfs/libfuse_capabilities.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
@@ -337,104 +338,19 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
   // options independently.
   if (opts_.max_read.has_value()) conn.max_read = *opts_.max_read;
 
-  // fuse_set_feature_flag() only actually sets the flag (and returns true)
-  // when the kernel's capable_ext says it supports it, so every one of
-  // these is a no-op rather than a hard failure on an older kernel.
-  fuse_set_feature_flag(&conn, FUSE_CAP_EXPORT_SUPPORT);
-  fuse_set_feature_flag(&conn, FUSE_CAP_READDIRPLUS);
-  fuse_set_feature_flag(&conn, FUSE_CAP_CACHE_SYMLINKS);
-  // fuse_set_feature_flag() only sets want_ext (and returns true) when the
-  // kernel's capable_ext -- from the FUSE_INIT request -- has the flag: the
-  // kernel offered passthrough, which is not yet a grant. It decides on
-  // dcfs's reply, the declared stack depth included, and says so only in
-  // the first backing registration (RegisterBackingFile).
-  bool passthrough = fuse_set_feature_flag(&conn, FUSE_CAP_PASSTHROUGH);
-  // Ioctls on directories (FS_IOC_GETFLAGS and friends: chattr/lsattr of a
-  // directory); without it libfuse answers them ENOTTY itself.
-  fuse_set_feature_flag(&conn, FUSE_CAP_IOCTL_DIR);
-  // Unset, not left alone: do_init() (fuse_lowlevel.c) turns this on by
-  // default -- before this callback ever runs -- whenever the kernel
-  // offered it (LL_SET_DEFAULT(1, FUSE_CAP_ATOMIC_O_TRUNC)). With it on, the
-  // kernel folds an O_TRUNC open into the OPEN request itself (O_TRUNC
-  // arrives in fi.flags, with no separate SETATTR), which would need
-  // Open() to apply the truncate itself. Turning it off instead makes the
-  // kernel strip O_TRUNC from the OPEN (fuse_file_open) and truncate with a
-  // plain SETATTR(size=0) right after it (do_open: vfs_open, then
-  // handle_truncate), which Setattr's existing write-through handling of
-  // FUSE_SET_ATTR_SIZE already does exactly right -- simpler than teaching
-  // Open() a second, atomic-truncate code path for the same effect.
-  fuse_unset_feature_flag(&conn, FUSE_CAP_ATOMIC_O_TRUNC);
-  // Unset for the same reason (do_init() turns it on by default whenever
-  // the kernel offers it: LL_SET_DEFAULT(1, FUSE_CAP_OVER_IO_URING)), and
-  // this one is not optional: with FUSE_URING_ENABLE=1 in the environment
-  // or -o io_uring (which --fuse_opt would pass through), libfuse would
-  // then serve requests from one io_uring queue thread per CPU, calling
-  // these handlers concurrently. dcfs is single-threaded by design: its
-  // state (the open-file maps, open_for_write_, the SQLite connection, the
-  // fill guards) has no locking (audit-races F4). libfuse checks this after
-  // Init() returns, so unsetting it here is enough.
-  fuse_unset_feature_flag(&conn, FUSE_CAP_OVER_IO_URING);
-  // No spliced reads of /dev/fuse: SessionLoop's interruption-point drain
-  // (dcfs/session_loop.h) queues a message it read ahead, and a spliced one
-  // lives in libfuse's per-thread pipe, which the next read reuses.
-  fuse_unset_feature_flag(&conn, FUSE_CAP_SPLICE_READ);
   // The backing's own stack depth, never compared with the kernel's limit:
   // one it refuses leaves passthrough off, and the EPERM of every backing
   // open reaches MakeBackingFile's backing_id 0 as ELOOP does
   // (docs/design.md, "The stack depth dcfs declares"). A depth not known
   // exactly declares at least what dcfs declared before F169.
   const StackDepth &backing = opts_.backing_stack_depth;
-  conn.max_backing_stack_depth = static_cast<uint32_t>(
-      backing.exact ? backing.at_least
-                    : std::max(backing.at_least, FUSE_BACKING_STACKED_OVER));
-
-  // POSIX ACLs. Without FUSE_CAP_POSIX_ACL the kernel checks permissions
-  // on the mount (default_permissions) against the mode bits alone, and
-  // on a file with an ACL the group bits are the ACL mask: a named-user
-  // entry denying someone would be ignored, a named entry granting
-  // someone would not be honoured. With it, the kernel fetches
-  // system.posix_acl_access/default through GETXATTR (answered from the
-  // cache, like any xattr) and enforces them. The kernel leaves the rest
-  // to the filesystem: keeping the mode in sync with an ACL that is set,
-  // and an ACL in sync with a chmod (the backing filesystem does both, and
-  // dcfs reads the result back: see the side-effect xattrs above), and
-  // default ACL inheritance on create, which the backing filesystem does
-  // when the backing mkdirat/mknodat/openat runs.
-  //
-  // Inheritance is also why FUSE_CAP_DONT_MASK is needed with it: the
-  // umask must not be applied where the parent has a default ACL, so it
-  // must not be applied before the request reaches dcfs. With DONT_MASK
-  // the kernel sends the requested mode unmasked plus the caller's umask
-  // (fuse_ctx::umask), and the backing syscall runs with that umask (see
-  // backing.cc's AsCaller), so the backing filesystem applies it exactly
-  // where a local create would.
-  //
-  // FUSE_CAP_HANDLE_KILLPRIV_V2 (step 17.2e): dcfs removes setuid and
-  // setgid on a write, a truncate and a chown itself, by the backing
-  // filesystem's rule (docs/design.md, "Caller credentials"). Without it
-  // the kernel re-derives the mode by its pre-6.2 rule (fuse_setattr,
-  // fs/fuse/dir.c:2350-2367), and leaves SB_NOSEC off the superblock
-  // (fs/fuse/inode.c:1365-1367 (Linux v7.3-rc7)), so every passthrough write
-  // first asks for security.capability with a GETXATTR round trip
-  // (docs/plan/notes/passthrough-write-cost-17.2c.md).
-  //
-  // All three are required, not optional: running without them would
-  // enforce permissions, or clear setuid and setgid, differently from the
-  // backing filesystem. Every kernel dcfs supports (Linux 6.9+, for
-  // FS_IOC_GETFSUUID and FUSE passthrough) already has them (protocol
-  // 7.26, 7.12 and 7.33); should one ever be missing, Init() fails, which
-  // refuses the INIT (fuse_ops.cc's Init) and makes dcfs exit, rather than
-  // serve the mount with the wrong permission checks.
-  for (auto [flag, name] : {std::pair{FUSE_CAP_POSIX_ACL, "FUSE_CAP_POSIX_ACL"},
-                            std::pair{FUSE_CAP_DONT_MASK, "FUSE_CAP_DONT_MASK"},
-                            std::pair{FUSE_CAP_HANDLE_KILLPRIV_V2,
-                                      "FUSE_CAP_HANDLE_KILLPRIV_V2"}}) {
-    if (!fuse_set_feature_flag(&conn, flag)) {
-      return FailedPreconditionErrorBuilder()
-             << "The kernel does not offer " << name
-             << ", which dcfs requires; refusing to mount";
-    }
-  }
+  ASSIGN_OR_RETURN(
+      bool passthrough,
+      RequestCapabilities(
+          conn, static_cast<uint32_t>(
+                    backing.exact ? backing.at_least
+                                  : std::max(backing.at_least,
+                                             FUSE_BACKING_STACKED_OVER))));
 
   // A kernel without passthrough is a missing capability with a fallback.
   LOG(LEVEL(passthrough ? absl::LogSeverity::kInfo

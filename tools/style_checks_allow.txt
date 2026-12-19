@@ -694,7 +694,6 @@ dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
 dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_test.cc|GetDeviceIdForPath|char_pointer_string|1
 dcfs/device_id_test.cc|TEST|char_pointer_string|3
-dcfs/dir_cache_fs.cc|DirCacheFS::Init|char_pointer_string|1
 dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|9
 dcfs/dir_cache_fs_test.cc|DCFS_BACKSTOP|char_pointer_string|21

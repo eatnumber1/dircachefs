@@ -1145,6 +1145,22 @@ qemu_cc_test(
     ],
 )
 
+# The capabilities DirCacheFS asks of libfuse's INIT
+# (libfuse_capabilities.h); goes when dcfs answers INIT itself.
+cc_library(
+    name = "libfuse_capabilities",
+    hdrs = ["libfuse_capabilities.h"],
+    srcs = ["libfuse_capabilities.cc"],
+    visibility = ["//dcfs/testonly:__pkg__"],
+    deps = [
+      ":status",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@libfuse//:libfuse",
+    ],
+)
+
 cc_library(
     name = "fuse_ops",
     hdrs = ["fuse_ops.h"],
@@ -1889,6 +1905,7 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
+      ":libfuse_capabilities",
       ":written_files",
       ":file_handle",
       ":interruption_point",

@@ -14,7 +14,7 @@ dcfs/BUILD.bazel 2
 dcfs/backing.cc 9
 dcfs/backing.h 11
 dcfs/device_id_test.cc 1
-dcfs/dir_cache_fs.cc 7
+dcfs/dir_cache_fs.cc 5
 dcfs/dir_cache_fs.h 7
 dcfs/dir_cache_fs_test.cc 4
 dcfs/escape.h 1
