@@ -46,8 +46,7 @@ process (its waves and file ownership table) is in `history.md`.
 
 1. **Prepare.** Steps run in long-lived lane clones,
    `~/Sources/dircachefs/lanes/lane-N` (N is a lane russ has trusted,
-   `numbered-trusted-lanes.md`; `setup_lane.py` accepts any lane whose
-   directory exists, so it does not check this). There is no limit on
+   `numbered-trusted-lanes.md`). There is no limit on
    how many agents run at once. The lanes are git-ignored, so
    `git clean -fdX` in the main checkout deletes `lanes/`. Each lane is a
    separate `git clone` of `~/Sources/dircachefs` (its `origin` is that
@@ -65,8 +64,8 @@ process (its waves and file ownership table) is in `history.md`.
    isolation: on russ's machine it picked the home-directory dotfiles
    repository and triggered ssh prompts.)
 
-Dispatch every job into one of the lanes (`~/Sources/dircachefs/lanes/lane-N`,
-set up with `tools/agents/setup_lane.py`; which lanes,
+Dispatch every job into one of the lanes
+(`~/Sources/dircachefs/lanes/lane-N`; which lanes,
 `numbered-trusted-lanes.md`), never a fresh clone per job (the orchestrator's
 ruling, 2026-10-24, narrowed to the trusted lanes 2026-11-06 by
 `numbered-trusted-lanes.md`; from the perf spike russ asked for,
@@ -819,15 +818,11 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
   `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
   `.bzl` files (the next bullet), its `README*.md` and `tlc_measured.tsv`
-  (TLC's run times), except the models of the agent machinery and the
-  tooling: a file whose name, with a leading `MC_`
+  (TLC's run times), except a file whose name, with a leading `MC_`
   or `MC` dropped and compared without case or underscores, starts with
-  `admission`, `allocator`, `combined`, `flightrecorder`, `foreman`, `gate`,
-  `premisegate`, `land`, `lanecontainment`, `livenessscan`, `maininbox` or
-  `merge` (so `ForemanTrace.tla`, `MC_merge_queue.cfg` and
-  `formal/known_bugs/combined_*` are excluded, and `MC_liveness.cfg`,
-  `MC_lifetime.cfg` and `Trace.tla` are members), and the trees
-  `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
+  `flightrecorder` (so `MC_flight_recorder.cfg` is excluded, and
+  `MC_liveness.cfg`, `MC_lifetime.cfg` and `Trace.tla` are members), and
+  the trees `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
   `formal/trace_tests/testdata/`;
 - in a `BUILD.bazel` or `.bzl` file under `test/qemu/`, `formal/` or
   `third_party/pynfs/`, a test target is a member when any one of its
@@ -879,12 +874,12 @@ and the weakening does not merge. Main sends the judgment and does not
 commit on lanes. Which judge a finding goes to, and that its record is
 there, is not yet checked: row F1247.
 
-The check is the `weakens` check of the history check
-(`tools/agents/README.md`, "History check"): main's copy of the gate runs
-`//tools:weakens_tool` from the gate checkout over `base..HEAD`.
+The check is `//tools:weakens_tool`, which the history gate
+(`//tools:history_gate`) runs over the range.
 
-- Only test files count (`test_first::IsTestFile`, `tools/test_first.h`):
-  the same files the test-first check treats as tests.
+- Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
+  (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
+  `testdata/` and `testonly/`, among others.
 - A deleted test case is a removed line declaring a gtest `TEST`, `TEST_F`,
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same
@@ -1017,7 +1012,7 @@ only for one merge; row F1117): a branch that does not fast-forward is rebased
 in its lane, never merged with a merge commit in the main checkout, since a
 conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this
 rule forbids. It is the same fast-forward that
-`merge_lane` makes.
+the landing in AGENTS.md makes.
 
 Why: twice on the night of 2026-11-18 (Erlang about 23:10 PST, Dijkstra
 about 01:40 PST), a foreman working under that permission edited files in
@@ -1159,7 +1154,7 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
 - Never `bazel run --config=fast`: `fast` is defined only for `test`
   (`test:fast` in `.bazelrc`), so `bazel run` fails with an undefined config.
   To hand the flag to a tool, put it after `--`
-  (`bazel run //tools:test_first_tool -- --bazel_flag=--config=fast`).
+  (`bazel run //tools:some_tool -- --bazel_flag=--config=fast`).
   Source: plan step 25.67, which russ approved on 2026-10-20 ("Yes I agree.
   Also adopt the other ideas ..."); `tools/agents/bash_guard.py` enforces it.
 - Never run `git reset --hard` on a tree with uncommitted changes to tracked
@@ -1711,8 +1706,8 @@ property. If a guest or a host-static test can show it, use that instead.
   dcfs protocol, the lanes, the caches, the foreman and the merge gate all go
   into the formal model in `formal/`, in the same change as the code or in an
   earlier model step of it. Every built model is cross-checked against the
-  traces the real code emits in a test (the `MergeTrace` and
-  `IdentTrace` pattern; `formal/README.md`, "Trace validation"): a model is
+  traces the real code emits in a test (the `IdentTrace`
+  pattern; `formal/README.md`, "Trace validation"): a model is
   covered by an existing trace spec only if it adds just properties or
   constants over a traced base with no new or changed actions; a model that
   adds or changes actions gets its own `*Trace.tla`.
@@ -1813,12 +1808,12 @@ answer", never a pass.
 
 `mechanized: none`: the rule's scope is every verdict, and a check covers one
 verdict each; only checks that exist today are listed under it. One exists: the
-evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`,
-used by `merge_lane`; `tools/agents/README.md`, "The pre-merge record"). It
+evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`;
+`tools/agents/README.md`, "The pre-merge record"). It
 refuses an empty listing, results that are not the listing (a cached result
 counts as a result: "Executed 0 out of 19 tests: 19 tests pass" is 19), a
 record without its completion marker, a record of another tree and a record it
-cannot read, each with its own test in `premerge_test` and `merge_lane_test`.
+cannot read, each with its own test in `premerge_test`.
 For a merge that changes C++ it also refuses the diff-coverage part of the
 record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 (`coverage_missing`), one taken on another tree (`coverage_stale`), one whose
@@ -1829,12 +1824,9 @@ error (`coverage_error`) and deferred coverage, which has no verifier yet
 (`coverage_deferred`). Its refusal message names this file and the shape. One
 more exists. The CI test driver (`//tools:ci_test_driver`) exits 1 when the
 listing of a shard fails or is empty, and never runs `bazel test` on it
-(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). And `merge_lane --check` and a merge
-refuse when they cannot compare their own `merge_lane.py` and `premerge.py` with
-main's (no `main` ref, no file there, a file they cannot read), each with its
-own test in `merge_lane_test` (`check_gate_source`). The planned check
-is F230 (test_first: zero selected targets is no answer). Each check's failure
-message names this file.
+(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). The
+planned check is F230 (test_first: zero selected targets is no answer). Each
+check's failure message names this file.
 
 ## How the orchestrator works with russ
 

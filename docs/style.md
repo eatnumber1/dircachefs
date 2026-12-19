@@ -614,7 +614,8 @@ use it as design guidance rather than firm rules."
   `foo` and `foo_test`; header-only modules have a test only if they have
   logic. Unpaired by design: `main.cc`, `errno.cc` (the errno table behind
   `status.h`), `protocol_events_main.cc`. A module's header comment says
-  what it is for and which layering rule it obeys (`dcfs/backing.h:27-52`).
+  what it is for and which layering rule it obeys (`dcfs/backing.h`, from "The
+  backing layer").
 - **ASCII only** in code and prose; a comment's dash is ` -- ` (219 uses). The
   rule covers every tracked file but vendored code under `third_party/`,
   displayed strings and `docs/plan/` included, and it has no exception
@@ -1426,10 +1427,9 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
     member or an out-parameter before a failing return does not hand it over, so
     that path still releases it: a `start()` that stored its proxy in
     `self.proxy` and then raises stops it. An option by which the caller asks to
-    keep the resource (`SandboxRun::keep_scratch` in
-    `tools/agents/lane_acceptance_runner.h`) is a handing over the caller asked
-    for: the function's contract names the option, and without it every path
-    releases.
+    keep the resource (a `keep_scratch` flag, say) is a handing over the caller
+    asked for: the function's contract names the option, and without it every
+    path releases.
   - **In C++** kernel resources are owned from creation
     ([function names](/docs/rules/style/function-names.md), RAII at creation)
     and an undo is an `absl::Cleanup`
@@ -1450,19 +1450,7 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   `except OSError: self.proxy.stop(); raise` to `except FileNotFoundError`, so a
   stale token file's `FileExistsError` left the proxy running until the caller's
   own `stop()`; all three Claude correctness reviewers saw it and called it
-  non-blocking, because no rule named it. The `start()` on main that matches the
-  seed, `tools/agents/api_route.py`'s, is itself short of this rule: its
-  `except OSError` is narrower than one that catches everything (a
-  `KeyboardInterrupt` leaves the proxy running), and the `os.fdopen` and the
-  token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
-  there leaves the proxy running and the token file behind. Row F1099 fixes all
-  of that `start()`: after `self.proxy.start()`, any failure of any kind stops
-  the proxy, closes the token fd if `fdopen` has not taken it, and removes the
-  token file the run made, then re-raises. The row also lists the other existing
-  handlers its check matches, and fixes or allowlists each before the check
-  lands. Until then that `start()` is a known breach on main, not a precedent:
-  the rule applies to every change from the day it lands, and a change that
-  touches `start()` meets it.
+  non-blocking, because no rule named it.
 
   Mechanized: not checked by a tool; by construction for kernel resources, which
   only owning types hold (function names, and
@@ -1793,10 +1781,8 @@ file:function instead? Up to you." Main decided:
    has.
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
-`tools/agents/research_check.py` checks a research note's `path:symbol`: the
-file is tracked and holds the symbol as a whole word (a Markdown anchor: as the
-anchor of one of its headings). Existing line citations are converted as the
-files that hold them are touched, not in a sweep.
+Existing line citations are converted as the files that hold them are touched,
+not in a sweep.
 
 - **Length**: one to three lines for a block, up to about ten for a non-local
   invariant; longer reasoning goes in `docs/design.md` and the comment points
@@ -2033,8 +2019,7 @@ is not, submitted or not).
   2026-10-16, from the first per-step style review): the rule applies to
   scripts and tools under `tools/` too; a poll there passes the same
   "cannot signal" test, with the comment saying what cannot signal and what
-  the interval bounds. Example: `tools/agents/gemini_watchdog.py` polls
-  because a stall is the absence of activity, which no event reports.
+  the interval bounds.
 
 ### 1.12 No retry loops
 
@@ -2703,10 +2688,8 @@ spaces."). A tab-indented file is converted, in one commit, by
 
 - Google Python Style Guide, 80 columns; a formatter pinned through Bazel
   joins `//tools:format_test` in phase 7. Python is host-side tooling and
-  tests, 13 files: `tools/sbom/` (2), `tools/man/` (1), `man/` (2),
-  `third_party/debian/scripts/` (3: `mkrootfs.py` and its two tests)
-  and `test/qemu/scripts/`
-  (`mkmodules.py` and its test). Python 3.12 from the hermetic
+  tests, listed in `tools/repo_shape_python_files.txt` ([Python is
+  frozen](/docs/rules/style/freeze-python.md)). Python 3.12 from the hermetic
   `rules_python` toolchain, standard library only.
 - A module docstring says what the file does and its plan step
   (`tools/sbom/sbom.py:1`); `argparse` for a command line; `main(argv)`
@@ -2756,7 +2739,7 @@ spaces."). A tab-indented file is converted, in one commit, by
   for instance, since exit 2 blocks a prompt or a Stop (the hooks reference,
   https://code.claude.com/docs/en/hooks, "Exit code 2 behavior"), but for
   an `asyncRewake` hook's exit 2, which is how it wakes the session ("Run
-  hooks in the background"; `tools/agents/tell.py --hook watch`, F1299).
+  hooks in the background").
 - **Reviewer decisions from step 25.32:**
   - **`tempfile.TemporaryDirectory` with cleanup** replaces `mkdtemp`: a test
     creates scratch trees with `tempfile.TemporaryDirectory()` and registers
@@ -2790,8 +2773,7 @@ spaces."). A tab-indented file is converted, in one commit, by
   and a new `py_binary` or `py_library` fails, read from the parsed BUILD and
   `.bzl` files. A missing list, a line twice in it and a file that does not
   parse fail too. A research note's one-off script is C++ or is not checked
-  in. `tools/agents/foreman.py` is held to fixes only by the narrower freeze
-  of foreman.py.
+  in.
 
   **Why** (Main's reading of russ's words of 2026-10-25, not his): every new
   Python tool is one more to port, and a list that only shrinks stops the set
@@ -2816,7 +2798,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   `third_party/<name>/README.md`. Plan, log, status: `docs/plan/`. The
   implementing agent writes its own step's "As built" notes in that
   step's phase file; everything else in `docs/plan/` (status, log, other
-  steps, ledger) is the orchestrator's or its bookkeeping clerk's, and an
+  steps, ledger) is the orchestrator's, and an
   agent reports what else it needs.
 - **Prose.** Full sentences, plain and specific, no marketing; say what the
   program does and does not do. Measured numbers carry units, date and
@@ -2897,7 +2879,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   includes the model's `Co-Authored-By` trailer naming the model that
   actually wrote the commit (russ, 2026-10-18, on the model; the block it
   stands in is Main's ruling, 2026-12-04, not russ's words, row F1364): a
-  Haiku clerk writes
+  Haiku agent writes
   `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`, a Sonnet
   implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
   before or after it, such as the `Claude-Session:` line the harness adds
@@ -2916,9 +2898,6 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   being written, so history keeps its old messages.
   A commit that weakens a test carries a `Weakens:` trailer
   (docs/rules/process/test-weakening.md).
-  The `Reviewed-By:` trailers of a step's tip are land's, built from the
-  recorded review verdicts, never typed (`tools/agents/README.md`,
-  "review_verdict").
   Never push.
 
 ## 8. No test-only things in production code
