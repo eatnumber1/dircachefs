@@ -34,6 +34,7 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::std::literals::string_view_literals::operator""sv;
 
 constexpr int kExitedZero = 0;
@@ -838,6 +839,21 @@ TEST(UmlExtTest, TheRequestLogOptionIsOneAndNeedsTheHost) {
               HasSubstr("--time-travel-request-log needs --time-travel=ext"));
 }
 
+// --expect checks the numbers of a deterministic guest: with the request log
+// and two boots, and a build to name the rows.
+TEST(UmlExtTest, TheExpectOptionsGoTogetherAndNeedTheLogAndTwoBoots) {
+  EXPECT_THAT(UmlExpectOptionsRefusal("", "", false, 1), IsEmpty());
+  EXPECT_THAT(UmlExpectOptionsRefusal("f", "plain", true, 2), IsEmpty());
+  EXPECT_THAT(UmlExpectOptionsRefusal("f", "", true, 2),
+              HasSubstr("--expect and --build go together"));
+  EXPECT_THAT(UmlExpectOptionsRefusal("", "plain", true, 2),
+              HasSubstr("--expect and --build go together"));
+  EXPECT_THAT(UmlExpectOptionsRefusal("f", "plain", false, 2),
+              HasSubstr("--expect needs --time-travel-request-log"));
+  EXPECT_THAT(UmlExpectOptionsRefusal("f", "plain", true, 1),
+              HasSubstr("--boots of 2 or more"));
+}
+
 constexpr std::uint64_t kAnEpochNs = 7;
 
 UmlHostCommand ACommand() {
@@ -1220,6 +1236,144 @@ TEST(UmlSkipsTest, AGtestSkipCountsAsRunQemuShCountsIt) {
 TEST(UmlSkipsTest, ALineThatOnlyMentionsASkipIsNotOne) {
   EXPECT_EQ(SkipsProblem("", {Passed("TEST a SKIPPED-ish\nTEST a PASS\n")}),
             "");
+}
+
+// What a boot measured: its TT-LOG lines as step, unit and value rows, and
+// the totals of its TT-REQ lines by disk and kind.
+TEST(UmlMeasurementsTest, LogLinesAreRowsWithTheirUnitOrCount) {
+  EXPECT_THAT(UmlMeasurements({"TT-LOG cancel_inventory create 20 ms",
+                               "TT-LOG cancel ls-sigint-reads 136",
+                               "TT-LOG cancel find-sigkill-reads none"},
+                              {}),
+              ElementsAre("create | ms | 20", "ls-sigint-reads | count | 136",
+                          "find-sigkill-reads | count | none"));
+}
+
+TEST(UmlMeasurementsTest, RequestsAreTotalledByDiskAndKind) {
+  EXPECT_THAT(
+      UmlMeasurements(
+          {}, {"TT-REQ index=0 disk=1 kind=read k=0 sector=0 bytes=4096 "
+               "submit_ns=1 complete_ns=2",
+               "TT-REQ index=1 disk=1 kind=read k=1 sector=8 bytes=512 "
+               "submit_ns=1 complete_ns=2",
+               "TT-REQ index=2 disk=0 kind=flush k=0 sector=0 bytes=0 "
+               "submit_ns=1 complete_ns=2",
+               "TT-HELD index=3 disk=0 kind=write k=0 sector=0 bytes=512 "
+               "submit_ns=1"}),
+      ElementsAre("disk1-read | requests | 2", "disk1-read | bytes | 4608",
+                  "disk0-flush | requests | 1", "disk0-flush | bytes | 0"));
+}
+
+TEST(UmlMeasurementsTest, TheLogComesBeforeTheRequests) {
+  EXPECT_THAT(UmlMeasurements({"TT-LOG t s 1 ms"},
+                              {"TT-REQ index=0 disk=0 kind=write k=0 sector=0 "
+                               "bytes=512 submit_ns=1 complete_ns=2"}),
+              ElementsAre("s | ms | 1", "disk0-write | requests | 1",
+                          "disk0-write | bytes | 512"));
+}
+
+// A line that is not "TT-LOG <test> <step> <value>" stays a row that cannot
+// match any expectation, so that it fails the comparison.
+TEST(UmlMeasurementsTest, AShortLogLineIsAnUnparsedRow) {
+  EXPECT_THAT(UmlMeasurements({"TT-LOG cancel ls"}, {}),
+              ElementsAre("unparsed | line | TT-LOG cancel ls"));
+}
+
+// A TT-REQ line with no disk, kind or bytes still counts, under "?" and 0.
+TEST(UmlMeasurementsTest, ARequestLacksAFieldAndIsCountedUnderAQuestionMark) {
+  EXPECT_THAT(
+      UmlMeasurements({}, {"TT-REQ index=0 kind=read bytes=512"}),
+      ElementsAre("disk?-read | requests | 1", "disk?-read | bytes | 512"));
+  EXPECT_THAT(UmlMeasurements({}, {"TT-REQ index=0 disk=2 bytes=512"}),
+              ElementsAre("disk2-? | requests | 1", "disk2-? | bytes | 512"));
+  EXPECT_THAT(
+      UmlMeasurements({}, {"TT-REQ index=0 disk=2 kind=flush"}),
+      ElementsAre("disk2-flush | requests | 1", "disk2-flush | bytes | 0"));
+}
+
+constexpr std::string_view kExpected =
+    "# a comment\n"
+    "\n"
+    "plain | create | ms | 20\n"
+    "plain | disk1-read | requests | 7\n"
+    "asan | create | ms | 30\n";
+
+TEST(UmlExpectationTest, TheBuildsRowsMatchingIsNoProblem) {
+  EXPECT_EQ(
+      UmlExpectationProblem("f.expected", kExpected, "plain",
+                            {"create | ms | 20", "disk1-read | requests | 7"}),
+      "");
+}
+
+TEST(UmlExpectationTest, ADifferingRowIsPrintedAsTheLineToPaste) {
+  std::string problem =
+      UmlExpectationProblem("f.expected", kExpected, "plain",
+                            {"create | ms | 25", "disk1-read | requests | 7"});
+  EXPECT_THAT(problem, HasSubstr("f.expected: build plain: 1 row differs"));
+  EXPECT_THAT(problem, HasSubstr("; fix: paste the + lines in place of the - "
+                                 "lines of f.expected"));
+  EXPECT_THAT(problem, HasSubstr("; see test/qemu/README.md"));
+  EXPECT_THAT(problem, HasSubstr("\n-plain | create | ms | 20\n"
+                                 "+plain | create | ms | 25"));
+  EXPECT_THAT(problem, Not(HasSubstr("disk1-read")));
+}
+
+TEST(UmlExpectationTest, AMeasuredRowTheFileLacksIsAPlusLineAlone) {
+  std::string problem = UmlExpectationProblem(
+      "f.expected", kExpected, "plain",
+      {"create | ms | 20", "disk1-read | requests | 7", "new | ms | 3"});
+  EXPECT_THAT(problem, HasSubstr("1 row differs"));
+  EXPECT_THAT(problem, HasSubstr("\n+plain | new | ms | 3"));
+  EXPECT_THAT(problem, Not(HasSubstr("\n-")));
+}
+
+TEST(UmlExpectationTest, ARowNoLongerMeasuredIsAMinusLineAlone) {
+  std::string problem = UmlExpectationProblem("f.expected", kExpected, "plain",
+                                              {"create | ms | 20"});
+  EXPECT_THAT(problem, HasSubstr("\n-plain | disk1-read | requests | 7"));
+  EXPECT_THAT(problem, Not(HasSubstr("\n+")));
+}
+
+TEST(UmlExpectationTest, SeveralDifferingRowsAreCounted) {
+  EXPECT_THAT(
+      UmlExpectationProblem("f", kExpected, "plain",
+                            {"create | ms | 1", "disk1-read | requests | 2"}),
+      HasSubstr("f: build plain: 2 rows differ"));
+}
+
+// Two rows of one step and metric cannot both be held to the file's one
+// value: the second would pass unexamined.
+TEST(UmlExpectationTest, AMeasuredRowPrintedTwiceIsRefused) {
+  std::string problem = UmlExpectationProblem(
+      "f.expected", kExpected, "plain",
+      {"create | ms | 20", "disk1-read | requests | 7", "create | ms | 99"});
+  EXPECT_THAT(problem, HasSubstr("f.expected: the boot measured 'create | ms' "
+                                 "twice"));
+  EXPECT_THAT(problem, HasSubstr("; fix: make the guest print each step once"));
+  EXPECT_THAT(problem, HasSubstr("; see test/qemu/README.md"));
+}
+
+TEST(UmlExpectationTest, ABuildWithNoRowsIsRefusedWithTheRowsToAdd) {
+  std::string problem = UmlExpectationProblem(
+      "f.expected", kExpected, "ubsan", {"create | ms | 20", "x | ms | 1"});
+  EXPECT_THAT(problem, HasSubstr("f.expected has no rows for build ubsan"));
+  EXPECT_THAT(problem, HasSubstr("; fix: add these lines to f.expected"));
+  EXPECT_THAT(problem, HasSubstr("\n+ubsan | create | ms | 20\n"
+                                 "+ubsan | x | ms | 1"));
+}
+
+TEST(UmlExpectationTest, AnEmptyFileHasNoRowsForAnyBuild) {
+  EXPECT_THAT(UmlExpectationProblem("f", "# nothing\n", "plain", {}),
+              HasSubstr("f has no rows for build plain"));
+}
+
+TEST(UmlExpectationTest, ABadLineOrADuplicateRowIsRefusedByItsLine) {
+  EXPECT_THAT(UmlExpectationProblem("f", "plain | a | ms\n", "plain", {}),
+              HasSubstr("f line 1 is not '<build> | <step> | <metric> | "
+                        "<value>'"));
+  EXPECT_THAT(UmlExpectationProblem(
+                  "f", "plain | a | ms | 1\nplain | a | ms | 2\n", "plain", {}),
+              HasSubstr("f line 2 repeats the row of line 1"));
 }
 
 }  // namespace

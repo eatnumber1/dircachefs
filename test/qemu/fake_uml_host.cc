@@ -3,7 +3,9 @@
 // the arguments it was started with, one to a line, to the file that
 // FAKE_UML_HOST_ARGS names, says READY as the real host does, and ends when
 // the runner closes its end of the socket (the runner's standard input and
-// output). It serves nothing, so a guest that connects finds no one.
+// output). It serves nothing, so a guest that connects finds no one. The
+// file that FAKE_UML_HOST_REQUESTS names, if any, is what it prints to its
+// standard error: the request log of a host that served a guest.
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -39,6 +41,17 @@ int main(int argc, char **argv) {
   std::string text = absl::StrCat(absl::StrJoin(arguments, "\n"), "\n");
   std::string path = environment->Get("FAKE_UML_HOST_ARGS").value_or("");
   if (path.empty() || !dcfs::WriteStringToFile(path, text).ok()) return 1;
+  std::string requests_path =
+      environment->Get("FAKE_UML_HOST_REQUESTS").value_or("");
+  if (!requests_path.empty()) {
+    absl::StatusOr<std::string> requests =
+        dcfs::ReadFileToString(requests_path);
+    if (!requests.ok()) {
+      absl::FPrintF(stderr, "%s\n", requests.status().ToString());
+      return 1;
+    }
+    absl::FPrintF(stderr, "%s", *requests);
+  }
   absl::FPrintF(stdout, "READY\n");
   if (std::fflush(stdout) != 0 || !dcfs::Shutdown(*runner, kShutWrite).ok()) {
     return 1;

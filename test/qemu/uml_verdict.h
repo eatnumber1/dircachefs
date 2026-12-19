@@ -208,6 +208,30 @@ std::vector<std::string> UmlRequestLines(std::string_view text);
 std::string UmlBootRequestsDifference(
     const std::vector<std::vector<std::string>> &requests);
 
+// What a boot measured, as the rows "step | metric | value" an expectation
+// file lists (UmlExpectationProblem): each of the boot's TT-LOG lines
+// ("TT-LOG <test> <step> <value> [<unit>]" becomes "<step> | <unit> |
+// <value>", the unit "count" when the line has none), then the totals of the
+// boot's TT-REQ lines, a request count and a byte count for each disk and
+// kind ("disk1-read | requests | N", "disk1-read | bytes | N"), in the
+// order the disks and kinds first appear.
+std::vector<std::string> UmlMeasurements(
+    const std::vector<std::string> &log,
+    const std::vector<std::string> &requests);
+
+// "" when the file `file_text` (named `file_name`) lists for `build` exactly
+// the `measurements` (UmlMeasurements), else why not, worded as a failure
+// with its fix. A line of the file is "<build> | <step> | <metric> | <value>"
+// (blank lines and lines that begin "#" are comments). The refusal prints
+// each differing row in that format, "-" the file's and "+" the measurement
+// (a row only one has has only that line), so that the fix is to paste the
+// "+" lines in place of the "-" lines; a file with no row for `build` or
+// that does not parse is refused with its own wording.
+std::string UmlExpectationProblem(std::string_view file_name,
+                                  std::string_view file_text,
+                                  std::string_view build,
+                                  const std::vector<std::string> &measurements);
+
 // "" when several boots that each passed agree, else the first difference,
 // worded as the runner's failure: with `compare_requests` (the host logged
 // requests) the boots' request lines must be the same bytes
@@ -229,6 +253,15 @@ std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
 // to print the log.
 std::string UmlRequestLogOptionRefusal(bool time_travel_ext,
                                        std::string_view value);
+
+// "" when uml_runner's --expect (`expect`, a file of expected numbers, empty
+// for none) and --build (`build`, the configuration's name in that file)
+// mean something, else why not: they go together, and the numbers are
+// checked against the request log of a guest booted more than once
+// (`request_log`, `boots`), so that what is checked is a deterministic guest's.
+std::string UmlExpectOptionsRefusal(std::string_view expect,
+                                    std::string_view build, bool request_log,
+                                    int boots);
 
 // What the host of one boot is started with.
 struct UmlHostCommand {

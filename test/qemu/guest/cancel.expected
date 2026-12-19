@@ -1,0 +1,78 @@
+# Expected numbers of cancel_test_uml, per build, checked by uml_runner
+# against boot 1 of the guest (test/qemu/README.md, "Expected numbers").
+# <build> | <step> | <metric> | <value>
+# A step is a TT-LOG step of guest/cancel.sh or diskN-KIND (N: the disk's
+# number, 0 for vda; KIND: its requests' kind), whose metrics are the
+# requests and their bytes over the whole run.
+
+plain | ls-sigint-reads | count | 136
+plain | find-sigkill-reads | count | 5
+plain | full-listing-reads | count | 1389
+plain | disk0-read | requests | 1
+plain | disk0-read | bytes | 4096
+plain | disk1-read | requests | 86
+plain | disk1-read | bytes | 5188608
+plain | disk2-read | requests | 1786
+plain | disk2-read | bytes | 7305216
+plain | disk1-write | requests | 72
+plain | disk1-write | bytes | 10321920
+plain | disk1-flush | requests | 33
+plain | disk1-flush | bytes | 0
+plain | disk2-write | requests | 2043
+plain | disk2-write | bytes | 202166272
+plain | disk2-flush | requests | 53
+plain | disk2-flush | bytes | 0
+
+asan | ls-sigint-reads | count | 139
+asan | find-sigkill-reads | count | 5
+asan | full-listing-reads | count | 1389
+asan | disk0-read | requests | 1
+asan | disk0-read | bytes | 4096
+asan | disk1-read | requests | 85
+asan | disk1-read | bytes | 5196800
+asan | disk2-read | requests | 1786
+asan | disk2-read | bytes | 7305216
+asan | disk1-write | requests | 80
+asan | disk1-write | bytes | 10338304
+asan | disk1-flush | requests | 33
+asan | disk1-flush | bytes | 0
+asan | disk2-write | requests | 2043
+asan | disk2-write | bytes | 202166272
+asan | disk2-flush | requests | 53
+asan | disk2-flush | bytes | 0
+
+ubsan | ls-sigint-reads | count | 136
+ubsan | find-sigkill-reads | count | 5
+ubsan | full-listing-reads | count | 1389
+ubsan | disk0-read | requests | 1
+ubsan | disk0-read | bytes | 4096
+ubsan | disk1-read | requests | 84
+ubsan | disk1-read | bytes | 5184512
+ubsan | disk2-read | requests | 1786
+ubsan | disk2-read | bytes | 7305216
+ubsan | disk1-write | requests | 72
+ubsan | disk1-write | bytes | 10297344
+ubsan | disk1-flush | requests | 33
+ubsan | disk1-flush | bytes | 0
+ubsan | disk2-write | requests | 2043
+ubsan | disk2-write | bytes | 202166272
+ubsan | disk2-flush | requests | 53
+ubsan | disk2-flush | bytes | 0
+
+coverage | ls-sigint-reads | count | 136
+coverage | find-sigkill-reads | count | 5
+coverage | full-listing-reads | count | 1392
+coverage | disk0-read | requests | 1
+coverage | disk0-read | bytes | 4096
+coverage | disk1-read | requests | 113
+coverage | disk1-read | bytes | 5139456
+coverage | disk2-read | requests | 1786
+coverage | disk2-read | bytes | 7305216
+coverage | disk1-write | requests | 72
+coverage | disk1-write | bytes | 10289152
+coverage | disk1-flush | requests | 34
+coverage | disk1-flush | bytes | 0
+coverage | disk2-write | requests | 1912
+coverage | disk2-write | bytes | 198483968
+coverage | disk2-flush | requests | 52
+coverage | disk2-flush | bytes | 0

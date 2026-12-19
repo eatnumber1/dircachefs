@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The expectation files the test-weakening check reads (followup F1520): the
-// budgets, the lists of tests allowed to fail, not run, be excluded or be
-// slow, the counts of checks a suite must run, the needs of the guest tests,
-// the needs UML provides, their kernel options, the sync-point golden and
-// the transactions and commits of each FUSE request.
-// A commit that loosens one is a finding, waived by the commit's `Weakens:`
-// trailer like a deleted test; a tightening, a reordering or a comment is
-// nothing. The rule per kind of file is above the code that reads it
-// (weakens_lists.cc) and is in each finding's message; a line that does not
-// have the shape of its file's kind is not read.
+// The expectation files the test-weakening check reads (followup F1520):
+// budgets, lists of tests allowed to fail, not run, be excluded or be slow,
+// counts of checks, needs, kernel options, the sync-point golden, the
+// transactions of each FUSE request and the expected numbers of the
+// deterministic guests. A commit that loosens one is a finding, waived by the
+// commit's `Weakens:` trailer; a tightening or a comment is nothing. The rule
+// per kind is above the code that reads it (weakens_lists.cc).
 #ifndef DCFS_TOOLS_WEAKENS_LISTS_H_
 #define DCFS_TOOLS_WEAKENS_LISTS_H_
 

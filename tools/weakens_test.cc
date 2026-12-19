@@ -2790,6 +2790,79 @@ TEST(WeakensLists, ATransactionCountsFileOfTheSameNameElsewhereIsNotRead) {
               IsEmpty());
 }
 
+constexpr char kExpectedNumbers[] = "test/qemu/guest/cancel.expected";
+
+TEST(WeakensLists, AGrownExpectedNumberIsAFindingNamingTheRow) {
+  std::vector<WeakensFinding> findings =
+      FindingsOfEdits({Edit(kExpectedNumbers,
+                            "# header\nplain | ls-sigint-reads | count | 136\n"
+                            "asan | ls-sigint-reads | count | 139\n",
+                            "# header\nplain | ls-sigint-reads | count | 137\n"
+                            "asan | ls-sigint-reads | count | 139\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
+  EXPECT_EQ(findings[0].name, "plain | ls-sigint-reads | count");
+  EXPECT_EQ(findings[0].line, 2);
+  EXPECT_EQ(findings[0].old_text, "plain | ls-sigint-reads | count | 136");
+  EXPECT_EQ(findings[0].new_text, "plain | ls-sigint-reads | count | 137");
+  EXPECT_THAT(findings[0].rule, HasSubstr("grown"));
+}
+
+TEST(WeakensLists, AShrunkOrUnchangedExpectedNumberIsNoFinding) {
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | a | ms | 100\n",
+                       "plain | a | ms | 90\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | a | ms | 100\n",
+                       "# why\n\nplain | a | ms | 100\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AnAddedExpectedRowForAStepOrABuildIsNoFinding) {
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | a | ms | 1\n",
+                       "plain | a | ms | 1\nplain | b | ms | 9\n"
+                       "asan | a | ms | 9\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened(kExpectedNumbers, "", "plain | a | ms | 1\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ARemovedExpectedRowIsAFinding) {
+  EXPECT_THAT(
+      Loosened(kExpectedNumbers, "plain | a | ms | 1\nplain | b | ms | 2\n",
+               "plain | a | ms | 1\n"),
+      ElementsAre("plain | b | ms"));
+}
+
+TEST(WeakensLists, AChangedExpectedValueThatIsNoNumberIsAFinding) {
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | f | count | none\n",
+                       "plain | f | count | 5\n"),
+              ElementsAre("plain | f | count"));
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | f | count | 5\n",
+                       "plain | f | count | none\n"),
+              ElementsAre("plain | f | count"));
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | f | count | none\n",
+                       "plain | f | count | gone\n"),
+              ElementsAre("plain | f | count"));
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | f | count | none\n",
+                       "plain | f | count | none\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ALineOfAnExpectedNumbersFileThatIsNoRowIsNotRead) {
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | a | ms\nplain | b | ms | 1\n",
+                       "plain | a | ms\nplain | b | ms | 1\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened(kExpectedNumbers, "plain | a | ms | 1 | 2\n", ""),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AnExpectedNumbersFileOfTheSameNameElsewhereIsNotRead) {
+  EXPECT_THAT(Loosened("docs/cancel.expected", "plain | a | ms | 1\n",
+                       "plain | a | ms | 9\n"),
+              IsEmpty());
+}
+
 TEST(WeakensLists, TheReportNamesTheEntryAndTheRule) {
   ScriptedRunner runner =
       EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});

@@ -276,6 +276,7 @@ def uml_test_target(
         schedule = "",
         request_log = False,
         sanitizers = False,
+        expect = None,
         env = {},
         cov_objects = [],
         modules = None,
@@ -327,6 +328,9 @@ def uml_test_target(
             (time_travel_request_log_refusal).
         sanitizers: the target also runs in the ASan and UBSan builds: the
             guest's kernel command line says which sanitizer its daemon has.
+        expect: the label of the file of expected numbers, or None
+            (uml_expect_args): the runner checks boot 1's measurements
+            against the rows of this build.
         env: the runner's environment variables (TESTBRIDGE_TEST_ONLY).
         cov_objects: the instrumented binaries the guest runs, whose profiles
             a `bazel coverage` run of a time-travel target turns into lcov
@@ -371,6 +375,23 @@ def uml_test_target(
         "--scripts",
         "$(rootpath " + scripts + ")",
     ] if scripts else []
+    expect_data = [expect] if expect else []
+    expect_args = [
+        "--expect",
+        "$(rootpath " + expect + ")",
+        "--build",
+    ] + select({
+        # Host side: the runner's own arguments: the rows differ by build and
+        # the host's select() names it. The most specific condition wins.
+        "//test/qemu:coverage_asan_build": ["coverage-asan"],
+        "//test/qemu:coverage_ubsan_build": ["coverage-ubsan"],
+        "//test/qemu:asan_build": ["asan"],
+        "//test/qemu:ubsan_build": ["ubsan"],
+        COVERAGE_BUILD: ["coverage"],
+        "//test/qemu:plain_build": ["plain"],
+        # Any other configuration has no rows: the run fails, naming it.
+        "//conditions:default": ["unlisted"],
+    }) if expect else []
     cc_test(
         name = label_name + "_uml",
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
@@ -395,7 +416,9 @@ def uml_test_target(
             "//test/qemu:uml_provides.txt",
         ] + (
             ["//test/qemu:uml_ext_provides.txt"] if time_travel == "ext" else []
-        ) + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
+        ) + expect_data + ([rootfs] if rootfs else []) + (
+            [scripts] if scripts else []
+        ) + (
             [modules] if modules else []
         ) + (
             ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
@@ -443,7 +466,7 @@ def uml_test_target(
             seed,
             schedule,
             request_log,
-        ) + coverage_args(cov_objects) + e2e_args + rootfs_args +
+        ) + expect_args + coverage_args(cov_objects) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
             mem,
@@ -505,6 +528,7 @@ def qemu_test(
         time_travel_request_log = False,
         uml_boots = 1,
         uml_sanitizers = False,
+        uml_expect = None,
         sanitized = False):
     """Declares a QEMU end-to-end test.
 
@@ -675,6 +699,13 @@ def qemu_test(
             guest/stress.sh's determinism: one target, not a mode of every
             test). The boots' TT-REQ lines, less their boot numbers, must be
             the same bytes (uml_boots_refusal, uml_shell_boots_refusal).
+        uml_expect: the label of a file of expected numbers (rows of
+            `<build> | <step> | <metric> | <value>`, builds plain, asan,
+            ubsan and coverage), which the runner compares with boot 1's
+            TT-LOG lines and its request totals once the boots agree; a
+            build with no rows fails the target. Needs time_travel_request_log
+            and uml_boots of 2 or more (the runner refuses otherwise); see
+            test/qemu/README.md, "Expected numbers".
         uml_sanitizers: the UML target runs in the --config=asan and
             --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
             QEMU guest does), which the other UML targets do not yet. Needs
@@ -915,6 +946,7 @@ def qemu_test(
             request_log = time_travel_request_log,
             boots = uml_boots,
             sanitizers = uml_sanitizers,
+            expect = uml_expect,
             cov_objects = cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,

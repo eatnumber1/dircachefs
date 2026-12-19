@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -498,6 +499,190 @@ std::string UmlBootRequestsDifference(
   return FirstLinesDifference(requests, "TT-REQ");
 }
 
+namespace {
+
+// "TT-LOG <test> <step> <value> [<unit>]" as the row "<step> | <unit> |
+// <value>" (unit "count" for none); a line of another shape is a row that
+// says so, so that it fails the comparison.
+std::string LogRow(const std::string &line) {
+  constexpr std::size_t kWordsWithoutUnit = 4;
+  constexpr std::size_t kStep = 2;
+  constexpr std::size_t kValue = 3;
+  constexpr std::size_t kUnit = 4;
+  std::vector<std::string_view> words =
+      absl::StrSplit(line, ' ', absl::SkipEmpty());
+  if (words.size() < kWordsWithoutUnit) {
+    return absl::StrCat("unparsed | line | ", line);
+  }
+  return absl::StrCat(words[kStep], " | ",
+                      words.size() > kUnit ? words[kUnit] : "count", " | ",
+                      words[kValue]);
+}
+
+// The disk, kind and bytes of a TT-REQ line ("?" and 0 for what it lacks).
+struct RequestFields {
+  std::string disk = "?";
+  std::string kind = "?";
+  std::uint64_t bytes = 0;
+};
+
+RequestFields ReadRequest(const std::string &line) {
+  RequestFields fields;
+  for (std::string_view word : absl::StrSplit(line, ' ')) {
+    if (absl::ConsumePrefix(&word, "disk=")) fields.disk = std::string(word);
+    if (absl::ConsumePrefix(&word, "kind=")) fields.kind = std::string(word);
+    if (absl::ConsumePrefix(&word, "bytes=")) {
+      static_cast<void>(absl::SimpleAtoi(word, &fields.bytes));
+    }
+  }
+  return fields;
+}
+
+// The rows of the totals of `requests` (TT-REQ lines): requests and bytes of
+// each disk and kind, in the order each first appears.
+std::vector<std::string> RequestRows(const std::vector<std::string> &requests) {
+  std::vector<std::string> names;
+  std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> totals;
+  for (const std::string &line : requests) {
+    if (!absl::StartsWith(line, "TT-REQ ")) continue;
+    RequestFields fields = ReadRequest(line);
+    std::string name = absl::StrCat("disk", fields.disk, "-", fields.kind);
+    auto [place, fresh] = totals.try_emplace(name);
+    if (fresh) names.push_back(name);
+    ++place->second.first;
+    place->second.second += fields.bytes;
+  }
+  std::vector<std::string> rows;
+  rows.reserve(names.size() * 2);
+  for (const std::string &name : names) {
+    rows.push_back(absl::StrCat(name, " | requests | ", totals[name].first));
+    rows.push_back(absl::StrCat(name, " | bytes | ", totals[name].second));
+  }
+  return rows;
+}
+
+// A row's step and metric: what names its value within a build.
+std::string RowKey(std::string_view row) {
+  std::size_t last = row.rfind(" | ");
+  return std::string(last == std::string_view::npos ? row
+                                                    : row.substr(0, last));
+}
+
+// The rows of `build` in an expectation file ("step | metric | value"), or
+// why the file cannot be read (`problem`).
+std::vector<std::string> ExpectedRows(std::string_view file_name,
+                                      std::string_view file_text,
+                                      std::string_view build,
+                                      std::string *problem) {
+  constexpr std::size_t kFields = 4;
+  std::vector<std::string> rows;
+  std::map<std::string, int> seen;
+  int number = 0;
+  for (std::string_view line : absl::StrSplit(file_text, '\n')) {
+    ++number;
+    line = absl::StripAsciiWhitespace(line);
+    if (line.empty() || line[0] == '#') continue;
+    std::vector<std::string_view> fields = absl::StrSplit(line, " | ");
+    if (fields.size() != kFields) {
+      *problem = absl::StrCat(file_name, " line ", number,
+                              " is not '<build> | <step> | <metric> | "
+                              "<value>'");
+      return {};
+    }
+    auto [place, fresh] = seen.try_emplace(
+        absl::StrCat(fields[0], " | ", fields[1], " | ", fields[2]), number);
+    if (!fresh) {
+      *problem = absl::StrCat(file_name, " line ", number,
+                              " repeats the row of line ", place->second);
+      return {};
+    }
+    if (fields[0] == build) {
+      rows.push_back(
+          absl::StrCat(fields[1], " | ", fields[2], " | ", fields.back()));
+    }
+  }
+  return rows;
+}
+
+// The "-" and "+" lines of the rows of `build` that `expected` and `measured`
+// disagree on; `differing` counts them.
+std::string DifferingLines(std::string_view build,
+                           const std::vector<std::string> &expected,
+                           const std::vector<std::string> &measured,
+                           int *differing) {
+  std::map<std::string, std::string> wanted;
+  for (const std::string &row : expected) wanted[RowKey(row)] = row;
+  std::map<std::string, std::string> got;
+  for (const std::string &row : measured) got[RowKey(row)] = row;
+  std::string lines;
+  for (const std::string &row : expected) {
+    auto found = got.find(RowKey(row));
+    if (found != got.end() && found->second == row) continue;
+    ++*differing;
+    absl::StrAppend(&lines, "\n-", build, " | ", row);
+    if (found != got.end()) {
+      absl::StrAppend(&lines, "\n+", build, " | ", found->second);
+    }
+  }
+  for (const std::string &row : measured) {
+    if (wanted.contains(RowKey(row))) continue;
+    ++*differing;
+    absl::StrAppend(&lines, "\n+", build, " | ", row);
+  }
+  return lines;
+}
+
+}  // namespace
+
+std::vector<std::string> UmlMeasurements(
+    const std::vector<std::string> &log,
+    const std::vector<std::string> &requests) {
+  std::vector<std::string> rows;
+  rows.reserve(log.size());
+  for (const std::string &line : log) rows.push_back(LogRow(line));
+  for (std::string &row : RequestRows(requests)) {
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+std::string UmlExpectationProblem(
+    std::string_view file_name, std::string_view file_text,
+    std::string_view build, const std::vector<std::string> &measurements) {
+  std::string problem;
+  std::vector<std::string> expected =
+      ExpectedRows(file_name, file_text, build, &problem);
+  if (!problem.empty()) return problem;
+  std::set<std::string> keys;
+  for (const std::string &row : measurements) {
+    if (keys.insert(RowKey(row)).second) continue;
+    return absl::StrCat(file_name, ": the boot measured '", RowKey(row),
+                        "' twice, and one row of the file cannot hold both; "
+                        "fix: make the guest print each step once; see "
+                        "test/qemu/README.md, \"Expected numbers\"");
+  }
+  if (expected.empty()) {
+    problem = absl::StrCat(file_name, " has no rows for build ", build,
+                           "; fix: add these lines to ", file_name,
+                           "; see test/qemu/README.md, \"Expected numbers\"");
+    for (const std::string &row : measurements) {
+      absl::StrAppend(&problem, "\n+", build, " | ", row);
+    }
+    return problem;
+  }
+  int differing = 0;
+  std::string lines = DifferingLines(build, expected, measurements, &differing);
+  if (differing == 0) return "";
+  return absl::StrCat(file_name, ": build ", build, ": ", differing,
+                      differing == 1 ? " row differs" : " rows differ",
+                      " from the boot's measurement; fix: paste the + lines in"
+                      " place of the - lines of ",
+                      file_name,
+                      " (a - line with no + line is deleted); see "
+                      "test/qemu/README.md, \"Expected numbers\"",
+                      lines);
+}
+
 std::string UmlBootsDifference(
     const std::vector<std::vector<std::string>> &requests,
     const std::vector<std::vector<std::string>> &logs, bool compare_requests) {
@@ -525,6 +710,20 @@ std::string UmlUnseededBootsProblem(
     if (logs[boot] != logs[0]) return "";
   }
   return "every boot logged the same bytes";
+}
+
+std::string UmlExpectOptionsRefusal(std::string_view expect,
+                                    std::string_view build, bool request_log,
+                                    int boots) {
+  if (expect.empty() && build.empty()) return "";
+  if (expect.empty() || build.empty()) {
+    return "--expect and --build go together";
+  }
+  if (!request_log || boots < 2) {
+    return "--expect needs --time-travel-request-log and --boots of 2 or "
+           "more: the numbers are a deterministic guest's";
+  }
+  return "";
 }
 
 std::string UmlScheduleOptionsRefusal(bool time_travel_ext,

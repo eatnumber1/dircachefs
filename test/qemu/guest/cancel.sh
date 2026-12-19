@@ -35,9 +35,12 @@ BIG=${BIG:-20000}
 # two boots of the guest print the same ones (uml_boots = 2): under the
 # virtual clock a read of the delay device and the second of
 # `timeout -s INT 1` are fixed spans, so the counts are a function of the
-# workload and of what dcfs does for it. They are a report, not values to
-# assert: dcfs's code moves them (test/qemu/README.md, "A UML guest with
-# time travel", cancel_test).
+# workload and of what dcfs does for it. uml_runner also checks them, and the
+# disk requests of the whole run, against test/qemu/guest/cancel.expected for
+# the build (test/qemu/README.md, "Expected numbers"): a change of dcfs's I/O
+# fails the target with the lines to paste there. The numbers are in a file
+# of the host, not in this script: the host measures the disks' totals (the
+# guest cannot see them) and compares once both boots have agreed.
 
 SRC=/src
 MNT=/mnt

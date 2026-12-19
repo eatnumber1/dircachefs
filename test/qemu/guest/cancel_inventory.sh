@@ -7,12 +7,16 @@
 # cache database on a fast disk. Each line "inventory: NAME MS ms" is the
 # wall time of one operation through dcfs, the kernel's and the backing
 # filesystem's caches dropped first where the line says "cold". The verdict
-# is that every step ran, and that two boots of the guest print the same
-# times: under the time-travel UML guest the clock is virtual, so a time is a
+# is that every step ran, that two boots of the guest print the same times
+# (under the time-travel UML guest the clock is virtual, so a time is a
 # function of the workload and of what dcfs does for it, and each is also
-# printed as a TT-LOG line, which uml_runner compares across the boots
-# (test/qemu/README.md, "A UML guest with time travel"). The numbers are a
-# report: no value is asserted, because dcfs's code moves them.
+# printed as a TT-LOG line, which uml_runner compares across the boots) and
+# that the times, and the disk requests of the whole run, are the ones of
+# test/qemu/guest/cancel_inventory.expected for the build (test/qemu/README.md,
+# "A UML guest with time travel" and "Expected numbers"): a change of dcfs's
+# I/O fails the target with the lines to paste there. The numbers are in a
+# file of the host, not in this script: the host measures the disks' totals
+# (the guest cannot see them) and compares once both boots have agreed.
 #
 # A spin-up (the first I/O to a sleeping disk: seconds) is not something a
 # delay target can make; it adds once to the first cold line after idling.

@@ -154,6 +154,15 @@ config_setting(
     values = {"collect_code_coverage": "true"},
 )
 
+# None of ASan, UBSan and coverage: the build the "plain" rows of an expected
+# numbers file are for (qemu_test.bzl's uml_expect names any other
+# configuration "unlisted", which has no rows).
+config_setting(
+    name = "plain_build",
+    flag_values = {":sanitizer": ""},
+    values = {"collect_code_coverage": "false"},
+)
+
 config_setting(
     name = "ubsan_build",
     flag_values = {":sanitizer": "ubsan"},
@@ -5721,8 +5730,10 @@ cc_test(
 # dcfs keeps serving, and the listing is then complete and right. UML with
 # time-travel=ext only (no QEMU run): the second of `timeout -s INT 1` is
 # virtual. The counts are TT-LOG lines that two boots must print alike, with
-# their requests (uml_boots = 2), and are not asserted. vda is a raw spare
-# that nothing mounts, so that the script's disks stay vdb and vdc.
+# their requests (uml_boots = 2), and, with the run's disk requests, are
+# asserted exactly per build against guest/cancel.expected (uml_expect). vda
+# is a raw spare that nothing mounts, so that the script's disks stay vdb
+# and vdc.
 qemu_test(
     name = "cancel_test",
     disks = [
@@ -5739,6 +5750,7 @@ qemu_test(
     time_travel_request_log = True,
     uml = True,
     uml_boots = 2,
+    uml_expect = "guest/cancel.expected",
     uml_sanitizers = True,
 )
 
@@ -5746,8 +5758,10 @@ qemu_test(
 # that waits on the backing filesystem, timed with every backing I/O
 # delayed (dm-delay); prints the numbers, passes if every step ran. UML with
 # time-travel=ext only (no QEMU run): two boots must print the same times
-# (TT-LOG) and requests (uml_boots = 2); the numbers are not asserted. vda is a
-# raw spare that nothing mounts, so that the script's disks stay vdb and vdc.
+# (TT-LOG) and requests (uml_boots = 2), and the times and the run's disk
+# requests are asserted exactly per build against
+# guest/cancel_inventory.expected (uml_expect). vda is a raw spare that
+# nothing mounts, so that the script's disks stay vdb and vdc.
 qemu_test(
     name = "cancel_inventory_test",
     disks = [
@@ -5766,6 +5780,7 @@ qemu_test(
     time_travel_request_log = True,
     uml = True,
     uml_boots = 2,
+    uml_expect = "guest/cancel_inventory.expected",
     uml_sanitizers = True,
 )
 
@@ -8577,6 +8592,36 @@ cc_test(
     deps = [
         ":spawn",
         ":test_environment_value",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# uml_runner --expect (the comparison of boot 1's numbers with a file of
+# expected rows), with the fake kernel and the fake host.
+cc_test(
+    name = "uml_runner_expect_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_runner_expect_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":fake_uml_host",
+        ":uml_runner_main",
+    ],
+    env = {
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
+        "UML_RUNNER": "$(rootpath :uml_runner_main)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        ":uml_boot_marker",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "@absl//absl/status:statusor",

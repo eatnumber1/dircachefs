@@ -3158,29 +3158,69 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
 | `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
-| `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran and two boots print the same times (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
-| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
+| `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran, two boots print the same times and they are the build's expected ones (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
+| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts, which are asserted per build; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
 
 `cancel_test` and `cancel_inventory_test` run on UML with the virtual clock
-and boot twice (`uml_boots = 2`, `time_travel_request_log = True`), and what
-they assert about their numbers is that the boots agree, not what the numbers
-are. Under the clock a read of the delay device and the second of
-`timeout -s INT 1` are fixed spans, so the reads `cancel_test` counts (the
-interrupted `ls`, the killed `find`, the full listing) and the times
-`cancel_inventory_test` takes (sixteen steps) are a function of the workload
-and of what the daemon's code does for it. Each is printed as a `TT-LOG` line
-(`TT-LOG cancel ls-sigint-reads N`, `TT-LOG cancel_inventory create N ms`),
-and `uml_runner` fails the target unless the two boots print the
-same `TT-LOG` lines and the same `TT-REQ` request lines, as for
-`time_travel_stress_determinism_test`. The values are a report. They are not
-asserted because they move with the daemon's code and the build (the
-interrupted `ls` read 139 under ASan and 136 plain; the inventory's times moved
-with a day of dcfs changes), so a table of them would redden on an ordinary
-edit; the verdicts that guard the behaviour stay: the interrupted `ls` and the
-killed `find` read under a quarter of the full listing (disabling the
-interruption points gives about 1389 reads and fails them), the daemon keeps
-serving, and the full listing equals the backing's. The table below is the
-QEMU run's of 2026-10-07, kept as the history of what Phase 22 fixed.
+and boot twice (`uml_boots = 2`, `time_travel_request_log = True`): the boots
+must agree, and boot 1's numbers must be the expected ones of the build
+(see "Expected numbers" below). The verdicts that guard the behaviour stay:
+the interrupted `ls` and the killed `find` read under a quarter of the full
+listing (disabling the interruption points gives about 1389 reads and fails
+them), the daemon keeps serving, and the full listing equals the backing's.
+The table below is the QEMU run's of 2026-10-07, kept as the history of what
+Phase 22 fixed.
+
+#### Expected numbers
+
+Under the virtual clock a read of the delay device and the second of
+`timeout -s INT 1` are fixed spans, so what the two tests count is a function
+of the workload and of what the daemon's code does for it, and no value
+differed between two runs of one unchanged build (5 uncached runs of each
+build, each test). `uml_runner --expect FILE --build NAME` (`uml_expect` of
+`qemu_test`; `NAME` is plain, asan, ubsan or coverage, from a `select()` on
+the host's own arguments) compares boot 1, once the boots agree, with the
+rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`, lines of
+`<build> | <step> | <metric> | <value>`:
+
+- a `TT-LOG` step of the guest script (`cancel`: reads of the delay device
+  of the interrupted `ls`, of the killed `find` and of the full listing;
+  `cancel_inventory`: the virtual milliseconds of each of sixteen steps, a
+  function of the requests, the delay target's 10 ms, the guest's sleeps and
+  the scripts' clock, whose resolution is the 10 ms of `uptime`);
+- `diskN-KIND` (N the disk's number, 0 for vda; KIND read, write or flush),
+  with the metrics `requests` and `bytes`: the totals of the host's `TT-REQ`
+  lines over the whole run, which the daemon's I/O moves (the cache disk's
+  and the backing disk's).
+
+The values differ by build: the interrupted `ls` reads 136 plain, 136 under
+UBSan and coverage and 139 under ASan, and eight of the inventory's sixteen
+millisecond rows differ. A build with no rows fails and prints the rows to
+add; a configuration that is none of the four (and not a pair of them) is
+named `unlisted`, which no file has rows for, so it fails the same way. A step
+the guest prints twice also fails: one row cannot hold both values.
+
+To update after a change of the daemon's I/O: run the target in the build
+that failed; the failure ends
+
+```text
+== RESULT: FAIL (FILE: build plain: 1 row differs ...; fix: paste the + lines) ==
+-plain | ls-sigint-reads | count | 137
++plain | ls-sigint-reads | count | 136
+```
+
+so paste each `+` line over its `-` line (a `-` line alone is a row to
+delete, a `+` line alone a row to add) for every build the change moves
+(plain, `--config=asan`, `--config=ubsan`, `bazel coverage`), and run it
+again. A value that grows (more requests, more milliseconds), a changed
+value that is no number and a removed row are findings of the weakens check
+(`tools/weakens_lists.cc`, Kind `kExpected`) that need a `Weakens:` trailer
+saying why the daemon may now do more; a smaller value and a row added for a
+step or a build are free. The numbers are in one file per test, on the host,
+not in the guest script: the disks' totals are measured by the host (the
+host's block device prints the `TT-REQ` lines, which the guest cannot see)
+and the comparison runs once both boots have ended and agreed, which only
+the host knows, so both kinds of number are edited in one place.
 
 The cancellation inventory (`cancel_inventory_test`, 10 ms per backing I/O,
 fastbuild dcfs, a loaded host, 2026-10-07; each one request unless noted).

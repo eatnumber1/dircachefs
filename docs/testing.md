@@ -836,10 +836,15 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
   directory does under a quarter of the reads the full listing does (about
   1389 reads, which disabling the interruption points reproduces), the daemon
   keeps serving, and the later full listing equals the backing's. Two boots
-  print the same counts and request stream (`uml_boots = 2`); the counts are
-  a report, not asserted (`test/qemu/README.md`, gates table).
-  `cancel_inventory_test` prints the time of each request path, which two
-  boots must also print alike.
+  print the same counts and request stream (`uml_boots = 2`), and the counts
+  and the run's disk requests (by disk and kind: requests and bytes) are
+  asserted exactly, per build (plain, asan, ubsan, coverage), against
+  `test/qemu/guest/cancel.expected`. `cancel_inventory_test` prints the time
+  of each request path, which two boots must also print alike and which is
+  asserted the same way against `guest/cancel_inventory.expected`. A change
+  of dcfs's I/O reddens them on purpose; the failure prints the lines to
+  paste. A value that grows needs a `Weakens:` trailer
+  (`test/qemu/README.md`, "Expected numbers").
 - **Model:** the `interrupt_*` configurations, `InterruptBound`,
   `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, and the
   known-bug variants `interrupt_after_syscall`, `interrupt_undo`,

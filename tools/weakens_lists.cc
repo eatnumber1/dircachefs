@@ -46,7 +46,9 @@ enum class Kind {
   kProvided,  // `NEED | WHY`: an added need
   kOptions,   // `NEED | OPTIONS | SOURCE`: a removed row or option
   kGolden,    // a line is the entry: an added or a removed line
-  kTransactions  // `CASE TRANSACTIONS COMMITS`: a raised number, a removed case
+  kTransactions,  // `CASE TRANSACTIONS COMMITS`: a raised number, a removed
+                  // case
+  kExpected  // `BUILD | STEP | METRIC | VALUE`: a grown value, a removed row
 };
 
 constexpr std::string_view kWordSuffixes[] = {".expected_failures",
@@ -66,6 +68,7 @@ Kind KindOfGuestFile(std::string_view name) {
   if (name.ends_with("_budgets.txt")) return Kind::kBudget;
   if (name == "xfstests.skipped_reasons") return Kind::kRegex;
   if (name == "sync_point.golden") return Kind::kGolden;
+  if (name.ends_with(".expected")) return Kind::kExpected;
   if (name == "fault_ace_mixed.expected_failures") return Kind::kTab;
   if (name.ends_with(".notrun")) return Kind::kNotRun;
   return EndsWithAny(name, kWordSuffixes) ? Kind::kWord : Kind::kNone;
@@ -186,6 +189,23 @@ std::optional<Entry> TransactionEntry(std::string_view text) {
   return NumberedEntry(text, kCaseAndTwoNumbers, kTwoNumbers);
 }
 
+// A row of test/qemu/guest/*.expected, `BUILD | STEP | METRIC | VALUE`: the
+// first three fields are the name. A VALUE that is a number is `number`; any
+// other is the `reason` (and `second` is 1), which can only stay the same.
+std::optional<Entry> ExpectedEntry(std::string_view text) {
+  constexpr size_t kNameFields = 3;
+  std::vector<std::string_view> fields = absl::StrSplit(text, " | ");
+  if (fields.size() != kNameFields + 1) return std::nullopt;
+  Entry entry{.key = absl::StrJoin(fields.begin(), fields.begin() + kNameFields,
+                                   " | ")};
+  std::string_view value = absl::StripAsciiWhitespace(fields[kNameFields]);
+  if (!absl::SimpleAtoi(value, &entry.number)) {
+    entry.reason = std::string(value);
+    entry.second = 1;
+  }
+  return entry;
+}
+
 std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
   constexpr size_t kBudgetWords = 3;
   constexpr size_t kCountWords = 2;
@@ -196,6 +216,8 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
       return NumberedEntry(text, kCountWords);
     case Kind::kTransactions:
       return TransactionEntry(text);
+    case Kind::kExpected:
+      return ExpectedEntry(text);
     case Kind::kNeeds:
       return NeedsEntry(text);
     case Kind::kOptions:
@@ -361,6 +383,32 @@ void CountFindings(const FileDiff &file, const std::vector<Entry> &old_entries,
   }
 }
 
+// Expected numbers (test/qemu/guest/*.expected: what a deterministic guest's
+// requests and virtual milliseconds were, per build): a GROWN number (more
+// requests, more milliseconds), a changed value that is no number, or a
+// removed row is a finding; a shrunk number and an added row (a step or a
+// build) are not.
+void ExpectedFindings(const FileDiff &file,
+                      const std::vector<Entry> &old_entries,
+                      const EntryMap &now, std::vector<WeakensFinding> &out) {
+  for (const Entry &was : old_entries) {
+    auto at = now.find(was.key);
+    const Entry *is = at == now.end() ? nullptr : at->second;
+    if (is == nullptr) {
+      out.push_back(Loosening(file, was, &was, nullptr,
+                              "a removed expected row: what it held is no "
+                              "longer held"));
+    } else if (was.second == 1 || is->second == 1
+                   ? was.second != is->second || was.reason != is->reason
+                   : is->number > was.number) {
+      out.push_back(Loosening(
+          file, *is, &was, is,
+          "a grown expected number (or a changed value that is no number): "
+          "the guest may now do more than it did"));
+    }
+  }
+}
+
 std::string_view AddedRule(Kind kind) {
   switch (kind) {
     case Kind::kNeeds:
@@ -452,6 +500,8 @@ std::vector<WeakensFinding> ListFindings(
   std::vector<Entry> is = ReadEntries(kind, file.new_contents, &unread);
   if (kind == Kind::kTransactions) {
     CountFindings(file, was, Index(is), unread, findings);
+  } else if (kind == Kind::kExpected) {
+    ExpectedFindings(file, was, Index(is), findings);
   } else if (kind == Kind::kBudget || kind == Kind::kCount) {
     HeldLessFindings(kind, file, was, Index(is), findings);
   } else if (kind == Kind::kOptions) {

@@ -142,6 +142,11 @@ struct Options {
   // --time-travel-request-log 1: the host prints a TT-REQ line per request;
   // empty for none.
   std::string time_travel_request_log;
+  // --expect FILE --build NAME: the file of expected numbers (rows of
+  // "<build> | <step> | <metric> | <value>") and this configuration's name in
+  // it; boot 1's measurements must be the rows of NAME (UmlExpectationProblem).
+  std::string expect_file;
+  std::string build;
   // How many times the guest is booted (--boots): the TT-LOG lines of every
   // boot must be the same bytes, and with --time-travel-request-log so must
   // the host's request lines (CompareRequests).
@@ -245,6 +250,8 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--time-travel-host", &options->time_travel_host},
       {"--schedule", &options->schedule},
       {"--time-travel-request-log", &options->time_travel_request_log},
+      {"--expect", &options->expect_file},
+      {"--build", &options->build},
       {"--boots", &options->boots},
       {"--seed", &options->seed},
       {"--scripts", &options->scripts},
@@ -275,6 +282,10 @@ bool CheckTimeTravelOptions(Options *options) {
   if (!refusal.empty()) return Fail(refusal);
   refusal = dcfs::UmlRequestLogOptionRefusal(options->time_travel_ext,
                                              options->time_travel_request_log);
+  if (!refusal.empty()) return Fail(refusal);
+  refusal = dcfs::UmlExpectOptionsRefusal(
+      options->expect_file, options->build,
+      !options->time_travel_request_log.empty(), options->boot_count);
   if (!refusal.empty()) return Fail(refusal);
   refusal = dcfs::UmlSeedOptionsRefusal(options->time_travel_ext, options->seed,
                                         options->unseeded, options->boot_count);
@@ -1002,8 +1013,24 @@ std::string BootsProblem(
   return dcfs::UmlBootsDifference(requests, logs, CompareRequests(options));
 }
 
+// "" when no --expect was given or boot 1's numbers (every boot's, once the
+// boots agree) are the file's rows of the build, else why not.
+std::string ExpectationProblem(
+    const Options &options, const std::vector<std::vector<std::string>> &logs,
+    const std::vector<std::vector<std::string>> &requests) {
+  if (options.expect_file.empty()) return "";
+  std::string expected;
+  if (!ReadFile(options.expect_file, &expected)) {
+    return absl::StrCat("cannot read ", options.expect_file);
+  }
+  return dcfs::UmlExpectationProblem(
+      options.expect_file, expected, options.build,
+      dcfs::UmlMeasurements(logs.front(), requests.front()));
+}
+
 // What fails a run whose boots each passed: skipped checks that are not the
-// target's expected_skips (over all the boots), else BootsProblem. A may-pass
+// target's expected_skips (over all the boots), else BootsProblem, else the
+// expectation file's difference. A may-pass
 // name that did not skip is said.
 std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
                        const std::vector<bool> &cuts,
@@ -1016,7 +1043,9 @@ std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
     std::printf("uml_runner: %s\n", note.c_str());
   });
   if (!skipped.empty()) return skipped;
-  return BootsProblem(options, cuts, logs, requests);
+  std::string problem = BootsProblem(options, cuts, logs, requests);
+  return problem.empty() ? ExpectationProblem(options, logs, requests)
+                         : problem;
 }
 
 // Boots the guest `options.boot_count` times and prints the verdict; the
@@ -1053,7 +1082,14 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
   }
   std::string problem = RunProblem(options, skips, cuts, time_logs, requests);
   if (!problem.empty()) {
-    std::printf("== RESULT: FAIL (%s) ==\n", problem.c_str());
+    // A problem of several lines (UmlExpectationProblem's rows to paste) keeps
+    // them whole, each on a line of its own after the verdict.
+    std::size_t newline = problem.find('\n');
+    std::printf("== RESULT: FAIL (%s) ==\n",
+                problem.substr(0, newline).c_str());
+    if (newline != std::string::npos) {
+      std::printf("%s\n", problem.substr(newline + 1).c_str());
+    }
     return 1;
   }
   std::printf("== RESULT: PASS ==\n");
