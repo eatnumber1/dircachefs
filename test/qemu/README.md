@@ -1,11 +1,14 @@
 # dcfs QEMU tests
 
 PROJECT DECISION: dcfs requires root (real `open_by_handle_at`,
-`FS_IOC_GETFSUUID`, and so on). There is no host-side test execution:
-**every** test -- plain unit tests included -- boots the project's own
-minimal Linux kernel under QEMU, as root, under KVM when /dev/kvm is usable, otherwise TCG, and runs there. A
-`cc_test` in this repo does not exist; `qemu_cc_test` (below) is what
-every `dcfs/BUILD.bazel` test target uses instead.
+`FS_IOC_GETFSUUID`, and so on). There is no host-side test execution of
+dcfs's code: **every** test of it -- plain unit tests included -- boots the
+project's own minimal Linux kernel as root, under QEMU (KVM when /dev/kvm is
+usable, otherwise TCG) or, for the `_uml` targets, under User-Mode Linux ("A
+UML guest with time travel"), and runs there. `qemu_cc_test` (below) is what
+every `dcfs/BUILD.bazel` test target uses instead of `cc_test`. What needs
+neither root nor a kernel (the TLC runs, the style and tool checks and their
+self-checks) runs on the host.
 
 This is not slow. A unit-test VM boots in well under a second (see
 "Boot time" below): `bazel test //...` is dominated by compilation, not
@@ -53,7 +56,12 @@ wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 kernel's `_config_test`).
 
 It is the kernel every test boots (`qemu_test`, `qemu_test_matrix` and
-`qemu_cc_test` alike; there is no other kernel to select).
+`qemu_cc_test` alike) unless the test names another with `kernel =`: the
+list is `KERNELS` in `test/env/kernel.bzl`, the 6.18 default, `6_12` (the
+minimum supported series), `latest` (the newest stable release), `no_nfs`
+(6.18 without the NFS client) and `failslab` (6.18 with fault injection). Only
+the kernel facts tests (`kernel_facts.bzl`) run on the series other than the
+default, and the tests that need what `no_nfs` or `failslab` provide.
 
 ### Kernel modules
 
@@ -102,10 +110,9 @@ direct kernel boot, and no legacy PC devices this guest doesn't need:
 -accel kvm -cpu host        # falls back to -accel tcg -cpu max, with a
                              # warning line in the log, if /dev/kvm isn't
                              # writable
--m <mem> -smp 1              # unit tests and most e2e tests (-smp 2 for the stress,
-                             # cancellation, pjdfstest and benchmark tests: "A
-                             # quiet kernel" below); <mem> is the test's
-                             # allowance, see "Guest memory" below
+-m <mem> -smp 1              # one vCPU unless the test declares more ("A quiet
+                             # kernel" below); <mem> is the test's allowance,
+                             # see "Guest memory" below
 ```
 
 **`rtc=on`, deliberately not `rtc=off`.** This is the one deviation from
@@ -221,9 +228,9 @@ guest test has the one limit ("Guest timeout").
 
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
-| small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here (`test-tiers.md` says about a minute: an open decision, see the note) |
-| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 213 s), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
-| large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
+| small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here |
+| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
+| large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`, and weekly under each sanitizer: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
 time (`docs/plan/notes/f304-sizing-2026-10-31.md`): small under 60 s, medium
@@ -795,13 +802,19 @@ or Grep) and compare the `MEM` lines with the table.
 
 ## Under `--config=remote` (BuildBuddy)
 
-`bazel test --config=remote` runs guest tests on BuildBuddy's executors,
-which have no `/dev/kvm`: `run-qemu.sh` finds it unwritable and picks TCG
-by itself (it prints `using tcg`). Every guest test without the tag below
-now runs under emulation there: a test that passes under TCG while
-checking less than under KVM must carry the tag. `DCFS_FORCE_TCG` is set
-only by `tcg_boot_test` and `//dcfs:syscalls_tcg_test`, which test the TCG
-path itself.
+`bazel test --config=remote` (`.bazelrc`, `common:remote`; the API key is in
+`~/.bazelrc`, never in the tree, and CI never uses BuildBuddy) runs guest tests
+on BuildBuddy's executors, which have no `/dev/kvm`: `run-qemu.sh` finds it
+unwritable and picks TCG by itself (it prints `using tcg`). The config sets
+`--jobs=64` and `--local_test_jobs=2` (the limit for the tests that stay on this
+machine, below), and every remote test runs under `//tools:stage`
+(`test:remote --run_under=//tools:stage`), which builds the tree CI's sandbox
+gives a test and runs it as uid 1001 when it starts as root (`tools/README.md`,
+"stage"), so a test that is green on an executor is not red in CI for its files,
+paths or user. Every guest test without the tag below now runs under emulation
+there: a test that passes under TCG while checking less than under KVM must
+carry the tag. `DCFS_FORCE_TCG` is set only by `tcg_boot_test` and
+`//dcfs:syscalls_tcg_test`, which test the TCG path itself.
 
 A test that stays on this machine, with KVM (at most `--local_test_jobs` at
 a time, and in a plain `bazel test` too), carries Bazel's `no-remote-exec`
@@ -867,40 +880,34 @@ lists the files it does have.
 
 ## CI
 
-`.github/workflows/ci.yml` runs the three tiers as three jobs (`fast`,
-`presubmit`, `full`) plus the sanitizer suites as two more, parallel to `full`
-(`asan`, `ubsan`; each of the three is a matrix of three shards, `ci_test_driver
---shard=I/3`; the top-level README's "Continuous integration"
-section has the whole story, with the shard each large test lands in and the
-expected time per shard) with the same scripts and the same timeouts as
-a development machine:
+`.github/workflows/ci.yml` runs on pushes to main, on pull requests and,
+weekly, on a schedule; its header comment and each job's comment are the
+reference. The test jobs run the same scripts as a development machine, each
+through `bazel run //tools:ci_test_driver` (`tools/ci_test_driver.cc`), which
+lists the tests of a size or tag and runs them with `--shard=I/N`:
 
+- `fast` (small tier), `presubmit` (small and medium, three shards), `full`
+  (large and enormous, three shards), `asan` and `ubsan` (every tier under the
+  sanitizer, three shards each) and `xfstests` (one runner per backing file
+  system, `--tag=xfstests-<fstype>`). The other jobs: `history` (the history
+  gate over the pushed range), `coverage` (the coverage gate and the diff
+  coverage check), `reproducible`, `mutation-changed`, `osv`, and the weekly
+  `noisy`, `sanitizers-weekly`, `xfstests-sanitizers-weekly` and `lock-drift`.
+  `docs/testing.md`, "Test tiers and where they run", has the table.
 - `.github/ci/prepare.sh` makes `/dev/kvm` usable when the runner has it and
   installs the host tools (README.md, "Host requirements"). Tests that run
   under TCG are visible in the log: `run-qemu.sh` prints `using tcg` and
   `.github/ci/accelerator.sh` counts them.
-- Without KVM `ci_test_driver` raises Bazel's timeouts (short, moderate,
-  long, eternal: 300, 1800, 3600, 7200 s) and drops pjdfstest on xfs and
-  btrfs: Phase 5.1 measured pjdfstest on ext4 at 3502 s under TCG against the
-  3600 s `eternal` limit, and each filesystem costs that again.
-- `--cache_test_results=no`: every test runs on the runner even when the
-  restored Bazel disk cache holds a result for it.
+- Without KVM `ci_test_driver` leaves out the xfs and btrfs shards of the
+  QEMU pjdfstest (`rename`, `rename2`, `rest`: under TCG a file system's
+  pjdfstest took as long as the one guest limit) and, for the `xfstests` job,
+  every xfstests shard. Nothing raises a test's timeout: every guest test has
+  the one limit ("Guest timeout").
 - A failed `bazel test` uploads each test's `test.log`, `test.xml` and
   `test.outputs/` (the guest's `serial.log`).
-
-First `act` runs (Phase 5.2, KVM, 4-core 12 GB machine shared with other
-work; times are for that machine): `fast` 52/52 tests and `presubmit`
-100/100 pass (warm cache: about 3 and 8-16 minutes; cold, the kernel, QEMU
-and the mkfs tools build in about an hour). The `full` job's plain
-`bazel test //...` ran 117 tests in 67 minutes (pjdfstest 721-845 s per
-filesystem, `idle_long_test` 662 s) and failed only `idle_short_test_xfs`
-(60 s idle saw +4 backing writes; the same test passed in `presubmit`, so it
-is load-sensitive). Its `--config=asan` pass failed 9 of 117: `memory_test`
-x4 (ASan inflates RSS to 7862 bytes per entry against the 256 limit),
-`names_random_slow_test` x4 (since deleted: the daemon disconnected,
-ENOTCONN, during its 100,000-name run) and `idle_short_test_xfs` again. These are test findings,
-not host dependencies; the ASan tier of CI stays red until they are
-resolved or the tests are excluded from `--config=asan`.
+- The kernels (`DCFS_KERNEL_TARGETS` in `ci.yml`, `.github/ci/`) are built
+  once per kernel key (`//tools:ci_kernel_key`) and restored from a cache of
+  their own, so a job's test step finds them built.
 
 `bazel run //third_party/act -- -j full` runs a job locally in a container
 that has only what a fresh runner has (`third_party/act/README.md`): the way
@@ -1641,82 +1648,19 @@ than a gate, as the load-agnostic-test and deciding-measure rules require.
 ### Instructions instead of CPU time (step 26.36: measured, not switched)
 
 russ, 2026-10-17: "in general for all our tests I'm interested in them being
-load-agnostic." CPU time is not (the table above, and 100 backing_test runs on a
-starved host: 0.26 to 1.0 s). Instructions retired are a count: the guest sees a
-virtual PMU here, and the same work reads the same number under load.
-
-**Visibility.** On this host (Xeon D-2123IT, `kvm.enable_pmu=Y`) the guest's
-`perf_event_open(PERF_COUNT_HW_INSTRUCTIONS)` works with the command line
-`run-qemu.sh` already uses (`-cpu host`, QEMU 11.0.3 when that was measured:
-no `pmu=on` needed) and a kernel with `CONFIG_PERF_EVENTS` and
-`CONFIG_CGROUP_PERF`. A probe (`testutil pmu`, run by a `pmu_test`) ran a loop
-of a million iterations and a thousand `getppid` calls: 10020151 and 10020152
-user instructions in two runs, 478605 and 501838 in the kernel. Under TCG there
-is no PMU (`perf_event_open` fails), and the executors emulate. The probe, its
-test and its CI report step were deleted on 2026-12-12: nothing counts
-instructions, and CPU cost is measured with the kernel's CPU time counters
-(russ).
-
-**Measurement.** A throwaway `testutil pmu-hold` (the patch is
-`docs/plan/notes/pmu-experiment-2026-10-17.patch`) opened user-mode and
-kernel-mode instruction counters and a cycle counter on `/sys/fs/cgroup/dcfs`
-(`PERF_FLAG_PID_CGROUP`, every vCPU) before each test and printed them at the
-end, beside the `COST` line. Runs of nine of the twelve targets of the CPU
-budget file (since deleted; `fault_ace_a_test`, `fault_ace_mixed_test_ext4`
-and `xfstests_1_test_ext4` were not measured), classified by the host's CPU
-pressure during the run: quiet is under 5% of the wall time, loaded 20% or more
-(46 to 77% for the large ones; other agents were using the host, load average 15
-to 40, and no busy loops of my own). Spread is (max - min) / median. Raw lines:
-`docs/plan/notes/pmu-measurements-2026-10-17.txt`.
-
-| target | user instructions (median) | spread, quiet / loaded runs | CPU time spread with the counter, quiet / loaded | CPU time spread without it, loaded |
-|---|---:|---|---|---|
-| `//dcfs:backing_test` | 933.0 M | 0.08% / 0.07% (8 / 6) | 14% / 72% | 72% (8) |
-| `//dcfs:metadata_cache_test` | 1233.4 M | 0.01% / 0.01% (8 / 6) | 20% / 154% (max/min 17.6) | 74% |
-| `create_test_ext4` | 123.1 M | 0.77% / 0.75% (7 / 7) | 15% / 97% | 117% |
-| `request_counts_test` | 350.5 M | 0.11% / 0.61% (5 / 6) | 14% / 121% | 84% |
-| `write_test_ext4` | 261.3 M | 0.38% / 0.46% (8 / 6) | 12% / 49% | 195% |
-| `fault_backing_test_ext4` | 77.0 M | 0.36% / 2.14% (6 / 6) | 22% / 109% | 176% |
-| `fault_cache_test_ext4` | 132.7 M | 0.55% / 0.94% (8 / 6) | 28% / 90% | 326% (max/min 14) |
-| `readdir_boundary_test` | 24317 M | - / 0.03% (0 / 5) | - / 52% | - |
-| `fault_ace_b_test` | 7071 M | - / 0.01% (0 / 5) | - / 62% | - |
-
-User instructions are steady to under 1% on a quiet host and under 2.2% in the
-worst loaded case (a test of 77 M instructions); CPU time is 12 to 28% quiet and
-49 to 326% loaded, with a largest-to-smallest ratio of up to 17.6. The
-`readdir_boundary_test` runs show it most plainly: wall time 133 to 369 s, CPU
-time 20.8 to 39.3 s, and 24312.2 to 24319.7 M user instructions. Kernel-mode
-instructions are less steady (0.8% for `backing_test`, 1.3 to 2% for the large
-tests, 5% for the thousand `getppid` calls of the probe) and cycles are not
-(5% for `fault_ace_b_test`): count user instructions, and kernel ones only with
-a wider tolerance.
-
-**Observer effect.** Counters on a cgroup cost CPU time under a vPMU: with them,
-`backing_test` used 0.84 to 0.97 s of CPU on a quiet host and 0.56 to 0.66 s
-without (3 runs). The counts are not changed by it, but the CPU time and the
-instruction budget cannot be measured in the same run: the switch replaces the
-CPU lines, it does not sit beside them. (The disks' I/O budgets were not
-immune to load either: at 87 to 91% host pressure `write_test_ext4`'s `writes`,
-`sectors_written` and `flushes` ran up to 3.5% over their budgets (no counter
-in those runs), because ext4's periodic journal commit fired by guest time.
-The test now mounts with a commit interval that never fires, and 15 runs on a
-busy host (2026-12-11) gave `writes` 317 to 318, `sectors_written` 133064 in
-every run and `flushes` 138 to 139;
-`docs/plan/notes/load-agnostic-tests-2026-10-17.md`, follow-up 11.)
-
-**Recommendation (not done here).** Replace `cpu_us` in the CPU budget
-file (since deleted) by `instr_user`, read from per-vCPU cgroup counters that
-`guest/init` opens before the test and reads in `cost_report`; hold it with a
-tolerance of 10% (the worst spread seen is 2.2%, so it would catch the daemon
-doing 10% more work, where the former CPU-time gate allowed a
-doubling); where `perf_event_open` fails (TCG, no vPMU, CI if the probe says
-so) print the number and say that the budget is not held, with one
-mechanism for every kind of run that is not held (the CPU time stays in the
-`COST` line as information). The same counts would
-replace the CPU ticks of `readdir_boundary.sh`'s linear-versus-quadratic check.
-Sanitizer, coverage and noisy-kernel runs retire other instructions and
-stay unheld. The budgets are then re-measured together, over one run count,
-per russ's rule above.
+load-agnostic." CPU time is not (the table above). Instructions retired are a
+count: a KVM guest sees a virtual PMU, and the same work read the same number
+under load. A throwaway probe measured user instructions per test (raw lines
+in `docs/plan/notes/pmu-measurements-2026-10-17.txt`, the patch in
+`docs/plan/notes/pmu-experiment-2026-10-17.patch`): steady to under 1% on a
+quiet host and under 2.2% in the worst loaded case, where CPU time spread 49
+to 326%. Kernel-mode instructions are less steady and cycles are not. Counters
+on a cgroup cost CPU time, so they cannot sit beside the CPU number in one
+run, and there is no PMU under TCG. The probe, its test and its CI step were
+deleted on 2026-12-12 and nothing counts instructions: CPU cost is only the
+kernel's CPU time counters, reported and held to nothing (russ, 2026-12-15:
+"Delete it", of `cpu_budgets.txt`). Step 26.36 follow-up A would count user
+instructions instead; it is not built.
 
 ### I/O of the disks
 
@@ -2137,7 +2081,7 @@ groups, in a forked child), `Snapshot`, `CompareTrees`,
 `ExpectSameAsBacking`; `dcfs/testonly` has `ListDirectory`, `ListTree` and
 `RunCommand`. `removed_test` is the first port (from `guest/removed.sh`);
 `guest_test` tests the helpers. There is no new guest shell:
-`tools/repo_shape.py` refuses it (`AGENTS.md`).
+`tools/repo_shape.py` refuses it.
 One backing filesystem per target: a test that ran on ext4, xfs and btrfs is a
 list comprehension over the three (see `removed_test_<fstype>`).
 
@@ -2240,14 +2184,13 @@ memory than ASan's `asan_mem=`; `memory_test_xfs` reclaims
 
 Tests that run on the host and do not depend on how our code is built (TLC,
 the man page and flag checks, the repository-shape, SBOM and toolchain checks,
-the shell and Python tests of the test tooling: 98 targets) carry
+the shell and Python tests of the test tooling) carry
 `target_compatible_with = HOST_ONLY_COMPATIBLE` (`test/qemu/host_only.bzl`;
 the `tlc_test` and `tla_trace_log_test` macros add it themselves), so
 `--config=asan`, `--config=ubsan` and `bazel coverage` skip them instead of
 rerunning them under a new configuration hash (`formal:large_test` and
-`nolock_test` alone were 19 minutes per sanitizer job): 100 of the 226 test
-targets are skipped under each sanitizer (101 under coverage), 2 in the plain
-build. A new host-only test gets the same line. Tests that read the build's
+`nolock_test` alone were 19 minutes per sanitizer job). A new host-only test
+gets the same line. Tests that read the build's
 own flags or binaries (the `flags_test`s, `banned_symbols_test`) are not
 host-only and say which builds they are for.
 
@@ -2850,8 +2793,9 @@ What the real `mount(8)` path showed that the busybox guest could not:
 Cost (2026-10-09, KVM, a 4-core host shared with other work): a 388 MiB image
 download once; the whole test about 60 s, systemd taking 7 to 11 s to reach
 the script on each boot; the default 256 MiB guest (`peak_used` 61 MiB,
-`reclaim_scans=0`, dcfs 7 MiB per daemon); tier medium, timeout moderate
-(the two boots share it: measured about 31 s, step 5.13). Run it with
+`reclaim_scans=0`, dcfs 7 MiB per daemon); tier medium, the one guest
+limit ("Guest timeout"), which the two boots share (measured about 31 s, step
+5.13). Run it with
 `bazel test //test/qemu:mount_dcfs_systemd_test`; `--test_output=all` prints
 both boots. Coverage is not collected from this guest (the daemons are not
 started from `guest/init`'s environment).
@@ -3225,8 +3169,8 @@ the host knows, so both kinds of number are edited in one place.
 The cancellation inventory (`cancel_inventory_test`, 10 ms per backing I/O,
 fastbuild dcfs, a loaded host, 2026-10-07; each one request unless noted).
 Run it again after a change to a request path: a path above about 100 ms
-needs interruption points (AGENTS.md, "Requests are cancellable";
-docs/design.md, "Cancellation").
+needs interruption points
+(docs/rules/style/requests-cancellable.md; docs/design.md, "Cancellation").
 
 | Path | Time |
 |---|---|
@@ -3250,15 +3194,24 @@ has no NFS client (that needs the nfs_test Debian rootfs).
 ## `run-qemu.sh` internals
 
 One script serves both kinds of test (see the usage comment at the top of
-`scripts/run-qemu.sh`): `--qemu <...> --qboot <...> --modules <archive> --unit <vmlinuz>
-<initramfs> [disk-spec...]` for `qemu_cc_test`, or `--qemu <...> --qboot
-<...> --modules <archive> <vmlinuz> <initramfs> <dcfs_test-name> [disk-spec...]` for
-`qemu_test`. `--qemu`/`--qboot` are mandatory in both modes (step 4.4; see
-"Firmware: qboot" above). Each `disk-spec` is `<device>:<fstype>:<size>[:<mke2fs options>]`,
-e.g. `vdb:ext4:256M` (options for ext4 only); disks are attached in `<letter>` order, with a small
-unformatted filler drive for any skipped letter, so the guest kernel
-enumerates the requested disk at exactly `/dev/vd<letter>`. A spec named
-`sd<letter>` is a SCSI disk found by its LUN; see "SCSI disks".
+`scripts/run-qemu.sh`):
+`--qemu <...> --qboot <...> --modules <archive> --unit <vmlinuz> <initramfs> [disk-spec...]`
+for `qemu_cc_test`, or
+`--qemu <...> --qboot <...> --modules <archive> <vmlinuz> <initramfs> <dcfs_test-name> [disk-spec...]`
+for `qemu_test`. `--qemu`/`--qboot` are mandatory in both modes (step 4.4; see
+"Firmware: qboot" above), and so are the mkfs tools for the scratch disks
+(`--mke2fs`, `--mke2fs-conf`, `--mkfs-xfs`, `--mkfs-btrfs`). The macros pass the
+rest from the test's attributes: `--scripts` (the one test's guest scripts),
+`--mem`, `--cpus`, `--expected-skips`, `--ram-disks`, `--rootfs`,
+`--systemd-image` with `--qemu-img`, `--boots`, `--power-cut`,
+`--expect-kernel-failure`, `--flight-check` and the `--cov-*` flags of a
+coverage run; `--kill-on`, `--keep-disks`, `--log-name` and `--cmdline` are the
+ones `--boots` and `--power-cut` use for their child runs. Each `disk-spec` is
+`<device>:<fstype>:<size>[:<mke2fs options>]`, e.g. `vdb:ext4:256M` (options for
+ext4 only); disks are attached in `<letter>` order, with a small unformatted
+filler drive for any skipped letter, so the guest kernel enumerates the
+requested disk at exactly `/dev/vd<letter>`. A spec named `sd<letter>` is a SCSI
+disk found by its LUN; see "SCSI disks".
 
 ## A UML guest with time travel
 
