@@ -59,6 +59,7 @@
     "linux_6_12_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
     "linux_6_18_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
     "linux_latest_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
+    "linux_uapi_fuse_h": {"purl": "pkg:generic/linux-kernel", "kind": "code", "version": "url:/linux/v([0-9.]+)/include/"},
     "debian_cloud_image": {"purl": "pkg:generic/debian-cloud-image-nocloud-amd64", "kind": "tool", "version": "url:/trixie/([^/]+)/"}
   },
   "script": {

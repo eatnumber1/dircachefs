@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# The pinned header (MODULE.bazel, linux_uapi_fuse_h) under the name a C
+# program includes it by. //dcfs:linux_uapi_fuse is the library over it (a
+# cc_library here would need the style checks' aspect, which has nothing of
+# ours to read in this package), so that `#include <linux/fuse.h>` in a
+# target that depends on it finds it before the sysroot's older copy
+# (README.md).
+genrule(
+    name = "fuse_h",
+    srcs = ["@linux_uapi_fuse_h//file"],
+    outs = ["include/linux/fuse.h"],
+    cmd = "cp $< $@",
+    visibility = ["//dcfs:__pkg__"],
+)

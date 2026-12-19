@@ -987,3 +987,17 @@ http_file(
     sha256 = "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae",
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"],
 )
+
+# The FUSE protocol header dcfs speaks, include/uapi/linux/fuse.h of Linux
+# v7.3 (protocol 7.46), the newest tested kernel's: see
+# third_party/linux_uapi/README.md. One file, not the tarball, so that the
+# protocol dcfs speaks moves only by an edit of this pin.
+http_file(
+    name = "linux_uapi_fuse_h",
+    downloaded_file_path = "fuse.h",
+    sha256 = "51b9f0f650fbfe85e93949eb499691b14f90336dada852258f22f680b2f37dd1",
+    urls = [
+        "https://raw.githubusercontent.com/torvalds/linux/v7.3/include/uapi/linux/fuse.h",
+        "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/include/uapi/linux/fuse.h?h=v7.3.9",
+    ],
+)

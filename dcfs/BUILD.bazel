@@ -860,6 +860,20 @@ cc_library(
     ],
 )
 
+# include/uapi/linux/fuse.h of Linux v7.3, the FUSE protocol, minor 46
+# (//third_party/linux_uapi): `#include <linux/fuse.h>` in a target that
+# depends on this finds it before the sysroot's older copy. BSD-2-Clause,
+# which the header's dual licence offers (third_party/linux_uapi/README.md).
+cc_library(
+    name = "linux_uapi_fuse",
+    hdrs = ["//third_party/linux_uapi:fuse_h"],
+    strip_include_prefix = "/third_party/linux_uapi/include",
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
+)
+
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
