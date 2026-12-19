@@ -5510,6 +5510,10 @@ TEST_F(ClockTest, AFailedSyncPointCostsTheSameWhateverTheDirtySetsSize) {
 // point stop depending on SQLite's autocheckpoint to become durable.
 TEST_F(ClockTest, PeriodicSyncPointMakesTheCacheDurable) {
   Start();
+  // Recorded: the one scenario whose traces take Trace.tla's T_ArriveSync,
+  // T_SyncClearDirty and T_CacheDurable through a request's sync point
+  // (the others call SyncBacking, which has no durable point).
+  StartTrace();
   auto [mkdir, d] = Mkdir(kRootInode, "d");
   ASSERT_EQ(mkdir.error, 0);
   ASSERT_THAT(Dirty(), Contains(d));
