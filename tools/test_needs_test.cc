@@ -45,6 +45,8 @@
 #include "test/qemu/uml_verdict.h"
 #include "third_party/linux/need_fragment.h"
 #include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
+#include "tools/refusal_testonly.h"
 #include "tools/test_environment.h"
 #include "tools/test_needs_rows.h"
 #include "tools/test_needs_vocabulary.h"
@@ -58,12 +60,28 @@ using ::dcfs::NeedBaseline;
 using ::dcfs::NeedKnownModules;
 using ::dcfs::NeedRow;
 using ::dcfs::NeedVocabulary;
-using ::dcfs::ParseNeedRows;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
+
+// What the refusals of tools/test_needs_rows.h say; each cites a file of the
+// tree that is in this test's data (tools/refusal_testonly.h).
+std::vector<std::string> Texts(const std::vector<dcfs::Refusal> &refusals) {
+  return dcfs::TextsOfRealRules(refusals);
+}
+
+// The rows of `text`; the text of each refusal goes to `problems`.
+std::vector<NeedRow> ParseNeedRows(const std::string &text,
+                                   std::vector<std::string> *problems) {
+  std::vector<dcfs::Refusal> refusals;
+  std::vector<NeedRow> rows = dcfs::ParseNeedRows(text, &refusals);
+  for (std::string &problem : Texts(refusals)) {
+    problems->push_back(std::move(problem));
+  }
+  return rows;
+}
 
 // Whether a bundle name is made of known modules, and which.
 bool BundleModules(const std::string &bundle, std::set<std::string> *modules) {
@@ -1750,7 +1768,10 @@ TEST_F(FixtureTest, ADuplicateFails) {
 TEST_F(FixtureTest, AMalformedRowFails) {
   EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | real_time\n"),
               ElementsAre("line 1: not `//label | need | evidence`: "
-                          "//t:a_test | real_time"));
+                          "//t:a_test | real_time; fix: write the row as "
+                          "`//label | need | evidence` with all three "
+                          "fields, or delete the line; see "
+                          "test/qemu/test_needs.txt"));
 }
 
 // Three fields are not enough: the label has to be one, and the need and the
@@ -1851,7 +1872,7 @@ std::vector<std::string> KernelProblemsOf(const std::vector<Guest> &guests,
   std::vector<std::string> problems;
   auto rows = ParseNeedRows(rows_text, &problems);
   EXPECT_THAT(problems, IsEmpty());
-  return dcfs::NeedKernelProblems(rules, rows, TwoKernels());
+  return Texts(dcfs::NeedKernelProblems(rules, rows, TwoKernels()));
 }
 
 // A test that names the kernel with no NFS and declares the need that kernel
@@ -1874,10 +1895,10 @@ TEST(KernelTest, ANeedTheKernelDoesNotProvideIsAProblem) {
           {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
           "//t:no_nfs | no_nfs_client | e\n//t:no_nfs | module_nfsv4 | e\n"),
       ElementsAre(
-          "//t:no_nfs | module_nfsv4: //test/env:kernel_no_nfs does not "
+          "row //t:no_nfs | module_nfsv4: //test/env:kernel_no_nfs does not "
           "provide it; fix: drop the row if the test does not need "
           "module_nfsv4, or name in its inputs a kernel that provides it; "
-          "see docs/rules/style/test-says-what-it-needs.md"));
+          "see test/qemu/test_needs.txt"));
 }
 
 // The default kernel has the NFS client: a test that needs it absent is not
@@ -1887,10 +1908,10 @@ TEST(KernelTest, ATestOnTheDefaultKernelCannotNeedWhatOnlyAnotherProvides) {
       KernelProblemsOf({Guest{.name = "plain"}},
                        "//t:plain | no_nfs_client | e\n"),
       ElementsAre(
-          "//t:plain | no_nfs_client: //test/env:kernel does not provide "
-          "it; fix: drop the row if the test does not need no_nfs_client, "
-          "or name in its inputs a kernel that provides it; see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+          "row //t:plain | no_nfs_client: //test/env:kernel does not "
+          "provide it; fix: drop the row if the test does not need "
+          "no_nfs_client, or name in its inputs a kernel that provides it; "
+          "see test/qemu/test_needs.txt"));
 }
 
 // A test on that kernel with no row for what the kernel is for would be listed
@@ -1899,9 +1920,11 @@ TEST(KernelTest, ATestOnTheOtherKernelNeedsTheRowOfWhatItAloneProvides) {
   EXPECT_THAT(
       KernelProblemsOf(
           {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}}, ""),
-      ElementsAre("//t:no_nfs runs on //test/env:kernel_no_nfs, which "
-                  "provides no_nfs_client that the default kernel does not: "
-                  "add the row"));
+      ElementsAre("test //t:no_nfs runs on //test/env:kernel_no_nfs, which "
+                  "provides no_nfs_client that the default kernel does not; "
+                  "fix: add the row `//t:no_nfs | no_nfs_client | evidence` "
+                  "to test/qemu/test_needs.txt; see "
+                  "test/qemu/test_needs.txt"));
 }
 
 TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
@@ -1910,10 +1933,9 @@ TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
           {Guest{.name = "both",
                  .data = {"//test/env:kernel", "//test/env:kernel_no_nfs"}}},
           "//t:both | no_nfs_client | e\n"),
-      Contains("//t:both names two kernels: //test/env:kernel and "
+      Contains("test //t:both names two kernels: //test/env:kernel and "
                "//test/env:kernel_no_nfs; fix: name one kernel in the test's "
-               "inputs, the one it runs on; see "
-               "docs/rules/style/test-says-what-it-needs.md"));
+               "inputs, the one it runs on; see test/qemu/test_needs.txt"));
 }
 
 // The needs uml_provides.txt lacks: the runner refuses the test, and so does
@@ -2001,8 +2023,11 @@ TEST(KernelTest, AUmlGuestIsNotOnAQemuKernel) {
 // With no kernel, nothing is checked: that is a problem, not a pass.
 TEST(KernelTest, NoKernelIsAProblem) {
   auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "plain"}}));
-  EXPECT_THAT(dcfs::NeedKernelProblems(rules, {}, {}),
-              ElementsAre("no kernel to check the guest tests against"));
+  EXPECT_THAT(Texts(dcfs::NeedKernelProblems(rules, {}, {})),
+              ElementsAre("no kernel to check the guest tests against; fix: "
+                          "give //tools:test_needs_test the kernels of "
+                          "//test/env:kernel.bzl in the KERNELS of its env "
+                          "(tools/BUILD.bazel); see tools/BUILD.bazel"));
 }
 
 // The kernels as the variants' tests see them: the default, an older series
@@ -2020,7 +2045,8 @@ std::vector<std::string> VariantProblemsOf(const std::vector<Guest> &guests,
   std::vector<std::string> problems;
   auto rows = ParseNeedRows(rows_text, &problems);
   EXPECT_THAT(problems, IsEmpty());
-  return dcfs::NeedVariantProblems(rules, rows, ThreeKernels(), "facts_");
+  return Texts(
+      dcfs::NeedVariantProblems(rules, rows, ThreeKernels(), "facts_"));
 }
 
 const char kOlder[] = "//test/env:kernel_older";
@@ -2028,8 +2054,11 @@ const char kOlder[] = "//test/env:kernel_older";
 // With no kernel, no variant is checked: that is a problem, not a pass.
 TEST(VariantTest, NoKernelIsAProblem) {
   auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "facts_a"}}));
-  EXPECT_THAT(dcfs::NeedVariantProblems(rules, {}, {}, "facts_"),
-              ElementsAre("no kernel to check the variants against"));
+  EXPECT_THAT(Texts(dcfs::NeedVariantProblems(rules, {}, {}, "facts_")),
+              ElementsAre("no kernel to check the variants against; fix: "
+                          "give //tools:test_needs_test the kernels of "
+                          "//test/env:kernel.bzl in the KERNELS of its env "
+                          "(tools/BUILD.bazel); see tools/BUILD.bazel"));
 }
 
 // A kernel facts test whose needs an older series provides has a variant on
@@ -2038,12 +2067,12 @@ TEST(VariantTest, ATestWhoseNeedsAnOlderKernelProvidesHasAVariantOnIt) {
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | aio | e\n"),
       ElementsAre(
-          "//t:facts_a has no variant //t:facts_a_older on "
+          "test //t:facts_a has no variant //t:facts_a_older on "
           "//test/env:kernel_older, which provides its needs; fix: add the "
           "target //t:facts_a_older: the test itself, with "
           "//test/env:kernel_older among its inputs (the suffix is what "
           "follows //test/env:kernel in the kernel's label); see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+          "test/qemu/test_needs.txt"));
 }
 
 TEST(VariantTest, ATestIsFineWithItsVariant) {
@@ -2061,12 +2090,12 @@ TEST(VariantTest, ANeedNoKernelProvidesDoesNotKeepTheTestOffAKernel) {
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | kvm | e\n"),
       ElementsAre(
-          "//t:facts_a has no variant //t:facts_a_older on "
+          "test //t:facts_a has no variant //t:facts_a_older on "
           "//test/env:kernel_older, which provides its needs; fix: add the "
           "target //t:facts_a_older: the test itself, with "
           "//test/env:kernel_older among its inputs (the suffix is what "
           "follows //test/env:kernel in the kernel's label); see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+          "test/qemu/test_needs.txt"));
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"},
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
@@ -2081,10 +2110,10 @@ TEST(VariantTest, AVariantOnTheDefaultKernelIsNotOne) {
       VariantProblemsOf(
           {Guest{.name = "facts_a"}, Guest{.name = "facts_a_older"}},
           "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"),
-      Contains("//t:facts_a_older is the variant of //t:facts_a on "
+      Contains("test //t:facts_a_older is the variant of //t:facts_a on "
                "//test/env:kernel_older but runs on another kernel; fix: make "
                "it name //test/env:kernel_older among its inputs and no other "
-               "kernel; see docs/rules/style/test-says-what-it-needs.md"));
+               "kernel; see test/qemu/test_needs.txt"));
 }
 
 // A variant is the same test: its rows are the test's.
@@ -2094,20 +2123,18 @@ TEST(VariantTest, AVariantWithOtherRowsIsNotTheSameTest) {
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
                         "//t:facts_a | aio | e\n"),
       ElementsAre(
-          "//t:facts_a_older has other rows than //t:facts_a: the variant "
-          "is the same test; fix: give it the rows of //t:facts_a in "
-          "test/qemu/test_needs.txt; see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+          "test //t:facts_a_older has other rows than //t:facts_a: the "
+          "variant is the same test; fix: give it the rows of //t:facts_a in "
+          "test/qemu/test_needs.txt; see test/qemu/test_needs.txt"));
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"},
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
                         "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"
                         "//t:facts_a_older | kvm | e\n"),
       ElementsAre(
-          "//t:facts_a_older has other rows than //t:facts_a: the variant "
-          "is the same test; fix: give it the rows of //t:facts_a in "
-          "test/qemu/test_needs.txt; see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+          "test //t:facts_a_older has other rows than //t:facts_a: the "
+          "variant is the same test; fix: give it the rows of //t:facts_a in "
+          "test/qemu/test_needs.txt; see test/qemu/test_needs.txt"));
 }
 
 TEST(VariantTest, ATestThatNeedsWhatTheOlderKernelLacksHasNoVariant) {

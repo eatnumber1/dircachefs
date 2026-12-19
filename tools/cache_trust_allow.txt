@@ -4,7 +4,8 @@
 # tag is one of external, no-sandbox, no-remote-exec, requires-network, local,
 # no-cache, no-remote-cache, no-remote, exclusive, or the pseudo-tag
 # module-file (a rule handed //:MODULE.bazel in its args, env or data that is
-# not external: it only reads that file). label is the label of a rule of the
+# not external: it only reads that file). A rule handed //:MODULE.bazel has an
+# external line or a module-file line. label is the label of a rule of the
 # graph, a test or not; for no-sandbox the single line `<guest tests>` covers
 # every test that runs the QEMU runner (guest_test_graph's IsGuestTest).
 # reason says why the rule needs the tag ("no reason recorded" where its

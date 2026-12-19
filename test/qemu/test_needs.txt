@@ -30,7 +30,20 @@
 #     runs run-qemu.sh with --modules, or a formal/trace.bzl
 #     _tla_trace_test, which takes its bundle from its `modules` attribute);
 #   - a test with two or more CPUs without exactly one of an smp and a
-#     cpus_faster row, or either of those on a test with fewer.
+#     cpus_faster row, or either of those on a test with fewer;
+#   - a test that names two kernels among its inputs (the //test/env:kernel*
+#     of test/env/kernel.bzl; a test that names none runs on the first, the
+#     default), a row of a need that the kernel it runs on does not provide
+#     while another kernel does, or a test on a kernel that provides a need
+#     the default does not, with no row of that need;
+#   - a test of a kernel facts family (a target name starting kernel_facts_,
+#     that runs on the default kernel, not a UML guest and not a variant,
+#     which runs on another)
+#     that can run on a series kernel (one that provides nothing the default
+#     does not, and every need of the test's rows that the default provides)
+#     with no variant LABEL_SUFFIX that names that kernel among its inputs and
+#     no other, and has the rows of the test, SUFFIX being what follows
+#     //test/env:kernel in the kernel's label;
 #   - a row of a time_travel test's `_uml` label for a need that
 #     uml_provides.txt lacks (uml_runner refuses it), or real_time.
 #

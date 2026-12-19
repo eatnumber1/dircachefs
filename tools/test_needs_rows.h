@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -23,9 +24,10 @@ struct NeedRow {
   std::string evidence;
 };
 
-// The rows of the file and a problem for each line that is not one.
+// The rows of the file and a refusal (tools/refusal.h) for each line that is
+// not one.
 std::vector<NeedRow> ParseNeedRows(const std::string &text,
-                                   std::vector<std::string> *problems);
+                                   std::vector<Refusal> *problems);
 
 // The hash of a test's name that shards the xfstests lists
 // (guest/xfstests.shard.awk): Java's String.hashCode over the bytes.
@@ -50,7 +52,7 @@ struct NeedKernel {
 // client) must have a row of it, or it would be listed as fitting any
 // kernel. A test that names two kernels is a problem too, and so is an empty
 // list of kernels: with none, no test could be checked.
-std::vector<std::string> NeedKernelProblems(
+std::vector<Refusal> NeedKernelProblems(
     const std::map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels);
 
@@ -62,7 +64,7 @@ std::vector<std::string> NeedKernelProblems(
 // SUFFIX is what follows `kernel_` in the kernel's label, so that its facts
 // are pinned on every series; a test with a row the kernel lacks (6.18's
 // fuse_io_uring on 6.12) has none, and NeedKernelProblems refuses one made.
-std::vector<std::string> NeedVariantProblems(
+std::vector<Refusal> NeedVariantProblems(
     const std::map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family);

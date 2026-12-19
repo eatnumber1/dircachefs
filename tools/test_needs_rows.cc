@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -15,6 +17,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -28,7 +31,7 @@ constexpr uint32_t kHashMultiplier = 31;
 }  // namespace
 
 std::vector<NeedRow> ParseNeedRows(const std::string &text,
-                                   std::vector<std::string> *problems) {
+                                   std::vector<Refusal> *problems) {
   std::vector<NeedRow> rows;
   int number = 0;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
@@ -37,8 +40,11 @@ std::vector<NeedRow> ParseNeedRows(const std::string &text,
     std::vector<std::string> fields = absl::StrSplit(line, " | ");
     if (fields.size() != kRowFields || !absl::StartsWith(fields[0], "//") ||
         fields[1].empty() || fields[2].empty()) {
-      problems->push_back(absl::StrCat(
-          "line ", number, ": not `//label | need | evidence`: ", line));
+      problems->emplace_back(
+          Phrase("line ", number, ": not `//label | need | evidence`: ", line),
+          Phrase("write the row as `//label | need | evidence` with all "
+                 "three fields, or delete the line"),
+          Rule("test/qemu/test_needs.txt"));
       continue;
     }
     rows.push_back({.line = number,
@@ -83,15 +89,16 @@ namespace {
 // the first. Two named are a problem.
 const NeedKernel &KernelOf(const std::string &label, const GuestRule &rule,
                            const std::vector<NeedKernel> &kernels,
-                           std::vector<std::string> &problems) {
+                           std::vector<Refusal> &problems) {
   const NeedKernel *on = nullptr;
   for (const NeedKernel &kernel : kernels) {
     if (!absl::c_linear_search(rule.inputs, kernel.label)) continue;
     if (on != nullptr) {
-      problems.push_back(absl::StrCat(
-          label, " names two kernels: ", on->label, " and ", kernel.label,
-          "; fix: name one kernel in the test's inputs, the one it runs on; "
-          "see docs/rules/style/test-says-what-it-needs.md"));
+      problems.emplace_back(
+          Phrase("test ", label, " names two kernels: ", on->label, " and ",
+                 kernel.label),
+          Phrase("name one kernel in the test's inputs, the one it runs on"),
+          Rule("test/qemu/test_needs.txt"));
     }
     on = &kernel;
   }
@@ -105,33 +112,42 @@ void NeedsAgainstKernel(const std::string &label,
                         const std::set<std::string> &mine, const NeedKernel &on,
                         const std::vector<NeedKernel> &kernels,
                         const std::set<std::string> &any,
-                        std::vector<std::string> &problems) {
+                        std::vector<Refusal> &problems) {
   for (const std::string &need : mine) {
     if (any.contains(need) && !on.provides.contains(need)) {
-      problems.push_back(absl::StrCat(
-          label, " | ", need, ": ", on.label, " does not provide it",
-          "; fix: drop the row if the test does not need ", need,
-          ", or name in its inputs a kernel that provides it; see "
-          "docs/rules/style/test-says-what-it-needs.md"));
+      problems.emplace_back(
+          Phrase("row ", label, " | ", need, ": ", on.label,
+                 " does not provide it"),
+          Phrase("drop the row if the test does not need ", need,
+                 ", or name in its inputs a kernel that provides it"),
+          Rule("test/qemu/test_needs.txt"));
     }
   }
   for (const std::string &need : on.provides) {
     if (!kernels.front().provides.contains(need) && !mine.contains(need)) {
-      problems.push_back(
-          absl::StrCat(label, " runs on ", on.label, ", which provides ", need,
-                       " that the default kernel does not: add the row"));
+      problems.emplace_back(
+          Phrase("test ", label, " runs on ", on.label, ", which provides ",
+                 need, " that the default kernel does not"),
+          Phrase("add the row `", label, " | ", need,
+                 " | evidence` to test/qemu/test_needs.txt"),
+          Rule("test/qemu/test_needs.txt"));
     }
   }
 }
 
 }  // namespace
 
-std::vector<std::string> NeedKernelProblems(
+std::vector<Refusal> NeedKernelProblems(
     const std::map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   if (kernels.empty()) {
-    problems.emplace_back("no kernel to check the guest tests against");
+    problems.emplace_back(
+        Phrase("no kernel to check the guest tests against"),
+        Phrase("give //tools:test_needs_test the kernels of "
+               "//test/env:kernel.bzl in the KERNELS of its env "
+               "(tools/BUILD.bazel)"),
+        Rule("tools/BUILD.bazel"));
     return problems;
   }
   std::set<std::string> any;
@@ -177,41 +193,41 @@ using NeedsByLabel = std::map<std::string, std::set<std::string>>;
 // its rows are not those of the test (a variant with a row less would be
 // listed as fitting an environment it does not, one with a row more is not
 // the same test).
-std::string VariantProblem(const std::string &label, const NeedKernel &kernel,
-                           const std::map<std::string, GuestRule> &rules,
-                           const std::vector<NeedKernel> &kernels,
-                           const NeedsByLabel &needs) {
+std::optional<Refusal> VariantProblem(
+    const std::string &label, const NeedKernel &kernel,
+    const std::map<std::string, GuestRule> &rules,
+    const std::vector<NeedKernel> &kernels, const NeedsByLabel &needs) {
   std::string variant = VariantLabel(label, kernel);
   auto rule = rules.find(variant);
   if (rule == rules.end()) {
-    return absl::StrCat(
-        label, " has no variant ", variant, " on ", kernel.label,
-        ", which provides its needs; fix: add the target ", variant,
-        ": the test itself, with ", kernel.label,
-        " among its inputs (the suffix is what follows //test/env:kernel "
-        "in the kernel's label); see "
-        "docs/rules/style/test-says-what-it-needs.md");
+    return Refusal(Phrase("test ", label, " has no variant ", variant, " on ",
+                          kernel.label, ", which provides its needs"),
+                   Phrase("add the target ", variant,
+                          ": the test itself, with ", kernel.label,
+                          " among its inputs (the suffix is what follows "
+                          "//test/env:kernel in the kernel's label)"),
+                   Rule("test/qemu/test_needs.txt"));
   }
-  std::vector<std::string> ignored;
+  std::vector<Refusal> ignored;
   if (&KernelOf(variant, rule->second, kernels, ignored) != &kernel) {
-    return absl::StrCat(
-        variant, " is the variant of ", label, " on ", kernel.label,
-        " but runs on another kernel; fix: make it name ", kernel.label,
-        " among its inputs and no other kernel; see "
-        "docs/rules/style/test-says-what-it-needs.md");
+    return Refusal(Phrase("test ", variant, " is the variant of ", label,
+                          " on ", kernel.label, " but runs on another kernel"),
+                   Phrase("make it name ", kernel.label,
+                          " among its inputs and no other kernel"),
+                   Rule("test/qemu/test_needs.txt"));
   }
   auto mine = needs.find(label);
   auto theirs = needs.find(variant);
   std::set<std::string> none;
   if ((mine == needs.end() ? none : mine->second) !=
       (theirs == needs.end() ? none : theirs->second)) {
-    return absl::StrCat(
-        variant, " has other rows than ", label,
-        ": the variant is the same test; fix: give it the rows of ", label,
-        " in test/qemu/test_needs.txt; see "
-        "docs/rules/style/test-says-what-it-needs.md");
+    return Refusal(
+        Phrase("test ", variant, " has other rows than ", label,
+               ": the variant is the same test"),
+        Phrase("give it the rows of ", label, " in test/qemu/test_needs.txt"),
+        Rule("test/qemu/test_needs.txt"));
   }
-  return "";
+  return std::nullopt;
 }
 
 // A problem for each series kernel the test `label`, on the first kernel, can
@@ -220,26 +236,32 @@ void MissingVariants(const std::string &label,
                      const std::map<std::string, GuestRule> &rules,
                      const std::vector<NeedKernel> &kernels,
                      const NeedsByLabel &needs,
-                     std::vector<std::string> &problems) {
+                     std::vector<Refusal> &problems) {
   auto row = needs.find(label);
   std::set<std::string> mine =
       row == needs.end() ? std::set<std::string>() : row->second;
   for (const NeedKernel &kernel : kernels) {
     if (!RunsOnSeries(mine, kernels.front(), kernel)) continue;
-    std::string problem = VariantProblem(label, kernel, rules, kernels, needs);
-    if (!problem.empty()) problems.push_back(problem);
+    std::optional<Refusal> problem =
+        VariantProblem(label, kernel, rules, kernels, needs);
+    if (problem.has_value()) problems.push_back(*std::move(problem));
   }
 }
 
 }  // namespace
 
-std::vector<std::string> NeedVariantProblems(
+std::vector<Refusal> NeedVariantProblems(
     const std::map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   if (kernels.empty()) {
-    problems.emplace_back("no kernel to check the variants against");
+    problems.emplace_back(
+        Phrase("no kernel to check the variants against"),
+        Phrase("give //tools:test_needs_test the kernels of "
+               "//test/env:kernel.bzl in the KERNELS of its env "
+               "(tools/BUILD.bazel)"),
+        Rule("tools/BUILD.bazel"));
     return problems;
   }
   const NeedKernel &first = kernels.front();
@@ -248,7 +270,7 @@ std::vector<std::string> NeedVariantProblems(
   for (const auto &[label, rule] : rules) {
     if (!IsGuestTest(rule) || IsUmlGuestTest(rule)) continue;
     if (!absl::StrContains(label, absl::StrCat(":", family))) continue;
-    std::vector<std::string> problems_of_kernel;
+    std::vector<Refusal> problems_of_kernel;
     if (&KernelOf(label, rule, kernels, problems_of_kernel) != &first) continue;
     MissingVariants(label, rules, kernels, needs, problems);
   }

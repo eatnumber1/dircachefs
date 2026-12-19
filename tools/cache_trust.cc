@@ -12,9 +12,9 @@
 #include "absl/algorithm/container.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -22,7 +22,6 @@ namespace {
 
 using Key = std::pair<std::string, std::string>;  // tag, label
 
-constexpr std::string_view kAllowlist = "tools/cache_trust_allow.txt";
 constexpr std::string_view kExternal = "external";
 constexpr std::string_view kNoSandbox = "no-sandbox";
 constexpr std::string_view kModuleFile = "module-file";
@@ -75,9 +74,8 @@ bool IsGuestSandbox(const GuestRule &rule, std::string_view tag) {
   return tag == kNoSandbox && IsGuestTest(rule);
 }
 
-// The lines of the allowlist, and a message for each that is not one.
-std::vector<Line> Parse(std::string_view text,
-                        std::vector<std::string> *problems) {
+// The lines of the allowlist, and a refusal for each that is not one.
+std::vector<Line> Parse(std::string_view text, std::vector<Refusal> *problems) {
   std::vector<Line> lines;
   for (std::string_view raw : absl::StrSplit(text, '\n')) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
@@ -85,9 +83,11 @@ std::vector<Line> Parse(std::string_view text,
     std::vector<std::string> fields =
         absl::StrSplit(line, " | ", absl::AllowEmpty());
     if (fields.size() != kFields) {
-      problems->push_back(absl::StrCat(
-          kAllowlist, ": `", line,
-          "` is not a line of the form tag | label | reason | row"));
+      problems->emplace_back(
+          Phrase("tools/cache_trust_allow.txt: `", line,
+                 "` is not a line of the form tag | label | reason | row"),
+          Phrase("write it as `tag | label | reason | row`, or delete it"),
+          Rule("tools/cache_trust_allow.txt"));
       continue;
     }
     lines.push_back(
@@ -100,88 +100,107 @@ std::vector<Line> Parse(std::string_view text,
   return lines;
 }
 
-std::string Where(const Line &line) {
-  return absl::StrCat(kAllowlist, " line `", line.tag, " | ", line.label, "`");
-}
-
 // What a line says that does not depend on the tests: the tag is listed, the
 // reason is there and the row has a file.
 void CheckFields(const Line &line,
                  absl::FunctionRef<bool(const std::string &)> row_exists,
-                 std::vector<std::string> *problems) {
+                 std::vector<Refusal> *problems) {
   if (!Tags().contains(line.tag)) {
-    problems->push_back(absl::StrCat(
-        Where(line), " names the tag ", line.tag,
-        ", which is not one the list covers; fix: use a tag the header of ",
-        kAllowlist, " lists"));
+    problems->emplace_back(
+        Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+               line.label, "` names the tag ", line.tag,
+               ", which is not one the list covers"),
+        Phrase("use a tag the header of tools/cache_trust_allow.txt lists"),
+        Rule("tools/cache_trust_allow.txt"));
   }
   if (line.reason.empty()) {
-    problems->push_back(
-        absl::StrCat(Where(line), " has no reason: say why the test needs it"));
+    problems->emplace_back(
+        Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+               line.label, "` has no reason"),
+        Phrase("say in the third field why the test needs the tag"),
+        Rule("tools/cache_trust_allow.txt"));
   }
   if (!row_exists(line.row)) {
-    problems->push_back(absl::StrCat(
-        Where(line), " names the row ", line.row,
-        ", which has no file docs/plan/followups/", line.row,
-        ".tsv; fix: name a row that has its file (ls docs/plan/followups/); a "
-        "new row comes from f-number allocate"));
+    problems->emplace_back(
+        Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+               line.label, "` names the row ", line.row,
+               ", which has no file docs/plan/followups/", line.row, ".tsv"),
+        Phrase("name a row that has its file (ls docs/plan/followups/); a new "
+               "row comes from f-number allocate"),
+        Rule("tools/cache_trust_allow.txt"));
   }
 }
 
 // Whether the line is still true of the tests: the guest line while a guest
 // test carries no-sandbox, any other while its test carries its tag.
 void CheckStale(const Line &line, const std::map<std::string, GuestRule> &rules,
-                bool guest_sandbox, std::vector<std::string> *problems) {
-  std::string stale = absl::StrCat(Where(line), " is stale: ");
+                bool guest_sandbox, std::vector<Refusal> *problems) {
   if (line.label == kCacheTrustGuestTests) {
     if (line.tag != kNoSandbox || !guest_sandbox) {
-      problems->push_back(absl::StrCat(stale, "no guest test carries ",
-                                       line.tag, "; delete the line"));
+      problems->emplace_back(
+          Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+                 line.label, "` is stale: no guest test carries ", line.tag),
+          Phrase("delete the line"), Rule("tools/cache_trust_allow.txt"));
     }
     return;
   }
   auto found = rules.find(line.label);
   if (found == rules.end()) {
-    problems->push_back(
-        absl::StrCat(stale, line.label, " no longer exists; delete the line"));
+    problems->emplace_back(
+        Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+               line.label, "` is stale: ", line.label, " no longer exists"),
+        Phrase("delete the line"), Rule("tools/cache_trust_allow.txt"));
   } else if (!CarriesTag(found->second, line.tag) ||
              IsGuestSandbox(found->second, line.tag)) {
-    problems->push_back(absl::StrCat(stale, line.label, " no longer carries ",
-                                     line.tag, "; delete the line"));
+    problems->emplace_back(
+        Phrase("tools/cache_trust_allow.txt line `", line.tag, " | ",
+               line.label, "` is stale: ", line.label, " no longer carries ",
+               line.tag),
+        Phrase("delete the line"), Rule("tools/cache_trust_allow.txt"));
   }
 }
 
 void CheckTest(const std::string &label, const GuestRule &rule,
-               const std::set<Key> &listed,
-               std::vector<std::string> *problems) {
+               const std::set<Key> &listed, std::vector<Refusal> *problems) {
   for (const std::string &tag : rule.tags) {
     if (!Tags().contains(tag) || IsGuestSandbox(rule, tag) ||
         listed.contains({tag, label})) {
       continue;
     }
-    problems->push_back(absl::StrCat(
-        label, " carries the tag ", tag, " with no line in ", kAllowlist,
-        ": remove the tag, or add `", tag, " | ", label, " | reason | row`"));
+    problems->emplace_back(
+        Phrase("test ", label, " carries the tag ", tag,
+               " with no line in tools/cache_trust_allow.txt"),
+        Phrase("take the tag off ", label,
+               " and declare what it needs in its target instead; only a "
+               "no-remote-exec line may be added, by a `Grows:` trailer that "
+               "Main judges"),
+        Rule("tools/cache_trust_allow.txt"));
   }
   if (HandedModuleFile(rule) &&
       !listed.contains({std::string(kExternal), label}) &&
       !listed.contains({std::string(kModuleFile), label})) {
-    problems->push_back(absl::StrCat(
-        label,
-        " is handed //:MODULE.bazel, so it may read the tree by its "
-        "real path, but has neither an `external | ",
-        label, " | reason | row` line (tag it external) nor a `module-file | ",
-        label, " | reason | row` line (it reads only that file) in ",
-        kAllowlist));
+    problems->emplace_back(
+        Phrase("test ", label,
+               " is handed //:MODULE.bazel, so it may read the tree by its "
+               "real path, but has neither an `external | ",
+               label, " | reason | row` line nor a `module-file | ", label,
+               " | reason | row` line in tools/cache_trust_allow.txt"),
+        Phrase("stop handing ", label,
+               " //:MODULE.bazel and declare the files it reads as its data "
+               "instead; where it must keep it, it needs an existing "
+               "`external` line and the `external` tag, or an existing "
+               "`module-file` line, and a new line needs a `Grows:` trailer "
+               "that Main judges"),
+        Rule("tools/cache_trust_allow.txt"));
   }
 }
 
 }  // namespace
 
-std::vector<std::string> CacheTrustProblems(
+std::vector<Refusal> CacheTrustProblems(
     const std::map<std::string, GuestRule> &rules, std::string_view allowlist,
     absl::FunctionRef<bool(const std::string &)> row_exists) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   std::vector<Line> lines = Parse(allowlist, &problems);
   std::set<Key> listed;
   for (const Line &line : lines) {
@@ -195,10 +214,13 @@ std::vector<std::string> CacheTrustProblems(
   }
   if (guest_sandbox && !listed.contains({std::string(kNoSandbox),
                                          std::string(kCacheTrustGuestTests)})) {
-    problems.push_back(absl::StrCat(
-        "a guest test carries no-sandbox with no line `no-sandbox | ",
-        kCacheTrustGuestTests, " | reason | row` in ", kAllowlist,
-        ": add the guest line"));
+    problems.emplace_back(
+        Phrase("a guest test carries no-sandbox with no line `no-sandbox | "
+               "<guest tests> | reason | row` in tools/cache_trust_allow.txt"),
+        Phrase("put the guest line `no-sandbox | <guest tests> | reason | "
+               "row` back; it is a new line of a shrink-only list, so it "
+               "needs a `Grows:` trailer that Main judges"),
+        Rule("tools/cache_trust_allow.txt"));
   }
   for (const Line &line : lines) {
     CheckFields(line, row_exists, &problems);

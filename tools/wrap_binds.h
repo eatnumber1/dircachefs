@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
+#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -39,16 +40,17 @@ struct WrapTarget {
 // `linkopt<TAB>label<TAB>flag` lines for it, and `uncounted<TAB>label<TAB>
 // reason` for a binary whose wrappers do not count, and
 // `generator<TAB>label<TAB> macro` for the macro that made it. A malformed
-// line, or a line of a label with no binary line, is added to `problems`.
+// line, or a line of a label with no binary line, is added to `problems` as a
+// refusal (tools/refusal.h).
 std::vector<WrapTarget> ParseWrapManifest(std::string_view manifest,
-                                          std::vector<std::string> &problems);
+                                          std::vector<Refusal> &problems);
 
 // The X of each `-Wl,--wrap=X` (or `-Wl,--wrap,X`, `-Wl,-wrap=X`,
 // `-Wl,-wrap,X`) of `linkopts`, in order. A linkopt that mentions "wrap" in
-// another form is added to `problems`: it would be a wrap this check cannot
-// see.
+// another form, or holds more than one name, is added to `problems`: it would
+// be a wrap this check cannot see.
 std::vector<std::string> WrappedNames(const WrapTarget &target,
-                                      std::vector<std::string> &problems);
+                                      std::vector<Refusal> &problems);
 
 // The symbols of a binary, from `llvm-nm -P` output.
 struct NmSymbols {
@@ -61,14 +63,14 @@ NmSymbols ReadNmSymbols(std::string_view posix_nm);
 // or, unless the target is uncounted, a missing __dcfs_wrapper_calls_X; no
 // __dcfs_check_declared_<mode> in a binary with wraps; and each defined
 // __wrap_Y that no --wrap=Y asks for (Y then runs unwrapped).
-std::vector<std::string> CheckWrapBinary(const WrapTarget &target,
-                                         const NmSymbols &symbols);
+std::vector<Refusal> CheckWrapBinary(const WrapTarget &target,
+                                     const NmSymbols &symbols);
 
 // The labels `queried` (the cc rules of the tests' closure whose linkopts
 // mention "wrap") that the manifest does not list, and the listed targets
 // that were not queried: a list that has drifted from the tree.
-std::vector<std::string> CheckWrapList(const std::vector<WrapTarget> &targets,
-                                       const std::vector<std::string> &queried);
+std::vector<Refusal> CheckWrapList(const std::vector<WrapTarget> &targets,
+                                   const std::vector<std::string> &queried);
 
 }  // namespace dcfs
 

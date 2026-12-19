@@ -2711,7 +2711,8 @@ cc_test(
 # "wrap". A --wrap of a symbol that does not exist links and wraps nothing,
 # so wrap_binds_tree_test reads each binary's symbols. The list is kept
 # complete by that test against :wrap_linkopt_rules: a new test with a --wrap
-# fails it until its binary is added here.
+# fails it until its binary is added here, and an entry that has no --wrap
+# linkopts, or is no cc rule of a test's closure, fails it until it is removed.
 WRAP_BINARIES = [
     "//dcfs:backing_fault_test_bin",
     "//dcfs:backing_subvolume_fault_test_bin",
@@ -2787,6 +2788,7 @@ cc_library(
     srcs = ["wrap_binds.cc"],
     hdrs = ["wrap_binds.h"],
     deps = [
+        ":refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
@@ -2798,7 +2800,17 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["wrap_binds_test.cc"],
+    # The files its refusals cite (refusal_testonly.h).
+    data = [
+        "BUILD.bazel",
+        "wrap_binaries.bzl",
+        "wrap_binds.h",
+        "//dcfs/testonly:wrapper_calls.bzl",
+        "//dcfs/testonly:wrapper_calls.h",
+    ],
     deps = [
+        ":refusal",
+        ":refusal_testonly",
         ":wrap_binds",
         "@googletest//:gtest_main",
     ],
@@ -2829,6 +2841,7 @@ cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
+        ":refusal",
         ":test_environment",
         ":wrap_binds",
         "//dcfs/testonly:files",
@@ -2978,6 +2991,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
@@ -2997,7 +3011,7 @@ cc_test(
     timeout = "short",
     srcs = ["cache_trust_test.cc"],
     data = [
-        "cache_trust_allow.txt",
+        "cache_trust_allow.txt",  # the file its refusals cite (refusal_testonly.h)
         ":test_graph",
         "//docs/plan/followups:F1494.tsv",
         "//docs/plan/followups:rows",
@@ -3011,6 +3025,8 @@ cc_test(
     deps = [
         ":cache_trust",
         ":guest_test_graph",
+        ":refusal",
+        ":refusal_testonly",
         ":test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -3077,6 +3093,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
@@ -3098,6 +3115,7 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":refusal",
         ":test_needs_rows",
         "@absl//absl/strings",
     ],
@@ -3151,7 +3169,9 @@ cc_test(
     ] + [kernel_provides_label(name) for name in KERNELS],
     env = {
         # Each kernel of //test/env:kernel.bzl's list as `label=file`, the
-        # default first: one list gives both halves of each pair.
+        # default first: one list gives both halves of each pair. An empty list
+        # leaves no kernel to check the guest tests and their variants against,
+        # and fails the test.
         "KERNELS": " ".join([
             "%s=$(rootpath %s)" % (kernel_label(name), kernel_provides_label(name))
             for name in kernel_names()
@@ -3173,6 +3193,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":refusal",
+        ":refusal_testonly",
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",

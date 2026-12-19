@@ -332,6 +332,13 @@ qemu_cc_test(
 # //tools:tree_files_test says it is the only tracked .proto file.
 exports_files(["status_wire.proto"])
 
+# The two files //tools:wrap_binds_test reads: the refusals of
+# tools/wrap_binds.cc cite them (F1618).
+exports_files([
+    "wrapper_calls.bzl",
+    "wrapper_calls.h",
+])
+
 proto_library(
     name = "status_wire_proto",
     srcs = ["status_wire.proto"],

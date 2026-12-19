@@ -7,6 +7,7 @@
 // linkopts mention "wrap", keeps the list complete: a new test with a --wrap
 // fails here until it is listed.
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -19,6 +20,7 @@
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
 #include "tools/process_runner.h"
+#include "tools/refusal.h"
 #include "tools/test_environment.h"
 #include "tools/wrap_binds.h"
 
@@ -35,20 +37,22 @@ std::string ReadFile(const std::string &path) {
 }
 
 TEST(WrapBinds, TheListIsTheTreesWrapTargets) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
   std::vector<WrapTarget> targets =
       ParseWrapManifest(ReadFile(RequiredVariable("MANIFEST")), problems);
   std::vector<std::string> queried = absl::StrSplit(
       ReadFile(RequiredVariable("QUERIED")), '\n', absl::SkipEmpty());
-  for (const std::string &problem : CheckWrapList(targets, queried)) {
-    problems.push_back(problem);
+  for (Refusal &problem : CheckWrapList(targets, queried)) {
+    problems.push_back(std::move(problem));
   }
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  EXPECT_THAT(problems, IsEmpty()) << Report(problems);
   EXPECT_GT(targets.size(), 0u);
 }
 
 TEST(WrapBinds, EveryWrapBindsInItsLinkedBinary) {
-  std::vector<std::string> problems;
+  std::vector<Refusal> problems;
+  // Not verdicts on a binary: llvm-nm could not read it.
+  std::vector<std::string> nm_failures;
   std::vector<WrapTarget> targets =
       ParseWrapManifest(ReadFile(RequiredVariable("MANIFEST")), problems);
   ProcessRunner runner("");
@@ -57,17 +61,18 @@ TEST(WrapBinds, EveryWrapBindsInItsLinkedBinary) {
     absl::StatusOr<CommandResult> result =
         runner.Run(std::vector<std::string>{nm, "-P", target.path});
     if (!result.ok() || result->exit_code != 0) {
-      problems.push_back(absl::StrCat(
+      nm_failures.push_back(absl::StrCat(
           target.label, ": llvm-nm failed: ",
           result.ok() ? result->output : result.status().ToString()));
       continue;
     }
-    for (const std::string &problem :
+    for (Refusal &problem :
          CheckWrapBinary(target, ReadNmSymbols(result->output))) {
-      problems.push_back(problem);
+      problems.push_back(std::move(problem));
     }
   }
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  EXPECT_THAT(nm_failures, IsEmpty()) << absl::StrJoin(nm_failures, "\n");
+  EXPECT_THAT(problems, IsEmpty()) << Report(problems);
 }
 
 }  // namespace

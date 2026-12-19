@@ -21,10 +21,11 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
+#include "tools/refusal_testonly.h"
 #include "tools/test_environment.h"
 
 namespace {
@@ -98,17 +99,21 @@ std::vector<std::string> Check(const std::vector<Spec> &tests,
   for (const Spec &test : tests) {
     absl::StrAppend(&xml, Xml(test));
   }
-  return dcfs::CacheTrustProblems(
+  return dcfs::TextsOfRealRules(dcfs::CacheTrustProblems(
       dcfs::ReadGuestGraph(xml), allowlist,
-      [&rows](const std::string &row) { return rows.contains(row); });
+      [&rows](const std::string &row) { return rows.contains(row); }));
 }
 
 constexpr std::string_view kExternalLine = "external | //t:a | reads it | F1\n";
 
 TEST(CacheTrustTest, AnUnlistedTagFailsNamingTheTestAndTheTag) {
-  EXPECT_THAT(Check({{.name = "a", .tags = {"external"}}}, ""),
-              ElementsAre(AllOf(HasSubstr("//t:a"), HasSubstr("external"),
-                                HasSubstr("tools/cache_trust_allow.txt"))));
+  EXPECT_THAT(
+      Check({{.name = "a", .tags = {"external"}}}, ""),
+      ElementsAre("test //t:a carries the tag external with no line in "
+                  "tools/cache_trust_allow.txt; fix: take the tag off //t:a "
+                  "and declare what it needs in its target instead; only a "
+                  "no-remote-exec line may be added, by a `Grows:` trailer "
+                  "that Main judges; see tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, EveryListedTagFailsUnlisted) {
@@ -132,15 +137,19 @@ TEST(CacheTrustTest, AListedTagPasses) {
 }
 
 TEST(CacheTrustTest, ALineForATagTheTestLostIsStale) {
-  EXPECT_THAT(Check({{.name = "a", .tags = {"manual"}}}, kExternalLine),
-              ElementsAre(AllOf(HasSubstr("stale"), HasSubstr("//t:a"),
-                                HasSubstr("external"))));
+  EXPECT_THAT(
+      Check({{.name = "a", .tags = {"manual"}}}, kExternalLine),
+      ElementsAre("tools/cache_trust_allow.txt line `external | //t:a` is "
+                  "stale: //t:a no longer carries external; fix: delete the "
+                  "line; see tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, ALineForATestThatIsGoneIsStale) {
-  EXPECT_THAT(Check({{.name = "b"}}, kExternalLine),
-              ElementsAre(AllOf(HasSubstr("stale"), HasSubstr("//t:a"),
-                                HasSubstr("no longer exists"))));
+  EXPECT_THAT(
+      Check({{.name = "b"}}, kExternalLine),
+      ElementsAre("tools/cache_trust_allow.txt line `external | //t:a` is "
+                  "stale: //t:a no longer exists; fix: delete the line; see "
+                  "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, ARowWithoutAFileFails) {
@@ -151,18 +160,26 @@ TEST(CacheTrustTest, ARowWithoutAFileFails) {
                   "names the row F2, which has no file "
                   "docs/plan/followups/F2.tsv; fix: name a row that has "
                   "its file (ls docs/plan/followups/); a new row comes "
-                  "from f-number allocate"));
+                  "from f-number allocate; see "
+                  "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, AnEmptyReasonFails) {
   EXPECT_THAT(Check({{.name = "a", .tags = {"external"}}},
                     "external | //t:a |  | F1\n"),
-              ElementsAre(HasSubstr("reason")));
+              ElementsAre("tools/cache_trust_allow.txt line `external | "
+                          "//t:a` has no reason; fix: say in the third field "
+                          "why the test needs the tag; see "
+                          "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, AMalformedLineFails) {
   EXPECT_THAT(Check({}, "external | //t:a | reads it\n"),
-              ElementsAre(HasSubstr("tag | label | reason | row")));
+              ElementsAre("tools/cache_trust_allow.txt: `external | //t:a | "
+                          "reads it` is not a line of the form tag | label | "
+                          "reason | row; fix: write it as `tag | label | "
+                          "reason | row`, or delete it; see "
+                          "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, AnUnknownTagFails) {
@@ -171,7 +188,8 @@ TEST(CacheTrustTest, AnUnknownTagFails) {
               ElementsAre("tools/cache_trust_allow.txt line `slow | //t:a` "
                           "names the tag slow, which is not one the list "
                           "covers; fix: use a tag the header of "
-                          "tools/cache_trust_allow.txt lists"));
+                          "tools/cache_trust_allow.txt lists; see "
+                          "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, CommentsAndBlankLinesAreSkipped) {
@@ -192,14 +210,25 @@ TEST(CacheTrustTest, AnyHandOverOfMODULEBazelWithoutALineFails) {
         Spec{.name = "a", .data = {kModuleFile}}}) {
     EXPECT_THAT(
         Check({spec}, ""),
-        ElementsAre(AllOf(HasSubstr("//t:a"), HasSubstr("MODULE.bazel"),
-                          HasSubstr("external"), HasSubstr("module-file"))));
+        ElementsAre(
+            "test //t:a is handed //:MODULE.bazel, so it may read the tree "
+            "by its real path, but has neither an `external | //t:a | "
+            "reason | row` line nor a `module-file | //t:a | reason | row` "
+            "line in tools/cache_trust_allow.txt; fix: stop handing //t:a "
+            "//:MODULE.bazel and declare the files it reads as its data "
+            "instead; where it must keep it, it needs an existing "
+            "`external` line and the `external` tag, or an existing "
+            "`module-file` line, and a new line needs a `Grows:` trailer "
+            "that Main judges; see tools/cache_trust_allow.txt"));
   }
 }
 
 TEST(CacheTrustTest, AHandOverWithAnExternalOrModuleFileLinePasses) {
   Spec ext = {.name = "a", .tags = {"external"}, .data = {kModuleFile}};
   EXPECT_THAT(Check({ext}, kExternalLine), IsEmpty());
+  // The advice's first branch: the files declared as data, no hand-over.
+  EXPECT_THAT(Check({{.name = "a", .data = {"//t:read_me.txt"}}}, ""),
+              IsEmpty());
   Spec read = {.name = "a", .data = {kModuleFile}};
   EXPECT_THAT(
       Check({read}, "module-file | //t:a | reads only that file | F1\n"),
@@ -207,8 +236,11 @@ TEST(CacheTrustTest, AHandOverWithAnExternalOrModuleFileLinePasses) {
 }
 
 TEST(CacheTrustTest, AModuleFileLineOfATestNotHandedTheFileIsStale) {
-  EXPECT_THAT(Check({{.name = "a"}}, "module-file | //t:a | x | F1\n"),
-              ElementsAre(HasSubstr("stale")));
+  EXPECT_THAT(
+      Check({{.name = "a"}}, "module-file | //t:a | x | F1\n"),
+      ElementsAre("tools/cache_trust_allow.txt line `module-file | //t:a` "
+                  "is stale: //t:a no longer carries module-file; fix: "
+                  "delete the line; see tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, TheLockFileIsNotMODULEBazel) {
@@ -237,14 +269,23 @@ TEST(CacheTrustTest, AGuestTestPassesUnderTheGuestLine) {
 }
 
 TEST(CacheTrustTest, AGuestTestFailsWithoutTheGuestLine) {
-  EXPECT_THAT(Check({Guest("g")}, ""),
-              ElementsAre(AllOf(HasSubstr("guest"), HasSubstr("no-sandbox"),
-                                HasSubstr("<guest tests>"))));
+  EXPECT_THAT(
+      Check({Guest("g")}, ""),
+      ElementsAre("a guest test carries no-sandbox with no line "
+                  "`no-sandbox | <guest tests> | reason | row` in "
+                  "tools/cache_trust_allow.txt; fix: put the guest line "
+                  "`no-sandbox | <guest tests> | reason | row` back; it is "
+                  "a new line of a shrink-only list, so it needs a `Grows:` "
+                  "trailer that Main judges; see "
+                  "tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, TheGuestLineWithoutAGuestTestIsStale) {
-  EXPECT_THAT(Check({{.name = "a"}}, kGuestLine),
-              ElementsAre(HasSubstr("stale")));
+  EXPECT_THAT(
+      Check({{.name = "a"}}, kGuestLine),
+      ElementsAre("tools/cache_trust_allow.txt line `no-sandbox | <guest "
+                  "tests>` is stale: no guest test carries no-sandbox; fix: "
+                  "delete the line; see tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, ATestThatIsNotAGuestTestNeedsItsOwnSandboxLine) {
@@ -284,12 +325,12 @@ TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {
   std::string directory = followups->substr(0, followups->rfind('/') + 1);
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
   ASSERT_THAT(rules.size(), testing::Gt(0u));
-  std::vector<std::string> problems = dcfs::CacheTrustProblems(
+  std::vector<dcfs::Refusal> problems = dcfs::CacheTrustProblems(
       rules, ReadFile("CACHE_TRUST_ALLOW"),
       [&directory](const std::string &id) {
         return std::ifstream(absl::StrCat(directory, id, ".tsv")).is_open();
       });
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  EXPECT_THAT(problems, IsEmpty()) << dcfs::Report(problems);
 }
 
 }  // namespace
