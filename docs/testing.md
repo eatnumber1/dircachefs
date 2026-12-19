@@ -4,10 +4,11 @@ This document is for a reader who wants to judge whether dcfs is correct, or
 on the way to being so, and who would rather check than trust. It lists every
 testing and verification regime the repository runs, says what each one
 checks and what it cannot, and gives the file, Bazel target, CI job or plan
-step where each claim lives. Counts come from the tree at commit `44676d75`
-(2026-10-18) unless a number says otherwise, and the commands in
+step where each claim lives. A count that moves with every change is not
+given: the commands in
 [How to check these claims yourself](#how-to-check-these-claims-yourself)
-reproduce them.
+print it. A number that is given is dated or is read from a file named beside
+it.
 
 Two rules govern how to read it.
 
@@ -75,7 +76,8 @@ exported over NFS, so its file handles survive restarts and a handle that
 cannot be honoured fails with `ESTALE`.
 
 The specification is, in the project's words, "behave like the backing, only
-faster" (`docs/design.md`, "Behave like the backing, only faster"; `AGENTS.md`).
+faster" (`docs/design.md`, "Behave like the backing, only faster";
+[behave like the backing](/docs/rules/design/behave-like-backing.md)).
 For each operation: with dcfs out of the loop, what does the backing
 filesystem do, over time? dcfs does that, with the same results (errnos,
 attributes, inode numbers), the same incremental shape (a listing streams
@@ -84,7 +86,8 @@ gives the testing a concrete oracle: the backing filesystem itself, run
 without dcfs. Where a claim about the backing, the kernel or POSIX is made, it
 cites its source (a man page, POSIX text, or the kernel, as [how to cite the
 kernel](/docs/rules/style/kernel-citation-form.md) sets out), and where it
-can be measured a native differential test backs it (`AGENTS.md`).
+can be measured a native differential test backs it
+([behave like the backing](/docs/rules/design/behave-like-backing.md)).
 
 ### Assumptions the tests do not question
 
@@ -96,9 +99,11 @@ tests dcfs under them, not against them.
   revalidation model shows which cached answers do not survive them
   ([reval](#the-formal-model)).
 - One daemon per cache database (an `flock`), run as root.
-- Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough). Tests run on one
-  kernel series, the 6.18 build of `third_party/linux`
-  ([QEMU guests](#qemu-guests)).
+- Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough); the minimum
+  supported kernel is 6.12 LTS (`docs/design.md`, "Test against the minimum
+  supported kernel"). The suite runs on the 6.18 build of `third_party/linux`;
+  only the kernel facts tests also run on the 6.12 and the newest stable
+  release ([QEMU guests](#qemu-guests)).
 - The backing filesystem keeps its promises: `syncfs` makes earlier changes
   durable, file handles reject stale inodes, inode numbers are unique. Nothing
   is assumed about the order in which unsynced changes persist.
@@ -112,14 +117,14 @@ tests dcfs under them, not against them.
 | Invariant | Statement | Source |
 |---|---|---|
 | Write-through | A mutation reaches the backing filesystem before the cache records it, in three phases: (1) mark the affected records unknown and insert the inodes into the durable `dirty` table, committed durably before the syscall; (2) the backing syscall, as the caller; (3) record the new state, then reply. | `docs/design.md`, "The write-through protocol" |
-| Tri-state records | Every cache record that mirrors the backing filesystem is present, absent or unknown. A mutation sets it unknown before the syscall and present or absent after. Nothing is served from an unknown record. | `AGENTS.md`; "The schema" |
+| Tri-state records | Every cache record that mirrors the backing filesystem is present, absent or unknown. A mutation sets it unknown before the syscall and present or absent after. Nothing is served from an unknown record. | [tri-state records](/docs/rules/style/tri-state-records.md); `docs/design.md`, "The schema" |
 | Never serve what the backing does not have | Nothing served from the cache disagrees with the backing filesystem, also after a daemon crash, a kernel crash or a power loss. A crash may cost re-reading, never a wrong answer. | "Goals and non-goals" |
 | Dirty set and recovery | A dirty row may be cleared only after a `syncfs` that began after its mutation's syscall returned. Startup recovery forgets what the dirty set names, terminates, and is idempotent. | "Sync points"; "Crashes, power loss and recovery" |
 | Sync points | The periodic sync point and `FSYNC`/`FSYNCDIR` make the right things durable in the right order; the cache's durable point follows the backing sync. | "Sync points" |
 | Crash consistency | The cache database comes back as a prefix of its commits, an acknowledged synced commit is never lost, and the backing filesystem comes back as its own regime allows. | "A power loss or kernel crash" |
 | Identity | A `(nodeid, generation)` never stands for two objects; a handle reaches its object or `ESTALE`, never another object and never `EIO`. | "Identity model" |
 | Credentials | Permission outcomes for callers equal the backing filesystem's; the kernel's `default_permissions` check reads cached attributes that must be current. | "Caller credentials" |
-| Cancellation | A request the kernel can interrupt on the backing can be interrupted on dcfs, at interruption points just before a backing syscall and never between a mutation's syscall and its phase 3; cancellation never breaks the tri-state rule. | `AGENTS.md`; "Cancellation" |
+| Cancellation | A request the kernel can interrupt on the backing can be interrupted on dcfs, at interruption points just before a backing syscall and never between a mutation's syscall and its phase 3; cancellation never breaks the tri-state rule. | [requests are cancellable](/docs/rules/style/requests-cancellable.md); `docs/design.md`, "Cancellation" |
 | Bounded memory | A request's working memory is O(1) in the size of the files and directories it touches. | "Bounded memory" |
 | Cost | Warm metadata operations touch no backing disk; costs grow no faster than the backing's. | "Goals and non-goals"; budgets below |
 | File names are bytes | No name, link target or xattr name is treated as text. | "File names are bytes" |
@@ -141,45 +146,39 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/{handles,nfs,fault_ace}.sh` (the mixed sequences are `fault_ace.sh` with `dcfs_ace_kinds=mixedfixtures,mixed`) |
 | Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials.sh`; `formal/reval.tla` |
 | Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test_uml` |
-| Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `readdir_boundary_test` (time linear in directory size); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
+| Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `ReaddirWorkTest` (warm listings' SQLite steps linear in the entries); `readdir_boundary_test` (a listing across reply-buffer boundaries equals the backing's); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
 | Cost: warm metadata touches no disk | Zero-sector assertions in most e2e tests; syscall, FUSE-request and SQL budgets; I/O budgets; slope tests | `test/qemu/guest/*budgets.txt`; `//dcfs:dir_cache_fs_slope_test` |
 | Behave like the backing | pjdfstest and SibylFS differential on three filesystems; xfstests `generic`; native differential tests in the guest suites; `kernel_facts_test` | [Differential testing](#differential-testing-and-conformance) |
-| File names are bytes | `names_test`, `names_random_test` (1,000 seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*.sh`; see `docs/maintainability.md` |
+| File names are bytes | `names_test`, `names_random_test` (seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*.sh`; see `docs/maintainability.md` |
 
 ## Test tiers and where they run
 
 A test's Bazel `size` is its tier, and every QEMU test macro refuses a missing
-`size` or `timeout` (`test/qemu/README.md`, "Test tiers"). `.bazelrc` maps
+`size` and any `timeout` of its own: every guest test has the one limit
+(`test/qemu/README.md`, "Test tiers", "Guest timeout"). `.bazelrc` maps
 configs to tiers: `--config=fast` runs `small`, `--config=presubmit` runs
-`small` and `medium` (`.bazelrc:68-69`), and plain `bazel test //...` runs
-everything not tagged `manual`.
+`small` and `medium` (`.bazelrc`, `test:fast` and `test:presubmit`), and plain
+`bazel test //...` runs everything not tagged `manual`. F304-6
+(`docs/plan/notes/f304-sizing-2026-10-31.md`) set each size from the measured
+time, four tests at a time: small under 60 s, medium under 300 s, large under
+900 s.
 
-`bazel query 'tests(//...)'` finds 728 test targets:
+| Tier | Examples |
+|---|---|
+| small | unit tests; the ext4 variant of most e2e tests; most TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; the hand-written trace-log tests |
+| medium | the xfs and btrfs variants; pjdfstest (four shards per file system); the forged-request trace harness; most TLC configurations |
+| large | TLC configurations of 5 to 15 minutes (`large_test`, `nolock_test`, `interrupt_*`), `idle_long_test`, `bench_full_test` |
+| enormous | the xfstests shards |
 
-| Tier | Targets | Examples |
-|---|---:|---|
-| small | 403 | unit tests; ext4 variant of most e2e tests; 112 TLC runs, all of them self-checks (premises, known bugs, limitations, interruption-point reachability, litmus programs) and none of the main protocol configurations; all 61 hand-written trace-log tests (50 logs) |
-| medium | 166 | xfs and btrfs variants; the forged-request trace harness; 85 TLC configurations |
-| large | 63 | systemd guest, TLC configurations of 5 to 15 minutes (`large_test`, `nolock_test`, `interrupt_*`), `idle_long_test`, `bench_full_test` |
-| enormous | 96 | xfstests shards (see below) |
-
-The counts above are an older snapshot: after F304-6
-(`docs/plan/notes/f304-sizing-2026-10-31.md`) the query finds 1,242 test
-targets, 645 small, 449 medium, 26 large and 122 enormous. F304-6 set each
-size from the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four
-guest trace tests and most of the fault and stress guests moved down to small
-and medium.
-
-By kind: 345 host shell tests (`sh_test` and `host_sh_test`; the QEMU macros
-expand to the latter), 219 TLC runs (213
-under `//formal`), 77 trace-validation tests (61 log tests over 50 hand-written
-logs, 16 guest or harness runs), 55 Python tests (the gates' self-checks and
-tools), 7 warning-flag compile and link tests, 25 Starlark analysis tests
-(the macros' refusals and the TLC resource classes). By location: 76 under
-`//dcfs`, 289 under `//test/qemu`, 274 under `//formal`, 57 under `//tools`,
-28 under `//third_party`, 4 under `//man`. Of the 728, 96 are tagged `manual`
-and run only when named (below; the query of 2026-12-01 finds 340). The
-`e2e` tag marks the 243 targets that boot a guest.
+Commands that print the counts (`bazel query 'tests(//...)'` by `size`, the
+`manual` ones, the TLC runs and the trace validation tests) are in
+[How to check these claims yourself](#how-to-check-these-claims-yourself).
+The `e2e` tag marks the targets that boot a guest. Tests tagged `manual` run
+only when named (the weekly families below, the slow and the native xfstests
+shards, the full SibylFS shards, the `xfstests_dev*` targets,
+`stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`,
+`sync_point_cost_test` and the TLC bisections and combined runs under
+`//formal`).
 
 The history gate prints `history gate: slow in this run:` lines for tests that
 ran over 300 s. Each is the wall time of one run on whichever remote executor
@@ -191,36 +190,38 @@ test log, which `--test_output=errors` does not print for a passing test.
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| the history gate (CI `history`) | commit subject format on the range | `//tools:commit_subjects` |
-| CI `fast` | small tier | `ci.yml:159` |
-| CI `presubmit` | small and medium; needs `fast` | `ci.yml:287` |
-| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:384` |
-| CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:523` |
-| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:592` |
-| CI `full` | large and enormous, three shards (`ci_test_driver --sizes=large,enormous --shard=I/3`) | `ci.yml:688` |
-| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (the CI test driver); it would run under TCG but takes hours | `ci.yml:814` |
-| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:907`, `:1016` |
-| CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate, except that the runs of one test must print the same verdicts (`//tools:noisy_verdicts`) | `ci.yml:1292` |
-| Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
-| By name only | the 340 `manual` targets, measured with the query on the right on 2026-12-01: 217 under `//formal` (14 `atime_view_*` TLC bisections of the state-merging `VIEW`, 82 `combined_*`, 114 `known_bug_*`, 7 `gate_*`), 5 under `//third_party/tlaplus`, 1 under `//tools/agents` and 117 under `//test/qemu`: 61 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, 3 `stress_random_test_<fs>`, 2 kernel-bug reproducers, `bench_write_test`, `sync_point_cost_test`, `memory_selection_test_unit_fixture_test`, and the four weekly families above (`kernel_facts` 3, `kernel_facts_btrfs_commit`, `fault_ace_mixed_long` 3, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
+| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| CI `history` | the same gate over the pushed range, without the whole tree's tests | `ci.yml`, job `history` |
+| CI `fast` | small tier | `ci.yml`, job `fast` |
+| CI `presubmit` | small and medium, three shards; needs `fast` | job `presubmit` |
+| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | job `coverage`, `.github/ci/coverage.sh` |
+| CI `reproducible` | two builds in two output bases, byte-identical | job `reproducible` |
+| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | job `mutation-changed` |
+| CI `full` | large and enormous, three shards (`ci_test_driver --sizes=large,enormous --shard=I/3`) | job `full` |
+| CI `xfstests` | xfstests shards, one runner per backing filesystem; does nothing on runners without KVM (the CI test driver) | job `xfstests` |
+| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | jobs `asan`, `ubsan` |
+| CI `osv` | dependency vulnerability scan | job `osv` |
+| Weekly `noisy` | the suite with the quiet kernel's determinism removed (three runs of each small and medium test, the large and enormous tests once, on six runners, three of them under ASan), `fault_ace_mixed_long_test_<fs>` seeded by run number, and the kernel facts suite of each filesystem on every kernel; a report of findings, not a gate, except that the runs of one test must print the same verdicts (`//tools:noisy_verdicts`) | job `noisy` |
+| Weekly `sanitizers-weekly`, `xfstests-sanitizers-weekly` | ASan and UBSan runs of `idle_long_test`, pjdfstest and `bench_full_test` (`ci_test_driver --weekly`), and the xfstests shards under each sanitizer on each backing filesystem | jobs of those names |
+| Weekly `lock-drift` | re-resolves the embeddings lock and fails if it changes | job `lock-drift` |
+| Weekly mutation | C++ mutants over six shards and TLA+ mutants over three | `.github/workflows/mutation.yml` |
+| By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 
-CI runs only on pushes to main and on pull requests (`ci.yml:96-98`); steps
-merge locally first, after the orchestrator has run the tier russ expects for
-them. No CI job gates a merge until milestone M5 ("red CI then gates merges",
-`docs/plan/README.md`; `docs/plan/process.md`, "Running tests"). So in this
-document "gate" means "turns the CI run red", and a red run on a merged commit
-is fixed before further queued work. After launch a push point becomes a sync
-point at which the candidate commit gets CI's checks locally first; that is a
-stated plan, not a mechanism. `--config=fast` runs none of the main protocol
-configurations of the model: every one is medium or large.
+CI runs on pushes to main, on pull requests and on a weekly schedule
+(`ci.yml`, `on:`). What gates a change is the history gate that runs on
+russ's machine before main moves (`AGENTS.md`, "How a change lands"); CI is
+the check of what got pushed, and a red run on a merged commit is fixed
+first (`AGENTS.md`, "What protects the product", item 5). In this document
+"gate" means what turns that gate or a CI run red. `--config=fast` runs none
+of the main protocol configurations of the model: every one is medium or
+large.
 
-Tests that run in no push job: the 24 slow xfstests shards, the native-run
-xfstests shards, the full SibylFS run, the six `xfstests_dev*` targets, the 14
-TLC bisections of the state-merging `VIEW`, `stress_random_test_*`, the
-kernel-bug reproducers and `bench_write_test`. They exist to be run by hand or
-to guide work (xfstests slow shards: `test/qemu/README.md`, "xfstests (Phase
-17)").
+Tests that run in no push job: the slow xfstests shards, the native-run
+xfstests shards, the full SibylFS run, the `xfstests_dev*` targets, the TLC
+bisections of the state-merging `VIEW`, `stress_random_test_*`, the
+kernel-bug reproducers and `bench_write_test`. They exist to be run by hand
+or to guide work (xfstests slow shards: `test/qemu/README.md`, "xfstests
+(Phase 17)").
 
 ## QEMU guests
 
@@ -239,38 +240,39 @@ userspace in about a second (`test/qemu/README.md`, "Fast boot"). The kernel
 is a build of kernel.org's 6.18 release (`third_party/linux`), and QEMU,
 busybox, the mkfs tools and the firmware are Debian trixie packages of one
 snapshot
-(`third_party/debian/README.md`); a User-Mode Linux 6.18 kernel, built by
-Bazel from source, is the second guest kernel
-(`third_party/linux/README.md`, "User-Mode Linux"). Bazel fetches and
-verifies them (each `.deb` by its sha256); the kernel's required options are
-checked against the built config (`//third_party/linux:qemu_6_18_config_test`).
-Nothing is a host tool.
-`third_party/linux/README.md` says what a second kernel (to test the minimum
-supported 6.9) would need; it does not exist yet.
+(`third_party/debian/README.md`). The other guest kernels are built by Bazel
+from kernel.org's sources too (`test/env/kernel.bzl`, `KERNELS`): a User-Mode
+Linux 6.18 (`third_party/linux/README.md`, "User-Mode Linux"; the `_uml`
+targets, with time travel, below), the 6.12 LTS (the minimum supported
+series) and the newest stable release, which the kernel facts tests run on,
+and two 6.18 variants for the tests that need what only they provide (no NFS
+client, `failslab`). Bazel fetches and verifies them (each `.deb` by its
+sha256); each kernel's required options are checked against its built config
+(`//third_party/linux:qemu_6_18_config_test` and its siblings). Nothing is a
+host tool. No guest is built on Alpine or musl.
 
 **Filesystems under test.** Disks are made by Debian's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
-(for 21 of the matrices the ext4 variant is `small` and the others `medium`; the
-rest, among them xfstests, are larger throughout; pjdfstest is `medium` on
-all three since F304). RAM disks (step
+(for most of the matrices the ext4 variant is `small` and the others
+`medium`; the rest, among them xfstests, are larger throughout; pjdfstest is
+`medium` on all three since F304). RAM disks (step
 26.17) let the budgeted tests avoid the host's disk. Tests that act on the disk
 below the filesystem use device-mapper targets in the guest (dm-flakey,
 dm-error, dm-delay, dm-log-writes).
 
 **Test shapes.** `qemu_cc_test` wraps a GoogleTest binary in a per-test
 initramfs (`test/qemu/qemu_cc_test.bzl`). `qemu_test` runs a guest shell
-script against the real daemon (`test/qemu/guest/`, 98 shell files, libraries
-among them, in
-`lib.sh`). From step 25.34 new guest tests are C++: `test/qemu/guest/guest.h`
+script against the real daemon (`test/qemu/guest/*.sh`, libraries among them,
+in `lib.sh`). From step 25.34 new guest tests are C++: `test/qemu/guest/guest.h`
 provides `DcfsMount::Start/Unmount/Crash/Log` (a mount awaited on the mount
 table and the daemon's exit, never on a time), `InChild` (run a function in a
 forked child, optionally as another uid/gid/groups, with its `Status` carried
 back whole), `Snapshot`, `CompareTrees` and `ExpectSameAsBacking`. A new
 `*.sh` under `test/qemu/` is refused by `tools/repo_shape.py` unless
-`tools/repo_shape_guest_shell.txt` lists it. Four C++ guest tests exist
-today (`guest_test.cc`, `removed_test.cc`, `kernel_facts_test.cc`,
-`caller_capabilities_test.cc`); the existing shell tests are being ported
-(plan M2).
+`tools/repo_shape_guest_shell.txt` lists it, and the list only shrinks. Most
+new guest tests are C++ (`test/qemu/guest/*_test.cc`, among them
+`guest_test.cc`, `removed_test.cc` and the `kernel_facts_*` tests); the
+existing shell tests are being ported (plan M2).
 
 **Which dcfs a guest runs.** `small` and `medium` tests (and the large ACE
 tests, `test/qemu/README.md`) boot
@@ -286,15 +288,22 @@ exceptions are listed after the mechanisms. The mechanisms:
 
 - A guest is stopped after `TEST_TIMEOUT` less 60 s (a later boot of a test
   of several, after what is left of it), which is the hang guard
-  (`test/qemu/README.md`, "Guest timeout"); xfstests adds a per-test limit
-  ("xfstests (Phase 17)").
-- Every guest test has the same one-hour time limit; one that fires is
-  reported as `HANG-SUSPECTED`, not as a failed test
+  (`test/qemu/README.md`, "Guest timeout"); xfstests has no limit of its
+  own per test ("xfstests (Phase 17)").
+- Every guest test has the same one-hour time limit (Bazel `eternal`); one
+  that fires is reported as `HANG-SUSPECTED`, not as a failed test
   (`test/qemu/README.md`, "Guest timeout").
 - A run that lost 20% or more of its wall time to host CPU pressure is marked
   `load-starved`, a diagnostic: it is never failed for it
   (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU time
   (below).
+- The `_uml` targets run the guest on User-Mode Linux with `time_travel =
+  "ext"`: the guest's clock jumps over waits, its disks answer at latencies
+  the runner fixes, and two boots must print the same request stream
+  (`test/qemu/README.md`, "A UML guest with time travel"). `cancel_test_uml`,
+  `cancel_inventory_test`, `mount_dcfs_test_uml`, `nfs_test_uml`, the pynfs
+  shards, `idle_long_test_uml` and the pjdfstest `chown` shards have no QEMU
+  run.
 - The kernel is made quiet: writeback timers, expiry and the vCPU count are
   fixed so that a test's behaviour and coverage depend on nothing but the test
   (`test/qemu/README.md`, "A quiet kernel"; self-check
@@ -306,7 +315,6 @@ exceptions are listed after the mechanisms. The mechanisms:
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 
 Open exceptions, where a verdict still depends on time:
-`readdir_boundary_test`'s ratio of CPU ticks;
 `fault_freeze_test`'s probe wait (listed in `tools/repo_shape_sleeps.txt` as
 "a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
 event; and the further verdicts on time the step 26.36 audit found outside
@@ -318,55 +326,62 @@ job is to reject something) ships a committed self-check that feeds it known-bad
 input and requires failure, because several gates once passed vacuously
 (pjdfstest ran while busybox's `tail -1` did not exist; an ASan benchmark passed
 while dcfs was OOM-killed). The table in `test/qemu/README.md`, "Gates and their
-self-checks" has about 65 rows; a gate without one is a review finding
+self-checks" lists them; a gate without one is a review finding
 (`docs/plan/process.md`, step 5). The rule is enforced by review, not by a
 mechanical check.
 
 ## Unit tests, fakes and fault injection
 
-**Counts.** 836 `TEST`, `TEST_F` and `TEST_P` invocations in 46 files under
-`dcfs/`, `test/`, `bench/` and `tools/`; 38 `dcfs/*_test.cc` files, with the
-large `dir_cache_fs_test.cc` split by `--gtest_filter` into the trace, fault
-sweep, interrupt sweep and slope targets (`dcfs/BUILD.bazel:1498-1597`). They
-run in guests as `qemu_cc_test` (44 call sites in `dcfs/BUILD.bazel`, one a
-loop over eight fault builds: 51 targets). The same filters also split off
-`FailedRestoreTest`.
+**Where they are.** `dcfs/*_test.cc` (58 files on 2026-12-19) and the
+`testonly/` directories' own tests, 4,680 `TEST`, `TEST_F` and `TEST_P`
+invocations in 288 files under `dcfs/`, `test/`, `bench/` and `tools/` on
+that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
+`qemu_cc_test`, or as `wrapped_qemu_cc_test` where a link-time fake is in the
+binary (`dcfs/testonly/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
+is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
+slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
+filters also split off `FailedRestoreTest`.
 
-**Fakes, not mocks.** `AGENTS.md` bans mocks. Dependencies are injected and
-replaced by small fakes in `*_test.cc` or in `testonly/` directories whose
-targets set `testonly = 1`; test-only code never lives in production files, and
-no production comment may justify code by tests (`tools/repo_shape.py`,
-`docs/style.md` section 8). Test seams are real features: the protocol
-observer `Context::events` (`dcfs/protocol_events.h`) is a no-op in production,
-and the daemon runs it. The harness drives libfuse with forged requests (no
-kernel, no mount), which is how interleavings the single-threaded daemon
-cannot produce today are exercised.
+**Fakes, not mocks.** The project bans mocks
+([fakes, not mocks](/docs/rules/style/fakes-not-mocks.md)). Dependencies are
+injected and replaced by small fakes in `*_test.cc` or in `testonly/`
+directories whose targets set `testonly = 1`; test-only code never lives in
+production files, and no production comment may justify code by tests
+(`tools/repo_shape.py`, `docs/style.md` section 8). Test seams are real
+features: the protocol observer `Context::events` (`dcfs/protocol_events.h`) is
+a no-op in production, and the daemon runs it. The harness drives libfuse with
+forged requests (no kernel, no mount), which is how interleavings the
+single-threaded daemon cannot produce today are exercised.
 
 **Syscall fault injection** is link-time. Each fault test links with
-`-Wl,--wrap=<symbol>` fakes in a target of its own so that the wrap affects no
-other test. Wrapped today: `fsync`, `getxattr`, `listxattr`, `readlinkat`,
-`ioctl`, `fstatfs64`, `fork`, `waitpid`, `dup2`, `flock`, `unlinkat`, `setsid`,
-`fuse_reply_none`, `pidfd_open`, `poll`, and, for every `dir_cache_fs_*`
-target, `name_to_handle_at`, `open_by_handle_at`, `statx`, `syncfs`, the
-passthrough registration calls and a backstop over all 25 `*at`, xattr and
-data-mutation calls through which `backing.cc` reaches the backing. Each
-wrapped call aborts the harness if a transaction or statement cursor is open
-(`NoTransactionAt`, `dcfs/dir_cache_fs_test.cc`), so a wrapped backing call
-made inside a transaction fails there. The backstop does not detect a backing
-syscall added without its hook outside a transaction, and `open`, `pread`,
-`pwrite`, `ftruncate`, `ioctl` and `getdents64` are not wrapped at all
-(`dcfs/BUILD.bazel:1447-1496`; `docs/design.md`, "Runtime invariant checks").
-This is a decision, not a gap: `docs/design.md` "Syscall fault injection stays
-link-time (russ, 2026-10-16)". Step **25.41** (drafted, awaiting russ's
-review, `docs/plan/phases/25-style-convergence.md:1881`) proposes replacing
-the wraps with injected syscall interfaces; it is not built.
+`-Wl,--wrap=<symbol>` fakes in a target of its own, so that the wrap affects
+no other test; the wrapped symbols are in the `linkopts` of the targets in
+`dcfs/BUILD.bazel` (among them `fsync`, `getxattr`, `listxattr`, `readlinkat`,
+`ioctl`, `fstatfs64`, `fork`, `waitpid`, `flock`, `unlinkat`, `setsid`,
+`fuse_reply_none`, `pidfd_open`, `poll`, and, for the `dir_cache_fs_*`
+targets, `name_to_handle_at`, `open_by_handle_at`, `statx`, `syncfs` and the
+calls through which `backing.cc` reaches the backing). A wrapped target
+declares what its run covers (`wrappers = "suite"`, `"scenario"` or `"off"`),
+and `dcfs/testonly/wrapper_calls.h` fails the run when a wrapper that should
+fire never did, so a fault branch cannot go unexercised unseen
+(`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
+transaction or statement cursor is open (`NoTransactionAt`,
+`dcfs/dir_cache_fs_test.cc`), so a wrapped backing call made inside a
+transaction fails there. The backstop does not detect a backing syscall added
+without its hook outside a transaction (`docs/design.md`, "Runtime invariant
+checks"). This is a decision, not a gap: `docs/design.md` "Syscall fault
+injection stays link-time (russ, 2026-10-16)". Step **25.41**
+(`docs/plan/phases/25-style-convergence.md`) proposes replacing the wraps with
+injected syscall interfaces; it is not built.
 
 **Runtime invariant checks (step 26.2).** The testonly checking build and the
 forged-request harness install `InvariantChecker` (dcfs/testonly)
 (`dcfs/testonly/invariant_checker.{h,cc}`). It checks, at every backing
-syscall, that no transaction or cursor is open and that every inode with a
-mutation in flight has its dirty row; and, after every request for the rows it
-changed, the invariants named `no-transaction-at-request-end`, `tri-state`,
+syscall (`no-transaction-at-backing-call`), that no transaction or cursor is
+open and that every inode with a mutation in flight has its dirty row; at an
+unlink's, rmdir's or rename's phase 1, `no-phase-1-refusal`; and, after every
+request for the rows it changed, the invariants named
+`no-transaction-at-request-end`, `tri-state`,
 `identity`, `dirty-set`, `open-file`, `writable-open`, `lookup-count`,
 `held-fds` and `removed-record`; and over the whole database at `Startup`'s end
 and after `DESTROY`. A violation aborts the daemon and `run-qemu.sh` fails the
@@ -381,8 +396,8 @@ phases (the trace validator does). The checks are not in the build that ships.
 ## The formal model
 
 The formal model is the strongest evidence for the protocol and the one whose
-limits are most precisely known. `formal/README.md` (about 2,900 lines,
-written to assume no TLA+ background) is the reference; this section is the
+limits are most precisely known. `formal/README.md` (written to assume no TLA+
+background) is the reference; this section is the
 summary a reader needs to judge it. The checker is TLC, run on the host on a
 pinned JDK (`third_party/tlaplus/`); each Bazel test is one TLC run, built by
 the `tlc_test` macro (`third_party/tlaplus/tlc.bzl`), host-only, so it is
@@ -392,17 +407,26 @@ excluded from sanitizer and coverage builds.
 
 | Module | Models | Lines |
 |---|---|---:|
-| `formal/dcfs.tla` (root `MC.tla`) | The write-through protocol for one directory D: three-phase mutations, fills and their guards (`CanFill`, `Mutation::Owns`, the completeness epoch), the durable dirty set and its fast path, sync points, crashes that keep any prefix of each disk's unsynced writes, `StartRun`/`RecoverDirty`/`FinishRun`, plus extensions: a regular file F (access times, step 23.8), born-dirty creates (23.11), interrupts and interruption points (22.5) | 2,592 |
-| `formal/reval.tla` | What dcfs reuses across a change of the backing's state: shared descriptors and their access mode, the cached mode `default_permissions` reads, cached negative entries and complete listings | 501 |
-| `formal/lifetime.tla` | Nodeids the kernel holds: lookup counts, `FORGET`/`FORGET_MULTI`, removed records, the written-file set and its held descriptors, `DESTROY`, startup sweep | 668 |
-| `formal/ident.tla` | What a nodeid and generation stand for: minting, inode recycling, NFS handles, crashes, power loss, cache wipes, out-of-band changes, for today's identity and Phase 14's | 844 |
-| `formal/durability.tla` | A clock on the cache database's durability: how old a commit a power loss can take | 244 |
+| `formal/dcfs.tla` (root `MC.tla`), the head of a ten-module `EXTENDS` chain (`dcfs_base` to `dcfs_steps`) | The write-through protocol for one directory D: three-phase mutations, fills and their guards (`CanFill`, `Mutation::Owns`, the completeness epoch), the durable dirty set and its fast path, sync points, crashes that keep any prefix of each disk's unsynced writes, `StartRun`/`RecoverDirty`/`FinishRun`, plus extensions: a regular file F (access times, step 23.8), born-dirty creates (23.11), interrupts and interruption points (22.5) | 4,448 over the ten modules |
+| `formal/reval.tla` | What dcfs reuses across a change of the backing's state: shared descriptors and their access mode, the cached mode `default_permissions` reads, cached negative entries and complete listings | 504 |
+| `formal/lifetime.tla` | Nodeids the kernel holds: lookup counts, `FORGET`/`FORGET_MULTI`, removed records, the written-file set and its held descriptors, `DESTROY`, startup sweep | 731 |
+| `formal/ident.tla` | What a nodeid and generation stand for: minting, inode recycling, NFS handles, crashes, power loss, cache wipes, out-of-band changes, for today's identity and Phase 14's | 1,637 |
+| `formal/durability.tla` | A clock on the cache database's durability: how old a commit a power loss can take | 555 |
+| `formal/cachefs_wal.tla` | SQLite's WAL on the cache filesystem (ext4, xfs, btrfs) and its recovery: the crash contract that `dcfs.tla` takes as an axiom (`dbOpts`) | 528 |
+| `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
+| `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
+| `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
+| `formal/spinup.tla` | The backing disk's spindle under dcfs's protocol, counting spin-ups (step 25.28g) | 417 |
+| `formal/flight_recorder.tla` | The flight recorder's capture channel from a guest to the host | 366 |
 | `formal/MClitmus.tla` | Ferrite-style litmus programs run through dcfs under three backing crash regimes (`seq`, `metaprefix`, `ext4`) | 111 |
 
-The five protocol-level models (`dcfs`, `reval`, `lifetime`, `ident`,
-`durability`; `MClitmus` is a litmus harness over `dcfs`) are small relative to
-the code: the model of the protocol is one directory, two names, a handful of
-requests.
+The protocol-level models (`dcfs`, `reval`, `lifetime`, `ident`,
+`durability`, `cachefs_wal`, `instance`, `subvol_pins`, `kcache`, `spinup`;
+`MClitmus` is a litmus harness over `dcfs`) are small relative to the code:
+the model of the protocol is one directory, two names, a handful of requests.
+`formal/README.md` has a section for each ("Modules", and one per model),
+and `formal/` still holds two README files about process models
+(`README-foreman*.md`) that this document does not describe.
 
 **Properties checked** (names are the TLA+ definitions in the `.cfg` files):
 
@@ -439,41 +463,34 @@ requests.
 `CrashRefines` is a crash-refinement check in the style of Yggdrasil
 (`formal/README.md`, "Properties"). A refinement mapping from the whole
 protocol to an ideal filesystem specification (step 12.16) is **not** built.
+The other models state their own properties in `formal/README.md`.
 
 ### Configurations and state counts
 
-There are 52 top-level configurations under `formal/`, 103 known-bug
-configurations, 20 limitation configurations, and 219 TLC test targets (213
-under `//formal`): 112 small, 85 medium, 22 large tier. State counts are TLC's
-distinct states, as recorded in the README's tables from a full run of
-`bazel test //formal/...` on 2026-10-18 at load 19 ("all 250 tests passed",
-which includes the trace-log tests). Only the main table is from that run:
-the reval, lifetime and most identity counts are from the run of 2026-10-07
-(`formal/README.md` lines 2151, 2365, 2661). The tables are hand-edited (step
-12.27 item 9 plans to generate them) and they disagree with each other: the
-atime section gives 373,304 / 488,270 / 35,362 for `MC_atime`,
-`_concurrent` and `_crash` at step 25.28b where the main table gives 334,826 /
-373,534 / 29,322. Treat the counts as evidence of scale, not as a checked
-artifact.
+`formal/` holds 169 top-level `.cfg` configurations, 248 known-bug and 40
+limitation configurations on 2026-12-19. Each Bazel test under `//formal` is
+one TLC run; the tier is the TLC resource class its `tlc_test` declares
+(`third_party/tlaplus/tlc.bzl`). The state counts, the bounds and the time of
+each configuration are in `formal/README.md`, "Configurations" and in the
+section of each model, and are not repeated here: they are hand-edited tables
+from runs of different dates (step 12.27 item 9 plans to generate them), the
+tables disagree with each other in places, and the figures that were copied
+here went stale. Treat the counts as evidence of scale, not as a checked
+artifact. The main configurations, by what they bound:
 
-| Configuration | Bounds (README) | Distinct states | Tier |
-|---|---|---:|---|
-| `MC_small` | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds | 1,869,733 | medium |
-| `MC_recovery` | 1 name, 1 slot, 2 mutations, 2 crashes (one during recovery) | 42,479 | medium |
-| `MC_liveness` | as small with 1 slot; `RecoveryTerminates` | 244,552 | medium |
-| `MC_large` | 3 mutations, 2 crashes, `ReplyObservable` | 10,239,570 | large (about 20 min unloaded) |
-| `MC_nolock` | as small without the kernel's directory lock | 8,224,822 | large |
-| `MC_nolock_small` | no lock, no crash, the five guard-relevant request kinds | 350,330 | medium |
-| `MC_interrupt` | `Interrupts`, 1 mutation | 757,278 | medium |
-| `MC_interrupt_muts2`, `_nolock` | interrupts with a later mutation; without the lock | 1,755,235; 2,622,519 | large |
-| `MC_interrupt_liveness`, `_slots` | `FairSpec`; 2 slots | 93,959; 196,629 | medium; large |
-| `MC_atime*`, `MC_borndirty*` | the file F; born-dirty create | 3,288 to 488,270 (see above) | medium |
-| `MC_crash_ext4`, `MC_crash_metaprefix` | weaker backing crash regimes | 402,796; 335,050 | medium |
-| `MC_litmus_*` (7), `no_stronger/*` (3) | fixed fsync/replace/create programs | 761 to 1,874 | small |
-| `MC_reval`, `_oob`, `_liveness` | revalidation | 69,104; 442,736; 67,632 | medium |
-| `MC_lifetime*` (4) | nodeid lifetime | 23,082 to 317,992 | medium |
-| `MC_ident*` (9) | identity | 8,961 to 721,557 | medium |
-| `MC_durability` | durability clock | 764 | small |
+| Configuration | Bounds |
+|---|---|
+| `MC_small` | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds (medium) |
+| `MC_recovery` | 1 name, 1 slot, 2 mutations, 2 crashes (one during recovery) (medium) |
+| `MC_liveness` | as small with 1 slot; `RecoveryTerminates` (medium) |
+| `MC_large` | 3 mutations, 2 crashes, `ReplyObservable` (large) |
+| `MC_nolock` | as small without the kernel's directory lock (large) |
+| `MC_nolock_small` | no lock, no crash, the five guard-relevant request kinds (medium) |
+| `MC_interrupt*` | `Interrupts`, 1 mutation; later mutation; without the lock; liveness (medium and large) |
+| `MC_atime*`, `MC_borndirty*` | the file F; born-dirty create |
+| `MC_crash_ext4`, `MC_crash_metaprefix` | weaker backing crash regimes |
+| `MC_litmus_*`, `no_stronger/*` | fixed fsync/replace/create programs (small) |
+| `MC_reval*`, `MC_lifetime*`, `MC_ident*`, `MC_durability*`, `MC_cachefs_wal*`, `MC_instance*`, `MC_kcache*`, `MC_spinup*` | the other models |
 
 Search depth is not recorded in the README or the build files; only distinct
 states and elapsed time are. Bounds are small by necessity (every configuration
@@ -482,7 +499,7 @@ within these bounds", not for any number of names, mutations or crashes. The
 `View` in `MC.tla` merges database states a crash may leave when recovery would
 make the same cache of them; its soundness was itself checked (step 23.8b found
 it was not a congruence for the file extension, and `formal/view_bisect` plus
-fourteen manual targets bisect it by comparing state counts at one and four
+manual targets bisect it by comparing state counts at one and four
 workers). Liveness is checked without the `View`, because merging states can
 hide or invent cycles.
 
@@ -494,10 +511,11 @@ argued, not checked.
 
 ### The models check themselves
 
-- **Known bugs.** `formal/known_bugs/` holds 69 variant modules and 103
-  configurations. Each puts back one real or historical bug behind a `Bug*`
-  constant that is `FALSE` in the real configurations, and its test (71 targets
-  named `known_bug_*`) passes only if TLC reports the exact expected violation.
+- **Known bugs.** `formal/known_bugs/` holds the variant modules and
+  configurations (198 and 248 on 2026-12-19). Each puts back one real or
+  historical bug behind a `Bug*` constant that is `FALSE` in the real
+  configurations, and its test (named `known_bug_*`) passes only if TLC reports
+  the exact expected violation.
   Sources are the audits (crash F1 and F3, tri-state F1 and F4), gaps the model
   itself found (a sync point clearing the dirty rows of mutations in flight;
   Readdirplus listing after a suspension point; Rename trusting a source
@@ -505,23 +523,23 @@ argued, not checked.
   checks, nodeid reuse, interruption points, born-dirty rows, access times).
   If a property stopped biting, its known-bug test would stop failing and
   the suite would go red.
-- **Premises.** 31 `premise_*` targets check each property alone on a variant,
+- **Premises.** The `premise_*` targets check each property alone on a variant,
   so that every property is shown to bite in isolation
   (`formal/README.md`, "Premises: every property bites").
 - **Limitations.** `formal/limitations/` pins what the design does not
-  guarantee, each as a configuration whose counterexample is expected (20
-  targets): the access time of a directory is the cache's; a power loss while
-  a file is open may leave its atime behind; a cache wipe or a power loss that
-  rolls back recent rows loses the handles of objects that still exist
-  (`ESTALE`, never another object); a filesystem with neither generations nor
-  birth times can take a recovered row over for a recycled inode;
+  guarantee, each as a configuration whose counterexample is expected
+  (`formal/limitations/`): the access time of a directory is the cache's; a
+  power loss while a file is open may leave its atime behind; a cache wipe or a
+  power loss that rolls back recent rows loses the handles of objects that still
+  exist (`ESTALE`, never another object); a filesystem with neither generations
+  nor birth times can take a recovered row over for a recycled inode;
   out-of-band changes (the revalidation model shows the cached mode and cached
-  directory answers do not survive them); and, for fsync, what the backing
-  does not guarantee. These are statements of what to expect, not open bugs.
+  directory answers do not survive them); and, for fsync, what the backing does
+  not guarantee. These are statements of what to expect, not open bugs.
 - **Reachability.** `small_coverage_test` (large),
   `nolock_small_coverage_test` and `rename_nolock_coverage_test` (medium)
   compare TLC's `-coverage` report with committed reports in
-  `formal/coverage/` and fail if an action that was taken no longer is. 13
+  `formal/coverage/` and fail if an action that was taken no longer is. The
   `interrupt_reach_<pc>_test` targets show that each interruption point is
   reached by an interrupted request.
 - **Mutation testing of the model** (step 12.13; see
@@ -529,60 +547,61 @@ argued, not checked.
 
 ### Findings of the model
 
-Writing the model exposed three gaps that today's single thread and the
-kernel's per-directory lock kept unreachable, all fixed (plan step R4) and each
-now a known-bug variant: `sync_during_mutation`, `readdirplus_unlocked`,
+Writing the model exposed three gaps that today's single thread and the kernel's
+per-directory lock kept unreachable, all fixed (plan step R4) and each now a
+known-bug variant: `sync_during_mutation`, `readdirplus_unlocked`,
 `rename_stale_source`. The lifetime model found four more, and these were
 reachable by today's single-threaded code: a stub's nodeid handed out again; a
-removed object's row surviving a crash between an unlink's syscall and phase
-3; a `DESTROY` with an unlinked file open for reading (all three fixed in step
+removed object's row surviving a crash between an unlink's syscall and phase 3;
+a `DESTROY` with an unlinked file open for reading (all three fixed in step
 12.4b); and a crash during the start's probe (fixed in 12.6b). The directory
-`formal/findings/` no longer exists (removed with 12.6b; `AGENTS.md` no longer
-names it). The model found real bugs, in the code's behaviour under crashes as
-well as in its concurrency rules.
+`formal/findings/` no longer exists (removed with 12.6b); `formal/README.md`,
+"Findings", lists them. The model found real bugs, in the code's behaviour under
+crashes as well as in its concurrency rules.
 
 ### Trace validation: does the code do what the model says?
 
-The model describes the code as it is (not as `docs/design.md` intends), so
-the converse needs checking. Every step of the protocol the model has (a
-mutation's phase 1, its syscall and its phase 3, a fill's read and commit, an
-answer served from the cache, a sync point, a crash, recovery, shutdown) is
-reported through `Context::events` (`dcfs/protocol_events.h`), a no-op in
-production. Testonly builds link a recorder
-(`dcfs/testonly/trace_recorder.cc`, `//dcfs:main_static_traced`) that writes
-each step as a line of that directory's trace together with the cached state
-after it. `formal/Trace.tla` takes one model step per event and requires the
-model's state to match the recorded one; TLC must find a behaviour of the
-model that matches the whole trace. A step the model forbids fails the
-trace. Validators exist for the directory model (`Trace.tla`), `reval`,
-`lifetime` and `ident` (`RevalTrace.tla`, `LifetimeTrace.tla`,
-`IdentTrace.tla`). The `reval`, `lifetime` and `ident` validators run only on
-forged-request harness traces, never on guest traces; the file part of
-`dcfs.tla` (access times, step 23.8, and born-dirty file rows, step 23.11) has
-no trace validation (waiting on step 12.11b; `formal/README.md` 1605-1607).
+The model describes the code as it is (not as `docs/design.md` intends), so the
+converse needs checking. Every step of the protocol the model has (a mutation's
+phase 1, its syscall and its phase 3, a fill's read and commit, an answer served
+from the cache, a sync point, a crash, recovery, shutdown) is reported through
+`Context::events` (`dcfs/protocol_events.h`), a no-op in production. Testonly
+builds link a recorder (`dcfs/testonly/trace_recorder.cc`,
+`//dcfs:main_static_traced`) that writes each step as a line of that directory's
+trace together with the cached state after it. `formal/Trace.tla` takes one
+model step per event and requires the model's state to match the recorded one;
+TLC must find a behaviour of the model that matches the whole trace. A step the
+model forbids fails the trace. Validators exist for the directory model
+(`Trace.tla`), `reval`, `lifetime` and `ident` (`RevalTrace.tla`,
+`LifetimeTrace.tla`, `IdentTrace.tla`). The `reval`, `lifetime` and `ident`
+validators run only on forged-request harness traces, never on guest traces; the
+file part of `dcfs.tla` (access times, step 23.8, and born-dirty file rows, step
+23.11) has no trace validation (waiting on step 12.11b; `formal/README.md`,
+"Trace validation of files").
 
-Trace validation is enforced in CI, in 77 test targets (step 12.2 and its
-follow-ups, `formal/README.md`, "Trace validation"):
+Trace validation is enforced in CI, in these test targets (step 12.2 and its
+follow-ups, `formal/README.md`, "Trace validation"; the count is the query in
+[How to check these claims yourself](#how-to-check-these-claims-yourself)):
 
-- 61 log tests over 50 hand-written trace logs (`formal/trace_tests/`, small
+- Log tests over hand-written trace logs (`formal/trace_tests/`, small
   tier, host only), including deliberate violations that must be rejected.
-- 3 `dir_cache_fs_trace_{a,b,c}_test` (medium): the forged-request harness
+- `dir_cache_fs_trace_{a,b,c}_test` (medium): the forged-request harness
   run through the recorder without the kernel lock, producing the
   interleavings coroutines will, validated against the model without the lock
   assumption.
-- 8 `trace_fault_<fault>_test` (medium): the code is deliberately corrupted at
-  link time (a phase 1 that skips marking a name unknown, a syscall before
-  phase 1, phase 3 before the syscall, a snapshot after `syncfs`, a swallowed
-  syscall error, an ignored interruption point) and validation must reject the
-  trace.
-- 1 `trace_crash_during_recovery_test` and 4 guest tests
-  (`trace_{crash,power,rename,create}_test`, large): the unchanged crash,
+- The `trace_fault_<fault>_test` targets (medium): the code is deliberately
+  corrupted at link time (a phase 1 that skips marking a name unknown, a syscall
+  before phase 1, phase 3 before the syscall, a snapshot after `syncfs`, a
+  swallowed syscall error, an ignored interruption point) and validation must
+  reject the trace.
+- `trace_crash_during_recovery_test` and the guest tests
+  (`trace_{crash,power,rename,create}_test`): the unchanged crash,
   power-loss, rename and create guest scripts run on the traced build with
   the kernel lock, and their root traces are validated.
 
 Validation found places where the code is more conservative than the model
 (recovery forgot more than the model's), now reflected in the model.
-Limits (`formal/README.md` 1197-1199, 1414-1463): a syscall failure other than
+Limits (`formal/README.md`, "Trace validation"): a syscall failure other than
 `EEXIST`/`ENOENT` ends the trace (a declared cut). Verification of other
 inodes and a child row recorded while a mutation overlaps are steps the model
 forbids, so a trace that hit them would be rejected (a false alarm), not cut;
@@ -595,7 +614,7 @@ directory's trace where it happens, and only such steps may.
 
 ### What the model does NOT cover
 
-From `formal/README.md`, "What is modelled, and what is not" (lines 140-298):
+From `formal/README.md`, "What is modelled, and what is not":
 
 - **One directory.** Only D's records are tracked. Child objects' attributes,
   xattr values, symlink targets, hard links, links and renames across
@@ -628,8 +647,9 @@ From `formal/README.md`, "What is modelled, and what is not" (lines 140-298):
   ([Crash testing](#crash-and-fault-testing))
   and the litmus tests.
 - **The kernel.** The FUSE client's caching, entry and attribute timeouts and
-  invalidation are outside the model (step 12.20, "kernel caches in the model",
-  is queued). So is the code itself: TLA+ checks the model, and the code is
+  invalidation are outside the directory model; `kcache.tla` models them
+  apart (step 12.20a, "The kernel cache model" in `formal/README.md`). So is
+  the code itself: TLA+ checks the model, and the code is
   tied to it only through trace validation, which covers the traces tests
   produce.
 - **No refinement mapping.** There is no proof that the whole system refines
@@ -647,7 +667,7 @@ From `formal/README.md`, "What is modelled, and what is not" (lines 140-298):
 ### Planned: unit tests of the specification (step 12.27)
 
 Queued, not started
-(`docs/plan/phases/12-formal-model-and-trace-validation.md:1143`):
+(`docs/plan/phases/12-formal-model-and-trace-validation.md`, 12.27):
 every `.cfg` assigns every `CONSTANT` (this would have caught 22.5's
 configurations lacking `LongNames`); frame completeness (every action primes
 or lists `UNCHANGED` for every variable); no orphaned properties; vacuity
@@ -676,18 +696,19 @@ the backing's access time; `copy_test` checks that `copy_file_range` shares
 extents on btrfs and xfs as natively; `enospc_*` that a full backing
 filesystem gives the backing's errors.
 
-**pjdfstest** (`docs/conformance.md`). Pinned at commit `85a8aea9`. All 238
-files, 8,827 checks, run twice per filesystem: through dcfs and directly on the
-same filesystem, and the failure sets are diffed. A failure only through dcfs
-fails the test; a failure that is on the backing only is listed as a note,
-since passing more than the backing is also a divergence. Results: the backing
-fails 28 checks on ext4, 30 on xfs and 32 on btrfs (pjdfstest TODOs for
-documented Linux behaviour); dcfs fails the same, with zero dcfs-specific
-failures; the expected-failure lists are empty
+**pjdfstest** (`docs/conformance.md`). Pinned at commit `85a8aea9`
+(`third_party/pjdfstest/README.md`). All 238 files, 8,827 checks, in four shards
+(`rename`, `rename2`, `chown`, `rest`), run twice per filesystem: through dcfs
+and directly on the same filesystem, and the failure sets are diffed. A failure
+only through dcfs fails the test; a failure that is on the backing only is
+listed as a note, since passing more than the backing is also a divergence.
+Results: the backing fails 28 checks on ext4, 30 on xfs and 32 on btrfs
+(pjdfstest TODOs for documented Linux behaviour); dcfs fails the same, with zero
+dcfs-specific failures; the expected-failure lists are empty
 (`test/qemu/guest/pjdfstest.<fs>.expected_failures`). Medium tier since F304
-(122 to 213 s each, four tests at a time), three guests per filesystem, so
-in presubmit; the xfs and btrfs runs are skipped in CI on runners without
-KVM.
+(122 to 213 s a shard on QEMU, four tests at a time), so in presubmit; the
+`chown` shards run on UML with time travel; the xfs and btrfs QEMU shards are
+skipped in CI on runners without KVM.
 
 **SibylFS** (step 12.18b, `docs/conformance.md`, "SibylFS, a second oracle").
 pjdfstest checks single calls; SibylFS, the 2015 executable POSIX specification,
@@ -698,7 +719,7 @@ only for a script the model allows on the backing and rejects through dcfs.
 Measured on 2026-10-17: all 21,018 generated scripts on ext4 get the same
 verdict through dcfs as on the backing (17,178 allowed on both); the model
 itself rejects 18% on the backing (the 2015 model and today's kernel disagree),
-which is why only differences count. The 51 hand-written scripts per filesystem
+which is why only differences count. The hand-written scripts per filesystem
 are in CI tiers; a 1/40 sample runs (`sibylfs_sample_test`); the full run is 16
 `manual` guests (`sibylfs_full_test`), not in CI. One divergence is listed
 (`sibylfs.ext4.expected_divergences`): `lseek(dirfd, 0, SEEK_END)` answers
@@ -707,32 +728,35 @@ but the kernel's FUSE client (`generic_file_llseek`, `fs/fuse/dir.c:2439 (Linux
 v7.3-rc7)`) answers a directory's `llseek` itself.
 
 **xfstests** (step 17.1, `test/qemu/README.md`, "xfstests (Phase 17)"). The
-generic tests of group `auto` run through dcfs on ext4, xfs and btrfs (six
+generic tests of group `auto` run through dcfs on ext4, xfs and btrfs (23
 `enormous` shards per filesystem, in the separate `xfstests` CI job), against
-lists of the filesystem: expected failures with reasons (8 on ext4, 7 on xfs, 8
-on btrfs; the reasons name the README sentence that documents the behaviour,
-for example a stale `ctime` after a store through a shared mapping following
-the last `close`), about 577 "not run" tests with xfstests' own reasons
-(most need a block device or features FUSE does not have), and 6 excluded
-plus 40 slow tests. The gate fails on an unlisted failure; on a listed test
+lists of the filesystem: expected failures with reasons (5 on ext4, 4 on xfs, 5
+on btrfs in `test/qemu/guest/xfstests.<fs>.expected_failures`; the reasons name
+the README sentence that documents the behaviour where there is one), about
+549 "not run" tests with xfstests' own reasons (most need a block device or
+features FUSE does not have), and 4 excluded (and 1 more on btrfs) plus 40
+slow tests. The gate fails on an unlisted failure; on a listed test
 that passes, does not run or times out; on a "not run" test not on the list
 or with a changed reason (so a broken probe cannot hide a test); and when fewer
-than an eighth of the tests ran. The slow shards (24, `manual`) and native
-(without dcfs) shards (18, `manual`) are for the weekly run the plan names
-(step 17.3) but no CI job runs them yet. **Not run:** xfstests under the
-sanitizers (shards are incompatible with them; a curated subset is step
-17.1c), and tests needing a raw block device.
+than an eighth of the tests ran. The slow shards (`manual`) and native
+(without dcfs) shards (`manual`) are for the weekly run the plan names
+(step 17.3) but no CI job runs them yet. The ordinary shards run weekly under
+ASan and UBSan on each backing filesystem (`xfstests-sanitizers-weekly`).
+**Not run:** tests needing a raw block device.
 
-**Kernel facts** (`test/qemu/guest/kernel_facts_test.cc`, fifteen tests, ext4,
-xfs and btrfs, `manual`, run weekly by the `noisy` job). Each pins a fact about
-the kernel that dcfs relies on, with its kernel citation ([how to cite the
-kernel](/docs/rules/style/kernel-citation-form.md)), and fails when the kernel
-stops doing it. Today they pin three areas: `O_DIRECT` through passthrough,
-inotify, and the rules dcfs's own removal of setuid, setgid and file
-capabilities follows (step 17.2e: whom a write, truncate, fallocate,
+**Kernel facts** (`test/qemu/guest/kernel_facts_*_test.cc`, `manual`, each on
+ext4, xfs or btrfs as its name says, and on every kernel series we build:
+`NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).
+Each pins a fact about the kernel that dcfs relies on, with its kernel
+citation ([how to cite the kernel](/docs/rules/style/kernel-citation-form.md)),
+and fails when the kernel stops doing it. The facts include `O_DIRECT`
+through passthrough, inotify, the rules dcfs's own removal of setuid, setgid
+and file capabilities follows (step 17.2e: whom a write, truncate, fallocate,
 copy_file_range or chown clears them for, natively; a chmod of the setid bits
-keeping the access ACL; the user namespace check; what `/proc` lets dcfs read);
-nothing about handles, generations or `syncfs`. An `O_DIRECT` open of a FUSE
+keeping the access ACL; the user namespace check; what `/proc` lets dcfs read),
+btrfs commits, direct I/O and subvolumes, the mount root's lookup, `open_tree`
+clones, `FITRIM` and the labels, and what a write does while the kernel's
+allocations fail (`failslab`). An `O_DIRECT` open of a FUSE
 passthrough file is an `O_DIRECT` open of the backing file
 (`fs/fuse/passthrough.c:fuse_passthrough_open`,
 `fs/backing-file.c:backing_file_open`, Linux v7.3-rc7), `F_SETFL` clearing it
@@ -740,30 +764,30 @@ leaves the backing file direct, and inotify sees changes made through the mount,
 a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
 on the mount. Each runs the same steps natively and through dcfs and compares.
 The tests are `manual` and run only in the weekly `noisy` job (`ci.yml`, job
-`noisy`, with `DCFS_NOISY=1`), where a test failure exits 0 as a finding
-(`.github/ci/noisy.sh`). The kernel is a pinned release (`ci.yml` header), so a
-newer kernel surfaces at best as a weekly report, not as a red push.
+`noisy`, as `kernel_facts_suite_<fs>`, with `DCFS_NOISY=1`), where a test
+failure exits 0 as a finding (`.github/ci/noisy.sh`). The default kernel is a
+pinned release (`ci.yml` header); the `latest` series is the newest stable one,
+so a newer kernel surfaces at best as a weekly report, not as a red push.
 `tools/kernel_bugs/` holds two standalone reproducers of Linux
 bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
 dcfs in it.
 
 The btrfs commit facts (`test/qemu/guest/kernel_facts_btrfs_commit_test.cc`,
 four tests, a btrfs of their own with no dcfs mounted, `manual`, weekly in the
-`noisy` job's btrfs shard, `ci.yml`) pin what a process can wait on for a btrfs
-transaction commit: `BTRFS_IOC_WAIT_SYNC` of the running transaction's id
-returns at the natural commit, `WAIT_SYNC` of 0 does not wait for a running
-transaction, and no capability is needed
+`noisy` job's btrfs shard, `kernel_facts_suite_btrfs`) pin what a process can
+wait on for a btrfs transaction commit: `BTRFS_IOC_WAIT_SYNC` of the running
+transaction's id returns at the natural commit, `WAIT_SYNC` of 0 does not wait
+for a running transaction, and no capability is needed
 (`docs/plan/notes/F1287-events.md`).
 
 The mount root's lookup and the RELEASEs
 (`test/qemu/guest/kernel_facts_fuse_test.cc`, three tests, a dcfs mount
-on ext4, `manual`, weekly in the `noisy` job's ext4 shard, `ci.yml`) pin that
+on ext4, `manual`, weekly in the `noisy` job's ext4 shard) pin that
 opening a directory by a file handle after a daemon restart makes the kernel
 send LOOKUP of the directory's `.` and of its `..` (the root), and that the
 kernel then never forgets the root while mounted: `lookup_nodes` stays at 1
 after every descriptor is closed and `drop_caches` 2 has run, and is 0 only
 once the filesystem is unmounted. The control, a plain `stat`, ends at 0.
-`guest/crash.sh` waits for that 1 with Main's next landing;
 `guest/fault_freeze.sh` waits for 0 where nothing was opened by handle.
 The third test pins that `ended.RELEASE` equals `ok.OPEN` plus `ok.CREATE`
 and `ended.RELEASEDIR` equals `ok.OPENDIR`: a refused open sends no release,
@@ -814,18 +838,20 @@ its time estimates were written.
 
 ## Cancellation and interruption
 
-`AGENTS.md` requires any operation that can take more than about 100 ms on a
+The rule
+[requests are cancellable](/docs/rules/style/requests-cancellable.md)
+requires any operation that can take more than about 100 ms on a
 slow backing to check for interruption at points just before a backing syscall
 and never between a mutation's syscall and its phase 3, and to have a
 cancellation test. Built in Phase 22 (merged 2026-10-08; interruption points
 and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
-- **Unit harness** (`dcfs/dir_cache_fs_test.cc`, forged requests): 17 tests
+- **Unit harness** (`dcfs/dir_cache_fs_test.cc`, forged requests): the tests
   named `*Interrupt*` (an interrupted lookup replies `EINTR` without touching
   the backing; an interrupted population records nothing; a mutation interrupted
   before its syscall leaves its records unknown; one interrupted after the
   syscall completes; a forged `FUSE_INTERRUPT` read by the real `SessionLoop`),
-  and `CheckpointTest.InterruptedAtItsFirstCheckpoint`, parameterised over 12
+  and `CheckpointTest.InterruptedAtItsFirstCheckpoint`, parameterised over the
   request cases, each requiring `-EINTR` and exactly one interruption-point hit.
 - **Interrupt sweep** (`//dcfs:dir_cache_fs_interrupt_sweep_test`): each
   scenario is interrupted at every backing call, and the calls after the
@@ -864,17 +890,19 @@ lookup in a directory populates it.
 `--config=asan` (AddressSanitizer, `-O1`) and `--config=ubsan` (undefined
 behaviour with `-fsanitize=vptr` and `-fno-sanitize-recover=all`) are defined in
 `.bazelrc`, and each runs the whole suite, every tier, in three shards in its
-own CI job (`ci.yml:907`, `:1016`); the weekly `noisy` job also runs three ASan
-shards, but only of the small and medium tiers (three runs each). Both
-sanitizers have a self-check that the sanitized build reports and dies
-(`//dcfs:asan_runtime_test`, `//dcfs:ubsan_runtime_test`; the vptr check once
-failed to die until `-fsanitize=vptr` was named) and a check that the guest's
-command line says which sanitizer ran (`//dcfs:sanitizer_cmdline_test`), which
-leaves those runs out of the budgets. The xfstests shards are incompatible with
-both (the musl image cannot load the sanitizer runtime); a curated subset is
-step 17.1c, planned. ThreadSanitizer, MemorySanitizer and valgrind are not used.
-TSan would matter only once there are threads to race, which the single-threaded
-daemon does not have.
+own CI job (`asan`, `ubsan`), minus the tests that move to the weekly
+`sanitizers-weekly` job (`idle_long_test`, pjdfstest, `bench_full_test`); the
+weekly `noisy` job also runs three ASan shards, but only of the small and medium
+tiers (three runs each). Both sanitizers have a self-check that the sanitized
+build reports and dies (`//dcfs:asan_runtime_test`, `//dcfs:ubsan_runtime_test`;
+the vptr check once failed to die until `-fsanitize=vptr` was named) and a check
+that the guest's command line says which sanitizer ran
+(`//dcfs:sanitizer_cmdline_test`), which leaves those runs out of the budgets.
+The xfstests shards run under both, weekly, on each backing filesystem
+(`xfstests-sanitizers-weekly`; the guests are glibc throughout).
+ThreadSanitizer, MemorySanitizer and valgrind are not used. TSan would matter
+only once there are threads to race, which the single-threaded daemon does not
+have.
 
 ## Coverage
 
@@ -895,7 +923,7 @@ coverage of `dcfs/*.cc` must not fall below the committed baseline
 
 The baseline can only rise (russ, 2026-10-11: "You must not lower the coverage
 baseline. That's why it exists. Only ever increase it."). Any fall below the
-baseline, at two decimals, fails the job (`tools/coverage_gate.sh:93`); the 0.1
+baseline, at two decimals, fails the job (`tools/coverage_gate.sh`); the 0.1
 tolerance applies only to the note that a rise of 0.1 or more prints, naming the
 new baseline. The note does not fail the job. The gate is self-checked
 (`//tools:coverage_gate_self_check_test`) and fails on any branch count of 2^31
@@ -913,29 +941,34 @@ of the pushed range, and fails naming each added or touched line and branch
 with no hit that `docs/coverage.md` does not list with a reason ("Exempt
 changed lines"). It is one `bazel run` that finds the report and makes the
 diff itself and writes nothing into the checkout; the report costs a
-`bazel coverage` run (about 37 minutes warm), the check seconds. The commands
-and the merge procedure are in `tools/agents/README.md`
-("diff_coverage_check") and `docs/plan/process.md` (4a2). It is self-checked
+`bazel coverage` run (40:50 with the test cache off and the build cache
+warm, `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), the check
+seconds. The commands are in `tools/agents/README.md`
+("diff_coverage_check"). The history gate also runs it, over the tests of the
+`tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
+coverage"), and analyses the whole tree under `bazel coverage --nobuild`
+("The analysis of the tree"). It is self-checked
 by `//tools/diff_coverage:diff_coverage_test`.
 
 **What the number covers.** The report is taken from the small and medium
 tiers only (`--config=presubmit`); the large and enormous tests and the
 trace-validation guest runs are not in it. Headers, `bench/` and `tools/`
 are reported but not gated. A line the suite reaches in a large test only
-counts as uncovered. Branch coverage of 83.97% means roughly one branch in six
+counts as uncovered. Branch coverage of 85.16% means roughly one branch in seven
 is never taken by the covered tiers, which is the largest single number in this
 document that falls short of the rule that new code is fully covered
-(`AGENTS.md`).
+(`docs/coverage.md`).
 
 **Gaps that cannot be covered** are listed with their reasons in
 `docs/coverage.md`: a `flock` interrupted by a signal while blocked (no event
 marks "blocked in it", and the project does not wait on timers), `flock` and
 `fstatat` failures of the umount helper that no `--wrap` fake covers, a
-`waitpid` failure other than `EINTR` that cannot happen, and a fork whose child
-never returns (the parent leg of `UmountAndWait` may read 0 although it ran).
+`waitpid` failure that cannot happen, and a fork whose child never returns (the
+parent leg of `RunUmount` may read 0 although it ran). Changed lines that need
+no hit are listed there too ("Exempt changed lines").
 The same file records the artifacts of the tooling
 (branch counts of 2^32-1 from lost updates and from forks; both found by
-measurement, fixed, and guarded by `scripts/cov-lcov.sh`).
+measurement, fixed, and guarded by `test/qemu/scripts/cov-lcov.sh`).
 
 ## Mutation testing
 
@@ -972,15 +1005,15 @@ limitation tests). A killer is re-run without the test cache and a pass makes
 the mutant `flaky`, not killed.
 
 **Survivor policy.** A survivor is resolved by a new test, a deletion, or an
-entry in `equivalent.txt` with a reason (11 entries today, all `End()` deletions
-on a path that returns at once after a refused interruption point, each with a
-reason that `mutate_test.py` enforces). A survivor does not fail CI: only a
-tooling error (exit 2) fails either job, as `ci.yml` (line 495) and
-`mutation.yml` say.
-Making C++ survivors fail the per-push job was approved by russ on
-2026-10-10 (step 25.13, `docs/plan/phases/25-style-convergence.md:433`) and
-is queued, not built; until then a survivor blocks a merge only if a reviewer
-holds the step to it.
+entry in `equivalent.txt` with a reason (43 entries today, among them `End()`
+deletions on a path that returns at once after a refused interruption point,
+each with a reason that `mutate_test.py` enforces; the list only grows with a
+`Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
+fails either job, as `ci.yml` (job `mutation-changed`) and `mutation.yml` say.
+Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
+(step 25.13, `docs/plan/phases/25-style-convergence.md`) and is queued, not
+built; until then a survivor blocks a merge only if a reviewer holds the step to
+it.
 
 **When it runs.** Per push (`mutation-changed`): the functions the push
 touches, at most 30 mutants and 120 minutes, and, when `formal/` is touched, at
@@ -1007,17 +1040,18 @@ the current tree and no baseline file of survivors.
 
 The aim is a mechanical bumper around performance regressions that does not
 move with host load (russ, 2026-10-17). A test is held to what it costs, not
-how long it took (`test/qemu/README.md`, "Budgets in three parts"). All
-budget files are in `test/qemu/guest/` and are enforced by `run-qemu.sh`
-through `strace_budget_compare` (`guest/strace_lib.sh`), each with a self-check
-(`run_qemu_cost_test`, `strace_lib_test`, `cost_report_test`).
+how long it took (`test/qemu/README.md`, "Budgets in three parts"). The budget
+files (`syscall_budgets.txt`, `request_budgets.txt`) are in `test/qemu/guest/`
+and are enforced through `strace_budget_compare` (`guest/strace_lib.sh`), each
+with a self-check (`run_qemu_cost_test`, `strace_lib_test`,
+`cost_report_test`).
 
-| Budget | File | Lines | What it holds | Tolerance |
-|---|---|---:|---|---|
-| Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | 80 budgets | counts from `strace` and the checking daemon's cost counter | none; below passes |
-| FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | 24 budgets | e.g. `ls -l` of 100 entries | none |
-| Guest cost totals | none (reports on the COST and COST-DAEMON lines) | none | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
-| Slopes | `//dcfs:dir_cache_fs_slope_test` | 6 operation classes | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by `a*N + b` (create: 79N+3 statement steps, 7N transactions) | the bound |
+| Budget | File | What it holds | Tolerance |
+|---|---|---|---|
+| Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | counts from `strace` and the checking daemon's cost counter | none; below passes |
+| FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | e.g. `ls -l` of 100 entries | none |
+| Guest cost totals | none (reports on the COST and COST-DAEMON lines) | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
+| Slopes | `//dcfs:dir_cache_fs_slope_test` | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls of each operation class at N = 100 and 1000, bounded by `a*N + b` (`kSlopeBounds` in `dcfs/dir_cache_fs_test.cc`) | the bound |
 
 Reading the table honestly:
 
@@ -1033,7 +1067,7 @@ Reading the table honestly:
   run (`dcfs CPU ... (reported, not held)`) and holds it to nothing (russ,
   2026-12-15, on `cpu_budgets.txt`: "Delete it").
 - Budgets are pinned to the 6.18 kernel build; only a kernel bump may
-  re-baseline them.
+  re-baseline them (and a number that grows needs a `Weakens:` trailer).
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
   26.36 follow-ups.
 
@@ -1090,42 +1124,34 @@ These are rules, enforced partly by tooling and partly by review, from
 `AGENTS.md`, `docs/style.md` and `docs/plan/process.md`.
 
 - **Test first.** Every bug fix and behaviour change starts with a test that
-  fails on the current code, quoted in the commit message under "Failing first"
-  (`docs/style.md` section 7). Where a bug cannot be reproduced
+  fails on the current code (`AGENTS.md`, "What protects the product", item 1;
+  `docs/style.md` section 7). Where a bug cannot be reproduced
   deterministically (coroutine-only interleavings, a real power loss), the
   closest honest test is written and its limits stated (`docs/design.md`,
   "Test-first"). This is a rule checked by review; no tool verifies that a
-  test failed first.
-- **Never weaken a test** to make it faster or to make it pass (`AGENTS.md`).
-  Gates that could rot into vacuous passes carry self-checks (above).
-- **Review before merge.** Every step's full diff is reviewed by a style
-  reviewer, the Opus `dcfs-reviewer` and a second `dcfs-reviewer` from another
-  family, before the orchestrator merges it
-  (`docs/plan/process.md`, "A step, start to finish", step 5; the checklist
-  includes test first, behave-like-the-backing, the invariants, coverage of new
-  code, the TLA+ model updated for protocol changes, and a self-check for every
-  gate). Findings are written to `docs/plan/review-findings/` (one file per
-  review). The 183 rows of `docs/plan/review-findings.tsv` at commit 44f56f660
-  (before F854 split it; dated 2026-10-17 and 2026-10-18) hold 9 blockers, 70
-  should-fix, 97 nits and 7 clean reviews (severity "none"). Outcomes: 143
-  `fixed/merged`, 17 `decided`, 18 open and 5 moved, listed elsewhere or not
-  done. The counts are a lower bound, because rounds are missing: there are no
-  round-1 rows for step 22.5 (the 2026-10-18 clerk batch 12 entry of
-  `docs/plan/log.md`) and rounds 1 and 2 of step 17.2e were never appended (the
-  2026-10-18 clerk batch 22 entry of `docs/plan/log.md`). The ledger records 13
-  test-gap and 14 test-shape findings, so it also shows where tests were weak.
-  It starts on 2026-10-17; earlier reviews are in `docs/plan/audits/` and
-  `docs/plan/log.md`.
+  test failed first (russ, 2026-12-14, deleted the gate's proof).
+- **Never weaken a test** to make it faster or to make it pass (`AGENTS.md`,
+  "What protects the product", item 4). Gates that could rot into vacuous passes
+  carry self-checks (above).
+- **One review of a code change.** One reader reads the diff once and
+  reports defects in behaviour or in tests, and checks that each behaviour
+  change has a test that fails without it; a fix is read by itself
+  (`AGENTS.md`, "How a change lands", item 2). Docs, the plan and follow-up
+  rows are not reviewed. The ledgers of older reviews are under
+  `docs/plan/review-findings/` and `docs/plan/audits/`.
+- **A history gate before main moves.** It judges the range once: the range
+  checks, then every test of the tree at the tip through Bazel, a cached pass
+  counting; the weakening check stays (`AGENTS.md`, item 5). It does not prove
+  test-first: that is the review's question (russ, 2026-12-14).
 - **The model is kept in step with the code.** A protocol change updates the
-  TLA+ model in the same change (`AGENTS.md`). For the directory model,
-  trace validation fails if the code does, in a trace a test produces,
-  something the model does not allow; other models' validators run on
-  harness traces only (see the formal-model section).
-- **CI.** CI runs on pushes to main and on pull requests; it gates no merge
-  until milestone M5 ("red CI then gates merges"). A red run on a merged
-  commit is fixed before further queued work (`docs/plan/process.md`,
-  "Parallelism and budget"). The last recorded red result is the full run on
-  `9d6468d3`, red on an I/O budget (step 26.17c, above).
+  TLA+ model in the same change
+  ([protocol change updates the model](/docs/rules/style/protocol-change-updates-model.md)).
+  For the directory model, trace validation fails if the code does, in a trace a
+  test produces, something the model does not allow; other models' validators
+  run on harness traces only (see the formal-model section).
+- **CI.** CI runs on pushes to main, on pull requests and weekly; the
+  history gate that runs before main moves is what gates a change, and a
+  red run on a merged commit is fixed first (`AGENTS.md`).
 
 ## Known gaps and open risks
 
@@ -1142,11 +1168,12 @@ or unmodelled and the planned step that would address it, if there is one.
   Closes: no step plans a multi-object protocol model; 12.21 (an abstraction
   map) would at least register what is abstracted.
 - There is no refinement proof against an ideal filesystem (12.16, planned).
-- The kernel's FUSE caching is not modelled (12.20, queued). The identity and
-  durability claims that depend on kernel behaviour rest on `handles_test`,
-  `nfs_test`, `sqlite_durability_test`, the power-cut tests and the guests;
-  `kernel_facts_test` pins only `O_DIRECT` through passthrough, inotify and
-  the setid, capability and user namespace rules of step 17.2e.
+- The kernel's FUSE caching is modelled apart from the directory model
+  (`kcache.tla`, step 12.20a), not in it. The identity and durability claims
+  that depend on kernel behaviour rest on `handles_test`, `nfs_test`,
+  `sqlite_durability_test`, the power-cut tests, the guests and the kernel
+  facts tests (`kernel_facts_*_test.cc`), which pin the kernel facts listed
+  above and nothing about handles, generations or `syncfs`.
 - The backing filesystem's crash behaviour is one of three modelled regimes.
   Whether real ext4, xfs and btrfs stay inside them is tested by ACE sequences
   and litmus programs, not proved.
@@ -1172,7 +1199,8 @@ or unmodelled and the planned step that would address it, if there is one.
   model and the forged-request harness. No race detector runs.
 - Every test runs on 6.18, the default kernel; the kernel facts tests also
   run on 6.12 (the minimum supported kernel) and on the newest stable
-  release, weekly (`test/env/kernel.bzl`). Kernels between two tested ones
+  release, weekly (`test/env/kernel.bzl`, `test/qemu/kernel_facts.bzl`).
+  Kernels between two tested ones
   are assumed to work (`docs/design.md`, "Kernels between two tested kernels
   are assumed to work"); the rest of the suite is not run on 6.12 or the
   newest release.
@@ -1203,8 +1231,8 @@ or unmodelled and the planned step that would address it, if there is one.
   `docs/plan/phases/26-bumpers.md`.
 - The weekly `noisy` run is a search for races whose findings do not gate
   anything (`noisy.sh` exits 0 on test failures; it fails only when the
-  runs of one test print different verdicts). Its time estimates were
-  written before its first run, and the repository records no result of it.
+  runs of one test print different verdicts). The repository records no
+  result of it.
 - Tests whose verdicts still depend on time are listed under "Verdicts should
   be made of events" above; step 26.43 ("Load-agnostic to zero", queued, M2)
   owns the rest.
@@ -1214,9 +1242,9 @@ or unmodelled and the planned step that would address it, if there is one.
 
 **Differential testing.**
 
-- xfstests: about 577 tests per filesystem are "not run" by their own reasons
+- xfstests: about 549 tests per filesystem are "not run" by their own reasons
   (no block device, no features FUSE has); the 40 slow tests and the native
-  comparison are not run in CI; the shards do not run under sanitizers.
+  comparison are not run in CI.
 - The full SibylFS run is manual.
 - Credentials: step 17.2d (supplementary groups read from `/proc/<pid>/status`
   are wrong for credential-overriding callers such as `nfsd`, relevant to the
@@ -1239,10 +1267,8 @@ or unmodelled and the planned step that would address it, if there is one.
 
 **Process.**
 
-- Test-first, the review checklist and the rule that surviving mutants block
-  a merge are enforced by people and agents, not tools. The review findings
-  ledger begins 2026-10-17 and is incomplete (above).
-- Coverage of the planned dependency-injection step (25.41) and the shell-to-C++
+- Test-first and the review are enforced by a reader, not a tool.
+- The planned dependency-injection step (25.41) and the shell-to-C++
   port of guest tests (plan M2) are open; until they land, many guest tests
   are shell scripts of the older style.
 - `bazel test //tools:repo_shape_test` sees only what Bazel's sandbox sees;
@@ -1259,12 +1285,12 @@ to emulation, 2-9x slower and some jobs skip). Plain `bazel` from the
 checkout.
 
 ```bash
-# Test counts by tier (728 total at the time of writing)
+# Test counts by tier (the numbers move with every change)
 for s in small medium large enormous; do
   bazel query "attr(size, $s, tests(//...))" | wc -l; done
-bazel query 'attr(tags, manual, tests(//...))' | wc -l  # 96; 340 on 2026-12-01
-bazel query 'kind(_tlc_test, //...)' | wc -l                     # 219
-bazel query 'kind("_tla_trace.*", //...)' | wc -l                # 77
+bazel query 'attr(tags, manual, tests(//...))' | wc -l
+bazel query 'kind(_tlc_test, //...)' | wc -l
+bazel query 'kind("_tla_trace.*", //...)' | wc -l
 
 # The developer tiers
 bazel test --config=fast //...          # about a minute with KVM, once built
@@ -1281,8 +1307,8 @@ bazel test //dcfs:dir_cache_fs_trace_test //test/qemu:trace_crash_test
 bazel test //test/qemu:pjdfstest_test_ext4 //test/qemu:sibylfs_test_ext4
 bazel test //test/qemu:kernel_facts_test_ext4 \
            //test/qemu:kernel_facts_test_xfs //test/qemu:kernel_facts_test_btrfs
-# manual, btrfs only, weekly: the btrfs commit facts
-bazel test //test/qemu:kernel_facts_btrfs_commit_test
+# every kernel facts test of a file system on every kernel, as the weekly job
+bazel test //test/qemu:kernel_facts_suite_btrfs
 # slow; CI runs it per backing fs
 bazel run //tools:ci_test_driver -- --tag=xfstests-ext4
 
@@ -1297,7 +1323,7 @@ bazel test --config=ubsan //dcfs:all
 
 # Coverage and its gate (the same steps as CI's coverage job)
 bazel coverage --config=presubmit //...
-cat dcfs/coverage_baseline.txt                                   # 97.69 / 85.16
+cat dcfs/coverage_baseline.txt                                   # lines, branches
 .github/ci/coverage.sh --config=presubmit
 
 # Mutation testing (see tools/mutation/README.md for the full workflow)

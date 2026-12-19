@@ -1,10 +1,11 @@
 # Coverage
 
-`AGENTS.md` says new code arrives fully covered and that the gaps that cannot
-be covered are listed here with a reason. `test/qemu/README.md` ("Coverage")
-describes how the guests' profiles become the report and `dcfs/coverage_baseline.txt`
-holds the gated numbers. The gaps that cannot be covered are listed below,
-each with its reason.
+[Never lower coverage](/docs/rules/style/never-lower-coverage.md) says new
+code arrives covered, error paths included, and the gaps that cannot be
+covered are listed here with a reason. `test/qemu/README.md` ("Coverage")
+describes how the guests' profiles become the report, and
+`dcfs/coverage_baseline.txt` holds the gated numbers. The gaps that cannot be
+covered are listed below, each with its reason.
 
 ## Gaps that cannot be covered
 
@@ -68,11 +69,12 @@ coverage.
 
 The coverage gate compares only the total with the baseline, so a new
 uncovered branch can pass while the total stays above it. The diff-coverage
-check (`bazel run //tools/diff_coverage:check`, step 25.39a) holds the
-rule of `AGENTS.md`, "new code arrives fully covered", line by line: every
-added or touched line and every branch of one has a hit in the combined lcov
-report, or is listed below with its reason. It fails naming each line
-(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed
+check (`bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule
+that new code arrives covered
+([never lower coverage](/docs/rules/style/never-lower-coverage.md)), line by
+line: every added or touched line and every branch of one has a hit in the
+combined lcov report, or is listed below with its reason. It fails naming each
+line (`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed
 non-test `.cc` (under `dcfs/`, `bench/` or `tools/`) that no instrumented
 binary links.
 
@@ -279,28 +281,29 @@ Numbers in the report that are not counts of what ran.
   continuous mode (`%c`, what the guests need so that a daemon killed while it
   exits still leaves a complete profile) the two processes share the profile's
   counters. A function entered once and left twice breaks the flow conservation
-  llvm-cov assumes when it derives a region's count from the others (`false =
-  condition - true`): a branch after the fork gets a negative count, a line
-  `2^64-1`. Measured in `notes/coverage-fork-artifacts-2026-10-09.md`: 22 forks
-  in `mount_dcfs_test` gave -21 to -27 on seven branches; the same test with
-  `%m.profraw` (no continuous mode: the child works on a private copy of the
-  counters) gave none; a 25-line program with this shape shows it with one fork.
-  Not a lost update (atomic counters do not help), not the helper that execs
-  mount(8) (it is not instrumented), not a truncated profile. Fix: no function
-  returns in both processes. `dcfs/fork_split.h`'s `ForkSplit(child, parent)`
-  runs the child's side in the child and returns its value there, and runs the
-  parent's side, which exits, in the parent; `ForkDaemon` returns the daemon's
-  reporter in the child only and the wrapper exits inside it. `ForkSplit` is not
-  instrumented (it is the one function that returns twice). Guards:
-  `test/qemu/scripts/cov-lcov.sh` fails a test whose lcov has a count of 2^31 or more and
-  names the lines (so `bazel coverage` of the one test shows it, not only the
-  combined report), and `//test/qemu:coverage_pipeline_test` runs a fixture that
-  forks both ways (it must be refused when a function returns twice, and
-  accepted, with every count 1, through `ForkSplit`). A new fork that returns in
-  both processes needs the same shape. Not fixed: the fork of
-  `bench/process.cc`, whose child never returns (it execs or exits) but whose
-  `fork()` wrapper does: it cannot go negative, and its parent-leg branch
-  (`child == 0` false) reads 0 although it ran (an undercount of two branches).
+  llvm-cov assumes when it derives a region's count from the others
+  (`false = condition - true`): a branch after the fork gets a negative count, a
+  line `2^64-1`. Measured in `notes/coverage-fork-artifacts-2026-10-09.md`: 22
+  forks in `mount_dcfs_test` gave -21 to -27 on seven branches; the same test
+  with `%m.profraw` (no continuous mode: the child works on a private copy of
+  the counters) gave none; a 25-line program with this shape shows it with one
+  fork. Not a lost update (atomic counters do not help), not the helper that
+  execs mount(8) (it is not instrumented), not a truncated profile. Fix: no
+  function returns in both processes. `dcfs/fork_split.h`'s
+  `ForkSplit(child, parent)` runs the child's side in the child and returns its
+  value there, and runs the parent's side, which exits, in the parent;
+  `ForkDaemon` returns the daemon's reporter in the child only and the wrapper
+  exits inside it. `ForkSplit` is not instrumented (it is the one function that
+  returns twice). Guards: `test/qemu/scripts/cov-lcov.sh` fails a test whose
+  lcov has a count of 2^31 or more and names the lines (so `bazel coverage` of
+  the one test shows it, not only the combined report), and
+  `//test/qemu:coverage_pipeline_test` runs a fixture that forks both ways (it
+  must be refused when a function returns twice, and accepted, with every count
+  1, through `ForkSplit`). A new fork that returns in both processes needs the
+  same shape. Not fixed: the fork of `bench/process.cc`, whose child never
+  returns (it execs or exits) but whose `fork()` wrapper does: it cannot go
+  negative, and its parent-leg branch (`child == 0` false) reads 0 although it
+  ran (an undercount of two branches).
 - **Line and branch status that depends on scheduling** (FORGET vs
   BATCH_FORGET, the session loop's read-ahead and `-EINTR` paths, the daemon's
   shutdown path): not artifacts of the tooling but of the tests, listed in
