@@ -495,6 +495,7 @@ cc_library(
       "//tools:__pkg__",
     ],
     deps = [
+      ":backing_syscalls",
       ":status",
       ":syscalls",
       ":syscalls_process",
@@ -523,6 +524,7 @@ wrapped_qemu_cc_test(
       ":syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
+      ":backing_syscalls",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@googletest//:gtest_main",

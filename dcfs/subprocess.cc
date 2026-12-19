@@ -2,6 +2,7 @@
 #include "dcfs/subprocess.h"
 
 #include <sys/poll.h>
+#include <sys/signalfd.h>
 
 // setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C
 // header.
@@ -9,6 +10,12 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+// include-cleaner attributes sigset_t to this header, and sigemptyset(3) and
+// SIG_SETMASK to <signal.h>, not <csignal>.
+#include <bits/types/sigset_t.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
+#include <signal.h>
 
 #include <algorithm>
 #include <array>
@@ -25,6 +32,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -87,6 +95,12 @@ absl::Status SetEnvironment(const ProgramSetting &setting) {
     syscalls::_exit(kNotExecuted);
   }
   if (!SetEnvironment(setting).ok()) syscalls::_exit(kNotExecuted);
+  if (setting.forwarded_signals != nullptr) {
+    sigset_t none;
+    sigemptyset(&none);
+    // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
+    syscalls::pthread_sigmask(SIG_SETMASK, none).IgnoreError();
+  }
   syscalls::execv(path, argv).IgnoreError();
   syscalls::_exit(kNotExecuted);
 }
@@ -98,6 +112,25 @@ absl::Status RedirectInput(const ProgramSetting &setting,
   return syscalls::dup2(fd, STDIN_FILENO);
 }
 
+// The signals to send, and the child to send them to (a pidfd: a signal never
+// reaches another process that has taken the child's pid).
+struct Forwarding {
+  const FileDescriptor &signals;
+  FileDescriptor child;
+};
+
+// Sends the child the signal that is pending in `forwarding`. A child that
+// has exited but is not yet waited for takes it and ignores it.
+void Forward(const Forwarding &forwarding) {
+  signalfd_siginfo info = {};
+  absl::StatusOr<size_t> got =
+      BackingRead(forwarding.signals, &info, sizeof(info));
+  if (!got.ok() || *got != sizeof(info)) return;
+  syscalls::pidfd_send_signal(forwarding.child,
+                              static_cast<int>(info.ssi_signo))
+      .IgnoreError();
+}
+
 // The parent's two streams with the child: what is left of its input to send
 // (absent: none was asked for) and the output to read, each on the socket
 // whose other end the child has.
@@ -107,6 +140,8 @@ struct Streams {
   std::optional<std::string_view> input;
   bool reading;
   std::string &output;
+  // Where to send the signals of ProgramSetting::forwarded_signals, if any.
+  std::optional<Forwarding> forwarding;
 };
 
 // Sends what the socket takes of the input now, and ends the input (the child
@@ -164,6 +199,20 @@ absl::optional_ref<const FileDescriptor> Watched(bool active,
   return {};
 }
 
+// The signals to be polled, if there are any to forward.
+absl::optional_ref<const FileDescriptor> Signals(
+    const std::optional<Forwarding> &forwarding) {
+  if (!forwarding.has_value()) return {};
+  return forwarding->signals;
+}
+
+// Sends the child the signal that `entry`, the poll of the signals, found
+// pending.
+void ForwardIfReady(const std::optional<Forwarding> &forwarding,
+                    const syscalls::PollEntry &entry) {
+  if (forwarding.has_value() && entry.revents != 0) Forward(*forwarding);
+}
+
 // Sends the input and reads the output together, until both are done: one
 // that waited for the other would block when the child, as `cat` does, writes
 // before it has read it all. It waits for the sockets, with no time limit.
@@ -173,22 +222,62 @@ absl::Status Exchange(Streams &streams) {
     streams.input_socket.first.Close().IgnoreError();
   }
   while (streams.input.has_value() || streams.reading) {
-    std::array<syscalls::PollEntry, 2> entries{
+    // The entries' places in `entries`.
+    constexpr size_t kInput = 0;
+    constexpr size_t kOutput = 1;
+    constexpr size_t kSignals = 2;
+    std::array<syscalls::PollEntry, kSignals + 1> entries{
         {{.fd = Watched(streams.input.has_value(), streams.input_socket.first),
           .events = POLLOUT},
          {.fd = Watched(streams.reading, streams.output_socket.first),
-          .events = POLLIN}}};
+          .events = POLLIN},
+         {.fd = Signals(streams.forwarding), .events = POLLIN}}};
     absl::StatusOr<int> ready =
         syscalls::poll(entries, absl::InfiniteDuration());
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
     RETURN_IF_ERROR(ready.status());
-    if (streams.input.has_value() && entries[0].revents != 0) {
+    ForwardIfReady(streams.forwarding, entries[kSignals]);
+    if (streams.input.has_value() && entries[kInput].revents != 0) {
       RETURN_IF_ERROR(SendSome(streams, *streams.input));
     }
-    if (streams.reading && entries[1].revents != 0) {
+    if (streams.reading && entries[kOutput].revents != 0) {
       RETURN_IF_ERROR(ReadSome(streams));
     }
   }
+  return absl::OkStatus();
+}
+
+// Waits until the child has exited, sending it the signals that arrive, which
+// is all the waiting there is to a child that is waited for with waitpid. A
+// signal that arrives with the exit stays pending for the next child. Fails
+// when poll does; the caller then waits for the child without forwarding.
+absl::Status ForwardUntilExit(const Forwarding &forwarding) {
+  while (true) {
+    std::array<syscalls::PollEntry, 2> entries{
+        {{.fd = forwarding.child, .events = POLLIN},
+         {.fd = forwarding.signals, .events = POLLIN}}};
+    absl::StatusOr<int> ready =
+        syscalls::poll(entries, absl::InfiniteDuration());
+    if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
+    RETURN_IF_ERROR(ready.status());
+    if (entries[0].revents != 0) return absl::OkStatus();
+    Forward(forwarding);
+  }
+}
+
+// Sets up the forwarding of `setting`'s signals to `child`, if it has any. When
+// that fails the child is killed, not left to run unsignalled; the caller
+// still waits for it.
+absl::Status StartForwarding(int child, const ProgramSetting &setting,
+                             std::optional<Forwarding> &forwarding) {
+  if (setting.forwarded_signals == nullptr) return absl::OkStatus();
+  absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(child);
+  if (!pidfd.ok()) {
+    syscalls::kill(child, SIGKILL).IgnoreError();
+    return pidfd.status();
+  }
+  forwarding.emplace(Forwarding{.signals = *setting.forwarded_signals,
+                                .child = *std::move(pidfd)});
   return absl::OkStatus();
 }
 
@@ -220,12 +309,15 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   ProgramRun run;
   standard_input.second.Close().IgnoreError();
   pipe.second.Close().IgnoreError();
+  std::optional<Forwarding> forwarding;
+  absl::Status watched = StartForwarding(child, setting, forwarding);
   Streams streams{.input_socket = standard_input,
                   .output_socket = pipe,
                   .input = setting.input,
                   .reading = capture != Capture::kNothing,
-                  .output = run.output};
-  absl::Status exchanged = Exchange(streams);
+                  .output = run.output,
+                  .forwarding = std::move(forwarding)};
+  absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
   absl::Status read = absl::OkStatus();
   if (!exchanged.ok()) {
     read = exchanged;
@@ -236,6 +328,11 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     standard_input.first.Close().IgnoreError();
     run.output.clear();
   }
+  // Fails only when poll does; the child is then waited for unforwarded.
+  if (streams.forwarding.has_value()) {
+    ForwardUntilExit(*streams.forwarding).IgnoreError();
+  }
+
   while (true) {
     auto reaped = syscalls::waitpid(child, &run.wait_status, 0);
     if (reaped.ok()) break;

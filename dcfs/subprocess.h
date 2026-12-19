@@ -48,6 +48,13 @@ struct ProgramSetting {
   // has the caller's own. RunProgram sends it while it reads the output, so a
   // program that writes as it reads, as cat(1) does, never blocks both.
   std::optional<std::string_view> input;
+  // A signalfd(2) of signals the caller has blocked: RunProgram sends the
+  // child each one it reads, through a pidfd, so the caller ends as the child
+  // does. A blocked signal stays pending for the next child; one that comes
+  // as the child exits may reach it and go unheeded (exit_files runs before
+  // exit_notify). The child starts with no signal blocked. Null: the signals
+  // are the caller's own business. Why not a handler: row F1615.
+  const FileDescriptor *forwarded_signals = nullptr;
 };
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for

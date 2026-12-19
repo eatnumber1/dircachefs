@@ -68,6 +68,8 @@
 //test/qemu:kernel_facts_btrfs_dio_lib
 //test/qemu:kernel_facts_btrfs_subvol_lib
 //test/qemu:kernel_facts_clone_lib
+//dcfs:subprocess
+//dcfs:subprocess_test_bin
 //test/qemu:kernel_facts_lib
 //test/qemu:removed_test_lib
 //test/qemu:scsi_disks_test_bin

@@ -1011,6 +1011,7 @@ cc_binary(
         ":commit_subjects_lib",
         ":environment",
         ":process_runner",
+        "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status:status_macros",
@@ -1521,19 +1522,47 @@ cc_binary(
     ],
 )
 
+# What the driver's signal tests run in place of the Bazel gate.
+cc_binary(
+    name = "ci_signal_child",
+    testonly = 1,
+    srcs = ["ci_signal_child.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The command's exits over the real host: printed queries (0), a listing that
-# cannot run Bazel (1, the reason on standard error) and a workspace that
-# cannot be entered (1).
+# cannot run Bazel (1, the reason on standard error), a workspace that cannot
+# be entered (1), and a SIGINT or SIGTERM to the command, which its child gets.
 qemu_cc_test(
     name = "ci_test_driver_main_test",
     size = "small",
     srcs = ["ci_test_driver_main_test.cc"],
     cov_objects = [":ci_test_driver_static"],
-    data = [":ci_test_driver_static"],
+    data = [
+        ":ci_signal_child",
+        ":ci_test_driver_static",
+    ],
     deps = [
         ":command_runner",
         ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],

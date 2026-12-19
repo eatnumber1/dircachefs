@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_system_host.h"
 
+// sigset_t is attributed to this header, and SIGINT, SIGTERM and sigaddset(3)
+// to <signal.h>.
+#include <bits/types/sigset_t.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -41,8 +46,9 @@ absl::StatusOr<CiProcessResult> CiSystemHost::Run(
   (void)std::fflush(stderr);
   ASSIGN_OR_RETURN(
       ProgramRun run,
-      RunProgram(program, argv,
-                 capture_stdout ? Capture::kStdout : Capture::kNothing));
+      RunProgram(
+          program, argv, capture_stdout ? Capture::kStdout : Capture::kNothing,
+          {.forwarded_signals = signals_.has_value() ? &*signals_ : nullptr}));
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
   constexpr int kSignalStatusBase = 128;
@@ -127,6 +133,17 @@ absl::Status CiEnterWorkspace(const CiVariables &variables) {
     return absl::OkStatus();
   }
   return syscalls::chdir(workspace->second);
+}
+
+absl::Status CiForwardSignals(CiSystemHost &host) {
+  sigset_t forwarded;
+  sigemptyset(&forwarded);
+  sigaddset(&forwarded, SIGINT);
+  sigaddset(&forwarded, SIGTERM);
+  RETURN_IF_ERROR(syscalls::pthread_sigmask(SIG_BLOCK, forwarded));
+  ASSIGN_OR_RETURN(FileDescriptor signals, syscalls::signalfd(forwarded));
+  host.ForwardSignals(std::move(signals));
+  return absl::OkStatus();
 }
 
 }  // namespace dcfs

@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "tools/ci_test_driver.h"
 
 namespace dcfs {
@@ -34,7 +36,12 @@ class CiSystemHost : public CiHost {
   void Out(std::string_view text) override;
   void Err(std::string_view text) override;
 
+  // From now on Run sends its child the signals that `signals` (a signalfd
+  // whose signals the process has blocked) yields: dcfs/subprocess.h says how.
+  void ForwardSignals(FileDescriptor signals) { signals_ = std::move(signals); }
+
  private:
+  std::optional<FileDescriptor> signals_;
   std::string path_;
   std::string temporary_directory_;
 };
@@ -52,6 +59,14 @@ CiEnvironment CiEnvironmentFor(const CiVariables &variables);
 // the checkout's: goes to BUILD_WORKSPACE_DIRECTORY, which it sets, if there
 // is one.
 absl::Status CiEnterWorkspace(const CiVariables &variables);
+
+// Has `host` pass SIGINT and SIGTERM to the programs it runs. GitHub ends a
+// step that reaches its timeout by signalling only the step's own process
+// (SIGINT, SIGTERM, then SIGKILL), so the driver, which runs the Bazel gate,
+// must pass them on: else the gate and `bazel test` run on as orphans and hold
+// the Bazel server's lock. Blocks the two signals in the calling thread, so
+// it comes before any other thread starts.
+absl::Status CiForwardSignals(CiSystemHost &host);
 
 }  // namespace dcfs
 

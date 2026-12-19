@@ -30,11 +30,15 @@ int main(int argc, char **argv, char **envp) {
         absl::StrSplit(envp[i], absl::MaxSplits('=', 1));
     variables[std::string(entry.first)] = std::string(entry.second);
   }
-  if (absl::Status moved = dcfs::CiEnterWorkspace(variables); !moved.ok()) {
-    absl::FPrintF(stderr, "test.sh: %s\n", moved.ToString());
+  // A workspace it cannot enter, or signals it cannot pass on to the gate it
+  // runs, ends it before the driver runs.
+  dcfs::CiSystemHost host = dcfs::CiHostFor(variables);
+  absl::Status started = dcfs::CiEnterWorkspace(variables);
+  if (started.ok()) started = dcfs::CiForwardSignals(host);
+  if (!started.ok()) {
+    absl::FPrintF(stderr, "test.sh: %s\n", started.ToString());
     return 1;
   }
-  dcfs::CiSystemHost host = dcfs::CiHostFor(variables);
   std::vector<std::string> args(argv + 1, argv + argc);
   return dcfs::DriveCiTest(args, dcfs::CiEnvironmentFor(variables), host);
 }
