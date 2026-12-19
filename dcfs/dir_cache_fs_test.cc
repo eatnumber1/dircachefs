@@ -7488,6 +7488,51 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   EXPECT_THAT(Dirty(), Not(Contains(f)));
 }
 
+// What the kernel caches from dcfs never expires: every change comes through
+// dcfs, which drops what it changes (formal/kcache.tla's KernelServesCurrent,
+// MC_kcache.cfg, with nothing expiring). A name, a missing name and the
+// attributes of a file nobody writes are replied with the longest timeout
+// libfuse can send, ULONG_MAX seconds and 999999999 ns, its reply for an
+// infinite one (lib/fuse_lowlevel.c:calc_timeout_sec and calc_timeout_nsec,
+// libfuse 3.18.2), which the kernel never reaches
+// (test/qemu/guest/kernel_facts_test.cc's
+// TheLongestTimeoutIsNeverReached).
+TEST_F(DirCacheFSTest, NamesAndAttributesAreRepliedWithTheLongestTimeout) {
+  WriteFile(Path("f"));
+  Start();
+  const auto kLongest = std::make_tuple(std::numeric_limits<uint64_t>::max(),
+                                        uint32_t{999'999'999});
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(std::make_tuple(entry.entry_valid, entry.entry_valid_nsec),
+            kLongest);
+  EXPECT_EQ(std::make_tuple(entry.attr_valid, entry.attr_valid_nsec),
+            kLongest);
+
+  auto [negative, missing] = Lookup(kRootInode, "missing");
+  ASSERT_EQ(negative.error, 0);
+  ASSERT_EQ(missing.nodeid, 0u) << "a negative entry";
+  EXPECT_EQ(std::make_tuple(missing.entry_valid, missing.entry_valid_nsec),
+            kLongest);
+
+  struct fuse_getattr_in in = {};
+  std::string body;
+  AppendBytes(body, in);
+  Reply getattr = Send(FUSE_GETATTR, entry.nodeid, body);
+  ASSERT_EQ(getattr.error, 0);
+  struct fuse_attr_out out{};
+  ASSERT_GE(getattr.payload.size(), sizeof(out));
+  std::memcpy(&out, getattr.payload.data(), sizeof(out));
+  EXPECT_EQ(std::make_tuple(out.attr_valid, out.attr_valid_nsec), kLongest);
+
+  ASSERT_OK_AND_ASSIGN(auto listed, PlusEntries(kRootInode));
+  ASSERT_TRUE(listed.contains("f"));
+  const struct fuse_entry_out &plus = listed.at("f");
+  EXPECT_EQ(std::make_tuple(plus.entry_valid, plus.entry_valid_nsec),
+            kLongest);
+  EXPECT_EQ(std::make_tuple(plus.attr_valid, plus.attr_valid_nsec), kLongest);
+}
+
 // A writable MAP_SHARED mapping outlives its open (formal/kcache.tla's
 // unknown_until_forget): the kernel may store to the
 // file with no request until its last FORGET. Until then each attribute

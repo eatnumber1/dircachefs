@@ -72,6 +72,7 @@
 #include <cstring>
 #include <ctime>
 #include <future>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -134,6 +135,7 @@ using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::IsSupersetOf;
 using ::testing::Ne;
 using ::testing::Not;
 
@@ -2382,6 +2384,17 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
 constexpr std::string_view kRecordedFile = "f";
 // The file's node id (the root's is FUSE_ROOT_ID).
 constexpr uint64_t kRecordedFileNode = 2;
+// A name of the root the server answers with a negative entry, which the
+// kernel keeps (any other name but kRecordedFile is an ENOENT error, which
+// it does not: fs/fuse/dir.c:fuse_lookup).
+constexpr std::string_view kMissingName = "missing";
+// The timeout of every entry and attributes the server replies: dcfs's,
+// the longest libfuse sends, its reply for an infinite one
+// (lib/fuse_lowlevel.c:calc_timeout_sec and calc_timeout_nsec, libfuse
+// 3.18.2; dcfs/dir_cache_fs.cc:kKernelCacheTimeout), so the kernel asks again
+// for neither a name nor attributes.
+constexpr uint64_t kLongestSeconds = std::numeric_limits<uint64_t>::max();
+constexpr uint32_t kLongestNanoseconds = 999'999'999;
 // chosen: the usual modes of a directory and of a file.
 constexpr mode_t kRecordedRootMode = S_IFDIR | 0755;
 constexpr mode_t kRecordedFileMode = S_IFREG | 0644;
@@ -2524,6 +2537,14 @@ class RecordingFuseServer {
     return taken;
   }
 
+  // The LOOKUPs ("LOOKUP f") and GETATTRs ("GETATTR 1", of a node id) made
+  // since the last call, in order: what a walk or a stat asked. Not a
+  // failure when left untaken: every test's walks make some.
+  std::vector<std::string> TakeWalks() {
+    absl::MutexLock lock(mutex_);
+    return std::exchange(walks_, {});
+  }
+
  private:
   RecordingFuseServer(std::string mountpoint, FileDescriptor device,
                       RecordingGrants grants)
@@ -2540,6 +2561,11 @@ class RecordingFuseServer {
   bool HasCapability() {
     absl::MutexLock lock(mutex_);
     return capability_;
+  }
+
+  void RecordWalk(std::string record) {
+    absl::MutexLock lock(mutex_);
+    walks_.push_back(std::move(record));
   }
 
   // Records `what` of the request `header` for TakeChecked, with its uid.
@@ -2676,9 +2702,6 @@ class RecordingFuseServer {
   }
 
   void Answer(const fuse_in_header &header, std::span<const char> body) {
-    // chosen: an hour, longer than any test, so the kernel asks again for
-    // neither the name nor the attributes.
-    constexpr uint64_t kValidSeconds = 3600;
     switch (header.opcode) {
       case FUSE_INIT: {
         auto in = BodyAs<fuse_init_in>(body);
@@ -2697,17 +2720,23 @@ class RecordingFuseServer {
         return;
       }
       case FUSE_LOOKUP: {
-        std::string_view name(body.data(), body.size());
-        name = name.substr(0, name.find('\0'));
+        std::string_view name = NameAt(body);
+        RecordWalk(absl::StrCat("LOOKUP ", name));
+        fuse_entry_out out = {};
+        out.entry_valid = kLongestSeconds;
+        out.entry_valid_nsec = kLongestNanoseconds;
+        if (header.nodeid == FUSE_ROOT_ID && name == kMissingName) {
+          Reply(header, &out, sizeof(out));  // a negative entry: nodeid 0
+          return;
+        }
         if (header.nodeid != FUSE_ROOT_ID || name != kRecordedFile) {
           ReplyError(header, ENOENT);
           return;
         }
-        fuse_entry_out out = {};
         out.nodeid = kRecordedFileNode;
         out.generation = 1;
-        out.entry_valid = kValidSeconds;
-        out.attr_valid = kValidSeconds;
+        out.attr_valid = kLongestSeconds;
+        out.attr_valid_nsec = kLongestNanoseconds;
         out.attr = AttrOf(kRecordedFileNode);
         Reply(header, &out, sizeof(out));
         return;
@@ -2716,8 +2745,12 @@ class RecordingFuseServer {
         RecordChecked(header, SetattrRecord(BodyAs<fuse_setattr_in>(body)));
         [[fallthrough]];
       case FUSE_GETATTR: {
+        if (header.opcode == FUSE_GETATTR) {
+          RecordWalk(absl::StrCat("GETATTR ", header.nodeid));
+        }
         fuse_attr_out out = {};
-        out.attr_valid = kValidSeconds;
+        out.attr_valid = kLongestSeconds;
+        out.attr_valid_nsec = kLongestNanoseconds;
         out.attr = AttrOf(header.nodeid);
         Reply(header, &out, sizeof(out));
         return;
@@ -2873,6 +2906,7 @@ class RecordingFuseServer {
   absl::Mutex mutex_;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
   std::vector<std::string> checked_ ABSL_GUARDED_BY(mutex_);
+  std::vector<std::string> walks_ ABSL_GUARDED_BY(mutex_);
   bool capability_ ABSL_GUARDED_BY(mutex_) = false;
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
@@ -2987,6 +3021,33 @@ constexpr std::string_view kAsDcfsMounts = ",default_permissions";
 // Where `want` is in `records`, or records.size() if it is not.
 size_t IndexOf(const std::vector<std::string> &records, std::string_view want) {
   return static_cast<size_t>(absl::c_find(records, want) - records.begin());
+}
+
+// The longest timeout (kLongestSeconds and kLongestNanoseconds, what dcfs
+// replies) has not ended at the next walk: fs/fuse/dir.c:fuse_time_to_jiffies
+// gives kernel/time/time.c:timespec64_to_jiffies the seconds, which it
+// clamps from MAX_SEC_IN_JIFFIES up to about MAX_JIFFY_OFFSET jiffies
+// (include/linux/jiffies.h: 2^62 on a 64-bit kernel, centuries at any HZ),
+// and the expiry it stores, get_jiffies_64() plus that, stays ahead of now
+// for time_before64 (fuse_dentry_revalidate, fuse_update_get_attr; all
+// Linux v6.12 and v7.3-rc7). A conversion that wrapped would put it behind,
+// and the second stat of each name below would ask the server again.
+TEST(FuseTimeoutFactsTest, TheLongestTimeoutHasNotEndedAtTheNextWalk) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                       RecordingFuseServer::Mount(
+                           Path(TestTmp(), "longest_timeout"), kAsDcfsMounts));
+  std::string missing = server->InRoot(kMissingName);
+  ASSERT_THAT(syscalls::stat(server->File()), IsOk());
+  ASSERT_EQ(StatusToErrno(syscalls::stat(missing).status()), ENOENT);
+  EXPECT_THAT(server->TakeWalks(),
+              IsSupersetOf({absl::StrCat("LOOKUP ", kRecordedFile),
+                            absl::StrCat("LOOKUP ", kMissingName)}))
+      << "the first walks asked";
+
+  ASSERT_THAT(syscalls::stat(server->File()), IsOk());
+  ASSERT_EQ(StatusToErrno(syscalls::stat(missing).status()), ENOENT);
+  EXPECT_THAT(server->TakeWalks(), IsEmpty())
+      << "the second walks asked again";
 }
 
 TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {

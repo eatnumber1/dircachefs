@@ -149,6 +149,21 @@ TEST(SplitHelperOptionsTest, UnknownDcfsOptionNamesItself) {
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("dcfs.bogus")));
 }
 
+// How long the kernel keeps what it cached is no longer a setting (it never
+// expires), so an fstab line that still names one of the old timeouts is
+// refused as unknown, a usage error, and noticed.
+TEST(SplitHelperOptionsTest, TheRemovedTimeoutsAreUnknownOptions) {
+  for (const char *option :
+       {"dcfs.attr_timeout_sec=3600", "dcfs.entry_timeout_sec=3600"}) {
+    SCOPED_TRACE(option);
+    absl::StatusOr<HelperOptions> split = SplitHelperOptions(Strings{option});
+    EXPECT_THAT(split,
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat("Unknown option ", option))));
+    EXPECT_EQ(ExitStatusFor(split.status()), 1);
+  }
+}
+
 TEST(SplitHelperOptionsTest, FlagsKeepTheirValuesInOrder) {
   EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.entry_timeout_sec=2",
                                          "dcfs.attr_timeout_sec=0.5",
