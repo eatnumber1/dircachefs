@@ -3226,7 +3226,8 @@ handlers), as do an external unmount and a failed fsync of the cache's
 WAL. Then, in order (`RunDaemon`):
 
 1. end the FUSE connection, so that no request can come any more (a
-   caller of the mount gets `ENOTCONN`); remove the signal handlers and
+   caller of the mount that needs the daemon gets `ENOTCONN`; what the
+   kernel cached still answers, below); remove the signal handlers and
    destroy the session (`DirCacheFS::Destroy`, which joins the helper
    thread). dcfs does not unmount (below): the mount stays, dead, until
    the administrator's `umount`, said at INFO, or at ERROR if dcfs never
@@ -3244,7 +3245,11 @@ WAL. Then, in order (`RunDaemon`):
    process.
 
 A dead FUSE mount, after a crash or a signal, stays in place and must be
-unmounted before dcfs can start again at that mount point.
+unmounted before dcfs can start again at that mount point. The kernel keeps
+answering what it cached (dcfs's timeouts never end): names, missing names,
+attributes, and reads of files opened before; what needs the daemon (a new
+name, an open, a listing, `statfs`) gets `ENOTCONN`
+(`kernel_facts_dead_mount_test`, `DeadMountFactsTest`).
 
 <!-- rules: dcfs-never-unmounts -->
 

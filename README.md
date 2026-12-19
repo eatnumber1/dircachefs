@@ -932,11 +932,17 @@ with `ESTALE`; a nodeid handed out again gets a fresh random generation,
 so an old handle resolves to a different file only with probability 2^-32
 (docs/design.md, "Generations").
 
-After a crash the dead FUSE mount stays in place, and accessing it fails
-with `ENOTCONN`. Unmount it (`umount -l <mountpoint>`) before mounting dcfs
-there again; `mount.dcfs` does not do this for you. When dcfs is mounted over
-its own source this is mandatory, since dcfs would otherwise try to open the
-dead mount as its source.
+After a crash the dead FUSE mount stays in place. Because dcfs's timeouts
+never end, the kernel keeps answering what it had cached: a name it knew,
+its attributes, a name it knew was missing, and reads through a file opened
+before the crash. Everything that needs the daemon (a name it never saw, an
+open, a directory listing, `statfs`) fails with `ENOTCONN`
+(`DeadMountFactsTest` in `kernel_facts_dead_mount_test`). Unmount the dead
+mount (`umount -l <mountpoint>`) and mount dcfs again; the next start
+looks for files the dead mount still holds open for writing
+([Limitations](#limitations) says when it cannot). `mount.dcfs` does not unmount
+it for you. When dcfs is mounted over its own source this is mandatory, since
+dcfs would otherwise try to open the dead mount as its source.
 
 Only one dcfs may use a cache database at a time: dcfs takes an exclusive
 lock on it at startup and refuses to start if another process holds it.
