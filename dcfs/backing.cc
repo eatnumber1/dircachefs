@@ -1107,6 +1107,12 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
     time_differs(STATX_ATIME, "atime", cached.times->atime, raw.atime);
   }
   if (diffs.empty()) return absl::OkStatus();
+  // A mountpoint's directory changes below its mount by design
+  // (Context::mountpoints): its attributes are adopted, with no warning and
+  // nothing else marked, since dcfs serves nothing of it.
+  if (ctx.mountpoints.Covers(id)) {
+    return ctx.db.Transaction([&] { return WriteAttrs(ctx, id, fresh); });
+  }
 
   bool is_dir = S_ISDIR(fresh.stx_mode);
   bool relist = is_dir && (mtime_differs || ctime_differs);

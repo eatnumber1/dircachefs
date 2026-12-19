@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
@@ -102,6 +103,26 @@ enum class AtimePolicy {
   kNever,     // noatime
 };
 
+// dcfs.mountpoints (README "Binding a raw directory over its name"): names
+// of SOURCE's root that a mount (an administrator's bind) is expected to
+// cover, and the nodeids dcfs found at them in this run, each with its name.
+// dcfs serves such a name as an empty directory of its own, refuses every
+// change at or below it (EROFS), and never lists, relists or pins what is
+// there; the cached rows below it are forgotten when it is first found in a
+// run (ForgetBelow). With the mount in place no request reaches it.
+struct MountpointNames {
+  absl::flat_hash_set<std::string> names;
+  absl::flat_hash_map<int64_t, std::string> ids;
+
+  // Records that `id` is at `name` in SOURCE's root, if that name is a
+  // mountpoint (NoteMountpoint, once what is cached below it is
+  // forgotten). Callers pass only names of the root.
+  void NoteInRoot(std::string_view name, int64_t id) {
+    if (names.contains(name)) ids.insert_or_assign(id, std::string(name));
+  }
+  bool Covers(int64_t id) const { return ids.contains(id); }
+};
+
 // Everything a dcfs operation may touch, passed explicitly as the first
 // argument of every cache/backing-layer call instead of living in globals.
 // Keeping it explicit means there is exactly one place per thread (later:
@@ -175,6 +196,8 @@ struct Context {
   // from the cache (LookupOrPopulate). The default is what a
   // Context nothing has initialised has.
   size_t name_max = NAME_MAX;
+  // dcfs.mountpoints' names, and the nodeids found at them.
+  MountpointNames mountpoints;
   // The protocol events (dcfs/protocol_events.h): records nothing in
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.

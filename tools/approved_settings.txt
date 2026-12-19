@@ -71,6 +71,7 @@ option dcfs.cache_db | russ, 2026-12-10 | the path of the cache database
 option dcfs.cache_dir | russ, 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
 option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
 option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount option through, any of libfuse's
+option dcfs.mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
 option dcfs.attr_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag attr_timeout_sec
 option dcfs.entry_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag entry_timeout_sec
 option dcfs.sync_interval_sec | unreviewed, seeded 2026-12-10 | sets the flag sync_interval_sec

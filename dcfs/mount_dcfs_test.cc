@@ -222,6 +222,27 @@ TEST(SplitHelperOptionsTest, FuseOptAccumulates) {
                                  ElementsAre("max_read=65536", "suid"))));
 }
 
+TEST(SplitHelperOptionsTest, MountpointsAccumulate) {
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.mountpoints=.snapraid",
+                                         "dcfs.mountpoints=snapraid-ignore"}),
+              IsOkAndHolds(Field(&HelperOptions::mountpoints,
+                                 ElementsAre(".snapraid", "snapraid-ignore"))));
+}
+
+// A mountpoint is one name of SOURCE's root: no path, nothing that is not
+// a name there.
+TEST(SplitHelperOptionsTest, AMountpointIsANameOfTheRoot) {
+  for (std::string_view bad :
+       {"dcfs.mountpoints", "dcfs.mountpoints=",
+        "dcfs.mountpoints=/srv/raw/.snapraid", "dcfs.mountpoints=a/b",
+        "dcfs.mountpoints=.", "dcfs.mountpoints=..", "dcfs.mountpoints=a/"}) {
+    EXPECT_THAT(SplitHelperOptions(Strings{std::string(bad)}),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("a name in SOURCE's root")))
+        << bad;
+  }
+}
+
 TEST(SplitHelperOptionsTest, CacheDb) {
   EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db=/cache/a.db"}),
               IsOkAndHolds(Field(&HelperOptions::cache_db,

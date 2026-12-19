@@ -71,6 +71,22 @@
 (*    subvolumes, a snapshot's placeholder and nested subvolumes are not  *)
 (*    modelled.                                                            *)
 (*                                                                         *)
+(* A mountpoint (dcfs.mountpoints: a name of SOURCE's root that a mount  *)
+(* is expected to cover; README "Binding a raw directory over its name")  *)
+(* is never pinned: its LOOKUP and GETATTR are answered with an empty      *)
+(* directory of dcfs's own (DirCacheFS::MountpointEntry), whose fixed      *)
+(* attributes are not the subvolume's, so no reply here carries any; its  *)
+(* contents are never listed. A deleted subvolume there is then never     *)
+(* held (MountpointsNeverPinned), and no reply carries its attributes     *)
+(* unpinned (AttrsLive). Names below a mountpoint (BelowMountpoint: the   *)
+(* snapshots SnapRAID keeps in a plain `.snapraid`) are never probed or   *)
+(* looked up: dcfs answers the mountpoint's listing and its lookups       *)
+(* empty, never from the backing (DirCacheFS::ServeMountpoint), so none   *)
+(* is pinned (NothingBelowPinned). A cache built before the option holds *)
+(* their rows (Init, with dcfs stopped); the start with the option        *)
+(* forgets them (Start; NoteMountpoint, ForgetBelow), so that an NFS      *)
+(* handle of one (DecodeBelow) finds none.                                *)
+(*                                                                         *)
 (* The Bug* constants put back the code before slice S5d, or a change the *)
 (* properties must catch; every real configuration sets them FALSE.       *)
 (***************************************************************************)
@@ -83,6 +99,8 @@ CONSTANTS
     MaxWrites,     \* bound on the writes inside each subvolume
     MaxLookups,    \* bound on the kernel's lookup count of a nodeid
     MaxStops,      \* bound on DESTROYs and crashes
+    Mountpoints,   \* the names dcfs.mountpoints names, a subset of SubNames
+    BelowMountpoint, \* the names below a mountpoint's directory
     BugAttrsFromRow,       \* replies carry the row's attributes (no pin)
     BugPinDroppedAtForget, \* the last FORGET drops the pin (the code
                            \* before F1549)
@@ -90,13 +108,25 @@ CONSTANTS
     BugNoSweep,            \* nothing drops the pin of a deleted subvolume
                            \* whose row is gone (no request names it: the
                            \* kernel forgot it)
-    BugNoLivenessCheck     \* a pin answers with no check that its root
+    BugNoLivenessCheck,    \* a pin answers with no check that its root
                            \* lives (the code before russ's "Check on
                            \* each stat", 2026-12-15)
+    BugMountpointPinned,   \* a mountpoint's LOOKUP pins its root, as any
+                           \* stub's does
+    BugMountpointServed,   \* a GETATTR of a mountpoint's nodeid is answered
+                           \* with the subvolume's attributes from its row
+                           \* (no pin), not dcfs's empty directory
+    BugListsBelow,         \* a mountpoint's listing and lookups are read
+                           \* from the backing, as any directory's
+    BugNoForgetBelow       \* the start keeps the rows cached below a
+                           \* mountpoint (no ForgetBelow)
 
 None == "none"
 
 ASSUME /\ SubNames = 1..Cardinality(SubNames)
+       /\ Mountpoints \subseteq SubNames
+       /\ BelowMountpoint \subseteq SubNames
+       /\ Mountpoints \cap BelowMountpoint = {}
        /\ Cardinality(SubNames) <= Cardinality(Subvols)
 
 \* The subvolumes at the start, one per name.
@@ -143,11 +173,16 @@ Init ==
                  IF \E m \in SubNames : InitAt[m] = s THEN "alive"
                  ELSE "unborn"]
     /\ attrs = [s \in Subvols |-> 0]
-    /\ row = [m \in SubNames |-> NoRow]
+    \* Below a mountpoint: the rows a cache built before the option holds
+    \* (a listing of the directory then); dcfs is stopped, so that its
+    \* start with the option comes first.
+    /\ row = [m \in SubNames |->
+                IF m \in BelowMountpoint THEN [s |-> InitAt[m], a |-> 0]
+                ELSE NoRow]
     /\ k = [s \in Subvols |-> 0]
     /\ pin = [s \in Subvols |-> FALSE]
     /\ opened = [s \in Subvols |-> FALSE]
-    /\ run = "up"
+    /\ run = IF BelowMountpoint = {} THEN "up" ELSE "down"
     /\ stops = 0
     /\ stale = FALSE /\ unlisted = FALSE /\ dead = FALSE
 
@@ -190,26 +225,53 @@ StubReply(s, m) ==
 \* A probe of name m (PopulateDirectory, ResolveName: SetRefused):
 \* its row records what is there now; a name that holds no subvolume any
 \* more loses it (schema.sql's dentries_unrefused, dentries_refused_deleted).
+\* Never below a mountpoint (BugListsBelow: as anywhere).
+Reached(m) == m \notin BelowMountpoint \/ BugListsBelow
+
 Probe(m) ==
-    /\ Up
+    /\ Up /\ Reached(m)
     /\ row' = [row EXCEPT ![m] = IF at[m] = None THEN NoRow
                                   ELSE [s |-> at[m], a |-> attrs[at[m]]]]
     /\ UNCHANGED <<at, life, attrs, k, pin, opened, run, stops, stale, unlisted,
                    dead>>
 
 \* LOOKUP of name m cached as refused, or its READDIRPLUS entry: the stub
-\* of its row's subvolume, handed out (ReplyEntry, Readdirplus).
+\* of its row's subvolume, handed out (ReplyEntry, Readdirplus). A
+\* mountpoint's is dcfs's empty directory, which carries none of the
+\* subvolume's attributes, and nothing is pinned
+\* (DirCacheFS::MountpointEntry). BugMountpointPinned: as any stub's.
 Lookup(m) ==
-    /\ Up /\ row[m].s # None /\ k[row[m].s] < MaxLookups
+    /\ Up /\ Reached(m) /\ row[m].s # None /\ k[row[m].s] < MaxLookups
+    /\ IF m \in Mountpoints /\ ~BugMountpointPinned
+       THEN UNCHANGED <<pin, opened, stale, unlisted, dead>>
+       ELSE StubReply(row[m].s, m)
+    /\ k' = [k EXCEPT ![row[m].s] = @ + 1]
+    /\ UNCHANGED <<at, life, attrs, row, run, stops>>
+
+\* An NFS client's handle of the stub at name m below a mountpoint, which
+\* the kernel decodes by its nodeid (LOOKUP of "." in it: SubvolumeEntry),
+\* not through the mountpoint's listing: answered from the stub's row, as
+\* any stub's LOOKUP. Elsewhere Lookup covers it.
+DecodeBelow(m) ==
+    /\ Up /\ m \in BelowMountpoint
+    /\ row[m].s # None /\ k[row[m].s] < MaxLookups
     /\ StubReply(row[m].s, m)
     /\ k' = [k EXCEPT ![row[m].s] = @ + 1]
     /\ UNCHANGED <<at, life, attrs, row, run, stops>>
 
 \* GETATTR of a stub the kernel holds (Getattr, EntryFor): ESTALE once no
 \* row names it, and its pin goes. BugPinWithoutRow answers from the pin.
+\* A mountpoint's: dcfs's empty directory, none of the subvolume's
+\* attributes (DirCacheFS::ServeMountpoint); BugMountpointServed answers
+\* the subvolume's from the row, as a stub without its pin would.
 Getattr(s) ==
     /\ Up /\ k[s] > 0
-    /\ IF Listed(s)
+    /\ IF \E m \in Mountpoints : row[m].s = s
+       THEN IF BugMountpointServed
+            THEN /\ \E m \in Mountpoints : row[m].s = s /\ Served(s, row[m].a)
+                 /\ UNCHANGED <<pin, opened>>
+            ELSE UNCHANGED <<pin, opened, stale, unlisted, dead>>
+       ELSE IF Listed(s)
        THEN \E m \in SubNames : row[m].s = s /\ StubReply(s, m)
        ELSE IF BugPinWithoutRow /\ pin[s]
        THEN Served(s, attrs[s]) /\ UNCHANGED <<pin, opened>>
@@ -263,9 +325,14 @@ Stop ==
     /\ opened' = [s \in Subvols |-> FALSE]
     /\ UNCHANGED <<at, life, attrs, row, stale, unlisted, dead>>
 
+\* The start forgets the rows below each mountpoint before it serves
+\* (NoteMountpoint, ForgetBelow); BugNoForgetBelow keeps them.
 Start ==
     /\ run = "down" /\ run' = "up"
-    /\ UNCHANGED <<at, life, attrs, row, k, pin, opened, stops, stale,
+    /\ row' = [m \in SubNames |->
+                 IF m \in BelowMountpoint /\ ~BugNoForgetBelow THEN NoRow
+                 ELSE row[m]]
+    /\ UNCHANGED <<at, life, attrs, k, pin, opened, stops, stale,
                    unlisted, dead>>
 
 -----------------------------------------------------------------------------
@@ -300,6 +367,7 @@ Make(m) ==
 
 Next ==
     \/ \E m \in SubNames : Probe(m) \/ Lookup(m) \/ Delete(m) \/ Make(m)
+                           \/ DecodeBelow(m)
     \/ \E s \in Subvols : Getattr(s) \/ StaleCheck(s) \/ Sweep(s)
                           \/ Write(s)
     \/ \E s \in Subvols, n \in 1..MaxLookups : Forget(s, n)
@@ -322,6 +390,16 @@ AttrsLive == ~stale
 \* stat after the host evicted the inode reads no disk. At most one pin
 \* per subvolume dcfs has pinned (a function of the subvolume).
 PinsKept == \A s \in Subvols : opened[s] => pin[s]
+
+\* A mountpoint's subvolume is never pinned, so deleting it frees it at
+\* once, whatever dcfs was asked while its mount was missing.
+MountpointsNeverPinned ==
+    \A m \in Mountpoints : \A s \in Subvols : at[m] = s => ~pin[s]
+
+\* Nothing below a mountpoint is pinned: a snapshot SnapRAID deletes there
+\* is freed at once.
+NothingBelowPinned ==
+    \A m \in BelowMountpoint : \A s \in Subvols : at[m] = s => ~pin[s]
 
 \* Once a listing found a subvolume gone (its row dropped), no reply
 \* answers for it: the kernel's references to it get ESTALE.

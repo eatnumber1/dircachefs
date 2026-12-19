@@ -203,6 +203,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_spinup_recover_forgets_clean_test": "small",  # 253
     "known_bug_spinup_sync_without_due_test": "small",  # 3
     "known_bug_subvol_pins_attrs_from_row_test": "small",  # 20
+    "known_bug_subvol_pins_lists_below_test": "small",
+    "known_bug_subvol_pins_mountpoint_pinned_test": "small",
+    "known_bug_subvol_pins_mountpoint_served_test": "small",
+    "known_bug_subvol_pins_no_forget_below_test": "small",
     "known_bug_subvol_pins_no_liveness_check_test": "small",  # 7
     "known_bug_subvol_pins_no_sweep_test": "small",  # 696
     "known_bug_subvol_pins_pin_dropped_at_forget_test": "small",  # 18

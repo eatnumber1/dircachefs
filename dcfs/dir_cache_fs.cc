@@ -1066,6 +1066,126 @@ void DirCacheFS::SettlePlaceholder(InodeId id) {
   placeholders_.erase(id);
 }
 
+namespace {
+
+// A mountpoint's mode bits (MountpointEntry): what mkdir(1) by root makes
+// with the usual umask 022.
+constexpr mode_t kMountpointMode = 0755;
+
+}  // namespace
+
+std::optional<std::string> DirCacheFS::MountpointOf(
+    const ProtocolRequest &request) const {
+  const MountpointNames &mountpoints = ctx_.mountpoints;
+  if (mountpoints.names.empty()) return std::nullopt;
+  for (Ino id : {request.ino, request.newparent}) {
+    if (auto it = mountpoints.ids.find(id); it != mountpoints.ids.end()) {
+      return it->second;
+    }
+  }
+  // The name itself, but its LOOKUP (served as any name's, EntryFor
+  // answering): removed, renamed, or made again.
+  if (request.ino == kRootInode && request.op != Op::kLookup &&
+      mountpoints.names.contains(request.name)) {
+    return std::string(request.name);
+  }
+  if (request.newparent == kRootInode &&
+      mountpoints.names.contains(request.newname)) {
+    return std::string(request.newname);
+  }
+  return std::nullopt;
+}
+
+absl::StatusOr<fuse_entry_param> DirCacheFS::MountpointEntry(InodeId id) {
+  fuse_entry_param entry{};
+  entry.ino = static_cast<fuse_ino_t>(id);
+  // Its own, from its row: the identity NFS handles carry. A stub's are
+  // derived from its subvolume; never its pin's (it is never pinned:
+  // formal/subvol_pins.tla, MountpointsNeverPinned).
+  if (IsStub(id)) {
+    ASSIGN_OR_RETURN(SubvolumeRow stub, GetSubvolume(ctx_, id));
+    entry.generation = stub.attr.fuse_gen;
+    entry.attr.st_ino = static_cast<ino_t>(id);
+  } else {
+    ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+    entry.generation = row.fuse_gen;
+    entry.attr.st_ino = row.backing_ino;
+  }
+  // An empty directory of dcfs's own, the same whatever the directory under
+  // it holds or how it changes (russ, 2026-12-18: "Empty dir, refuse
+  // changes"): root's, mode 0755, as a mkdir by root makes, two links (an
+  // empty directory's), and its times the epoch, so that nobody takes them
+  // for the backing's.
+  entry.attr.st_mode = S_IFDIR | kMountpointMode;
+  entry.attr.st_nlink = 2;
+  entry.attr_timeout = absl::ToDoubleSeconds(opts_.attr_timeout);
+  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  return entry;
+}
+
+absl::Status DirCacheFS::ServeMountpoint(
+    FuseRequest &req, const ProtocolRequest &request, std::string_view name,
+    absl::FunctionRef<absl::Status()> handler) {
+  // INFO, once per name per run (russ, 2026-12-18: "INFO, once per name per
+  // run"): systemd's check that a mount point is empty, before it mounts
+  // the bind, reaches dcfs at every boot, so the line says what is known,
+  // not that the mount is missing.
+  if (mountpoints_logged_.insert(std::string(name)).second) {
+    LOG(INFO) << "a request (" << request << ") reached mountpoint "
+              << EscapeBytes(name)
+              << " before anything was mounted over it; served an empty "
+                 "directory, changes refused (systemd checks a mount point "
+                 "this way before mounting over it; see README, \"Binding a "
+                 "raw directory over its name\"); later requests on it are "
+                 "not logged";
+  }
+  InodeId id = static_cast<InodeId>(request.ino);
+  switch (request.op) {
+    // Their handlers answer a mountpoint themselves (an empty listing, no
+    // xattrs), or read nothing of it (STATFS: its filesystem's).
+    case Op::kOpendir:
+    case Op::kReaddir:
+    case Op::kReaddirplus:
+    case Op::kReleasedir:
+    case Op::kRelease:
+    case Op::kListxattr:
+    case Op::kStatfs:
+      return handler();
+    case Op::kLookup: {
+      // Inside an empty directory: its "." and "..", nothing else.
+      if (request.name == ".") {
+        ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(id));
+        return ReplyEntry(req, entry);
+      }
+      if (request.name == "..") {
+        ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(kRootInode));
+        return ReplyEntry(req, entry);
+      }
+      return req.ReplyErrno(ENOENT);
+    }
+    case Op::kGetattr: {
+      ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(id));
+      return req.ReplyAttr(entry.attr, opts_.attr_timeout);
+    }
+    case Op::kGetxattr:
+      return req.ReplyErrno(ENODATA);
+    case Op::kReadlink:
+      return req.ReplyErrno(EINVAL);
+    case Op::kIoctl:
+      return req.ReplyErrno(ENOTTY);
+    case Op::kFsyncdir:
+    case Op::kFsync:
+    case Op::kFlush:
+      return req.ReplyErrno(0);
+    default:
+      // A change at or below it (russ, 2026-12-18: "Empty dir, refuse
+      // changes"). EROFS: it cannot be changed here, which no permission
+      // would allow either; EACCES would send the caller after its
+      // permissions.
+      return req.ReplyErrno(EROFS);
+  }
+}
+
 absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                                     std::string_view op, int err) {
   // A stub whose row is gone (its dentry relisted, or recovered) is a stale
@@ -1091,6 +1211,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::EntryFor(
     InodeId id, std::optional<InterruptionPoint> interruption_point) {
+  if (ctx_.mountpoints.Covers(id)) return MountpointEntry(id);
   if (IsStub(id)) return StubEntry(id);
   ASSIGN_OR_RETURN(CachedAttr attr, RequireAttr(id));
   return EntryForAttr(id, attr, interruption_point);
@@ -1801,6 +1922,11 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
   // the one the kernel holds only once its reply reaches the kernel: a
   // failed lookup leaves the held one, as btrfs does.
   if (IsPlaceholderStub(result.id)) remaking_placeholder_ = result.id;
+  // A mountpoint's name (the mount's path walk looks it up): its empty
+  // directory (EntryFor).
+  if (parent == kRootInode) {
+    RETURN_IF_ERROR(NoteMountpoint(ctx_, name, result.id));
+  }
   absl::Cleanup remade = [&] {
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
@@ -3171,6 +3297,8 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, fuse_ino_t ino, int datasync,
 absl::Status DirCacheFS::Opendir(FuseRequest &req, fuse_ino_t ino,
                                  fuse_file_info &fi) {
   InodeId id = static_cast<InodeId>(ino);
+  // A mountpoint opens with nothing behind it (Readdir lists it empty).
+  if (ctx_.mountpoints.Covers(id)) return req.ReplyOpen(fi);
   // Listing a stub is looking inside the boundary.
   if (IsStub(id)) return RefuseStub(req, id, "opendir");
   // A removed directory can still be opened (by a process whose working
@@ -3381,9 +3509,16 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
   for (const Listed &e : listed) {
     std::optional<InterruptionPoint> point =
         OnceListingHasEntries(entries, kRefresh);
+    // Before its entry: a mountpoint's is its empty directory.
+    if (dir == kRootInode) {
+      RETURN_IF_ERROR(NoteMountpoint(ctx_, e.name, e.child));
+    }
     absl::StatusOr<fuse_entry_param> entry =
-        e.attr.has_value() ? EntryForAttr(e.child, *e.attr, point)
-                           : EntryFor(e.child, point);
+        [&]() -> absl::StatusOr<fuse_entry_param> {
+      if (ctx_.mountpoints.Covers(e.child)) return MountpointEntry(e.child);
+      if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);
+      return EntryFor(e.child, point);
+    }();
     // A stub whose name no longer holds its subvolume (PinBoundary
     // marked the name unknown, so the next lookup probes it): listed as
     // READDIR lists it, from its row, with nodeid 0, which the kernel links
@@ -3406,6 +3541,24 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
 absl::Status DirCacheFS::Readdir(FuseRequest &req, fuse_ino_t ino, size_t size,
                                  off_t off, fuse_file_info &fi) {
   InodeId dir = static_cast<InodeId>(ino);
+  if (ctx_.mountpoints.Covers(dir)) {
+    // Its "." and "..", as an empty directory lists, with the inode
+    // numbers a stat of each shows (MountpointEntry; SOURCE's root's, as
+    // any listing's DotStat).
+    std::vector<FuseDirEntry> entries;
+    if (off < 1) {
+      ASSIGN_OR_RETURN(fuse_entry_param self, MountpointEntry(dir));
+      entries.push_back(
+          {.name = ".",
+           .stbuf = {.st_ino = self.attr.st_ino, .st_mode = S_IFDIR},
+           .off = 1});
+    }
+    if (off < 2) {
+      ASSIGN_OR_RETURN(CachedAttr root, RequireAttr(kRootInode));
+      entries.push_back({.name = "..", .stbuf = DotStat(root), .off = 2});
+    }
+    return req.ReplyDirs(entries, size);
+  }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdir");
   size_t used = 0;
   if (off < 1) used += DirEntrySize(".");
@@ -3431,6 +3584,21 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
                                      size_t size, off_t off,
                                      fuse_file_info &fi) {
   InodeId dir = static_cast<InodeId>(ino);
+  if (ctx_.mountpoints.Covers(dir)) {
+    // Its "." and "..", as an empty directory lists; the kernel links
+    // neither (fs/fuse/readdir.c:fuse_direntplus_link, Linux v6.18), so no
+    // lookup is counted.
+    std::vector<FuseDirEntryPlus> entries;
+    if (off < 1) {
+      ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(dir));
+      entries.push_back({.name = ".", .entry = entry, .off = 1});
+    }
+    if (off < 2) {
+      ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(kRootInode));
+      entries.push_back({.name = "..", .entry = entry, .off = 2});
+    }
+    return req.ReplyDirsPlus(entries, size);
+  }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdirplus");
   size_t used = 0;
   if (off < 1) used += DirEntryPlusSize(".");
@@ -3742,8 +3910,8 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   // "not found" outcome of its own to conflate it with).
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
   std::optional<std::vector<std::string>> names;
-  if (IsStub(id)) {
-    names.emplace();  // None (see Getxattr).
+  if (IsStub(id) || ctx_.mountpoints.Covers(id)) {
+    names.emplace();  // None (see Getxattr; a mountpoint's empty directory).
   } else if (auto it = removed_.find(id); it != removed_.end()) {
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("ListXattrsFdSized");

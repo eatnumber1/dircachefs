@@ -2511,11 +2511,27 @@ tlc_test(
     spec = "subvol_pins.tla",
 )
 
+# With a name a mountpoint (dcfs.mountpoints) and one below it: neither
+# pinned, and the subvolume's attributes never answered. Every invariant,
+# MountpointsNeverPinned and NothingBelowPinned; under a minute.
+tlc_test(
+    name = "subvol_pins_mountpoints_test",
+    resources = "default",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_subvol_pins_mountpoints.cfg",
+    spec = "subvol_pins.tla",
+)
+
 # Its known bugs: the code before slice S5d (the row's attributes), a pin
 # that answers with no liveness check, and two ways to get the pin's
 # lifetime wrong.
 SUBVOL_PINS_KNOWN_BUGS = {
     "subvol_pins_attrs_from_row": "Invariant AttrsLive is violated",
+    "subvol_pins_lists_below": "Invariant NothingBelowPinned is violated",
+    "subvol_pins_mountpoint_pinned": "Invariant MountpointsNeverPinned is violated",
+    "subvol_pins_no_forget_below": "Invariant NothingBelowPinned is violated",
+    "subvol_pins_mountpoint_served": "Invariant AttrsLive is violated",
     "subvol_pins_no_liveness_check": "Invariant DeadNotServed is violated",
     "subvol_pins_no_sweep": "Temporal properties were violated",
     "subvol_pins_pin_dropped_at_forget": "Invariant PinsKept is violated",

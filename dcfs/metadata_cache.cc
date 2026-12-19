@@ -1478,6 +1478,90 @@ absl::Status DeleteInode(Context &ctx, InodeId id,
   return InvalidateInodeThen(ctx, id, deleted);
 }
 
+absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir) {
+  // Every row a name below `dir` leads to, depth first; an inode reached
+  // twice (a hard link inside) is taken once. Read before the transaction
+  // that forgets them: dcfs serves one request at a time, and this runs
+  // before serving or inside a request, so nothing changes them between.
+  std::vector<InodeId> to_visit = {dir};
+  std::vector<InodeId> below;
+  absl::flat_hash_set<InodeId> seen = {dir};
+  std::vector<std::string> names_of_dir;
+  while (!to_visit.empty()) {
+    InodeId at = to_visit.back();
+    to_visit.pop_back();
+    std::vector<std::string> names;
+    ASSIGN_OR_RETURN(Statement * stmt,
+                     Query(ctx, kSqlSelectDentryNamesInParent, at));
+    RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+      names.push_back(row.Column<std::string>(0));
+      return absl::OkStatus();
+    }));
+    for (const std::string &name : names) {
+      ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, at, name));
+      if (found.kind == LookupResult::Kind::kFound &&
+          seen.insert(found.id).second) {
+        below.push_back(found.id);
+        to_visit.push_back(found.id);
+      }
+    }
+    if (at == dir) names_of_dir = std::move(names);
+  }
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    // Each row with what hangs from it (InvalidateInode); a name elsewhere
+    // that led to one (a hard link out) becomes unknown, never absent.
+    for (InodeId id : below) RETURN_IF_ERROR(InvalidateInode(ctx, id));
+    // `dir`'s own names (a refused one's stub row with it: schema.sql's
+    // dentries_refused_deleted), and its listing incomplete: what is below
+    // is unknown, never absent.
+    for (const std::string &name : names_of_dir) {
+      RETURN_IF_ERROR(Execute(ctx, kSqlDeleteDentry, dir, Blob(name)).status());
+    }
+    return Execute(ctx, kSqlMarkIncomplete, dir).status();
+  }));
+  return static_cast<int64_t>(below.size() + names_of_dir.size());
+}
+
+absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id) {
+  // 0: a refused name whose listing could not record its stub
+  // (LookupResult::id), which no request can name. SOURCE's root is no
+  // name in it.
+  if (id == 0 || id == kRootInode || !ctx.mountpoints.names.contains(name) ||
+      ctx.mountpoints.Covers(id)) {
+    return absl::OkStatus();
+  }
+  // A stub has nothing cached below it. Noted only once forgotten: a
+  // failed forgetting is tried again at the next note of the name.
+  if (!IsStub(id)) {
+    ASSIGN_OR_RETURN(int64_t forgotten, ForgetBelow(ctx, id));
+    if (forgotten > 0) {
+      LOG(INFO) << "dcfs.mountpoints: forgot " << forgotten
+                << " cached rows below " << EscapeBytes(name)
+                << " (NFS handles of them now get ESTALE)";
+    }
+  }
+  ctx.mountpoints.NoteInRoot(name, id);
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
+    Context &ctx, const FileHandle &handle, uint64_t backing_gen,
+    const struct statx &stx) {
+  ASSIGN_OR_RETURN(MatchingRows rows,
+                   FindMatchingRows(ctx, handle.device.Serialize(), stx.stx_ino,
+                                    handle, backing_gen, stx));
+  if (!rows.existing.has_value()) return std::nullopt;
+  return rows.existing->id;
+}
+
+absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(
+        Execute(ctx, kSqlDeleteDentry, parent, Blob(name)).status());
+    return Execute(ctx, kSqlMarkIncomplete, parent).status();
+  });
+}
+
 absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
                            std::optional<InodeId> parent,
                            std::optional<std::string> boundary_name) {

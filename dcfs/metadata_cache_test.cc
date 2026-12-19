@@ -50,6 +50,7 @@ using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Ne;
+using ::testing::Not;
 using ::testing::Optional;
 
 // The identity of a subvolume of tree id `tree` (chosen: a generation that
@@ -348,6 +349,105 @@ class MetadataCacheTest : public ::testing::Test {
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
 };
+
+// dcfs.mountpoints: everything cached below the directory goes, and
+// nothing else; the directory and its name stay, its listing unknown, never
+// absent; a hard link out of it becomes unknown; the dirty row of a
+// forgotten inode stays until a sync point.
+TEST_F(MetadataCacheTest, ForgetBelowForgetsOnlyWhatIsBelow) {
+  ASSERT_OK_AND_ASSIGN(InodeId snapraid, MakeDir(kRootInode, ".snapraid", 20));
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(21));
+  ASSERT_THAT(LinkDentry(ctx_, snapraid, "content", file.id), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "outside", file.id), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId sub, MakeDir(snapraid, "sub", 22));
+  ASSERT_OK_AND_ASSIGN(UpsertResult link, Make(23, S_IFLNK | 0777));
+  ASSERT_THAT(LinkDentry(ctx_, sub, "link", link.id), IsOk());
+  ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      InodeId stub,
+      SetRefused(ctx_, snapraid, "stable", Stx(256, S_IFDIR | 0755), Sub(300)));
+  ASSERT_THAT(MarkDirComplete(ctx_, snapraid, true), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId other, MakeDir(kRootInode, "other", 24));
+  ASSERT_OK_AND_ASSIGN(UpsertResult kept, Make(25));
+  ASSERT_THAT(LinkDentry(ctx_, other, "kept", kept.id), IsOk());
+  InodeId dirty[] = {file.id};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+
+  // Three inode rows (content, sub, link) and three names (content, sub,
+  // stable).
+  EXPECT_THAT(ForgetBelow(ctx_, snapraid), IsOkAndHolds(6));
+
+  for (InodeId gone : {file.id, sub, link.id}) {
+    EXPECT_THAT(GetAttr(ctx_, gone), StatusIs(absl::StatusCode::kNotFound));
+  }
+  EXPECT_THAT(GetSubvolume(ctx_, stub), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, ".snapraid"),
+              IsOkAndHolds(IsFoundAs(snapraid)));
+  EXPECT_THAT(GetAttr(ctx_, snapraid), IsOk());
+  EXPECT_THAT(IsDirComplete(ctx_, snapraid), IsOkAndHolds(false));
+  for (std::string_view name : {"content", "sub", "stable"}) {
+    EXPECT_THAT(CachedLookup(ctx_, snapraid, name),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  }
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "outside"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  EXPECT_THAT(CachedLookup(ctx_, other, "kept"),
+              IsOkAndHolds(IsFoundAs(kept.id)));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file.id)));
+  // Nothing left below: a second pass forgets nothing.
+  EXPECT_THAT(ForgetBelow(ctx_, snapraid), IsOkAndHolds(0));
+}
+
+// The start finds a mountpoint's row by the backing directory's identity,
+// whether or not a name leads to it (RowOfBackingObject): never a row left
+// from another object whose inode number the directory reuses (an olddir
+// removed while dcfs was stopped, its number given to the new .snapraid),
+// which would then be served as the mountpoint's empty directory.
+TEST_F(MetadataCacheTest, RowOfBackingObjectTakesNoReusedNumber) {
+  constexpr uint64_t kReused = 30;  // MakeDir's handle is "h30"
+  constexpr mode_t kDir = S_IFDIR | 0755;
+  constexpr int64_t kLater = 1000;  // seconds after olddir's birth
+  ASSERT_OK_AND_ASSIGN(InodeId olddir, MakeDir(kRootInode, "olddir", kReused));
+  // .snapraid, made with the same inode number: another handle (the
+  // backing encodes its own generation there), another birth time.
+  struct statx snapraid = Stx(kReused, kDir);
+  snapraid.stx_btime.tv_sec += kLater;
+  EXPECT_THAT(
+      RowOfBackingObject(ctx_, Handle(kSource, "h30-reused"), 0, snapraid),
+      IsOkAndHolds(std::nullopt));
+  // The same object: its row.
+  EXPECT_THAT(
+      RowOfBackingObject(ctx_, Handle(kSource, "h30"), 0, Stx(kReused, kDir)),
+      IsOkAndHolds(Optional(olddir)));
+}
+
+// A name is noted as a mountpoint (Covers) only once what is cached below it
+// is forgotten: a forgetting that fails leaves it unnoted, so the next note
+// tries again, and rows below are not left reachable.
+TEST_F(MetadataCacheTest, NoteMountpointNotesOnlyOnceForgotten) {
+  ASSERT_OK_AND_ASSIGN(InodeId snapraid, MakeDir(kRootInode, ".snapraid", 20));
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(21));
+  ASSERT_THAT(LinkDentry(ctx_, snapraid, "content", file.id), IsOk());
+  ctx_.mountpoints.names.insert(".snapraid");
+
+  // Writes refused: ForgetBelow's transaction fails.
+  ASSERT_THAT(db_.ExecScript("PRAGMA query_only = ON"), IsOk());
+  EXPECT_THAT(NoteMountpoint(ctx_, ".snapraid", snapraid), Not(IsOk()));
+  EXPECT_FALSE(ctx_.mountpoints.Covers(snapraid));
+  ASSERT_THAT(db_.ExecScript("PRAGMA query_only = OFF"), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, file.id), IsOk());
+
+  EXPECT_THAT(NoteMountpoint(ctx_, ".snapraid", snapraid), IsOk());
+  EXPECT_TRUE(ctx_.mountpoints.Covers(snapraid));
+  EXPECT_THAT(GetAttr(ctx_, file.id), StatusIs(absl::StatusCode::kNotFound));
+  // A name that is not a mountpoint, and 0, are not noted.
+  EXPECT_THAT(NoteMountpoint(ctx_, "other", file.id), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(file.id));
+  EXPECT_THAT(NoteMountpoint(ctx_, ".snapraid", 0), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(0));
+  EXPECT_THAT(NoteMountpoint(ctx_, ".snapraid", kRootInode), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(kRootInode));
+}
 
 TEST_F(MetadataCacheTest, UpsertCreatesThenUpdatesSameIdentity) {
   ASSERT_OK_AND_ASSIGN(UpsertResult first, Make(10));

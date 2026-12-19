@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <fcntl.h>
+#include <linux/stat.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/sysmacros.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -12,6 +14,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +23,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
@@ -54,12 +58,15 @@
 #include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_ops.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mount_fds.h"
@@ -618,6 +625,83 @@ void DiscardIfPoisoned(sqlite3::Connection &db, std::string_view cache_db) {
                 "cache. Check the cache's disk";
 }
 
+// What CheckMountpointsOnBacking found of a mountpoint on the backing: its
+// identity as the cache records one (UpsertInode's), if it is on SOURCE's
+// own device. A subvolume or a mount there is a stub or a covered
+// directory, which has no inode row.
+struct MountpointOnBacking {
+  FileHandle handle;
+  uint64_t backing_gen = 0;
+  struct statx stx = {};
+};
+
+// dcfs.mountpoints' names (HelperOptions::mountpoints), before the cache is
+// read: each must be a directory of SOURCE's root on the backing, which a
+// mount can cover; a usage mistake otherwise.
+absl::StatusOr<
+    absl::flat_hash_map<std::string, std::optional<MountpointOnBacking>>>
+CheckMountpointsOnBacking(const FileDescriptor &source_fd,
+                          std::span<const std::string> names) {
+  constexpr unsigned int kIdentityMask = STATX_BASIC_STATS | STATX_BTIME;
+  ASSIGN_OR_RETURN(struct stat source, BackingFstat(source_fd));
+  absl::flat_hash_map<std::string, std::optional<MountpointOnBacking>> found;
+  for (const std::string &name : names) {
+    absl::StatusOr<FileDescriptor> dir =
+        BackingOpenat(source_fd, name, O_PATH | O_NOFOLLOW | O_DIRECTORY);
+    if (!dir.ok()) {
+      return MarkUsageError(InvalidArgumentErrorBuilder()
+                            << "dcfs.mountpoints=" << name
+                            << " must name a directory in SOURCE's root, for "
+                               "a mount to cover: "
+                            << dir.status());
+    }
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(*dir, "", AT_EMPTY_PATH, kIdentityMask));
+    if (stx.stx_dev_major != major(source.st_dev) ||
+        stx.stx_dev_minor != minor(source.st_dev)) {
+      found[name] = std::nullopt;
+      continue;
+    }
+    ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*dir));
+    ASSIGN_OR_RETURN(uint64_t gen, ReadGeneration(*dir, stx.stx_mode));
+    found[name] = MountpointOnBacking{
+        .handle = std::move(handle), .backing_gen = gen, .stx = stx};
+  }
+  return found;
+}
+
+// After Startup, before serving: the rows the cache has for each of
+// dcfs.mountpoints' names (NoteMountpoint, which forgets what is cached below
+// each): the one its name leads to, and the row of the same backing
+// directory if no name leads to it any more (a recovery that reset the
+// root's names, a name made unknown), which an NFS handle could still reach.
+// A name the cache knows is absent was made on the backing while dcfs served
+// the root without it: CheckMountpointsOnBacking has just found the
+// directory, so that is forgotten, and the name's first lookup finds it.
+absl::Status NoteMountpointsInCache(
+    Context &ctx,
+    const absl::flat_hash_map<std::string, std::optional<MountpointOnBacking>>
+        &found_on_backing) {
+  for (const auto &[name, on_backing] : found_on_backing) {
+    ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, kRootInode, name));
+    if (found.kind == LookupResult::Kind::kNegative) {
+      LOG(INFO) << "dcfs.mountpoints: " << EscapeBytes(name)
+                << " is a directory of SOURCE's root, which the cache had as "
+                   "absent (made there while dcfs served the root): "
+                   "forgetting that";
+      RETURN_IF_ERROR(ForgetName(ctx, kRootInode, name));
+    }
+    RETURN_IF_ERROR(NoteMountpoint(ctx, name, found.id));
+    if (!on_backing.has_value()) continue;
+    ASSIGN_OR_RETURN(
+        std::optional<InodeId> row,
+        RowOfBackingObject(ctx, on_backing->handle, on_backing->backing_gen,
+                           on_backing->stx));
+    if (row.has_value()) RETURN_IF_ERROR(NoteMountpoint(ctx, name, *row));
+  }
+  return absl::OkStatus();
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -701,6 +785,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                  << absl::FormatDuration(ctx.dirty.atime_expiry);
   }
 
+  ASSIGN_OR_RETURN(auto mountpoints_on_backing,
+                   CheckMountpointsOnBacking(source_fd, options.mountpoints));
+  ctx.mountpoints.names.insert(options.mountpoints.begin(),
+                               options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
   RETURN_IF_ERROR(Migrate(db, root));
   // InitRoot() also refuses a cache database built for a different
@@ -720,6 +808,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // whatever the dirty set says a power loss may have made wrong.
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
   RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id));
+  RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
   DirCacheFS::Options opts{
       .attr_timeout = absl::Seconds(absl::GetFlag(FLAGS_attr_timeout_sec)),

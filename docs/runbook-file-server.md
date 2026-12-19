@@ -100,9 +100,11 @@ line is the submount (here an ext4 filesystem at `/mnt/btrfs/media`).
 ```text
 UUID=<pool>   /mnt/btrfs        btrfs  relatime 0 0
 UUID=<media> /mnt/btrfs/media  ext4   defaults 0 0
-/mnt/btrfs    /mnt/btrfs.cached dcfs   x-systemd.requires-mounts-for=/mnt/btrfs,x-systemd.requires-mounts-for=/var/lib/dcfs,dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,nofail 0 0
+/mnt/btrfs    /mnt/btrfs.cached dcfs   x-systemd.requires-mounts-for=/mnt/btrfs,x-systemd.requires-mounts-for=/var/lib/dcfs,dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,dcfs.mountpoints=.snapraid,dcfs.mountpoints=snapraid-ignore,nofail 0 0
 /mnt/btrfs/subvol  /mnt/btrfs.cached/subvol  none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
 /mnt/btrfs/media   /mnt/btrfs.cached/media   none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
+/mnt/btrfs/.snapraid        /mnt/btrfs.cached/.snapraid        none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
+/mnt/btrfs/snapraid-ignore  /mnt/btrfs.cached/snapraid-ignore  none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
 ```
 
 (Write the dcfs line and each bind line as one line each; they are long.
@@ -121,6 +123,34 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
   The covered directory of a bind must exist inside the pool
   (`/mnt/btrfs/media`); the bind target names exist in dcfs's view because
   dcfs lists them from the pool.
+- SnapRAID 15.3's `.snapraid` (an ordinary directory, where it makes and
+  deletes snapshots of the pool) and `snapraid-ignore` (a subvolume it
+  leaves out) are bound like the others, and the dcfs line names them in
+  `dcfs.mountpoints`, once per name (mount options are split at commas),
+  so that they are outside dcfs's cache (README "Binding a raw directory
+  over its name").
+- Make `.snapraid` once before the option is first used, through dcfs
+  (`mkdir /mnt/btrfs.cached/.snapraid`) or on `/mnt/btrfs`. Made on
+  `/mnt/btrfs` while dcfs runs without the option, dcfs does not see it
+  until dcfs is started with the option, which finds it again.
+- systemd orders each bind after `/mnt/btrfs.cached`, its parent path's
+  mount, and `x-systemd.requires-mounts-for=/mnt/btrfs` after the pool.
+  Before mounting a bind, systemd checks that its mount point is empty,
+  through dcfs: it is, as dcfs serves a `dcfs.mountpoints` name, and dcfs
+  logs one INFO line per name per run that a request
+  `reached mountpoint .snapraid before anything was mounted over it`. That
+  line comes at every boot: it does not mean a bind is missing.
+- A missing bind is shown by its own unit, not by dcfs: check
+  `systemctl --failed`, `systemctl status` of the bind's unit
+  (`systemd-escape -p --suffix=mount /mnt/btrfs.cached/.snapraid` names
+  it), or
+  `findmnt /mnt/btrfs.cached/.snapraid`, or add the `OnFailure=` drop-in
+  below to each bind unit. Without it, dcfs serves the name as an empty
+  directory (not what the raw directory holds) and refuses writes there
+  with "Read-only file system". `systemctl start` of the bind's unit (or
+  `mount /mnt/btrfs.cached/.snapraid`) puts it back, with no restart and no
+  wipe. A snapshot deleted on `/mnt/btrfs/.snapraid` is freed at once
+  either way: dcfs never holds one there.
 
 Order the work that needs the mount after it. A `nofail` mount is not
 ordered before `local-fs.target`, so a unit that needs the cache must name

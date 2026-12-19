@@ -352,6 +352,21 @@ class DirCacheFS : private Bookkeeping {
   // "Runtime invariant checks").
   const Bookkeeping &bookkeeping() const { return *this; }
 
+  // dcfs.mountpoints (Context::mountpoints): the mountpoint name `request`
+  // reaches, if any: on a mountpoint's nodeid, or a change of the name
+  // itself in SOURCE's root (its LOOKUP is any name's, answered with its
+  // empty directory by EntryFor).
+  std::optional<std::string> MountpointOf(const ProtocolRequest &request) const;
+  // Serves `request`, which reaches mountpoint `name` (MountpointOf), as an
+  // empty directory of dcfs's own (MountpointEntry; russ, 2026-12-18: "Empty
+  // dir, refuse changes"): every change at or below it EROFS, reads answered
+  // here, or by `handler` (the request's own) for the few whose handlers
+  // answer a mountpoint themselves. The first request on each name in this
+  // run is logged at INFO (mountpoints_logged_).
+  absl::Status ServeMountpoint(FuseRequest &req, const ProtocolRequest &request,
+                               std::string_view name,
+                               absl::FunctionRef<absl::Status()> handler);
+
  private:
   // Bookkeeping, over the members below.
   std::optional<uint64_t> Lookups(Ino id) const override;
@@ -499,6 +514,10 @@ class DirCacheFS : private Bookkeeping {
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and
   // timeouts from opts_. See RequireAttr() for the NotFound -> ESTALE
   // conversion. `interruption_point`: as for FreshAttr.
+  // A mountpoint's entry (Context::mountpoints): an empty directory of
+  // dcfs's own, read from its row's identity alone, never the backing.
+  absl::StatusOr<fuse_entry_param> MountpointEntry(InodeId id);
+
   absl::StatusOr<fuse_entry_param> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
@@ -1112,6 +1131,8 @@ class DirCacheFS : private Bookkeeping {
   WrittenFiles written_;
   bool held_cap_logged_ = false;
 
+  // The mountpoint names ServeMountpoint has logged in this run.
+  absl::flat_hash_set<std::string> mountpoints_logged_;
   // The stubs whose refusal RefuseStub has logged in this run.
   absl::flat_hash_set<InodeId> stubs_logged_;
 

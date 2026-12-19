@@ -3324,8 +3324,9 @@ qemu_cc_test(
 # russ's layouts under the clone of SOURCE (guest/deployment_test.cc; the
 # plan's layouts (a) and (b)): (b) dcfs over a directory of vdb, vdc mounted
 # below it, and vdc's mount bound over the same name in the dcfs mount; (a), on
-# btrfs, dcfs over all of vdb and a subvolume bound over its stub; cold and
-# warm.
+# btrfs, dcfs over all of vdb and a subvolume bound over its stub; (c), on
+# btrfs, the raw `.snapraid` directory bound over its name while SnapRAID
+# rotates snapshots in it natively; cold and warm.
 [qemu_cc_test(
     name = "deployment_test_" + fstype,
     size = "small",
@@ -3338,6 +3339,12 @@ qemu_cc_test(
         ("vdc", "ext4", "64M"),
     ],
     expected_skips = {} if fstype == "btrfs" else {
+        "DeploymentSnapshotTest.HeldDescriptorMadeBeforeTheFirstStart": "needs btrfs subvolumes",
+        "DeploymentSnapshotTest.HeldDescriptorMadeThroughDcfs": "needs btrfs subvolumes",
+        "DeploymentSnapshotTest.MadeBeforeTheFirstStartThenMissing": "needs btrfs subvolumes",
+        "DeploymentSnapshotTest.MadeThroughDcfsThenMissing": "needs btrfs subvolumes",
+        "DeploymentSnapshotTest.MountpointsForgetWhatIsCachedBelow": "needs btrfs subvolumes",
+        "DeploymentSnapshotTest.MountpointsServeAMissingBindEmpty": "needs btrfs subvolumes",
         "DeploymentSubvolumeTest.ColdThenWarm": "needs btrfs subvolumes",
     },
     mem = MEM_BIG_MODULES,
@@ -3351,6 +3358,7 @@ qemu_cc_test(
         "//dcfs/testonly:error_lines",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

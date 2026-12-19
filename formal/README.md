@@ -4801,11 +4801,14 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `PinsKept` | a pin, once taken, is kept until `DESTROY`, a crash, or a request that finds its subvolume dead or unlisted: the kernel's `FORGET`s do not drop it |
 | `UnlistedNotServed` | once a listing dropped a subvolume's row, no reply answers for it |
 | `DeadNotServed` | no reply carries a deleted subvolume's attributes |
+| `NothingBelowPinned` | no subvolume below a mountpoint's directory is pinned: dcfs never lists or looks up names there |
+| `MountpointsNeverPinned` | a mountpoint's subvolume (`dcfs.mountpoints`) is never pinned, so deleting it frees it at once |
 | `DeadUnlistedPinDropped` | (liveness, under `Sweep`'s weak fairness) the pin of a deleted subvolume that no row lists is eventually dropped: sync points come with requests, so this holds while requests keep arriving, and an idle dcfs holds the pin until the next request |
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
 | `MC_subvol_pins.cfg` | `subvol_pins_test` (small) | names 1 and 2 holding subvolumes at the start, a third one the host may make, one write inside each, lookups to 2, one `DESTROY` or crash; every property | 103,682 |
+| `MC_subvol_pins_mountpoints.cfg` | `subvol_pins_mountpoints_test` (default) | as `MC_subvol_pins.cfg`, with name 2 a mountpoint (`dcfs.mountpoints`), name 3 below one and a fourth subvolume the host may make; every property, `MountpointsNeverPinned` and `NothingBelowPinned` | 205,676 |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
@@ -4813,6 +4816,9 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `known_bugs/subvol_pins_pin_dropped_at_forget` | the last `FORGET` drops the pin, the code before F1549 (`BugPinDroppedAtForget`) | `PinsKept` | a `LOOKUP` of name 1 pins v1; the kernel forgets it |
 | `known_bugs/subvol_pins_no_liveness_check` | the code before russ's "Check on each stat": a pin answers with no check (`BugNoLivenessCheck`) | `DeadNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a `GETATTR` replies from the pin |
 | `known_bugs/subvol_pins_no_sweep` | nothing drops a deleted, unlisted subvolume's pin (`BugNoSweep`) | `DeadUnlistedPinDropped` | a `LOOKUP` of name 1 pins v1; the kernel forgets it; the host deletes it; a probe drops the row; the pin stays for ever |
+| `known_bugs/subvol_pins_lists_below` | a mountpoint's listing and lookups read from the backing, as any directory's (`BugListsBelow`) | `NothingBelowPinned` | a probe of name 1, below the mountpoint, records v1; a `LOOKUP` of it pins v1 |
+| `known_bugs/subvol_pins_mountpoint_pinned` | a mountpoint's `LOOKUP` pins its root as any stub's (`BugMountpointPinned`) | `MountpointsNeverPinned` | a probe of name 1 records v1; a `LOOKUP` of name 1 pins it |
+| `known_bugs/subvol_pins_mountpoint_served` | a mountpoint's `GETATTR` answered with the subvolume's attributes from its row, not dcfs's empty directory (`BugMountpointServed`) | `AttrsLive` | a probe and a `LOOKUP` of name 1; a write inside v1; a `GETATTR` of v1 |
 | `known_bugs/subvol_pins_pin_without_row` | the pin answers after the row is gone (`BugPinWithoutRow`) | `UnlistedNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a probe drops its row; a `GETATTR` replies from the pin |
 
 ## The kernel cache model

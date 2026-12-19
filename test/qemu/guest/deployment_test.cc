@@ -1,37 +1,47 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // russ's layouts under the clone of SOURCE
 // (docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3,
-// deployment_test). (b), the submount: dcfs over a directory of vdb with vdc,
-// another file system, mounted below it, and the administrator's bind of
-// vdc's mount over the same relative path in the dcfs mount; dcfs serves the
-// directory vdc covers, read through its clone of SOURCE
-// (CloneSource). (a), the subvolume: dcfs over the whole btrfs, and
-// the bind of a subvolume over its stub in the dcfs mount. The bind serves
-// what is below it uncached, at no FUSE request; the rest stays cached. Each
-// case runs cold (a new database) and then warm (dcfs restarted over it).
+// deployment_test). (b): vdc mounted below a directory of vdb, and vdc's
+// mount bound over the same path in the dcfs mount, whose clone of SOURCE
+// shows the directory vdc covers. (a): dcfs over all of vdb's btrfs, and a
+// subvolume bound over its stub. (c): the raw `.snapraid` directory bound
+// over its name, where SnapRAID changes snapshots natively. A bind serves
+// what is below it uncached, at no FUSE request; the rest stays cached.
+// Each case runs cold, then warm (dcfs restarted).
+#include <dirent.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
 #include <linux/magic.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/types.h>
 
+#include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -40,6 +50,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/error_lines.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -53,12 +64,16 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::IsSupersetOf;
 using ::testing::Key;
 using ::testing::Not;
 using ::testing::Pair;
 using ::testing::StartsWith;
+using ::testing::UnorderedElementsAre;
+using ::testing::UnorderedElementsAreArray;
 
 // The file system mounted below SOURCE.
 constexpr std::string_view kSubmountDevice = "/dev/vdc";
@@ -74,10 +89,17 @@ constexpr std::string_view kSubvolume = "subvol";
 // A subvolume's nodeid is this plus its tree id (dcfs/subvolume.h).
 constexpr uint64_t kSubvolumeNodeidBase = uint64_t{1} << 63;
 
+// Layout (c): the ordinary directory of SOURCE where SnapRAID 15.3 keeps its
+// snapshots of SOURCE's subvolume, bound in the dcfs mount; and the subvolume
+// SnapRAID is told to ignore, bound too, as on russ's disks (2026-12-18).
+constexpr std::string_view kSnapshotDirectory = ".snapraid";
+constexpr std::string_view kIgnoredSubvolume = "snapraid-ignore";
+
 // What is below SOURCE at `sub`, which the administrator binds.
 enum class UnderSource {
-  kSubmount,  // layout (b): vdc mounted over a directory
-  kSubvolume  // layout (a): a btrfs subvolume
+  kSubmount,   // layout (b): vdc mounted over a directory
+  kSubvolume,  // layout (a): a btrfs subvolume
+  kDirectory   // layout (c): an ordinary directory of SOURCE's own filesystem
 };
 
 // One case's places: SOURCE, the dcfs mount and its database, and the
@@ -92,6 +114,13 @@ struct Layout {
   std::string counters;
   pid_t pid = 0;       // the daemon running now
   int generation = 0;  // daemons started so far
+  // Layout (c): whether SOURCE is a subvolume whose snapshots SnapRAID makes
+  // in kSnapshotDirectory, with kIgnoredSubvolume a subvolume (btrfs only),
+  // or a plain directory where a sync makes plain directories (any
+  // filesystem).
+  bool snapshots = false;
+  // Flags every start of the daemon passes (dcfs.mountpoints).
+  std::vector<std::string> flags;
 
   std::string Below() const { return absl::StrCat(src, "/", sub); }
   std::string BindTarget() const { return absl::StrCat(cached, "/", sub); }
@@ -119,9 +148,52 @@ absl::StatusOr<Layout> NewLayout(std::string_view name) {
   return l;
 }
 
-// Layout (a): SOURCE is the whole btrfs of vdb, holding files and the
-// subvolume kSubvolume with a file of its own
+// Copies `name` into an ioctl's fixed name field, keeping its last byte the
+// NUL that ends it (the names here are a few bytes long).
+template <typename Args>
+void SetName(Args &args, std::string_view name) {
+  name.copy(args.name, sizeof(args.name) - 1);
+}
+
+// An empty subvolume `name` in the directory `dir`
 // (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create, create_subvol).
+absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, name);
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
+}
+
+// A read-only snapshot `name` in `dir` of the subvolume at `source`, as
+// SnapRAID 15.3 makes one (`btrfs subvolume snapshot -r`;
+// fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2, BTRFS_SUBVOL_RDONLY).
+absl::Status MakeReadOnlySnapshot(std::string_view source, std::string_view dir,
+                                  std::string_view name) {
+  btrfs_ioctl_vol_args_v2 args = {};
+  args.flags = BTRFS_SUBVOL_RDONLY;
+  SetName(args, name);
+  ASSIGN_OR_RETURN(FileDescriptor from,
+                   BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
+}
+
+// Deletes the subvolume `name` in the directory `dir`
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_destroy).
+absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, name);
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
+}
+
+// Layout (a): SOURCE is the whole btrfs of vdb, holding files and the
+// subvolume kSubvolume with a file of its own.
 absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
   Layout l;
   l.below = UnderSource::kSubvolume;
@@ -135,14 +207,59 @@ absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
   RETURN_IF_ERROR(Mkdir(absl::StrCat(l.src, "/d")));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/f"), "data"));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
-  btrfs_ioctl_vol_args args = {};
-  kSubvolume.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(FileDescriptor top,
-                   BackingOpenat(DirFd::Cwd(), l.src, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args).status());
+  RETURN_IF_ERROR(MakeSubvolume(l.src, kSubvolume));
   RETURN_IF_ERROR(
       WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "in the subvolume"));
   return l;
+}
+
+// Layout (c): SOURCE holds files and kIgnoredSubvolume with a file of its
+// own. With `snapshots`, SOURCE and kIgnoredSubvolume are subvolumes of
+// vdb's btrfs (SOURCE one of its own per test, where russ's disks have the
+// top level; dcfs serves either as the root of a subvolume); otherwise
+// plain directories. kSnapshotDirectory is not there yet: SnapRAID's first
+// sync makes it, so each test makes it in its own order.
+absl::StatusOr<Layout> NewDirectoryLayout(std::string_view name,
+                                          bool snapshots) {
+  Layout l;
+  l.below = UnderSource::kDirectory;
+  l.snapshots = snapshots;
+  l.name = std::string(name);
+  l.sub = std::string(kSnapshotDirectory);
+  l.src = absl::StrCat(TestTmp(), "/", name);
+  l.cached = absl::StrCat("/mnt/", name, ".cached");
+  l.db = absl::StrCat("/tmp/", name, "-cache/db");
+  RETURN_IF_ERROR(Mkdir(l.cached));
+  RETURN_IF_ERROR(MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
+  RETURN_IF_ERROR(snapshots ? MakeSubvolume(TestTmp(), name) : Mkdir(l.src));
+  RETURN_IF_ERROR(Mkdir(absl::StrCat(l.src, "/d")));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/f"), "data"));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
+  std::string ignored = absl::StrCat(l.src, "/", kIgnoredSubvolume);
+  RETURN_IF_ERROR(snapshots ? MakeSubvolume(l.src, kIgnoredSubvolume)
+                            : Mkdir(ignored));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(ignored, "/ignored"), "ignored"));
+  return l;
+}
+
+// Deletes a `snapshots` layout's subvolumes: the snapshots in
+// kSnapshotDirectory and kIgnoredSubvolume, then SOURCE.
+// DeploymentSubvolumeTest serves all of vdb, and dcfs refuses a listing
+// inside a subvolume's stub (README "What a btrfs subvolume below SOURCE
+// does"), which its walk of the dcfs mount would make.
+absl::Status DeleteDirectoryLayout(const Layout &l) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(l.Below()));
+  for (const std::string &name : names) {
+    ASSIGN_OR_RETURN(
+        struct stat st,
+        BackingFstatat(DirFd::Cwd(), absl::StrCat(l.Below(), "/", name),
+                       AT_SYMLINK_NOFOLLOW));
+    if (st.st_ino == BTRFS_FIRST_FREE_OBJECTID) {
+      RETURN_IF_ERROR(DeleteSubvolume(l.Below(), name));
+    }
+  }
+  RETURN_IF_ERROR(DeleteSubvolume(l.src, kIgnoredSubvolume));
+  return DeleteSubvolume(TestTmp(), l.name);
 }
 
 // vdc mounted below SOURCE, with a file of its own written through the mount.
@@ -152,7 +269,10 @@ absl::Status MountSubmount(const Layout &l) {
   return WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "on vdc");
 }
 
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(Layout &l) {
+// `flags` go to the daemon besides the layout's and stderrthreshold=0.
+absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(
+    Layout &l, std::vector<std::string> flags = {}) {
+  flags.insert(flags.end(), l.flags.begin(), l.flags.end());
   ++l.generation;
   // A counters file of its own for each daemon: a new daemon's counts start
   // at 0, and the last one's file is not mistaken for them.
@@ -160,11 +280,12 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(Layout &l) {
   RETURN_IF_ERROR(CountInto(l.counters));
   // stderrthreshold=0: recovery's INFO line, which the checks of a clean
   // shutdown read, reaches the log.
+  flags.emplace_back("stderrthreshold=0");
   ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
                    DcfsMount::Start({.source = l.src,
                                      .mountpoint = l.cached,
                                      .cache_db = l.db,
-                                     .flags = {"stderrthreshold=0"}}));
+                                     .flags = std::move(flags)}));
   ASSIGN_OR_RETURN(l.pid, mount->Running());
   return mount;
 }
@@ -414,21 +535,867 @@ TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
 }
 
+absl::StatusOr<bool> VdbIsBtrfs() {
+  ASSIGN_OR_RETURN(FileDescriptor disk, BackingOpenat(DirFd::Cwd(), TestTmp(),
+                                                      O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(struct statfs fs, BackingFstatfs(disk));
+  return std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC);
+}
+
 // Layout (a): dcfs over the whole btrfs, and the subvolume bound over its stub
 // in the dcfs mount, cold then warm. btrfs only.
 TEST(DeploymentSubvolumeTest, ColdThenWarm) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor disk,
-      BackingOpenat(DirFd::Cwd(), TestTmp(), O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(disk));
-  if (std::cmp_not_equal(fs.f_type, BTRFS_SUPER_MAGIC)) {
-    GTEST_SKIP() << "vdb is not btrfs";
-  }
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "vdb is not btrfs";
   ASSERT_OK_AND_ASSIGN(Layout l, NewSubvolumeLayout("whole"));
   // A subvolume is below SOURCE before dcfs starts, as an already mounted vdc.
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
+}
+
+// Layout (c): the raw path of an ordinary directory bound over its name in
+// the dcfs mount (README "Binding a raw directory over its name").
+
+absl::StatusOr<bool> Exists(std::string_view path) {
+  absl::StatusOr<struct stat> st =
+      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  if (st.ok()) return true;
+  if (StatusToErrno(st.status()) == ENOENT) return false;
+  return st.status();
+}
+
+// One SnapRAID 15.3 sync's rotation in kSnapshotDirectory, made natively on
+// the raw path: `scan` made (a read-only snapshot of SOURCE, or a plain
+// directory with a file) and a file read from it; `stable` renamed to
+// `stable.retiring`, `pending` to `stable`, `scan` to `pending`;
+// `stable.retiring` deleted.
+absl::Status SyncNatively(const Layout &l) {
+  std::string raw = l.Below();
+  auto in = [&](std::string_view name) { return absl::StrCat(raw, "/", name); };
+  if (l.snapshots) {
+    RETURN_IF_ERROR(MakeReadOnlySnapshot(l.src, raw, "scan"));
+  } else {
+    RETURN_IF_ERROR(Mkdir(in("scan")));
+    RETURN_IF_ERROR(WriteFile(in("scan/f"), "data"));
+  }
+  RETURN_IF_ERROR(ExpectContents(in("scan/f"), "data"));
+  ASSIGN_OR_RETURN(bool retiring, Exists(in("stable")));
+  if (retiring) {
+    RETURN_IF_ERROR(syscalls::rename(in("stable"), in("stable.retiring")));
+  }
+  ASSIGN_OR_RETURN(bool pending, Exists(in("pending")));
+  if (pending) RETURN_IF_ERROR(syscalls::rename(in("pending"), in("stable")));
+  RETURN_IF_ERROR(syscalls::rename(in("scan"), in("pending")));
+  if (!retiring) return absl::OkStatus();
+  if (l.snapshots) return DeleteSubvolume(raw, "stable.retiring");
+  RETURN_IF_ERROR(syscalls::unlink(in("stable.retiring/f")));
+  return syscalls::rmdir(in("stable.retiring"));
+}
+
+// From an empty kSnapshotDirectory, the third sync is the first that deletes:
+// with three, each of the rotation's creates, renames and deletes happens.
+constexpr int kSyncsPerChange = 3;
+
+absl::Status ChangeNatively(const Layout &l) {
+  for (int sync = 0; sync < kSyncsPerChange; ++sync) {
+    RETURN_IF_ERROR(SyncNatively(l));
+  }
+  return absl::OkStatus();
+}
+
+// What a path shows of kSnapshotDirectory: its names, its own attributes and
+// those of `stable`, and a file of `stable`.
+struct SnapshotDirectoryView {
+  std::vector<std::string> names;
+  struct stat dir = {};
+  struct stat stable = {};
+  std::string stable_file;
+};
+
+absl::StatusOr<SnapshotDirectoryView> ViewOf(std::string_view dir) {
+  SnapshotDirectoryView view;
+  ASSIGN_OR_RETURN(view.names, ListDirectory(dir));
+  ASSIGN_OR_RETURN(view.dir, BackingFstatat(DirFd::Cwd(), dir));
+  ASSIGN_OR_RETURN(view.stable,
+                   BackingFstatat(DirFd::Cwd(), absl::StrCat(dir, "/stable")));
+  ASSIGN_OR_RETURN(view.stable_file,
+                   ReadFileToString(absl::StrCat(dir, "/stable/f")));
+  return view;
+}
+
+// The attributes an object served by dcfs shares with the backing object:
+// all but the device and inode number, and the access time (reads change
+// it).
+void ExpectSameAttrs(const struct stat &served, const struct stat &raw,
+                     std::string_view what) {
+  SCOPED_TRACE(what);
+  EXPECT_EQ(served.st_mode, raw.st_mode);
+  EXPECT_EQ(served.st_nlink, raw.st_nlink);
+  EXPECT_EQ(served.st_uid, raw.st_uid);
+  EXPECT_EQ(served.st_gid, raw.st_gid);
+  EXPECT_EQ(served.st_size, raw.st_size);
+  EXPECT_EQ(served.st_mtim.tv_sec, raw.st_mtim.tv_sec);
+  EXPECT_EQ(served.st_mtim.tv_nsec, raw.st_mtim.tv_nsec);
+  EXPECT_EQ(served.st_ctim.tv_sec, raw.st_ctim.tv_sec);
+  EXPECT_EQ(served.st_ctim.tv_nsec, raw.st_ctim.tv_nsec);
+}
+
+// The dcfs path shows kSnapshotDirectory as the raw path does, after the
+// native syncs: through the bind it is the raw directory itself, and
+// `stable` the raw one too, a snapshot's root (inode 256 on a device of its
+// own: kernel_facts_btrfs_subvol_test:
+// ASubvolumeRootIsInode256OnADeviceOfItsOwn), not dcfs's stub of one. The
+// ignored name shows its file through its own bind. All read at no request
+// to dcfs.
+void ExpectNativeThroughTheBinds(const Layout &l) {
+  ASSERT_OK_AND_ASSIGN(
+      Costs made, CostsOf(l, [&]() -> absl::Status {
+        RETURN_IF_ERROR(ViewOf(l.BindTarget()).status());
+        return ExpectContents(
+            absl::StrCat(l.cached, "/", kIgnoredSubvolume, "/ignored"),
+            "ignored");
+      }));
+  EXPECT_THAT(made, IsEmpty()) << "reads below the binds reached dcfs";
+  // Read again for what it shows, which the costs above did not keep.
+  ASSERT_OK_AND_ASSIGN(SnapshotDirectoryView served, ViewOf(l.BindTarget()));
+  ASSERT_OK_AND_ASSIGN(SnapshotDirectoryView raw, ViewOf(l.Below()));
+  EXPECT_THAT(served.names, UnorderedElementsAre("pending", "stable"));
+  EXPECT_THAT(served.names, UnorderedElementsAreArray(raw.names));
+  EXPECT_EQ(served.dir.st_dev, raw.dir.st_dev);
+  EXPECT_EQ(served.dir.st_ino, raw.dir.st_ino);
+  ExpectSameAttrs(served.dir, raw.dir, kSnapshotDirectory);
+  EXPECT_EQ(served.stable.st_dev, raw.stable.st_dev);
+  EXPECT_EQ(served.stable.st_ino, raw.stable.st_ino);
+  if (l.snapshots) {
+    EXPECT_EQ(served.stable.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+    EXPECT_NE(served.stable.st_dev, served.dir.st_dev);
+  }
+  EXPECT_EQ(served.stable_file, "data");
+}
+
+// Nothing else dcfs serves changed: SOURCE's root, a file and a directory
+// with a file in it show what the raw path does.
+void ExpectRestAsRaw(const Layout &l) {
+  for (std::string_view rel : {"", "/f", "/d", "/d/x"}) {
+    ASSERT_OK_AND_ASSIGN(
+        struct stat served,
+        BackingFstatat(DirFd::Cwd(), absl::StrCat(l.cached, rel),
+                       AT_SYMLINK_NOFOLLOW));
+    ASSERT_OK_AND_ASSIGN(struct stat raw,
+                         BackingFstatat(DirFd::Cwd(), absl::StrCat(l.src, rel),
+                                        AT_SYMLINK_NOFOLLOW));
+    ExpectSameAttrs(served, raw, rel.empty() ? "SOURCE" : rel);
+  }
+  EXPECT_THAT(ExpectContents(absl::StrCat(l.cached, "/f"), "data"), IsOk());
+  EXPECT_THAT(ExpectContents(absl::StrCat(l.cached, "/d/x"), "x"), IsOk());
+}
+
+// The two fstab binds of russ's disks: the raw kSnapshotDirectory and the
+// raw kIgnoredSubvolume, each over its name in the dcfs mount.
+absl::Status Bind(const Layout &l) {
+  RETURN_IF_ERROR(BackingMount(l.Below().c_str(), l.BindTarget(), nullptr,
+                               MS_BIND, nullptr));
+  std::string ignored = absl::StrCat("/", kIgnoredSubvolume);
+  return BackingMount(absl::StrCat(l.src, ignored).c_str(),
+                      absl::StrCat(l.cached, ignored), nullptr, MS_BIND,
+                      nullptr);
+}
+
+absl::Status Unbind(const Layout &l) {
+  RETURN_IF_ERROR(BackingUmount2(l.BindTarget(), 0));
+  return BackingUmount2(absl::StrCat(l.cached, "/", kIgnoredSubvolume), 0);
+}
+
+int64_t Occurrences(std::string_view text, std::string_view what) {
+  int64_t n = 0;
+  for (size_t at = text.find(what); at != std::string_view::npos;
+       at = text.find(what, at + what.size())) {
+    ++n;
+  }
+  return n;
+}
+
+constexpr std::string_view kOutOfBand = "out-of-band change";
+
+// The log of a daemon that met nothing it takes for a change behind its back.
+void ExpectNoOutOfBandChange(std::string_view log) {
+  EXPECT_THAT(ErrorLines(log), IsEmpty());
+  EXPECT_THAT(log, Not(HasSubstr(kOutOfBand)));
+}
+
+// The tree id of the subvolume whose root `path` is
+// (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info).
+absl::StatusOr<uint64_t> TreeIdOf(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  btrfs_ioctl_get_subvol_info_args info = {};
+  RETURN_IF_ERROR(
+      BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info).status());
+  return info.treeid;
+}
+
+// What daemon `pid` holds descriptors on, as dcfs's pins of stubs: the
+// subvolume roots among them (inode 256: kernel_facts_btrfs_subvol_test:
+// ASubvolumeRootIsInode256OnADeviceOfItsOwn), each by its /proc/PID/fd
+// link, which opens the object the descriptor is on, a deleted one too. A
+// descriptor dcfs closes during the walk is skipped (ENOENT).
+struct HeldRoots {
+  absl::flat_hash_set<uint64_t> tree_ids;  // of the live subvolumes
+  int deleted = 0;  // roots of deleted subvolumes (link "... (deleted)")
+};
+
+absl::StatusOr<HeldRoots> HeldRootsOf(pid_t pid) {
+  HeldRoots held;
+  std::string fds = absl::StrCat("/proc/", pid, "/fd");
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
+  for (const std::string &fd : names) {
+    std::string link = absl::StrCat(fds, "/", fd);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), link);
+    if (!st.ok() && StatusToErrno(st.status()) == ENOENT) continue;
+    RETURN_IF_ERROR(st.status());
+    if (!S_ISDIR(st->st_mode) || st->st_ino != BTRFS_FIRST_FREE_OBJECTID) {
+      continue;
+    }
+    // A deleted root has no tree id to ask for (GET_SUBVOL_INFO is ENOENT)
+    // and a device of 0, and its link ends so (fs/d_path.c:d_path, Linux
+    // v6.18: an unlinked dentry's path).
+    ASSIGN_OR_RETURN(std::string target, syscalls::readlink(link));
+    if (absl::EndsWith(target, " (deleted)")) {
+      ++held.deleted;
+      continue;
+    }
+    // ENOTTY: inode 256 of a filesystem that is not btrfs.
+    absl::StatusOr<uint64_t> tree_id = TreeIdOf(link);
+    if (!tree_id.ok() && StatusToErrno(tree_id.status()) == ENOTTY) continue;
+    RETURN_IF_ERROR(tree_id.status());
+    held.tree_ids.insert(*tree_id);
+  }
+  return held;
+}
+
+// How kSnapshotDirectory came to be, which SnapRAID's first sync would make
+// natively.
+enum class SnapshotDirectoryMade {
+  // By the test on the raw path, before dcfs's first start (a new cache).
+  kNativelyBeforeTheFirstStart,
+  // Through the dcfs mount, in the first pass, before the binds.
+  kThroughDcfs,
+};
+
+// The binds made, SnapRAID's syncs on the raw path reaching no request, the
+// dcfs path showing them, the rest served from the cache as the raw path
+// shows it.
+void BindAndSync(const Layout &l) {
+  ASSERT_THAT(Bind(l), IsOk());
+  ASSERT_OK_AND_ASSIGN(Costs made,
+                       CostsOf(l, [&] { return ChangeNatively(l); }));
+  EXPECT_THAT(made, IsEmpty()) << "SnapRAID's syncs reached dcfs";
+  ASSERT_NO_FATAL_FAILURE(ExpectNativeThroughTheBinds(l));
+  // The walk first: its control needs `d` not yet listed in a cold pass.
+  ASSERT_NO_FATAL_FAILURE(ExpectRestStaysCached(l));
+  ASSERT_NO_FATAL_FAILURE(ExpectRestAsRaw(l));
+}
+
+// One run of dcfs over layout (c) with the binds in place, as fstab orders
+// them: the dcfs mount, then the binds (BindAndSync); then the orderly end,
+// the binds first, with nothing in the log taken for an out-of-band change.
+void RunDirectoryPass(Layout &l, SnapshotDirectoryMade made_by) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  if (l.generation > 1) {
+    ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+    EXPECT_THAT(log, HasSubstr("recovery: the last run ended cleanly"));
+  }
+  if (made_by == SnapshotDirectoryMade::kThroughDcfs && l.generation == 1) {
+    ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
+  }
+  ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  ExpectNoOutOfBandChange(log);
+}
+
+// kSnapshotDirectory made through dcfs, then bound: cold, then warm. Then
+// the binds are missing at a start (a `nofail` bind line that failed, or a
+// bind unit stopped): dcfs serves the empty directory it made and cached,
+// silently, though SnapRAID filled it since, and a snapshot's name is not
+// found; the ignored subvolume is dcfs's stub, which refuses a listing. The
+// binds made again over the same daemon: SnapRAID's syncs and dcfs are as in
+// a pass. A wiped cache lists what is there. Pinned limitations: README
+// "Binding a raw directory over its name".
+void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kThroughDcfs));
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kThroughDcfs));
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    EXPECT_THAT(ListDirectory(l.Below()),
+                IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
+    EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
+    EXPECT_EQ(
+        StatusToErrno(BackingFstatat(DirFd::Cwd(),
+                                     absl::StrCat(l.BindTarget(), "/stable"))
+                          .status()),
+        ENOENT);
+    absl::StatusOr<std::vector<std::string>> ignored =
+        ListDirectory(absl::StrCat(l.cached, "/", kIgnoredSubvolume));
+    if (snapshots) {
+      EXPECT_EQ(StatusToErrno(ignored.status()), ENOTSUP);
+    } else {
+      EXPECT_THAT(ignored, IsOkAndHolds(ElementsAre("ignored")));
+    }
+    ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+    ASSERT_THAT(Unbind(l), IsOk());
+    ASSERT_THAT(mount->Unmount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+    // The stale listing is not noticed; a stub's refusal is an ERROR.
+    EXPECT_THAT(log, Not(HasSubstr(kOutOfBand)));
+    if (snapshots) {
+      EXPECT_THAT(ErrorLines(log),
+                  ElementsAre(HasSubstr(absl::StrCat(
+                      "refusing opendir on or inside the boundary stub ",
+                      kIgnoredSubvolume))));
+    } else {
+      EXPECT_THAT(ErrorLines(log), IsEmpty());
+    }
+  }
+
+  // The wipe (README "Wiping the cache of one instance"): a new database.
+  l.db = absl::StrCat(l.db, "-wiped");
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    EXPECT_THAT(ListDirectory(l.BindTarget()),
+                IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
+    ASSERT_THAT(mount->Unmount(), IsOk());
+  }
+  if (snapshots) EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
+}
+
+TEST(DeploymentDirectoryTest, MadeThroughDcfsThenMissing) {
+  MadeThroughDcfsThenMissing("made", /*snapshots=*/false);
+}
+
+TEST(DeploymentSnapshotTest, MadeThroughDcfsThenMissing) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  MadeThroughDcfsThenMissing("made-snapshots", /*snapshots=*/true);
+}
+
+// kSnapshotDirectory made natively before dcfs's first start, then bound:
+// cold, then warm. Then the binds are missing at a start: dcfs never listed
+// the directory, so its first listing is read from the disk and shows what
+// is there; opening the directory to read it finds the attributes SnapRAID
+// changed since dcfs's first listing of SOURCE's root recorded them, which
+// dcfs logs as an out-of-band change and adopts (ReconcileAttrs). With
+// snapshots, that listing pins each one's root (PinnedRootStat), and the
+// pin outlives the snapshot's deletion by the next syncs once the binds
+// are back, until dcfs stops: btrfs cannot free it until then. Pinned
+// limitation: README "Binding a raw directory over its name".
+void MadeBeforeTheFirstStartThenMissing(std::string_view name, bool snapshots) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
+  ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kNativelyBeforeTheFirstStart));
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kNativelyBeforeTheFirstStart));
+  std::optional<uint64_t> stable;
+  if (snapshots) {
+    ASSERT_OK_AND_ASSIGN(stable, TreeIdOf(absl::StrCat(l.Below(), "/stable")));
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    EXPECT_THAT(ListDirectory(l.BindTarget()),
+                IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
+    if (snapshots) {
+      ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+      EXPECT_THAT(held.tree_ids, Contains(*stable));
+      EXPECT_EQ(held.deleted, 0);
+    }
+    ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+    if (snapshots) {
+      // The syncs deleted both snapshots the gap listed; dcfs still holds
+      // them.
+      ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+      EXPECT_THAT(held.tree_ids, Not(Contains(*stable)));
+      EXPECT_EQ(held.deleted, 2);
+    }
+    ASSERT_THAT(Unbind(l), IsOk());
+    ASSERT_THAT(mount->Unmount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+    // The gap's listing alone; nothing after the binds came back.
+    EXPECT_EQ(Occurrences(log, kOutOfBand), 1) << log;
+    EXPECT_THAT(ErrorLines(log), IsEmpty());
+  }
+  if (!snapshots) return;
+  // A restart lets them go.
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  EXPECT_THAT(HeldRootsOf(l.pid), IsOkAndHolds(Field(&HeldRoots::deleted, 0)));
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
+}
+
+TEST(DeploymentDirectoryTest, MadeBeforeTheFirstStartThenMissing) {
+  MadeBeforeTheFirstStartThenMissing("before-start", /*snapshots=*/false);
+}
+
+TEST(DeploymentSnapshotTest, MadeBeforeTheFirstStartThenMissing) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  MadeBeforeTheFirstStartThenMissing("before-start-snapshots",
+                                     /*snapshots=*/true);
+}
+
+// A descriptor opened on kSnapshotDirectory through dcfs before the binds
+// keeps reaching dcfs after them: reopened through /proc/self/fd (which
+// reaches the object itself, not what is mounted on it), its listing is a
+// request to dcfs, answered as a missing bind's is.
+void HeldDescriptor(std::string_view name, SnapshotDirectoryMade made_by) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, /*snapshots=*/true));
+  if (made_by == SnapshotDirectoryMade::kNativelyBeforeTheFirstStart) {
+    ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  if (made_by == SnapshotDirectoryMade::kThroughDcfs) {
+    ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::Cwd(), l.BindTarget(), O_PATH | O_DIRECTORY));
+  ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+  std::string through = ProcFdPath(held);
+  ASSERT_OK_AND_ASSIGN(
+      Costs made, CostsOf(l, [&] { return ListDirectory(through).status(); }));
+  EXPECT_THAT(made, Contains(Key("request.OPENDIR")));
+  ASSERT_OK_AND_ASSIGN(uint64_t stable,
+                       TreeIdOf(absl::StrCat(l.Below(), "/stable")));
+  absl::StatusOr<std::vector<std::string>> listed = ListDirectory(through);
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_OK_AND_ASSIGN(HeldRoots held_roots, HeldRootsOf(l.pid));
+  bool pinned = held_roots.tree_ids.contains(stable);
+  held = FileDescriptor();
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  if (made_by == SnapshotDirectoryMade::kNativelyBeforeTheFirstStart) {
+    // Listed from the disk, its snapshots pinned, its change logged.
+    EXPECT_THAT(listed,
+                IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
+    EXPECT_TRUE(pinned);
+    EXPECT_EQ(Occurrences(log, kOutOfBand), 1) << log;
+  } else {
+    // The empty listing dcfs made and cached, stale and silent.
+    EXPECT_THAT(listed, IsOkAndHolds(IsEmpty()));
+    EXPECT_FALSE(pinned);
+    EXPECT_EQ(Occurrences(log, kOutOfBand), 0) << log;
+  }
+  EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
+}
+
+TEST(DeploymentSnapshotTest, HeldDescriptorMadeThroughDcfs) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  HeldDescriptor("held-made", SnapshotDirectoryMade::kThroughDcfs);
+}
+
+TEST(DeploymentSnapshotTest, HeldDescriptorMadeBeforeTheFirstStart) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  HeldDescriptor("held-before",
+                 SnapshotDirectoryMade::kNativelyBeforeTheFirstStart);
+}
+
+// kSnapshotDirectory made natively while dcfs serves SOURCE's root from a
+// complete listing, as SnapRAID's first sync would make it with no bind:
+// dcfs does not see the name, so the bind cannot be made over it, and a
+// restart does not show it either. A wiped cache does.
+TEST(DeploymentDirectoryTest, MadeNativelyWhileServedIsNotSeen) {
+  ASSERT_OK_AND_ASSIGN(Layout l,
+                       NewDirectoryLayout("while-served", /*snapshots=*/false));
+  for (int start = 0; start < 2; ++start) {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_THAT(ListDirectory(l.cached),
+                IsOkAndHolds(Not(Contains(kSnapshotDirectory))));
+    if (start == 0) ASSERT_THAT(Mkdir(l.Below()), IsOk());
+    EXPECT_EQ(
+        StatusToErrno(BackingFstatat(DirFd::Cwd(), l.BindTarget()).status()),
+        ENOENT);
+    EXPECT_EQ(StatusToErrno(Bind(l)), ENOENT);
+    ASSERT_THAT(mount->Unmount(), IsOk());
+  }
+  l.db = absl::StrCat(l.db, "-wiped");
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_THAT(Bind(l), IsOk());
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+}
+
+// After an unclean stop with SOURCE's root dirty: recovery makes the root's
+// names unknown (RecoverDirty), so the bind's path walk, the first lookup
+// of kSnapshotDirectory, reads it from the disk and records what it finds
+// (UpsertInode), with nothing to compare it with: the attributes SnapRAID
+// changed are taken without a warning, and the walk that relists the root
+// then finds them as cached. Nothing in the log is taken for an out-of-band
+// change, and what is served stays right.
+TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
+  ASSERT_OK_AND_ASSIGN(Layout l,
+                       NewDirectoryLayout("unclean", /*snapshots=*/false));
+  // No sync point clears the root's mark before the crash: the first
+  // request this long after the last one runs it (README "Flags").
+  std::vector<std::string> no_sync_point = {"sync_interval_sec=1000000"};
+  {
+    // The directory made in a run of its own, whose clean end leaves its row
+    // clean, with the attributes the mkdir gave it: recovery keeps them.
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
+    ASSERT_THAT(mount->Unmount(), IsOk());
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                         StartDaemon(l, no_sync_point));
+    ASSERT_THAT(Bind(l), IsOk());
+    ASSERT_THAT(ChangeNatively(l), IsOk());
+    // A create in SOURCE's root through dcfs marks the root dirty.
+    ASSERT_THAT(WriteFile(absl::StrCat(l.cached, "/g"), "g"), IsOk());
+    // The kill, then `umount -l`, which detaches the binds with the mount.
+    ASSERT_THAT(mount->Crash(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       StartDaemon(l, no_sync_point));
+  ASSERT_THAT(Bind(l), IsOk());
+  ASSERT_THAT(ChangeNatively(l), IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectNativeThroughTheBinds(l));
+  ASSERT_NO_FATAL_FAILURE(ExpectRestStaysCached(l));
+  ASSERT_NO_FATAL_FAILURE(ExpectRestAsRaw(l));
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  EXPECT_THAT(log, HasSubstr("recovery: the last run ended uncleanly"));
+  EXPECT_THAT(log, HasSubstr("recovery: probed 2 recovered rows"));
+  ExpectNoOutOfBandChange(log);
+}
+
+// dcfs.mountpoints (README "Binding a raw directory over its name"): both
+// names, once each (mount options are split at commas).
+std::vector<std::string> MountpointFlags() {
+  return {absl::StrCat("mountpoints=", kSnapshotDirectory),
+          absl::StrCat("mountpoints=", kIgnoredSubvolume)};
+}
+
+// Each mountpoint's first request in the run logged once, at INFO (russ,
+// 2026-12-18: "INFO, once per name per run"), however many reached it.
+void ExpectOneInfoLinePerMountpoint(std::string_view log) {
+  for (std::string_view name : {kSnapshotDirectory, kIgnoredSubvolume}) {
+    std::string line = absl::StrCat("reached mountpoint ", name,
+                                    " before anything was mounted over it");
+    EXPECT_EQ(Occurrences(log, line), 1) << line;
+    for (std::string_view at : absl::StrSplit(log, '\n')) {
+      if (absl::StrContains(at, line)) {
+        EXPECT_THAT(at, StartsWith("I")) << at;
+      }
+    }
+  }
+}
+
+// A mountpoint's own attributes (MountpointEntry): an empty directory of
+// root's, mode 0755, two links, its times the epoch.
+void ExpectMountpointAttrs(const struct stat &st, std::string_view what) {
+  SCOPED_TRACE(what);
+  EXPECT_EQ(st.st_mode, S_IFDIR | 0755);
+  EXPECT_EQ(st.st_nlink, 2);
+  EXPECT_EQ(st.st_uid, 0);
+  EXPECT_EQ(st.st_gid, 0);
+  EXPECT_EQ(st.st_size, 0);
+  EXPECT_EQ(st.st_mtim.tv_sec, 0);
+  EXPECT_EQ(st.st_ctim.tv_sec, 0);
+}
+
+// One directory entry as getdents64(2) gives it.
+struct Dirent {
+  std::string name;
+  uint64_t ino = 0;
+};
+
+// The next entry `dir` lists, one per getdents64(2) call: the buffer holds
+// one entry of a name of up to two bytes (linux_dirent64, getdents(2): its
+// header, the name and its NUL, 8-byte aligned).
+absl::StatusOr<Dirent> NextDirent(const FileDescriptor &dir) {
+  constexpr size_t kAlign = 8;
+  constexpr size_t kOneEntry =
+      (offsetof(struct dirent64, d_name) + sizeof("..") + kAlign - 1) / kAlign *
+      kAlign;
+  alignas(struct dirent64) std::array<char, kOneEntry> buffer = {};
+  ASSIGN_OR_RETURN(ssize_t n,
+                   BackingGetdents64(dir, buffer.data(), buffer.size()));
+  if (n <= 0) return absl::NotFoundError("no entry left");
+  Dirent entry;
+  std::memcpy(&entry.ino, buffer.data() + offsetof(struct dirent64, d_ino),
+              sizeof(entry.ino));
+  entry.name = std::string(buffer.data() + offsetof(struct dirent64, d_name));
+  return entry;
+}
+
+// The changes a missing mount's name refuses (EROFS), at it and below it.
+void ExpectChangesRefused(const Layout &l, const std::string &at) {
+  auto erofs = [](const absl::Status &status, std::string_view what) {
+    EXPECT_EQ(StatusToErrno(status), EROFS) << what << ": " << status;
+  };
+  // What SnapRAID does to save its content file there.
+  erofs(WriteFile(absl::StrCat(at, "/snapraid.content"), "content"),
+        "a create inside");
+  erofs(Mkdir(absl::StrCat(at, "/new")), "a mkdir inside");
+  erofs(syscalls::rmdir(at), "an rmdir of it");
+  erofs(syscalls::rename(at, absl::StrCat(l.cached, "/moved")),
+        "a rename of it");
+  erofs(syscalls::rename(absl::StrCat(l.cached, "/f"), absl::StrCat(at, "/f")),
+        "a rename into it");
+  constexpr mode_t kOwnerOnly = 0700;
+  erofs(syscalls::chmod(at, kOwnerOnly), "a chmod of it");
+  erofs(syscalls::symlink("target", absl::StrCat(at, "/link")),
+        "a symlink inside");
+  erofs(BackingMknodat(DirFd::Cwd(), absl::StrCat(at, "/fifo"),
+                       S_IFIFO | kOwnerOnly, 0),
+        "a mknod inside");
+  erofs(BackingLinkat(DirFd::Cwd(), absl::StrCat(l.cached, "/f"), DirFd::Cwd(),
+                      absl::StrCat(at, "/f"), 0),
+        "a link into it");
+  // RENAME_EXCHANGE (include/uapi/linux/fs.h, Linux v6.18), which
+  // include-cleaner attributes to <stdio.h>.
+  constexpr unsigned int kRenameExchange = 1U << 1;
+  erofs(BackingRenameat2(DirFd::Cwd(), absl::StrCat(l.cached, "/f"),
+                         DirFd::Cwd(), at, kRenameExchange),
+        "a rename exchanging it");
+  constexpr std::string_view kValue = "v";
+  erofs(BackingSetxattr(
+            at, "user.dcfs",
+            std::span(reinterpret_cast<const uint8_t *>(kValue.data()),
+                      kValue.size()),
+            0),
+        "a setxattr of it");
+  erofs(BackingRemovexattr(at, "user.dcfs"), "a removexattr of it");
+  erofs(BackingOpenat(DirFd::Cwd(), at, O_TMPFILE | O_WRONLY, kOwnerOnly)
+            .status(),
+        "an O_TMPFILE in it");
+  // An unlink inside finds nothing to remove: the kernel looks the name up
+  // first, and the empty directory has none (ENOENT, as any empty
+  // directory answers).
+  EXPECT_EQ(StatusToErrno(syscalls::unlink(absl::StrCat(at, "/content"))),
+            ENOENT);
+}
+
+// What a missing mount's name answers to reads: no xattr (ENODATA), not a
+// symlink (EINVAL, the kernel's own answer for a directory), and, listed a
+// dirent at a time, "." and ".." with the inode numbers a stat of each
+// shows. ".." comes from a plain READDIR: the kernel asks for READDIRPLUS
+// only at offset 0 (fs/fuse/readdir.c:fuse_use_readdirplus, Linux v6.18,
+// with FUSE_READDIRPLUS_AUTO), so a plain READDIR's "." is not reachable.
+void ExpectEmptyReads(const Layout &l, const std::string &at) {
+  std::array<char, 1> value = {};
+  EXPECT_EQ(
+      StatusToErrno(BackingGetxattr(at, "user.dcfs", value.data(), value.size())
+                        .status()),
+      ENODATA);
+  EXPECT_EQ(StatusToErrno(syscalls::readlink(at).status()), EINVAL);
+  ASSERT_OK_AND_ASSIGN(struct stat self, BackingFstatat(DirFd::Cwd(), at));
+  ASSERT_OK_AND_ASSIGN(struct stat parent,
+                       BackingFstatat(DirFd::Cwd(), l.cached));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(DirFd::Cwd(), at, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(Dirent dot, NextDirent(dir));
+  EXPECT_EQ(dot.name, ".");
+  EXPECT_EQ(dot.ino, self.st_ino);
+  ASSERT_OK_AND_ASSIGN(Costs made, CostsOf(l, [&]() -> absl::Status {
+                         return NextDirent(dir).status();
+                       }));
+  EXPECT_THAT(made, Contains(Pair("request.READDIR", 1)));
+  // Again, for the value: back to just after ".".
+  ASSERT_THAT(BackingLseek(dir, 1, SEEK_SET).status(), IsOk());
+  ASSERT_OK_AND_ASSIGN(Dirent second, NextDirent(dir));
+  EXPECT_EQ(second.name, "..");
+  EXPECT_EQ(second.ino, parent.st_ino);
+}
+
+// With dcfs.mountpoints, cold then warm with the binds as in a pass; then the
+// binds are missing at a start: the root lists both names, each an empty
+// directory of dcfs's own whose attributes stay what they are while SnapRAID
+// syncs on the raw path, every change at or below it is refused with EROFS,
+// and the first request on each is logged once at INFO; nothing below them
+// is listed or pinned (formal/subvol_pins.tla, MountpointsNeverPinned). The
+// binds made again over the same daemon: as in a pass.
+void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout(name, snapshots));
+  ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  l.flags = MountpointFlags();
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kNativelyBeforeTheFirstStart));
+  ASSERT_NO_FATAL_FAILURE(
+      RunDirectoryPass(l, SnapshotDirectoryMade::kNativelyBeforeTheFirstStart));
+  uint64_t stable = 0;
+  uint64_t ignored_tree = 0;
+  if (snapshots) {
+    ASSERT_OK_AND_ASSIGN(stable, TreeIdOf(absl::StrCat(l.Below(), "/stable")));
+    ASSERT_OK_AND_ASSIGN(ignored_tree,
+                         TreeIdOf(absl::StrCat(l.src, "/", kIgnoredSubvolume)));
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  EXPECT_THAT(ListDirectory(l.cached),
+              IsOkAndHolds(IsSupersetOf({std::string(kSnapshotDirectory),
+                                         std::string(kIgnoredSubvolume)})));
+  std::string ignored = absl::StrCat(l.cached, "/", kIgnoredSubvolume);
+  for (const std::string &at : {l.BindTarget(), ignored}) {
+    EXPECT_THAT(ListDirectory(at), IsOkAndHolds(IsEmpty())) << at;
+    ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstatat(DirFd::Cwd(), at));
+    ExpectMountpointAttrs(before, at);
+    ASSERT_NO_FATAL_FAILURE(ExpectChangesRefused(l, at));
+    ASSERT_NO_FATAL_FAILURE(ExpectEmptyReads(l, at));
+  }
+  // SnapRAID syncs on the raw path while the bind is missing: what dcfs
+  // shows does not move.
+  ASSERT_THAT(ChangeNatively(l), IsOk());
+  ASSERT_THAT(DropCaches(l.src), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat after,
+                       BackingFstatat(DirFd::Cwd(), l.BindTarget()));
+  ExpectMountpointAttrs(after, "after the syncs");
+  EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
+  if (snapshots) {
+    ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+    EXPECT_THAT(held.tree_ids, Not(Contains(stable)));
+    EXPECT_THAT(held.tree_ids, Not(Contains(ignored_tree)));
+    EXPECT_EQ(held.deleted, 0);
+  }
+  ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+  if (snapshots) {
+    // Nothing held for the snapshots the syncs deleted, nor for the ignored
+    // subvolume, whose bind's lookup is a mountpoint's.
+    ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+    EXPECT_THAT(held.tree_ids, Not(Contains(ignored_tree)));
+    EXPECT_EQ(held.deleted, 0);
+  }
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  ExpectOneInfoLinePerMountpoint(log);
+  ExpectNoOutOfBandChange(log);
+  if (snapshots) EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
+}
+
+TEST(DeploymentDirectoryTest, MountpointsServeAMissingBindEmpty) {
+  MountpointsServeAMissingBindEmpty("mountpoints", /*snapshots=*/false);
+}
+
+TEST(DeploymentSnapshotTest, MountpointsServeAMissingBindEmpty) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  MountpointsServeAMissingBindEmpty("mountpoints-snapshots",
+                                    /*snapshots=*/true);
+}
+
+// dcfs.mountpoints' names must be directories of SOURCE's root, or dcfs
+// refuses to start. One made on the backing while dcfs served the root
+// without it (MadeNativelyWhileServedIsNotSeen), which the cache has as
+// absent, is found again at the start: the cache's answer is known wrong,
+// so it is forgotten (ForgetName), and the bind can be made over the name.
+TEST(DeploymentDirectoryTest, MountpointsMustExistAndAreFoundAgain) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout("mountpoints-found",
+                                                    /*snapshots=*/false));
+  // The daemon's exit, with its stderr (DcfsMount::Start).
+  EXPECT_THAT(StartDaemon(l, MountpointFlags()).status().ToString(),
+              HasSubstr("must name a directory in SOURCE's root"));
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_THAT(ListDirectory(l.cached),
+                IsOkAndHolds(Not(Contains(kSnapshotDirectory))));
+    ASSERT_THAT(Mkdir(l.Below()), IsOk());
+    ASSERT_THAT(mount->Unmount(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       StartDaemon(l, MountpointFlags()));
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  EXPECT_THAT(log, HasSubstr(absl::StrCat(
+                       "dcfs.mountpoints: ", kSnapshotDirectory,
+                       " is a directory of SOURCE's root, which the cache had "
+                       "as absent")));
+  EXPECT_THAT(ListDirectory(l.cached),
+              IsOkAndHolds(Contains(kSnapshotDirectory)));
+  ASSERT_THAT(Bind(l), IsOk());
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+}
+
+// A cache built without dcfs.mountpoints holds rows below kSnapshotDirectory:
+// a listing of it with its snapshots' stubs (pinned in that run), a
+// directory, and a file written into it through dcfs, its row and its
+// directory's dirty when the run is killed. The next start with
+// dcfs.mountpoints forgets them before serving (NoteMountpoint), logged once
+// at INFO with the count; serves the name empty; holds no snapshot, so one
+// deleted on the raw path is let go at once; and keeps the dirty rows until
+// its sync point's syncfs, which clears them (ForgetBelow keeps them:
+// metadata_cache_test's ForgetBelowForgetsOnlyWhatIsBelow).
+TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
+  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
+  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout("forget-below",
+                                                    /*snapshots=*/true));
+  ASSERT_THAT(Mkdir(l.Below()), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(l.Below(), "/sub")), IsOk());
+  ASSERT_THAT(ChangeNatively(l), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t stable,
+                       TreeIdOf(absl::StrCat(l.Below(), "/stable")));
+  std::vector<std::string> no_sync_point = {"sync_interval_sec=1000000"};
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                         StartDaemon(l, no_sync_point));
+    EXPECT_THAT(ListDirectory(l.BindTarget()),
+                IsOkAndHolds(UnorderedElementsAre("pending", "stable", "sub")));
+    ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+    EXPECT_THAT(held.tree_ids, Contains(stable)) << "the stub is not pinned";
+    ASSERT_THAT(
+        WriteFile(absl::StrCat(l.BindTarget(), "/sub/content"), "through dcfs"),
+        IsOk());
+    // And one in SOURCE's root: its recovery resets the root's names, so
+    // the next start finds kSnapshotDirectory's row by its backing inode.
+    ASSERT_THAT(WriteFile(absl::StrCat(l.cached, "/g"), "g"), IsOk());
+    ASSERT_THAT(mount->Crash(), IsOk());
+  }
+  l.flags = MountpointFlags();
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::string started, mount->Log());
+  EXPECT_THAT(started, HasSubstr("recovery: the last run ended uncleanly"));
+  EXPECT_EQ(Occurrences(started, "dcfs.mountpoints: forgot "), 1) << started;
+  EXPECT_THAT(started, HasSubstr(absl::StrCat("cached rows below ",
+                                              kSnapshotDirectory)));
+  EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(
+      ExpectContents(absl::StrCat(l.Below(), "/sub/content"), "through dcfs"),
+      IsOk());
+  // SnapRAID's own tidying on the raw path, then its syncs, which delete
+  // `stable`; nothing holds it.
+  ASSERT_THAT(syscalls::unlink(absl::StrCat(l.Below(), "/sub/content")),
+              IsOk());
+  ASSERT_THAT(syscalls::rmdir(absl::StrCat(l.Below(), "/sub")), IsOk());
+  ASSERT_THAT(ChangeNatively(l), IsOk());
+  ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
+  EXPECT_THAT(held.tree_ids, Not(Contains(stable)));
+  EXPECT_EQ(held.deleted, 0);
+  ASSERT_NO_FATAL_FAILURE(BindAndSync(l));
+  ASSERT_THAT(Unbind(l), IsOk());
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  // The crashed run's dirty rows, kept through the forgetting, cleared by
+  // the stop's sync point after its syncfs.
+  EXPECT_THAT(log, HasSubstr("sync point: cleared "));
+  EXPECT_THAT(log, Not(HasSubstr("sync point: cleared 0 of 0")));
+  EXPECT_EQ(Occurrences(log, "dcfs.mountpoints: forgot "), 1);
+  ExpectNoOutOfBandChange(log);
+  // Nothing is left below to forget at the next start.
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again, StartDaemon(l));
+    ASSERT_THAT(again->Unmount(), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
+    EXPECT_THAT(next, Not(HasSubstr("dcfs.mountpoints: forgot ")));
+  }
+  EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
 }
 
 }  // namespace

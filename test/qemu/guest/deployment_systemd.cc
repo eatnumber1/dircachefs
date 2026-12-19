@@ -6,12 +6,14 @@
 // /etc/fstab, and an NFS export of /mnt/btrfs.cached with crossmnt that a
 // loopback client reads and writes. Boot 1 builds it and reboots cleanly;
 // boot 2 finds it as systemd brought it up and ends with a power cut; boot 3
-// finds it after the cut. Run by guest/systemd_run.sh (the oneshot unit; the
-// test's guest_binary names it) once per boot: every boot prints one
-// "TEST ... PASS/FAIL" line per check.
+// finds it after the cut; SnapRAID's names too (kSnapshots). Run once per
+// boot by guest/systemd_run.sh (the oneshot unit the guest_binary names):
+// every boot prints one "TEST ... PASS/FAIL" line per check.
 #include <asm-generic/ioctls.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <array>
@@ -21,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,6 +47,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -55,6 +59,11 @@ constexpr std::string_view kCached = "/mnt/btrfs.cached";
 constexpr std::string_view kNfs = "/mnt/nfs";
 constexpr std::string_view kSubvolume = "subvol";
 constexpr std::string_view kMedia = "media";
+// The names dcfs.mountpoints names, each bound over its name in dcfs's view: an
+// ordinary directory where snapshots of the pool are made and deleted
+// natively, as SnapRAID 15.3 does, and a subvolume.
+constexpr std::string_view kSnapshots = ".snapraid";
+constexpr std::string_view kIgnored = "snapraid-ignore";
 constexpr std::string_view kStateDir = "/var/lib/dcfs-test";
 constexpr std::string_view kPoolDisk = "/dev/dcfs-scsi/sda";
 constexpr std::string_view kMediaDisk = "/dev/dcfs-scsi/sdb";
@@ -190,8 +199,10 @@ absl::StatusOr<std::string> UnitOf(std::string_view path) {
 
 // The mounts of fstab, in the order they are made.
 std::vector<std::string> MountPaths() {
-  return {std::string(kPool), Join(kPool, kMedia), std::string(kCached),
-          Join(kCached, kSubvolume), Join(kCached, kMedia)};
+  return {std::string(kPool),     Join(kPool, kMedia),
+          std::string(kCached),   Join(kCached, kSubvolume),
+          Join(kCached, kMedia),  Join(kCached, kSnapshots),
+          Join(kCached, kIgnored)};
 }
 
 absl::Status StartMounts() {
@@ -233,7 +244,9 @@ absl::Status WriteAfterDropIn() {
 }
 
 // fstab as russ has it: the pool and the submount by UUID, dcfs over the
-// whole pool, the two native binds over their names in dcfs's view.
+// whole pool with dcfs.mountpoints naming SnapRAID's two names (once each:
+// mount options are split at commas), and the four native binds over their
+// names in dcfs's view.
 absl::Status WriteFstab() {
   ASSIGN_OR_RETURN(std::string pool,
                    RunCapture({"/usr/sbin/blkid", "-s", "UUID", "-o", "value",
@@ -252,10 +265,15 @@ absl::Status WriteFstab() {
           " dcfs ", pool_requires,
           ",x-systemd.requires-mounts-for=/var/lib/dcfs,",
           "dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,",
+          "dcfs.mountpoints=", kSnapshots, ",dcfs.mountpoints=", kIgnored, ",",
           "nofail 0 0\n", Join(kPool, kSubvolume), " ",
           Join(kCached, kSubvolume), " none bind,", pool_requires,
           ",nofail 0 0\n", Join(kPool, kMedia), " ", Join(kCached, kMedia),
-          " none bind,", pool_requires, ",nofail 0 0\n"));
+          " none bind,", pool_requires, ",nofail 0 0\n",
+          Join(kPool, kSnapshots), " ", Join(kCached, kSnapshots),
+          " none bind,", pool_requires, ",nofail 0 0\n", Join(kPool, kIgnored),
+          " ", Join(kCached, kIgnored), " none bind,", pool_requires,
+          ",nofail 0 0\n"));
 }
 
 // Boot 1: the pool with its files, the subvolume, the covered directory and
@@ -274,13 +292,19 @@ absl::Status Build() {
     RETURN_IF_ERROR(WriteStringToFile(
         Join(Join(kPool, kBulk), absl::StrFormat("bulk-%04d", i)), "b"));
   }
-  btrfs_ioctl_vol_args args = {};
-  kSubvolume.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(FileDescriptor top,
-                   BackingOpenat(DirFd::Cwd(), kPool, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args).status());
+  for (std::string_view name : {kSubvolume, kIgnored}) {
+    btrfs_ioctl_vol_args args = {};
+    name.copy(args.name, sizeof(args.name) - 1);
+    ASSIGN_OR_RETURN(FileDescriptor top, BackingOpenat(DirFd::Cwd(), kPool,
+                                                       O_RDONLY | O_DIRECTORY));
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args).status());
+  }
   RETURN_IF_ERROR(WriteDurably(Join(Join(kPool, kSubvolume), "inside"),
                                "inside the subvolume"));
+  RETURN_IF_ERROR(
+      WriteDurably(Join(Join(kPool, kIgnored), "ignored"), "not in parity"));
+  RETURN_IF_ERROR(
+      BackingMkdirat(DirFd::Cwd(), Join(kPool, kSnapshots), kDirMode));
   // The covered directory of the submount: a file only dcfs's view of the
   // pool, not the mounted filesystem, has.
   std::string media = Join(kPool, kMedia);
@@ -432,6 +456,265 @@ absl::Status PreviousEndWas(int boot) {
         YesNo(absl::StrContains(before, "shutdown: clean"))));
   }
   return absl::OkStatus();
+}
+
+// --- SnapRAID's mountpoints --------------------------------------------
+
+// One SnapRAID 15.3 sync, natively in the pool's kSnapshots: a read-only
+// snapshot of the pool as `scan` (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2,
+// BTRFS_SUBVOL_RDONLY) and a file read from it; `stable` renamed to
+// `stable.retiring`, `pending` to `stable`, `scan` to `pending`; and
+// `stable.retiring` deleted (btrfs_ioctl_snap_destroy). What it deleted: the
+// tree id of that subvolume, if there was one.
+absl::StatusOr<uint64_t> TreeIdOf(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  btrfs_ioctl_get_subvol_info_args info = {};
+  RETURN_IF_ERROR(
+      BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info).status());
+  return info.treeid;
+}
+
+absl::StatusOr<std::optional<uint64_t>> SyncNatively() {
+  std::string dir = Join(kPool, kSnapshots);
+  auto in = [&](std::string_view name) { return Join(dir, name); };
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  {
+    ASSIGN_OR_RETURN(
+        FileDescriptor pool,
+        BackingOpenat(DirFd::Cwd(), kPool, O_RDONLY | O_DIRECTORY));
+    btrfs_ioctl_vol_args_v2 args = {};
+    args.flags = BTRFS_SUBVOL_RDONLY;
+    std::string_view("scan").copy(args.name, sizeof(args.name) - 1);
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(
+                        at, {.args = args, .named = pool})
+                        .status());
+  }
+  RETURN_IF_ERROR(FileIs(Join(in("scan"), "top.txt"), "top"));
+  std::optional<uint64_t> deleted;
+  if (BackingFstatat(DirFd::Cwd(), in("stable")).ok()) {
+    RETURN_IF_ERROR(syscalls::rename(in("stable"), in("stable.retiring")));
+    ASSIGN_OR_RETURN(deleted, TreeIdOf(in("stable.retiring")));
+  }
+  if (BackingFstatat(DirFd::Cwd(), in("pending")).ok()) {
+    RETURN_IF_ERROR(syscalls::rename(in("pending"), in("stable")));
+  }
+  RETURN_IF_ERROR(syscalls::rename(in("scan"), in("pending")));
+  if (deleted.has_value()) {
+    btrfs_ioctl_vol_args args = {};
+    std::string_view("stable.retiring").copy(args.name, sizeof(args.name) - 1);
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status());
+  }
+  return deleted;
+}
+
+// The deleted subvolume root process `pid` holds a descriptor on, if any,
+// as dcfs's pin of a stub would (DirCacheFS::PinnedRootStat): a subvolume
+// root is inode 256 (kernel_facts_btrfs_subvol_test:
+// ASubvolumeRootIsInode256OnADeviceOfItsOwn), and a /proc/PID/fd link of a
+// deleted one ends so (fs/d_path.c:d_path, Linux v6.18). A process or
+// descriptor that ends during the walk is skipped (ENOENT).
+absl::StatusOr<std::optional<std::string>> DeletedRootHeldBy(
+    std::string_view pid) {
+  std::string fds = absl::StrCat("/proc/", pid, "/fd");
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory(fds);
+  if (!names.ok() && StatusToErrno(names.status()) == ENOENT) {
+    return std::nullopt;
+  }
+  RETURN_IF_ERROR(names.status());
+  for (const std::string &fd : *names) {
+    std::string link = Join(fds, fd);
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), link);
+    if (!st.ok() && StatusToErrno(st.status()) == ENOENT) continue;
+    RETURN_IF_ERROR(st.status());
+    if (!S_ISDIR(st->st_mode) || st->st_ino != BTRFS_FIRST_FREE_OBJECTID) {
+      continue;
+    }
+    absl::StatusOr<std::string> target = syscalls::readlink(link);
+    if (!target.ok() && StatusToErrno(target.status()) == ENOENT) continue;
+    RETURN_IF_ERROR(target.status());
+    if (absl::EndsWith(*target, " (deleted)")) return *target;
+  }
+  return std::nullopt;
+}
+
+// No process holds a deleted subvolume's root (DeletedRootHeldBy).
+absl::Status NoDeletedSubvolumeHeld() {
+  ASSIGN_OR_RETURN(std::vector<std::string> pids, ListDirectory("/proc"));
+  for (const std::string &pid : pids) {
+    int number = 0;
+    if (!absl::SimpleAtoi(pid, &number)) continue;
+    ASSIGN_OR_RETURN(std::optional<std::string> held, DeletedRootHeldBy(pid));
+    if (!held.has_value()) continue;
+    ASSIGN_OR_RETURN(std::string comm,
+                     ReadFileToString(absl::StrCat("/proc/", pid, "/comm")));
+    return absl::InternalError(
+        absl::StrCat("process ", pid, " (", absl::StripSuffix(comm, "\n"),
+                     ") holds a deleted subvolume: ", *held));
+  }
+  return absl::OkStatus();
+}
+
+// Syncs until one deletes a snapshot (the third, from an empty kSnapshots;
+// the first otherwise), then: nothing holds it, and btrfs frees it. `btrfs
+// subvolume sync` returns once its cleaner has dropped the subvolume (it asks
+// again each second until then; a held one would never be dropped, and the
+// check before it says so first); `btrfs subvolume list -d` lists none left.
+absl::Status ReplacedSnapshotIsFreed() {
+  constexpr int kSyncsToTheFirstDelete = 3;
+  std::optional<uint64_t> deleted;
+  for (int sync = 0; sync < kSyncsToTheFirstDelete && !deleted.has_value();
+       ++sync) {
+    ASSIGN_OR_RETURN(deleted, SyncNatively());
+  }
+  if (!deleted.has_value()) return absl::InternalError("no sync deleted one");
+  RETURN_IF_ERROR(NoDeletedSubvolumeHeld());
+  RETURN_IF_ERROR(
+      Run({"/usr/bin/btrfs", "filesystem", "sync", std::string(kPool)}));
+  RETURN_IF_ERROR(Run({"/usr/bin/btrfs", "subvolume", "sync",
+                       std::string(kPool), absl::StrCat(*deleted)}));
+  ASSIGN_OR_RETURN(std::string pending,
+                   RunCapture({"/usr/bin/btrfs", "subvolume", "list", "-d",
+                               std::string(kPool)}));
+  if (!pending.empty()) {
+    return absl::InternalError(absl::StrCat("deleted, not cleaned: ", pending));
+  }
+  return absl::OkStatus();
+}
+
+// The lines of this boot's journal, of dcfs alone (`tag`) or of everything,
+// at `priority` or more urgent.
+absl::StatusOr<std::string> Journal(std::string_view tag,
+                                    std::string_view priority) {
+  std::vector<std::string> argv = {
+      "/usr/bin/journalctl", "--no-pager", "-b", "0", "-o", "cat", "-p",
+      std::string(priority)};
+  if (!tag.empty()) {
+    argv.emplace_back("-t");
+    argv.emplace_back(tag);
+  }
+  return RunCapture(argv);
+}
+
+int64_t Occurrences(std::string_view text, std::string_view what) {
+  int64_t n = 0;
+  for (size_t at = text.find(what); at != std::string_view::npos;
+       at = text.find(what, at + what.size())) {
+    ++n;
+  }
+  return n;
+}
+
+// systemd checked each mountpoint bind's mount point before mounting it
+// (src/core/mount.c's check that it is empty, an opendir and readdir
+// through dcfs), and found it empty, as dcfs serves a mountpoint: none of
+// its lines that the check failed or found the directory not empty.
+absl::Status SystemdCheckQuiet() {
+  ASSIGN_OR_RETURN(std::string journal, Journal("", "info"));
+  for (std::string_view name : {kSnapshots, kIgnored}) {
+    for (std::string_view line :
+         {absl::StrCat("Failed to check directory ", Join(kCached, name)),
+          absl::StrCat("Directory ", Join(kCached, name),
+                       " to mount over is not empty")}) {
+      if (absl::StrContains(journal, line)) {
+        return absl::InternalError(absl::StrCat("systemd logged '", line, "'"));
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+// dcfs logged each mountpoint's first request once in this run, at INFO
+// (russ, 2026-12-18: "INFO, once per name per run"), nothing at WARNING or
+// ERROR about them, and read nothing below them: no out-of-band change, no
+// stub refused below or at them.
+absl::Status DcfsQuietAboutMountpoints() {
+  ASSIGN_OR_RETURN(std::string info, Journal("dcfs", "info"));
+  ASSIGN_OR_RETURN(std::string warnings, Journal("dcfs", "warning"));
+  for (std::string_view name : {kSnapshots, kIgnored}) {
+    std::string line = absl::StrCat("reached mountpoint ", name,
+                                    " before anything was mounted over it");
+    if (int64_t n = Occurrences(info, line); n != 1) {
+      return absl::InternalError(
+          absl::StrCat("'", line, "' ", n, " times, not once"));
+    }
+    if (absl::StrContains(warnings, line)) {
+      return absl::InternalError(
+          absl::StrCat("'", line, "' at WARNING or above"));
+    }
+  }
+  for (std::string_view never :
+       {"out-of-band change", "boundary stub snapraid-ignore",
+        "boundary stub stable", "boundary stub pending",
+        "boundary stub scan"}) {
+    if (absl::StrContains(info, never)) {
+      return absl::InternalError(absl::StrCat("dcfs logged '", never, "'"));
+    }
+  }
+  return absl::OkStatus();
+}
+
+// The mountpoint binds show the pool's own directories.
+absl::Status MountpointBindsShowThePool() {
+  ASSIGN_OR_RETURN(std::vector<std::string> raw,
+                   ListDirectory(Join(kPool, kSnapshots)));
+  RETURN_IF_ERROR(ListingIs(Join(kCached, kSnapshots), raw, true));
+  return FileIs(Join(Join(kCached, kIgnored), "ignored"), "not in parity");
+}
+
+// What the mountpoints show after systemd made their binds.
+void CheckMountpoints(Report &report, std::string_view when) {
+  auto name = [&](std::string_view check) {
+    return absl::StrCat(check, "-", when);
+  };
+  report.Check(name("mountpoint-binds-show-the-pool"),
+               MountpointBindsShowThePool());
+  report.Check(name("systemd-check-quiet"), SystemdCheckQuiet());
+  report.Check(name("replaced-snapshot-freed"), ReplacedSnapshotIsFreed());
+  report.Check(name("dcfs-quiet-about-mountpoints"),
+               DcfsQuietAboutMountpoints());
+}
+
+// With the mountpoint binds' units stopped (their mounts missing): each
+// name is an empty directory, and a change in it is refused with EROFS:
+// SnapRAID's save of a content file there fails, not lands in dcfs's view.
+absl::Status MissingBindsAreEmptyAndRefuseChanges() {
+  for (std::string_view name : {kSnapshots, kIgnored}) {
+    std::string at = Join(kCached, name);
+    RETURN_IF_ERROR(ListingIs(at, {}, true));
+    absl::Status saved = WriteStringToFile(Join(at, "snapraid.content"), "x");
+    if (StatusToErrno(saved) != EROFS) {
+      return absl::InternalError(
+          absl::StrCat("a content file saved in ", at, ": ", saved.ToString()));
+    }
+  }
+  return absl::OkStatus();
+}
+
+// `systemctl stop` of the mountpoint binds' units, what dcfs serves without
+// them, and `systemctl start`: systemd checks their mount points again.
+void RestartMountpointBinds(Report &report) {
+  std::vector<std::string> units;
+  for (std::string_view name : {kSnapshots, kIgnored}) {
+    absl::StatusOr<std::string> unit = UnitOf(Join(kCached, name));
+    if (!report.Check("mountpoint-unit-name", unit.status())) return;
+    units.push_back(*unit);
+  }
+  for (std::string_view verb : {"stop", "start"}) {
+    std::vector<std::string> argv = {"/usr/bin/systemctl", std::string(verb)};
+    argv.insert(argv.end(), units.begin(), units.end());
+    if (!report.Check(absl::StrCat("mountpoint-binds-", verb), Run(argv))) {
+      return;
+    }
+    if (verb == "stop") {
+      report.Check("missing-binds-are-empty-and-refuse-changes",
+                   MissingBindsAreEmptyAndRefuseChanges());
+    }
+  }
+  if (report.Check("mountpoint-binds-active-again", MountsAreActive())) {
+    CheckMountpoints(report, "after-restarting-the-binds");
+  }
 }
 
 // --- NFS ---------------------------------------------------------------
@@ -655,6 +938,8 @@ int Main() {
     report.Check("build-pool-and-fstab-mounts", Build());
   }
   if (!report.Check("fstab-mounts-are-active", MountsAreActive())) return 1;
+  CheckMountpoints(report, "at-boot");
+  RestartMountpointBinds(report);
   if (*boot > kFirstBoot) {
     report.Check("warm-listing-reads-nothing", WarmListingReadsNothing());
     report.Check("warm-listing-control-reads-the-disk",

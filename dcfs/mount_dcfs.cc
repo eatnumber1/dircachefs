@@ -305,13 +305,23 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
         return BadOption(option, "needs a libfuse mount option");
       }
       split.fuse_options.emplace_back(*value);
+    } else if (name == "mountpoints") {
+      // One name of SOURCE's root: the bind lines of the deployments this
+      // serves are over names there (README "Binding a raw directory over
+      // its name"), and a name of the root is found without a path walk.
+      if (!value.has_value() || value->empty() || *value == "." ||
+          *value == ".." || absl::StrContains(*value, '/')) {
+        return BadOption(option,
+                         "needs a name in SOURCE's root (no '/', not . or ..)");
+      }
+      split.mountpoints.emplace_back(*value);
     } else {
       if (name == "allow_other") return AllowOtherRefused(option);
       if (!absl::c_contains(kSettableFlags, name)) {
         return InvalidArgumentErrorBuilder()
                << "Unknown option " << option << " (dcfs options are "
                << "dcfs.ro, dcfs.foreground, dcfs.cache_db, "
-                  "dcfs.fuse_opt, dcfs.attr_timeout_sec, "
+                  "dcfs.fuse_opt, dcfs.mountpoints, dcfs.attr_timeout_sec, "
                   "dcfs.entry_timeout_sec, dcfs.sync_interval_sec, "
                   "dcfs.stderrthreshold, dcfs.minloglevel, dcfs.v and "
                   "dcfs.vmodule)";

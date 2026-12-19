@@ -612,6 +612,36 @@ absl::Status DeleteInode(Context &ctx, InodeId id);
 absl::Status DeleteInode(Context &ctx, InodeId id,
                          absl::FunctionRef<void()> deleted);
 
+// dcfs.mountpoints (Context::mountpoints): forgets every cached row below
+// the directory `dir`: the inode rows its names lead to, recursively, with
+// what hangs from them (InvalidateInode), and `dir`'s own names, leaving its
+// listing incomplete; `dir`'s row and the name that leads to it stay. One
+// transaction. The dirty rows of the inodes forgotten stay, until a sync
+// point's syncfs and ClearDirty, as every dirty row of a forgotten inode does
+// (RecoverDirty): the backing changes they stand for may not be durable yet.
+// The number of inode rows and names forgotten.
+absl::StatusOr<int64_t> ForgetBelow(Context &ctx, InodeId dir);
+
+// dcfs.mountpoints: records that `id` is at the mountpoint name `name` of
+// SOURCE's root (Context::mountpoints), the first time in this run after
+// forgetting the cached rows below it (ForgetBelow), and says how many at
+// INFO: a cache built before the option, or while its mount was missing,
+// keeps no row or pin there. A name that is not a mountpoint, an id already
+// noted and 0 do nothing. A failed ForgetBelow leaves `id` unnoted.
+absl::Status NoteMountpoint(Context &ctx, std::string_view name, InodeId id);
+
+// The row of the backing object whose handle, generation and statx these
+// are, if the cache has one, whether or not a name leads to it: matched as
+// UpsertInode matches (FindMatchingRows), so that a row left from an object
+// whose inode number was reused is not taken for it.
+absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
+    Context &ctx, const FileHandle &handle, uint64_t backing_gen,
+    const struct statx &stx);
+
+// Forgets the name `name` of `parent` and makes `parent`'s listing
+// incomplete: the name is unknown, never absent. One transaction.
+absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name);
+
 // Step 23.9: puts back the row of a removed object (DeleteInode'd, its
 // nodeid `id` and FUSE generation `fuse_gen` still held by the kernel) that
 // was linked into a name again: the backing identity `handle`, `stx` and

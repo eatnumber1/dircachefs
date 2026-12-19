@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -81,7 +82,14 @@ void Serve(fuse_req_t req, const ProtocolRequest &unnumbered, Handler handler) {
   ctx.interrupts->Begin(req);
   {
     RequestScope scope(*ctx.events, ctx, request);
-    absl::Status status = scope.Finish(handler(fs, fr));
+    // A name dcfs.mountpoints names, whose mount is missing if this
+    // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
+    std::optional<std::string> mountpoint = fs.MountpointOf(request);
+    absl::Status status =
+        scope.Finish(mountpoint.has_value()
+                         ? fs.ServeMountpoint(fr, request, *mountpoint,
+                                              [&] { return handler(fs, fr); })
+                         : handler(fs, fr));
     LogRequest(fs, request, status, ctx.backing_calls - backing_before);
     fr.ReplyFailureAndLogIfNotOk(status);
     ctx.events->Replied(ctx, fr.replied() ? fr.errno_sent() : kNotReplied);

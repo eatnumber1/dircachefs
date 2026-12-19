@@ -136,6 +136,10 @@ struct HelperOptions {
   std::optional<std::string> cache_db;
   // dcfs.fuse_opt, once per use: libfuse mount options.
   std::vector<std::string> fuse_options;
+  // dcfs.mountpoints, once per use: names of SOURCE's root that a mount is
+  // expected to cover, which dcfs serves as empty directories (README
+  // "Binding a raw directory over its name").
+  std::vector<std::string> mountpoints;
   // The remaining dcfs.<flag>[=value] options, each naming an Abseil flag
   // of the binary (sync_interval_sec, stderrthreshold, ...); a bare boolean
   // is "true".
