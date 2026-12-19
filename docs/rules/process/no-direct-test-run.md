@@ -43,5 +43,4 @@ F568).
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
 2026-11-07: "Ok to the temporary gap."), so the gap for the rule is recorded
-there and not here. Foreman
-puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
+there and not here.

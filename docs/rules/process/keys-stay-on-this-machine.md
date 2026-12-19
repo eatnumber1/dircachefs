@@ -21,21 +21,13 @@ keys. For where the screen answer keys live, treat those as keys as well.
 They stay on this machine, for now. I'll probably move them to a separate
 repo at some point, but not now. Keep this noted though so we don't
 forget."). It covers the credentials a cold boot needs and the screen answer
-keys under `~/.cache/dcfs/screen-keys/` and
-`~/.local/state/dcfs-trial-keys/` alike (Main's reading, 2026-11-07).
+keys alike (Main's reading, 2026-11-07).
 The cold-boot state may live outside the machine; a cold boot is given its
-own keys. Moving the answer keys to a separate repository is a noted future
-row, F635, not a decision. (Reading, not russ's or Main's words:) a key file
+own keys. (Reading, not russ's or Main's words:) a key file
 is never committed, pushed or stored off this machine (no remote, no backup
 elsewhere). Reading a key is its use, not its leaving: an agent or scorer
 may read it, and a tool may send a credential to the service it
-authenticates to. (Main's decision, 2026-11-07:) a closed screen's verdicts
-may be quoted in a checked-in note only when those units are retired from
-every future screen; otherwise quoting them is committing the key. For
-example, `docs/plan/notes/model-quality-calibration-2026-11-04.md` quotes
-five units of the F211 screen in its section 1, and Knuth retired them
-(Knuth, 2026-11-07, by message: "I retire the five units from every future
-screen"; recorded in the screen key store on this machine, F642).
+authenticates to.
 
 **russ's Console cookies are used only through the tool built for them**
 (russ, 2026-11-07, of his Claude Console cookies:
@@ -48,10 +40,7 @@ API key `~/.config/dcfs/anthropic.key` or the Console cookies
 built for it, which reads it at each use; it is never printed, logged,
 committed or written to another file; sending it in a request to the
 service it authenticates to is its use, and a test's fake credential is not
-one. Today they are `tools/agents/cloudflare_meter.py` (the Cloudflare token
-in `cloudflare.toml`), Erlang's API forwarder (`anthropic.key`, read per
-request) and Erlang's meter for the API credit balance on the Console
-billing page (the cookies, sent only to the Console), and
+one. Today that is
 `//tools:buildbuddy_log` (the BuildBuddy API key, which it reads from the
 `--remote_header` or `--bes_header` option of `~/.bazelrc` at each run and
 sends only to app.buildbuddy.io, in curl's configuration on curl's standard

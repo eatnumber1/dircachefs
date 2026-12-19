@@ -25,12 +25,10 @@ under one of its lanes), or when it is the agent CLI that runs the hook
 2026-11-10) or a descendant of it, or in a session that agent leads. For
 these two cases, no other agent CLI may sit between the process and the
 caller (a process's owner is the nearest Claude Code, OpenCode or agy above
-it; a foreman is no owner): a dispatcher may stop the worker CLI it started
-and the foreman that started it, not what runs inside the worker (F851). The top
+it). The top
 of a session does not count: it is russ's login or tmux shell, shared by Main,
-every interactive session and every worker a foreman started under it, so a
-process a `foreman.py` run started belongs to that run's agent, not to
-Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
+every interactive session and every worker started under it, so a
+process a worker started belongs to that worker, not to Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
 on, and the guard says so in its context. It anchors on the hook's parent,
 and what that started, when the parent leads no session. When the parent
 leads a session (the top of a session, which does not count, as above;
@@ -43,7 +41,7 @@ The refusal names the process and the lane that owns it.
 A coordinator's runs are also its own, in every lane (russ, 2026-11-19: "I ran
 the kill, but I want to stop doing that. How can we make it so you can safely
 do it until the fix actually gets in?";
-[F1108](/docs/plan/followups/F1108.tsv)): a foreman session puts its state
+[F1108](/docs/plan/followups/F1108.tsv)): a coordinator session puts its state
 file in `DCFS_DISPATCHER_STATE` of everything it starts, so a process whose
 `/proc/PID/environ` names the same state file as the hook's own environment
 was started by the caller's session, however deep in the run's tree, in
@@ -83,7 +81,7 @@ F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
 nobody works around a refusal). A process is an orphan when it is the caller's
 user's, its working directory is in a lane, its session leader is dead or it was
 reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
-OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as one
+OpenCode or agy CLI) is alive as that process, as one
 of its ancestors, in its session, or anywhere with that lane as its directory.
 The last condition matters: every Bash shell is its own session (measured on
 2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
@@ -108,5 +106,4 @@ run is wrong for a neighbour's.
 `tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
-for the rule is recorded there and not here. Foreman
-puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
+for the rule is recorded there and not here.

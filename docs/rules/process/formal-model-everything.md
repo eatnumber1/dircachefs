@@ -14,7 +14,7 @@ index_with: protocol-change-updates-model
 ---
 
 **Model everything that is stateful or concurrent** (russ, 2026-10-29): the
-dcfs protocol, the lanes, the caches, the foreman and the merge gate all go
+dcfs protocol, the lanes, the caches and the merge gate all go
 into the formal model in `formal/`, in the same change as the code or in an
 earlier model step of it. Every built model is cross-checked against the
 traces the real code emits in a test (the `IdentTrace`

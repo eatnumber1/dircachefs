@@ -40,6 +40,4 @@ denial to its source (Main's account, row F1075).
 
 Mechanized: none. A denial that names its rule and the rule's file makes the
 trace cheap. Whether a proposal came after a trace is review's: the
-[coder checklist](/docs/rules/checklist-coder.md) asks it of a report, and the
-[orchestrator checklist](/docs/rules/checklist-orchestrator.md) before a
-question to russ.
+[coder checklist](/docs/rules/checklist-coder.md) asks it of a report.

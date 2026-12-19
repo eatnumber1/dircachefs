@@ -14,5 +14,4 @@ index_with: two-failures-stop
 ---
 
 Never create, download or edit files outside your lane, the one your brief
-names. A coordinator's lane claim in
-`~/.cache/dcfs/lane-owners.md` is its own to write, outside any lane.
+names.

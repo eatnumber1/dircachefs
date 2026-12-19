@@ -32,7 +32,7 @@ links go; the indexes list the rest.
    or model property that shows it, as path:symbol?
    [comments name their source](/docs/rules/style/comments-name-source.md),
    [check before
-   claiming](/docs/rules/orchestrator/check-before-claiming.md),
+   claiming](/docs/rules/process/check-before-claiming.md),
    [kernel citation form](/docs/rules/style/kernel-citation-form.md),
    [cite by symbol](/docs/rules/style/cite-by-symbol.md),
    [self-explanatory code
@@ -46,7 +46,7 @@ links go; the indexes list the rest.
    source](/docs/rules/style/numbers-cite-their-source.md),
    [cite by symbol](/docs/rules/style/cite-by-symbol.md),
    [check before
-   claiming](/docs/rules/orchestrator/check-before-claiming.md)
+   claiming](/docs/rules/process/check-before-claiming.md)
 7. Did you ask what the backing does for each operation you touched, and can
    you name the input that reaches each branch you added and the test that
    fails if it flips, and did you delete the code, rows and agent-read text

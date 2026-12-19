@@ -360,8 +360,7 @@ and each reason. Exit 3: the report names each finding (commit, file, line,
 old and new text) without a waiver; the author answers the judge's question
 (Main's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
-reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
-allows when a history check demands it, not an amend of the commit's tree,
+reword a history check demands, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
 it. If a later commit undoes the weakening, and the commit that weakened

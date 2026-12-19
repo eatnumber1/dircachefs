@@ -4,7 +4,7 @@ kind: local
 mechanized: none
 audience: [orchestrator]
 strength: rule
-section: followups-file
+section: check-before-claiming
 order: 20
 layout: block
 title: Check before claiming

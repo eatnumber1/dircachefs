@@ -43,10 +43,7 @@ sufficient abstraction for you to not lose sight of what we're trying to
 achieve."
 
 How to apply: a design, or a rule or gate change, carries its four items in its
-design note ([design note path](/docs/rules/process/design-note-path.md)) before
-it is dispatched. The orchestrator checks the recurrence question before a
-dispatch and the intent question before a design reaches russ
-([orchestrator checklist](/docs/rules/checklist-orchestrator.md)). A review by a
+design note before it is built. A review by a
 different model family checks the simplest form and whether the proposal is a
 proxy for the goal.
 

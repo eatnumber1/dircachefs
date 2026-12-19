@@ -10,10 +10,10 @@ layout: bullet
 title: Parallelism and budget
 index: process
 index_order: 430
-index_text: Parallelism and budget: no limit on the number of lanes or foremen running (Bazel's own limits and the remote executors hold the load; nothing queues); per-lane command caps stay (russ, 2026-10-31); quota is held back only by the quota line; the per-foreman cap has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
+index_text: Parallelism and budget: no limit on the number of lanes or agents running (Bazel's own limits and the remote executors hold the load; nothing queues); per-lane command caps stay (russ, 2026-10-31).
 ---
 
-**There is no limit on the number of lanes, foremen or agents running at
+**There is no limit on the number of lanes or agents running at
 once** (russ, 2026-10-31: "I think this means we can remove the limit on
 number of lanes running at a time?", after the lane launcher landed).
 What holds the load now is Bazel's own limits (`--jobs`, `--local_test_jobs`
@@ -26,16 +26,6 @@ agents plus two non-building ones, then about three lanes) is deleted.
 
 What stays:
 
-- **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
-  avoid the quota limit at all costs. In fact, if you _don't_ use it all
-  it's basically wasted money for credits. Just pace yourself."). What
-  holds it back is the quota line alone;
-  the daily rate and the count of concurrent Sonnet or
-  Opus agents this bullet set until F958 are gone. Opus reviews follow one
-  quality bar, not the path;
-  rules are front-loaded into
-  dispatch prompts so a review is a check, not a second design pass; low
-  effort for mechanical work. A red push still gets fixed.
 - **The per-lane `user.bazelrc` caps**: `--jobs=4`,
   `--local_test_jobs=2`, 20 GB of build memory and
   `--local_resources=cpu=4` for the build. They limit the width of one
@@ -44,15 +34,5 @@ What stays:
   `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
   without the cap ran uncapped and agents spent 40% of their active
   hours in Bazel on an oversubscribed host).
-- Prefer `SendMessage` follow-ups to new agents. Shut down agents,
-  background loops and Bazel servers that are no longer needed.
-
-What has ended: **the per-foreman cap**, at most three warm checkouts per
-foreman plus their gate checkouts (russ, 2026-10-31). russ ended it on
-2026-11-06: "The intent of the lane limit was to prevent machine overload.
-That reason is now gone entirely." Bazel's limits and the remote
-executors bound the machine's load, not a count of lanes; the lanes are the
-trusted set of `numbered-trusted-lanes.md`, and their disk is Hopper's budget
-(Main,
-2026-11-06; in Main's words "F541's free-space floor and the per-lane
-output-base budget", neither yet in the repository).
+- Shut down agents, background loops and Bazel servers that are no longer
+  needed.

@@ -2,7 +2,7 @@
 id: rule-no-conflict-files
 kind: local
 mechanized: none
-audience: [author, correctness, orchestrator, rules]
+audience: [author, correctness, orchestrator]
 strength: rule
 section: docs-are-code
 order: 30

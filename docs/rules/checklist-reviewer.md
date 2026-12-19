@@ -8,8 +8,7 @@ indexes list the rest.
 1. Does the first commit of the slice hold only tests and the evidence that
    test first allows, and does the quoted run show those tests failing on
    the unchanged code, with no test weakened?
-   [test first](/docs/rules/style/test-first.md),
-   [reviewed slices](/docs/rules/process/reviewed-slices.md)
+   [test first](/docs/rules/style/test-first.md)
 2. Is the diff free of any timer, sleep or retry loop?
    [no timers](/docs/rules/style/no-timers.md),
    [no retry loops](/docs/rules/style/no-retry-loops.md)
@@ -59,8 +58,7 @@ indexes list the rest.
     blocking comment and the fix, keep
     every broken rule out of the remarks, and end with the findings block?
     [report only what you
-    observed](/docs/rules/process/report-only-observed.md),
-    [reviewed slices](/docs/rules/process/reviewed-slices.md)
+    observed](/docs/rules/process/report-only-observed.md)
 13. Does each test exercise a production path, in the cheapest environment that
     shows its property: host-static, a guest, or host acceptance?
     [cheapest environment](/docs/rules/process/cheapest-environment.md)

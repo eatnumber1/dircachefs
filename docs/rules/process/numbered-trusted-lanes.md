@@ -8,8 +8,8 @@ section: numbered-trusted-lanes
 order: 10
 layout: block
 title: Numbered, trusted lanes
-index: foreman
-index_order: 15
+index: process
+index_order: 35
 index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
 ---
 
@@ -22,11 +22,7 @@ russ's "How can we prevent these continued deviations? This is the ~third time
 this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
-checkout made for a run; `lane-19` is the one ruled exception (below). Land's
-`<lane>.gate` is the one other checkout a lane has ("2" in the proposal russ
-approved). No count per foreman bounds them: russ ended the cap that
-`parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
-the lanes now.
+checkout made for a run; `lane-19` is the one ruled exception (below).
 
 The trusted lanes are 1 to 200 as of 2026-11-18. In Main's reading (row
 F1105), russ made lanes 35 to 200 that day (russ, 2026-11-18: "I created lanes
