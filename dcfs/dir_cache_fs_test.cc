@@ -11702,6 +11702,96 @@ TEST_F(DirCacheFSTest, AFailedWritableOpenKeepsTheAdoptedWritesGoing) {
   EXPECT_FALSE(after.valid);
 }
 
+// A dead mount's writable open whose row reads wrong (here a corrupt time,
+// which GetAttr rejects) is not "no row": its writes go on unseen, so a
+// start that left it unadopted would later fill and serve its size and
+// times as current. The open is adopted, with an ERROR, and the start goes
+// on (phase 1 is an UPDATE that never decodes the row; an error that also
+// failed it, a persistent I/O error of the cache disk, would fail the start
+// as any failed phase 1 does). The object cannot be opened by its row
+// either, so no watch is set (a WARNING): the row stays unknown until the
+// run stops or a scan finds every close (DirCacheFS::Adopt).
+// DirCacheFS has no accessor for the watch, so the WARNING is what shows.
+TEST_F(DirCacheFSTest, AnAdoptionWhoseRowCannotBeReadIsAdoptedAnyway) {
+  // chosen: a dead mount, and a process of it holding descriptor 3.
+  constexpr uint64_t kDeadMount = 30;
+  constexpr pid_t kHolder = 10;
+  constexpr int kFd = 3;
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  dead_proc_.procs[kHolder][kFd] =
+      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = ",
+                                    kNanosPerSecond, " WHERE id = ", f)),
+              IsOk());
+  AllLogCapture log;
+  EXPECT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
+              IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                      "is adopted though its row cannot be read"),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("cannot watch for the end of inode ", f)),
+            1)
+      << log.Dump();
+  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
+  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
+  // Once the row reads again (an I/O error that passed; a corrupt row stays
+  // EIO, ARowWithANotATimeAnswersEio), the adoption's phase 1 keeps it
+  // unknown: a GETATTR is served from the backing, uncached.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = 0 WHERE id = ", f)),
+      IsOk());
+  struct fuse_getattr_in in = {};
+  std::string body;
+  AppendBytes(body, in);
+  Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(f), body);
+  ASSERT_EQ(reply.error, 0);
+  struct fuse_attr_out out{};
+  ASSERT_GE(reply.payload.size(), sizeof(out));
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
+  EXPECT_FALSE(after.valid);
+}
+
+// A dead mount's writable open of a nodeid this cache has no row for, and
+// one of a nodeid whose row is another object's (a cache rebuilt since: the
+// generation differs), have nothing cached to keep unknown: neither is
+// adopted, and the start goes on.
+TEST_F(DirCacheFSTest, AnOpenWithoutItsRowHereIsNotAdopted) {
+  // chosen: a dead mount, its holders' descriptor and pids, and a nodeid
+  // with no row (the test's tree has a few inodes) with a generation.
+  constexpr uint64_t kDeadMount = 30;
+  constexpr int kFd = 3;
+  constexpr pid_t kHolder = 10;
+  constexpr pid_t kOtherHolder = 11;
+  constexpr InodeId kNoRow = 1000;
+  constexpr uint32_t kNoRowGeneration = 1;
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  ASSERT_THAT(GetAttr(ctx_, kNoRow), StatusIs(absl::StatusCode::kNotFound));
+  dead_proc_.procs[kHolder][kFd] = FakeOpen(
+      O_WRONLY, kDeadMount, static_cast<uint64_t>(kNoRow), kNoRowGeneration);
+  // Another object's generation than the row's.
+  dead_proc_.procs[kOtherHolder][kFd] = FakeOpen(
+      O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen + 1);
+  EXPECT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
+              IsOk());
+  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(kNoRow));
+  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
+}
+
 // A writable CREATE of an adopted file's existing name (CreateAt does not
 // force O_EXCL) whose phase 1 the cache database refuses: its undo, as a
 // failed OPEN's, leaves the dead mount's writes going. The kernel sends
