@@ -305,11 +305,13 @@ linked_objects(
 # Known-bad input for the self-check: references realpath(3).
 cc_binary(
     name = "banned_symbols_fixture",
+    testonly = True,
     srcs = ["banned_symbols_fixture.cc"],
 )
 
 linked_objects(
     name = "banned_symbols_fixture_objects",
+    testonly = True,
     binaries = [":banned_symbols_fixture"],
 )
 
@@ -451,7 +453,6 @@ SHIPPED_BINARIES = [
     "//third_party/debian:tree_links",
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
-    "//tools:banned_symbols_fixture",
     "//tools:buildbuddy_log",
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
@@ -566,6 +567,38 @@ cc_test(
         ":command_runner",
         ":process_runner",
         ":test_environment",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# F1627: the glibc code a dynamic link still takes from the Debian sysroot
+# (the startfiles), as the symbols it defines in each shipped binary, against
+# sysroot_objects.txt; a member of a sysroot archive that appears fails.
+cc_test(
+    name = "sysroot_objects_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sysroot_objects_test.cc"],
+    data = [
+        "sysroot_objects.txt",
+        "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:runtime_libs",
+        "@dcfs_llvm//sysroot",
+    ] + SHIPPED_BINARIES,
+    env = {
+        "BINARIES": " ".join(["$(rootpath %s)" % b for b in SHIPPED_BINARIES]),
+        "EXPECTED": "$(rootpath sysroot_objects.txt)",
+        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+    },
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

@@ -1,0 +1,19 @@
+# The glibc code from the Debian sysroot (libc6-dev) that is linked
+# statically into every shipped binary, as the global symbols it defines
+# (//tools:sysroot_objects_test; F1627). The files are the startfiles
+# Scrt1.o and crti.o (crtn.o defines no symbol); the measured link of
+# //dcfs:main with -Wl,--trace takes no member of libc_nonshared.a, libc.a,
+# libm.a, libmvec.a or any other sysroot archive, and its crtbegin and
+# crtend come from LLVM (clang_rt.crtbegin.o, clang_rt.crtend.o).
+# One symbol per line. A symbol of a sysroot object or archive that a shipped
+# binary defines and this list lacks fails the test; so does a listed symbol
+# that a shipped binary does not define.
+# A new startfile symbol is a new account in docs/licenses.md, so this list
+# may grow with it.
+# shrink-only: no
+__data_start
+_IO_stdin_used
+_fini
+_init
+_start
+data_start
