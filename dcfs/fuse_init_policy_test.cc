@@ -86,6 +86,17 @@ TEST(FuseInitPolicyTest, WithoutMaxPagesAWriteIsTheKernelsDefault) {
   EXPECT_EQ(choice->limits.max_write, kDefaultPages * kPageSize);
 }
 
+// libfuse sets BIG_WRITES even when the kernel does not offer it; dcfs
+// grants only what is offered. No supported kernel leaves it out (every
+// recorded offer has it: dcfs/testonly/fuse_init_offers.h), so the two never
+// differ on the wire; this pins what ChooseInit does if one did.
+TEST(FuseInitPolicyTest, BigWritesIsGrantedOnlyWhenOffered) {
+  absl::StatusOr<InitChoice> choice =
+      ChooseInit(Offer(kGranted & ~FUSE_BIG_WRITES), kDepth, kPageSize);
+  ASSERT_THAT(choice, IsOk());
+  EXPECT_EQ(choice->grants.flags(), kGranted & ~FUSE_BIG_WRITES);
+}
+
 TEST(FuseInitPolicyTest, AnOfferWithoutARequiredFlagIsRefused) {
   for (auto [flag, name] :
        {std::pair{FUSE_POSIX_ACL, std::string_view("FUSE_POSIX_ACL")},

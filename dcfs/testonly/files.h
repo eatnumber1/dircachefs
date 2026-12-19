@@ -84,6 +84,16 @@ inline int ReleaseDescriptor(FileDescriptor fd) {
   return FdAccess::Release(std::move(fd));
 }
 
+// The number of an open /dev/null that something else owns and closes from
+// now on: the descriptor a FUSE session's custom io must be given although
+// its callbacks never use it (fuse_session_custom_io refuses a negative one,
+// and fuse_session_destroy closes it).
+inline absl::StatusOr<int> ReleasedDevNull() {
+  ASSIGN_OR_RETURN(FileDescriptor null,
+                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
+  return ReleaseDescriptor(std::move(null));
+}
+
 // The number the next descriptor opened gets: the lowest one that is free, for
 // a test that sets RLIMIT_NOFILE just above it. The probe is closed again
 // before this returns.

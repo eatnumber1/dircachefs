@@ -137,13 +137,16 @@ class StyleMatchersTest(unittest.TestCase):
                         "isExpansionInFileMatching(...) regex naming "
                         "dcfs/fuse_ops")
         for path in ("dcfs/fuse_ops.cc", "./dcfs/fuse_ops.cc",
-                     "/x/execroot/_main/dcfs/fuse_ops.cc"):
+                     "/x/execroot/_main/dcfs/fuse_ops.cc",
+                     "dcfs/testonly/fuse_wire_libfuse.cc"):
             self.assertTrue(re.search(fuse.group(1), path),
                             "the fuse_ops regex misses " + path +
                             "; fix: widen the fuse_ops regex in "
                             "tools/style_matchers/char_pointer_string.query")
         for path in ("dcfs/fuse_ops.h", "dcfs/fuse_ops_test.cc",
-                     "dcfs/fuse_request.cc", "dcfs/main.cc"):
+                     "dcfs/fuse_request.cc", "dcfs/main.cc",
+                     "dcfs/testonly/fuse_wire_libfuse.h",
+                     "dcfs/testonly/fuse_wire_cases.cc"):
             self.assertFalse(re.search(fuse.group(1), path),
                              "the fuse_ops regex matches " + path +
                            "; fix: narrow the fuse_ops regex in "

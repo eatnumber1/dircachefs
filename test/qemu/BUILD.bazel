@@ -3644,6 +3644,32 @@ kernel_facts_test(
     ],
 )
 
+# What each tested kernel offers in FUSE_INIT (guest/kernel_facts_fuse_init_test.cc):
+# the offers dcfs's INIT reply is checked against libfuse's for
+# (dcfs/fuse_wire_golden.txt). Part of the weekly kernel facts
+# (.github/workflows/ci.yml), as the targets above are.
+kernel_facts_test(
+    name = "kernel_facts_fuse_init_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_fuse_init_test.cc"],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:fuse_init_offers",
+        "//dcfs:linux_uapi_fuse",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # open_by_handle_at through dcfs after a removal, a rename and an inode-number
 # reuse gives what it gives natively (guest/handle_open_test.cc; plan 12.20,
 # "Handle opens go by identity, not names"), on the default kernel and the

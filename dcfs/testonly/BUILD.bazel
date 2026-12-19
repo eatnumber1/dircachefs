@@ -4,7 +4,7 @@
 
 load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load(":refusals_test.bzl", "wrapper_refusals_test_suite")
 load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
@@ -927,6 +927,94 @@ wrapped_qemu_cc_test(
     ],
 )
 
+# The INIT offers of the tested kernels (fuse_init_offers.h), as
+# //test/qemu:kernel_facts_fuse_init_test pins them.
+cc_library(
+    name = "fuse_init_offers",
+    hdrs = ["fuse_init_offers.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = ["//dcfs:linux_uapi_fuse"],
+)
+
+# The golden cases of the FUSE wire format and //dcfs:fuse_wire's encoding
+# of them (fuse_wire_cases.h).
+cc_library(
+    name = "fuse_wire_cases",
+    srcs = ["fuse_wire_cases.cc"],
+    hdrs = ["fuse_wire_cases.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":fuse_init_offers",
+        "//dcfs:fuse_init_policy",
+        "//dcfs:fuse_wire",
+        "//dcfs:status",
+        "//dcfs:linux_uapi_fuse",
+        "@absl//absl/functional:overload",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+# The golden cases as libfuse encodes them (fuse_wire_libfuse.h). Goes with
+# libfuse (docs/plan/notes/own-fuse-protocol-2026-12-19.md, slice g).
+cc_library(
+    name = "fuse_wire_libfuse",
+    srcs = ["fuse_wire_libfuse.cc"],
+    hdrs = ["fuse_wire_libfuse.h"],
+    deps = [
+        ":files",
+        ":fuse_wire_cases",
+        "//dcfs:fuse_ops",
+        "//dcfs:libfuse_capabilities",
+        "//dcfs:status",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:overload",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@libfuse//:libfuse",
+    ],
+)
+
+# Prints dcfs/fuse_wire_golden.txt from libfuse's encoding:
+#   bazel run //dcfs/testonly:fuse_wire_golden_gen > dcfs/fuse_wire_golden.txt
+cc_binary(
+    name = "fuse_wire_golden_gen",
+    testonly = 1,
+    srcs = ["fuse_wire_golden_gen.cc"],
+    deps = [
+        ":fuse_wire_cases",
+        ":fuse_wire_libfuse",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The golden file is libfuse's encoding, and //dcfs:fuse_wire decodes as
+# libfuse does. In a guest
+# only because it links libfuse (tools/host_tests_kernel_layer.txt).
+qemu_cc_test(
+    name = "fuse_wire_differential_test",
+    size = "small",
+    srcs = ["fuse_wire_differential_test.cc"],
+    deps = [
+        ":fuse_wire_cases",
+        ":fuse_wire_libfuse",
+        "//dcfs:fuse_wire",
+        "//dcfs:fuse_wire_golden",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
@@ -935,3 +1023,4 @@ manual_guest_tests_suite(
 )
 
 style_findings_here()
+

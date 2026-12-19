@@ -881,6 +881,7 @@ cc_library(
     name = "fuse_wire",
     hdrs = ["fuse_wire.h"],
     srcs = ["fuse_wire.cc"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":status",
       ":linux_uapi_fuse",
@@ -915,10 +916,10 @@ cc_library(
     name = "fuse_init_policy",
     hdrs = ["fuse_init_policy.h"],
     srcs = ["fuse_init_policy.cc"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":fuse_wire",
       ":status",
-      "@absl//absl/status",
       "@absl//absl/status:statusor",
     ],
 )
@@ -935,6 +936,48 @@ cc_test(
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# fuse_wire_golden.txt as a string constant (fuse_wire_golden.h), so that
+# fuse_wire_golden_test reads no file.
+genrule(
+    name = "fuse_wire_golden_h",
+    srcs = ["fuse_wire_golden.txt"],
+    outs = ["fuse_wire_golden.h"],
+    cmd = "{ " +
+          "echo '// Generated from dcfs/fuse_wire_golden.txt.'; " +
+          "echo '#ifndef DCFS_FUSE_WIRE_GOLDEN_H_'; " +
+          "echo '#define DCFS_FUSE_WIRE_GOLDEN_H_'; " +
+          "echo '#include <string_view>'; " +
+          "echo 'inline constexpr std::string_view kFuseWireGoldens ='; " +
+          "echo 'R\"golden('; " +
+          "cat $<; " +
+          "echo ')golden\";'; " +
+          "echo '#endif'; " +
+          "} > $@",
+)
+
+cc_library(
+    name = "fuse_wire_golden",
+    hdrs = [":fuse_wire_golden_h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
+)
+
+# fuse_wire's encoding of every golden case against fuse_wire_golden.txt,
+# libfuse's (dcfs/testonly/fuse_wire_cases.h).
+cc_test(
+    name = "fuse_wire_golden_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_wire_golden_test.cc"],
+    deps = [
+      ":fuse_wire_golden",
+      "//dcfs/testonly:fuse_wire_cases",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )
@@ -1165,6 +1208,7 @@ cc_library(
     name = "fuse_ops",
     hdrs = ["fuse_ops.h"],
     srcs = ["fuse_ops.cc"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":interrupts",
       ":protocol_events",

@@ -38,8 +38,9 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
     }
   }
   // Granted when offered: libfuse's defaults (ASYNC_READ, AUTO_INVAL_DATA,
-  // ASYNC_DIO, READDIRPLUS_AUTO for a filesystem with both readdirs; always
-  // BIG_WRITES and INIT_EXT; MAX_PAGES), and DirCacheFS::Init's own.
+  // ASYNC_DIO, READDIRPLUS_AUTO for a filesystem with both readdirs;
+  // INIT_EXT; MAX_PAGES; BIG_WRITES, which libfuse sets even unoffered but
+  // every supported kernel offers), and DirCacheFS::Init's own.
   for (InitFlag flag :
        {InitFlag::kAsyncRead, InitFlag::kExportSupport, InitFlag::kBigWrites,
         InitFlag::kAutoInvalData, InitFlag::kDoReaddirplus,
