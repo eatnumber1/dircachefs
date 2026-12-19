@@ -5986,8 +5986,10 @@ TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutOncePerLookupLifetime) {
 
 // An inode the kernel holds no lookup of is not recorded as warned about: no
 // FORGET would erase the record (a reply that fails after the warning gives
-// the kernel no lookup), so each of its stats warns.
-TEST_F(DirCacheFSTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
+// the kernel no lookup), so each of its stats warns, a minute apart by the
+// injected clock so that the daemon's limit
+// (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) allows each.
+TEST_F(ClockTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -5997,6 +5999,7 @@ TEST_F(DirCacheFSTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
   for (int i = 0; i < kStats; ++i) {
     ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
     EXPECT_EQ(Getattr(f).first.error, 0);
+    clock_.AdvanceTime(absl::Minutes(1));
   }
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), kStats)
       << log.Dump();
@@ -6125,6 +6128,51 @@ TEST_F(DirCacheFSTest, ASetattrWhoseStatxesFailRepliesWithNoTimeout) {
   std::memcpy(&out, reply.payload.data(), sizeof(out));
   EXPECT_EQ(out.attr_valid, 0u);
   EXPECT_EQ(out.attr_valid_nsec, 0u);
+}
+
+// A reply dcfs makes from what it could not record is logged under the
+// daemon's one limit for what it serves uncached, the limit a time that is no
+// time shares (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon): one line
+// a minute, so a cache that cannot record logs no line per request. Each
+// SETATTR here truncates a file and then every statx of it fails, so its
+// reply comes from the row (EntryAfterPhase2's fallback).
+TEST_F(ClockTest, UncachedFallbackRepliesShareTheDaemonsOneMinuteLimit) {
+  for (std::string_view name : {"f", "c1", "c2", "c3"}) {
+    WriteFile(Path(name), "data");
+  }
+  Start();
+  // A truncate of `name` to one byte whose every statx after it fails.
+  auto truncate_unrecorded = [&](InodeId id, std::string_view name) {
+    std::string path = Path(name);
+    StatxHook() =
+        FailEveryStatxFrom([path] { return FileSize(path).value_or(-1) == 1; });
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_SIZE;
+    in.size = 1;
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
+    StatxHook() = {};
+    return reply.error;
+  };
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId c1, Id("c1"));
+  ASSERT_OK_AND_ASSIGN(InodeId c2, Id("c2"));
+  ASSERT_OK_AND_ASSIGN(InodeId c3, Id("c3"));
+  AllLogCapture log;
+  constexpr std::string_view kFallback = "reply: the backing change happened";
+  EXPECT_EQ(truncate_unrecorded(c1, "c1"), 0);
+  EXPECT_EQ(truncate_unrecorded(c2, "c2"), 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, kFallback), 1) << log.Dump();
+  clock_.AdvanceTime(absl::Minutes(1));
+  EXPECT_EQ(truncate_unrecorded(c3, "c3"), 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, kFallback), 2) << log.Dump();
+  // The same minute's limit holds back a time that is no time.
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  NotATime().mtime = true;
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  NotATime().mtime = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 0) << log.Dump();
 }
 
 // A MKDIR whose probe reads a time that is no time inserts the row with no
@@ -6365,8 +6413,10 @@ TEST_F(DirCacheFSTest, AForgetReconciliationWarnsOfANotATime) {
 
 // The warning set does not outlive the inode's lookups: after the last
 // FORGET the kernel has dropped the inode, and a later lookup of it is a new
-// lifetime that warns again (the set stays bounded by the live inodes).
-TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
+// lifetime that warns again (the set stays bounded by the live inodes). A
+// minute apart, by the injected clock, so the daemon's limit
+// (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) allows both.
+TEST_F(ClockTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
   WriteFile(Path("f"));
   Start();
   AllLogCapture log;
@@ -6380,8 +6430,60 @@ TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
     EXPECT_EQ(Getattr(f).first.error, 0);
     NotATime().mtime = false;
     Forget(f, 1);
+    clock_.AdvanceTime(absl::Minutes(1));
   }
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
+}
+
+// Beyond once per inode, the warnings of what dcfs serves uncached share one
+// limit for the whole daemon, one a minute (docs/rules/design/
+// error-worse-than-miss.md), so that a backing full of such times does not
+// flood the log: a second inode's warning within the minute is not logged,
+// and not recorded as given either, so its next stat after the minute names
+// it. The minute is the injected clock's; one set back (the real clock is the
+// wall clock) allows a warning at once.
+TEST_F(ClockTest, NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  WriteFile(Path("h"));
+  Start();
+  auto [lookup_f, entry_f] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup_f.error, 0);
+  auto [lookup_g, entry_g] = Lookup(kRootInode, "g");
+  ASSERT_EQ(lookup_g.error, 0);
+  auto [lookup_h, entry_h] = Lookup(kRootInode, "h");
+  ASSERT_EQ(lookup_h.error, 0);
+  InodeId f = static_cast<InodeId>(entry_f.nodeid);
+  InodeId g = static_cast<InodeId>(entry_g.nodeid);
+  InodeId h = static_cast<InodeId>(entry_h.nodeid);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, g), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, h), IsOk());
+  NotATime().mtime = true;
+  AllLogCapture log;
+  std::string warned_f = absl::StrCat("inode ", f, ": the backing");
+  std::string warned_g = absl::StrCat("inode ", g, ": the backing");
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  EXPECT_EQ(Getattr(g).first.error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_f), 1) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 0) << log.Dump();
+  // Still within the minute.
+  clock_.AdvanceTime(absl::Minutes(1) - absl::Seconds(1));
+  EXPECT_EQ(Getattr(g).first.error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 0) << log.Dump();
+  clock_.AdvanceTime(absl::Seconds(1));
+  EXPECT_EQ(Getattr(g).first.error, 0);
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  clock_.AdvanceTime(-absl::Hours(1));
+  EXPECT_EQ(Getattr(h).first.error, 0);
+  NotATime().mtime = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("inode ", h, ": the backing")),
+            1)
+      << "a clock set back" << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 1) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_f), 1)
+      << "once per inode still" << log.Dump();
 }
 
 // A row whose access, modification or change time is no time (a nanosecond
