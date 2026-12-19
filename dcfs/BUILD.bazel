@@ -60,7 +60,6 @@ MAIN_DEPS = [
     "@absl//absl/base:log_severity",
     "@absl//absl/cleanup",
     "@absl//absl/container:fixed_array",
-    "@absl//absl/flags:flag",
     "@absl//absl/flags:parse",
     "@absl//absl/flags:usage",
     "@absl//absl/log",
@@ -76,7 +75,6 @@ MAIN_DEPS = [
     "@absl//absl/status:statusor",
     "@absl//absl/strings",
     "@absl//absl/strings:str_format",
-    "@absl//absl/time",
     "@libfuse//:libfuse",
 ]
 

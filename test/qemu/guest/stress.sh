@@ -14,7 +14,7 @@
 # stress_digest: names, types, modes, link counts, owners, sizes, symlink
 # targets, xattrs, mtime and ctime, file contents; what it leaves out is
 # listed there), three times: right after the run (the kernel's FUSE caches,
-# with their one-hour timeouts, answer most of it), after drop_caches with
+# whose entries never expire, answer most of it), after drop_caches with
 # the same daemon running (dcfs's own cache answers), and after a restart
 # (recovery, then lookups the new daemon makes cold). In the small and
 # medium tiers the daemon is the checking build, which aborts naming the

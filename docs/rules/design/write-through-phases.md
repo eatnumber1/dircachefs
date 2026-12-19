@@ -96,8 +96,8 @@ name the object by a row. If its probe found the object, it is replied as
 probe itself failed (the name gone again, `ENOENT`, or a failing backing
 filesystem, `EIO`), that error is replied. Any other error left the kernel
 with the negative entry of the `LOOKUP` it made before the create, which
-answered `ENOENT` for the new file for `--entry_timeout_sec`
-(`enospc_cache_test` showed it); on `EEXIST` the kernel drops it
+answered `ENOENT` for the new file for as long as the kernel kept it, which
+never expires (`enospc_cache_test` showed it); on `EEXIST` the kernel drops it
 (`fuse_invalidate_entry`, `fs/fuse/dir.c`, Linux 6.6), so the next lookup
 asks dcfs, which resolves the name (unknown since phase 1). A caller that
 retries on `EEXIST` with another name (`mkstemp`) can leave an empty

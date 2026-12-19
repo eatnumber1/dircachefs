@@ -298,13 +298,17 @@ written (`/srv/media`, `/srv/raw/media`).
 
 ### Flags
 
-`dcfs --help` lists the flags and `dcfs --version` prints the version. A
-flag is set as the option `dcfs.<flag>`, e.g. `dcfs.entry_timeout_sec=60`.
+dcfs has no flags of its own; `dcfs --version` prints the version. A
+logging flag (below) is set as the option `dcfs.<flag>`, e.g.
+`dcfs.stderrthreshold=0`.
 
-| Flag | Default | Meaning |
-|---|---|---|
-| `dcfs.attr_timeout_sec` | `3600` | How long the kernel may cache an inode's attributes. Long by design, since dcfs has exclusive access. While a file is open for writing, and after that until the kernel forgets it (a shared mapping may outlive the open), its attributes are always returned with a timeout of 0. |
-| `dcfs.entry_timeout_sec` | `3600` | How long the kernel may cache a lookup result, including a negative one. |
+How long the kernel may cache what dcfs tells it has no flag: names,
+missing names and attributes never expire. Every change goes through dcfs
+(exclusive access, see Limitations), and dcfs drops what a change makes
+stale from the kernel's caches before it replies. While a file is open for
+writing, and after that until the kernel forgets it (a shared mapping may
+outlive the open), its attributes are returned with a timeout of 0, so
+each stat asks dcfs.
 
 When dcfs makes what it changed and cached durable has no flag: it follows
 the kernel's own writeback (`/proc/sys/vm`), so that it spins a disk up no
@@ -391,9 +395,9 @@ rest.
   `x-*` options) is not reported, and neither is `ro`, the VFS read-only
   flag that dcfs applies. The other VFS flags (`sync`, `dirsync`, `lazytime`,
   `mand` and their negations) are reported, as dcfs does not apply them.
-- The other `dcfs.` options (`dcfs.cache_db`, the
-  timeouts) are checked and ignored without a message: to change them,
-  unmount and mount again.
+- The other `dcfs.` options (`dcfs.cache_db`, the logging flags) are
+  checked and ignored without a message: to change them, unmount and mount
+  again.
 - A mount point that is not a dcfs mount is refused with an error and left
   alone.
 
@@ -1006,8 +1010,9 @@ writing to an NFS export), dcfs notices only what a request it makes anyway
 reveals, logs a WARNING saying `out-of-band change on the backing filesystem
 (unsupported)` and adopts what it sees. Anything it answers from the cache
 alone stays stale, and the kernel keeps serving the attributes and names it
-already holds until their timeouts (an hour by default) expire. A restart
-does not make dcfs re-read: a cleanly stopped instance trusts its database.
+already holds until it evicts them, which may be never: they do not expire.
+A restart does not make dcfs re-read: a cleanly stopped instance trusts its
+database.
 
 To be sure, stop the change from recurring, then wipe that instance's cache
 as above. Unmounting also drops the kernel's caches for it. If the change
@@ -1705,7 +1710,9 @@ recovery protocol, concurrency, and the test strategy.
   are unsupported: dcfs notices them only when a syscall it makes anyway
   reveals them (when it reopens an object by handle, or lists a
   directory), then logs a warning and adopts what it sees. Anything
-  answered purely from the cache notices nothing and stays stale.
+  answered purely from the cache, or from the kernel's caches, notices
+  nothing and stays stale until the cache is wiped and the kernel's caches
+  dropped (an unmount): their entries and attributes do not expire.
 - **O_DIRECT is direct, with gaps.** With passthrough the
   kernel opens its backing file with the caller's flags, so O_DIRECT is
   direct as natively, but an `F_SETFL` that turns it on or off later does
@@ -1738,10 +1745,10 @@ recovery protocol, concurrency, and the test strategy.
   the exclusive-access rule above implies.
 - **The kernel's caches are not invalidated** when dcfs does notice an
   out-of-band change. The kernel keeps serving attributes and dentries it
-  already has until their timeouts (an hour by default) expire or it
-  evicts them. This is a deliberate decision: sending invalidations safely
-  needs a separate notifier thread, and out-of-band changes are
-  unsupported anyway.
+  already has until it evicts them: they do not expire, so a stale one may
+  be served until the unmount. This is a deliberate decision: sending
+  invalidations safely needs a separate notifier thread, and out-of-band
+  changes are unsupported anyway.
 - **A mount below the source is not served, and a btrfs subvolume is a
   stub.** dcfs reads the backing through a non-recursive clone of SOURCE's
   mount, so a mount below SOURCE shows the directory it covers, never the

@@ -24,8 +24,8 @@ OPTIONS
   dcfs.foreground (default: off)
   dcfs.fuse_opt (default: (empty))
 FLAGS
-  dcfs.attr_timeout_sec (default: 3600)
-  dcfs.entry_timeout_sec (default: 3600)
+  dcfs.stderrthreshold (default WARNING): ...
+  dcfs.v (default 0): ...
 EXAMPLE
 THE BIND FORM AND THE NATIVE BIND RECIPE
 RUNNING UNDER SYSTEMD
@@ -59,11 +59,10 @@ class SelfCheck(unittest.TestCase):
         self.assertIn("'LIMITATIONS' not found in", result.stderr)
 
     def test_missing_flag_is_rejected(self):
-        result = run_gate(GOOD.replace('  dcfs.attr_timeout_sec (default: 3600)\n',
-                                       ''))
+        result = run_gate(GOOD.replace('  dcfs.v (default 0): ...\n', ''))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('FAIL: test_flags', result.stderr)
-        self.assertIn("'dcfs.attr_timeout_sec' not found in", result.stderr)
+        self.assertIn("'dcfs.v' not found in", result.stderr)
 
 
 if __name__ == '__main__':

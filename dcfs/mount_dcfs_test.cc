@@ -153,10 +153,12 @@ TEST(SplitHelperOptionsTest, UnknownDcfsOptionNamesItself) {
 // expires), so an fstab line that still names one of the old timeouts is
 // refused as unknown, a usage error, and noticed.
 TEST(SplitHelperOptionsTest, TheRemovedTimeoutsAreUnknownOptions) {
-  for (const char *option :
-       {"dcfs.attr_timeout_sec=3600", "dcfs.entry_timeout_sec=3600"}) {
+  constexpr std::string_view kOldLines[] = {"dcfs.attr_timeout_sec=3600",
+                                            "dcfs.entry_timeout_sec=3600"};
+  for (std::string_view option : kOldLines) {
     SCOPED_TRACE(option);
-    absl::StatusOr<HelperOptions> split = SplitHelperOptions(Strings{option});
+    absl::StatusOr<HelperOptions> split =
+        SplitHelperOptions(Strings{std::string(option)});
     EXPECT_THAT(split,
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr(absl::StrCat("Unknown option ", option))));
@@ -165,13 +167,12 @@ TEST(SplitHelperOptionsTest, TheRemovedTimeoutsAreUnknownOptions) {
 }
 
 TEST(SplitHelperOptionsTest, FlagsKeepTheirValuesInOrder) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.entry_timeout_sec=2",
-                                         "dcfs.attr_timeout_sec=0.5",
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.v=2", "dcfs.vmodule=backing=1",
                                          "dcfs.stderrthreshold=0"}),
-              IsOkAndHolds(Field(&HelperOptions::flags,
-                                 ElementsAre(Pair("entry_timeout_sec", "2"),
-                                             Pair("attr_timeout_sec", "0.5"),
-                                             Pair("stderrthreshold", "0")))));
+              IsOkAndHolds(Field(
+                  &HelperOptions::flags,
+                  ElementsAre(Pair("v", "2"), Pair("vmodule", "backing=1"),
+                              Pair("stderrthreshold", "0")))));
 }
 
 // Step 15.8: dcfs always mounts with allow_other (the kernel enforces the mode
@@ -208,9 +209,9 @@ TEST(SplitHelperOptionsTest, ARemountMayCarryAllowOther) {
 }
 
 TEST(SplitHelperOptionsTest, ValuedFlagWithoutValueIsAnError) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.entry_timeout_sec"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.stderrthreshold"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.entry_timeout_sec")));
+                       HasSubstr("dcfs.stderrthreshold")));
 }
 
 TEST(SplitHelperOptionsTest, ABooleanTakesOnlyItsFourValues) {

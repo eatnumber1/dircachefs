@@ -1793,7 +1793,8 @@ Step 23.4.
   neither `fuse_fileattr_set` (`fs/fuse/ioctl.c`) nor `vfs_fileattr_set`
   drops the FUSE inode's cached attributes, so `stat` would serve the
   ctime of the `GETATTR` before the `chattr`, and on xfs the setuid and
-  setgid bits the set cleared, until the attribute timeout, although
+  setgid bits the set cleared, for as long as it kept them (they never
+  expire: `kKernelCacheTimeout`), although
   dcfs's cache has the new ones (the refresh above). So dcfs drops them
   itself before it replies (`KernelCache::DropAttributes`,
   `dcfs/kernel_cache.h`): `fuse_lowlevel_notify_inval_inode` with a
@@ -1961,12 +1962,52 @@ the warning.
 lookup, a readdir or an xattr read that needs no backing I/O notices
 nothing.
 
+### The kernel's cache timeouts
+
+The kernel keeps a name, a missing name and an inode's attributes dcfs
+replied for as long as the reply's timeout says, and dcfs says forever
+(`dcfs/dir_cache_fs.cc:kKernelCacheTimeout`; russ, 2026-10-17: "I want
+invalidation to be part of the formal model, but after that you can make
+attr/entry timeouts effectively infinite"). There is no flag for them
+(russ, on the flags: "we're now doing the Right Thing and don't need to ask
+the user to figure it out"). Every change comes through dcfs, which drops
+what it changes from the kernel's caches before it replies
+(`DirCacheFS::DropKernelAttrs`); `formal/kcache.tla`'s
+`KernelServesCurrent` holds with nothing expiring (`MC_kcache.cfg`), and
+`formal/reval.tla` has no fairness on an expiry. What may change unseen is
+replied with a zero timeout instead: a file open for writing, or written in
+this run until the kernel's last `FORGET` of it, and a removed object
+(`DirCacheFS::AttrTimeoutFor`); times the backing reported that are no
+times (`ReplyTimeoutFor`); a btrfs subvolume's stub, and a placeholder's
+entry (`StubEntry`); a reply made from the row when phase 3 failed
+(`EntryAfterPhase2`, `Link`).
+
+The value on the wire: libfuse turns the infinite `absl::Duration` into
+`+inf` seconds and replies `ULONG_MAX` seconds and 999999999 ns
+(`lib/fuse_lowlevel.c:calc_timeout_sec` and `calc_timeout_nsec`, libfuse
+3.18.2: anything above `(double) ULONG_MAX` is `ULONG_MAX`).
+`fs/fuse/dir.c:fuse_time_to_jiffies` passes it to
+`kernel/time/time.c:timespec64_to_jiffies`, which clamps any count of
+seconds from `MAX_SEC_IN_JIFFIES` up to about `MAX_JIFFY_OFFSET` jiffies
+(`include/linux/jiffies.h`: `LONG_MAX >> 1`, 2^62 on a 64-bit kernel,
+millions of years at any `HZ`), and the expiry it stores, `get_jiffies_64()`
+plus that, stays ahead of now for `time_before64` (`fuse_dentry_revalidate`,
+`fuse_update_get_attr`; all Linux v6.12 and v7.3-rc7). The guest test
+`kernel_facts_test.cc:FuseTimeoutFactsTest.TheLongestTimeoutHasNotEndedAtTheNextWalk`
+pins it: with that timeout a second stat of a name, a missing name and
+attributes asks nothing. A finite count of seconds near 2^64 would not do:
+2^64 is exactly a double, `t > (double) ULONG_MAX` is false for it, and its
+conversion to `unsigned long` is undefined.
+
 ### Why the kernel is not told
 
 dcfs updates its own cache but does not call
 `fuse_lowlevel_notify_inval_entry` or `_inval_inode` (amendment 11). The
-kernel keeps its cached attributes and dentries until their timeouts expire
-or it evicts them. The reason is a deadlock in the single-threaded design:
+kernel keeps its cached attributes and dentries until it evicts them: dcfs
+replies them with a timeout that never ends
+(`dcfs/dir_cache_fs.cc:kKernelCacheTimeout`), so an out-of-band change can
+stay unseen through the mount until the unmount. The reason is a deadlock
+in the single-threaded design:
 
 - A notification is a write to `/dev/fuse` that the kernel processes
   synchronously in the writer's context. `inval_entry` takes the parent
@@ -1982,7 +2023,7 @@ or it evicts them. The reason is a deadlock in the single-threaded design:
 Doing it safely needs a separate notifier thread that sends notifications
 asynchronously while the request thread carries on. That is not worth its
 complexity for changes that are unsupported anyway; the accepted cost is
-staleness until the kernel's timeouts expire. (The deadlock analysis is
+staleness until the kernel evicts what it cached. (The deadlock analysis is
 from reading the kernel source; it was not reproduced in a test.) This is
 about changes made behind dcfs's back. The one notification dcfs does send
 is for a change of its own, a file attribute set, and it is an
@@ -3235,7 +3276,7 @@ threshold shows, with an example of a line (the `I20261008 12:00:00.001234
 | `FATAL` | a broken invariant found by the testonly invariant checker (`dcfs/testonly/`); production code never crashes | `F... invariant_checker.cc] invariant violated: FAILED_PRECONDITION: <what>` |
 | `ERROR` (default) | the caller got an error dcfs produced, or dcfs refused its job | `E... fuse_request.cc] INTERNAL: RET_CHECK failure: Read on unknown handle 7` |
 | `WARNING` (default) | nothing failed for the caller, state is degraded or surprising | `W... backing.cc] inode 42: out-of-band change on the backing filesystem (unsupported): size 4096 -> 8192; adopting the new attributes` |
-| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions attr_timeout_sec=3600 entry_timeout_sec=3600 foreground=true` |
+| `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions foreground=true` |
 | `--v=1` | one line per request that reached the backing filesystem (the request, how many backing calls, the first), after the lines for the cache decisions behind it | `I... fuse_ops.cc] Lookup(ino=1, name="a") reached the backing: 3 calls, the first getdents64` |
 | `--v=2` | every request, with its reply | `I... fuse_ops.cc] Lookup(ino=1, name="a") -> OK` |
 | `--v=3` | SQL statements and one line per step | `I... sqlite.cc] sqlite3_step: SELECT ...`, then `sqlite3_step: -> row` |

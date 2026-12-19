@@ -50,14 +50,7 @@ namespace dcfs {
 // ops table (see fuse_ops.h); none reply ENOSYS any more as of step 4.4.
 class DirCacheFS : private Bookkeeping {
  public:
-  // dcfs has exclusive access to the backing tree (nothing else is supposed
-  // to modify it out from under the cache), so these default to long: the
-  // cache is only invalidated by our own mutations (from Phase 4 on), not by
-  // a timeout racing a change dcfs doesn't know about.
   struct Options {
-    absl::Duration attr_timeout = absl::Hours(1);
-    absl::Duration entry_timeout = absl::Hours(1);
-
     // The value of a "-o max_read=N" mount option, if the caller passed
     // one via dcfs.fuse_opt. libfuse's fuse_apply_conn_info_opts() does not
     // cover max_read (unlike max_write/max_readahead/etc.), and
@@ -559,7 +552,7 @@ class DirCacheFS : private Bookkeeping {
   absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id) const;
 
   // The attribute timeout to reply for `id`: 0 while MayStoreUnseen holds
-  // or it is a removed object (removed_), else opts_.attr_timeout.
+  // or it is a removed object (removed_), else kKernelCacheTimeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time

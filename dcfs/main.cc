@@ -20,7 +20,6 @@
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
-#include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/flags/usage_config.h"
@@ -36,7 +35,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -44,7 +42,6 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
-#include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
@@ -81,11 +78,6 @@
 #include "dcfs/version.h"
 #include "fuse_lowlevel.h"
 #include "fuse_opt.h"
-
-ABSL_FLAG(double, attr_timeout_sec, 3600,
-          "How long the kernel may cache an inode's attributes.");
-ABSL_FLAG(double, entry_timeout_sec, 3600,
-          "How long the kernel may cache a directory entry (lookup result).");
 
 namespace dcfs {
 namespace {
@@ -214,19 +206,8 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
   return result;
 }
 
-// Abseil's --help lists only flags defined in files it calls "main" files,
-// by default those named after the program (dcfs.cc); our flags live in
-// dcfs/*.cc, so under the installed name `dcfs` none would match. Claim
-// every file under a dcfs/ directory instead.
-bool IsDcfsFlagFile(std::string_view filename) {
-  return absl::StartsWith(filename, "dcfs/") ||
-         absl::StrContains(filename, "/dcfs/");
-}
-
 void InstallFlagsUsageConfig() {
   absl::FlagsUsageConfig config;
-  config.contains_help_flags = IsDcfsFlagFile;
-  config.contains_helpshort_flags = IsDcfsFlagFile;
   config.version_string = [] { return absl::StrCat("dcfs ", kVersion, "\n"); };
   absl::SetFlagsUsageConfig(config);
 }
@@ -630,8 +611,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   LOG(INFO) << "dcfs " << kVersion << " starting: source=" << args.spec
             << " cache_db=" << cache_db << " mountpoint=" << mountpoint
             << " mount_options=" << absl::StrJoin(mount_opts->options, ",")
-            << " attr_timeout_sec=" << absl::GetFlag(FLAGS_attr_timeout_sec)
-            << " entry_timeout_sec=" << absl::GetFlag(FLAGS_entry_timeout_sec)
             << " foreground=" << options.foreground;
 
   std::optional<FileDescriptor> fuse_connections = OpenFuseConnections();
@@ -694,8 +673,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
   DirCacheFS::Options opts{
-      .attr_timeout = absl::Seconds(absl::GetFlag(FLAGS_attr_timeout_sec)),
-      .entry_timeout = absl::Seconds(absl::GetFlag(FLAGS_entry_timeout_sec)),
       .max_read = mount_opts->max_read,
       // default_permissions and allow_other ahead of
       // --fuse_opt's; Init() checks the first is there.

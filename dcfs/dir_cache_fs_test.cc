@@ -3539,8 +3539,9 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
 // which is true now and makes the kernel drop the negative entry its
 // LOOKUP before the create left (fuse_invalidate_entry, Linux 6.6): any
 // other error left that entry answering ENOENT for a file that exists, for
-// --entry_timeout_sec (step 11.4). The name stays unknown, and once the
-// cache can record again a lookup finds the file.
+// as long as the kernel kept it, which is forever (step 11.4). The name
+// stays unknown, and once the cache can record again a lookup finds the
+// file.
 TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedRepliesEexist) {
   Start();
   // A negative entry (nodeid 0), which the kernel would cache.
@@ -7500,14 +7501,13 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
 TEST_F(DirCacheFSTest, NamesAndAttributesAreRepliedWithTheLongestTimeout) {
   WriteFile(Path("f"));
   Start();
-  const auto kLongest = std::make_tuple(std::numeric_limits<uint64_t>::max(),
-                                        uint32_t{999'999'999});
+  constexpr std::tuple<uint64_t, uint32_t> kLongest(
+      std::numeric_limits<uint64_t>::max(), 999'999'999);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(std::make_tuple(entry.entry_valid, entry.entry_valid_nsec),
             kLongest);
-  EXPECT_EQ(std::make_tuple(entry.attr_valid, entry.attr_valid_nsec),
-            kLongest);
+  EXPECT_EQ(std::make_tuple(entry.attr_valid, entry.attr_valid_nsec), kLongest);
 
   auto [negative, missing] = Lookup(kRootInode, "missing");
   ASSERT_EQ(negative.error, 0);
@@ -7528,8 +7528,7 @@ TEST_F(DirCacheFSTest, NamesAndAttributesAreRepliedWithTheLongestTimeout) {
   ASSERT_OK_AND_ASSIGN(auto listed, PlusEntries(kRootInode));
   ASSERT_TRUE(listed.contains("f"));
   const struct fuse_entry_out &plus = listed.at("f");
-  EXPECT_EQ(std::make_tuple(plus.entry_valid, plus.entry_valid_nsec),
-            kLongest);
+  EXPECT_EQ(std::make_tuple(plus.entry_valid, plus.entry_valid_nsec), kLongest);
   EXPECT_EQ(std::make_tuple(plus.attr_valid, plus.attr_valid_nsec), kLongest);
 }
 
@@ -7560,10 +7559,10 @@ TEST_F(DirCacheFSTest, AWrittenFilesAttributesAreAskedForUntilItsLastForget) {
     }
     return std::make_tuple(out.attr_valid, out.attr_valid_nsec, out.attr.size);
   };
-  uint64_t configured =
-      static_cast<uint64_t>(absl::ToInt64Seconds(options_.attr_timeout));
-  ASSERT_GT(configured, 0u);
-  EXPECT_EQ(timeout_of(f), std::make_tuple(configured, 0u, 0u));
+  // The longest timeout (NamesAndAttributesAreRepliedWithTheLongestTimeout).
+  constexpr uint64_t kLongest = std::numeric_limits<uint64_t>::max();
+  constexpr uint32_t kLongestNs = 999'999'999;
+  EXPECT_EQ(timeout_of(f), std::make_tuple(kLongest, kLongestNs, 0u));
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Release(f, fh).error, 0);
@@ -7578,7 +7577,7 @@ TEST_F(DirCacheFSTest, AWrittenFilesAttributesAreAskedForUntilItsLastForget) {
   ASSERT_OK_AND_ASSIGN(CachedAttr current, GetAttr(ctx_, f));
   EXPECT_TRUE(current.valid);
   EXPECT_EQ(current.st.st_size, 6);
-  EXPECT_EQ(timeout_of(f), std::make_tuple(configured, 0u, 6u));
+  EXPECT_EQ(timeout_of(f), std::make_tuple(kLongest, kLongestNs, 6u));
 
   // Removed while open for writing, released with the kernel still holding
   // it: a removed object, answered from its held descriptor.

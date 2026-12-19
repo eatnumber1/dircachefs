@@ -2272,8 +2272,8 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 23: `dcfs --help` lists every flag and `dcfs --version` works under
-# the installed name -- see guest/help.sh.
+# Step 23: `dcfs --help` and `dcfs --version` work under the installed name
+# -- see guest/help.sh.
 qemu_test(
     name = "help_test",
     disks = [("vdb", "ext4", "64M")],

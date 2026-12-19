@@ -44,7 +44,7 @@ test/qemu/guest/fault_recover.sh 493
 test/qemu/guest/fault_selftest.sh 158
 test/qemu/guest/fault_shutdown.sh 514
 test/qemu/guest/handles.sh 234
-test/qemu/guest/help.sh 43
+test/qemu/guest/help.sh 36
 test/qemu/guest/idle.sh 119
 test/qemu/guest/idle_long.sh 2
 test/qemu/guest/idle_short.sh 2

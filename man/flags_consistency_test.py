@@ -13,8 +13,9 @@ class FlagsTest(unittest.TestCase):
             readme = f.read()
         m = re.search(r"^### Flags\n(.*?)^#{1,3} ", readme, re.S | re.M)
         self.assertTrue(m, "README has no Flags section")
+        # main.cc may define none (it has none since the attribute and entry
+        # timeouts went); then the Flags section has no table either.
         table = set(re.findall(r"^\| `dcfs\.(\w+)`", m.group(1), re.M))
-        self.assertTrue(code, "no ABSL_FLAG found")
         self.assertEqual(
             code - table, set(),
             "in main.cc, not in README; fix: add a `dcfs.NAME` row to the "

@@ -16,14 +16,13 @@
 // before every write.
 //
 // Targets: the same operations run on the backing filesystem directly
-// ("backing"), through dcfs with the default one-hour kernel timeouts
-// ("dcfs": the kernel answers repeats itself) and through dcfs with both
-// timeouts zero ("dcfs0": every operation reaches dcfs and its cache). With
-// --slow_src there are three more, "slow_*", over a backing filesystem on a
-// device-mapper delay device. Cycling operations walk the entries in an
-// order that touches a new inode block each time and drop the kernel's
-// caches (untimed) whenever they wrap, so the direct cases on the slow
-// device pay its latency and the cached dcfs cases must not.
+// ("backing") and through dcfs ("dcfs": the kernel's caches never expire, so
+// it answers repeats itself). With --slow_src there are two more, "slow_*",
+// over a backing filesystem on a device-mapper delay device. Cycling
+// operations walk the entries in an order that touches a new inode block
+// each time and drop the kernel's caches (untimed) whenever they wrap, so
+// the direct cases on the slow device pay its latency and the cached dcfs
+// cases must not.
 #include <benchmark/benchmark.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -233,18 +232,11 @@ bool SetupBench() {
     syscalls::sync();
     targets.push_back(
         {.name = b.prefix + "backing", .root = b.src, .entries = b.entries});
-    for (const char *kind : {"dcfs", "dcfs0"}) {
-      std::string name = b.prefix + kind;
-      std::vector<std::string> flags;
-      if (std::string(kind) == "dcfs0") {
-        flags = {"--attr_timeout_sec=0", "--entry_timeout_sec=0"};
-      }
-      flags.insert(flags.end(), cfg.dcfs_flags.begin(), cfg.dcfs_flags.end());
-      if (!StartDcfs(name, b.src, flags)) return false;
-      std::string mnt = cfg.mnt_dir + "/" + name;
-      Walk(mnt);  // warm: dcfs's database now has every entry.
-      targets.push_back({.name = name, .root = mnt, .entries = b.entries});
-    }
+    std::string name = b.prefix + "dcfs";
+    if (!StartDcfs(name, b.src, cfg.dcfs_flags)) return false;
+    std::string mnt = cfg.mnt_dir + "/" + name;
+    Walk(mnt);  // warm: dcfs's database now has every entry.
+    targets.push_back({.name = name, .root = mnt, .entries = b.entries});
   }
   return true;
 }

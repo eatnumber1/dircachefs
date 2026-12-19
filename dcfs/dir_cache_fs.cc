@@ -176,6 +176,17 @@ std::span<const std::string_view> XattrsRemovedBySetattr(int to_set) {
   return {};
 }
 
+// How long the kernel may keep a name, a missing name or attributes dcfs
+// replied: forever (russ, 2026-10-17). Every change comes through dcfs,
+// which drops what it changes before it replies (formal/kcache.tla,
+// MC_kcache.cfg); what may change unseen gets 0 (AttrTimeoutFor,
+// ReplyTimeoutFor, StubEntry). libfuse sends ULONG_MAX s and 999999999 ns,
+// which the kernel never reaches (kernel_facts_test.cc's
+// TheLongestTimeoutHasNotEndedAtTheNextWalk); a finite count near 2^64
+// would not do. docs/design.md, "The kernel's cache timeouts", cites the
+// sources.
+constexpr absl::Duration kKernelCacheTimeout = absl::InfiniteDuration();
+
 // The symbolic name of `err` ("EBUSY"), for log lines.
 std::string ErrnoName(int err) {
   const char *name = strerrorname_np(err);
@@ -215,9 +226,9 @@ std::pair<size_t, std::string> MaxHeldFds(const DirCacheFS::Options &opts) {
 // exists (the probe saw it), so the reply is EEXIST, which is true now.
 // Invariant: no reply may leave the kernel
 // believing a name absent that the backing filesystem has. Before a create
-// the kernel looked the name up and holds the negative answer for
-// --entry_timeout_sec; on a create's error it keeps it (it would answer
-// ENOENT for the new file), except on EEXIST, where it drops it
+// the kernel looked the name up and holds the negative answer, which never
+// expires (kKernelCacheTimeout); on a create's error it keeps it (it would
+// answer ENOENT for the new file), except on EEXIST, where it drops it
 // (fuse_invalidate_entry, fs/fuse/dir.c, Linux 6.6). The next lookup then
 // asks dcfs, which resolves the name, unknown since phase 1, from the
 // backing filesystem (step 11.4).
@@ -747,7 +758,7 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
   absl::Cleanup settle = [&] {
     SettlePlaceholder(static_cast<InodeId>(entry.ino));
   };
-  // Each entry's own timeout: --entry_timeout_sec, but a placeholder's 0
+  // Each entry's own timeout: kKernelCacheTimeout, but a placeholder's 0
   // (StubEntry).
   RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
                                  absl::Seconds(entry.attr_timeout),
@@ -966,7 +977,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
   // Each walk of a placeholder's name looks it up again (fs/fuse/dir.c:
   // fuse_dentry_revalidate), which makes a new one (PlaceholderAttr).
   entry.entry_timeout =
-      IsPlaceholderStub(id) ? 0 : absl::ToDoubleSeconds(opts_.entry_timeout);
+      IsPlaceholderStub(id) ? 0 : absl::ToDoubleSeconds(kKernelCacheTimeout);
   return entry;
 }
 
@@ -1032,7 +1043,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
   // records the row StubEntry needs; that listing's READDIRPLUS entry then
   // replaces this timeout with 0.
   entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, found.attr));
-  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
   return entry;
 }
 
@@ -1147,8 +1158,8 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::MountpointEntry(InodeId id) {
   // for the backing's.
   entry.attr.st_mode = S_IFDIR | kMountpointMode;
   entry.attr.st_nlink = 2;
-  entry.attr_timeout = absl::ToDoubleSeconds(opts_.attr_timeout);
-  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  entry.attr_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
   return entry;
 }
 
@@ -1194,7 +1205,7 @@ absl::Status DirCacheFS::ServeMountpoint(
     }
     case Op::kGetattr: {
       ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(id));
-      return req.ReplyAttr(entry.attr, opts_.attr_timeout);
+      return req.ReplyAttr(entry.attr, kKernelCacheTimeout);
     }
     case Op::kGetxattr:
       return req.ReplyErrno(ENODATA);
@@ -1258,7 +1269,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryForAttr(
   entry.generation = reply.attr.fuse_gen;
   ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
   entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
-  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
   return entry;
 }
 
@@ -1293,7 +1304,7 @@ absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id) const {
   if (MayStoreUnseen(id) || removed_.contains(id)) {
     return absl::ZeroDuration();
   }
-  return opts_.attr_timeout;
+  return kKernelCacheTimeout;
 }
 
 absl::Status DirCacheFS::RefreshAttrsOf(InodeId id, struct statx *fetched) {
@@ -1319,7 +1330,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
     entry.generation = reply.attr.fuse_gen;
     ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
     entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
-    entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+    entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
     return entry;
   }
   absl::StatusOr<fuse_entry_param> entry = EntryFor(id);
@@ -1342,7 +1353,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
   fallback.generation = reply.attr.fuse_gen;
   ASSIGN_OR_RETURN(fallback.attr, StatOf(reply));
   fallback.attr_timeout = 0;
-  fallback.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  fallback.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
   return fallback;
 }
 
@@ -2057,7 +2068,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
 
   ASSIGN_OR_RETURN(LookupResult result, LookupOrPopulate(ctx_, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
-    return req.ReplyNegativeEntry(opts_.entry_timeout);
+    return req.ReplyNegativeEntry(kKernelCacheTimeout);
   }
   // LookupOrPopulate never returns kUnknown -- it always resolves to a
   // positive entry, a (possibly freshly-cached) negative one, or a refused
@@ -2784,7 +2795,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   entry.attr = *st;
   entry.attr_timeout =
       relinked.ok() ? absl::ToDoubleSeconds(ReplyTimeoutFor(src, adopted)) : 0;
-  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
   return ReplyEntry(req, entry);
 }
 

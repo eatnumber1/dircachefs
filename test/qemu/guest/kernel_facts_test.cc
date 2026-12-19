@@ -3027,7 +3027,7 @@ size_t IndexOf(const std::vector<std::string> &records, std::string_view want) {
 // replies) has not ended at the next walk: fs/fuse/dir.c:fuse_time_to_jiffies
 // gives kernel/time/time.c:timespec64_to_jiffies the seconds, which it
 // clamps from MAX_SEC_IN_JIFFIES up to about MAX_JIFFY_OFFSET jiffies
-// (include/linux/jiffies.h: 2^62 on a 64-bit kernel, centuries at any HZ),
+// (include/linux/jiffies.h: 2^62 on a 64-bit kernel, millions of years),
 // and the expiry it stores, get_jiffies_64() plus that, stays ahead of now
 // for time_before64 (fuse_dentry_revalidate, fuse_update_get_attr; all
 // Linux v6.12 and v7.3-rc7). A conversion that wrapped would put it behind,
@@ -3046,8 +3046,7 @@ TEST(FuseTimeoutFactsTest, TheLongestTimeoutHasNotEndedAtTheNextWalk) {
 
   ASSERT_THAT(syscalls::stat(server->File()), IsOk());
   ASSERT_EQ(StatusToErrno(syscalls::stat(missing).status()), ENOENT);
-  EXPECT_THAT(server->TakeWalks(), IsEmpty())
-      << "the second walks asked again";
+  EXPECT_THAT(server->TakeWalks(), IsEmpty()) << "the second walks asked again";
 }
 
 TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {

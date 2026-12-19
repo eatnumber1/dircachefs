@@ -141,7 +141,7 @@ struct HelperOptions {
   // "Binding a raw directory over its name").
   std::vector<std::string> mountpoints;
   // The remaining dcfs.<flag>[=value] options, each naming an Abseil flag
-  // of the binary (entry_timeout_sec, stderrthreshold, ...); a bare boolean
+  // of the binary (stderrthreshold, v, ...); a bare boolean
   // is "true".
   std::vector<std::pair<std::string, std::string>> flags;
 };

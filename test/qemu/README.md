@@ -2290,7 +2290,7 @@ operations, fixed seeds) and `fsx` (random reads, writes, truncates and mmap
 operations checked against its own model) against dcfs, then compare the tree
 seen through dcfs with the backing file system's own (`stress_digest` in
 `guest/stress_lib.sh`) three times: right after the run (mostly the kernel's
-FUSE caches, with their one-hour timeouts, answer), after `drop_caches` with
+FUSE caches, whose entries never expire, answer), after `drop_caches` with
 the same daemon running (dcfs's own cache answers), and after a restart
 (recovery, then cold lookups). In the small and medium tiers the daemon is
 the checking build, which aborts on a broken invariant, so its survival is a
@@ -3107,12 +3107,12 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
 
 - `Stat`, `OpenClose`, `SmallRead` (a 100-byte read), `Lookup` (an
   eight-component path walk), `Readdir` (10000 entries), each on `backing`
-  (the backing filesystem directly), `dcfs` (default one-hour kernel
-  timeouts) and `dcfs0` (`--attr_timeout_sec=0 --entry_timeout_sec=0`:
-  every operation reaches dcfs and its database); and the same three over
+  (the backing filesystem directly) and `dcfs` (the kernel's caches never
+  expire, so a repeat is the kernel's own; the drops below make each case
+  reach dcfs); and the same two over
   a **slow backing**: a filesystem on `vdc` seen through a device-mapper
-  `delay` target (`SLOW_MS`, 5 ms per read and write), as `slow_backing`,
-  `slow_dcfs`, `slow_dcfs0`. dcfs's database is warm for every `dcfs*`
+  `delay` target (`SLOW_MS`, 5 ms per read and write), as `slow_backing`
+  and `slow_dcfs`. dcfs's database is warm for every `dcfs*`
   target (a `find` before the run). `Stat`/`OpenClose`/`SmallRead` cycle
   through the entries so that every operation touches a new inode block
   and drop the kernel's caches (untimed) when they wrap; `Lookup` and

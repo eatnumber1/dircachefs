@@ -5,7 +5,7 @@
 BENCH_ARGS="--entries=100 --slow_entries=50 --big=50 --dirty=10"
 BENCH_ARGS="$BENCH_ARGS --dcfs_flags=--v=2,--stderrthreshold=0"
 BENCH_ARGS="$BENCH_ARGS --benchmark_min_time=100x"
-BENCH_ARGS="$BENCH_ARGS --benchmark_filter=^(Setid)?Write/(backing|dcfs|dcfs0)$"
+BENCH_ARGS="$BENCH_ARGS --benchmark_filter=^(Setid)?Write/(backing|dcfs)$"
 LOG=/tmp/dcfs-bench.log
 REPLIED='s/^.*fuse_ops.cc:[0-9]*\] \([A-Za-z]*\)(.*) -> .*$/\1/p'
 REACHED='s/^.*fuse_ops.cc:[0-9]*\] \([A-Za-z]*\)(.*) reached the .*$/\1/p'

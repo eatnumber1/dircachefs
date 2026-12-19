@@ -13,10 +13,6 @@
 # Each row is russ's approval; growth cites the row with his words.
 # shrink-only: bars:1 approval=russ
 
-# dcfs's own flags, each also a mount option (below).
-flag attr_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches attributes
-flag entry_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches entries
-
 # Abseil's flags (russ, 2026-11-14: "All the debugging and logging flags can
 # stay, and anything else from Abseil.").
 flag flagfile | russ, 2026-11-14 (Abseil's flags) | absl/flags/parse.cc: read flags from a file
@@ -71,8 +67,6 @@ option dcfs.cache_dir | russ, 2026-12-10 | parsed only to refuse it (unimplement
 option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
 option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount option through, any of libfuse's
 option dcfs.mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
-option dcfs.attr_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag attr_timeout_sec
-option dcfs.entry_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag entry_timeout_sec
 option dcfs.stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
 option dcfs.minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel
 option dcfs.v | russ, 2026-11-14 (Abseil's flags) | sets Abseil's v
