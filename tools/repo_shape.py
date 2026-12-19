@@ -224,6 +224,16 @@ Each function takes the root of a source tree and returns a list of problems
   table when every fail() of its .bzl files is a refusal a person acts on
   (a repository rule's or an internal assertion's is not), so the guard
   tells nothing apart by text;
+- repository_rules_reproducible: a .bzl file that defines a
+  `repository_rule(` has an `implementation = NAME` function of the file's
+  top level whose only return, its last statement, is `return
+  CTX.repo_metadata(reproducible = True)`, CTX being its first parameter,
+  so Bazel's repository contents cache shares what it fetched across
+  output bases (a cold lane then does not fetch it again), or has a line
+  `# not reproducible: REASON` directly above that repository_rule call,
+  naming what of the host or the environment the rule reads. It reads the
+  file's syntax tree, so a comment or a docstring that mentions the call
+  counts for nothing. It does not see whether the claim is true;
 - mechanized_labels: every check a rule file's `mechanized:` names (each
   item of a list) exists: a `//pkg:target` is a test rule of
   //tools:test_graph (not a test_suite, which the graph does not hold), a
@@ -5945,6 +5955,88 @@ def fail_takes_refusals(root, tracked=None):
     return problems
 
 
+NOT_REPRODUCIBLE_PREFIX = "# not reproducible:"
+
+
+def returns_reproducible_metadata(function):
+    """Whether the function's last statement is `return
+    CTX.repo_metadata(reproducible = True)`, CTX being its first parameter,
+    and it has no other return (an earlier one would end it first)."""
+    last = function.body[-1]
+    returns = [n for n in ast.walk(function) if isinstance(n, ast.Return)]
+    return (
+        returns == [last] and
+        bool(function.args.args) and
+        isinstance(last, ast.Return) and
+        isinstance(last.value, ast.Call) and
+        isinstance(last.value.func, ast.Attribute) and
+        last.value.func.attr == "repo_metadata" and
+        isinstance(last.value.func.value, ast.Name) and
+        last.value.func.value.id == function.args.args[0].arg and
+        any(k.arg == "reproducible" and
+            isinstance(k.value, ast.Constant) and k.value.value is True
+            for k in last.value.keywords))
+
+
+def excused_above(lines, lineno):
+    """Whether a `# not reproducible: REASON` comment is in the run of
+    comment lines directly above the 1-based line."""
+    index = lineno - 2
+    while index >= 0 and lines[index].strip().startswith("#"):
+        stripped = lines[index].strip()
+        if stripped.startswith(NOT_REPRODUCIBLE_PREFIX) and \
+                stripped[len(NOT_REPRODUCIBLE_PREFIX):].strip():
+            return True
+        index -= 1
+    return False
+
+
+def repository_rules_reproducible(root, tracked=None):
+    problems = []
+    for path in sorted(tracked_files(root, tracked)):
+        if not (path.endswith(".bzl") and
+                os.path.isfile(os.path.join(root, path))):
+            continue
+        text = read(root, path)
+        if "repository_rule" not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            problems.append(problem(
+                path, "does not parse, so its repository rules cannot be "
+                "read", "make it valid Starlark",
+                "docs/rules/style/bazel-style.md"))
+            continue
+        functions = {n.name: n for n in tree.body
+                     if isinstance(n, ast.FunctionDef)}
+        lines = text.splitlines()
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and
+                    isinstance(call.func, ast.Name) and
+                    call.func.id == "repository_rule"):
+                continue
+            implementation = next(
+                (k.value for k in call.keywords
+                 if k.arg == "implementation"), None)
+            function = functions.get(
+                implementation.id
+                if isinstance(implementation, ast.Name) else None)
+            if function and returns_reproducible_metadata(function):
+                continue
+            if excused_above(lines, call.lineno):
+                continue
+            problems.append(problem(
+                "%s:%d" % (path, call.lineno),
+                "defines a repository rule whose implementation does not "
+                "return repo_metadata(reproducible = True)",
+                "return rctx.repo_metadata(reproducible = True) from it, or "
+                "put `# not reproducible: REASON` (what it reads of the "
+                "host) directly above the repository_rule call",
+                "docs/rules/style/bazel-style.md"))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -5963,7 +6055,7 @@ CHECKS = (
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
-    fail_takes_refusals)
+    fail_takes_refusals, repository_rules_reproducible)
 
 
 def all_problems(root):

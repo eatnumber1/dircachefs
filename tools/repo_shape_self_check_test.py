@@ -4828,6 +4828,8 @@ def write_one_rule(root):
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "repository_rules_reproducible": lambda root: write(
+        root, "x/r.bzl", "r = repository_rule(implementation = f)\n"),
     "fail_takes_refusals": lambda root: write(
         root, "test/qemu/x.bzl", 'def f():\n    fail("x")\n'),
     "refusal_clause": lambda root: write(
@@ -6210,6 +6212,111 @@ class RefusalClauseTest(unittest.TestCase):
         self.assertEqual(1, len(found), found)
         self.assertIn("test/qemu/refusals.bzl: does not parse", found[0])
         self.assertIn("; fix: ", found[0])
+
+
+class RepositoryRulesReproducibleTest(unittest.TestCase):
+    """repository_rules_reproducible: each repository rule's
+    implementation returns reproducible metadata, or a reason sits above
+    the rule (docs/rules/style/bazel-style.md)."""
+
+    MARKED = ("def _i(rctx):\n    return rctx.repo_metadata("
+              "reproducible = True)\n")
+
+    def problems(self, text, path="x/r.bzl"):
+        with tempfile.TemporaryDirectory() as root:
+            write(root, path, text)
+            return repo_shape.repository_rules_reproducible(
+                root, tracked=[path])
+
+    def test_a_rule_that_returns_reproducible_metadata_is_clean(self):
+        self.assertEqual([], self.problems(
+            self.MARKED + "r = repository_rule(implementation = _i)\n"))
+
+    def test_a_rule_with_a_reason_directly_above_is_clean(self):
+        self.assertEqual([], self.problems(
+            "# not reproducible: reads $HOME\n"
+            "r = repository_rule(implementation = _i)\n"))
+
+    def test_a_rule_without_either_is_reported(self):
+        found = self.problems("r = repository_rule(implementation = _i)\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("x/r.bzl:1: ", found[0])
+        self.assertIn("; fix: ", found[0])
+
+    def test_false_is_not_reproducible(self):
+        self.assertEqual(1, len(self.problems(
+            "def _i(rctx):\n    return rctx.repo_metadata("
+            "reproducible = False)\nr = repository_rule("
+            "implementation = _i)\n")))
+
+    def test_a_comment_or_docstring_naming_the_call_is_not_a_return(self):
+        for text in (
+                '"""It returns repo_metadata(reproducible = True)."""\n'
+                "def _i(rctx):\n    pass\n"
+                "r = repository_rule(implementation = _i)\n",
+                "def _i(rctx):\n"
+                "    # return rctx.repo_metadata(reproducible = True)\n"
+                "    pass\nr = repository_rule(implementation = _i)\n"):
+            with self.subTest(text=text):
+                self.assertEqual(1, len(self.problems(text)))
+
+    def test_of_two_rules_the_unmarked_one_is_reported(self):
+        found = self.problems(
+            self.MARKED + "def _j(rctx):\n    pass\n"
+            "a = repository_rule(implementation = _i)\n"
+            "b = repository_rule(implementation = _j)\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("x/r.bzl:6: ", found[0])
+
+    def test_a_reason_excuses_only_the_rule_below_it(self):
+        found = self.problems(
+            "# not reproducible: reads $HOME\n"
+            "a = repository_rule(implementation = _i)\n"
+            "b = repository_rule(implementation = _j)\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("x/r.bzl:3: ", found[0])
+
+    def test_a_return_in_a_branch_or_before_the_end_is_not_enough(self):
+        for body in (
+                "    if rctx.attr.x:\n        return rctx.repo_metadata("
+                "reproducible = True)\n    return None\n",
+                "    return None\n    return rctx.repo_metadata("
+                "reproducible = True)\n"):
+            with self.subTest(body=body):
+                self.assertEqual(1, len(self.problems(
+                    "def _i(rctx):\n" + body +
+                    "r = repository_rule(implementation = _i)\n")))
+
+    def test_the_receiver_is_the_contexts_parameter(self):
+        self.assertEqual(1, len(self.problems(
+            "def _i(rctx):\n    return other.repo_metadata("
+            "reproducible = True)\n"
+            "r = repository_rule(implementation = _i)\n")))
+
+    def test_a_nested_function_of_the_name_does_not_stand_in(self):
+        self.assertEqual(1, len(self.problems(
+            "def _i(rctx):\n    return None\n"
+            "def f():\n" + "".join(
+                "    " + line + "\n" for line in
+                self.MARKED.splitlines()) +
+            "r = repository_rule(implementation = _i)\n")))
+
+    def test_a_file_that_does_not_parse_is_reported(self):
+        found = self.problems("repository_rule(\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("does not parse", found[0])
+
+    def test_a_reason_with_no_words_does_not_excuse(self):
+        self.assertEqual(1, len(self.problems(
+            "# not reproducible:\nr = repository_rule("
+            "implementation = _i)\n")))
+
+    def test_another_name_ending_in_repository_rule_is_not_one(self):
+        self.assertEqual([], self.problems(
+            "r = my_repository_rule(implementation = _i)\n"))
+
+    def test_a_file_without_a_repository_rule_is_not_read(self):
+        self.assertEqual([], self.problems("def f():\n    pass\n"))
 
 
 LOAD = 'load("//test/qemu:refusals.bzl", "x_refusal")\n'

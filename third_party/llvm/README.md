@@ -63,6 +63,17 @@ edit now makes it refetch. A refetch unpacks the archive again:
 (decompressing dominates); writing all of the 12 GB took 12 to 17 minutes at
 load 20.
 
+A fetch is shared across output bases. The rule returns
+`repo_metadata(reproducible = True)`: what it writes depends only on its
+attributes and the files it watches (every download is pinned by sha256, and
+neither extract.py nor patchelf reads the host), so Bazel's repository
+contents cache (`<repository cache>/contents`) keeps the fetched repository
+under a key of those inputs, and another output base with the same inputs
+links it instead of extracting the release again. Only a change of an input
+above, or a Bazel upgrade, makes a lane extract again;
+`tools/repo_shape.py` (`repository_rules_reproducible`) keeps every
+repository rule of the tree marked.
+
 ## Pin
 
 LLVM:

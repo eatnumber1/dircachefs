@@ -41,7 +41,9 @@ shell Bazel itself uses:
 
 The rule re-runs when any of its inputs changes: its attributes, this file,
 extract.py, the hermetic Python and the template of
-toolchains_llvm (README.md, "What triggers a refetch").
+toolchains_llvm (README.md, "What triggers a refetch"). It returns
+`repo_metadata(reproducible = True)`, so Bazel's repository contents cache
+shares one fetch across output bases.
 
 See README.md for the pins and how to move them.
 """
@@ -288,6 +290,14 @@ filegroup(
     rctx.delete("runtime")
     rctx.delete("patchelf_tree")
     rctx.delete("debs")
+
+    # What this fetch wrote is a function of the attributes and of the files
+    # watched above: every download is pinned by sha256, extract.py and the
+    # patchelf runs read nothing of the host's, and the release's tree is the
+    # same for every output base. Bazel's repository contents cache therefore
+    # serves it to every output base, so a cold lane does not extract the
+    # release again.
+    return rctx.repo_metadata(reproducible = True)
 
 llvm_distribution = repository_rule(
     implementation = _llvm_distribution_impl,
