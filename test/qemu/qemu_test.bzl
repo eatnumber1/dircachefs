@@ -514,6 +514,7 @@ def qemu_test(
         cpus = E2E_CPUS,
         needs = [],
         block_size = None,
+        env = {},
         systemd_image = None,
         boots = 1,
         ram_disks = False,
@@ -581,6 +582,8 @@ def qemu_test(
             guest reads as the disk's direct I/O alignment; None leaves
             QEMU's 512. Refused unless every disk is btrfs, and with `uml`
             and `ram_disks` (block_size_refusal).
+        env: more environment variables of the QEMU target's test action
+            (noisy_kernel_test's DCFS_NOISY=1); not the `_uml` target's.
         mem: guest RAM in MiB for the plain build (run-qemu.sh's --mem;
             default E2E_MEM), also the basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default:
@@ -918,6 +921,7 @@ def qemu_test(
         # on it.
         if not (no_dcfs and o == "//dcfs:main_static")
     ]
+    block_size_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     targets = qemu_test_targets(uml, time_travel)
     if targets["uml"]:
         # An xfstests shard is run by the CI job of its file system
@@ -970,7 +974,7 @@ def qemu_test(
         ] + resource_tags + tags + concurrency_tags,
         env = dict({
             "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
-        }, **({"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {})),
+        }, **dict(block_size_env, **env)),
         size = size,
         timeout = ONE_LIMIT,
         # uml_only: no platform runs the QEMU target, so a by-name run fails at

@@ -23,7 +23,12 @@ load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_suites", "kernel_facts_test")
-load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
+load(
+    ":manual_tests.bzl",
+    "daily_manual_tests_suite",
+    "manual_guest_tests_suite",
+    "postsubmit_tests_suite",
+)
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
@@ -2131,13 +2136,14 @@ qemu_test(
 )
 
 # Step 26.14e: the inverse, the noisy run's self-check (guest/noisy_kernel.sh):
-# passes only under `bazel test --test_env=DCFS_NOISY=1`, fails without it.
-# manual: the push gate (the quiet default) must not run it; the noisy job
-# names it, and the failing direction is exercised by kernel_mode_test (canned
-# trees) and by running this target without the knob (README.md, "A noisy
-# run").
+# passes only with DCFS_NOISY=1, which the target sets itself (the noisy job
+# of CI passes the same through --test_env), and fails without it.
+# manual: the push gate (the quiet default) must not run it; the daily suite
+# does, and the failing direction is exercised by kernel_mode_test (canned
+# trees) and by running quiet_kernel_test (README.md, "A noisy run").
 qemu_test(
     name = "noisy_kernel_test",
+    env = {"DCFS_NOISY": "1"},
     guest_script = "guest/noisy_kernel.sh",
     size = "small",
     tags = ["manual"],
@@ -4812,11 +4818,14 @@ qemu_test_matrix(
     guest_script = "guest/stress_random.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "enormous",
-    # Emulated on an executor: 1489 s (xfs) and 1810 s (btrfs) on 2026-12-13;
-    # ext4 took 3468 s then, and 297 to 443 s on 2026-12-18 (the walks of the
-    # comparisons batch their stat and md5sum, and the two trees digest at
-    # once). The slower executors are about 1.9 times slower: the limit
-    # catches a hang only, never judges a run.
+    # Emulated on an executor, 2026-12-19: 308 s on ext4, 562 s on xfs and
+    # 398 s on btrfs (1489 s and 1810 s on xfs and btrfs on 12-13): the limit
+    # catches a hang only, never judges a run. Manual, so no landing waits
+    # for it; daily_manual_tests runs it (row F1525), with fixed seeds, on
+    # the guest's command line and printed by stress.sh: the run is
+    # replayable and cached by its inputs (russ, 2026-12-14). A new seed is
+    # a change of this line.
+    cmdline = "stress_seed=20261219 stress_fsx_seed=20261219",
     tags = ["manual"],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
@@ -5916,7 +5925,7 @@ qemu_test(
 
 # Step 17.2c: just the Write and SetidWrite benchmarks, with the request log on
 # (guest/bench_write.sh). It prints request counts and never fails on them, so
-# it is manual: run it by name.
+# it is manual, and runs in daily_manual_tests (5 s on an executor, 2026-12-19).
 qemu_test(
     name = "bench_write_test",
     cpus = 2,
@@ -6665,8 +6674,9 @@ XFSTESTS_UML_OWN = [
 _XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
 
 # Postsubmit (russ, 2026-12-12): a landing does not wait for these. `manual`
-# keeps them out of //...; Main runs the `postsubmit` ones on main. Shard 3 on
-# xfs is back before a landing; generic/585, a guest of its own, stays here.
+# keeps them out of //...; daily_manual_tests runs them. Shard
+# 3 on xfs is back before a landing; generic/585, a guest of its own, stays
+# here.
 # generic/616 stays until dcfs's slowness on it is fixed (russ, 2026-12-14).
 # generic/551 on btrfs stays for its cost, not a dcfs defect: btrfs does real
 # direct I/O only at its 4096-byte sector size, and under emulation that is
@@ -8324,6 +8334,8 @@ refusals_test_suite(
     name = "refusals_test",
 )
 
+# A fixture, not a test to run: memory_selection_test_unit (below) reads its
+# memory choice and runs it. Alone it fails.
 qemu_cc_test(
     name = "memory_selection_test_unit_fixture_test",
     srcs = [],
@@ -9811,17 +9823,17 @@ cc_test(
 # so that a new one joins without an edit of the workflow.
 kernel_facts_suites()
 
+# The tests tagged `postsubmit`, which a landing does not wait for: part of
+# daily_manual_tests (below), and a label of their own.
+postsubmit_tests_suite(name = "postsubmit_tests")
+
 # The manual tests that run nowhere else, as one label for a daily run on the
 # executors (row F1525): `bazel test //test/qemu:daily_manual_tests`.
 daily_manual_tests_suite(
     name = "daily_manual_tests",
+    suites = [":postsubmit_tests"],
     not_daily = {
-        "bench_write_test": "a benchmark: its numbers are read, not judged",
         "memory_selection_test_unit_fixture_test": "a fixture another test runs; it fails alone",
-        "noisy_kernel_test": "passes only with --test_env=DCFS_NOISY=1",
-        "stress_random_test_btrfs": "a search with a fresh seed, hours long",
-        "stress_random_test_ext4": "a search with a fresh seed, hours long",
-        "stress_random_test_xfs": "a search with a fresh seed, hours long",
     } | {
         "xfstests_slow_%s_test_%s" % (
             test_id.replace("/", "_"),

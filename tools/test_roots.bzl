@@ -42,3 +42,10 @@ TEST_ROOTS = ["//%s:every_test" % package for package in TEST_ROOT_PACKAGES]
 # The suites of each package's manual guest tests, roots of //tools:test_graph
 # too.
 MANUAL_TEST_ROOTS = ["//%s:every_manual_test" % package for package in TEST_ROOT_PACKAGES]
+
+# The suites of the manual tests that the daily run names (row F1525), roots
+# too: //tools:manual_tests_accounted_test reads what they hold.
+DAILY_TEST_ROOTS = [
+    "//test/qemu:daily_manual_tests",
+    "//formal:daily_manual_tests",
+]

@@ -1,0 +1,39 @@
+# Manual tests that no daily suite names and that are not postsubmit, each
+# with what runs it (//tools:manual_tests_accounted_test). A row is
+# `label<TAB>runner`: a test of the graph that runs it, or
+# .github/workflows/ci.yml, which must name the test. A manual test with no
+# runner is not a row: it joins a daily suite. A row goes when its test does.
+# shrink-only: lines
+
+# The row-bearer of a slow case of its own: its guest is the _uml
+# target, which the daily run names (test/qemu/BUILD.bazel).
+//test/qemu:xfstests_slow_generic_089_test_btrfs	//test/qemu:xfstests_slow_generic_089_test_btrfs_uml
+//test/qemu:xfstests_slow_generic_089_test_ext4	//test/qemu:xfstests_slow_generic_089_test_ext4_uml
+//test/qemu:xfstests_slow_generic_089_test_xfs	//test/qemu:xfstests_slow_generic_089_test_xfs_uml
+//test/qemu:xfstests_slow_generic_476_test_btrfs	//test/qemu:xfstests_slow_generic_476_test_btrfs_uml
+//test/qemu:xfstests_slow_generic_476_test_ext4	//test/qemu:xfstests_slow_generic_476_test_ext4_uml
+//test/qemu:xfstests_slow_generic_476_test_xfs	//test/qemu:xfstests_slow_generic_476_test_xfs_uml
+//test/qemu:xfstests_slow_generic_642_test_btrfs	//test/qemu:xfstests_slow_generic_642_test_btrfs_uml
+//test/qemu:xfstests_slow_generic_642_test_ext4	//test/qemu:xfstests_slow_generic_642_test_ext4_uml
+//test/qemu:xfstests_slow_generic_642_test_xfs	//test/qemu:xfstests_slow_generic_642_test_xfs_uml
+//test/qemu:xfstests_slow_generic_707_test_btrfs	//test/qemu:xfstests_slow_generic_707_test_btrfs_uml
+//test/qemu:xfstests_slow_generic_707_test_ext4	//test/qemu:xfstests_slow_generic_707_test_ext4_uml
+//test/qemu:xfstests_slow_generic_707_test_xfs	//test/qemu:xfstests_slow_generic_707_test_xfs_uml
+//test/qemu:xfstests_slow_generic_750_test_btrfs	//test/qemu:xfstests_slow_generic_750_test_btrfs_uml
+//test/qemu:xfstests_slow_generic_750_test_ext4	//test/qemu:xfstests_slow_generic_750_test_ext4_uml
+//test/qemu:xfstests_slow_generic_750_test_xfs	//test/qemu:xfstests_slow_generic_750_test_xfs_uml
+
+# Fixtures of analysis tests: read, never run (tlc_classes_test.bzl).
+//third_party/tlaplus:tlc_classes_test_default_fixture	//third_party/tlaplus:tlc_classes_test_default_test
+//third_party/tlaplus:tlc_classes_test_largest_fixture	//third_party/tlaplus:tlc_classes_test_largest_test
+//third_party/tlaplus:tlc_classes_test_override_fixture	//third_party/tlaplus:tlc_classes_test_override_test
+//third_party/tlaplus:tlc_classes_test_small_fixture	//third_party/tlaplus:tlc_classes_test_small_test
+//third_party/tlaplus:tlc_classes_test_unknown_fixture	//third_party/tlaplus:tlc_classes_test_unknown_test
+
+# Test programs that a launcher test runs (tools/BUILD.bazel).
+//tools:stage_parity	//tools:stage_parity_test
+//tools:stage_probe	//tools:stage_test
+//tools:stage_probe_static	//tools:stage_main_test
+
+# A fixture that memory_selection_test_unit runs.
+//test/qemu:memory_selection_test_unit_fixture_test	//test/qemu:memory_selection_test_unit

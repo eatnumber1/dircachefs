@@ -19,7 +19,7 @@ load(
 )
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:staged_test.bzl", "staged_test")
-load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
+load("//tools:test_roots.bzl", "DAILY_TEST_ROOTS", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -2178,6 +2178,36 @@ cc_binary(
     ],
 )
 
+# A manual test runs only when named: each one is in a daily suite, is
+# `postsubmit`, or has a row of manual_run_by.txt (row F1525).
+cc_test(
+    name = "manual_tests_accounted_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["manual_tests_accounted_test.cc"],
+    data = [
+        "manual_run_by.txt",
+        ":test_graph",
+        "//:.github/workflows/ci.yml",
+    ],
+    env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "DAILY_ROOTS": " ".join(DAILY_TEST_ROOTS),
+        "MANUAL_RUN_BY": "$(rootpath manual_run_by.txt)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "noisy_verdicts_test",
     size = "small",
@@ -2616,13 +2646,13 @@ cc_test(
 genquery(
     name = "test_graph_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(
-        TEST_ROOTS + MANUAL_TEST_ROOTS,
+        TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS,
     ),
     opts = [
         "--output=xml",
         "--noimplicit_deps",
     ],
-    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS,
 )
 
 # A query's XML names the checkout: each rule's location, and
@@ -4140,6 +4170,7 @@ TREE_CHECKS = [
     "//tools:graph_diff_graph_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
+    "//tools:manual_tests_accounted_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
     "//tools:repo_shape_self_check_test",
@@ -4421,6 +4452,8 @@ cc_binary(
     ],
 )
 
+# A test program, as stage_probe: stage_main_test runs it staged, linked
+# statically.
 cc_test(
     name = "stage_probe_static",
     size = "small",
@@ -4479,7 +4512,9 @@ qemu_cc_test(
     ],
 )
 
-# What CI's sandbox gives a test, asserted (tools/stage_parity.cc).
+# What CI's sandbox gives a test, asserted (tools/stage_parity.cc). Manual so
+# that no pattern runs it alone: stage_parity_test (below) runs it under the
+# launcher.
 cc_test(
     name = "stage_parity",
     size = "small",

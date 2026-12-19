@@ -94,6 +94,9 @@ def tlc_classes_test(name):
     Args:
       name: the name of the test_suite that lists them.
     """
+    # The fixtures are manual and never run: each analysis test below reads
+    # one (target_under_test), and the unknown class's fails the analysis
+    # on purpose. manual_run_by.txt records it.
     fixture_args = {
         "spec": "testdata/fixture.tla",
         "config": "testdata/fixture.cfg",

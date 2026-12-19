@@ -42,12 +42,37 @@ def manual_guest_tests_suite(name, visibility):
         visibility = visibility,
     )
 
-def daily_manual_tests_suite(name, not_daily):
+def postsubmit_tests_suite(name):
+    """A manual test_suite of the manual tests tagged `postsubmit`.
+
+    The tag only takes a test out of a landing's run; this suite is what
+    runs them, beside the daily suites (row F1525), so a test tagged
+    `postsubmit` joins the run without a list. Put it just above the
+    manual_guest_tests_suite call: it reads the targets of the package so
+    far.
+
+    Args:
+        name: the suite's name.
+    """
+    tests = []
+    for rule in native.existing_rules().values():
+        tags = rule.get("tags", [])
+        is_test = rule["kind"].endswith("_test")
+        if is_test and "manual" in tags and "postsubmit" in tags:
+            tests.append(":" + rule["name"])
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = sorted(tests),
+    )
+
+def daily_manual_tests_suite(name, not_daily, suites = []):
     """A manual test_suite of the manual tests that are to run once a day.
 
     A manual test runs in no gate; the ones a landing must be followed by
-    are tagged `postsubmit`, and the rest ran nowhere (row F1525: three of
-    them were red for weeks, unseen). This is the rest, less `not_daily`:
+    are tagged `postsubmit` (postsubmit_tests_suite runs those), and the rest
+    ran nowhere (row F1525: three of them were red for weeks, unseen). This
+    is the rest, less `not_daily`:
     one label for a daily run. Put it just above the manual_guest_tests_suite
     call: it reads the targets of the package so far.
 
@@ -59,6 +84,8 @@ def daily_manual_tests_suite(name, not_daily):
             is not a manual, non-postsubmit test here is a load-time error,
             so the list cannot go stale; so is an empty reason
             (not_daily_reason_refusal).
+        suites: labels of other test_suites that the daily suite holds, such
+            as the package's postsubmit_tests_suite.
     """
     tests = []
     left = dict(not_daily)
@@ -79,5 +106,5 @@ def daily_manual_tests_suite(name, not_daily):
     native.test_suite(
         name = name,
         tags = ["manual"],
-        tests = sorted(tests),
+        tests = sorted(tests) + suites,
     )
