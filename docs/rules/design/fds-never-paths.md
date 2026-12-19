@@ -18,12 +18,14 @@ mounting dcfs over the directory it caches a supported configuration: once
 the mount covers the path, the path leads back into dcfs.
 
 1. At startup, before mounting, SOURCE and `dcfs.cache_db` are
-   opened by path once. The submount check reads SOURCE's path and
-   `/proc/self/mountinfo` in the same window; it is a policy decision that
-   identity never depends on. `/proc/sys/kernel/random/boot_id` is read
+   opened by path once, and SOURCE's mount is cloned (`CloneSource`).
+   `/proc/self/mountinfo` is read in the same window, for whether SOURCE's
+   own mount went read-only by itself and for its stack depth
+   (`dcfs/mounts_below.h`). `/proc/sys/kernel/random/boot_id` is read
    once too. procfs's root (`ProcDir`, refused unless it is the
-   daemon's own pid namespace's) and the lock directory `/run/dcfs` are
-   opened then, and the daemon reaches its callers' and its own `/proc`
+   daemon's own pid namespace's), the lock directory `/run/dcfs` and
+   `/dev/null` are opened then, and the daemon reaches its callers' and
+   its own `/proc`
    files and its lock file with `*at` calls on them (russ, 2026-12-11:
    "FDs only.").
 2. Backing filesystems are reached through one **mount fd** per device id
@@ -31,8 +33,8 @@ the mount covers the path, the path leads back into dcfs.
    O_DIRECTORY`), not `O_PATH`: `open_by_handle_at` resolves its mount fd
    argument through the kernel's non-raw fd lookup (`fs/fhandle.c`,
    `get_path_from_fd()`), which rejects `O_PATH` descriptors with `EBADF`.
-   The source's mount fd is the descriptor `main.cc` opened on
-   SOURCE.
+   The source's mount fd is the root of the clone of SOURCE's mount
+   (`CloneSource`, `dcfs/clone_source.h`).
 3. Objects are reopened from their stored handles with
    `open_by_handle_at(mount_fd, handle, flags)` (`FileHandle::Open`,
    wrapped by `OpenNode`, which also verifies identity). The root
@@ -44,8 +46,8 @@ the mount covers the path, the path leads back into dcfs.
 5. Where a syscall rejects `O_PATH` descriptors (`fgetxattr`, `fchmod`,
    `FS_IOC_GETVERSION`), dcfs reopens the descriptor through its
    `/proc/self/fd/N` magic link, for regular files and directories only.
-   For symlinks and special files it uses the path-based `*xattr` and
-   `fchmodat` calls on the same magic link. These are derived from a
+   For symlinks and special files it uses the path-based `*xattr`,
+   `fchmodat` and `utimensat` calls on the same magic link. These are derived from a
    descriptor, not from a stored path.
 6. Handles are stored serialized with their device id and are the only
    durable reference to a backing object.

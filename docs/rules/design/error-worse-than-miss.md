@@ -15,7 +15,7 @@ index_text: An error is worse for a caller than a cache miss: what dcfs cannot c
 
 **An error is worse for a caller than a cache miss.** russ, 2026-11-17, ruling
 on one such case (a backing `statx` time whose nanoseconds are 1e9 or more,
-which dcfs cannot cache; Brooks's message 574): "Log a warning and return the
+which dcfs cannot cache): "Log a warning and return the
 raw value uncached", and then: "I'd like to generalize that ruling I just made
 into something that can get added to our philosophy rules. The reason I ruled
 that way is because errors are more harmful to callers than non-caching."
@@ -28,7 +28,7 @@ that a power loss or other later access can serve incorrect stale data
 from the cache, which breaks our correctness property. So failing an fsync
 if dcfs's cache fails to become durable is the correct choice."
 
-(Church's reading, 2026-11-17, not russ's words:)
+(A reading, 2026-11-17, not russ's words:)
 - When dcfs cannot cache what the backing filesystem reported (a value it
   cannot store, or a refresh it cannot record), it serves the backing's
   answer uncached: it commits nothing of what it could not cache, sets every

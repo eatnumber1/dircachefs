@@ -127,10 +127,12 @@ staying dirty across the restart until then.
 
 **The clock.** dcfs reads the time only through `Context::clock`, an
 `absl::Clock`: the real clock in production, an `absl::SimulatedClock` in
-the tests (step 26.10). There are two readers: the periodic sync point
-(`DirCacheFS::MaybeSyncNow`, against `Context::writeback`) and the relatime
+the tests (step 26.10). There are three readers: the periodic sync point
+(`DirCacheFS::MaybeSyncNow`, against `Context::writeback`), the relatime
 stamp of a directory's or symlink's access time
-([Access times](#access-times)). `absl::Now`, `clock_gettime`, `time` and
+([Access times](#access-times)), and a subvolume placeholder's modify and
+change times (`DirCacheFS::PlaceholderAttr`, as btrfs stamps them).
+`absl::Now`, `clock_gettime`, `time` and
 `gettimeofday` are banned from the shipped binary (`tools/banned_symbols.txt`)
 and from the sources (`//tools:style_checks_test`). The kernel's own clock is
 not ours: the times a backing filesystem stamps (including `UTIME_NOW` in
@@ -139,8 +141,9 @@ and the expiries are measured on that real (wall) clock, so setting the
 system clock forward brings the next periodic sync point early and setting
 it back delays it.
 
-dcfs is single-threaded inside libfuse's blocking loop, which has no idle
-hook, so sync points have no timer: an idle daemon keeps a non-empty dirty
+dcfs serves requests one at a time in its blocking session loop
+(`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt
+drain), which wakes only for a message, so sync points have no timer: an idle daemon keeps a non-empty dirty
 set, and unsynced cache commits, until its next request or shutdown. That
 is safe; it only makes the re-read after a crash larger. (libfuse 3.18.2
 has no `SYNCFS` handler, and the kernel sends `SYNCFS` only where

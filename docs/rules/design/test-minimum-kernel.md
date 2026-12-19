@@ -41,6 +41,8 @@ backport into a tested series after its pin.
 The kernel headers stay the sysroot's Debian trixie `linux-libc-dev` 6.12:
 they match the 6.12 minimum by major.minor, and the UAPI is stable within a
 series (russ, 2026-10-19: "Yes. Keep the Debian 6.12 headers.";
-`docs/style.md`, `rule-kernel-headers-match-test-kernel`). The one
-exception to the headers rule is the `USER_NS_INIT_INO` `#ifndef` block
-(russ, 2026-10-18).
+[kernel headers match the test
+kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)). The one
+exception to the headers rule is `USER_NS_INIT_INO`, copied as the constant
+`kInitUserNamespaceInode` in `dcfs/proc_status.cc` because the 6.12 headers
+predate it (russ, 2026-10-18).

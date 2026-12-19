@@ -18,8 +18,7 @@ observe it, and from then on runs the normal code paths** (russ,
 2026-12-07, on step 25.28g's crash repair, row F1414: "The guiding
 principle here being to reconstruct as much state as possible and use
 normal code paths as much as possible. (e.g. minimize branching)"; asked
-by Brooks whether later recovery work is held to it, russ said "Yes";
-relayed by Brooks and Main). The state includes:
+whether later recovery work is held to it, russ said "Yes"). The state includes:
 
 - the dirty set, the `dirty` table
   ([power-loss recovery](/docs/rules/design/power-loss-recovery.md));
@@ -41,9 +40,8 @@ cannot be rebuilt. Today's recovery
 no opens or held descriptors; 25.28g's crash repair is the first work
 held to the rule (row F1414).
 
-(The text above is Brooks's starting text, adjusted by Church. The
-binding to work from 2026-12-07 on is Church's reading, 2026-12-07, row
-F1414, of russ's "Yes" to Brooks's question about later recovery work.
+(The binding to work from 2026-12-07 on is a reading, 2026-12-07, row
+F1414, of russ's "Yes" to the question about later recovery work.
 The words quoted above are russ's.)
 
 russ gave two examples, on 25.28g:
@@ -56,7 +54,7 @@ russ gave two examples, on 25.28g:
   init), then treat the connection close as the close event for the files
   as normal."
 
-Why (Church's reading, not russ's words): a branch taken only after a
+Why (a reading, not russ's words): a branch taken only after a
 crash runs rarely, so its bugs are found late, and each one is a second
 implementation of a rule the normal path already keeps. Rebuilt state
 lets the tested path do the work.

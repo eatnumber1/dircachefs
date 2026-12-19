@@ -39,8 +39,9 @@ Not hooked, because no transaction can be open there: `close(2)` of a
 backing descriptor by a `FileDescriptor` destructor (a scope's end, in code
 that holds no transaction body open: a body that held one across a close
 would also hold it across the syscalls before it, which are hooked);
-`main.cc`'s startup `open`, `fstat` and `FileHandle::FromFd` of
-SOURCE, which run before anything opens a transaction and outside any
+`main.cc`'s startup calls on SOURCE (`PrepareDaemon`: its `openat`, its
+clone by `CloneSource` and the clone's `fstat`), which run before anything
+opens a transaction and outside any
 request; and `fuse_passthrough_open`/`close` (`FuseRequest`), an `ioctl`
 on `/dev/fuse` that never reaches the backing filesystem. The harness also
 holds the hooks in place from below: it wraps, with `-Wl,--wrap`, every
@@ -126,14 +127,16 @@ which is logged at WARNING: it decides nothing, and the daemon's requests get
 that `EIO` too (`fault_cache_test` on Linux 6.12, whose cache filesystem
 refuses every read once an error has shut it down). Every `small` and
 `medium` `qemu_test` (the fast and presubmit tiers) boots the checking build,
-except `memory_test` and `readdir_boundary_test`, which measure what ships
-(its memory, a listing's time); `large` and `enormous` boot the plain one
+except `memory_test` and `bench_readdir_test`, which measure what ships
+(its memory, a listing's time), and `readdir_boundary_test`, which kept
+the plain build its listing was once timed with; `large` and `enormous`
+boot the plain one
 (`test/qemu/README.md`, "Test tiers").
 
 A time that is no time is a nanosecond field of a second or more. A row whose
 access, modification or change time is no time is corrupt, as one whose
 storage failed is: the row's readers refuse it with the corrupt status, so the
-request gets that `EIO` too, until step 23.20 (row F1036) replaces that `EIO`
+request gets that `EIO` too, until step 23.20 replaces that `EIO`
 with a repair. A statx can report such a time: the kernel copies the field
 unchecked (`fs/stat.c:cp_statx`, Linux v6.18), and ext4 decodes 30 bits of
 nanoseconds from an inode's extra time field, up to 1,073,741,823
@@ -154,10 +157,11 @@ asks again. The kernel's own FUSE client clamps such a value instead
 dcfs mount over a FUSE backing would not reproduce it.
 
 A mutation whose reply has no statx of the object to carry and whose row holds
-no times (a SETATTR, or a link, whose phase 3 read failed) replies, for now,
-the error of its failed read, never a stand-in time. That is interim: russ
+no times (its phase 3 read failed) replies, for now, never a stand-in time:
+a SETATTR the error of its failed read, a link `EEXIST`, as not completed
+(`LinkNotCompleted`, which logs that error). That is interim: russ
 ruled on 2026-12-04 that such a reply carries the raw times, uncached ("Reply
-raw, uncached"), and row F1358 implements his ruling.
+raw, uncached").
 
 A boundary root's statx with such a time updates a stub's row, whose times
 cannot be unknown and whose schema stays as it is. russ chose option (a) of
@@ -168,8 +172,8 @@ stub's reply carries the row's times with the normal timeout, with no second
 statx (`dcfs/metadata_cache.cc:SetRefused`). A stub so kept can hold the times
 of the filesystem mounted at its name before another was mounted there; the
 ruling accepts that. The model's case of it went with the model's stubs
-(row F1346 step (a); russ, 2026-12-10, "I want to get rid of the boundary
-stubs."); the code's goes in that row's step (c).
+(row F1346; russ, 2026-12-10, "I want to get rid of the boundary
+stubs."); the code's goes with it.
 
 The same observer counts what operations cost (step 26.4b,
 `dcfs/testonly/cost_counter.h`): SQLite statement steps and outermost

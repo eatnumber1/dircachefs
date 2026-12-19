@@ -29,8 +29,8 @@ practice:
   a valid result. A whole-directory snapshot is a different shape from the
   backing's, even when each answer it gives is correct.
 - **Interruptible where the backing is.** A request the kernel can
-  interrupt on the backing can be interrupted on dcfs (`AGENTS.md`,
-  "Requests are cancellable").
+  interrupt on the backing can be interrupted on dcfs ([requests are
+  cancellable](/docs/rules/style/requests-cancellable.md)).
 - **Partial results where the backing gives them.** A read interrupted
   after some bytes returns them; so does a listing.
 - **Stream where the backing streams.** russ, 2026-10-17: "In general
@@ -71,7 +71,7 @@ practice:
   would answer ENOENT where the backing answers ENAMETOOLONG (pjdfstest
   `chmod/02.t`). On the supported backings `f_namelen` is the exact byte
   limit and lookup checks it before any I/O (Linux v7.3-rc7: ext4
-  `fs/ext4/super.c:7021`, `fs/ext4/namei.c:1768-1769`; xfs
+  `fs/ext4/super.c:7012`, `fs/ext4/namei.c:1768-1769`; xfs
   `fs/xfs/xfs_super.c:982`, `fs/xfs/xfs_iops.c:322-323`; btrfs
   `fs/btrfs/super.c:1815`, `fs/btrfs/inode.c:6094-6095`), so no over-long
   name is ever present in the cache, and the ENAMETOOLONG answer is
@@ -88,8 +88,9 @@ practice:
   the backing's own permission check and errors. russ, 2026-12-11, on
   `FS_IOC_SHUTDOWN`: "For filesystem shutdown on a dcfs mount, yes I want
   it. Behave like the backing." On `FITRIM` and the filesystem label
-  ioctls: "yes I want them. Behave like the backing." The three ioctls are
-  in progress and not on main.
+  ioctls: "yes I want them. Behave like the backing." `FITRIM` and the two
+  label ioctls are forwarded (`kForwardedIoctls` in `dcfs/dir_cache_fs.cc`);
+  `FS_IOC_SHUTDOWN` is not yet.
 - **A cache hit is the intended difference.** Answering without touching
   the backing, and so without spinning the disk up, is the whole point and
   the only divergence that needs no further reason.
@@ -114,7 +115,7 @@ it can be measured (`docs/style.md` 1.12).
     than clearing it. Keeping known identity evidence avoids losing it on
     an omission (`formal/ident.tla`: `KnownBtimeKept`). The kernel does
     the same for any FUSE inode: `fs/fuse/inode.c:284-287` (Linux v6.18,
-    the nearest release readable on this machine to the pinned 6.18.59,
+    the nearest release readable on this machine to the pinned 6.18.68,
     `fuse_change_attributes_common`) sets `FUSE_I_BTIME` and stores btime
     only when `STATX_BTIME` is set; an omission clears neither. This is a
     continuing decision for that live object, not an exception that ends

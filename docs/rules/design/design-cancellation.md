@@ -101,8 +101,8 @@ then proves a bound per kind of request on the backing syscalls it takes
 after the arrival (`InterruptBound`): two for a create whose syscall was
 done (the probe of its new name, then the parent's statx before phase 3's
 transaction), one for any other mutation past its syscall (its statx
-before phase 3's transaction) and for a readdirplus (its first entry's
-refresh),
+before phase 3's transaction), for a readdirplus (its first entry's
+refresh) and for two of F's requests (`frelease`, `fgetcap`),
 none for a lookup, a readdir, a getattr or a sync point; and none before
 an interruption point it reaches (`InterruptPrompt`). And that an
 interrupted request eventually replies, `EINTR` if it reaches an
@@ -121,8 +121,8 @@ would be rejected (`trace_fault_interruption_point_ignored_test`,
 `..._population_test`).
 
 **An interrupted listing replies what it has** (russ, 2026-10-17, the
-most useful result, `docs/style.md` 1.12; behave like the backing, the
-orchestrator for russ, 2026-10-18). The kernel's own `getdents` never
+most useful result, `docs/style.md` 1.12; behave like the backing,
+2026-10-18). The kernel's own `getdents` never
 fails with `EINTR` for a signal before it has delivered an entry: it
 checks for one only after the first (`fs/readdir.c:366`, `filldir64`;
 Linux v7.3-rc7), and a short batch is then a valid result. So a `READDIR`

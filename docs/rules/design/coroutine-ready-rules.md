@@ -61,21 +61,19 @@ VFS. The code already follows the rules that make that safe:
   them.** A directory listing is taken from the cache right after the
   completeness check (`DirCacheFS::ListCached`), and everything that needs
   a syscall comes after.
-- **A mutation verifies in phase 1 what it resolved before it.** `Rename`
-  resolves its source and destination (which may take syscalls) and phase
-  3 links the names to those ids, but `Mutation::Owns` only notices
-  overlaps from phase 1 on. So `Rename` takes a fill snapshot before
-  resolving, and `BeginRename` checks, in phase 1's transaction,
-  that no mutation of the parents, the source or the destination began or
-  ended since or is in flight; if one did, it writes nothing and `Rename`
-  resolves again (a few times, then `EAGAIN`). `RemoveChild` (unlink,
-  rmdir) does the same for the parent and the child it resolved
-  (`BeginRemove`): its `unlinkat` removes whatever the name holds
-  when it runs, while phase 1 marks the resolved child's attributes
-  unknown and phase 3 settles that child's row. Without the check, a
-  rename onto the name between the resolve and phase 1 would make the
-  unlink remove a different object, whose link count would stay cached as
-  current, and settle the wrong row.
+- **A mutation's resolve holds until its syscall.** `Rename` and
+  `RemoveChild` (unlink, rmdir) resolve their names (which may take
+  syscalls) before phase 1, and phase 3 settles the rows of the ids they
+  resolved, while `Mutation::Owns` only notices overlaps from phase 1 on.
+  What a name holds changes only with a change of its parent's entries,
+  and the kernel holds each parent's lock from before it sends the request
+  until the reply (`fs/namei.c`: `__start_renaming`'s `lock_rename`,
+  `filename_unlinkat`'s and `filename_rmdir`'s `start_dirop`; Linux
+  v7.3-rc7), so the syscall acts on the ids resolved, with coroutines too.
+  Phase 1 refuses nothing (the invariant checker's no-phase-1-refusal;
+  `formal/known_bugs/rename_stale_source.tla` is what a change of the
+  entries in between would do). Until step 24.11 `Rename` and
+  `RemoveChild` checked their resolve in phase 1 and resolved again.
 - **Credential switches never span a suspension point.** `AsCaller` wraps
   exactly one synchronous syscall, and the switch is per thread (see
   [Caller credentials](#caller-credentials)).
@@ -84,12 +82,8 @@ VFS. The code already follows the rules that make that safe:
 
 Places still marked `TODO(coroutines)`: `ListCached` populates an
 incomplete directory once and replies `EAGAIN` when a concurrent request
-kept that population from being recorded (nothing can today), and
-`Rename` and `RemoveChild` retry their resolve when phase 1 finds it
-stale, where a coroutine would wait for the mutation instead. The
-retries are not real retries yet: when the resolve is a cache hit,
-nothing suspends between the attempts, so an overlapping mutation still in
-flight makes every attempt fail at once (`EAGAIN`, which `rename(2)` and
-`unlink(2)` callers do not expect). The coroutine design needs "wait until
-the overlapping mutation ends" there. The
-status macros embed `return` and will need `co_return` variants.
+kept that population from being recorded (nothing can today), and a
+boundary whose stub a listing or probe could not record is `EAGAIN` the
+same way (`WithStub`, `dcfs/backing.cc`); a coroutine would wait for the
+mutation instead. The status macros embed `return` and will need
+`co_return` variants.

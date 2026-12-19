@@ -14,14 +14,14 @@ index_text: A design relies on kernel facts only when no documented API gives th
 ---
 
 **Undocumented kernel behaviour only when nothing else serves** (russ,
-2026-11-30, to Brooks in the step 24.8 discussion: "As a general rule,
+2026-11-30, in the step 24.8 discussion: "As a general rule,
 it's ok to rely on kernel facts (1) only when no documented API is
 available for that feature, (2) there's no redesign available to us that
 avoids the undocumented feature (or alternatively no redesign available
 that doesn't compromise on other requirements such as not adding
 additional I/O), and (3) robust kernel facts tests get built.").
 
-How to apply (Church's reading, 2026-11-30, not russ's words): a kernel
+How to apply (a reading, 2026-11-30, not russ's words): a kernel
 fact here is a behaviour of the kernel that no documented API promises,
 such as ext4 committing the whole journal on a directory's fsync, or which
 descriptor receives a one-time `EIO`. A paragraph of `docs/design.md`, or

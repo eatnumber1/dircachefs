@@ -49,12 +49,14 @@ At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
 transaction: attributes unknown, xattr rows deleted and the set incomplete,
 the symlink target dropped, every dentry in it (as a directory) forgotten and
 the listing incomplete (a lost change may have added names), and every dentry
-pointing at it unknown (its name may have changed). Inode rows are kept, so
+pointing at it unknown (its name may have changed); an atime-only row (step
+23.8) has only its attributes made unknown. Inode rows are kept, so
 NFS handles still resolve and are verified when next opened. The dirty set is
 kept, and a WARNING reports the count and whether `boot_id` changed. Then,
 once the mount fds exist (`Startup`, which main.cc and the tests
 call: `StartRun`, `InitRoot`, `StartupPurge`, then the probe), every inode
-that was in the set (except the root) is probed by handle
+that was in the set for a mutation (not an atime-only row, nor the root) is
+probed by handle
 (`ProbeRecoveredRows`, step 12.4b): a crash between a removal's backing
 syscall and its phase 3 leaves the removed object's row, which no name leads
 to any more (recovery made them unknown) and whose recorded link count is not
@@ -87,7 +89,8 @@ done, whose dirty row stays); every operation that reaches the backing
 filesystem fails with its error (`EIO` after a shutdown): mutations,
 including one already past phase 1 whose syscall fails (its names stay
 unknown), a create whose syscall succeeded but whose probe of the new
-object fails (it replies the probe's error), opens of file contents, and
+object fails (it replies `EEXIST`, as in [Phase 3](#phase-3)), opens of
+file contents, and
 fills. The clean shutdown's sync point fails, so the
 clean-shutdown flag stays 0 and the dirty set survives: its `syncfs`
 fails (xfs, and ext4 from Linux 6.13), or the fsync of the source's root

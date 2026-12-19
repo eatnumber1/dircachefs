@@ -19,8 +19,7 @@ Pacific): "I want all settings to come to me to approve. I want dcfs to be as
 "knbless" as possible. In nearly all cases we can decide better than the user
 can."
 
-(Church's reading of Brooks's message 587, 2026-11-17, with the rules seat's
-messages from 640 on, not russ's words:)
+(A reading, 2026-11-17, not russ's words:)
 - A setting is one that a shipped dcfs binary (built from a target under `dcfs/`
   that is not `testonly`, with the libraries its Bazel target depends on, Abseil
   and libfuse among them; the C library and the toolchain's runtime are not
@@ -37,13 +36,13 @@ messages from 640 on, not russ's words:)
   or change what one does, ask russ, with what it decides and why dcfs cannot
   decide it from the backing, the kernel or its own state.
 - Abseil's flags are approved as groups (russ, 2026-11-14: "All the debugging
-  and logging flags can stay, and anything else from Abseil."). Which settings
-  count, and russ's answer for each of today's, are recorded in plan step 26.48
-  and its source, `docs/plan/notes/settings-inventory-2026-11-14.md`, neither
-  landed yet.
+  and logging flags can stay, and anything else from Abseil."). russ's answer
+  for each of today's settings is its row in tools/approved_settings.txt; a
+  row marked "unreviewed, seeded 2026-12-10" still awaits his ruling.
 - tools/approved_settings.txt lists the approved settings, and the
   approved_settings check of tools/repo_shape.py (run by
-  //tools:repo_shape_test) fails on a setting it does not list: an ABSL_FLAG or
+  //tools:repo_shape_test) fails on a row whose setting is no longer read, and
+  on a setting it does not list: an ABSL_FLAG or
   a `FLAGS_` global, a getenv or environ, a `dcfs.` mount option or a helper's
   command-line argument in the sources of the shipped binaries and of
   everything they depend on. It does not see a file dcfs reads, a libfuse

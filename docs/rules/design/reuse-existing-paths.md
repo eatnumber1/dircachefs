@@ -43,9 +43,9 @@ The two sentences on caches and side effects above are the author's
 reasoning. dcfs exists to answer without asking the backing, so
 "ask the owner" read literally would contradict caching; the line is facts
 versus policy. The audit's immutable-flag check
-(`dcfs/dir_cache_fs.cc:DirCacheFS::OpenInode`) applies copied policy to
-cached facts, and a FIFO or device is not opened to learn whether truncate
-fails (`dcfs/backing.cc:ApplySize`).
+(`DirCacheFS::OpenInode`'s `FS_IOC_GETFLAGS` check, dcfs/dir_cache_fs.cc)
+applies copied policy to facts, and a FIFO or device is not opened to
+learn whether truncate fails (`ApplySize`, dcfs/backing.cc).
 
 Weighing it against the I/O and syscall budgets (the author's reasoning, not
 recorded as russ's agreement): an extra call that lands only on the refusal
@@ -60,6 +60,6 @@ and F171.
 Worked example: dcfs declares its backing's real stack depth to libfuse
 (max_backing_stack_depth) rather than checking it against the kernel's
 FILESYSTEM_MAX_STACK_DEPTH; a declaration the kernel will not accept
-leaves passthrough off (fs/fuse/inode.c:1391-1398) and backing opens fail
-with EPERM (fs/fuse/backing.c:93-95), which the existing
+leaves passthrough off (fs/fuse/inode.c:1434-1441, Linux v6.18) and
+backing opens fail with EPERM (fs/fuse/backing.c:92-94), which the existing
 passthrough-rejected path handles like ELOOP.

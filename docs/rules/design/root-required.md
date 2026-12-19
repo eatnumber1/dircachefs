@@ -17,4 +17,7 @@ index_text: Root is required; there are no unprivileged fallbacks.
 `CAP_SYS_ADMIN` to mount and to register passthrough backing files, and
 `CAP_SETUID`/`CAP_SETGID` to take on callers' filesystem credentials.
 There are no fallback paths for running without them (for example, no
-name-based walk when `open_by_handle_at` fails with `EPERM`).
+name-based walk when `open_by_handle_at` fails with `EPERM`): `mount.dcfs`
+refuses to start unless it runs as uid 0 (`RequireRoot`) in the init user
+namespace (`RequireInitUserNamespace`, `dcfs/main.cc`), since a child
+namespace's root lacks the capabilities where the kernel checks them.

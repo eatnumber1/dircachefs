@@ -42,7 +42,8 @@ WAL. The phase 1 of each mutation kind is one named function:
 | unlink, rmdir | the name unknown; parent's and child's attributes unknown (after verifying the resolved child, see below) | parent, child |
 | rename (incl. `RENAME_NOREPLACE`, `RENAME_EXCHANGE`) | both names unknown; attributes of both parents, the source and any replaced target unknown | all of those |
 | link | the new name unknown; new parent's and source's attributes unknown | new parent, source |
-| setattr, writable open, fallback write, fallocate, copy_file_range (its destination), an ioctl that sets flags | attributes unknown; side-effect xattrs unknown | the inode |
+| setattr, writable open, fallback write, fallocate, copy_file_range (its destination), an ioctl that sets flags | attributes unknown; side-effect xattrs unknown; an explicit access time on a directory or symlink also drops its cached stamp (`BeginAtimeSet`) | the inode |
+| a written file's attributes reconciled (its last `FORGET`, or `DESTROY`) | attributes unknown (`BeginAttrChanges`) | each such inode |
 | setxattr, removexattr | that one xattr name unknown; attributes unknown (ctime changes) | the inode |
 
 **The fast path.** If every inode a phase 1 names is already durably
@@ -83,8 +84,8 @@ only once it committed. `dcfs/transaction_counts.txt` holds the
 transactions each request makes, which only fall without russ.
 
 **Once phase 2 has succeeded, nothing is replied as a failure.** A
-phase-3 error is logged at WARNING and leaves what it did not record
-`unknown` (`DirCacheFS::LogPhase3Failure`). Replying an error for a
+phase-3 error is logged at ERROR and leaves what it did not record
+`unknown` (`LogPhase3Failure`, `backing.h`). Replying an error for a
 rename that happened would make the caller believe nothing changed and
 leave the kernel's own dentries wrong.
 
@@ -92,9 +93,11 @@ The one exception is a create (create, mknod, mkdir, symlink) whose new
 row cannot be recorded (or, for a create, whose open cannot be set up),
 for instance because the cache database's disk is full: its reply must
 name the object by a row. If its probe found the object, it is replied as
-`EEXIST`, which is true now (`CreatedButNotCompleted`, step 11.4); if the
-probe itself failed (the name gone again, `ENOENT`, or a failing backing
-filesystem, `EIO`), that error is replied. Any other error left the kernel
+`EEXIST`, which is true now (`CreatedButNotCompleted`, step 11.4), and so
+is a probe that failed otherwise (a failing backing filesystem, `EIO`);
+only a probe that found the name gone again before any `statx` saw the
+object replies its `ENOENT`, which is then true. Any other error left the
+kernel
 with the negative entry of the `LOOKUP` it made before the create, which
 answered `ENOENT` for the new file for as long as the kernel kept it, which
 never expires (`enospc_cache_test` showed it); on `EEXIST` the kernel drops it
@@ -187,10 +190,16 @@ the same argument. Two rules come with it, both found by the model
   `RecordTmpfile` added after its snapshot without moving a fill guard
   (the 12.12 audit's G15).
 
-**Kernel caches after dcfs's own mutations** are kept right by the kernel
-itself: it invalidates the parent's attributes and dentries for the
-operations it forwards (`fuse_dir_changed`, `fuse_update_ctime`,
-`fuse_entry_unlinked`). dcfs sends no notifications.
+**Kernel caches after dcfs's own mutations.** The kernel marks the
+parent's attributes and dentries stale for the operations it forwards
+(`fuse_dir_changed`, `fuse_update_ctime`, `fuse_entry_unlinked`), but
+without moving their `attr_version`, so a `GETATTR` answered before the
+change could be installed after it, and not at all on an error reply. So
+dcfs drops the kernel's attributes of every inode a change through it
+touched, success or not, and at a writable open
+(`DirCacheFS::DropKernelAttrs`: `FUSE_NOTIFY_INVAL_INODE`, attributes
+only; `dcfs/kernel_cache.h`; `formal/kcache.tla`'s `drop_after_change`,
+`error_paths` and `drop_at_open`). It sends no other notification.
 
 ### Row lifetime
 

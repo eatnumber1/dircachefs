@@ -20,8 +20,8 @@ each kind of dirt named: "For a mutation that's the kernel's ordinary
 writeback; for a lazytime timestamp it's the expiry". russ answered on
 2026-11-17: "yes agreed to that rule."
 
-Reading (b) is Brooks's, recorded in rows F1038 and F1062, and russ's
-answer above agreed to it. Church wrote the wording of the items below.
+Reading (b) is recorded in rows F1038 and F1062, and russ's answer above
+agreed to it.
 
 - **A mutation's row** waits for the kernel's ordinary writeback of dirty
   data (`vm.dirty_expire_centisecs`). When the backing writes its metadata

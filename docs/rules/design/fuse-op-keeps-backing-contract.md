@@ -47,4 +47,4 @@ what a signal does inside one syscall (EINTR when a signal arrives during
 the call) may rest on the kernel code path alone when no deterministic
 native test can place the signal, since a racy test would break
 load-agnosticism; the citation names the kernel path and its version
-(orchestrator ruling, 2026-10-18, from the 22.5 round 3 style review).
+(ruling of 2026-10-18, from the 22.5 round 3 style review).

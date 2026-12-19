@@ -33,8 +33,8 @@ WTF-8 form).
   escape, and every other byte becomes `\xNN`. `UnescapeBytes` is its exact
   inverse. Every call site that prints a name, a symlink target or an xattr
   name goes through it. `mountinfo`, `fstab` and `exports(5)` use a
-  different, octal escaping (`\040`); the functions for it arrive with
-  plan phase 15, next to these.
+  different, octal escaping (`\040`), with functions of its own:
+  mountinfo's is read by `UnescapeMountinfoPath` (`dcfs/mounts_below.h`).
 - **Tests.** `names_test` runs a corpus built from where a name can
   break rather than from every byte value; see the table under
   [Test strategy](#end-to-end-suites-and-what-each-proves).

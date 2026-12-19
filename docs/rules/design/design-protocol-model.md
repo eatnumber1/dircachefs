@@ -102,8 +102,9 @@ out for (never to another, and not to `ESTALE` while the kernel's reference
 keeps the object alive); a row or removed record goes only when nothing
 references it; a held descriptor lasts at most from a written file's last
 close to its last `FORGET` (or `DESTROY`, or dcfs's removal of its last
-link; the cap may leave none); dcfs's count is the kernel's, so no `FORGET` is for a lookup it did
-not count and nothing it keeps outlives the last `FORGET`; and after a
+link; the cap may leave none); dcfs's count is the kernel's, so no
+`FORGET` is for a lookup it did not count and nothing it keeps outlives
+the last `FORGET`; and after a
 crash the start sweeps every unnamed row. Variants put back a non-final
 `FORGET` dropping the held descriptor or the removed record, the pre-23.7
 crash that left an `O_TMPFILE` row behind, and a `FORGET_MULTI` counted as
@@ -111,8 +112,9 @@ one, and three gaps the model found, fixed in step 12.4b: a stub's nodeid
 handed out again while the kernel still holds it, and a removed object's
 row surviving a crash between an unlink's syscall and its phase 3, or a
 `DESTROY` with the unlinked file still open for reading (a clean shutdown,
-after which the start did not sweep). Nodeids' traces from the forged-request harness are validated
-against it (`formal/README.md`, "The lifetime model").
+after which the start did not sweep). Nodeids' traces from the
+forged-request harness are validated against it (`formal/README.md`,
+"The lifetime model").
 
 A fourth model, `formal/ident.tla`, covers identity (see
 [Identity model](#identity-model)): what a nodeid and its generation stand
