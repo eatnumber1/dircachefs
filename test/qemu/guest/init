@@ -85,6 +85,10 @@ if [ "$DCFS_NOISY" = 0 ]; then
   # write_test failed because no FORGET or LOOKUP followed, and at 0 the counts
   # are zero (quiet_kernel_test checks that drop_caches still works).
   set_sysctl vfs_cache_pressure 100
+  # vm.dirty_bytes and vm.dirty_background_bytes are not set here: a
+  # time-travel=ext guest has them fixed by the kernel's command line
+  # (sysctl.vm.*, UmlExtKernelWords in test/qemu/uml_verdict.cc), before init
+  # runs and so before dcfs does (test/qemu/README.md, "Disk request counts").
   # kernel.randomize_va_space is left at the kernel's default (2), so that the
   # guests keep the daemon's production layout. Abseil seeds its hash tables
   # with the address of a static, so ASLR changes the iteration order of an

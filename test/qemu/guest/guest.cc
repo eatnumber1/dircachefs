@@ -38,6 +38,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -413,6 +414,33 @@ absl::StatusOr<QuietWriteback> QuietWriteback::Pin() {
     pin.saved_.emplace_back(path, std::move(before));
   }
   return pin;
+}
+
+std::vector<std::string> DirtyPinProblems(std::string_view root) {
+  // UmlExtKernelWords's values (test/qemu/uml_verdict.cc).
+  constexpr std::string_view kBytes = "20971520";
+  constexpr std::string_view kBackgroundBytes = "10485760";
+  absl::StatusOr<std::string> cmdline =
+      ReadFileToString(absl::StrCat(root, "/proc/cmdline"));
+  if (!cmdline.ok()) return {absl::StrCat("/proc/cmdline: ", cmdline.status())};
+  std::string words =
+      absl::StrCat(" ", absl::StripAsciiWhitespace(*cmdline), " ");
+  bool pinned = absl::StrContains(words, " time-travel=ext:") &&
+                !absl::StrContains(words, " dcfs_noisy=1 ");
+  std::vector<std::string> problems;
+  for (const auto &[name, want] :
+       {std::pair<std::string_view, std::string_view>{"dirty_bytes", kBytes},
+        {"dirty_background_bytes", kBackgroundBytes}}) {
+    absl::StatusOr<std::string> got =
+        ReadFileToString(absl::StrCat(root, "/proc/sys/vm/", name));
+    std::string value = got.ok() ? std::string(absl::StripAsciiWhitespace(*got))
+                                 : got.status().ToString();
+    if (value != (pinned ? want : "0")) {
+      problems.push_back(absl::StrCat("vm.", name, " reads '", value,
+                                      "', want '", pinned ? want : "0", "'"));
+    }
+  }
+  return problems;
 }
 
 QuietWriteback::~QuietWriteback() {

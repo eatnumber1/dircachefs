@@ -27,16 +27,29 @@ namespace {
 constexpr std::uint64_t Bit(int n) { return std::uint64_t{1} << n; }
 // Transport features: VHOST_USER_F_PROTOCOL_FEATURES (vhost_user.h), then
 // virtio's VIRTIO_F_VERSION_1 and VIRTIO_RING_F_INDIRECT_DESC, and
-// virtio-blk's VIRTIO_BLK_F_FLUSH and VIRTIO_BLK_F_BLK_SIZE
-// (include/uapi/linux/virtio_{config,ring,blk}.h).
+// virtio-blk's VIRTIO_BLK_F_FLUSH, VIRTIO_BLK_F_BLK_SIZE and
+// VIRTIO_BLK_F_SEG_MAX (include/uapi/linux/virtio_{config,ring,blk}.h).
 constexpr int kFeatureProtocolFeatures = 30;
 constexpr int kFeatureVersion1 = 32;
 constexpr int kFeatureIndirectDesc = 28;
 constexpr int kFeatureBlkFlush = 9;
 constexpr int kFeatureBlkSize = 6;
+// Without SEG_MAX the guest's virtio_blk allows one segment for a request
+// (Linux v6.18 drivers/block/virtio_blk.c, virtblk_probe: "if (err ||
+// !sg_elems) sg_elems = 1"), so a request is a run of contiguous pages and
+// request counts follow the page allocator (README.md, "Disk request
+// counts"). seg_max is the queue size less two, as a default QEMU virtio-blk
+// offers (QEMU 11.0.3 hw/block/virtio-blk.c, virtio_blk_update_config:
+// queue_size - 2 with seg-max-adjust, whose default is on). The queue is the
+// guest's: virtio_uml gives it 256 entries (a guest's
+// /sys/block/vdb/mq/0/nr_tags reads 256).
+constexpr int kFeatureBlkSegMax = 2;
+constexpr std::uint32_t kQueueSize = 256;
+constexpr std::uint32_t kSegMax = kQueueSize - 2;
 constexpr std::uint64_t kOfferedFeatures =
     Bit(kFeatureProtocolFeatures) | Bit(kFeatureVersion1) |
-    Bit(kFeatureIndirectDesc) | Bit(kFeatureBlkFlush) | Bit(kFeatureBlkSize);
+    Bit(kFeatureIndirectDesc) | Bit(kFeatureBlkFlush) | Bit(kFeatureBlkSize) |
+    Bit(kFeatureBlkSegMax);
 // VHOST_USER_PROTOCOL_F_* (vhost_user.h): no MQ, one queue.
 constexpr int kProtocolReplyAck = 3;
 constexpr int kProtocolSlaveReq = 5;
@@ -70,8 +83,9 @@ constexpr std::size_t kConfigFlagsOffset = 8;
 // virtio_ring.h: a queue size is a power of two, at most 32768.
 constexpr std::uint32_t kMaxQueueSize = 32768;
 // struct virtio_blk_config up to blk_size: capacity (u64 at 0), size_max,
-// seg_max, geometry, blk_size (u32 at 20).
+// seg_max (u32 at 12), geometry, blk_size (u32 at 20).
 constexpr std::size_t kBlkConfigBytes = 24;
+constexpr std::size_t kBlkConfigSegMaxOffset = 12;
 constexpr std::size_t kBlkConfigBlkSizeOffset = 20;
 
 absl::Status WrongSize(std::uint32_t request, std::size_t got,
@@ -372,6 +386,7 @@ absl::Status VhostUserBlk::GetConfig(const VhostUserMessage &message) {
   }
   std::vector<std::byte> config(kBlkConfigBytes);
   StoreLe<std::uint64_t>(config, 0, store_->size_bytes() / kBlkSectorBytes);
+  StoreLe<std::uint32_t>(config, kBlkConfigSegMaxOffset, kSegMax);
   StoreLe<std::uint32_t>(config, kBlkConfigBlkSizeOffset,
                          static_cast<std::uint32_t>(kBlkSectorBytes));
   std::size_t from = std::min<std::size_t>(offset, config.size());

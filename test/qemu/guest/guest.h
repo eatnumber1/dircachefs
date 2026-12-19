@@ -200,6 +200,15 @@ class QuietWriteback {
   std::vector<std::pair<std::string, std::string>> saved_;
 };
 
+// What is wrong with vm.dirty_bytes and vm.dirty_background_bytes of the guest
+// whose /proc is under `root` ("" for the running kernel's), one line each;
+// nothing when they are right. A quiet time-travel=ext guest (its command
+// line has " time-travel=ext:" and not " dcfs_noisy=1 ") has them fixed at
+// 20971520 and 10485760 by the command line's sysctl.vm.* words, so that
+// writeback batches do not follow its memory (test/qemu/README.md, "Disk
+// request counts"); every other guest reads 0, the kernel's percentages.
+std::vector<std::string> DirtyPinProblems(std::string_view root = "");
+
 // One line per entry under `dir`, sorted by path, with the path escaped:
 // "<path> <type> <size> <mode> <links>" and, for a regular file, the checksum
 // of its contents. What two trees must agree on to be the same tree: the

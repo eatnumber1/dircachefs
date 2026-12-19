@@ -793,8 +793,9 @@ std::vector<std::string> KernelCommand(const Options &options,
     absl::StatusOr<dcfs::RequestSchedule> schedule =
         dcfs::RequestSchedule::Parse(options.schedule);
     bool cut_boot = !after_cut && schedule.ok() && schedule->cut().has_value();
-    std::vector<std::string> ext = dcfs::UmlExtKernelWords(
-        kTimeTravelSocket, VhostUserSockets(options), options.seed, cut_boot);
+    std::vector<std::string> ext =
+        dcfs::UmlExtKernelWords(kTimeTravelSocket, VhostUserSockets(options),
+                                options.seed, cut_boot, noisy);
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
   }
   std::vector<std::string> guest_words = dcfs::UmlGuestWords(

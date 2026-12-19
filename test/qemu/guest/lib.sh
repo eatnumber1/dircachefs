@@ -50,15 +50,16 @@ require_commands() {
 # descriptors, a FORGET that must come from the test's own action): reclaim
 # sends FORGETs and drops caches nobody asked for, and MemAvailable does not
 # show it. Call it at the end, over the whole run; the fix is the test's
-# `mem=` (test/qemu/README.md, "Guest memory"). Step 23.7: destroy_test
+# `mem=` (test/qemu/README.md, "Guest memory"; the failure says so in the
+# form of a refusal, "WHAT; fix: ...; see ..."). Step 23.7: destroy_test
 # lost 30% of its held descriptors to it at 832 MiB.
 require_no_reclaim() {
-	rnr_now=$(awk '/^pgscan_(kswapd|direct) / { p += $2 } END { print p + 0 }' /proc/vmstat)
-	rnr_base=${RECLAIM_BASE%% *}
-	if [ "$rnr_now" -eq "${rnr_base:-0}" ]; then
+	rnr_n=$(awk -v b="${RECLAIM_BASE%% *}" '/^pgscan_(kswapd|direct) / { p += $2 } END { print p - b }' /proc/vmstat)
+	if [ "$rnr_n" -eq 0 ]; then
 		pass "$1"
 	else
-		fail "$1" "the kernel reclaimed memory during the run ($((rnr_now - ${rnr_base:-0})) pages scanned): cached inodes and pages were evicted; raise this test's mem="
+		fail "$1" "$rnr_n pages reclaimed; fix: raise the target's mem;\
+ see test/qemu/README.md, \"Guest memory\""
 	fi
 }
 

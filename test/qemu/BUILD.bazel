@@ -814,6 +814,23 @@ qemu_cc_test(
     ],
 )
 
+# The fixed dirty amounts of a time-travel=ext guest, read back
+# (guest/dirty_pin_test.cc): the canned trees fail a lost pin and a pin where
+# none belongs, and the real guest has it.
+qemu_cc_test(
+    name = "dirty_pin_test",
+    size = "small",
+    srcs = ["guest/dirty_pin_test.cc"],
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        ":guest",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Several disks under time-travel=ext (guest/time_travel_disks_test.cc): vda,
 # vdb and vdc, three vhost-user devices on the one controller, told apart by
 # size. vda is raw, so that guest/init mounts nothing on it (see
@@ -5703,6 +5720,9 @@ qemu_test(
     ],
     guest_script = "guest/cancel_inventory.sh",
     modules = ["dm_delay"],
+    # At the default 256 the inventory scans 1022 pages (require_no_reclaim
+    # fails it); at 384 none. See test/qemu/README.md, "Disk request counts".
+    mem = 384,
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
     time_travel = "ext",

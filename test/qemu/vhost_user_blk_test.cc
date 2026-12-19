@@ -68,6 +68,7 @@ constexpr int kBitVersion1 = 32;
 constexpr int kBitIndirect = 28;
 constexpr int kBitFlush = 9;
 constexpr int kBitBlkSize = 6;
+constexpr int kBitSegMax = 2;
 constexpr int kBitMq = 0;
 constexpr int kBitReplyAck = 3;
 constexpr int kBitSlaveReq = 5;
@@ -75,7 +76,7 @@ constexpr int kBitConfig = 9;
 constexpr int kBitInband = 14;
 constexpr std::uint64_t kOfferedFeatures =
     Bit(kBitProtocolFeatures) | Bit(kBitVersion1) | Bit(kBitIndirect) |
-    Bit(kBitFlush) | Bit(kBitBlkSize);
+    Bit(kBitFlush) | Bit(kBitBlkSize) | Bit(kBitSegMax);
 constexpr std::uint64_t kAllProtocolFeatures =
     Bit(kBitReplyAck) | Bit(kBitSlaveReq) | Bit(kBitConfig) | Bit(kBitInband);
 
@@ -146,6 +147,10 @@ constexpr VhostUserBlkLatencies kLatencies = {
 constexpr std::uint32_t kConfigHeaderBytes = 12;
 constexpr std::uint32_t kConfigPiece = 4;
 constexpr std::uint32_t kConfigBytes = 24;
+constexpr std::uint32_t kSegMaxAt = 12;
+// What a default QEMU virtio-blk offers for a queue of 256 entries, the
+// guest's: 256 - 2 (hw/block/virtio-blk.c, virtio_blk_update_config).
+constexpr std::uint32_t kSegMax = 254;
 constexpr std::uint32_t kBlkSizeAt = 20;
 constexpr std::uint32_t kPastTheEnd = 24;
 
@@ -640,6 +645,11 @@ TEST_F(DeviceTest, ConfigIsReadInFourBytePiecesAsTheGuestReadsIt) {
     EXPECT_EQ(Load<std::uint32_t>(reply.payload, kConfigPiece), size);
     EXPECT_EQ(Load<std::uint32_t>(reply.payload, kConfigHeaderBytes),
               kImageSectors);
+    if (size >= kSegMaxAt + kConfigPiece) {
+      EXPECT_EQ(
+          Load<std::uint32_t>(reply.payload, kConfigHeaderBytes + kSegMaxAt),
+          kSegMax);
+    }
     if (size == kConfigBytes) {
       EXPECT_EQ(
           Load<std::uint32_t>(reply.payload, kConfigHeaderBytes + kBlkSizeAt),

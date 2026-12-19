@@ -181,4 +181,4 @@ drop_caches
 start_timed start-after-crash-$FILES-dirty
 grep -E "recovered|forgot" "$LOG" | tail -3
 
-exit "$FAILED"
+require_no_reclaim no-reclaim; exit "$FAILED"

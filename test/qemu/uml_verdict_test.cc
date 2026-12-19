@@ -732,7 +732,9 @@ TEST(UmlExtTest, TheKernelWordsNameBothSocketsAndTheDiskLatencies) {
               ::testing::ElementsAre(
                   "time-travel=ext:tt.sock", "virtio_uml.device=vu0.sock:2",
                   "dcfs_disk_read_ns=1048576", "dcfs_disk_write_ns=2097152",
-                  "dcfs_disk_flush_ns=4194304"));
+                  "dcfs_disk_flush_ns=4194304",
+                  "sysctl.vm.dirty_background_bytes=10485760",
+                  "sysctl.vm.dirty_bytes=20971520"));
 }
 
 // Each disk is a word of its own, in the order of the disks: the kernel
@@ -744,7 +746,9 @@ TEST(UmlExtTest, EachDiskIsAVirtioUmlDeviceWordInOrder) {
               ::testing::ElementsAre(
                   "time-travel=ext:tt.sock", "virtio_uml.device=vu0.sock:2",
                   "virtio_uml.device=vu1.sock:2", "dcfs_disk_read_ns=1048576",
-                  "dcfs_disk_write_ns=2097152", "dcfs_disk_flush_ns=4194304"));
+                  "dcfs_disk_write_ns=2097152", "dcfs_disk_flush_ns=4194304",
+                  "sysctl.vm.dirty_background_bytes=10485760",
+                  "sysctl.vm.dirty_bytes=20971520"));
 }
 
 // The seed is one more word, at the end, and only when there is one.
@@ -754,6 +758,22 @@ TEST(UmlExtTest, ASeedIsTheLastKernelWord) {
   EXPECT_EQ(words.back(), "dcfs_seed=dcf5");
   EXPECT_EQ(words.size(),
             UmlExtKernelWords("tt.sock", {"vu0.sock"}).size() + 1);
+}
+
+// The amounts of dirty memory that start and throttle writeback are fixed by
+// the kernel's own command line (Linux v6.18 fs/proc/proc_sysctl.c,
+// process_sysctl_arg: `sysctl.<name>=<value>`, applied before init runs), so
+// that the writeback batches, and with them the disk requests, do not follow
+// the guest's memory (test/qemu/README.md, "Disk request counts"). A noisy
+// guest keeps the kernel's percentages.
+TEST(UmlExtTest, TheDirtyAmountsAreFixedUnlessTheGuestIsNoisy) {
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock"}),
+              ::testing::IsSupersetOf({"sysctl.vm.dirty_bytes=20971520",
+                                       "sysctl.vm.dirty_background_bytes="
+                                       "10485760"}));
+  EXPECT_THAT(
+      UmlExtKernelWords("tt.sock", {"vu0.sock"}, "", false, /*noisy=*/true),
+      ::testing::Not(::testing::Contains(::testing::StartsWith("sysctl."))));
 }
 
 // A boot whose power is cut panics on a WARNING (panic_on_warn), which its

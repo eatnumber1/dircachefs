@@ -166,4 +166,4 @@ else
 	fail cached-listing "the cached listing differs from the backing"
 fi
 
-exit "$FAILED"
+require_no_reclaim no-reclaim; exit "$FAILED"

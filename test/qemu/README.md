@@ -521,7 +521,10 @@ direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
 `run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
 nothing being evicted (`destroy.sh`, `idle.sh`, `release_leak.sh`) calls
-`require_no_reclaim` (`guest/lib.sh`) and fails. For a test that holds many
+`require_no_reclaim` (`guest/lib.sh`) and fails, saying "fix: raise the
+target's mem; see test/qemu/README.md, "Guest memory"".
+`cancel_test` and `cancel_inventory_test` call it too: their request counts
+move with reclaim ("Disk request counts"). For a test that holds many
 inodes, size by `MemTotal - MemFree` at the end of the run instead.
 `memory_test` is sized that way (step 7.4b; `memory.sh` calls
 `require_no_reclaim`): its `peak_used` grows with the allowance (the page
@@ -3370,6 +3373,44 @@ with 1,000,000 and 2,000,000 the same write took 2,000,384 ns once and
 2,000,640 the next. How many steps depends on the events inside the reads, so
 the cost is exact from boot to boot (the determinism test), not promised
 between two requests of one boot.
+
+### Disk request counts
+
+The number of requests a time-travel guest sends its disks is a function of
+dcfs's I/O and of three things of the guest's, which the harness fixes
+(measured 2026-12-19 on `cancel_inventory_test_uml`, plain build, over the
+TT-REQ lines of the guest's boot: a script padded with 4 KiB or 1 MiB of
+comment, of one letter or of random letters, and a guest of 384, 512 or 768
+MiB gave the same counts and bytes for every disk):
+
+- Segments. A guest whose block device does not offer virtio-blk's
+  `SEG_MAX` takes one segment for a request (Linux v6.18
+  `drivers/block/virtio_blk.c`, `virtblk_probe`), so a request is a run of
+  physically contiguous pages and the count follows where the page allocator
+  put them. Before the device offered it (`vhost_user_blk.cc`, `kSegMax`, the
+  queue's 256 less two, as a default QEMU virtio-blk offers) a script one
+  page longer, or an initramfs of other size, moved the inventory's writes
+  to its cache disk from 16191 to 16235 requests (the same bytes within
+  0.1%). Text of the same size moved nothing: one changed character, one
+  added byte, `x` for `y` over 4 KiB gave the same counts.
+- Dirty thresholds. `vm.dirty_bytes` and `vm.dirty_background_bytes` are fixed
+  in every quiet `time-travel=ext` guest by the kernel's command line
+  (`sysctl.vm.*` words, `UmlExtKernelWords` in `uml_verdict.cc`; Linux v6.18
+  `fs/proc/proc_sysctl.c`, `process_sysctl_arg`, applies them before init
+  runs, so before dcfs starts; dcfs reads neither, only the writeback and
+  expiry times and the dirtytime expiry): the kernel's percentages are of the
+  free and reclaimable memory, so with them the batches of writeback, and with
+  them the merged writes, followed the guest's memory. A noisy guest keeps the
+  kernel's. `dirty_pin_test_uml` reads them back, and its canned trees refuse
+  a pin that is lost or set where none belongs.
+- Reclaim. Memory pressure scans pages when it likes and evicts what dcfs and
+  the tests read next: `require_no_reclaim` (`guest/lib.sh`; "Guest memory")
+  fails a measured target whose guest scanned any page, and the fix is its
+  `mem=`. `cancel_inventory_test_uml` scanned 1022 pages at the default 256
+  MiB and none at 384 (`cancel_test_uml` has 384).
+
+What stays is what dcfs does: its allocation and the order in which it
+iterates a hash table on an I/O path, which are its own I/O.
 
 ### The request log
 

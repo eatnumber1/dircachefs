@@ -314,7 +314,7 @@ std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
     const std::vector<std::string> &vhost_user_sockets, std::string_view seed,
-    bool cut_boot) {
+    bool cut_boot, bool noisy) {
   // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
   constexpr int kVirtioBlock = 2;
   std::vector<std::string> words = {
@@ -329,6 +329,18 @@ std::vector<std::string> UmlExtKernelWords(
       absl::StrCat("dcfs_disk_write_ns=", kUmlExtDiskLatencies.write_ns));
   words.push_back(
       absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns));
+  // Linux v6.18 fs/proc/proc_sysctl.c, process_sysctl_arg: `sysctl.<name>=
+  // <value>` is written to /proc/sys/<name> right before init runs. The
+  // kernel's defaults are percentages of the free and reclaimable memory, so
+  // with them the writeback batches, and the disk requests they make, follow
+  // the guest's memory and the size of its initramfs (README.md, "Disk
+  // request counts"): 10 MiB and 20 MiB, what 10% and 20% of the 100 MiB
+  // free in a 256 MiB guest come to. Not in a noisy guest, which keeps the
+  // kernel's defaults. guest/guest.cc DirtyPinProblems has the same numbers.
+  if (!noisy) {
+    words.emplace_back("sysctl.vm.dirty_background_bytes=10485760");
+    words.emplace_back("sysctl.vm.dirty_bytes=20971520");
+  }
   if (!seed.empty()) words.push_back(absl::StrCat("dcfs_seed=", seed));
   // Linux v6.18 kernel/panic.c: core_param(panic_on_warn, ...), read by
   // check_panic_on_warn: a WARNING panics ("panic_on_warn=1 panic() instead

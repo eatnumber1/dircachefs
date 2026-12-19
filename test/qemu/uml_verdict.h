@@ -134,14 +134,14 @@ inline constexpr std::size_t kUmlExtMaxDisks = 3;
 // as a virtio device (`virtio_uml.device=<socket>:2`, id 2 a block device),
 // in order, and the disks' latencies for the guest's tests. The kernel
 // registers the devices in the order of the words, so the first socket is
-// /dev/vda, the second /dev/vdb. A non-empty `seed` adds `dcfs_seed=<seed>`
-// (third_party/linux/0002-um-seeded-random.patch). A `cut_boot` adds
-// `panic_on_warn=1`: a WARNING after ArmCut, which loglevel=3 hides, panics
-// and fails it (other boots report one through guest/init's scan).
+// /dev/vda, the second /dev/vdb. A non-empty `seed` adds `dcfs_seed=<seed>`;
+// a `cut_boot` adds `panic_on_warn=1`, so that a WARNING after ArmCut, which
+// loglevel=3 hides, fails it. Unless `noisy`, the `sysctl.vm.dirty_bytes=` and
+// `sysctl.vm.dirty_background_bytes=` words (guest/dirty_pin_test.cc).
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
     const std::vector<std::string> &vhost_user_sockets,
-    std::string_view seed = "", bool cut_boot = false);
+    std::string_view seed = "", bool cut_boot = false, bool noisy = false);
 
 // "" when the disks of a `time-travel=ext` test can be served: at most
 // kUmlExtMaxDisks counting the rootfs image (the device after the disks, as
