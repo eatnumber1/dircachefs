@@ -88,7 +88,7 @@ Contents:
 
 ```sh
 bazel test //formal/...                    # everything (about 20 minutes)
-bazel test //formal:small_test             # the real model, small bounds (~1 min)
+bazel test //formal:small_test             # the real model, small bounds (~7 min)
 bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
 bazel test //formal:reval_test             # the revalidation model (~20 s)
 bazel test //formal:lifetime_test          # the lifetime model (~40 s)
@@ -132,27 +132,22 @@ is a sign that part of the model is dead). For a known bug, copy
 `dcfs_steps` -> `dcfs`
 
 `dcfs_base` extends `Naturals`, `FiniteSets`, `Sequences` and `TLC`; each
-later module extends only its predecessor, and `MC`, `Trace`, the limitation
-modules and the known-bug modules extend `dcfs`.
+later module extends only its predecessor. `MC` and `Trace` extend `dcfs`;
+`MClitmus`, `MCview`, `spinup`, `InterruptReach` and the dcfs model's
+known-bug and limitation modules extend `MC` (or `MClitmus`).
 
-| Module | Section | Steward |
-|---|---|---|
-| `dcfs_base.tla` | constants, variables, values, cache reader, request-step primitives | Gray (durability) |
-| `dcfs_ns_reads.tla` | readdir, readdirplus, getattr of D | Liskov (namespace) |
-| `dcfs_phase1.tla` | mutations, phase 1 | Gray (durability) |
-| `dcfs_ns_mutations.tla` | create, D's attributes, unlink, rmdir, rename | Liskov (namespace) |
-| `dcfs_sync.tla` | sync point, fsync, write | Gray (durability) |
-| `dcfs_interrupt.tla` | FUSE_INTERRUPT | kernel boundary (Brooks until its sub-foreman exists) |
-| `dcfs_atime.tla` | access times | file semantics (Brooks until its sub-foreman exists) |
-| `dcfs_borndirty.tla` | born-dirty create | file semantics (Brooks until its sub-foreman exists) |
-| `dcfs_steps.tla` | arrival, `RequestStep`, crashes, recovery, shutdown, `Init`, `Next`, `Spec` | Gray (durability) |
-| `dcfs.tla` | properties (general, born-dirty, effect points, replies, rename, interrupts) | Brooks (product) |
-
-A module's steward keeps the file, not every definition in it: durability
-(Gray) owns the write-through protocol's definitions and invariants wherever
-they sit in the chain, and a change to one needs Gray's review whoever's
-module holds it (Main, 2026-11-05;
-[`docs/plan/notes/dcfs-tla-split-2026-11-06.md`](../docs/plan/notes/dcfs-tla-split-2026-11-06.md)).
+| Module | Section |
+|---|---|
+| `dcfs_base.tla` | constants, variables, values, cache reader, request-step primitives |
+| `dcfs_ns_reads.tla` | readdir, readdirplus, getattr of D |
+| `dcfs_phase1.tla` | mutations, phase 1 |
+| `dcfs_ns_mutations.tla` | create, D's attributes, unlink, rmdir, rename |
+| `dcfs_sync.tla` | sync point, fsync, write |
+| `dcfs_interrupt.tla` | FUSE_INTERRUPT |
+| `dcfs_atime.tla` | access times |
+| `dcfs_borndirty.tla` | born-dirty create |
+| `dcfs_steps.tla` | arrival, `RequestStep`, crashes, recovery, shutdown, `Init`, `Next`, `Spec` |
+| `dcfs.tla` | properties (general, born-dirty, effect points, replies, rename, interrupts) |
 
 ## TLA+ in five minutes
 
@@ -384,7 +379,9 @@ on the detail:
   included, and `MC_dead_write_power_loss.cfg` a power loss after a dead
   write the next run read. Known bugs: the stop keeping a present record
   (`known_bugs/destroy_writing_keeps_cap`) and a capability recorded while
-  an adopted open lasts (`known_bugs/adopted_cap_recorded`). F1596: the
+  an adopted open lasts (`known_bugs/adopted_cap_recorded`; by a lookup's
+  record, `adopted_populate_cap_recorded`, and by a setxattr's phase 3,
+  `adopted_phase3_cap_recorded`). F1596: the
   rescan's result comes later, from a helper thread, so a holder's last
   close (`DeadClose`, a ghost `live` count) and the open's end
   (`FReleaseFrom`) are two steps with any others between, and the end
@@ -1156,6 +1153,9 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 2,622,519 (1,036,982; 4,207,066 with arrival anywhere) | 33.7 min at load 65 (2026-10-18) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 93,959 (65,261 on the earlier base) | 1.6 min at load 19 (2026-10-18; ~1.3 min at load 2, 2 min at load 60 before) |
 | `MC_interrupt_liveness_slots.cfg` | `interrupt_liveness_slots_test` (large) | as `MC_interrupt_liveness.cfg` with 2 slots (another request can hold the thread), 1 name (so no rename), no crash | 196,629 (110,435 on the earlier base) | 6.1 min at load 19 (2026-10-18; 14.5 min at load 55) |
+| `MC_interrupt_erename.cfg` | `interrupt_erename_test` (small) | row F1513: as `MC_interrupt_liveness.cfg` for a rename of E within its parent: one slot, that rename alone, interrupted at its interruption point (`EA_sys`) or after it; no VIEW | | |
+| `MC_phase3_fail.cfg` | `phase3_fail_test` (medium) | row F1513: a phase 3 that fails whole (`Phase3CanFail`) for a create, a linkcreate, an unlink and an attribute change of D (and a rename of D in its parent), kernel lock, 2 slots, 1 crash; every property, lookups and listings reading what the failure left | | |
+| `MC_phase3_control.cfg` | `phase3_control_test` (small) | row F1513: the passing control of `known_bugs/phase3_attrs_unowned` and `_seq_only`, in their bounds (a create and a rename of D in its parent, 2 slots, 2 mutations) | | |
 | `MC_interrupt_files.cfg`, `MC_interrupt_borndirty.cfg` | `interrupt_files_test`, `interrupt_borndirty_test` (medium) | step 22.5: as `MC_atime.cfg` (with writes and FSYNCs) and `MC_borndirty.cfg` with `Interrupts`, 2 changes, no crash: F's interruption points (`FC_sys`, `FS_sys`) and a write's (`W_sys`), with `InterruptBound` and every invariant of the two | 69,840; 14,114 (55,625 and 9,678 on the earlier base; 78,402 and 13,642 with arrival anywhere) | 14 s; 6 s (load 19, 2026-10-18) |
 | `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_concurrent_test`, `atime_crash_test` (medium) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 334,826; 373,534; 29,322 (step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | ~2.5 min; ~3.5 min; ~15 s (load 10-17, 2026-10-09) |
 | `MC_borndirty.cfg`, `_ext4`; `MC_borndirty_nolock.cfg`, `_nolock_ext4`; `MC_borndirty_recovery.cfg` | `borndirty_*_test` (medium) | step 23.11 ([Born-dirty create](#born-dirty-create-step-2311)) | 326,482; 444,106; 116,224; 138,762; 3,288 (275,962; 382,710; 89,998; 108,724; 3,054 on the earlier base) | 39 s; 1.4 min; 32 s; 44 s; 7 s (load 19, 2026-10-18) |
@@ -1180,8 +1180,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
 | `MC_instance*.cfg` | `instance_test`, `instance_kill_test`, `instance_hand_test`, `instance_start_test` (small) | step 12.30: [The instance model](#the-instance-model) | see there | see there |
 
-`small_coverage_test` and `nolock_small_coverage_test` (large, step
-12.12a) run `MC_small.cfg` and `MC_nolock_small.cfg` with TLC's
+`small_coverage_test` (large) and `nolock_small_coverage_test` (medium,
+step 12.12a) run `MC_small.cfg` and `MC_nolock_small.cfg` with TLC's
 `-coverage` and fail if an action that the committed report in
 `coverage/` shows taken is taken by no step any more (`tlc_test`'s
 `coverage` attribute); `rename_nolock_coverage_test` (P6-S1, 2 min 56 s
@@ -1193,7 +1193,12 @@ is in `nolock_small`'s report). `rename2_small_nolock_coverage_test` and
 do it for the two small two-directory configurations: the refresh of E
 in a rename's phase 3 across D and E (`RenameDirStatE`) and a
 rename's failures, with lookups overlapping it in the first and E's sync
-point and recovery in the second. The reports list the actions taken by
+point and recovery in the second. `atime_concurrent_coverage_test` and
+`phase3_fail_coverage_test` (medium, row F1513) do it for
+`MC_atime_concurrent.cfg` (F's setattrs' phase 3, `FileSetPhase3Stat` and
+`FileSetEnd`) and `MC_phase3_fail.cfg` (`CreatePhase3Failed`,
+`UnlinkPhase3Failed`, `AttrChangePhase3Failed`), which no other report
+reaches. The reports list the actions taken by
 no step and why: F's actions, interrupts and crashes where the
 configuration has none, and `RenameFailed`, `RenameFailed2` and
 `UnlinkFailed`, dead in every configuration (the first two but the rename
@@ -1282,6 +1287,9 @@ FALSE in the real configurations.
 | `rename_end_keeps_e` | not historical (P6-S7): `Mutation::End` of a rename across D and E releases D's guard and not E's (`EndMutationOf <- EndKeepsE`), in `MC_rename2_nolock.cfg`'s bounds | `GuardsBalanced` | a rename of `a` to E's `c` runs phase 3 and ends; E's guard still counts it in flight |
 | `rename_end_releases_e` | not historical (P6-S7, from the mutation run): `Mutation::End` releases E's guard after every mutation, also a rename within D that never raised it (`EndMutationOf <- EndReleasesE`), in `MC_rename2_nolock.cfg`'s bounds with renames alone, one slot and one rename | `TypeOK` | a rename of `a` to `b` within D runs phase 1, renameat2 and phase 3; its end leaves E's guard at -1 in flight (`FillGuards::inflight[E]` would wrap) |
 | `phase3_e_attrs_unowned`, `phase3_e_attrs_seq_only` | not historical (row F1513; they replace P6-S7's `rename_e_fill_unguarded`, the refresh after a rename recording E's attributes unguarded): a rename's phase 3 records E's attributes without `EAttrsOwned`, or with its `ge.seq = emseq` half alone, in `MC_rename2_erename.cfg`'s bounds | `CacheNeverWrong` | a rename of `a` to E's `c` stats E; a rename of E within its parent (`erename`) runs phase 1 and its syscall; the first records what it read |
+| `phase3_attrs_unowned`, `phase3_attrs_seq_only` | not historical (row F1513): a mutation's phase 3 records D's attributes without asking whether it still `Owns` D (`DirAttrsOwned <- DirAttrsUnowned`), or with the guard's `seq = mseq` half alone (`<- DirAttrsSeqOnly`), in `MC_phase3_control.cfg`'s bounds | `CacheNeverWrong` | a create reads D's attributes after its syscall; a rename of D in its parent (`drename`) runs phase 1 and its syscall; the create records what it read |
+| `phase3_f_attrs_unowned`, `phase3_f_attrs_seq_only` | not historical (row F1513): the same for a setattr of F (`FAttrsOwned <- FAttrsUnowned`, `<- FAttrsSeqOnly`) | `CacheNeverWrong` | two setattrs of F; one records the statx it read after the other's syscall changed F |
+| `linkcreate_failed_phase3_eexist` | not the code (row F1513): a linkcreate whose phase 3 fails replies `EEXIST` as a create's does, where `DirCacheFS::Link` replies 0 (`CRecFailedReply <- CRecFailedEexist`) | `ReplyObservable` | the linkcreate's syscall succeeds, so only its success is a reply the backing witnesses |
 | `rename_sync_clears_e` | `sync_during_mutation` for E (`SyncClearsE <- AlwaysClearsE`), in `MC_rename2.cfg`'s bounds with listings (`RenameRequests`) | `ClearOnlyAfterSync` | a rename of `a` to E's `c` runs phase 1 (E dirty); a sync point clears E's row while the rename is in flight |
 | `rename_recover_keeps_e` | not historical (P6-S7): recovery forgets a dirty D's rows and keeps a dirty E's (`RecoverE <- RecoverKeepsE`), in `MC_rename2.cfg`'s bounds with listings (`RenameRequests`) | `DotDotFollows` | a rename moves the directory `o1` from `a` to E's `c`: phase 1, renameat2, phase 3; a power loss may keep phase 3 and lose the renameat2 (`o1` stays in D), and recovery keeps `c` -> `o1` in E: `o1`'s `..` would answer E |
 | `attr_change_end_skipped` | 8.2's mutation survivors (step 12.11): a deleted `Mutation::End` after an attribute change (`AttrChangeEnd <- AttrChangeEndSkipped`) | `GuardsBalanced` | an attribute change of D: phase 1, its syscall; its end leaves `FillGuards::inflight` raised with no request in flight (its refresh, and every later fill of D, is then refused) |
@@ -1398,27 +1406,6 @@ new finding goes the same way.
   `Phase1Verifies`). `MC_nolock.cfg` includes rename (the finding's
   configuration).
 
-In `instance.tla` (step 12.30), against step 26.46's design:
-
-- `instance_stale_link` (found by the 26.46 Opus review and by the model):
-  a killed daemon leaves its link `/run/dcfs/<major>_<minor>.cache`. If a
-  daemon of the same database starts at another mount point before the
-  dead mount is unmounted, the helper opened the database through the
-  stale link and waited on the new daemon, which the unmount did not stop,
-  so the unit's stop hung until that daemon exited (`WaitsOnlyOnOwn`). No
-  removal of stale links at startup closes it: the start's flock(2) and
-  its unlink(2) are two system calls, and a helper's open can always land
-  between them. `instance_stale_link_holder_pid` showed that the review's
-  candidate, a pidfd of the lock's holder, did not either: the holder is
-  the new daemon. Fixed in step 26.46: the daemon names itself in an owner
-  link (its pid and start time), and the helper waits only while that
-  process holds the lock (`Probe`, then `Identify`). On 2026-12-12 russ
-  chose the simpler wait for the daemon's lock file instead ("Change the
-  main path to the simpler flock version"): a killed daemon's lock file is
-  at its own mount's device name, so the helper of the dead mount waits for
-  no other daemon, and the links, the owner check and these two known bugs
-  are gone.
-
 ## Trace validation
 
 Model checking shows that the model keeps its promises; it says nothing
@@ -1431,7 +1418,7 @@ test and names the first event it cannot explain.
 
 ```sh
 bazel test //dcfs:dir_cache_fs_trace_test     # the forged-request harness (~3 min)
-bazel test //dcfs:all --test_tag_filters=e2e      # with the fault builds (test first)
+bazel test $(bazel query 'filter("trace_fault_", //dcfs:all)')  # the faults
 bazel test //test/qemu:trace_crash_test //test/qemu:trace_power_test \
            //test/qemu:trace_rename_test //test/qemu:trace_create_test
 ```
@@ -1902,7 +1889,7 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | `BeginShutdown`, `StopSync` | crash, power, rename, create |
 | `StopClear`, `StopCkpt`, `StopFlag` | power, rename, create |
 | composite `T_GetattrWhole` | harness, crash, power, rename, create |
-| `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangePhase3`, `AttrChangeStat`, `AttrChangeFill` (step 12.11) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
+| `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangeDirStat`, `AttrChangePhase3` (step 12.11; phase 3 one transaction since row F1513) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
 | `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its population, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
 
 Never taken: **`UnlinkFailed`, `RenameFailed`, `RenameFailed2`**. They need
@@ -1934,8 +1921,8 @@ reported here rather than fitted silently.
   every inode that was dirty) to dentries pointing at one of them
   (`formal:trace_recover_forgets_*_test`). The new behaviours are a
   superset of the old (`RecoverForgetting(d, {}) = RecoverDirty(d)`), so
-  more states are reachable (`small.cfg` now reaches 687,731 distinct
-  states, more than before) and no invariant or `Bug*` configuration is
+  more states are reachable (`MC_small.cfg` reached 687,731 distinct
+  states then, more than before) and no invariant or `Bug*` configuration is
   weakened: every old behaviour is still checked. Forgetting more is
   always safe (unknown is), and `CrashSafe` still checks the least
   recovery forgets (`RecoverDirty`). No known-bug variant: the old
@@ -2046,7 +2033,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `FRead` | The kernel reads F through an open file: the backing filesystem stamps a new access time, in memory (durable only after a `syncfs`) | passthrough |
 | `frelease` (`Arrive`), `FileReleaseStat`, `FileReleaseFill` | The kernel's file is gone; the held fill: `statx` of the held descriptor, then nothing if the row has that, else in one transaction the attributes (if F's guard allows; else unknown) and the row dirty, atime only, and F's guard touched (`HeldFillMark`); the hold ends | `DirCacheFS::Release`, `FillHeldAttrs` |
 | `fgetattr` (`Arrive`), `FileGetattrStat`, `FileGetattrFill`, `FileRefreshStat`, `FileRefreshFill` | While held, the held fill, answered from its `statx`; else served from the cache if valid, else a refresh by handle (a fill, which, if F is held by then, also marks the row dirty and touches the guard) | `DirCacheFS::FreshAttr`, `UpdateAttr`'s `MarkIfOpen` |
-| `fset` (`Arrive`), `FileSetSyscall`, `FileSetEnd`, `FileSetStat`, `FileSetFill` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, `End`, the refresh as a fill | `DirCacheFS::Setattr` |
+| `fset` (`Arrive`), `FileSetSyscall`, `FileSetPhase3Stat`, `FileSetEnd` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, F's statx with the mutation in flight, then phase 3 (F's attributes if the mutation still `Owns` F) and `End` in one step | `DirCacheFS::Setattr` |
 | `SyncClearDirty` | Also clears F's row if it was in the snapshot (`fdirty`: a cold open's mark moves no clock), on the same terms as D's, and only if F was held neither at the snapshot nor now (`SyncKeepsHeld`); a covered row of a held F stays, as atime-only (the syncfs covered the mutation it stood for) | `ClearDirty`, `SyncSnapshot::open_files` |
 | `AtimeExpiry` | Time passes: F's atime-only row reaches the kernel's dirtytime expiry (`fm.expired`), after which it drives a sync point too | `Context::dirty.atime_since`, `atime_expiry`, `DirCacheFS::SyncDue` |
 | `KernelWriteback` | Step 25.28f, with `WritebackClock`: F's young change reaches the kernel's writeback horizon, and the inode's writeback and the backing's periodic commit make F's attributes durable (`fm.young` ends) | the kernel (`wb_check_old_data_flush`, then jbd2's commit, xfs's log worker or btrfs's `transaction_kthread`) |
@@ -2338,10 +2325,12 @@ interruption point removed: the review's B1):
 
 | Kind | `Run` | The run, from where the interrupt arrives |
 |---|---|---|
-| create | 2 | at `C_probe` (its syscall done): `C_probe` (`RecordNewChild`'s probe of the new name), then, after phase 3 and `End`, `C_stat` (`RefreshAttrsFromFd` of D) |
-| linkcreate, unlink, rename, attribute change | 1 | after the syscall: `C_stat`, `U_stat`, `R_stat`, `A_stat` (the refresh after phase 3) |
-| F's create, F's setattr | 1 | after the syscall: `FC_probe`; `FS_stat` |
+| create | 2 | at `C_probe` (its syscall done): `C_probe` (`RecordNewChild`'s probe of the new name), then `C_dstat` (D's statx, before phase 3's commit) |
+| linkcreate, unlink, rename, attribute change | 1 | after the syscall: `C_dstat`, `U_dstat`, `R_dstat`, `A_dstat` (D's statx for phase 3) |
+| F's create | 2 | after the syscall: `FC_probe`, then `FC_dstat` (D's statx), as a create of D's |
+| F's setattr | 1 | after the syscall: `FS_pstat` |
 | F's release | 1 | `FR_stat`, its held fill, which has no interruption point (the kernel's file is gone either way) |
+| a rename of D (`drename`) or of E (`erename`), F's `security.capability` read (`fgetcap`) | 1 | as `Run` in `dcfs.tla` lists them |
 | readdirplus | 1 | `RDP_stat`, the refresh of ".", its first entry, which a listing builds whatever comes (round 3: the kernel's getdents does) |
 | lookup, readdir, getattr (of D or F), F's open and lookup, write, sync point, FSYNC | 0 | its next interruption point replies `EINTR`, or it replies with no further syscall |
 
@@ -2909,9 +2898,8 @@ model in the same change (AGENTS.md). In practice:
   needs its protocol event (`dcfs/protocol_events.h`) at the place the
   model's step now stands for, `Trace.tla`'s action for it, and the event
   table in [Trace validation](#trace-validation) updated. Run
-  `bazel test //dcfs:dir_cache_fs_trace_test //dcfs:trace_fault_*` (every
-  `trace_fault_*_test`)
-  and the `//test/qemu:trace_*_test` targets.
+  `//dcfs:dir_cache_fs_trace_test`, every `//dcfs:trace_fault_*_test`
+  (above) and the `//test/qemu:trace_*_test` targets.
 - A change to what dcfs reuses across a change of the backing state (the
   shared backing fd and its access mode, the write fd, the GETFLAGS
   re-check, what the kernel's permission check reads, a cached answer a
@@ -2953,9 +2941,9 @@ model in the same change (AGENTS.md). In practice:
   in every configuration but the rename ones (P6-S1: there a rename's
   syscall fails with `EEXIST` for `RENAME_NOREPLACE`, with `ENOENT` for
   an exchange whose destination is gone, or with `EREFUSED`).
-  `small_coverage_test`, `nolock_small_coverage_test` and
-  `rename_nolock_coverage_test` check it for their configurations against
-  `coverage/`; a new action shows up in
+  The `*_coverage_test` targets (above, under
+  [Configurations](#configurations)) check it for their configurations
+  against `coverage/`; a new action shows up in
   their log, and goes into the report when it is regenerated.
   Nothing in the model can remove a name between a rename's or an
   unlink's resolve and its syscall any more: under the kernel lock nothing
@@ -3596,7 +3584,7 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `mints` | random generations drawn: each is fresh | `Context::rng` |
 | `probe` | a probe by name in flight (only with `ProbeByName`, not the code) | |
 | `run`, `clean`, `crashes`, `powers`, `wipes`, `badMade` | the run (`up`, `down`, or with `"clone_then_private"` `cloning`: between a start's `open_tree` and its `mount_setattr`); the clean-shutdown flag; the bounds' counts; dcfs made the kernel mark an inode bad (history) | |
-| `sid`, `dbSid` | the identity the backing presents (1, or 2 after a swap to a backing with another one): for a network backing `f_type` and the root's handle; the one the database recorded (0 after a wipe, until the next start records it) | `SourceIdentity`, `cache_state` and the root row (step 14.10b) |
+| `sid`, `dbSid` | the identity the backing presents (1, or 2 after a swap to a backing with another one): for a network backing `f_type` and the root's handle; the one the database recorded (0 after a wipe, until the next start records it) | `RootIdentity` (`ProbeRoot`: the `DeviceId` and `f_type`), `cache_state` and the root row (step 14.10b) |
 | `srv`, `hep`, `swaps`, `outages` | the server answers or is out; the epoch of its handles (bumped when a server with volatile handles comes back); the bounds' counts | the NFS server (model-only) |
 | `rootBt`, `dbRootBt`, `dbRootOf` | the backing root's birth time (0 without `btime`; another after a `Swap` with `SwapRootBt = "other"`); the root row's; the `rootBt` the root row was last written from (checking only) | the root, `UpsertRoot`'s row 1 |
 | `cmpSplit` | the listing's birth-time compare once disagreed with `BtAgree` (history) | `RecordChild` |
@@ -3783,6 +3771,7 @@ way.
 | `MC_ident_subvol_zero_uuid.cfg` | `ident_subvol_zero_uuid_test` (medium) | row F1346 step (b)(v): `limitations/ident_subvol_zero_uuid_later`'s constants (s1 and s3, all-zero uuids on one tree id) under the default assumptions: `ZeroFirstOnTree` keeps s3 from following s1; `HandlesResolveToTheirObject` (fails without the guard) | 22 | 1 s |
 | `MC_ident_mounts.cfg` | `ident_mounts_test` (medium) | row F1346: r1 mounted on a before the start, unmounted and mounted again on a or b behind dcfs's back, o3 created on o1's inode number, SOURCE's own mount unmounted and mounted again; every property, and `SourceBusyWhileServing` and `HostMountsKept` | 60,785 | 17 s |
 | `MC_ident_decode.cfg` | `ident_decode_test` (medium) | the clone-of-SOURCE plan's slice S3: s1 at a, s2 beside SOURCE, s4 nested in s1, the client's built handles of s2 and s4, renames behind dcfs's back, a crash and a wipe; every property, and `SubvolServedWhileLive` and `OnlySourceDecoded`. Run of 2026-12-15 on BuildBuddy's remote executors | 64 | 0 s |
+| `MC_ident_decode_own.cfg` | `ident_decode_own_test` (medium) | slice S5b's review: SOURCE the root of subvolume s3 and a directory inside s5; the client's built handles of s3 and s5, a crash and a cache wipe; `OnlySourceDecoded` (dcfs answers neither) and every other property | | |
 | `MC_ident_placeholder_subvol.cfg` | `ident_placeholder_subvol_test` (medium) | slice S5a's review: p1 at a, s1 at b on tree id 5, from `PlaceBase` - `SubBase` up but below `SubBase` (refused); the identity properties and `NodeidKindsDisjoint`. Run of 2026-12-16 on BuildBuddy's remote executors | 8 | 0 s |
 | `MC_ident_placeholders.cfg` | `ident_placeholders_test` (medium) | the clone-of-SOURCE plan's slice S5a: snapshot placeholders p1 at a and p2 at b, each a nodeid from `PlaceBase` up from a counter and a random generation; a power loss (which rolls the counter back) and a wipe (which resets it); every property but `ServedWhileLive`, and `NodeidKindsDisjoint`. Run of 2026-12-16 on BuildBuddy's remote executors | 2,830 | 0 s |
 | `MC_ident_files_subvols.cfg` | `ident_files_subvols_test` (medium) | row F1416: o1 at a, s1 at b, o3 on o1's inode number and s3 on s1's tree id later, s5 refused; changes behind dcfs's back, a power loss that may take back a subvolume create; every property but `ServedWhileLive`, and `NodeidKindsDisjoint` | 1,074,402 | 1 min 23 s |
@@ -3824,6 +3813,7 @@ tier, a few seconds each).
 | `known_bugs/ident_requests_in_private_ns` | the plan's slice S3: dcfs's requests made from the private namespace its start made the clone in (`"requests_in_private_ns"`) | `HostMountsKept` | the host unmounts r1 from a and mounts it on b; dcfs unlinks b: its namespace has no mount there, so no `EBUSY`, and the host's mount is detached |
 | `known_bugs/ident_decode_outside_source` | the plan's slice S3: the decode with no below-SOURCE check (`"no_below_check"`) | `OnlySourceDecoded` | the client presents its built handle of s2 (outside SOURCE) or s4 (nested in s1): the reply is that subvolume |
 | `known_bugs/ident_decode_crosses_subvols` | the plan's slice S3: the decode's walk up from the subvolume's root goes on across another `st_dev` to the clone's root (`"walk_crosses_subvols"`, the walk as slice S5b first wrote it) | `OnlySourceDecoded` | the client presents its built handle of s4, nested in s1: the walk reaches the clone's root through s1, and the reply is s4 |
+| `known_bugs/ident_decode_own_subvolume` | slice S5b's review: the decode without its refusal of a root on SOURCE's own `st_dev` (`"no_own_check"`) | `OnlySourceDecoded` | the client presents its built handle of s3, SOURCE's own subvolume: its `..` is SOURCE itself, and the reply is s3, the root directory at a second nodeid |
 | `known_bugs/ident_tree_limit_at_subbase` | S5a's review: tree ids refused only from `SubBase` (`"tree_limit_at_subbase"`), not `PlaceBase` - `SubBase` | `NodeidKindsDisjoint` | look b up: s1, tree id 5, gets nodeid 13, a placeholder's |
 | `known_bugs/ident_placeholder_fixed_generation` | S5a's review: generation 1 for every placeholder (`"placeholder_fixed_gen"`, as 7109adc31 had it) | `HandlesResolveToTheirObject` | look p1 up (nodeid 12, generation 1); the client takes its handle; stop, wipe, start; look p2 up (nodeid 12 again, generation 1): the handle of p1 is accepted and reaches p2 |
 | `known_bugs/ident_files_subvols_wrap` | row F1416: `MC_ident_files_subvols` with a tree id at or above 2^63 served (`"no_tree_limit"`) | `NodeidKindsDisjoint` | behind dcfs's back, s1 at b deleted and s5 made there; look b up: s5 at nodeid 1 |
@@ -4021,9 +4011,9 @@ A durable point that fails is not repaired by a later one. Linux reports
 a writeback error to one fsync only: "After an error has been reported on
 one request, subsequent requests on the same file descriptor should
 return 0, unless further writeback errors have occurred"
-(`Documentation/filesystems/vfs.rst:718`, Linux v7.3-rc7), and the pages
-it could not write may never reach the disk (ext4 ends their writeback
-without dirtying them again, `fs/ext4/page-io.c:114`). SQLite's recovery
+(`Documentation/filesystems/vfs.rst`, Linux v6.18), and the pages it
+could not write may never reach the disk (ext4 ends their writeback
+without dirtying them again, `fs/ext4/page-io.c:ext4_finish_bio`). SQLite's recovery
 stops at the first WAL frame whose checksum chain breaks, so every commit
 after the gap is lost with it, kSync commits included. So `failed` stays
 set until the run ends, and every durable point after a failure leaves
@@ -4594,12 +4584,12 @@ no mounted mount has, so numbers are reused once their mount is unmounted.
 
 A start's lock file in `/run/dcfs` is named by its mount's device number,
 which exists only after mount(2) and is given out again as soon as a mount is
-gone (docs/design.md, "Which lock key"). So the start makes it before the
-mount under a name of its own (`pending-TOKEN.lock`, made with `O_EXCL` and
-locked; TOKEN 128 random bits), and after the mount only renames it to the
-device's name, through a held descriptor. No other process uses a start's
-pending name; a killed start's stays until `/run` is emptied at boot, and
-nothing reads it.
+gone (docs/design.md, "The wrapper (`mount.dcfs`)"). So the start makes it
+before the mount under a name of its own (`pending-TOKEN.lock`, made with
+`O_EXCL` and locked; TOKEN 128 random bits), and after the mount only renames
+it to the device's name, through a held descriptor. No other process uses a
+start's pending name; a killed start's stays until `/run` is emptied at boot,
+and nothing reads it.
 
 | Variable | Meaning | In dcfs |
 |---|---|---|
