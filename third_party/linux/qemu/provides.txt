@@ -15,6 +15,7 @@
 aio | CONFIG_AIO=y
 cachestat | CONFIG_CACHESTAT_SYSCALL=y
 compaction | CONFIG_COMPACTION=y
+cross_memory_attach | CONFIG_CROSS_MEMORY_ATTACH=y
 ext4_acl | CONFIG_EXT4_FS_POSIX_ACL=y
 ext4_security | CONFIG_EXT4_FS_SECURITY=y
 fscrypt | CONFIG_FS_ENCRYPTION=y

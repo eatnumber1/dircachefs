@@ -41,6 +41,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <climits>
 #include <cstddef>
@@ -435,6 +436,22 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
                             targetfd, ")"));
   }
   return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
+                                        uint64_t remote) {
+  struct iovec local_iov = {.iov_base = local.data(), .iov_len = local.size()};
+  // The remote address is the other task's: a number here, never
+  // dereferenced by this process, carried in the iovec's pointer type.
+  static_assert(sizeof(void *) == sizeof(remote));
+  struct iovec remote_iov = {.iov_base = std::bit_cast<void *>(remote),
+                             .iov_len = local.size()};
+  ssize_t n = ::process_vm_readv(pid, &local_iov, 1, &remote_iov, 1, 0);
+  if (n == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("process_vm_readv(", pid, ", ",
+                                             remote, ", ", local.size(), ")"));
+  }
+  return static_cast<size_t>(n);
 }
 
 absl::StatusOr<struct utsname> uname() {

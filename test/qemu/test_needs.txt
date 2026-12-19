@@ -92,6 +92,9 @@
 #                     No test uses them yet.
 #   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
 #                     triggers it through /proc/sys/vm/compact_memory.
+#   cross_memory_attach
+#                     process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH): the test
+#                     calls it, or dcfs does for a FS_IOC_SHUTDOWN (row F1442).
 #   thp               transparent huge pages (CONFIG_TRANSPARENT_HUGEPAGE) and
 #                     the huge page size in /proc/meminfo (CONFIG_HUGETLBFS):
 #                     xfstests' generic/759 and generic/760 are "not run"
@@ -177,6 +180,8 @@
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
+//dcfs:dir_cache_fs_test | cross_memory_attach | the FS_IOC_SHUTDOWN tests (AShutdown*) have dcfs read the caller's flag with process_vm_readv(2)
+//dcfs:dir_cache_fs_trace_c_test | cross_memory_attach | runs dir_cache_fs_test's AShutdown* tests and TraceScenarioBackingStop, in which dcfs reads the caller's flag with process_vm_readv(2)
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
 //test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
@@ -446,41 +451,50 @@
 //test/qemu:kernel_facts_shutdown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_shutdown_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_shutdown_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_test_btrfs | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_btrfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_btrfs_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_btrfs_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_btrfs_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_btrfs_latest | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs_latest | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_ext4 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_ext4 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_test_ext4 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
 //test/qemu:kernel_facts_test_ext4 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_ext4_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_ext4_6_12 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_test_ext4_6_12 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
 //test/qemu:kernel_facts_test_ext4_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_ext4_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_ext4_latest | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_test_ext4_latest | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
 //test/qemu:kernel_facts_test_ext4_latest | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_ext4_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4_latest | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_xfs | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_xfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_xfs_6_12 | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_xfs_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_xfs_latest | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_xfs_latest | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_xfs_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs_latest | module_xfs | the modules bundle has xfs
@@ -640,6 +654,13 @@
 //test/qemu:setid_diff_test_xfs_truncate | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_write | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_zero | module_xfs | the modules bundle has xfs
+//test/qemu:shutdown_through_dcfs_test_btrfs | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
+//test/qemu:shutdown_through_dcfs_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:shutdown_through_dcfs_test_btrfs_latest | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
+//test/qemu:shutdown_through_dcfs_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:shutdown_through_dcfs_test_ext4 | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
+//test/qemu:shutdown_through_dcfs_test_xfs | cross_memory_attach | the daemon reads the stop's flag with process_vm_readv(2)
+//test/qemu:shutdown_through_dcfs_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sibylfs_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sibylfs_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sibylfs_test_btrfs | module_btrfs | the modules bundle has btrfs

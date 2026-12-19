@@ -218,7 +218,7 @@ dcfs/dir_cache_fs_test.cc|SetTimes|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|Setattr|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|Start|const_local_value|1
-dcfs/dir_cache_fs_test.cc|Start|misc-include-cleaner|4
+dcfs/dir_cache_fs_test.cc|Start|misc-include-cleaner|3
 dcfs/dir_cache_fs_test.cc|Start|misc-redundant-expression|1
 dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4

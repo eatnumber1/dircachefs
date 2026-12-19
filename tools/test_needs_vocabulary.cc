@@ -39,6 +39,7 @@ const std::set<std::string> &NeedVocabulary() {
     auto *needs = new std::set<std::string>{"aio",
                                             "cachestat",
                                             "compaction",
+                                            "cross_memory_attach",
                                             "cpus_faster",
                                             "drop_caches_evicts_btrfs_metadata",
                                             "ext4_acl",

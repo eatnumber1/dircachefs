@@ -240,6 +240,18 @@ absl::Status pidfd_send_signal(const FileDescriptor &pidfd, int sig);
 absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
                                            int targetfd);
 
+// process_vm_readv(2) (no flags) of `local.size()` bytes at `remote` in
+// the memory of task `pid` into `local`: how many it read, which is fewer
+// where the readable memory there ends. It needs ptrace attach access to
+// the task (mm/process_vm_access.c:process_vm_rw_core, mm_access with
+// PTRACE_MODE_ATTACH_REALCREDS; ESRCH for no such task), and reads only
+// what the task itself may read: pin_user_pages_remote without FOLL_FORCE
+// (the same file, process_vm_rw_single_vec; Linux v6.12 and v7.3-rc7), so
+// a PROT_NONE page fails as an unmapped one does, with EFAULT
+// (kernel_facts_test.cc:ProcessVmReadvFactsTest).
+absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
+                                        uint64_t remote);
+
 // uname(2): the kernel's names; `release` is what `uname -r` prints.
 absl::StatusOr<struct utsname> uname();
 

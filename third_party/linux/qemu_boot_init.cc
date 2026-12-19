@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -156,6 +157,24 @@ absl::Status CheckCachestat() {
   struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
   struct cachestat cstat = {};
   return dcfs::Cachestat(file, range, cstat, 0);
+}
+
+// cross_memory_attach: process_vm_readv(2) exists
+// (init/Kconfig:CROSS_MEMORY_ATTACH; a kernel without it answers ENOSYS) and
+// reads this process's own memory: the bytes come back.
+absl::Status CheckCrossMemoryAttach() {
+  constexpr std::string_view kBytes = "cross_memory_attach";
+  std::string read(kBytes.size(), '\0');
+  ASSIGN_OR_RETURN(size_t n,
+                   dcfs::syscalls::process_vm_readv(
+                       dcfs::syscalls::getpid(), std::span<char>(read),
+                       reinterpret_cast<uint64_t>(kBytes.data())));
+  if (n != kBytes.size() || read != kBytes) {
+    return dcfs::InternalErrorBuilder()
+           << "process_vm_readv of this process read " << n << " bytes, \""
+           << read.substr(0, n) << "\"";
+  }
+  return absl::OkStatus();
 }
 
 // proc_children: /proc/PID/task/TID/children is there
@@ -397,6 +416,7 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "AIO", .check = CheckAio},
     {.name = "CACHESTAT", .check = CheckCachestat},
     {.name = "COMPACTION", .check = CheckCompaction},
+    {.name = "CROSS_MEMORY_ATTACH", .check = CheckCrossMemoryAttach},
     {.name = "FAIL_ALLOC",
      .check = CheckFailAlloc,
      .only_with = "/sys/kernel/debug"},

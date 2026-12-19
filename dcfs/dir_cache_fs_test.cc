@@ -51,6 +51,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
+#include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/resource.h>
@@ -223,6 +224,14 @@ absl::AnyInvocable<void()> &NameToHandleHook() {
   return *hook;
 }
 
+// F1442: while nonzero, every process_vm_readv(2) fails with this errno
+// (ENOSYS: a kernel without CONFIG_CROSS_MEMORY_ATTACH; EPERM: a security
+// module refusing dcfs's ptrace access).
+int &ProcessVmReadvErrno() {
+  static int err = 0;
+  return err;
+}
+
 // The hook the next syncfs runs (once).
 absl::AnyInvocable<void()> &SyncfsHook() {
   static auto *hook = new absl::AnyInvocable<void()>();
@@ -389,10 +398,23 @@ struct FsIoctlProbe {
   bool cap_sys_resource = false;
   struct stat object = {};
   std::string in;
+  // Whether the argument was a null pointer (F1442: a shutdown whose flag
+  // the caller's memory did not give), whose bytes are then not read.
+  bool arg_null = false;
 };
 FsIoctlProbe &FsIoctl() {
   static absl::NoDestructor<FsIoctlProbe> probe;
   return *probe;
+}
+
+// Records in `probe` the argument `arg` of a call it answers: its first
+// `in_size` bytes, or that it is null, whose bytes are not read.
+void RecordArgument(FsIoctlProbe &probe, const void *arg) {
+  probe.arg_null = arg == nullptr;
+  probe.in.clear();
+  if (arg != nullptr) {
+    probe.in.assign(static_cast<const char *>(arg), probe.in_size);
+  }
 }
 
 // Inode numbers every statx reports differently while set: a backing inode
@@ -596,7 +618,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
     absl::StatusOr<struct stat> st = dcfs::BackingFstat(borrowed.get());
     probe.object = {};
     if (st.ok()) probe.object = *st;
-    probe.in.assign(static_cast<const char *>(arg), probe.in_size);
+    dcfs::RecordArgument(probe, arg);
     if (probe.answer.has_value()) {
       std::memcpy(arg, probe.answer->data(), probe.answer->size());
     }
@@ -774,6 +796,25 @@ int __wrap_fsync(int fd) {
     }
   }
   return __real_fsync(fd);
+}
+
+ssize_t __real_process_vm_readv(pid_t pid, const struct iovec *local,
+                                uint64_t liovcnt, const struct iovec *remote,
+                                uint64_t riovcnt, uint64_t flags);
+ssize_t __wrap_process_vm_readv(pid_t pid, const struct iovec *local,
+                                uint64_t liovcnt, const struct iovec *remote,
+                                uint64_t riovcnt, uint64_t flags) {
+  if (dcfs::ProcessVmReadvErrno() != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "process_vm_readv"){dcfs::WrapperScope::kSuite, ""};
+    calls.Fired();
+    errno = dcfs::ProcessVmReadvErrno();
+    return -1;
+  }
+  return __real_process_vm_readv(pid, local, liovcnt, remote, riovcnt, flags);
 }
 
 // Not a backstop: SQLite reads its files inside transactions. pread64:
@@ -1322,6 +1363,7 @@ class DirCacheFSTest : public ::testing::Test {
     FsyncFailsFor() = 0;
     PreadFailsFor().clear();
     StatvfsReadOnly() = false;
+    ProcessVmReadvErrno() = 0;
     NameToHandleFailure() = 0;
     FakeInodeNumbers().clear();
     NotATime() = FakeNotATime();
@@ -1860,6 +1902,29 @@ class DirCacheFSTest : public ::testing::Test {
     AppendBytes(body, arg);
     body.append(in);
     return body;
+  }
+
+  // F1442: an IOCTL of FS_IOC_SHUTDOWN on `id` as the kernel frames it for
+  // a caller whose argument is at `arg` (in this process, the request's
+  // caller: RequestMessage's pid): no input and four bytes of output, the
+  // pointer alone (fs/fuse/ioctl.c:fuse_do_ioctl sizes a restricted ioctl
+  // by its _IOR number; kernel_facts_test.cc:FuseShutdownFactsTest).
+  Reply ShutdownIoctl(InodeId id, const void *arg, uint32_t flags = 0,
+                      uid_t uid = 0) {
+    return ShutdownIoctlAt(id, reinterpret_cast<uint64_t>(arg), flags, uid);
+  }
+  // ShutdownIoctl with the argument's address as a number.
+  Reply ShutdownIoctlAt(InodeId id, uint64_t address, uint32_t flags = 0,
+                        uid_t uid = 0) {
+    struct fuse_ioctl_in in = {};
+    in.cmd = static_cast<uint32_t>(kFsIocShutdown);
+    in.flags = flags;
+    in.arg = address;
+    in.in_size = 0;
+    in.out_size = sizeof(uint32_t);
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_IOCTL, static_cast<uint64_t>(id), body, uid, uid);
   }
 
   Reply Opendir(InodeId id) {
@@ -4385,6 +4450,209 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   EXPECT_TRUE(attr.valid);
 }
 
+// F1442 (russ, 2026-12-11: "For filesystem shutdown on a dcfs mount, yes I
+// want it. Behave like the backing."; 2026-12-19: "Read the caller's
+// memory"). FS_IOC_SHUTDOWN reaches dcfs as the pointer alone, so dcfs reads
+// the flag at it in the caller's memory and sends the backing filesystem
+// that flag, unchanged, on the object the ioctl was sent on, as the caller
+// with its own CAP_SYS_ADMIN (FilesystemIoctlFd's rule); from a 32-bit
+// caller too, whose argument is the same u32. The reply carries no bytes,
+// so the caller's u32 stays as it was, as natively. The backing's answer is
+// made up here (FsIoctl()'s answer: nothing written, 0), so that nothing is
+// stopped.
+TEST_F(DirCacheFSTest, AShutdownGoesToTheBackingWithTheCallersOwnFlag) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(struct stat root_st,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  ASSERT_OK_AND_ASSIGN(struct stat f_st,
+                       BackingFstatat(DirFd::Cwd(), Path("f")));
+  struct Target {
+    std::string name;
+    InodeId id;
+    uint32_t flags;
+    ino_t ino;
+  };
+  Target targets[] = {
+      {.name = "root",
+       .id = kRootInode,
+       .flags = FUSE_IOCTL_DIR,
+       .ino = root_st.st_ino},
+      {.name = "file", .id = f, .flags = 0, .ino = f_st.st_ino},
+  };
+  for (uint32_t flag :
+       {kShutdownDefault, kShutdownLogflush, kShutdownNologflush}) {
+    for (const Target &t : targets) {
+      for (uint32_t compat : {0u, static_cast<uint32_t>(FUSE_IOCTL_COMPAT)}) {
+        SCOPED_TRACE(
+            absl::StrCat("flag ", flag, " ", t.name, " compat ", compat));
+        auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown));
+        FsIoctl().in_size = sizeof(uint32_t);
+        FsIoctl().answer = "";
+        uint32_t value = flag;
+        Reply reply = ShutdownIoctl(t.id, &value, t.flags | compat);
+        EXPECT_EQ(IoctlResult(reply), 0);
+        EXPECT_EQ(reply.payload.size(), sizeof(struct fuse_ioctl_out));
+        EXPECT_EQ(FsIoctl().calls, 1);
+        EXPECT_FALSE(FsIoctl().arg_null);
+        EXPECT_EQ(FsIoctl().in, ArgBytes(value));
+        EXPECT_EQ(FsIoctl().fsuid, 0u);
+        EXPECT_TRUE(FsIoctl().cap_sys_admin);
+        EXPECT_EQ(FsIoctl().object.st_ino, t.ino);
+        EXPECT_EQ(FsIoctl().object.st_dev, root_st.st_dev);
+      }
+    }
+  }
+}
+
+// F1442: the shutdown goes as the caller, and the backing's refusal comes
+// back as it is, with no bytes: its EPERM, or the ENOTTY of one without the
+// ioctl (btrfs before Linux 7.1; kernel_facts_shutdown_test.cc). dcfs reads
+// the caller's memory only for a caller holding CAP_SYS_ADMIN, which the
+// backing checks first: any other's flag goes down unread, as a null
+// pointer (a read may fault in a page of a filesystem that never answers;
+// dcfs serves on one thread). /proc vouches for no capability of a caller
+// outside dcfs's pid namespace (pid 0). The probe makes up the refusals.
+TEST_F(DirCacheFSTest, AShutdownGoesAsTheCallerAndItsRefusalComesBack) {
+  Start();
+  struct Caller {
+    std::string name;
+    uid_t uid;
+    bool holds_cap_sys_admin;
+    bool outside_pid_namespace;
+    int refusal;
+  };
+  for (const Caller &caller :
+       {Caller{.name = "root without CAP_SYS_ADMIN",
+               .uid = 0,
+               .holds_cap_sys_admin = false,
+               .outside_pid_namespace = false,
+               .refusal = EPERM},
+        Caller{.name = "user",
+               .uid = kNoCapsUid,
+               .holds_cap_sys_admin = false,
+               .outside_pid_namespace = false,
+               .refusal = EPERM},
+        Caller{.name = "root outside dcfs's pid namespace",
+               .uid = 0,
+               .holds_cap_sys_admin = false,
+               .outside_pid_namespace = true,
+               .refusal = EPERM},
+        Caller{.name = "root on a filesystem without it",
+               .uid = 0,
+               .holds_cap_sys_admin = true,
+               .outside_pid_namespace = false,
+               .refusal = ENOTTY}}) {
+    SCOPED_TRACE(caller.name);
+    auto unprobe =
+        ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown), caller.refusal);
+    FsIoctl().in_size = sizeof(uint32_t);
+    uint32_t value = kShutdownNologflush;
+    auto request = [&] {
+      return ShutdownIoctl(kRootInode, &value, FUSE_IOCTL_DIR, caller.uid);
+    };
+    if (caller.outside_pid_namespace) request_pid_ = 0;
+    Reply reply = caller.uid == 0 && !caller.holds_cap_sys_admin &&
+                          !caller.outside_pid_namespace
+                      ? AsRootWithoutCapSysAdmin(request)
+                      : request();
+    request_pid_.reset();
+    EXPECT_EQ(IoctlResult(reply), -caller.refusal);
+    EXPECT_EQ(reply.payload.size(), sizeof(struct fuse_ioctl_out));
+    EXPECT_EQ(FsIoctl().calls, 1);
+    EXPECT_EQ(FsIoctl().fsuid, caller.uid);
+    EXPECT_EQ(FsIoctl().cap_sys_admin, caller.holds_cap_sys_admin);
+    EXPECT_EQ(FsIoctl().arg_null, !caller.holds_cap_sys_admin);
+  }
+}
+
+// F1442: a flag the caller could not read itself goes down as a null
+// pointer (process_vm_readv's EFAULT or a short count:
+// kernel_facts_test.cc:ProcessVmReadvFactsTest), so the backing answers as
+// natively for a bad pointer and stops nothing (it checks the capability,
+// then faults: kernel_facts_shutdown_test.cc). The pointers: a PROT_NONE
+// page of zeros (a forced read, /proc/<pid>/mem's, would stop the
+// filesystem), half-readable bytes, 2^62 (above x86-64's TASK_SIZE_MAX:
+// arch/x86/include/asm/page_64_types.h, Linux v7.3-rc7), and the last
+// address (a negative off_t). The probe stands in for the backing (EFAULT).
+TEST_F(DirCacheFSTest, AShutdownWhoseFlagIsNotThereGoesDownAsANullPointer) {
+  Start();
+  // x86-64's PAGE_SIZE (arch/x86/include/asm/page_types.h, Linux v7.3-rc7).
+  constexpr size_t kPageBytes = 4096;
+  // Two pages: the first readable, the second not (mapped over PROT_NONE).
+  ASSERT_OK_AND_ASSIGN(
+      void *pages,
+      syscalls::mmap(nullptr, 2 * kPageBytes, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
+  auto *first = static_cast<std::byte *>(pages);
+  ASSERT_THAT(syscalls::mmap(first + kPageBytes, kPageBytes, PROT_NONE,
+                             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+                             FileDescriptor(), 0)
+                  .status(),
+              IsOk());
+  struct Pointer {
+    std::string name;
+    uint64_t address;
+  };
+  for (const Pointer &p :
+       {Pointer{.name = "PROT_NONE",
+                .address = reinterpret_cast<uint64_t>(first + kPageBytes)},
+        Pointer{.name = "half readable",
+                .address = reinterpret_cast<uint64_t>(first + kPageBytes - 2)},
+        Pointer{.name = "above user space", .address = uint64_t{1} << 62},
+        Pointer{.name = "the last address", .address = ~uint64_t{0}}}) {
+    SCOPED_TRACE(p.name);
+    auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown), EFAULT);
+    Reply reply = ShutdownIoctlAt(kRootInode, p.address, FUSE_IOCTL_DIR);
+    EXPECT_EQ(IoctlResult(reply), -EFAULT);
+    EXPECT_EQ(reply.payload.size(), sizeof(struct fuse_ioctl_out));
+    EXPECT_EQ(FsIoctl().calls, 1);
+    EXPECT_TRUE(FsIoctl().arg_null);
+  }
+  EXPECT_THAT(syscalls::munmap(pages, 2 * kPageBytes), IsOk());
+}
+
+// F1442 (russ, 2026-12-19: an unreadable flag replies the error): a
+// privileged caller whose memory dcfs may not read at all (a security module
+// refuses its ptrace access, as Yama's ptrace_scope 3 does: EPERM, which the
+// process_vm_readv wrap stands in for) gets that read's error, and nothing
+// reaches the backing filesystem (the probe stands in for it all the same).
+TEST_F(DirCacheFSTest, AShutdownWhoseCallerCannotBeReadRepliesTheReadsError) {
+  Start();
+  auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown));
+  FsIoctl().answer = "";
+  ProcessVmReadvErrno() = EPERM;
+  uint32_t value = kShutdownNologflush;
+  Reply reply = ShutdownIoctl(kRootInode, &value, FUSE_IOCTL_DIR);
+  ProcessVmReadvErrno() = 0;
+  EXPECT_EQ(IoctlResult(reply), -EPERM);
+  EXPECT_EQ(FsIoctl().calls, 0);
+}
+
+// F1442: a stop of the backing filesystem through dcfs (its FS_IOC_SHUTDOWN,
+// which the probe answers: nothing is stopped), after a mkdir whose row is
+// dirty; then the clean shutdown, whose sync point fails (the source reads
+// as read-only, as a stopped one makes SyncfsMadeDurable fail), and the next
+// start. Trace validation follows it through formal/Trace.tla's
+// T_BackingStop, T_StopSyncFails, T_ExitedUnclean and T_Restart.
+TEST_F(DirCacheFSTest, TraceScenarioBackingStop) {
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  StartTrace();
+  ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
+  {
+    auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown));
+    FsIoctl().answer = "";
+    uint32_t flag = kShutdownNologflush;
+    ASSERT_EQ(IoctlResult(ShutdownIoctl(kRootInode, &flag, FUSE_IOCTL_DIR)), 0);
+  }
+  StatvfsReadOnly() = true;
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  StatvfsReadOnly() = false;
+  ASSERT_THAT(Restart("boot"), IsOk());
+}
+
 // FITRIM's range goes down as the caller sent it and comes back as the
 // backing filesystem wrote it, all of it: here a range no filesystem would
 // write (FsIoctl() answers, the real ioctl does not run), so that only a
@@ -4587,6 +4855,39 @@ class WarningCapture : public absl::LogSink {
   std::vector<std::string> lines;
   std::vector<std::string> errors;
 };
+
+// F1442: on a kernel without CONFIG_CROSS_MEMORY_ATTACH process_vm_readv(2)
+// is ENOSYS, so dcfs cannot read a privileged caller's flag: it answers
+// ENOTTY, as before it forwarded the ioctl ("not supported here"), stops
+// nothing, and says why at WARNING once in the run. A caller without
+// CAP_SYS_ADMIN is not read at all, and gets the backing's EPERM through a
+// null pointer, as on any kernel. dcfs needs the option for this ioctl alone.
+TEST_F(DirCacheFSTest, AShutdownWithoutProcessVmReadvIsEnotty) {
+  Start();
+  ProcessVmReadvErrno() = ENOSYS;
+  WarningCapture warnings;
+  uint32_t flag = kShutdownNologflush;
+  {
+    auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown));
+    FsIoctl().answer = "";
+    EXPECT_EQ(IoctlResult(ShutdownIoctl(kRootInode, &flag, FUSE_IOCTL_DIR)),
+              -ENOTTY);
+    EXPECT_EQ(IoctlResult(ShutdownIoctl(kRootInode, &flag, FUSE_IOCTL_DIR)),
+              -ENOTTY);
+    EXPECT_EQ(FsIoctl().calls, 0);
+  }
+  {
+    auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown), EPERM);
+    EXPECT_EQ(IoctlResult(
+                  ShutdownIoctl(kRootInode, &flag, FUSE_IOCTL_DIR, kNoCapsUid)),
+              -EPERM);
+    EXPECT_EQ(FsIoctl().calls, 1);
+    EXPECT_TRUE(FsIoctl().arg_null);
+  }
+  ProcessVmReadvErrno() = 0;
+  EXPECT_THAT(warnings.lines,
+              ElementsAre(HasSubstr("CONFIG_CROSS_MEMORY_ATTACH")));
+}
 
 // Records the inodes whose kernel attributes dcfs drops (dcfs/kernel_cache.h),
 // answering each drop with `result`.

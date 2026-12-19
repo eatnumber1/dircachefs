@@ -247,8 +247,7 @@ CONFIG_BUG=y
 CONFIG_XFS_QUOTA=y
 # Considered and left off (nothing needs them today; add here if a later
 # phase does, e.g. when enumerating the Phase 17 xfstests subset's needs):
-# CROSS_MEMORY_ATTACH (process_vm_readv; MPI only), CHECKPOINT_RESTORE and
-# PROC_CHILDREN (CRIU), CACHESTAT_SYSCALL, SYSFS_SYSCALL, SGETMASK_SYSCALL,
+# CHECKPOINT_RESTORE and PROC_CHILDREN (CRIU), CACHESTAT_SYSCALL, SYSFS_SYSCALL, SGETMASK_SYSCALL,
 # MAGIC_SYSRQ, FANOTIFY/DNOTIFY (a handful of xfstests only), XFS_RT,
 # FS_VERITY (dcfs does not serve verity), DM_SNAPSHOT/DM_THIN_PROVISIONING
 # (xfstests' dm-thin tests are not in the planned subset), COREDUMP,

@@ -2880,6 +2880,20 @@ tla_trace_log_test(
     log = "trace_tests/recover_crash.log",
 )
 
+# F1442: a crash line after a run whose clean shutdown recorded the flag
+# (trace_tests/crash_after_clean.log: a clean shutdown and the next start,
+# recorded from dir_cache_fs_test's run, with a crash line put before the
+# restart line by hand). The code writes one only after a run that did not end
+# clean, and the model's T_ExitedUnclean takes it only then: rejected at it.
+tla_trace_log_test(
+    name = "trace_crash_after_clean_test",
+    size = "small",
+    timeout = "short",
+    expect_reject = "t@1",
+    expect_reject_event = "\"ev\":\"crash\"",
+    log = "trace_tests/crash_after_clean.log",
+)
+
 tla_trace_log_test(
     name = "trace_recover_crash_split_test",
     size = "small",

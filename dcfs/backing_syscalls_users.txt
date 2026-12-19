@@ -163,6 +163,10 @@
 //test/qemu:per_open_flags_test_xfs_bin
 //test/qemu:rename_crash_test_bin
 //test/qemu:rename_observer_test_bin
+//test/qemu:shutdown_through_dcfs_test_btrfs_bin
+//test/qemu:shutdown_through_dcfs_test_btrfs_latest_bin
+//test/qemu:shutdown_through_dcfs_test_ext4_bin
+//test/qemu:shutdown_through_dcfs_test_xfs_bin
 //test/qemu:rename_observer_test_btrfs_bin
 //test/qemu:rename_observer_test_xfs_bin
 //dcfs:dir_cache_fs_slope_test_bin

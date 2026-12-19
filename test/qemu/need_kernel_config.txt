@@ -40,6 +40,7 @@ baseline | CONFIG_ADVISE_SYSCALLS=y CONFIG_BINFMT_ELF=y CONFIG_BINFMT_SCRIPT=y C
 cachestat | CONFIG_CACHESTAT_SYSCALL=y | init/Kconfig:CACHESTAT_SYSCALL (default y, prompt only with EXPERT, which tinyconfig turns off; dcfs/syscalls_test and per_open_flags_test call cachestat(2), which answers ENOSYS without it)
 compaction | CONFIG_COMPACTION=y | mm/Kconfig:COMPACTION (depends on MMU, selects MIGRATION; the memory compaction that /proc/sys/vm/compact_memory triggers), generic/750 (_require_compaction)
 cpus_faster | not a kernel option: not a need, it marks a test that keeps two CPUs because that is faster | test/qemu/test_needs.txt header
+cross_memory_attach | CONFIG_CROSS_MEMORY_ATTACH=y | init/Kconfig:CROSS_MEMORY_ATTACH (default y, depends on MMU; tinyconfig turns it off): process_vm_readv(2), with which dcfs reads a FS_IOC_SHUTDOWN caller's flag (FuseRequest::ReadCallerMemory; row F1442), ENOSYS without it
 drop_caches_evicts_btrfs_metadata | not a kernel option: a kernel version fact (Linux 6.16 or later, btrfs 3649833a58b6), not a symbol | test/qemu/test_needs.txt header
 ext4_acl | CONFIG_EXT4_FS_POSIX_ACL=y | fs/ext4/Kconfig:EXT4_FS_POSIX_ACL (system.posix_acl_access and system.posix_acl_default xattrs on ext4: without it ext4 has no handler for them and setxattr answers EOPNOTSUPP)
 ext4_security | CONFIG_EXT4_FS_SECURITY=y | fs/ext4/Kconfig:EXT4_FS_SECURITY (the security.* xattrs on ext4, security.capability among them: without it ext4 has no handler for them, so setting a file capability answers EOPNOTSUPP)

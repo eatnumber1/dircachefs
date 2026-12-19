@@ -7300,6 +7300,48 @@ qemu_cc_test(
     ],
 )
 
+# FS_IOC_SHUTDOWN through a dcfs mount (row F1442;
+# guest/shutdown_through_dcfs_test.cc): it stops the backing filesystem with
+# the caller's flag, as the caller; dcfs then serves what it cached, fails
+# what reaches the backing filesystem, and after the remount serves what the
+# backing filesystem kept. vdc is the filesystem each case mounts, stops and
+# mounts again; vdb holds TestTmp(). btrfs stops only from Linux 7.1, so it
+# runs on the latest kernel as well.
+[
+    qemu_cc_test(
+        name = name,
+        size = "small",
+        srcs = ["guest/shutdown_through_dcfs_test.cc"],
+        dcfs = True,
+        disks = [
+            ("vdb", "ext4", "64M"),
+            ("vdc", fstype, "320M"),
+        ],
+        kernel = kernel,
+        deps = [
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:capabilities",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, fstype, kernel in [
+        ("shutdown_through_dcfs_test_ext4", "ext4", "//test/env:kernel"),
+        ("shutdown_through_dcfs_test_xfs", "xfs", "//test/env:kernel"),
+        ("shutdown_through_dcfs_test_btrfs", "btrfs", "//test/env:kernel"),
+        ("shutdown_through_dcfs_test_btrfs_latest", "btrfs", "//test/env:kernel_latest"),
+    ]
+]
+
 # A failed fsync of the cache's WAL poisons the cache: the
 # request gets EIO, the daemon renames the database's files to *.poisoned
 # (over an older set) and exits 32 by a Status returned from main(), and the

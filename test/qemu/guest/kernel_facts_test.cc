@@ -2626,19 +2626,17 @@ class RecordingFuseServer {
   }
 
   // "IOCTL FS_IOC_SHUTDOWN in 0 out 4 flag 2": the sizes the request frames
-  // and the flag read at its `arg` from the caller's memory, through
-  // /proc/<pid>/mem of the calling thread (header.pid), or the errno of that
-  // read. The server runs as root with every capability, as dcfs does.
+  // and the flag read at its `arg` from the caller's memory, with
+  // process_vm_readv(2) of the calling thread (header.pid), or the errno of
+  // that read. The server runs as root with every capability, as dcfs does.
   static std::string ShutdownRecord(const fuse_in_header &header,
                                     const fuse_ioctl_in &in) {
     std::string flag;
-    absl::StatusOr<FileDescriptor> mem = BackingOpenat(
-        DirFd::Cwd(), absl::StrCat("/proc/", header.pid, "/mem"), O_RDONLY);
     uint32_t value = 0;
-    absl::StatusOr<size_t> n = mem.ok()
-                                   ? BackingPread(*mem, &value, sizeof(value),
-                                                  static_cast<off_t>(in.arg))
-                                   : absl::StatusOr<size_t>(mem.status());
+    absl::StatusOr<size_t> n = syscalls::process_vm_readv(
+        static_cast<pid_t>(header.pid),
+        std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
+        in.arg);
     if (!n.ok()) {
       flag = ErrnoToErrorName(StatusToErrno(n.status()));
     } else if (*n != sizeof(value)) {
@@ -3362,7 +3360,7 @@ TEST(FuseCheckedCapabilityFactsTest,
 // pointer, never the flag. The caller waits for the reply uninterruptibly
 // once the server has read the request (fs/fuse/dev.c:request_wait_answer),
 // so its memory is there to read: a server running as root reads the flag
-// through /proc/<pid>/mem of the calling thread, even of a caller of another
+// with process_vm_readv(2) of the calling thread, even of a caller of another
 // uid, whose setuid made it non-dumpable (dcfs's DirCacheFS::Ioctl does). A
 // reply that carries no bytes leaves the caller's u32 as it was, as the
 // native filesystems do.
@@ -3386,6 +3384,80 @@ TEST(FuseShutdownFactsTest, TheServerGetsOnlyThePointerAndReadsTheFlagThere) {
   EXPECT_THAT(server->TakeChecked("FS_IOC_SHUTDOWN"),
               ElementsAre(absl::StrCat(
                   "IOCTL FS_IOC_SHUTDOWN in 0 out 4 flag 2 by ", kBobUid)));
+}
+
+// ---------------------------------------------------------------------------
+// process_vm_readv(2), with which dcfs reads a FS_IOC_SHUTDOWN caller's flag
+// (row F1442; FuseRequest::ReadCallerMemory)
+//
+// It reads what the task itself could read, no more: process_vm_rw_core
+// pins the pages with pin_user_pages_remote and no FOLL_FORCE
+// (mm/process_vm_access.c:process_vm_rw_single_vec, Linux v6.12 and
+// v7.3-rc7), so mm/gup.c:check_vma_flags refuses a mapping without
+// VM_READ, as get_user does natively; /proc/<pid>/mem reads with
+// FOLL_FORCE (fs/proc/base.c:mem_rw), so it would read a PROT_NONE page.
+// Where nothing readable is at the address the call fails with EFAULT, also
+// for an address no user mapping can have; a read that runs off the
+// readable memory returns what it read before (the bytes count, short); a
+// task that does not exist is ESRCH (find_get_task_by_vpid). The reads are
+// of this process's own memory.
+// ---------------------------------------------------------------------------
+
+// x86-64's PAGE_SIZE (arch/x86/include/asm/page_types.h, Linux v7.3-rc7).
+constexpr size_t kVmPageBytes = 4096;
+
+// "ok N" with the bytes read, or the errno's name, of a read of four bytes
+// at `address` in this process.
+std::string ReadFourAt(uint64_t address) {
+  uint32_t value = 0;
+  absl::StatusOr<size_t> n = syscalls::process_vm_readv(
+      syscalls::getpid(),
+      std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
+      address);
+  if (!n.ok()) return ErrnoToErrorName(StatusToErrno(n.status()));
+  return absl::StrCat("ok ", *n);
+}
+
+TEST(ProcessVmReadvFactsTest, NothingReadableThereIsEfault) {
+  ASSERT_OK_AND_ASSIGN(
+      void *page,
+      syscalls::mmap(nullptr, kVmPageBytes, PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
+  EXPECT_EQ(ReadFourAt(reinterpret_cast<uint64_t>(page)), "EFAULT")
+      << "a PROT_NONE page";
+  // Above every x86-64 user address space (TASK_SIZE_MAX, 2^47 or 2^56:
+  // arch/x86/include/asm/page_64_types.h, Linux v7.3-rc7).
+  EXPECT_EQ(ReadFourAt(uint64_t{1} << 62), "EFAULT") << "2^62";
+  EXPECT_EQ(ReadFourAt(uint64_t{1} << 63), "EFAULT") << "2^63";
+  EXPECT_EQ(ReadFourAt(~uint64_t{0}), "EFAULT") << "the last address";
+  EXPECT_THAT(syscalls::munmap(page, kVmPageBytes), IsOk());
+}
+
+TEST(ProcessVmReadvFactsTest, AReadThatRunsOffTheReadableMemoryIsShort) {
+  ASSERT_OK_AND_ASSIGN(
+      void *pages,
+      syscalls::mmap(nullptr, 2 * kVmPageBytes, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, FileDescriptor(), 0));
+  auto *first = static_cast<std::byte *>(pages);
+  ASSERT_THAT(syscalls::mmap(first + kVmPageBytes, kVmPageBytes, PROT_NONE,
+                             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+                             FileDescriptor(), 0)
+                  .status(),
+              IsOk());
+  EXPECT_EQ(ReadFourAt(reinterpret_cast<uint64_t>(first + kVmPageBytes - 2)),
+            "ok 2");
+  EXPECT_THAT(syscalls::munmap(pages, 2 * kVmPageBytes), IsOk());
+}
+
+TEST(ProcessVmReadvFactsTest, NoSuchTaskIsEsrch) {
+  // One above PID_MAX_LIMIT (include/linux/threads.h, 4 * 1024 * 1024 on
+  // 64-bit, Linux v7.3-rc7): no task can have it.
+  constexpr pid_t kNoTask = (4 * 1024 * 1024) + 1;
+  uint32_t value = 0;
+  absl::StatusOr<size_t> n = syscalls::process_vm_readv(
+      kNoTask, std::span<char>(reinterpret_cast<char *>(&value), sizeof(value)),
+      reinterpret_cast<uint64_t>(&value));
+  EXPECT_EQ(StatusToErrno(n.status()), ESRCH) << n.status();
 }
 
 // ---------------------------------------------------------------------------

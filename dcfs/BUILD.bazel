@@ -2082,6 +2082,9 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # A cache filesystem that refuses reads (PreadFailsFor); pread64 is
     # pread under _FILE_OFFSET_BITS=64.
     "-Wl,--wrap=pread64",
+    # F1442: a kernel without CONFIG_CROSS_MEMORY_ATTACH
+    # (ProcessVmReadvErrno).
+    "-Wl,--wrap=process_vm_readv",
     # Step 8.2c: the harness's fake kernel passthrough; ioctl is where
     # FUSE_DEV_IOC_BACKING_OPEN reaches it.
     "-Wl,--wrap=ioctl",
