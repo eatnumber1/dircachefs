@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -54,6 +53,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -148,23 +148,6 @@ absl::StatusOr<Layout> NewLayout(std::string_view name) {
   return l;
 }
 
-// Copies `name` into an ioctl's fixed name field, keeping its last byte the
-// NUL that ends it (the names here are a few bytes long).
-template <typename Args>
-void SetName(Args &args, std::string_view name) {
-  name.copy(args.name, sizeof(args.name) - 1);
-}
-
-// An empty subvolume `name` in the directory `dir`
-// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create, create_subvol).
-absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
-  btrfs_ioctl_vol_args args = {};
-  SetName(args, name);
-  ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
-}
-
 // A read-only snapshot `name` in `dir` of the subvolume at `source`, as
 // SnapRAID 15.3 makes one (`btrfs subvolume snapshot -r`;
 // fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2, BTRFS_SUBVOL_RDONLY).
@@ -180,16 +163,6 @@ absl::Status MakeReadOnlySnapshot(std::string_view source, std::string_view dir,
   return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
                                                 {.args = args, .named = from})
       .status();
-}
-
-// Deletes the subvolume `name` in the directory `dir`
-// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_destroy).
-absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
-  btrfs_ioctl_vol_args args = {};
-  SetName(args, name);
-  ASSIGN_OR_RETURN(FileDescriptor at,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
 }
 
 // Layout (a): SOURCE is the whole btrfs of vdb, holding files and the
@@ -705,73 +678,6 @@ absl::Status Bind(const Layout &l) {
 absl::Status Unbind(const Layout &l) {
   RETURN_IF_ERROR(BackingUmount2(l.BindTarget(), 0));
   return BackingUmount2(absl::StrCat(l.cached, "/", kIgnoredSubvolume), 0);
-}
-
-int64_t Occurrences(std::string_view text, std::string_view what) {
-  int64_t n = 0;
-  for (size_t at = text.find(what); at != std::string_view::npos;
-       at = text.find(what, at + what.size())) {
-    ++n;
-  }
-  return n;
-}
-
-constexpr std::string_view kOutOfBand = "out-of-band change";
-
-// The log of a daemon that met nothing it takes for a change behind its back.
-void ExpectNoOutOfBandChange(std::string_view log) {
-  EXPECT_THAT(ErrorLines(log), IsEmpty());
-  EXPECT_THAT(log, Not(HasSubstr(kOutOfBand)));
-}
-
-// The tree id of the subvolume whose root `path` is
-// (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info).
-absl::StatusOr<uint64_t> TreeIdOf(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor root,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
-  btrfs_ioctl_get_subvol_info_args info = {};
-  RETURN_IF_ERROR(
-      BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info).status());
-  return info.treeid;
-}
-
-// What daemon `pid` holds descriptors on, as dcfs's pins of stubs: the
-// subvolume roots among them (inode 256: kernel_facts_btrfs_subvol_test:
-// ASubvolumeRootIsInode256OnADeviceOfItsOwn), each by its /proc/PID/fd
-// link, which opens the object the descriptor is on, a deleted one too. A
-// descriptor dcfs closes during the walk is skipped (ENOENT).
-struct HeldRoots {
-  absl::flat_hash_set<uint64_t> tree_ids;  // of the live subvolumes
-  int deleted = 0;  // roots of deleted subvolumes (link "... (deleted)")
-};
-
-absl::StatusOr<HeldRoots> HeldRootsOf(pid_t pid) {
-  HeldRoots held;
-  std::string fds = absl::StrCat("/proc/", pid, "/fd");
-  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
-  for (const std::string &fd : names) {
-    std::string link = absl::StrCat(fds, "/", fd);
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), link);
-    if (!st.ok() && StatusToErrno(st.status()) == ENOENT) continue;
-    RETURN_IF_ERROR(st.status());
-    if (!S_ISDIR(st->st_mode) || st->st_ino != BTRFS_FIRST_FREE_OBJECTID) {
-      continue;
-    }
-    // A deleted root has no tree id to ask for (GET_SUBVOL_INFO is ENOENT)
-    // and a device of 0, and its link ends so (fs/d_path.c:d_path, Linux
-    // v6.18: an unlinked dentry's path).
-    ASSIGN_OR_RETURN(std::string target, syscalls::readlink(link));
-    if (absl::EndsWith(target, " (deleted)")) {
-      ++held.deleted;
-      continue;
-    }
-    // ENOTTY: inode 256 of a filesystem that is not btrfs.
-    absl::StatusOr<uint64_t> tree_id = TreeIdOf(link);
-    if (!tree_id.ok() && StatusToErrno(tree_id.status()) == ENOTTY) continue;
-    RETURN_IF_ERROR(tree_id.status());
-    held.tree_ids.insert(*tree_id);
-  }
-  return held;
 }
 
 // How kSnapshotDirectory came to be, which SnapRAID's first sync would make

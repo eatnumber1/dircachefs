@@ -49,6 +49,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
+#include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/nfs_server.h"
 
 namespace dcfs {
@@ -466,15 +467,6 @@ absl::Status PreviousEndWas(int boot) {
 // `stable.retiring`, `pending` to `stable`, `scan` to `pending`; and
 // `stable.retiring` deleted (btrfs_ioctl_snap_destroy). What it deleted: the
 // tree id of that subvolume, if there was one.
-absl::StatusOr<uint64_t> TreeIdOf(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor root,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
-  btrfs_ioctl_get_subvol_info_args info = {};
-  RETURN_IF_ERROR(
-      BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info).status());
-  return info.treeid;
-}
-
 absl::StatusOr<std::optional<uint64_t>> SyncNatively() {
   std::string dir = Join(kPool, kSnapshots);
   auto in = [&](std::string_view name) { return Join(dir, name); };
@@ -595,15 +587,6 @@ absl::StatusOr<std::string> Journal(std::string_view tag,
     argv.emplace_back(tag);
   }
   return RunCapture(argv);
-}
-
-int64_t Occurrences(std::string_view text, std::string_view what) {
-  int64_t n = 0;
-  for (size_t at = text.find(what); at != std::string_view::npos;
-       at = text.find(what, at + what.size())) {
-    ++n;
-  }
-  return n;
 }
 
 // systemd checked each mountpoint bind's mount point before mounting it

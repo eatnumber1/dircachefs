@@ -626,6 +626,10 @@
 //test/qemu:sibylfs_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:sibylfs_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sibylfs_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:snapraid_layout_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:snapraid_layout_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:snapraid_layout_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:snapraid_layout_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:snapraid_smoke_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_declined_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sparse_copy_declined_test_btrfs | module_overlay | the modules bundle has overlay

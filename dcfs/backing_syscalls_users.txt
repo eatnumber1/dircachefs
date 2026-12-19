@@ -100,6 +100,8 @@
 //bench:dcfs_bench
 //dcfs:main_static_checked
 //test/qemu:deployment_systemd
+//test/qemu:deployment_checks
+//test/qemu:snapraid_layout_test_bin
 //test/qemu:deployment_test_btrfs_bin
 //test/qemu:deployment_test_ext4_bin
 //test/qemu:deployment_test_xfs_bin

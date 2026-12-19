@@ -3321,6 +3321,28 @@ qemu_cc_test(
     ],
 )
 
+# What the deployment tests share (guest/deployment_checks.h): subvolumes, the
+# roots a daemon holds, and a log's out-of-band lines.
+cc_library(
+    name = "deployment_checks",
+    testonly = 1,
+    srcs = ["guest/deployment_checks.cc"],
+    hdrs = ["guest/deployment_checks.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:error_lines",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # russ's layouts under the clone of SOURCE (guest/deployment_test.cc; the
 # plan's layouts (a) and (b)): (b) dcfs over a directory of vdb, vdc mounted
 # below it, and vdc's mount bound over the same name in the dcfs mount; (a), on
@@ -3350,6 +3372,7 @@ qemu_cc_test(
     mem = MEM_BIG_MODULES,
     deps = [
         ":daemon_costs",
+        ":deployment_checks",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -3358,7 +3381,6 @@ qemu_cc_test(
         "//dcfs/testonly:error_lines",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
-        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -3369,6 +3391,48 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# SnapRAID v15.2 over two btrfs data disks that dcfs serves with
+# dcfs.mountpoints, and a parity disk, in the layout of russ's file server
+# (guest/snapraid_layout_test.cc; row F1613): sync, scrub, diff and status on
+# the raw paths with snapshots, touch and fix on the dcfs paths.
+qemu_cc_test(
+    name = "snapraid_layout_test",
+    size = "small",
+    srcs = ["guest/snapraid_layout_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [
+        ("vdb", "btrfs", "320M"),
+        # Behind the virtio-scsi controller: a microvm guest has four
+        # virtio-mmio slots, and the filler, the controller and the coverage
+        # disk take three with vdb.
+        ("sda", "btrfs", "320M"),
+        ("sdb", "ext4", "64M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    snapraid = True,
+    deps = [
+        ":daemon_costs",
+        ":deployment_checks",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/hash",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # btrfs subvolumes below SOURCE through dcfs (guest/subvolume_test.cc; the
 # plan's slice S5a): stubs with an identity derived from the subvolume, the
@@ -3799,6 +3863,7 @@ cc_binary(
     linkstatic = True,
     visibility = ["//third_party/debian:__pkg__"],
     deps = [
+        ":deployment_checks",
         ":nfs_server",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
