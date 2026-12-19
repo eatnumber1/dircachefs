@@ -8,7 +8,6 @@ section: 5
 order: 45
 layout: bullet
 title: Python: with, finally or catch-all release
-slice: [errors]
 index: code
 index_order: 216
 index_text: In Python a function releases what it acquired in a `with`, a `finally`, or a handler that catches everything and re-raises; a release that only `except Exception` or a narrower handler reaches is a finding (Main's reading of russ's "Add the rule", 2026-11-18, message 677).

@@ -2,7 +2,7 @@
 id: rule-no-timers
 kind: local
 mechanized: none
-audience: [author, style-review, rules]
+audience: [author, style-review]
 strength: rule
 section: 1.11
 order: 10
@@ -10,7 +10,7 @@ layout: block
 title: No timers
 index: code
 index_order: 220
-index_text: No timers in the codebase (russ, 2026-10-09: "Timers are inherently brittle."): wait on the event. In Church's reading (2026-11-20, row F1184), a periodic job is a timer and runs only what cannot signal; the dashboard's timer is on the quota meter reading, and what follows from it, the dashboard refresh among them, is chained off its completion (russ, 2026-11-20: "the timer should be on the thing that cannot refresh: the meter reading").
+index_text: No timers in the codebase (russ, 2026-10-09: "Timers are inherently brittle."): wait on the event.
 ---
 
 russ, 2026-10-09, on the restart race: "I don't like timers in our code.
@@ -26,26 +26,6 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   Ctrl-C, systemd killing the helper); it never ends because a number of
   seconds went by. A slow machine then makes everything slower and nothing
   wrong.
-- (Church's reading of russ's words below, 2026-11-20, not his words, the
-  headline included:) **A periodic job is a timer, so it runs only what
-  cannot signal.** This holds for every periodic job: a wait checked on
-  each run of a periodic job ends when the job next runs, not when the
-  thing happens, so piling a wait on one is a timer like any other. The
-  dashboard's periodic job, for example, is on the thing that cannot
-  signal, the quota meter reading; whatever follows from it, the
-  dashboard refresh among them, is chained off its completion. A wait
-  whose cause can signal is woken by that event: a screening's completion
-  wakes what waits on it (russ, 2026-11-20: "For a while now I've been
-  letting you cheat the no timers rule by piling things on the dashboard
-  refresh. Time to stop that. Screening completion is an event, but
-  you've been ignoring that event and waiting for a timer. A direct rule
-  violation."; and then: "One adjustment: the timer should be on the
-  thing that cannot refresh: the meter reading. The dashboard doesn't
-  need a timer since the meter reading can signal once complete"). A
-  check that every periodic job runs only what cannot signal is row
-  F1189 of `docs/plan/followups/`; the Mechanically bullet below names
-  it once it lands, and `mechanized:` stays `none`, since it covers this
-  bullet only (`tools/rules_gen.py`).
 - **A timeout is permitted only where the thing waited for cannot signal**, and
   then it is named and justified in a comment: say what cannot signal and what
   the duration is a bound on. In the daemon each use is an `allow` line of

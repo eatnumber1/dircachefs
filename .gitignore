@@ -17,6 +17,5 @@ __pycache__/
 /*.local.md
 # Lane clones for agents (docs/plan/process.md).
 /lanes/
-# A lane's private downloads, logs and TMPDIR
-# (docs/rules/process/worker-readable-scratch.md).
+# A lane's private downloads, logs and TMPDIR.
 /.review/

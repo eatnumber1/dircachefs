@@ -8,7 +8,6 @@ section: 1.10a
 order: 10
 layout: block
 title: Every branch names its reachable cause
-slice: [errors, facts]
 index: code
 index_order: 270
 index_text: Every branch names its reachable cause, and code nothing uses any more, including rows and text that agents read, is deleted, not kept for history (russ, 2026-10-10 and 2026-11-20).

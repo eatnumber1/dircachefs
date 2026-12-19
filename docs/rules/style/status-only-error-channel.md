@@ -8,7 +8,6 @@ section: 1.6
 order: 30
 layout: block
 title: Status is the only error channel
-slice: [errors]
 index: style
 index_order: 350
 index_with: error-handling-one-page

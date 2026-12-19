@@ -2,7 +2,7 @@
 id: rule-mechanize-rules
 kind: local
 mechanized: none
-audience: [author, style-review, rules]
+audience: [author, style-review]
 strength: rule
 section: 1.1
 order: 140

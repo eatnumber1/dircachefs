@@ -8,7 +8,6 @@ section: 7
 order: 60
 layout: bullet
 title: Commit body
-slice: [evidence]
 index: style
 index_order: 690
 index_with: commit-subject

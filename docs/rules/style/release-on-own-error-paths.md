@@ -8,7 +8,6 @@ section: 1.6a
 order: 55
 layout: bullet
 title: Release on a function's own error paths
-slice: [errors]
 index: code
 index_order: 215
 index_text: A function that acquires a resource releases it on its own error paths (russ, 2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is Main's reading, message 677); a fault that only today's callers mask is still a finding (Main's reading, message 677).

@@ -8,7 +8,6 @@ section: 5
 order: 30
 layout: bullet
 title: Python tests
-slice: [tests]
 index: style
 index_order: 1060
 index_with: adl-hooks-hidden-friends
