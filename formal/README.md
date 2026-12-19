@@ -3024,7 +3024,7 @@ By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
 |---|---|---|
 | `bF` | F's permission state on the backing filesystem: `w` (its mode bits and ACL let the caller write), `imm`, `app` (`FS_IMMUTABLE_FL`, `FS_APPEND_FL`) | the backing file |
 | `cF` | dcfs's cached attributes of F: `valid`, and `w` | `inodes.attrs_valid`, the cached mode and owner |
-| `kAttr` | the kernel's cached attributes of F (model-only: no event observes them) | the FUSE inode's attributes, for `--attr_timeout_sec` |
+| `kAttr` | the kernel's cached attributes of F (model-only: no event observes them) | the FUSE inode's attributes, kept until dropped (`kKernelCacheTimeout` is infinite) |
 | `sfd` | F's shared backing fd: none, `"rw"` (opened `O_RDWR`) or `"ro"`; `chg` is only for `BugRecheckOnlyIfChanged` | `DirCacheFS::BackingFile::fd`, `writable` |
 | `wfd` | the write fd beside a read-only shared fd: none, `"plain"`, `"append"` | `BackingFile::write_fd`, `write_fd_appends` |
 | `hs` | dcfs's open handles of F: mode (`"r"`, `"w"`, `"wa"`: with `O_APPEND`), and whether the backing filesystem's flags (`fl`) and mode (`ml`) allowed it when it was granted | `open_files_` |
@@ -3040,7 +3040,7 @@ By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
 | `Getattr` | A GETATTR when the kernel has nothing cached | `Getattr`, `FreshAttr` |
 | `Chmod(v)` | A chmod through dcfs (refused by the backing filesystem on an immutable or append-only file); the reply goes into the kernel's cache | `Setattr` |
 | `SetFlags(imm, app)` | `FS_IOC_SETFLAGS` of F through dcfs | `Ioctl` |
-| `Expire`, `EvictF`, `EvictD(x)` | The kernel's attribute timeout passes; dcfs forgets F's attributes or a name's answer | `InvalidateInode` |
+| `Expire`, `EvictF`, `EvictD(x)` | The kernel drops F's attributes (an eviction; no timeout ends, and nothing makes it happen: `Spec` has no fairness); dcfs forgets F's attributes or a name's answer | `InvalidateInode` |
 | `DirStep(x)`, `ListD` | A lookup of an unknown name (a probe), a create or unlink through dcfs, a complete listing | `ResolveName`, `CreateChild`, `RemoveChild`, `PopulateDirectory` |
 | `DirChange(v)` | `FS_IOC_SETFLAGS` of D changing `FS_CASEFOLD_FL`: refused by dcfs (EOPNOTSUPP), so it happens only with `BugCasefoldPassedThrough` | `Ioctl` (step 23.7) |
 | `OutOfBandChange` | If `OutOfBand`: any change of F's mode and flags, or `chattr +F`/`-F` of an empty D, behind dcfs's back | |
@@ -4911,7 +4911,7 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 |---|---|---|---|
 | `Lookup(n)` | LOOKUP when the kernel has no unexpired dentry: the entry (a negative one for its timeout) and the attributes installed | `dir.c`: `fuse_lookup`, `fuse_dentry_revalidate` | `Lookup`, `EntryFor`, `AttrTimeoutFor` |
 | `Getattr(i)`; with `getattr_race`, `GetattrSend(i)` and `GetattrInstall` | GETATTR of an inode whose stat needs dcfs: in one step, or dcfs's reply and, later, the install, skipped if `attr_version` moved | `dir.c:fuse_do_getattr`, `inode.c:fuse_change_attributes` | `Getattr` |
-| `ExpireEntry`, `ExpireAttrs` | a timeout ends, only with `Expires` | `fuse_dentry_time`, `i_time` | `--entry_timeout_sec`, `--attr_timeout_sec` |
+| `ExpireEntry`, `ExpireAttrs` | a timeout ends, only with `Expires` | `fuse_dentry_time`, `i_time` | none: `kKernelCacheTimeout` is infinite |
 | `Evict(n)` | the kernel drops an unused dentry | the dcache's shrinker | `Forget` |
 | `Create(n, o)` | the kernel instantiates the reply and marks D's modify fields | `dir.c`: `create_new_entry`, `fuse_dir_changed` | `CreateChild` |
 | `CreateFails(n, o)` | with `create_error` or `create_eexist`: the backing made the object, the reply is an error; the kernel drops its negative dentry on EEXIST only, and marks nothing of D's | `dir.c`: `create_new_entry`, `fuse_atomic_open` | `RecordNewChild`, `CreatedButNotCompleted` |
@@ -5078,7 +5078,7 @@ empty, so no element of either is special).
 | Configuration | Test | Checks | States | Depth |
 |---|---|---|---|---|
 | `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 3 min 2 s) | the code as it is, every fix, against every gap: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 3,393,029 | 32 |
-| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes | 1,532,034 | 26 |
+| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes: dcfs sends no finite timeout but zero (`kKernelCacheTimeout`), so this shows only that no fix needs the cache to be kept | 1,532,034 | 26 |
 
 Before kcache-drops the two had no gaps and no fixes (817,632 and 283,685
 states), and `MC_kcache_fixed.cfg` checked the fixes against the gaps at 2

@@ -183,8 +183,8 @@ Decision == IF kAttr.valid THEN kAttr.w ELSE Served
 \* After a GETATTR (made when the kernel has nothing cached): dcfs records
 \* what a fresh statx read (a fill), except while F is open for writing
 \* (open_for_write keeps the attributes unknown); the kernel keeps the
-\* answer for the attribute timeout, except while F is open for writing
-\* (the timeout is 0 then: AttrTimeoutFor).
+\* answer until something drops it (Expire), except while F is open for
+\* writing (the timeout is 0 then: AttrTimeoutFor).
 CacheAfterAsk ==
     IF ~kAttr.valid /\ ~cF.valid /\ Writers = {} THEN Known(bF.w) ELSE cF
 KernelAfterAsk ==
@@ -291,8 +291,8 @@ GetattrF ==
     /\ UNCHANGED <<sfd, wfd, hs, lastOpen, writeErr>>
 
 \* A chmod through dcfs (DirCacheFS::Setattr: phase 1, the syscall, a
-\* refresh); the reply's attributes go into the kernel's cache, for the
-\* attribute timeout (0 while F is open for writing). The backing
+\* refresh); the reply's attributes go into the kernel's cache (with a
+\* zero timeout while F is open for writing). The backing
 \* filesystem refuses a mode change of an immutable or append-only file.
 ChmodF(v) ==
     /\ ~bF.imm /\ ~bF.app
@@ -392,7 +392,9 @@ SetFlags(imm, app) ==
     /\ <<imm, app>> # <<bF.imm, bF.app>>
     /\ Change /\ SetFlagsF(imm, app) /\ UNCHANGED dirVars
 
-\* The kernel's attribute timeout passes.
+\* The kernel drops F's attributes (its inode evicted: memory pressure,
+\* drop_caches). No timeout ends: dcfs's is infinite but while F is open
+\* for writing (kKernelCacheTimeout, DirCacheFS::AttrTimeoutFor).
 Expire ==
     /\ kAttr.valid /\ kAttr' = Unknown
     /\ UNCHANGED <<bF, cF, sfd, wfd, hs, lastOpen, writeErr, dirVars, changes>>
@@ -430,8 +432,9 @@ Next ==
     \/ \E v \in BOOLEAN : DirChange(v)
     \/ OutOfBandChange
 
-\* The kernel's attribute timeouts do expire.
-Spec == Init /\ [][Next]_vars /\ WF_vars(Expire)
+\* No fairness: the kernel need never drop what it cached, as with dcfs's
+\* infinite attribute timeout, so no property may rest on an expiry.
+Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 (* Properties.                                                             *)
