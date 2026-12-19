@@ -9258,6 +9258,8 @@ cc_binary(
         ":environment_of_this_process",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

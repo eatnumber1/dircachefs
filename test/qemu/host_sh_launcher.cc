@@ -9,13 +9,18 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -29,6 +34,56 @@ constexpr size_t kShebangOverhead = 5;  // The two bytes of the marker and /sh.
 int Fail(const std::string &message, int code) {
   (void)std::fprintf(stderr, "host_sh_launcher: %s\n", message.c_str());
   return code;
+}
+
+// The names in `directory` that host_tools did not declare there: anything
+// but APPLETS, a name it lists, and a NAME.cfg beside a listed name. Bazel
+// does not remove an output an earlier build declared, so a real tools
+// directory may keep an applet that is no longer one.
+absl::StatusOr<std::vector<std::string>> Undeclared(
+    const std::string &directory) {
+  absl::StatusOr<std::string> listed =
+      dcfs::ReadFileToString(absl::StrCat(directory, "/APPLETS"));
+  if (!listed.ok()) return listed.status();
+  absl::flat_hash_set<std::string> declared = {"APPLETS"};
+  for (std::string_view name :
+       absl::StrSplit(*listed, '\n', absl::SkipEmpty())) {
+    declared.insert(std::string(name));
+    declared.insert(absl::StrCat(name, ".cfg"));
+  }
+  absl::StatusOr<std::vector<std::string>> names =
+      dcfs::ListDirectory(directory);
+  if (!names.ok()) return names.status();
+  std::vector<std::string> undeclared;
+  for (const std::string &name : *names) {
+    if (!declared.contains(name)) undeclared.push_back(name);
+  }
+  return undeclared;
+}
+
+// The directory of the real path of `tools`, the one the staged links name,
+// for when the staged directory is too long for a #! line: refused when it
+// holds anything host_tools did not declare, and when `tools` has no real
+// path (the refusal then names both).
+absl::StatusOr<std::string> RealDirectory(const std::string &tools,
+                                          const std::string &staged) {
+  absl::StatusOr<std::string> real = dcfs::syscalls::realpath(tools);
+  if (!real.ok()) {
+    return absl::FailedPreconditionError(absl::StrCat(
+        "the tools directory is too long for a #! line: ", staged,
+        "; and its real path is not known: ", real.status().ToString()));
+  }
+  std::string directory = real->substr(0, real->rfind('/'));
+  absl::StatusOr<std::vector<std::string>> undeclared = Undeclared(directory);
+  if (!undeclared.ok()) return undeclared.status();
+  if (!undeclared->empty()) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("the tools directory ", directory,
+                     " holds names APPLETS does not declare: ",
+                     absl::StrJoin(*undeclared, " "),
+                     "; fix: bazel clean, which removes them"));
+  }
+  return directory;
 }
 
 }  // namespace
@@ -58,8 +113,9 @@ int main(int argc, char **argv) {
   // linux/binfmts.h) bytes. A sandbox stages the tools as links under its own,
   // longer directory; the directory the files are in is then the one used.
   if (directory.size() + kShebangOverhead > kShebangLimit) {
-    absl::StatusOr<std::string> real = dcfs::syscalls::realpath(*tools);
-    if (real.ok()) directory = real->substr(0, real->rfind('/'));
+    absl::StatusOr<std::string> real = RealDirectory(*tools, directory);
+    if (!real.ok()) return Fail(absl::StrCat(real.status()), kUsageExit);
+    directory = *std::move(real);
   }
   if (directory.size() + kShebangOverhead > kShebangLimit) {
     return Fail("the tools directory is too long for a #! line: " + directory,

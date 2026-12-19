@@ -140,6 +140,54 @@ TEST(HostShLauncher, ALongStagedToolsPathRunsFromTheRealDirectory) {
   EXPECT_EQ(outcome.output, real->substr(0, real->rfind('/')) + "\n");
 }
 
+// A real directory that holds a name APPLETS does not declare (a link an
+// earlier build of host_tools left: Bazel does not remove an output no longer
+// declared) is refused, not put on PATH, where that name would run.
+TEST(HostShLauncher, ARealDirectoryWithAnUndeclaredNameIsRefused) {
+  absl::StatusOr<std::string> sh = syscalls::realpath(ToolsDirectory() + "/sh");
+  ASSERT_TRUE(sh.ok()) << sh.status();
+  absl::StatusOr<std::string> real = ScriptNewDirectory("real_tools");
+  ASSERT_TRUE(real.ok()) << real.status();
+  ASSERT_TRUE(ScriptWriteFile(*real + "/APPLETS", "sh\n").ok());
+  ASSERT_TRUE(syscalls::symlink(*sh, *real + "/sh").ok());
+  ASSERT_TRUE(syscalls::symlink(*sh, *real + "/od").ok());
+  absl::StatusOr<std::string> staged = ScriptNewDirectory("staged_stale");
+  ASSERT_TRUE(staged.ok()) << staged.status();
+  std::string deep = *staged;
+  while (deep.size() <= kShebangLimit) {
+    absl::StrAppend(&deep, "/", std::string(kStagedPartLength, 'd'));
+    ASSERT_TRUE(syscalls::mkdir(deep, 0755).ok()) << deep;
+  }
+  std::string applets = absl::StrCat(deep, "/APPLETS");
+  ASSERT_TRUE(syscalls::symlink(*real + "/APPLETS", applets).ok());
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, applets);
+  EXPECT_EQ(outcome.exit_code, kRefused) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("names APPLETS does not declare: od;"));
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
+}
+
+// A staged link to a file whose directory holds no APPLETS is not a tools
+// directory: the launcher refuses, naming the file it could not read.
+TEST(HostShLauncher, ARealDirectoryWithoutAppletsIsRefused) {
+  absl::StatusOr<std::string> real = ScriptNewDirectory("no_applets");
+  ASSERT_TRUE(real.ok()) << real.status();
+  ASSERT_TRUE(ScriptWriteFile(*real + "/OTHER", "sh\n").ok());
+  absl::StatusOr<std::string> staged = ScriptNewDirectory("staged_none");
+  ASSERT_TRUE(staged.ok()) << staged.status();
+  std::string deep = *staged;
+  while (deep.size() <= kShebangLimit) {
+    absl::StrAppend(&deep, "/", std::string(kStagedPartLength, 'd'));
+    ASSERT_TRUE(syscalls::mkdir(deep, 0755).ok()) << deep;
+  }
+  std::string applets = absl::StrCat(deep, "/APPLETS");
+  ASSERT_TRUE(syscalls::symlink(*real + "/OTHER", applets).ok());
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, applets);
+  EXPECT_EQ(outcome.exit_code, kRefused) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr(*real + "/APPLETS"));
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
+}
+
 TEST(HostShLauncher, ArgumentsReachTheScript) {
   ScriptOutcome outcome =
       RunLauncher("echo \"$#:$1:$2\"\n", {"a b", "c"}, RelativeTools());
