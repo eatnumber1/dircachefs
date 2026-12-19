@@ -3191,9 +3191,8 @@ test_suite(
     ],
 )
 
-# The modules and configurations of every run, as runfiles. Testonly: the
-# journals of the C++ foreman's tests are among them, which are the outputs of
-# testonly genrules, and Bazel refuses a non-test target to depend on those.
+# The modules and configurations of every run, as runfiles. Testonly, so that
+# no non-test target depends on it.
 filegroup(
     name = "model_files",
     testonly = True,

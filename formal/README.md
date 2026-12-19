@@ -79,11 +79,10 @@ Contents:
 21. [The instance model](#the-instance-model)
 22. [The pinned subvolume roots model](#the-pinned-subvolume-roots-model)
 23. [The kernel cache model](#the-kernel-cache-model)
-24. [The foreman model](#the-foreman-model)
-25. [The merge gate model](#the-merge-gate-model)
+24. [The merge gate model](#the-merge-gate-model)
     ([the combined merge gate model](#the-combined-merge-gate-model))
-26. [The allocator model](README-allocator.md)
-27. [The lane-containment model](README-lane-containment.md)
+25. [The allocator model](README-allocator.md)
+26. [The lane-containment model](README-lane-containment.md)
 28. [The flight-recorder model](README-flight-recorder.md)
 29. [The land-hold model](README-land-hold.md)
 30. [The land-lock model](README-land-lock.md)
@@ -5110,22 +5109,6 @@ class, a second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_create_eexist` | gap 3b, every fix but `error_paths` (before kcache-drops) | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
 | `known_bugs/kcache_setattr_error` | gap 3c, every fix but `error_paths` (before kcache-drops) | 4: lookup, create, a setattr that fails after changing the size |
 | `known_bugs/kcache_map_store_after_close` | gap 4, every fix but `unknown_until_forget` (before 26.40b) | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
-
-## The foreman model
-
-The separate [foreman lifecycle contract](README-foreman.md) checks lane and
-branch safety, child cleanup, detached handoff, acknowledged notices, quota
-self-resume, and lifecycle liveness. Its trace fixtures are not production
-traces.
-
-## The foreman inbox model
-
-The [foreman inbox model](README-foreman-inbox.md) is the design of a
-persistent coordinator's message path, written before its code: a send names
-its message from a counter under a sequence lock only senders take, links it
-into the recipient's inbox and tries the session lock without waiting, and a
-drainer that holds the lock reads the messages in turns, acks them at the read
-and lists again after its release.
 
 ## The merge gate model
 
