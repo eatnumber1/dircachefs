@@ -146,11 +146,11 @@ and every eviction as a `FORGET`, as in a run that never stopped.
   interrupt mark, and a fatal signal takes the request back (`-EINTR`): the
   caller can be killed.
 - After the daemon read it (`FR_SENT`, on a processing list), the waits are
-  first interruptible (a signal queues a `FUSE_INTERRUPT`), then killable,
-  and then, for a request already in userspace, `wait_event(req->waitq,
-  test_bit(FR_FINISHED, ...))`: **uninterruptible**. A caller whose request
-  the dead daemon read sits in state D, unkillable, until a reply, a
-  resend and a reply, or an abort.
+  first interruptible (a signal queues a `FUSE_INTERRUPT`), then killable, and
+  then, for a request already in userspace,
+  `wait_event(req->waitq, test_bit(FR_FINISHED, ...))`: **uninterruptible**. A
+  caller whose request the dead daemon read sits in state D, unkillable, until a
+  reply, a resend and a reply, or an abort.
 - Background requests (`RELEASE`, readahead) block no caller; synchronous
   ones that arrive during the gap (`LOOKUP`, `GETATTR`, `FLUSH` at each
   `close(2)` of a dcfs file) wait pending, killably, for the new daemon.
@@ -344,14 +344,13 @@ These are the invariants the code must keep; each is a model property
 **The systemd fd store.** Facts (systemd.service(5), systemd 255;
 `src/core/service.c`):
 
-- `FileDescriptorStoreMax=N` (default 0, meaning no store) lets the main
-  process store descriptors with `sd_pid_notify_with_fds(...,
-  "FDSTORE=1\nFDNAME=...")`; `FDSTOREREMOVE=1` with `FDNAME=` drops them.
-  They come back to the next main process as `LISTEN_FDS` and
-  `LISTEN_FDNAMES` (`sd_listen_fds_with_names`). A duplicate of a stored
-  file is suppressed (`same_fd`), and a store beyond `N` closes the extra
-  descriptor with a warning in the journal and **no reply to the
-  service** (`service_add_fd_store_set`, `-EXFULL`): the daemon must count
+- `FileDescriptorStoreMax=N` (default 0, meaning no store) lets the main process
+  store descriptors with `sd_pid_notify_with_fds(..., "FDSTORE=1\nFDNAME=...")`;
+  `FDSTOREREMOVE=1` with `FDNAME=` drops them. They come back to the next main
+  process as `LISTEN_FDS` and `LISTEN_FDNAMES` (`sd_listen_fds_with_names`). A
+  duplicate of a stored file is suppressed (`same_fd`), and a store beyond `N`
+  closes the extra descriptor with a warning in the journal and **no reply to
+  the service** (`service_add_fd_store_set`, `-EXFULL`): the daemon must count
   its own stored descriptors against `$FDSTORE`.
 - `FileDescriptorStorePreserve=` (systemd 254): `restart` (the default)
   keeps the store "as long as the unit is neither inactive nor failed, or
@@ -502,7 +501,7 @@ code (section 11).
   `EndAdopted`, `adopted_`, `adopted_watch_`, `watched_`,
   `adopted_closes_`, `scan_done_`, `scan_`, the closes sets,
   `Context::adopted`, and `SessionLoop`'s extra descriptors for them.
-- The `held_mounts` table (`dcfs/schema.sql:325`) and its statements.
+- The `held_mounts` table (`dcfs/schema.sql:held_mounts`) and its statements.
 - In the model: `dcfs_steps.tla`'s `Adopt`, `AdoptNothing`, `DeadWrite`,
   `DeadClose`; `dcfs_atime.tla`'s `ScanSeesNoHolder`;
   `formal/limitations/scan_misses_a_holder`,
@@ -562,12 +561,11 @@ already resolves by handle, which suggests it is; to be checked against
 
 ## 7. When the connection really dies
 
-The handover does not cover: the keeper killed (`SIGKILL` by an admin, or
-OOM despite -1000), the fd store released (a failed unit, `systemctl
-stop` with a crashed daemon), a kernel request timeout (2.1), an admin's
-`abort` or `umount -f`, and a keeper that gives up after repeated failed
-takeovers. In each the kernel aborts the connection while files may stay
-open, as today.
+The handover does not cover: the keeper killed (`SIGKILL` by an admin, or OOM
+despite -1000), the fd store released (a failed unit, `systemctl stop` with a
+crashed daemon), a kernel request timeout (2.1), an admin's `abort` or
+`umount -f`, and a keeper that gives up after repeated failed takeovers. In each
+the kernel aborts the connection while files may stay open, as today.
 
 Today's answer is the adoption scan. The store makes a better one
 possible, with no `/proc` and no misses: the store names every fh of the

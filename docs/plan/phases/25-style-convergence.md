@@ -1548,6 +1548,12 @@ alternative as a model constant and compares both designs on spin-ups (a
 getattr after a read; after a power loss) and on staleness (no clean row
 behind the backing's atime after a power loss).
 
+russ chose it (2026-12-19): "Yes" to "access time unknown on read"; and for the
+crash hole the model found (a reader's close lost while dcfs was down), recovery
+delivers the missed close late: "Effectively, reconstruct as much state as
+possible after a crash." The model is on branch simplify-held-attrs-model-wip
+(held_inodes, LateClose).
+
 Follow-ups the model drives:
 
 - README.md's limitations: on a backing mounted with atime or relatime,

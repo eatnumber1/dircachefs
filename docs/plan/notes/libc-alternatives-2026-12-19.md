@@ -22,16 +22,17 @@ marked **unverified** were not checked. Two evidence caveats:
 ## Summary
 
 1. **Cheapest fix: stop shipping the static glibc.** `//dcfs:main` is already
-   dynamic against the host's glibc, and the ledger already says dynamic LGPL
-   is not a violation (`docs/rules/licenses/gpl-no-linking.md:81-83`). Only
-   `main_static` and three helpers are static. `main_static` exists for the
-   QEMU initramfs, which has no loader (`dcfs/BUILD.bazel:3025-3033`), and for the README's "easiest to install"
-   line (`README.md:171-177`). The tests can keep a static dcfs only if it
-   has a non-LGPL libc, or run dcfs dynamically in the guest, which
-   `qemu_cc_test.bzl` and `mkinitramfs.sh` already do under ASan/UBSan
-   (`test/qemu/BUILD.bazel:129-134`). So a "ship `main`, stop shipping
-   `main_static`" change closes F438 for the shipped binaries at near-zero
-   cost, plus a guest-side decision for the test binaries.
+   dynamic against the host's glibc, and the ledger already says dynamic LGPL is
+   not a violation
+   (`docs/rules/licenses/gpl-no-linking.md:rule-gpl-no-linking`). Only
+   `main_static` and three helpers are static. `main_static` exists for the QEMU
+   initramfs, which has no loader (`dcfs/BUILD.bazel:main_static`), and for the
+   README's "easiest to install" line (`README.md:building`). The tests can keep
+   a static dcfs only if it has a non-LGPL libc, or run dcfs dynamically in the
+   guest, which `qemu_cc_test.bzl` and `mkinitramfs.sh` already do under
+   ASan/UBSan (`test/qemu/BUILD.bazel:sanitizer`). So a "ship `main`, stop
+   shipping `main_static`" change closes F438 for the shipped binaries at
+   near-zero cost, plus a guest-side decision for the test binaries.
 2. **llvm-libc cannot serve dcfs today.** Against current main it still lacks
    `setfsuid`, `setfsgid`, `pthread_attr_setsigmask_np`, `strerrorname_np`,
    `name_to_handle_at`/`open_by_handle_at`, `signalfd`, `removexattr`,
@@ -54,25 +55,27 @@ marked **unverified** were not checked. Two evidence caveats:
 
 ### Where each binary stands
 
-- `//dcfs:main`: dynamic; `NEEDED` libm, libc, ld-linux
-  (`readelf -d` of the old build). The old build needs `GLIBC_2.38`
-  (`nm -D -u`), so it will not run on a Debian 12 host (glibc 2.36). The
-  build links the sysroot's glibc 2.41 headers
-  (`docs/licenses.md:77-82`, `third_party/llvm/README.md:96-103`).
+- `//dcfs:main`: dynamic; `NEEDED` libm, libc, ld-linux (`readelf -d` of the old
+  build). The old build needs `GLIBC_2.38` (`nm -D -u`), so it will not run on a
+  Debian 12 host (glibc 2.36). The build links the sysroot's glibc 2.41 headers
+  (`docs/licenses.md:how-dcfs-is-linked-evidence`,
+  `third_party/llvm/README.md:pin`).
 - `//dcfs:main_static`: `fully_static_link`, sysroot `libc.a`
-  (`dcfs/BUILD.bazel:3035-3050`, `docs/licenses.md:79-82`). The ledger rows:
+  (`dcfs/BUILD.bazel:main_static`,
+  `docs/licenses.md:how-dcfs-is-linked-evidence`). The ledger rows:
   `tools/licenses_violations.txt` lines for `main_static`, `pressure_probe`,
-  `handle_helper`, `casefold_helper` (glibc, F438). `docs/licenses.md:100`
-  says "five other fully static shipped binaries"; the ledger has three. Not
-  reconciled here.
-- There is no separate `mount.dcfs` binary: `dcfs` is the mount helper,
-  reached by symlinks `/sbin/mount.dcfs`, `mount.fuse.dcfs`,
-  `umount.fuse.dcfs` (`README.md:177-180`; `dcfs/main.cc:61,77,86`).
-- Test and tool binaries: many `fully_static_link` cc_binaries (`rg
-  fully_static_link` over `tools/BUILD.bazel`, `test/qemu/BUILD.bazel`,
-  `bench/`, `third_party/pynfs`, `third_party/linux`). They are not all
-  shipped. The ledger covers only the `SHIPPED_BINARIES` list
-  (`tools/BUILD.bazel:448-473`).
+  `handle_helper`, `casefold_helper` (glibc, F438).
+  `docs/licenses.md:1-linked-into-the-dcfs-binaries` says "five other fully
+  static shipped binaries"; the ledger has three. Not reconciled here.
+- There is no separate `mount.dcfs` binary: `dcfs` is the mount helper, reached
+  by symlinks `/sbin/mount.dcfs`, `mount.fuse.dcfs`, `umount.fuse.dcfs`
+  (`README.md:building`;
+  `dcfs/main.cc:MountHelperMain,UmountHelperMain,UsageError`).
+- Test and tool binaries: many `fully_static_link` cc_binaries
+  (`rg fully_static_link` over `tools/BUILD.bazel`, `test/qemu/BUILD.bazel`,
+  `bench/`, `third_party/pynfs`, `third_party/linux`). They are not all shipped.
+  The ledger covers only the `SHIPPED_BINARIES` list
+  (`tools/BUILD.bazel:SHIPPED_BINARIES`).
 
 ### What the code asks for (measured from sources and the old binary)
 
@@ -81,18 +84,18 @@ The old `main` imports 378 distinct dynamic symbols (373 after folding `*64`,
 
 | Need | Evidence in repo |
 |---|---|
-| Plain syscall wrappers: `openat`, `statx`, `getdents64` via `syscall()`, `renameat2`, `copy_file_range`, `fallocate`, xattr family, `fsync`, `fdatasync`, `syncfs`, `utimensat`, `mount`/`umount2`, `unshare`, `setns`, `open_tree`, `move_mount`, `mount_setattr`, `name_to_handle_at`, `open_by_handle_at`, `pidfd_*`, `signalfd`, `inotify_*`, `prctl`, `capget/capset`, `sched_setaffinity`, `flock`, `fcntl` | `dcfs/syscalls.cc:98-129,411-431,804`; `dcfs/syscalls_process.cc:45` (`clone3` via `syscall`); `dcfs/syscalls_flock.cc` |
-| **Per-thread fs credentials**: `setfsuid`/`setfsgid` as raw per-thread syscalls | `dcfs/syscalls.cc:98-110` |
-| `setresuid`/`setresgid` after fork | `dcfs/subprocess.cc:101-102` |
-| Threads: `pthread_create` with a start-blocked signal mask, `pthread_join`, `pthread_sigmask`, `pthread_kill`, mutex/condvar (Abseil and libc++) | `dcfs/syscalls.cc:703-718` |
-| glibc-only (`_np`) APIs: `pthread_attr_setsigmask_np`, `strerrorname_np`, `posix_spawn_file_actions_addchdir_np` | `dcfs/syscalls.cc:714`; `dcfs/errno.cc:21,122,161`; `dcfs/dir_cache_fs.cc:192`; `dcfs/syscalls_process.cc:93` |
+| Plain syscall wrappers: `openat`, `statx`, `getdents64` via `syscall()`, `renameat2`, `copy_file_range`, `fallocate`, xattr family, `fsync`, `fdatasync`, `syncfs`, `utimensat`, `mount`/`umount2`, `unshare`, `setns`, `open_tree`, `move_mount`, `mount_setattr`, `name_to_handle_at`, `open_by_handle_at`, `pidfd_*`, `signalfd`, `inotify_*`, `prctl`, `capget/capset`, `sched_setaffinity`, `flock`, `fcntl` | `dcfs/syscalls.cc:fsuid,pidfd_open,pidfd_getfd,getdents64`; `dcfs/syscalls_process.cc:clone3` (`clone3` via `syscall`); `dcfs/syscalls_flock.cc` |
+| **Per-thread fs credentials**: `setfsuid`/`setfsgid` as raw per-thread syscalls | `dcfs/syscalls.cc:fsuid` |
+| `setresuid`/`setresgid` after fork | `dcfs/subprocess.cc:SetIdentity` |
+| Threads: `pthread_create` with a start-blocked signal mask, `pthread_join`, `pthread_sigmask`, `pthread_kill`, mutex/condvar (Abseil and libc++) | `dcfs/syscalls.cc:pthread_create` |
+| glibc-only (`_np`) APIs: `pthread_attr_setsigmask_np`, `strerrorname_np`, `posix_spawn_file_actions_addchdir_np` | `dcfs/syscalls.cc:pthread_create`; `dcfs/errno.cc:ErrnoToErrorName,NameToErrnoTable`; `dcfs/dir_cache_fs.cc:ErrnoName`; `dcfs/syscalls_process.cc:posix_spawn` |
 | `posix_spawn` and file actions, `fork`, `execve`, `waitid` | `dcfs/syscalls_process.*` |
 | `syslog` (`openlog`, `vsyslog`) | `dcfs/syslog_sink.cc`; 9 files |
-| `localtime_r` (reads `/etc/localtime` on first call) | `dcfs/syslog_sink.h:18` |
-| stdio, `iostream` (two non-test files: `dcfs/main.cc:12`, `dcfs/fsck.cc`), `<filesystem>` and `std::regex` in 6 and 3 files | greps over `dcfs/` |
+| `localtime_r` (reads `/etc/localtime` on first call) | `dcfs/syslog_sink.h:localtime_r` |
+| stdio, `iostream` (two non-test files: `dcfs/main.cc:iostream`, `dcfs/fsck.cc`), `<filesystem>` and `std::regex` in 6 and 3 files | greps over `dcfs/` |
 | Name service: **none**. No `getpw*`, `getgr*`, `getaddrinfo` in `dcfs/`, `tools/`, `test/`, `bench/` (the old binary imports `getaddrinfo` from libfuse, which F440 drops) | grep, 0 hits |
 | `dlopen`: not called by dcfs. SQLite's default build links `-lpthread -ldl` and enables extension loading (no `SQLITE_OMIT_LOAD_EXTENSION` in the BCR `BUILD.bazel`) | `external/sqlite3+/BUILD.bazel` in the output base |
-| SQLite VFS: `open`, `pread`, `pwrite`, `fcntl` (F_SETLK locks), `fsync`/`fdatasync`, `mmap`/`mremap`/`munmap`, `getcwd`, `readlink`, `fstat`, `unlink`, `geteuid`, `getpid`, `localtime_r` (date functions) | **unverified** by source here; standard for SQLite's `os_unix.c`. dcfs uses WAL, `synchronous=NORMAL`/`FULL` (`dcfs/sqlite.cc:515,619-657`) |
+| SQLite VFS: `open`, `pread`, `pwrite`, `fcntl` (F_SETLK locks), `fsync`/`fdatasync`, `mmap`/`mremap`/`munmap`, `getcwd`, `readlink`, `fstat`, `unlink`, `geteuid`, `getpid`, `localtime_r` (date functions) | **unverified** by source here; standard for SQLite's `os_unix.c`. dcfs uses WAL, `synchronous=NORMAL`/`FULL` (`dcfs/sqlite.cc:Transaction,ApplyOpenPragmas`) |
 | Abseil: `futex` via `syscall()`, `sched_yield`, `sched_getaffinity`/`sysconf`, `getauxval` (vdso), `dl_iterate_phdr` (symbolizer), `clock_gettime`, `mmap` (arena), time zones read `/usr/share/zoneinfo` by `fopen` | dcfs uses `absl/log`, `absl/time`, `absl/synchronization`, `absl/random`, `absl/flags` (include counts over `dcfs/`). The libc calls are Abseil's; **unverified** at its source |
 | libc++: pthreads (mutex, condvar, `pthread_key`, once), `<filesystem>` (statx, `readdir`), locale and wide-char functions (`*_l`) | the old binary imports `iswalpha_l`, `towlower_l`, `wcscoll_l`, `nl_langinfo`, `__ctype_b_loc` |
 | `malloc`, `posix_memalign`, `aligned_alloc` | old binary imports `posix_memalign` |
@@ -103,17 +106,17 @@ Not required: DNS, NSS, iconv in dcfs itself (libfuse, being removed, is the
 only importer of `getaddrinfo`; the old binary imports `iconv` too, which
 comes from libc++ or libfuse, **unverified which**). io_uring and coroutines
 later (russ): liburing's calls are raw syscalls plus `mmap`
-(`@liburing` MIT, `docs/licenses.md:98`).
+(`@liburing` MIT, `docs/licenses.md:1-linked-into-the-dcfs-binaries`).
 
 ## 2. The candidates
 
 ### 2.1 llvm-libc (Apache-2.0 WITH LLVM-exception, same as libc++)
 
-Licence: `libc/LICENSE.TXT`; `dlopen.cpp` header
-"Apache License v2.0 with LLVM Exceptions"
+Licence: `libc/LICENSE.TXT`; `dlopen.cpp` header "Apache License v2.0 with LLVM
+Exceptions"
 (https://raw.githubusercontent.com/llvm/llvm-project/main/libc/src/dlfcn/dlopen.cpp,
 read 2026-12-19). Already inside our toolchain's licence set
-(`docs/licenses.md:101`).
+(`docs/licenses.md:1-linked-into-the-dcfs-binaries`).
 
 **Status as stated by the project.** "Actively used in production" for
 "static-linked Linux servers and containers on x86-64 and AArch64", with
@@ -130,12 +133,13 @@ at `libc/docs/full_host_build.rst:199` in the pinned 22.1.8 source).
 Linux architectures in production: x86-64, AArch64, RISC-V
 (https://libc.llvm.org/platform_support.html, read 2026-12-19).
 
-**Header coverage** (https://libc.llvm.org/headers/index.html, read
-2026-12-19): `pthread.h` 83.4% (missing `pthread_cancel`, `setcancelstate`,
-`mutex_consistent`), `dlfcn.h` 0/6 functions, `locale.h` 96%, `stdio.h`
-91.6%, `signal.h` 63% of functions, `spawn.h` 26% (no `addchdir` actions),
-`pwd.h` complete. `dlopen` is a stub: `LLVM_LIBC_FUNCTION(void *, dlopen,
-(const char *, int)) { return nullptr; }` (dlopen.cpp, read 2026-12-19).
+**Header coverage** (https://libc.llvm.org/headers/index.html, read 2026-12-19):
+`pthread.h` 83.4% (missing `pthread_cancel`, `setcancelstate`,
+`mutex_consistent`), `dlfcn.h` 0/6 functions, `locale.h` 96%, `stdio.h` 91.6%,
+`signal.h` 63% of functions, `spawn.h` 26% (no `addchdir` actions), `pwd.h`
+complete. `dlopen` is a stub:
+`LLVM_LIBC_FUNCTION(void *, dlopen, (const char *, int)) {` `return nullptr; }`
+(dlopen.cpp, read 2026-12-19).
 
 **Measured against dcfs's old `main` import list.** I diffed the 373
 folded symbol names against the entrypoint lists (Linux, full-build entries,
@@ -147,17 +151,19 @@ experimental-only entries counted separately):
 | LLVM 23.1.8 (latest release, 2026-12-15 per https://github.com/llvm/llvm-project/releases, read 2026-12-19) | 85 |
 | main (raw.githubusercontent.com `main`, read 2026-12-19) | 28 |
 
-The 28 still missing on main, x86-64: `freeaddrinfo gai_strerror getaddrinfo
-get_nprocs_conf iconv iconv_close iconv_open name_to_handle_at
-open_by_handle_at posix_spawnp pthread_cancel pthread_setcancelstate
-pwritev64v2 regcomp regexec regfree removexattr fremovexattr setfsgid
-setfsuid setresgid setresuid setreuid setuid signalfd strerrordesc_np
-strerrorname_np vmsplice`. Of these, `getaddrinfo`, `regcomp` family and
-`setres*`/`setuid` exist but only as **experimental** entrypoints. aarch64
-adds the locale functions (`setlocale`, `localtime_r`, `strftime_l`, wide
-`wcsto*`) that x86-64 has (`libc/config/linux/aarch64/entrypoints.txt`, main).
-The libc++-pulled `*_l` and `__ctype_*` names were excluded from the diff, so
-the count is a lower bound on libc++'s needs.
+The 28 still missing on main, x86-64:
+`freeaddrinfo gai_strerror getaddrinfo get_nprocs_conf iconv`
+`iconv_close iconv_open name_to_handle_at open_by_handle_at`
+`posix_spawnp pthread_cancel pthread_setcancelstate`
+`pwritev64v2 regcomp regexec regfree removexattr fremovexattr`
+`setfsgid setfsuid setresgid setresuid setreuid setuid`
+`signalfd strerrordesc_np strerrorname_np vmsplice`. Of these, `getaddrinfo`,
+`regcomp` family and `setres*`/`setuid` exist but only as **experimental**
+entrypoints. aarch64 adds the locale functions (`setlocale`, `localtime_r`,
+`strftime_l`, wide `wcsto*`) that x86-64 has
+(`libc/config/linux/aarch64/entrypoints.txt`, main). The libc++-pulled `*_l` and
+`__ctype_*` names were excluded from the diff, so the count is a lower bound on
+libc++'s needs.
 
 What must be added or worked around for dcfs specifically:
 
@@ -165,20 +171,21 @@ What must be added or worked around for dcfs specifically:
   call `syscall(SYS_setfsuid, ...)` (`syscall` is present on main), but that
   is a change in `//dcfs:syscalls`, which russ's rule already routes all
   calls through.
-- `pthread_attr_setsigmask_np` is glibc-only; `dcfs/syscalls.cc:714` needs a
-  different mechanism on any other libc (block signals in the parent around
-  `pthread_create`, then restore, or `clone3` ourselves). That is a design
-  change to a race-sensitive spot, not a shim (hold with the protocol
+- `pthread_attr_setsigmask_np` is glibc-only; `dcfs/syscalls.cc:pthread_create`
+  needs a different mechanism on any other libc (block signals in the parent
+  around `pthread_create`, then restore, or `clone3` ourselves). That is a
+  design change to a race-sensitive spot, not a shim (hold with the protocol
   reviewer).
-- `strerrorname_np`: the errno name tables in `dcfs/errno.cc:21,122,161`
-  would need a table of our own. Small.
+- `strerrorname_np`: the errno name tables in
+  `dcfs/errno.cc:ErrnoToErrorName,NameToErrnoTable` would need a table of our
+  own. Small.
 - `name_to_handle_at`/`open_by_handle_at`: `syscall()` wrappers. dcfs's
   identity model depends on them (`dcfs/syscalls.cc` list above).
 
 **Threads.** The `libc/src/pthread` directory on main has `create`, `join`,
-`mutex_*`, `cond_*`, `rwlock_*`, `key_*`, `once`, barriers. `pthread_cond_*`
-was added to the full-build list only in April 2026 (PR #193840, via the
-search listing https://lists.llvm.org/pipermail/libc-commits/2026-April/058242.html,
+`mutex_*`, `cond_*`, `rwlock_*`, `key_*`, `once`, barriers. `pthread_cond_*` was
+added to the full-build list only in April 2026 (PR #193840, via the search
+listing https://lists.llvm.org/pipermail/libc-commits/2026-April/058242.html,
 read 2026-12-19); in 22.1.8 `pthread_cond_*` is **not** an entrypoint (diff
 above). A September 2026 PR makes joining the main thread possible
 (https://lists.llvm.org/pipermail/libc-commits/2026-September/065067.html,
@@ -208,7 +215,7 @@ done; **its measured result is not in the row**
 (`docs/plan/followups/F435.tsv`: "outcome drives F438 (unsure)"). Sanitizer
 runtimes interpose libc; support on llvm-libc is **unverified**. dcfs's
 ASan/UBSan runs are already dynamic-glibc because glibc "cannot be fully
-statically linked with ASan" (`test/qemu/BUILD.bazel:129-134`).
+statically linked with ASan" (`test/qemu/BUILD.bazel:sanitizer`).
 
 **Malloc.** On the pinned source, `libc/CMakeLists.txt:334` makes Scudo
 (`LLVM_LIBC_INCLUDE_SCUDO`, default OFF) the allocator, requiring
@@ -219,11 +226,11 @@ without malloc/free" (same file, lines 336-341). Without it the libc's
 ### 2.2 musl (MIT)
 
 - Licence MIT (musl `COPYRIGHT`, **unverified: fetch timed out**; "MIT" per
-  `docs/plan` mentions is not a source). Latest `VERSION` file on master:
-  1.2.6 (https://git.musl-libc.org/cgit/musl/plain/VERSION, read
-  2026-12-19). The repo's guests already run musl 1.2.6-r3 (Alpine), so
-  dcfs's *tests* have run on musl (`docs/plan/followups/F1356.tsv`,
-  `third_party/xfstests/README.md:28`).
+  `docs/plan` mentions is not a source). Latest `VERSION` file on master: 1.2.6
+  (https://git.musl-libc.org/cgit/musl/plain/VERSION, read 2026-12-19). The
+  repo's guests already run musl 1.2.6-r3 (Alpine), so dcfs's *tests* have run
+  on musl (`docs/plan/followups/F1356.tsv`,
+  `third_party/xfstests/README.md:xfstests-pinned-fsstress-fsx-replay-log-and-the-generic-tests`).
 - Architectures: x86-64 and aarch64 both, long-standing (musl project
   documents; **unverified in this session**).
 - Static linking is the normal mode; `dlopen` in a static binary does not
@@ -233,44 +240,44 @@ without malloc/free" (same file, lines 336-341). Without it the libc's
   `pthread_attr_setsigmask_np` (0 matches in `include/pthread.h`),
   `strerrorname_np` (0 in `include/string.h`). Present: `setfsuid`,
   `setfsgid` (`sys/fsuid.h`), `posix_spawn_file_actions_addchdir_np`
-  (`spawn.h:75`), xattr family (`sys/xattr.h`).
-- Known differences relevant to dcfs (https://wiki.musl-libc.org/functional-differences-from-glibc.html,
-  read 2026-12-19): C.UTF-8 default locale; no GNU regex API; musl's
-  iconv has no `//TRANSLIT`; default thread stack 128k versus glibc's
-  RLIMIT-derived 2-10 MB (set with `-Wl,-z,stack-size`). The 128k default
-  matters for any dcfs thread that recurses or holds large frames. **Needs a
-  measurement.**
+  (`spawn.h`, line 75 of the pinned source), xattr family (`sys/xattr.h`).
+- Known differences relevant to dcfs
+  (https://wiki.musl-libc.org/functional-differences-from-glibc.html, read
+  2026-12-19): C.UTF-8 default locale; no GNU regex API; musl's iconv has no
+  `//TRANSLIT`; default thread stack 128k versus glibc's RLIMIT-derived 2-10 MB
+  (set with `-Wl,-z,stack-size`). The 128k default matters for any dcfs thread
+  that recurses or holds large frames. **Needs a measurement.**
 - **`pwrite` on an `O_APPEND` fd** behaves differently on musl 1.2.6-r3
   (`pwrite()` is `pwritev2()` with `RWF_NOAPPEND`), documented in
-  `docs/plan/followups/F1356.tsv` and `docs/plan/notes/F1335/investigation.md:20`.
-  dcfs forwards writes to a backing file; its append semantics should be
-  checked against this before any musl port (**unverified** whether dcfs
-  calls `pwrite` on an `O_APPEND` fd).
-- Malloc: mallocng was built for low overhead and hardening, not speed;
-  its maintainer says performance-sensitive programs should bring another
-  allocator, and multithreaded slowdowns are fundamental to global
-  consistency (https://openwall.com/lists/musl/2025/09/05/3 and
-  https://openwall.com/lists/musl/2022/09/21/6, via search summary only,
-  read 2026-12-19). Static musl plus mimalloc fixed a measured gap in
-  wasmtime (https://blog.tweag.io/blog/2023-08-10-rust-static-link-with-mimalloc/,
-  search summary). Overriding musl's malloc "is harder than with glibc".
+  `docs/plan/followups/F1356.tsv` and
+  `docs/plan/notes/F1335/investigation.md:answer`. dcfs forwards writes to a
+  backing file; its append semantics should be checked against this before any
+  musl port (**unverified** whether dcfs calls `pwrite` on an `O_APPEND` fd).
+- Malloc: mallocng was built for low overhead and hardening, not speed; its
+  maintainer says performance-sensitive programs should bring another allocator,
+  and multithreaded slowdowns are fundamental to global consistency
+  (https://openwall.com/lists/musl/2025/09/05/3 and
+  https://openwall.com/lists/musl/2022/09/21/6, via search summary only, read
+  2026-12-19). Static musl plus mimalloc fixed a measured gap in wasmtime
+  (https://blog.tweag.io/blog/2023-08-10-rust-static-link-with-mimalloc/, search
+  summary). Overriding musl's malloc "is harder than with glibc".
 - DNS and NSS: not needed by dcfs (grep above). musl has no NSS, which
   would matter only if dcfs ever resolves users or hosts.
 - Abseil and libc++ on musl: both build in Alpine's packages; the repo's own
-  history (`docs/plan/log.md:1473`, "Alpine's libc++/sanitizer runtimes are
-  musl") shows our toolchain's earlier musl use. **Unverified here:**
-  Abseil's `absl/debugging` on musl (no `execinfo.h`; `__GLIBC__`
-  guards), libc++'s `std::filesystem` and locale on musl.
+  history (`docs/plan/log.md:2026-10-0405-planning-no-code-changes`, "Alpine's
+  libc++/sanitizer runtimes are musl") shows our toolchain's earlier musl use.
+  **Unverified here:** Abseil's `absl/debugging` on musl (no `execinfo.h`;
+  `__GLIBC__` guards), libc++'s `std::filesystem` and locale on musl.
 
 ### 2.3 Others, briefly
 
 - **bionic** (Apache-2.0 / BSD): Android's libc; Linux-host builds are not a
   supported target (**unverified**); no static-glibc replacement path.
-- **picolibc** (BSD-3-Clause) and **newlib** (mixed per-file licences, **unverified**):
-  embedded libcs with no Linux syscall layer, no pthreads, no `fork`; newer
-  libc++ builds accept `RUNTIMES_USE_LIBC=picolibc|newlib`
-  (`libcxx/CMakeLists.txt:771,778` in llvm-raw 22.1.8), for baremetal.
-  Not viable for a FUSE daemon. Excluded.
+- **picolibc** (BSD-3-Clause) and **newlib** (mixed per-file licences,
+  **unverified**): embedded libcs with no Linux syscall layer, no pthreads, no
+  `fork`; newer libc++ builds accept `RUNTIMES_USE_LIBC=picolibc|newlib`
+  (`libcxx/CMakeLists.txt:771,778` in llvm-raw 22.1.8), for baremetal. Not
+  viable for a FUSE daemon. Excluded.
 - **glibc, dynamic.** See 2.4.
 
 ### 2.4 Not replacing glibc at all
@@ -288,26 +295,26 @@ LGPL-2.1's operative text (read from `/usr/share/common-licenses/LGPL-2.1`):
   customer's own use and reverse engineering for debugging such
   modifications."
 
-PolyForm Noncommercial 1.0.0 (our `LICENSE`) grants changes and new works
-only "for any permitted purpose", i.e. noncommercial
-(`LICENSE`, "Changes and New Works License"). A commercial customer may not
-modify. So a statically linked `main_static` is arguably outside Section 6,
-and a dynamic `main` is outside the LGPL's reach. This is a reading of the
-text, not legal advice; russ's own rule already treats static LGPL as a
-violation and dynamic as fine (`docs/rules/licenses/gpl-no-linking.md:81-83`,
-`AGENTS.md`'s rule row for F437).
+PolyForm Noncommercial 1.0.0 (our `LICENSE`) grants changes and new works only
+"for any permitted purpose", i.e. noncommercial (`LICENSE`, "Changes and New
+Works License"). A commercial customer may not modify. So a statically linked
+`main_static` is arguably outside Section 6, and a dynamic `main` is outside the
+LGPL's reach. This is a reading of the text, not legal advice; russ's own rule
+already treats static LGPL as a violation and dynamic as fine
+(`docs/rules/licenses/gpl-no-linking.md:rule-gpl-no-linking`, `AGENTS.md`'s rule
+row for F437).
 
 Consequences:
 
 - `//dcfs:main` needs no change. The licences ledger already omits it.
 - The ledger rows to close are the static ones. Options per binary:
   - `//dcfs:main_static`: drop it from `SHIPPED_BINARIES`, change the README
-    install line to `main`, and keep `main_static` as a test-only
-    (`testonly`) artefact, which `gpl_link_test` does not walk
-    (`gpl-no-linking.md:21-26`). The initramfs copy is already named
-    `guest_main_static` with `testonly = 1`
-    (`test/qemu/BUILD.bazel:280-284`). **Unverified:** whether the gate
-    accepts `main_static` as testonly while the README installs it; this is
+    install line to `main`, and keep `main_static` as a test-only (`testonly`)
+    artefact, which `gpl_link_test` does not walk
+    (`docs/rules/licenses/gpl-no-linking.md:rule-gpl-no-linking`). The initramfs
+    copy is already named `guest_main_static` with `testonly = 1`
+    (`test/qemu/BUILD.bazel:guest_main_static`). **Unverified:** whether the
+    gate accepts `main_static` as testonly while the README installs it; this is
     a repo-shape decision for russ.
   - `//test/qemu:pressure_probe` and the two kernel_bugs helpers: they are
     static because they run in QEMU guests or as host helpers with no loader
@@ -319,15 +326,15 @@ Consequences:
     binary). Fix by pinning the sysroot's libc6 lower, or by documenting the
     floor.
 - Why not just this: the README's "easiest to install on another machine"
-  (`README.md:172-177`) is a real property. A statically linked musl dcfs
+  (`README.md:building`) is a real property. A statically linked musl dcfs
   would keep it; dynamic glibc loses it.
 
 ## 3. Hermetic build fit
 
 The toolchain builds clang, libc++, libc++abi and libunwind from `llvm-raw`
-22.1.8 (`MODULE.bazel:864-879`, rows F433, F434 "closed") over a Debian trixie
-sysroot (`third_party/llvm/README.md:26-36,96-103`). Its libc is the sysroot's
-`libc.a`.
+22.1.8 (`MODULE.bazel:llvm-raw`, rows F433, F434 "closed") over a Debian trixie
+sysroot (`third_party/llvm/README.md:what-dcfs_llvm-is,pin`). Its libc is the
+sysroot's `libc.a`.
 
 - **llvm-libc full build.** `libc` lives in `llvm-raw/libc` and builds with
   `-DLLVM_LIBC_FULL_BUILD=ON` in the runtimes build
@@ -337,7 +344,7 @@ sysroot (`third_party/llvm/README.md:26-36,96-103`). Its libc is the sysroot's
   a second sysroot; compiler-rt builtins with `-rtlib=compiler-rt`; libc++
   rebuilt with `LIBCXX_LIBC=llvm-libc` (the PR #99287 name; **unverified**
   merged); Linux UAPI headers already in the sysroot
-  (`third_party/llvm/README.md:103`). Effort: **weeks** to a working
+  (`third_party/llvm/README.md:pin`). Effort: **weeks** to a working
   toolchain config, plus the dcfs port and the wait for missing features;
   only real work shows the number. Pin to 23.1.8 or a main commit, not
   22.1.8.
@@ -369,7 +376,7 @@ support it upstream (llvm-libc, per `platform_support.html`).
   them (issue #194029, above). For dcfs's use of futex-backed
   `absl::Mutex`, the libc only supplies `syscall()`.
 - **Per-thread credentials.** dcfs depends on `setfsuid` being a single
-  thread's raw syscall (`dcfs/syscalls.cc:98-110`); on glibc and musl that
+  thread's raw syscall (`dcfs/syscalls.cc:fsuid`); on glibc and musl that
   is true, but `setresuid` broadcasts to all threads in both. Do not reuse
   one wrapper for both on a new libc without checking (llvm-libc's
   `setresuid` is experimental, so its semantics are **unverified**).
@@ -379,15 +386,16 @@ support it upstream (llvm-libc, per `platform_support.html`).
   processing in its startup (above). Startup cost of static PIE is a
   relocation pass over the binary's `.rela.dyn`; no measurement was made, so
   no number.
-- **Locale, `localtime_r`, `strerror`.** `syslog_sink.h:18` reads
+- **Locale, `localtime_r`, `strerror`.** `dcfs/syslog_sink.h:localtime_r` reads
   `/etc/localtime` through `localtime_r`. glibc, musl and llvm-libc all
   implement it differently (musl reads TZ from the environment only;
   llvm-libc has `localtime_r` as UTC-only in the C library as far as
   **unverified**). Check the syslog timestamp format.
-- **Error text.** Tests that match `strerror` strings (the repo already had
-  a "musl-strerror LD_PRELOAD shim", `docs/plan/log.md:2333`) will see
-  different wording; dcfs's own `strerrorname_np` use is in errno-to-status
-  conversion (`dcfs/errno.cc:21`).
+- **Error text.** Tests that match `strerror` strings (the repo already had a
+  "musl-strerror LD_PRELOAD shim",
+  `docs/plan/log.md:2026-10-0405-planning-no-code-changes`) will see different
+  wording; dcfs's own `strerrorname_np` use is in errno-to-status conversion
+  (`dcfs/errno.cc:ErrnoToErrorName`).
 
 ## 5. Recommendation, ranked
 
@@ -416,11 +424,12 @@ support it upstream (llvm-libc, per `platform_support.html`).
    the row).
 4. **bionic, picolibc, newlib: no.**
 
-Every claim above that carries "**unverified**" should be checked before it
-goes into a decision. Items most worth checking first: (a) whether dcfs
-calls `pwrite` on `O_APPEND` descriptors, (b) which rows of
-`licenses.md:100` ("five other") the ledger omits, (c) whether the pinned
-Bazel overlay builds `libc` at all, (d) what F435 actually measured.
+Every claim above that carries "**unverified**" should be checked before it goes
+into a decision. Items most worth checking first: (a) whether dcfs calls
+`pwrite` on `O_APPEND` descriptors, (b) which rows of
+`docs/licenses.md:1-linked-into-the-dcfs-binaries` ("five other") the ledger
+omits, (c) whether the pinned Bazel overlay builds `libc` at all, (d) what F435
+actually measured.
 
 ## Sources and reading dates
 
@@ -429,16 +438,16 @@ https://libc.llvm.org/full_host_build.html,
 https://libc.llvm.org/platform_support.html,
 https://libc.llvm.org/headers/index.html,
 https://discourse.llvm.org/t/building-libcxx-with-llvms-libc/90657,
-https://github.com/llvm/llvm-project/releases,
-raw.githubusercontent.com `llvm/llvm-project` `main` and `llvmorg-23.1.8`
+https://github.com/llvm/llvm-project/releases, raw.githubusercontent.com
+`llvm/llvm-project` `main` and `llvmorg-23.1.8`
 (`libc/config/linux/{x86_64,aarch64}/entrypoints.txt`,
 `libc/src/dlfcn/dlopen.cpp`, `libc/startup/linux/do_start.cpp`),
 https://wiki.musl-libc.org/functional-differences-from-glibc.html,
 https://git.musl-libc.org/cgit/musl/plain/ (`VERSION`, `include/*`),
 https://openwall.com/lists/musl/2025/09/05/3,
-https://blog.tweag.io/blog/2023-08-10-rust-static-link-with-mimalloc/ (the
-last two through a search summary, not read directly).
-Local: llvm-raw 22.1.8 under the output base's `external/+http_archive+llvm-raw`,
-the old `//dcfs:main` in output base `036524c6...`, and the raw lists in
+https://blog.tweag.io/blog/2023-08-10-rust-static-link-with-mimalloc/ (the last
+two through a search summary, not read directly). Local: llvm-raw 22.1.8 under
+the output base's `external/+http_archive+llvm-raw`, the old `//dcfs:main` in
+output base `036524c6...`, and the raw lists in
 `/tmp/claude-1000/-home-russ-Sources-dircachefs/e1064f16-88ad-474f-b8c1-95ae908c5b68/scratchpad/libc/`
 (`undef.txt`, `main_x86_64.txt.base`, `classify.py`).
