@@ -502,7 +502,9 @@ SyncPointEmpties ==
 \* steps it takes cover it (CoversF). With no row at all one may start, as
 \* it always could: it changes nothing. A row of F no step of the point
 \* covers ("keep" on arm A; on arm C a row with a write in it and no
-\* flushoncommit) waits for a client's sync and drives no point.
+\* flushoncommit) waits for a client's sync and drives no point. (The code
+\* also waits for a mutation's row to reach the kernel's expiry, row F1062;
+\* the model has no clock for it: durability.tla's NoEarlySyncfs.)
 PeriodicPointHasWork ==
     [][\A p \in Procs :
          (ps[p].pc = "idle" /\ ps'[p].pc = "S2" /\ ps'[p].kind = "sync")

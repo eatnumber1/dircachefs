@@ -149,7 +149,11 @@ ProbeReads ==
     ELSE (IF dbCur.dirty THEN {"Di"} ELSE {})
          \cup (IF dbCur.fRow /\ dbCur.fDirty # "no" THEN {"Fi"} ELSE {})
 
-\* DirCacheFS::SyncDue: whether the periodic sync point runs.
+\* DirCacheFS::SyncDue: whether the periodic sync point runs. The code also
+\* waits for a mutation's row to reach the kernel's expiry
+\* (vm.dirty_expire_centisecs, row F1062: durability.tla's RowDue); this
+\* model has no clock for it, and the expiry may come at any moment, so a
+\* sync point here may run at every moment the code's could.
 SyncRuns ==
     \/ dbCur.dirty \/ dbCur.edirty \/ dbCur.fDirty = "mut"
     \/ (dbCur.fDirty = "atime" /\ fm.expired)

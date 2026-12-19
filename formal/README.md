@@ -967,9 +967,9 @@ and ends `young`. It stands for three steps taken as one: the inode's
 expiry after `vm.dirty_expire_centisecs`, the flusher's wakeup every
 `vm.dirty_writeback_centisecs`, and the backing filesystem's periodic
 commit (jbd2's, xfs's log worker's, btrfs's `transaction_kthread`'s),
-with their Linux v6.18 citations in `dcfs_sync.tla`. Those are constants
-of the kernel's clock, not dcfs settings: dcfs's `sync_interval_sec`
-goes (in the code, `dcfs/main.cc`; not this step). The clock only makes
+with their Linux v6.18 citations in `dcfs_sync.tla`. Those are the
+kernel's settings, not dcfs's; dcfs's periodic sync point follows the
+same two (row F1062: `durability.tla`'s `PointDue` and `RowDue`). The clock only makes
 writeback happen: `BCrash` may still keep any part of F earlier, and a
 power loss may land after `KernelWriteback` and before the sync point's
 fsync of F and its `ClearDirty`, when the backing has F's change and the
@@ -1190,7 +1190,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_sync_ext4_a_clock_*.cfg`, `MC_sync_xfs_a_clock_*.cfg`, `MC_sync_btrfs_c_clock_*.cfg` | `sync_ext4_a_clock_wb_loss_test` and the others by name (small) | reach witnesses of the kernel's clock, `"aged"` with its test free: 1 slot, F's writes, sync points; expected, one each: `WritebackInPointLossUnreached` (`KernelWriteback` between a young point's steps and its `ClearDirty`, then a power loss), `YoungPointsUnreached` (two points while F's change stays young; `ClockWitness`), `WritebackTwiceUnreached` (two `KernelWriteback`s with no point between; `ClockWitness`) is violated | 137, 155, 251 each | 3-7 s (nine at once, 2026-11-16) |
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
-| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 578 (472 before the owed sync, 558 before step 25.28d's poison, 2026-12-18; 764 before row F1581's `stuck`, 2026-12-17; 440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
+| `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 18580 (578 before row F1062's writeback settings, 2026-12-18; 472 before the owed sync, 558 before step 25.28d's poison, 2026-12-18; 764 before row F1581's `stuck`, 2026-12-17; 440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
+| `MC_durability_zero.cfg` | `durability_zero_test` (small) | row F1062: the same with the kernel's periodic writeback off and on | 18635 | seconds |
 | `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits, the start's checkpoint | 58,103, 58,103, 38,398, 58,103 | 4-5 s (remote, 2026-12-17) |
 | `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
@@ -3999,7 +4000,11 @@ a discrete clock and keeps only what the question needs:
 | `unsynced` | the backing holds a change not yet durable on its disk (a phase 1's syscall; a sync point's syncfs, or a power loss, ends it) | the backing's page cache |
 | `owedSync` | a fresh database's start has not synced the backing yet | `cache_state.sync_owed` |
 | `filledUnsynced` | a fill recorded a backing change not yet durable that no dirty row covers (history) | (checking only) |
-| `owed`, `ended` | the request started with a losable commit an interval old; the last step ended a request | (checking only) |
+| `age` | ticks since the dirty set's oldest row (0 while it is clean) | `Context::dirty.any_since` |
+| `period`, `expiry` | the kernel's `vm.dirty_writeback_centisecs` and `vm.dirty_expire_centisecs`, in ticks (row F1062) | `/proc/sys/vm` |
+| `seenPeriod`, `seenExpiry`, `changed` | the same as dcfs last read them; a change its watch has queued and it has not read yet | `Context::writeback`, `WritebackWatch` |
+| `owed`, `ended` | the request started with a losable commit a period old (`MaxAge` old with no period); the last step ended a request | (checking only) |
+| `early`, `zeroPoint` | a syncfs ran for a row younger than the kernel's expiry; a sync point ran with no row due at a period of zero (each with no change queued) | (checking only) |
 | `fsynced` | an FSYNC replied OK and nothing committed since | (checking only) |
 
 | Action | What it does | dcfs |
@@ -4009,14 +4014,17 @@ a discrete clock and keeps only what the question needs:
 | `Phase1Fails` | The same, its COMMIT's fsync of the WAL failing: rolled back, the mutation replies `EIO`; sets `failed`, and `poisoned` (row F1581; not under `BugCommitErrorForgotten`) | `Connection::RunTransaction` |
 | `AutoCheckpoint` | SQLite's own checkpoint, every 1000 pages (`Durable` too) | SQLite, under dcfs's wal hook |
 | `AutoCheckpointFails` | The same, failing (an I/O error of the cache disk): sets `failed`, and `poisoned` (row F1581; not under `BugCheckpointErrorIgnored`) | `CheckpointAfterCommit` in `dcfs/sqlite.cc` |
-| `Start` | A request starts: the periodic sync point's backing half first, once `Interval` ticks have passed since the last (`SyncNow`); not in a `poisoned` run | `DirCacheFS::MaybeSyncNow` |
+| `Start` | A request starts: the sync point first if one is due (`PointDue`: a period since the last; with a period of zero, only for a due row, at most once an expiry), whose backing half runs only for a row as old as the expiry (`RowDue`, `SyncNow`); not in a `poisoned` run | `DirCacheFS::MaybeSyncNow`, `SyncDue` |
 | `Fsync` | An FSYNC or FSYNCDIR (step 25.28b): a sync point of a file that runs no `syncfs` (the clock and the dirty set stay), but the cache's durable point before its reply; only while not `poisoned` | `DirCacheFS::Fsync`, `Fsyncdir`, `MakeCacheDurable` |
 | `FsyncFails` | The same with a durable point that fails (its fsync, or the failure the connection holds): the request replies `EIO`, and the run is `poisoned` | the same |
 | `Finish` | The request ends: its reply, then the durable point if one is due; not in a `poisoned` run, whose request ends the run | `DirCacheFS::FinishSyncPoint` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk): the run is `poisoned`, and its request's end is the run's | its WARNING, `SessionLoop::Run` |
 | `DiscardAndRestart` | A `poisoned` run ends with its cache renamed aside, and the next start makes a fresh one: nothing is left to lose, and no dirty row; the backing's changes not yet durable stay, so it owes a sync (`owedSync`; not under `BugDiscardSkipsSync`) | `main.cc`'s `DiscardIfPoisoned`, the first mount's path |
 | `OwedSync` | A fresh database's start syncs the backing before it caches anything or serves (`Commit`, `Phase1` and `Start` wait for it) | `InitRoot`'s `SyncIfOwed` |
-| `Tick` | One tick of time passes (saturating at `Interval`) | the clock |
+| `Tick` | One tick of time passes (saturating at `MaxAge`) | the clock |
+| `Change` | The kernel's settings change (a write to `/proc/sys/vm`), queuing an event on dcfs's watch | an administrator's `sysctl` |
+| `MissedChange` | The same through another proc mount: no event (only with `ChangesMissed`) | the same |
+| `SeeChange` | Between requests, dcfs reads the queued event and both values again | `WritebackWatch::OnChanges` |
 | `PowerLossAndRestart` | The commits a power loss may lose are lost; the next process's clock starts | `StartRun` |
 
 `SyncNow` resets the clock, clears the dirty set (`ClearDirty`, a normal
@@ -4078,13 +4086,28 @@ name among it. (`dcfs.tla`'s
 `MC_litmus_fsync_*` configurations.) The bound is at requests, not at
 every moment: with no timer (docs/style.md, "No timers") an idle daemon
 runs nothing, so its last interval's commits wait for its next request.
-`MC_durability.cfg` checks the six at an interval of three ticks (578
+Row F1062 adds the rule [A dirty row drives no syncfs before the kernel's
+own writeback](/docs/rules/design/dirty-row-no-sooner.md): `NoEarlySyncfs`
+says that no syncfs runs for a row younger than the kernel's expiry, and
+`NoPeriodicPointAtZero` that with the kernel's periodic writeback off no
+sync point runs but for a row past it; both except while a change of the
+settings is queued and dcfs has not read it yet. The settings change at any
+moment; the safety properties hold whatever they are, and with a change the
+watch misses too (`limitations/durability_missed_change.cfg` checks them
+there); only the rule can then fail, in the direction of a sync sooner than
+the kernel's. `MC_durability.cfg` checks all eight with periods of two and
+three ticks and expiries of none and two (18580 distinct states, 2026-12-18;
+578 before row F1062); `MC_durability_zero.cfg` with periods of zero and
+two, all but `BoundAtRequestEnd` (18635). Before row F1062,
+`MC_durability.cfg` checked the six at an interval of three ticks (578
 distinct states). The limitation, a small test that expects its property
 violated:
 
 | Configuration | Property | What it shows |
 |---|---|---|
-| `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < Interval`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
+| `limitations/durability_idle.cfg` | `LostWithinInterval` (`oldest = None \/ oldest < MaxAge`), the bound at every moment | with no timer an idle daemon runs nothing: a commit, then time passing with no request |
+| `limitations/durability_zero_period.cfg` | `BoundAtRequestEnd`, with the kernel's periodic writeback off | no periodic sync point: a fill, ticks, a request that starts and ends with the fill still losable |
+| `limitations/durability_missed_change.cfg` | `NoEarlySyncfs`, with a change the watch misses | the expiry raised through another proc mount, a dirty row, ticks to the old expiry, a request whose sync point syncs it |
 
 Known bugs, the code before this step, row F1581's and step 25.28d's, and
 one change the properties must catch (`Bug*` constants, FALSE in the real
@@ -4101,6 +4124,8 @@ configuration; small tests):
 | `durability_discard_skips_sync` | not the code (review finding 1 on step 25.28d): the start after a poisoned run caches before it syncs the backing (`BugDiscardSkipsSync`) | `UnsyncedIsDirty` | the backing holds a change not yet durable at the first start, an autocheckpoint fails, and the fresh start leaves the change undirtied |
 | `durability_fill_before_owed_sync` | not the code (the poison's review): a fresh database's start fills before it pays the sync it owes, as `InitRoot` filled the root before `SyncIfOwed` (`BugFillBeforeOwedSync`) | `NoFillOfUnsynced` | the first start over a backing with a change not yet durable, and a fill |
 | `durability_durable_point_error_forgotten` | before row F1581: a durable point's failed fsync reported once, the next one fsyncing again (`BugDurablePointErrorForgotten`) | `FsyncedDurable` | a fill, a request whose FSYNC fails and then replies OK to a second FSYNC with the fill still losable |
+| `durability_sync_before_expiry` | before row F1062: the periodic sync point's syncfs ran for any dirty row, however young (`BugSyncBeforeExpiry`) | `NoEarlySyncfs` | a dirty row recovery kept, a period's ticks, a request whose sync point syncs it before the expiry |
+| `durability_zero_period_every_request` | not the code: a period of zero taken as a period, so every request runs a sync point (`BugZeroPeriodEveryRequest`) | `NoPeriodicPointAtZero` | a request whose start runs a sync point with nothing due |
 
 `premise_lost_only_since_sync_test` checks `LostOnlySinceSync` alone on
 the second. Its links to the code: `CacheDurable` is the periodic sync
