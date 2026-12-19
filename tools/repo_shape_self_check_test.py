@@ -5010,6 +5010,11 @@ def write_one_rule(root):
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "fail_takes_refusals": lambda root: write(
+        root, "test/qemu/x.bzl", 'def f():\n    fail("x")\n'),
+    "refusal_clause": lambda root: write(
+        root, "test/qemu/refusals.bzl",
+        'def x_refusal(a):\n    return "raw"\n'),
     "one_copy_of_each_library": lambda root: write(
         root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
@@ -6151,6 +6156,309 @@ class ErrorMessageTest(unittest.TestCase):
                 fix = call.args[2]
                 if isinstance(fix, ast.Constant):
                     self.assertTrue(fix.value.strip())
+
+
+class RefusalClauseTest(unittest.TestCase):
+    """refusal_clause: every *_refusal function of test/qemu/refusals.bzl
+    returns None or a refusal(what, fix, rule) call whose rule is a file
+    (docs/rules/style/bazel-style.md)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        write(self.root, "docs/rules/x.md",
+              '# X\n\n## Section\n\nBody words.\n\n<a id="rule-x"></a>\n\n'
+              '```\n## In a fence\n<a id="fenced"></a>\n```\n\n'
+              '## Dup\n\n## Dup\n\n## Closed ##\n\n## C#\n')
+        write(self.root, "docs/x.txt", "x\n")
+        write(self.root, "test/qemu/README.md",
+              "# R\n\n## Guest timeout (step 1)\n\n## Guest memory\n")
+        write(self.root, "test/qemu/m.bzl",
+              'def mac(arg, other):\n    """Doc.\n\n    Args:\n'
+              '        arg: one,\n            two: wrapped.\n'
+              '        other: three.\n    """\n\n'
+              'def mac2(foo):\n    """Doc.\n\n    Args:\n\n'
+              '        foo: one.\n\n    Returns:\n        x.\n    """\n\n'
+              'def mac3():\n    """No args."""\n')
+        write(self.root, "test/qemu/bad.bzl", "def mac(:\n")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, text):
+        write(self.root, "test/qemu/refusals.bzl", text)
+        return repo_shape.refusal_clause(self.root)
+
+    def one(self, text, expected):
+        found = self.problems(text)
+        self.assertEqual(1, len(found), found)
+        self.assertIn(expected, found[0])
+        self.assertIn("; fix: ", found[0])
+        self.assertIn("; see docs/rules/style/bazel-style.md", found[0])
+
+    def test_no_refusals_file_is_clean(self):
+        self.assertEqual([], repo_shape.refusal_clause(self.root))
+
+    def test_a_refusal_function_that_returns_refusal_is_clean(self):
+        self.assertEqual([], self.problems(
+            'def x_refusal(a):\n'
+            '    if a:\n'
+            '        return refusal("what", "fix", "docs/rules/x.md")\n'
+            '    if a > 1:\n'
+            '        return\n'
+            '    return None\n'))
+
+    def test_a_heading_anchor_and_a_macro_arg_that_exist_are_clean(self):
+        for rule in ('docs/rules/x.md, \\"Section\\"',
+                     'docs/rules/x.md#section',
+                     'docs/rules/x.md#rule-x',
+                     'docs/rules/x.md#dup',
+                     'docs/rules/x.md#dup-1',
+                     'docs/rules/x.md#closed',
+                     'docs/rules/x.md, \\"Closed\\"',
+                     'docs/rules/x.md, \\"C#\\"',
+                     'test/qemu/README.md, \\"Guest memory\\"',
+                     'test/qemu/README.md#guest-timeout-step-1',
+                     'test/qemu/README.md, \\"Guest timeout\\"',
+                     'test/qemu/m.bzl, \\"mac: arg\\"',
+                     'test/qemu/m.bzl, \\"mac: other\\"',
+                     'test/qemu/m.bzl, \\"mac2: foo\\"'):
+            with self.subTest(rule=rule):
+                self.assertEqual([], self.problems(
+                    'def x_refusal(a):\n'
+                    '    return refusal("w", "f", "%s")\n' % rule))
+
+    def test_a_function_not_named_refusal_is_not_read(self):
+        self.assertEqual([], self.problems(
+            'def helper(a):\n    return "raw"\n'))
+
+    def test_a_raw_string_return_is_reported(self):
+        self.one('def x_refusal(a):\n    return "raw"\n',
+                 "x_refusal returns something other than a refusal() call")
+
+    def test_a_formatted_string_return_is_reported(self):
+        self.one('def x_refusal(a):\n    return "a %s" % a\n',
+                 "x_refusal returns something other than a refusal() call")
+
+    def test_a_returned_local_is_reported(self):
+        self.one('def x_refusal(a):\n    m = refusal("w", "f", "r")\n'
+                 '    return m\n',
+                 "x_refusal returns something other than a refusal() call")
+
+    def test_another_function_called_is_reported(self):
+        self.one('def x_refusal(a):\n    return other("w", "f", "r")\n',
+                 "x_refusal returns something other than a refusal() call")
+
+    def test_a_call_with_the_wrong_arguments_is_reported(self):
+        for call in ('refusal("w", "f")', 'refusal("w", "f", "r", "x")',
+                     'refusal(what = "w", fix = "f", rule = "r")'):
+            with self.subTest(call=call):
+                self.one('def x_refusal(a):\n    return %s\n' % call,
+                         "x_refusal passes refusal() other than three "
+                         "positional arguments")
+
+    def test_a_rule_that_is_not_a_literal_is_reported(self):
+        self.one('def x_refusal(a):\n    return refusal("w", "f", a)\n',
+                 "x_refusal passes a rule that is not a string literal")
+
+    def test_a_rule_file_that_does_not_exist_is_reported(self):
+        self.one('def x_refusal(a):\n'
+                 '    return refusal("w", "f", "docs/rules/none.md")\n',
+                 "x_refusal cites docs/rules/none.md, which is not a "
+                 ".md or .bzl file of the tree")
+
+    def test_a_rule_file_that_is_not_md_or_bzl_is_reported(self):
+        self.one('def x_refusal(a):\n'
+                 '    return refusal("w", "f", "docs/x.txt")\n',
+                 "x_refusal cites docs/x.txt, which is not a .md or .bzl")
+
+    def test_a_quote_that_is_no_heading_is_reported(self):
+        for quote in ("Other", "Body words", "In a fence", "Dup 1"):
+            with self.subTest(quote=quote):
+                self.one(
+                    'def x_refusal(a):\n    return refusal("w", "f", '
+                    '"docs/rules/x.md, \\"%s\\"")\n' % quote,
+                    'x_refusal cites docs/rules/x.md, which has no "%s" '
+                    'heading' % quote)
+
+    def test_a_one_word_part_of_a_heading_is_reported(self):
+        for quote in ("Guest", "Guest timeout (step", "Sect"):
+            with self.subTest(quote=quote):
+                rule = ("test/qemu/README.md" if quote.startswith("Guest")
+                        else "docs/rules/x.md")
+                self.one(
+                    'def x_refusal(a):\n    return refusal("w", "f", '
+                    '"%s, \\"%s\\"")\n' % (rule, quote),
+                    'which has no "%s" heading' % quote)
+
+    def test_a_bzl_quote_that_is_no_documented_arg_is_reported(self):
+        for quote in ("mac: foo", "mac2: arg", "mac3: arg", "none: arg",
+                      "arg", "mac: two"):
+            with self.subTest(quote=quote):
+                self.one(
+                    'def x_refusal(a):\n    return refusal("w", "f", '
+                    '"test/qemu/m.bzl, \\"%s\\"")\n' % quote,
+                    'x_refusal cites test/qemu/m.bzl, which has no "%s" '
+                    'documented as macro: arg' % quote)
+
+    def test_a_quote_of_a_bzl_that_does_not_parse_is_reported(self):
+        self.one('def x_refusal(a):\n    return refusal("w", "f", '
+                 '"test/qemu/bad.bzl, \\"mac: arg\\"")\n',
+                 'x_refusal cites test/qemu/bad.bzl, which has no "mac: arg"')
+
+    def test_an_anchor_that_names_no_heading_is_reported(self):
+        for rule in ("docs/rules/x.md#guest", "test/qemu/README.md#guest",
+                     "docs/rules/x.md#in-a-fence", "docs/rules/x.md#dup-2",
+                     "docs/rules/x.md#closed-", "docs/rules/x.md#fenced"):
+            with self.subTest(rule=rule):
+                self.one(
+                    'def x_refusal(a):\n    return refusal("w", "f", '
+                    '"%s")\n' % rule,
+                    "which names no heading or anchor")
+
+    def test_a_file_that_does_not_parse_is_reported(self):
+        found = self.problems("def x_refusal(:\n")
+        self.assertEqual(1, len(found), found)
+        self.assertIn("test/qemu/refusals.bzl: does not parse", found[0])
+        self.assertIn("; fix: ", found[0])
+
+
+LOAD = 'load("//test/qemu:refusals.bzl", "x_refusal")\n'
+
+
+class FailTakesRefusalsTest(unittest.TestCase):
+    """fail_takes_refusals: in test/qemu's .bzl files, fail() takes a
+    refusal of refusals.bzl (docs/rules/style/bazel-style.md)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, text, path="test/qemu/m.bzl"):
+        write(self.root, path, text)
+        return repo_shape.fail_takes_refusals(self.root, tracked=[path])
+
+    def reported(self, text, expected, path="test/qemu/m.bzl"):
+        found = self.problems(text, path)
+        self.assertEqual(1, len(found), found)
+        self.assertIn(expected, found[0])
+        self.assertIn("; fix: ", found[0])
+        self.assertIn("; see docs/rules/style/bazel-style.md", found[0])
+
+    def test_a_call_of_a_loaded_refusal_is_clean(self):
+        self.assertEqual([], self.problems(
+            LOAD + 'def f(a):\n    fail(x_refusal(a))\n'))
+
+    def test_a_name_bound_only_to_such_calls_is_clean(self):
+        self.assertEqual([], self.problems(
+            LOAD + 'def f(a):\n    r = x_refusal(a)\n    if r:\n'
+            '        fail(r)\n    r = x_refusal(1)\n    if r:\n'
+            '        fail(r)\n'))
+
+    def test_fail_in_refusal_alone_is_clean_in_refusals_bzl(self):
+        self.assertEqual([], self.problems(
+            'def refusal(a):\n    fail(a)\n',
+            "test/qemu/refusals.bzl"))
+
+    def test_other_files_are_not_read(self):
+        self.assertEqual([], self.problems(
+            'def f():\n    fail("x")\n', "formal/trace.bzl"))
+        self.assertEqual([], self.problems(
+            'def f():\n    fail("x")\n', "test/qemu/BUILD.bazel"))
+
+    def test_a_bare_string_is_reported(self):
+        self.reported('def f():\n    fail("text")\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_local_string_is_reported(self):
+        self.reported(LOAD + 'def f():\n    m = "text"\n    fail(m)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_concatenation_is_reported(self):
+        self.reported('def f(x):\n    fail("a" + x)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_wrapper_of_fail_is_reported(self):
+        self.reported('def die(m):\n    fail(m)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_name_with_one_raw_binding_is_reported(self):
+        self.reported(LOAD + 'def f(a):\n    r = x_refusal(a)\n'
+                      '    r = "raw"\n    fail(r)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_loop_variable_is_reported(self):
+        self.reported(LOAD + 'def f(a):\n    for r in a:\n        fail(r)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_parameter_is_reported_whatever_else_binds_it(self):
+        self.reported(LOAD + 'def f(r):\n    r = x_refusal(1)\n'
+                      '    fail(r)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_name_never_bound_is_reported(self):
+        self.reported('def f():\n    fail(r)\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_call_not_loaded_from_refusals_is_reported(self):
+        self.reported('def x_refusal(a):\n    return a\n'
+                      'def f(a):\n    fail(x_refusal(a))\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_load_not_from_refusals_is_reported(self):
+        self.reported('load("//t:o.bzl", "x_refusal")\n'
+                      'def f(a):\n    fail(x_refusal(a))\n',
+                      "calls fail() with something but a refusal")
+
+    def test_a_call_not_ending_refusal_is_reported(self):
+        self.reported('load("//test/qemu:refusals.bzl", "virtio_devices")\n'
+                      'def f(a):\n    fail(virtio_devices(a))\n',
+                      "calls fail() with something but a refusal")
+
+    def test_two_arguments_or_a_keyword_are_reported(self):
+        for call in ('fail(x_refusal(1), x_refusal(2))',
+                     'fail(x_refusal(1), sep = "")', 'fail()'):
+            with self.subTest(call=call):
+                self.reported(LOAD + 'def f():\n    %s\n' % call,
+                              "calls fail() with something but a refusal")
+
+    def test_a_parameter_or_local_named_like_a_loaded_refusal_is_reported(
+            self):
+        for body in ('def f(x_refusal):\n    fail(x_refusal(1))\n',
+                     'def f():\n    x_refusal = lambda a: a\n'
+                     '    fail(x_refusal(1))\n',
+                     'def x_refusal(a):\n    return a\n'
+                     'def f():\n    fail(x_refusal(1))\n'):
+            with self.subTest(body=body):
+                self.reported(
+                    LOAD + body,
+                    "rebinds x_refusal, which it loads from refusals.bzl")
+
+    def test_an_aliased_load_is_reported(self):
+        found = self.problems(
+            'load(":refusals.bzl", r = "x_refusal")\n'
+            'def f(a):\n    fail(r(a))\n')
+        self.assertEqual(2, len(found), found)
+        self.assertIn("loads x_refusal from refusals.bzl under the alias r",
+                      found[0])
+        self.assertIn("calls fail() with something but a refusal", found[1])
+
+    def test_fail_used_as_a_value_is_reported(self):
+        self.reported('def f():\n    g = fail\n',
+                      "uses fail as a value, not a call")
+
+    def test_fail_outside_refusal_in_refusals_bzl_is_reported(self):
+        self.reported('def x_refusal(a):\n    fail("x")\n',
+                      "calls fail() outside refusal()",
+                      "test/qemu/refusals.bzl")
+        self.reported('fail("x")\n', "calls fail() outside refusal()",
+                      "test/qemu/refusals.bzl")
+
+    def test_a_file_that_does_not_parse_is_reported(self):
+        self.reported("def f(:\n", "does not parse")
 
 
 FDS_LIST = "tools/repo_shape_fds_never_paths.txt"

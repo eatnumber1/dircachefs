@@ -15,6 +15,12 @@ this last in its BUILD.bazel, and //tools:test_needs_test fails on a package
 that does not or that declares a target after the call.
 """
 
+load(
+    "//test/qemu:refusals.bzl",
+    "not_daily_names_refusal",
+    "not_daily_reason_refusal",
+)
+
 def manual_guest_tests_suite(name, visibility):
     """A manual test_suite of the manual tests declared above this call.
 
@@ -51,7 +57,8 @@ def daily_manual_tests_suite(name, not_daily):
             that the daily run leaves out to the reason: a test that fails
             when run alone by design, a fixture, a benchmark. A name that
             is not a manual, non-postsubmit test here is a load-time error,
-            so the list cannot go stale.
+            so the list cannot go stale; so is an empty reason
+            (not_daily_reason_refusal).
     """
     tests = []
     left = dict(not_daily)
@@ -63,13 +70,12 @@ def daily_manual_tests_suite(name, not_daily):
             continue
         if rule["name"] in left:
             if not left.pop(rule["name"]):
-                fail("%s: not_daily[%s] has no reason" % (name, rule["name"]))
+                fail(not_daily_reason_refusal(name, rule["name"]))
             continue
         tests.append(":" + rule["name"])
-    if left:
-        fail("%s: not_daily names %s, not manual tests of this package " %
-             (name, sorted(left.keys())) + "without `postsubmit`; " +
-             "fix: remove those names from not_daily")
+    refusal = not_daily_names_refusal(name, left.keys())
+    if refusal:
+        fail(refusal)
     native.test_suite(
         name = name,
         tags = ["manual"],

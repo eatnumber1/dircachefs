@@ -205,6 +205,19 @@ Each function takes the root of a source tree and returns a list of problems
   (docs/rules/style/freeze-python.md);
 - agents_md_links: every relative link in AGENTS.md names a file in the
   tree, so a rule file it links cannot be renamed or deleted under it;
+- refusal_clause: every function of test/qemu/refusals.bzl named *_refusal
+  returns None or a refusal(what, fix, rule) call, whose rule is a string
+  literal naming a file of the tree, an anchor and quoted section the file
+  has (a heading of a .md, `macro: arg` of the docstring Args of a .bzl),
+  so every refusal says how to fix it and where the requirement is stated
+  (russ, 2026-12-17). It reads the file as Python reads it. It does
+  not see a function not named *_refusal that makes a message;
+- fail_takes_refusals: in the .bzl files of test/qemu, fail() takes one call
+  of a *_refusal function loaded from refusals.bzl by its own name, or a name
+  every binding of which in its function is such a call; in refusals.bzl
+  only refusal() fails. An alias of a load from refusals.bzl, `fail` used as
+  a value and a wrapper whose fail() takes a parameter are reported. Not seen:
+  a failure through a macro or rule, and whether `if r:` guards `fail(r)`;
 - mechanized_labels: every check a rule file's `mechanized:` names (each
   item of a list) exists: a `//pkg:target` is a test rule of
   //tools:test_graph (not a test_suite, which the graph does not hold), a
@@ -5690,6 +5703,289 @@ def rule_indexes_stale(root):
     ]
 
 
+REFUSALS_BZL = "test/qemu/refusals.bzl"
+REFUSAL_RULE = "docs/rules/style/bazel-style.md"
+
+
+def md_headings_of(text):
+    """The titles of the headings of Markdown `text`, outside code fences."""
+    return [re.sub(r"\s+#+$", "", line.lstrip("#").strip())
+            for _, line, in_prose in unfenced_lines(text, True)
+            if in_prose and re.match(r"#{1,6} ", line)]
+
+
+def md_anchors_of(text):
+    """The anchors of Markdown `text`: the one GitHub gives each heading
+    (lowercase, punctuation dropped, spaces as hyphens, `-1`, `-2` on a
+    repeated one) and each <a id=> outside code fences, which the tree's
+    own pages use."""
+    anchors, seen = set(), {}
+    for title in md_headings_of(text):
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        anchors.add(slug if slug not in seen else "%s-%d" % (slug, seen[slug]))
+        seen[slug] = seen.get(slug, 0) + 1
+    for _, line, in_prose in unfenced_lines(text, True):
+        if in_prose:
+            anchors.update(re.findall(r'<a id="([^"]+)"', line))
+    return anchors
+
+
+def documented_args(text, macro):
+    """The names of the entries of the Args section of the docstring of the
+    function `macro` of Starlark `text` (an entry is `name:` at the indent of
+    the first one); empty if there is no such function or it does not
+    parse."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    names, indent = set(), None
+    for node in tree.body:
+        if not (isinstance(node, ast.FunctionDef) and node.name == macro):
+            continue
+        lines = (ast.get_docstring(node) or "").splitlines()
+        args = lines[lines.index("Args:") + 1:] if "Args:" in lines else []
+        for line in args:
+            if not line.strip():
+                continue
+            here = len(line) - len(line.lstrip())
+            indent = here if indent is None else indent
+            if here < indent:
+                break
+            entry = re.match(r"(\w+):", line.strip())
+            if here == indent and entry:
+                names.add(entry.group(1))
+    return names
+
+
+def refusal_rule_problems(root, function, line, rule):
+    """The problems of one `rule` string a refusal() call passes: the file it
+    starts with exists; a #anchor after it is a heading's anchor or an
+    <a id=> of that Markdown file; a quoted section after a comma is a
+    heading of a Markdown file, or `macro: arg`, an entry of the Args
+    section of the docstring of that function of a .bzl file."""
+    path, _, anchor = rule.split(" ")[0].rstrip(",").partition("#")
+    where = "%s:%d" % (REFUSALS_BZL, line)
+    cite = "%s cites %s" % (function, path)
+    if not (path.endswith((".md", ".bzl")) and
+            os.path.isfile(os.path.join(root, path))):
+        return [problem(
+            where, "%s, which is not a .md or .bzl file of the tree" % cite,
+            "cite a file of the tree that states the requirement",
+            REFUSAL_RULE)]
+    text = read(root, path)
+    headings = md_headings_of(text)
+    if anchor and anchor not in md_anchors_of(text):
+        return [problem(
+            where, "%s#%s, which names no heading or anchor" % (cite, anchor),
+            "cite an anchor the file has", REFUSAL_RULE)]
+    section = rule.partition(', "')[2].rstrip('"')
+    macro, _, arg = section.partition(": ")
+    if section and (
+            (arg not in documented_args(text, macro)) if path.endswith(".bzl")
+            else not any(title == section or title.startswith(section + " (")
+                         for title in headings)):
+        return [problem(
+            where, '%s, which has no "%s" %s' % (
+                cite, section, "documented as macro: arg"
+                if path.endswith(".bzl") else "heading"),
+            "quote a heading of the Markdown file, or `macro: arg` of an "
+            "argument its docstring documents", REFUSAL_RULE)]
+    return []
+
+
+def refusal_return_problems(root, function, value):
+    """The problems of one return of a *_refusal function: it returns None
+    or refusal(what, fix, rule) with a literal rule."""
+    if value is None or (isinstance(value, ast.Constant) and
+                         value.value is None):
+        return []
+    where = "%s:%d" % (REFUSALS_BZL, value.lineno)
+    if not (isinstance(value, ast.Call) and
+            isinstance(value.func, ast.Name) and value.func.id == "refusal"):
+        return [problem(
+            where,
+            "%s returns something other than a refusal() call" % function,
+            "return refusal(what, fix, rule) with what is wrong, what the "
+            "author changes and the file that states the requirement",
+            REFUSAL_RULE)]
+    if len(value.args) != 3 or value.keywords:
+        return [problem(
+            where, "%s passes refusal() other than three positional "
+            "arguments" % function,
+            "pass what, fix and rule, in that order", REFUSAL_RULE)]
+    rule = value.args[2]
+    if not (isinstance(rule, ast.Constant) and isinstance(rule.value, str)):
+        return [problem(
+            where, "%s passes a rule that is not a string literal" % function,
+            "write the rule as a string literal, so this check can read it",
+            REFUSAL_RULE)]
+    return refusal_rule_problems(root, function, value.lineno, rule.value)
+
+
+def refusal_clause(root):
+    """Every *_refusal function of test/qemu/refusals.bzl returns None or a
+    refusal(what, fix, rule) call with a literal rule that names a file of
+    the tree (and the quoted section that file holds), so a refusal says how
+    to fix it and cites its rule (russ, 2026-12-17). The file is read as
+    Python reads Starlark. Not seen: a function not named *_refusal that
+    makes a message, and the fail() calls of the macros."""
+    if not os.path.isfile(os.path.join(root, REFUSALS_BZL)):
+        return []
+    try:
+        tree = ast.parse(read(root, REFUSALS_BZL))
+    except (SyntaxError, ValueError):
+        return [problem(
+            REFUSALS_BZL, "does not parse, so its refusals cannot be read",
+            "make it valid Starlark", REFUSAL_RULE)]
+    problems = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.endswith(
+                "_refusal"):
+            for found in ast.walk(node):
+                if isinstance(found, ast.Return):
+                    problems += refusal_return_problems(
+                        root, node.name, found.value)
+    return problems
+
+
+REFUSALS_LABELS = ("//test/qemu:refusals.bzl", ":refusals.bzl")
+
+
+def refusal_loads(tree, path):
+    """(the names a .bzl file loads from refusals.bzl, the problems of how it
+    loads them): a name is a call `fail` may take if it ends in _refusal; an
+    alias hides which function is called, so it is a problem."""
+    names, problems = set(), []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and
+                isinstance(node.func, ast.Name) and node.func.id == "load" and
+                node.args and isinstance(node.args[0], ast.Constant) and
+                node.args[0].value in REFUSALS_LABELS):
+            continue
+        names.update(
+            arg.value for arg in node.args[1:]
+            if isinstance(arg, ast.Constant) and
+            str(arg.value).endswith("_refusal"))
+        for keyword in node.keywords:
+            problems.append(problem(
+                "%s:%d" % (path, node.lineno),
+                "loads %s from refusals.bzl under the alias %s" % (
+                    keyword.value.value, keyword.arg),
+                "load it by its own name, so a reader sees which refusal "
+                "fail() takes", REFUSAL_RULE))
+    return names, problems
+
+
+def is_refusal_call(node, names):
+    """node is a call of a function loaded from refusals.bzl by its name."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and
+            node.func.id in names)
+
+
+def fail_scopes(tree):
+    """[(fail call, the def or module it is in)] of a parsed .bzl file, and
+    the line of each use of `fail` that is not a call of it."""
+    calls, values = [], []
+
+    def visit(node, scope):
+        if isinstance(node, ast.FunctionDef):
+            scope = node
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "fail"):
+            calls.append((node, scope))
+        for child in ast.iter_child_nodes(node):
+            if (isinstance(child, ast.Name) and child.id == "fail" and
+                    not (isinstance(node, ast.Call) and child is node.func)):
+                values.append(child.lineno)
+            visit(child, scope)
+
+    visit(tree, tree)
+    return calls, values
+
+
+def name_is_only_refusals(name, scope, names):
+    """Every binding of `name` in `scope` is `name = <loaded refusal call>`:
+    no parameter, loop variable, tuple target or augmented assignment."""
+    good = {
+        id(node.targets[0]) for node in ast.walk(scope)
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and
+        isinstance(node.targets[0], ast.Name) and
+        is_refusal_call(node.value, names)}
+    stores = [node for node in ast.walk(scope)
+              if isinstance(node, ast.Name) and node.id == name and
+              isinstance(node.ctx, ast.Store)]
+    params = [node for node in ast.walk(scope)
+              if isinstance(node, ast.arg) and node.arg == name]
+    return bool(stores) and not params and all(
+        id(node) in good for node in stores)
+
+
+def fail_problems(tree, path):
+    """The problems of the fail() calls of one .bzl file of test/qemu: fail
+    takes one call of a function loaded from refusals.bzl by its *_refusal
+    name, or a name every binding of which, in its function, is such a call.
+    In refusals.bzl itself fail is only in refusal(), the constructor."""
+    names, problems = refusal_loads(tree, path)
+    calls, values = fail_scopes(tree)
+    for node in ast.walk(tree):
+        bound = (node.arg if isinstance(node, ast.arg) else
+                 node.name if isinstance(node, ast.FunctionDef) else
+                 node.id if isinstance(node, ast.Name) and
+                 isinstance(node.ctx, ast.Store) else None)
+        if bound in names:
+            problems.append(problem(
+                "%s:%d" % (path, node.lineno),
+                "rebinds %s, which it loads from refusals.bzl" % bound,
+                "give the parameter, variable or function another name",
+                REFUSAL_RULE))
+    fix = ("pass fail() a *_refusal function of test/qemu/refusals.bzl "
+           "(`r = x_refusal(...)`, `if r: fail(r)`), so the message "
+           "says how to fix it")
+    for line in values:
+        problems.append(problem(
+            "%s:%d" % (path, line), "uses fail as a value, not a call",
+            "call fail() directly with a refusal", REFUSAL_RULE))
+    for call, scope in calls:
+        where = "%s:%d" % (path, call.lineno)
+        if path == REFUSALS_BZL:
+            if getattr(scope, "name", None) != "refusal":
+                problems.append(problem(
+                    where, "calls fail() outside refusal()", fix,
+                    REFUSAL_RULE))
+            continue
+        argument = call.args[0] if len(call.args) == 1 else None
+        if call.keywords or argument is None or not (
+                is_refusal_call(argument, names) or
+                (isinstance(argument, ast.Name) and
+                 name_is_only_refusals(argument.id, scope, names))):
+            problems.append(problem(
+                where, "calls fail() with something but a refusal", fix,
+                REFUSAL_RULE))
+    return problems
+
+
+def fail_takes_refusals(root, tracked=None):
+    """In the .bzl files of test/qemu, fail() takes only a refusal of
+    refusals.bzl (see fail_problems), so no refusal is made outside
+    refusal() and none lacks its fix. Not seen: a function that fails through
+    a loaded macro or a rule, and whether `if r:` guards the fail(r)."""
+    problems = []
+    for path in sorted(tracked_files(root, tracked)):
+        if not (path.startswith("test/qemu/") and path.endswith(".bzl") and
+                os.path.isfile(os.path.join(root, path))):
+            continue
+        try:
+            tree = ast.parse(read(root, path))
+        except (SyntaxError, ValueError):
+            problems.append(problem(
+                path, "does not parse, so its fail() calls cannot be read",
+                "make it valid Starlark", REFUSAL_RULE))
+            continue
+        problems += fail_problems(tree, path)
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -5707,7 +6003,8 @@ CHECKS = (
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
-    rule_indexes_stale)
+    rule_indexes_stale, refusal_clause,
+    fail_takes_refusals)
 
 
 def all_problems(root):

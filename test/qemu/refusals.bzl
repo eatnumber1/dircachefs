@@ -1,35 +1,97 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The calls qemu_test, qemu_test_matrix and qemu_cc_test refuse.
 
-Each function returns the refusal message, or None for an acceptable call; the
-macros pass it to fail(). A fail() in a macro cannot be caught by Bazel's
-analysis tests, but a function that returns the message can be called from a
-skylib unit test (test/qemu/refusals_test.bzl), which pins every message.
+Each *_refusal function returns the refusal message, or None for an acceptable
+call; the macros pass it to fail(). A fail() in a macro cannot be caught by
+Bazel's analysis tests, but a function that returns the message can be called
+from a skylib unit test (test/qemu/refusals_test.bzl), which pins every
+message.
+
+Every message is made by refusal(what, fix, rule), so it says what is wrong,
+what the author changes and where the requirement is stated (russ,
+2026-12-17: a refusal says how to fix it or cites its rule).
+//tools:repo_shape_test reads this file and fails a *_refusal function that
+returns anything else, and a rule that names no file.
 """
+
+def _join(what, fix, rule):
+    return "%s; fix: %s; see %s" % (what, fix, rule)
+
+def refusal_problem(what, fix, rule):
+    """The message refusal() fails with for these arguments, or None.
+
+    Starlark can check that the three are non-empty strings and that `rule`
+    starts with the path of a .md or .bzl file (then, optionally, a #anchor,
+    or a comma and a quoted section). It cannot check that the file exists
+    or holds the anchor or section: //tools:repo_shape_test checks that of
+    every `rule` written as a string literal.
+    """
+    fix_it = _join(
+        "refusal(): %s",
+        "give what, fix and a rule path such as " +
+        "docs/rules/style/test-tiers.md",
+        "test/qemu/refusals.bzl, \"refusal: rule\"",
+    )
+    for argument, value in [("what", what), ("fix", fix), ("rule", rule)]:
+        if type(value) != "string" or not value.strip():
+            return fix_it % ("%s is not a non-empty string" % argument)
+    path = rule.split(" ")[0].rstrip(",").split("#")[0]
+    if not path.endswith((".md", ".bzl")) or path[0] == "/" or ".." in path:
+        return fix_it % (
+            "rule %s does not start with a relative .md or .bzl path" % rule
+        )
+    return None
+
+def refusal(what, fix, rule):
+    """The message of a refusal: "WHAT; fix: FIX; see RULE".
+
+    Args:
+        what: what is wrong with the call.
+        fix: what the author changes: the attribute, the value, the list and
+            the entry.
+        rule: the file that states the requirement: a path under docs/rules
+            or the README or .bzl that does, then optionally `#anchor` or
+            `, "Section"` (a heading of the README, or `macro: arg` for an
+            argument the .bzl documents).
+
+    Returns:
+        The message, for fail().
+    """
+    problem = refusal_problem(what, fix, rule)
+    if problem:
+        fail(problem)
+    return _join(what, fix, rule)
 
 def initramfs_refusal(plain_dcfs, checked_dcfs, no_dcfs = False):
     """Why initramfs_for refuses these arguments, or None."""
     if plain_dcfs and checked_dcfs:
-        return "plain_dcfs and checked_dcfs exclude each other"
+        return refusal(
+            "plain_dcfs and checked_dcfs exclude each other",
+            "drop plain_dcfs or checked_dcfs from the call",
+            "test/qemu/qemu_test.bzl, \"qemu_test: plain_dcfs\"",
+        )
     if no_dcfs and (plain_dcfs or checked_dcfs):
-        return "no_dcfs excludes plain_dcfs and checked_dcfs"
+        return refusal(
+            "no_dcfs excludes plain_dcfs and checked_dcfs",
+            "drop no_dcfs, or drop plain_dcfs and checked_dcfs",
+            "test/qemu/qemu_test.bzl, \"qemu_test: no_dcfs\"",
+        )
     return None
 
 def mem_refusal(mem, asan_mem):
     """Why resolve_mem refuses the resolved allowances, or None."""
     if asan_mem < mem:
-        return "asan_mem (%d) is smaller than mem (%d)" % (asan_mem, mem)
+        return refusal(
+            "asan_mem (%d) is smaller than mem (%d)" % (asan_mem, mem),
+            "raise asan_mem to mem or more, or lower mem: the sanitizer " +
+            "build needs at least what the plain build does",
+            "test/qemu/qemu_test.bzl, \"qemu_test: asan_mem\"",
+        )
     return None
-
-_TIER = "size is required (the test tier; see test/qemu/README.md)"
 
 # russ, 2026-12-11: "One generous limit". A limit guards against a hang and
 # tests no correctness, so no test sets its own.
 ONE_LIMIT = "eternal"
-_ONE_LIMIT = (
-    "timeout is not a test's to set: every guest test has the one limit, " +
-    "\"eternal\" (test/qemu/README.md, \"Guest timeout\")"
-)
 
 def qemu_test_refusal(
         name,
@@ -48,62 +110,120 @@ def qemu_test_refusal(
     """Why qemu_test(name, ...) refuses this call, or None."""
     prefix = "qemu_test(%s): " % name
     if (guest_script == None) == (guest_binary == None):
-        return prefix + "exactly one of guest_script and guest_binary"
+        return refusal(
+            prefix + "exactly one of guest_script and guest_binary",
+            "give guest_script (guest/<name>.sh) or guest_binary (a program " +
+            "in the systemd image), not both and not neither",
+            "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\"",
+        )
     if guest_binary != None and not (
         systemd_image and guest_binary.startswith("/")
     ):
-        return prefix + (
-            "guest_binary is a program in the systemd image: it needs " +
-            "systemd_image and an absolute path"
+        return refusal(
+            prefix + "guest_binary is a program in the systemd image",
+            "set systemd_image and an absolute guest_binary path, or use " +
+            "guest_script instead",
+            "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\"",
         )
     if size == None:
-        return prefix + _TIER
+        return refusal(
+            prefix + "size is required (the test tier)",
+            "set size to the test's tier: small, medium, large or enormous",
+            "docs/rules/style/test-tiers.md",
+        )
     if timeout != None:
-        return prefix + _ONE_LIMIT
+        return refusal(
+            prefix + "timeout is not a test's to set",
+            "delete the timeout attribute: every guest test has the one " +
+            "limit, \"eternal\"",
+            "test/qemu/README.md, \"Guest timeout\"",
+        )
     if kernel_failure not in (None, "expected"):
-        return prefix + "kernel_failure must be None or \"expected\""
+        return refusal(
+            prefix + "kernel_failure must be None or \"expected\"",
+            "set kernel_failure = \"expected\", or drop it",
+            "test/qemu/qemu_test.bzl, \"qemu_test: kernel_failure\"",
+        )
     if systemd_image and rootfs:
-        return prefix + "systemd_image and rootfs exclude each other"
+        return refusal(
+            prefix + "systemd_image and rootfs exclude each other",
+            "keep one of systemd_image and rootfs",
+            "test/qemu/qemu_test.bzl, \"qemu_test: systemd_image\"",
+        )
     if boots < 1 or (boots > 1 and power_cut):
-        return prefix + "boots is 1 or more, and excludes power_cut"
+        return refusal(
+            prefix + "boots is 1 or more, and excludes power_cut",
+            "set boots to 1 or more, and drop power_cut from a test of " +
+            "more than one boot",
+            "test/qemu/qemu_test.bzl, \"qemu_test: boots\"",
+        )
     if ram_disks and (power_cut or boots > 1 or rootfs or systemd_image):
-        return prefix + (
-            "ram_disks excludes power_cut, boots, rootfs and systemd_image " +
-            "(the disks are in the guest's RAM)"
+        return refusal(
+            prefix + "ram_disks excludes power_cut, boots, rootfs and " +
+            "systemd_image (the disks are in the guest's RAM)",
+            "drop ram_disks, or drop power_cut, boots, rootfs and " +
+            "systemd_image from the call",
+            "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         )
     if ram_disks and [d for d in disks if len(d) > 3]:
-        return prefix + "ram_disks disks carry no mkfs options"
+        return refusal(
+            prefix + "ram_disks disks carry no mkfs options",
+            "drop the mkfs options (the fourth entry) of each disk, or " +
+            "drop ram_disks",
+            "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
+        )
 
     # The guest holds its disks: the 256 MiB default has no room for them, and
     # a test that forgot to size it would run with a warning every time.
     if ram_disks and mem == None:
-        return prefix + (
-            "ram_disks needs an explicit mem (the guest holds its disks; " +
-            "size it from the MEM line, README.md \"Guest memory\")"
+        return refusal(
+            prefix + "ram_disks needs an explicit mem (the guest holds its " +
+            "disks)",
+            "set mem, sized from the MEM line in the guest's serial log",
+            "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         )
 
     # The profile disk of `bazel coverage` is /dev/vda when no virtio disk is
     # attached, so a RAM disk of that name would collide with it.
     if ram_disks and [d for d in disks if d[0] == "vda"]:
-        return prefix + (
-            "a ram_disks disk cannot be named vda (the coverage disk's name)"
+        return refusal(
+            prefix + "a ram_disks disk cannot be named vda (the coverage " +
+            "disk's name)",
+            "rename the disk vdb or a later letter",
+            "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         )
     if ram_disks and [d for d in disks if d[0].startswith("sd")]:
-        return prefix + "a ram_disks disk cannot be a SCSI disk"
+        return refusal(
+            prefix + "a ram_disks disk cannot be a SCSI disk",
+            "name the disk vd<letter>, not sd<letter>",
+            "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
+        )
     return None
 
 def qemu_test_matrix_refusal(name, disks, size, other_size, timeout):
     """Why qemu_test_matrix(name, ...) refuses this call, or None."""
     prefix = "qemu_test_matrix(%s): " % name
     if not disks:
-        return prefix + (
-            "disks must have at least one entry " +
-            "(the backing source disk, vdb, whose fstype is varied)"
+        return refusal(
+            prefix + "disks must have at least one entry " +
+            "(the backing source disk, vdb, whose fstype is varied)",
+            "add the backing source disk, vdb, as the first entry of disks",
+            "test/qemu/qemu_test.bzl, \"qemu_test_matrix: disks\"",
         )
     if size == None or other_size == None:
-        return prefix + "size and other_size are required"
+        return refusal(
+            prefix + "size and other_size are required",
+            "set size and other_size to tiers: small, medium, large or " +
+            "enormous",
+            "docs/rules/style/test-tiers.md",
+        )
     if timeout != None:
-        return prefix + _ONE_LIMIT
+        return refusal(
+            prefix + "timeout is not a test's to set",
+            "delete the timeout attribute: every guest test has the one " +
+            "limit, \"eternal\"",
+            "test/qemu/README.md, \"Guest timeout\"",
+        )
     return None
 
 def expected_skips_refusal(macro, name, expected_skips, asan = {}):
@@ -113,10 +233,15 @@ def expected_skips_refusal(macro, name, expected_skips, asan = {}):
     """
     for check in asan:
         if check in expected_skips:
-            return "%s(%s): %s is in expected_skips and in expected_skips_asan" % (
-                macro,
-                name,
-                check,
+            return refusal(
+                "%s(%s): %s is in expected_skips and in expected_skips_asan" % (
+                    macro,
+                    name,
+                    check,
+                ),
+                ("list %s in expected_skips or in expected_skips_asan, " +
+                 "not both") % check,
+                "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips_asan\"",
             )
     for check, reason in dict(expected_skips, **asan).items():
         # The names travel as one comma-joined, space-tokenised argument.
@@ -124,20 +249,30 @@ def expected_skips_refusal(macro, name, expected_skips, asan = {}):
             c in check
             for c in [" ", "\n", "\t"]
         ]):
-            return (
-                "%s(%s): expected_skips name '%s' is empty or has a " +
-                "comma or white space"
-            ) % (macro, name, check)
+            return refusal(
+                ("%s(%s): expected_skips name '%s' is empty or has a " +
+                 "comma or white space") % (macro, name, check),
+                "rename the entry to the check's name, which is not empty " +
+                "and has no comma or white space",
+                "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"",
+            )
         if check.startswith("?"):
-            return (
-                "%s(%s): expected_skips name '%s' starts with '?', the mark " +
-                "of a may-pass name"
-            ) % (macro, name, check)
+            return refusal(
+                ("%s(%s): expected_skips name '%s' starts with '?', the " +
+                 "mark of a may-pass name") % (macro, name, check),
+                "drop the '?' and start the reason with \"may pass: \"",
+                "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"",
+            )
         if not reason:
-            return "%s(%s): expected_skips[%s] has no reason" % (
-                macro,
-                name,
-                check,
+            return refusal(
+                "%s(%s): expected_skips[%s] has no reason" % (
+                    macro,
+                    name,
+                    check,
+                ),
+                "write the reason the check may skip as the value of " +
+                "expected_skips[%s]" % check,
+                "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"",
             )
     return None
 
@@ -146,12 +281,22 @@ def matrix_skips_refusal(name, expected_skips, by_fstype, fstypes):
     prefix = "qemu_test_matrix(%s): " % name
     for fstype, skips in by_fstype.items():
         if fstype not in fstypes:
-            return prefix + "expected_skips_by_fstype key %s is not in fstypes" % fstype
+            return refusal(
+                prefix + ("expected_skips_by_fstype key %s is not in " +
+                          "fstypes") % fstype,
+                "use a key that is in fstypes, or add %s to fstypes" % fstype,
+                "test/qemu/qemu_test.bzl, \"qemu_test_matrix: expected_skips_by_fstype\"",
+            )
         for check in skips:
             if check in expected_skips:
-                return prefix + (
-                    "%s is in expected_skips and in expected_skips_by_fstype[%s]" %
-                    (check, fstype)
+                return refusal(
+                    prefix + (
+                        "%s is in expected_skips and in " +
+                        "expected_skips_by_fstype[%s]"
+                    ) % (check, fstype),
+                    "list %s in expected_skips or in " % check +
+                    "expected_skips_by_fstype[%s], not both" % fstype,
+                    "test/qemu/qemu_test.bzl, \"qemu_test_matrix: expected_skips_by_fstype\"",
                 )
     return None
 
@@ -178,10 +323,14 @@ def cpus_refusal(macro, name, cpus):
     Neither macro accepts a count below 1 without this refusal.
     """
     if cpus < 1:
-        return "%s(%s): cpus must be a positive integer, got %d" % (
-            macro,
-            name,
-            cpus,
+        return refusal(
+            "%s(%s): cpus must be a positive integer, got %d" % (
+                macro,
+                name,
+                cpus,
+            ),
+            "set cpus to 1 or more",
+            "test/qemu/qemu_test.bzl, \"qemu_test: cpus\"",
         )
     return None
 
@@ -196,17 +345,25 @@ def needs_refusal(macro, name, needs, cpus):
     """Why macro(name, needs = ...) refuses the declared needs, or None."""
     for need in needs:
         if need not in NEEDS:
-            return "%s(%s): unknown need %r, the allowed ones are %s" % (
-                macro,
-                name,
-                need,
-                NEEDS,
+            return refusal(
+                "%s(%s): unknown need %r, the allowed ones are %s" % (
+                    macro,
+                    name,
+                    need,
+                    NEEDS,
+                ),
+                "use one of the allowed needs, %s, in needs" % NEEDS,
+                "test/qemu/qemu_test.bzl, \"qemu_test: needs\"",
             )
     if "smp" in needs and cpus < 2:
-        return "%s(%s): needs = [\"smp\"] requires cpus >= 2, got %d" % (
-            macro,
-            name,
-            cpus,
+        return refusal(
+            "%s(%s): needs = [\"smp\"] requires cpus >= 2, got %d" % (
+                macro,
+                name,
+                cpus,
+            ),
+            "set cpus to 2 or more, or drop \"smp\" from needs",
+            "test/qemu/qemu_test.bzl, \"qemu_test: needs\"",
         )
     return None
 
@@ -244,9 +401,13 @@ def uml_refusal(
         ("cost_attribution", cost_attribution),
     ]:
         if given:
-            return "qemu_cc_test(%s): uml = True does not support %s yet" % (
-                name,
-                what,
+            return refusal(
+                "qemu_cc_test(%s): uml = True does not support %s yet" % (
+                    name,
+                    what,
+                ),
+                "drop %s from the call, or set uml = False" % what,
+                "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml\"",
             )
     return None
 
@@ -268,10 +429,14 @@ def block_size_refusal(macro, name, block_size, disks, uml, ram_disks):
         ("a disk that is not btrfs", [d for d in disks if d[1] != "btrfs"]),
     ]:
         if given:
-            return "%s(%s): block_size does not work with %s" % (
-                macro,
-                name,
-                what,
+            return refusal(
+                "%s(%s): block_size does not work with %s" % (
+                    macro,
+                    name,
+                    what,
+                ),
+                "drop block_size, or drop %s" % what,
+                "test/qemu/qemu_test.bzl, \"qemu_test: block_size\"",
             )
     return None
 
@@ -285,15 +450,19 @@ def shard_refusal(name, shard_count, uml):
     if shard_count == None:
         return None
     if type(shard_count) != "int" or shard_count < 2:
-        return (
-            "qemu_cc_test(%s): shard_count must be an integer of 2 or more, " +
-            "or None, got %s"
-        ) % (name, repr(shard_count))
+        return refusal(
+            ("qemu_cc_test(%s): shard_count must be an integer of 2 or " +
+             "more, or None, got %s") % (name, repr(shard_count)),
+            "set shard_count to an integer of 2 or more, or to None",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: shard_count\"",
+        )
     if uml:
-        return (
-            "qemu_cc_test(%s): shard_count does not work with uml = True " +
-            "(the UML runner runs the whole test in every shard)"
-        ) % name
+        return refusal(
+            ("qemu_cc_test(%s): shard_count does not work with uml = True " +
+             "(the UML runner runs the whole test in every shard)") % name,
+            "drop shard_count, or set uml = False",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: shard_count\"",
+        )
     return None
 
 DEFAULT_KERNEL = "//test/env:kernel"
@@ -306,10 +475,16 @@ def kernel_refusal(name, kernel, uml):
     `_uml` target would run on a kernel with the client.
     """
     if kernel != DEFAULT_KERNEL and uml:
-        return (
-            "qemu_cc_test(%s): kernel = %s does not work with uml = True " +
-            "(the UML target runs on the UML kernel, not on that one)"
-        ) % (name, kernel)
+        return refusal(
+            ("qemu_cc_test(%s): kernel = %s does not work with uml = True " +
+             "(the UML target runs on the UML kernel, not on that one)") % (
+                name,
+                kernel,
+            ),
+            ("drop kernel to use the default (%s), or set uml = False" %
+             DEFAULT_KERNEL),
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel\"",
+        )
     return None
 
 def expect_hang_refusal(name, kill_on, uml, env):
@@ -322,11 +497,14 @@ def expect_hang_refusal(name, kill_on, uml, env):
     """
     limit = env.get("TIMEOUT", "0")
     if kill_on or uml or not limit.isdigit() or int(limit) <= 20:
-        return (
-            "qemu_cc_test(%s): expect_hang needs a normal QEMU boot (no " +
-            "kill_on, no uml) and env TIMEOUT over 20 s: a boot without " +
-            "the dump of its tasks cannot pass"
-        ) % name
+        return refusal(
+            ("qemu_cc_test(%s): expect_hang needs a normal QEMU boot (no " +
+             "kill_on, no uml) and env TIMEOUT over 20 s: a boot without " +
+             "the dump of its tasks cannot pass") % name,
+            "drop kill_on and uml, and set env TIMEOUT to a number of " +
+            "seconds over 20",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: expect_hang\"",
+        )
     return None
 
 def time_travel_refusal(name, uml, time_travel, macro = "qemu_cc_test"):
@@ -338,14 +516,22 @@ def time_travel_refusal(name, uml, time_travel, macro = "qemu_cc_test"):
     (`time-travel=ext:`, the disk served by uml_time_travel_host).
     """
     if time_travel not in (False, True, "ext"):
-        return (
-            "%s(%s): time_travel = %r is not False, True or \"ext\""
-        ) % (macro, name, time_travel)
+        return refusal(
+            "%s(%s): time_travel = %r is not False, True or \"ext\"" % (
+                macro,
+                name,
+                time_travel,
+            ),
+            "set time_travel to False, True or \"ext\"",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel\"",
+        )
     if time_travel and not uml:
-        return (
-            "%s(%s): time_travel = %r needs uml = True (the QEMU " +
-            "guest has no time travel)"
-        ) % (macro, name, time_travel)
+        return refusal(
+            ("%s(%s): time_travel = %r needs uml = True (the QEMU " +
+             "guest has no time travel)") % (macro, name, time_travel),
+            "set uml = True, or drop time_travel",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel\"",
+        )
     return None
 
 def qemu_test_targets(uml, time_travel):
@@ -364,12 +550,18 @@ def uml_boots_refusal(name, time_travel, boots, macro = "qemu_cc_test"):
     function of its inputs).
     """
     if type(boots) != "int" or boots < 1:
-        return "%s(%s): uml_boots = %r is not a count" % (macro, name, boots)
+        return refusal(
+            "%s(%s): uml_boots = %r is not a count" % (macro, name, boots),
+            "set uml_boots to a whole number of 1 or more",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_boots\"",
+        )
     if boots > 1 and time_travel != "ext":
-        return (
-            "%s(%s): uml_boots = %d needs time_travel = \"ext\" (only its " +
-            "boots can be compared)"
-        ) % (macro, name, boots)
+        return refusal(
+            ("%s(%s): uml_boots = %d needs time_travel = \"ext\" (only " +
+             "its boots can be compared)") % (macro, name, boots),
+            "set time_travel = \"ext\", or uml_boots = 1",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_boots\"",
+        )
     return None
 
 def uml_shell_boots_refusal(name, boots, request_log):
@@ -379,13 +571,13 @@ def uml_shell_boots_refusal(name, boots, request_log):
     only on the host's request log (uml_runner compares its TT-REQ lines).
     """
     if boots > 1 and not request_log:
-        return (
-            "qemu_test(%s): uml_boots = %d has nothing to compare, because " +
-            "a shell test prints no TT-LOG lines; fix: set " +
-            "time_travel_request_log = True, whose TT-REQ lines the boots " +
-            "are compared on; see test/qemu/README.md, \"A UML guest with " +
-            "time travel\""
-        ) % (name, boots)
+        return refusal(
+            ("qemu_test(%s): uml_boots = %d has nothing to compare, " +
+             "because a shell test prints no TT-LOG lines") % (name, boots),
+            "set time_travel_request_log = True, whose TT-REQ lines the " +
+            "boots are compared on",
+            "test/qemu/qemu_test.bzl, \"qemu_test: uml_boots\"",
+        )
     return None
 
 # The seed of a time-travel=ext guest's randomness (a hexadecimal number: the
@@ -403,28 +595,36 @@ def uml_seed_refusal(name, time_travel, seed, boots, macro = "qemu_cc_test"):
     """
     if seed == None:
         if time_travel != "ext":
-            return (
-                "%s(%s): uml_seed = None needs time_travel = \"ext\" (only " +
-                "its guest has a seed to leave out)"
-            ) % (macro, name)
+            return refusal(
+                ("%s(%s): uml_seed = None needs time_travel = \"ext\" " +
+                 "(only its guest has a seed to leave out)") % (macro, name),
+                "set time_travel = \"ext\", or drop uml_seed",
+                "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_seed\"",
+            )
         if boots < 2:
-            return (
-                "%s(%s): uml_seed = None says the guest's boots differ, " +
-                "which needs uml_boots = 2 or more"
-            ) % (macro, name)
+            return refusal(
+                ("%s(%s): uml_seed = None says the guest's boots differ, " +
+                 "which needs uml_boots = 2 or more") % (macro, name),
+                "set uml_boots = 2 or more, or give uml_seed a value",
+                "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_seed\"",
+            )
         return None
     if type(seed) != "string" or not seed or len(seed) > 16 or any(
         [c not in "0123456789abcdef" for c in seed.elems()],
     ):
-        return (
-            "%s(%s): uml_seed = %r is not 1 to 16 lowercase hexadecimal " +
-            "digits"
-        ) % (macro, name, seed)
+        return refusal(
+            ("%s(%s): uml_seed = %r is not 1 to 16 lowercase " +
+             "hexadecimal digits") % (macro, name, seed),
+            "write uml_seed as 1 to 16 characters of 0-9 and a-f",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_seed\"",
+        )
     if seed != UML_DEFAULT_SEED and time_travel != "ext":
-        return (
-            "%s(%s): uml_seed needs time_travel = \"ext\" (only its guest " +
-            "is deterministic)"
-        ) % (macro, name)
+        return refusal(
+            ("%s(%s): uml_seed needs time_travel = \"ext\" (only its " +
+             "guest is deterministic)") % (macro, name),
+            "set time_travel = \"ext\", or drop uml_seed",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_seed\"",
+        )
     return None
 
 def time_travel_schedule_refusal(
@@ -443,21 +643,32 @@ def time_travel_schedule_refusal(
     from the images it left, with no schedule (uml_runner, row F1540 b2).
     """
     if type(schedule) != "string":
-        return "%s(%s): time_travel_schedule = %r is not a string" % (
-            macro,
-            name,
-            schedule,
+        return refusal(
+            "%s(%s): time_travel_schedule = %r is not a string" % (
+                macro,
+                name,
+                schedule,
+            ),
+            "set time_travel_schedule to a string of rules",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_schedule\"",
         )
     if schedule and time_travel != "ext":
-        return (
-            "%s(%s): time_travel_schedule needs time_travel = \"ext\" " +
-            "(only its guest's disk completions are scheduled)"
-        ) % (macro, name)
+        return refusal(
+            ("%s(%s): time_travel_schedule needs time_travel = \"ext\" " +
+             "(only its guest's disk completions are scheduled)") % (
+                macro,
+                name,
+            ),
+            "set time_travel = \"ext\", or drop time_travel_schedule",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_schedule\"",
+        )
     if "'" in schedule:
-        return (
-            "%s(%s): time_travel_schedule holds a quote, which the runner's " +
-            "argument is quoted with"
-        ) % (macro, name)
+        return refusal(
+            ("%s(%s): time_travel_schedule holds a quote, which the " +
+             "runner's argument is quoted with") % (macro, name),
+            "remove the quote from time_travel_schedule",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_schedule\"",
+        )
 
     # Only the boot after the cut checks what it left; a cut boot's logs are
     # not compared, so there is nothing for uml_seed = None to show.
@@ -465,16 +676,21 @@ def time_travel_schedule_refusal(
         if rule.split("#")[0].strip().split(" ")[0] != "cut":
             continue
         if boots != 2:
-            return (
-                "%s(%s): time_travel_schedule has a `cut` rule, which needs " +
-                "uml_boots = 2: the second boot starts from the images it " +
-                "leaves and checks them"
-            ) % (macro, name)
+            return refusal(
+                ("%s(%s): time_travel_schedule has a `cut` rule, which " +
+                 "needs uml_boots = 2: the second boot starts from the " +
+                 "images it leaves and checks them") % (macro, name),
+                "set uml_boots = 2, or drop the `cut` rule",
+                "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_schedule\"",
+            )
         if seed == None:
-            return (
-                "%s(%s): time_travel_schedule has a `cut` rule, whose boots " +
-                "are not compared, so uml_seed = None shows nothing"
-            ) % (macro, name)
+            return refusal(
+                ("%s(%s): time_travel_schedule has a `cut` rule, whose " +
+                 "boots are not compared, so uml_seed = None shows " +
+                 "nothing") % (macro, name),
+                "give uml_seed a value, or drop the `cut` rule",
+                "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_schedule\"",
+            )
     return None
 
 def time_travel_request_log_refusal(name, time_travel, request_log, macro = "qemu_cc_test"):
@@ -484,16 +700,22 @@ def time_travel_request_log_refusal(name, time_travel, request_log, macro = "qem
     only a time_travel = "ext" guest has that host.
     """
     if type(request_log) != "bool":
-        return "%s(%s): time_travel_request_log = %r is not a bool" % (
-            macro,
-            name,
-            request_log,
+        return refusal(
+            "%s(%s): time_travel_request_log = %r is not a bool" % (
+                macro,
+                name,
+                request_log,
+            ),
+            "set time_travel_request_log to True or False",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_request_log\"",
         )
     if request_log and time_travel != "ext":
-        return (
-            "%s(%s): time_travel_request_log needs time_travel = \"ext\" " +
-            "(only its host serves the disk)"
-        ) % (macro, name)
+        return refusal(
+            ("%s(%s): time_travel_request_log needs time_travel = " +
+             "\"ext\" (only its host serves the disk)") % (macro, name),
+            "set time_travel = \"ext\", or drop time_travel_request_log",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel_request_log\"",
+        )
     return None
 
 def uml_time_travel_args(
@@ -529,10 +751,12 @@ def uml_time_travel_args(
 def uml_sanitizers_refusal(name, uml, uml_sanitizers):
     """Why qemu_test(name, uml_sanitizers = True) refuses this call, or None."""
     if uml_sanitizers and not uml:
-        return (
-            "qemu_test(%s): uml_sanitizers = True needs uml = True (it " +
-            "says the UML target runs in the sanitizer builds)"
-        ) % name
+        return refusal(
+            ("qemu_test(%s): uml_sanitizers = True needs uml = True (it " +
+             "says the UML target runs in the sanitizer builds)") % name,
+            "set uml = True, or drop uml_sanitizers",
+            "test/qemu/qemu_test.bzl, \"qemu_test: uml_sanitizers\"",
+        )
     return None
 
 def uml_qemu_test_refusal(
@@ -569,18 +793,31 @@ def uml_qemu_test_refusal(
         ("SCSI disks", [d for d in disks if d[0].startswith("sd")]),
     ]:
         if given:
-            return "qemu_test(%s): uml = True does not support %s" % (
-                name,
-                what,
+            return refusal(
+                "qemu_test(%s): uml = True does not support %s" % (
+                    name,
+                    what,
+                ),
+                "drop %s from the call, or set uml = False" % what,
+                "test/qemu/qemu_test.bzl, \"qemu_test: uml\"",
             )
     return None
 
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
     if size == None:
-        return "qemu_cc_test(%s): %s" % (name, _TIER)
+        return refusal(
+            "qemu_cc_test(%s): size is required (the test tier)" % name,
+            "set size to the test's tier: small, medium, large or enormous",
+            "docs/rules/style/test-tiers.md",
+        )
     if timeout != None:
-        return "qemu_cc_test(%s): %s" % (name, _ONE_LIMIT)
+        return refusal(
+            "qemu_cc_test(%s): timeout is not a test's to set" % name,
+            "delete the timeout attribute: every guest test has the one " +
+            "limit, \"eternal\"",
+            "test/qemu/README.md, \"Guest timeout\"",
+        )
     return None
 
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -643,29 +880,45 @@ def device_refusal(label, devices, known):
     if allowed == None:
         if count <= _MAX_VIRTIO_DEVICES:
             return None
-        return (
-            "%s needs %d virtio-mmio devices (%s), more than the %d a " +
-            "microvm guest has: the fifth collides with the RTC (genirq: " +
-            "Flags mismatch irq 8); move disks behind the virtio-scsi " +
-            "controller, or list the target in test/qemu/device_limit.bzl"
-        ) % (label, count, ", ".join(devices), _MAX_VIRTIO_DEVICES)
+        return refusal(
+            ("%s needs %d virtio-mmio devices (%s), more than the %d a " +
+             "microvm guest has: the fifth collides with the RTC (genirq: " +
+             "Flags mismatch irq 8)") % (
+                label,
+                count,
+                ", ".join(devices),
+                _MAX_VIRTIO_DEVICES,
+            ),
+            "move disks behind the virtio-scsi controller, or list the " +
+            "target in test/qemu/device_limit.bzl",
+            "docs/rules/design/design-virtio-device-limit.md",
+        )
     if count <= _MAX_VIRTIO_DEVICES:
-        return (
-            "%s needs %d virtio-mmio devices and is listed in " +
-            "test/qemu/device_limit.bzl: remove it from the list"
-        ) % (label, count)
+        return refusal(
+            ("%s needs %d virtio-mmio devices and is listed in " +
+             "test/qemu/device_limit.bzl") % (label, count),
+            "remove %s from the list in test/qemu/device_limit.bzl" % label,
+            "docs/rules/design/design-virtio-device-limit.md",
+        )
     if count < allowed:
-        return (
-            "%s needs %d virtio-mmio devices and is listed at %d in " +
-            "test/qemu/device_limit.bzl: lower the entry to %d"
-        ) % (label, count, allowed, count)
+        return refusal(
+            ("%s needs %d virtio-mmio devices and is listed at %d in " +
+             "test/qemu/device_limit.bzl") % (label, count, allowed),
+            "lower the entry of %s in test/qemu/device_limit.bzl to %d" % (
+                label,
+                count,
+            ),
+            "docs/rules/design/design-virtio-device-limit.md",
+        )
     if count > allowed:
-        return (
-            "%s needs %d virtio-mmio devices, more than the %d the known " +
-            "list (test/qemu/device_limit.bzl) allows it: the list only " +
-            "shrinks; fix: move disks behind the virtio-scsi controller " +
-            "until it needs %d or fewer"
-        ) % (label, count, allowed, allowed)
+        return refusal(
+            ("%s needs %d virtio-mmio devices, more than the %d the known " +
+             "list (test/qemu/device_limit.bzl) allows it: the list only " +
+             "shrinks") % (label, count, allowed),
+            ("move disks behind the virtio-scsi controller until %s " +
+             "needs %d or fewer") % (label, allowed),
+            "docs/rules/design/design-virtio-device-limit.md",
+        )
     return None
 
 def scripts_cpio_name(script, ram_disks, systemd):
@@ -693,25 +946,30 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
     """Why qemu_test refuses to share an archive rule, or None.
 
     Args:
-        script: the guest script's file name.
+        script: the guest script's file name; it ends .sh and holds no `__`,
+            which scripts_cpio_name sets off each variation with.
         existing_cmd: the cmd of the rule of that name already declared, or
-            None.
+            None. One archive rule has one command: a test whose cmd
+            differs from the declared one is refused.
         cmd: the cmd this test computes for it.
 
     Returns:
         The message for fail(), or None.
     """
     if script and (not script.endswith(".sh") or "__" in script):
-        return ("guest_script %s: a guest script's name ends .sh and " +
-                "holds no __") % script
+        return refusal(
+            ("guest_script %s: a guest script's name ends .sh and holds " +
+             "no __") % script,
+            "rename the script so it ends .sh and holds no __",
+            "test/qemu/refusals.bzl, \"scripts_cpio_refusal: script\"",
+        )
     if existing_cmd != None and existing_cmd != cmd:
-        return ("the archive of %s is declared with another command: " +
-                "%s != %s; fix: give this test the declared command: its " +
-                "archive name is set by script, ram_disks and systemd " +
-                "(scripts_cpio_name)") % (
-            script,
-            existing_cmd,
-            cmd,
+        return refusal(
+            ("the archive of %s is declared with another command: " +
+             "%s != %s") % (script, existing_cmd, cmd),
+            "give this test the declared command: its archive name is set " +
+            "by script, ram_disks and systemd (scripts_cpio_name)",
+            "test/qemu/refusals.bzl, \"scripts_cpio_refusal: existing_cmd\"",
         )
     return None
 
@@ -747,8 +1005,136 @@ def host_sh_env_refusal(name, env):
             if found == None and word not in _EXPANSIONS:
                 found = "$(" + word + ")"
         if found:
-            return ("host_sh_test(%s): env %s holds %s, which sh_test would " +
-                    "expand as a make variable or an escape and this rule " +
-                    "does not: only $(location), $(rootpath), $(execpath) " +
-                    "and their plurals are expanded") % (name, key, found)
+            return refusal(
+                ("host_sh_test(%s): env %s holds %s, which sh_test would " +
+                 "expand as a make variable or an escape and this rule " +
+                 "does not") % (name, key, found),
+                "write only $(location), $(rootpath), $(execpath) or their " +
+                "plurals in env %s" % key,
+                "test/qemu/host_sh.bzl, \"host_sh_test: env\"",
+            )
     return None
+
+def sanitized_refusal(
+        name,
+        sanitized,
+        uml,
+        no_dcfs,
+        checked_dcfs,
+        read_attribution,
+        size):
+    """Why qemu_test(name, sanitized = True, ...) refuses this call, or None."""
+    if sanitized and (
+        uml or no_dcfs or checked_dcfs or read_attribution or
+        size != "enormous"
+    ):
+        return refusal(
+            "qemu_test(%s): sanitized needs enormous :initramfs" % name,
+            "set size = \"enormous\" and drop uml, no_dcfs, checked_dcfs " +
+            "and read_attribution, or drop sanitized",
+            "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
+        )
+    return None
+
+def uml_only_refusal(name, uml_only, uml):
+    """Why qemu_test(name, uml_only = True) refuses this call, or None."""
+    if uml_only and not uml:
+        return refusal(
+            "qemu_test(%s): uml_only = True needs uml = True" % name,
+            "set uml = True, or drop uml_only",
+            "test/qemu/qemu_test.bzl, \"qemu_test: uml_only\"",
+        )
+    return None
+
+def tags_by_fstype_refusal(name, tags_by_fstype, fstypes):
+    """Why qemu_test_matrix(name, tags_by_fstype = ...) refuses its keys."""
+    for fstype in tags_by_fstype:
+        if fstype not in fstypes:
+            return refusal(
+                "%s: tags_by_fstype key %s is not in fstypes" % (
+                    name,
+                    fstype,
+                ),
+                "use a key that is in fstypes, or add %s to fstypes" % fstype,
+                "test/qemu/qemu_test.bzl, \"qemu_test_matrix: tags_by_fstype\"",
+            )
+    return None
+
+def host_sh_srcs_refusal(name, srcs):
+    """Why host_sh_test(name, srcs = srcs) refuses the number of scripts."""
+    if len(srcs) != 1:
+        return refusal(
+            "host_sh_test %s: one script in srcs" % name,
+            "list exactly one script in srcs",
+            "test/qemu/host_sh.bzl, \"host_sh_test: srcs\"",
+        )
+    return None
+
+def not_daily_reason_refusal(name, test):
+    """The refusal of a not_daily entry of a manual suite with no reason."""
+    return refusal(
+        "%s: not_daily[%s] has no reason" % (name, test),
+        "write why %s is left out of the daily run as the value of " % test +
+        "not_daily[%s]" % test,
+        "test/qemu/manual_tests.bzl, \"daily_manual_tests_suite: not_daily\"",
+    )
+
+def not_daily_names_refusal(name, left):
+    """Why a manual suite refuses the not_daily names it did not use, or None.
+
+    Args:
+        name: the suite's name.
+        left: the not_daily names that are no manual test of the package
+            without `postsubmit`.
+    """
+    if left:
+        return refusal(
+            ("%s: not_daily names %s, not manual tests of this package " +
+             "without `postsubmit`") % (name, sorted(left)),
+            "remove those names from not_daily",
+            "test/qemu/manual_tests.bzl, \"daily_manual_tests_suite: not_daily\"",
+        )
+    return None
+
+def guest_margin_label_refusal(label):
+    """Why guest_margin_test refuses a label that is not of this package."""
+    if not label.startswith(":"):
+        return refusal(
+            "%s is not in this package" % label,
+            "name the archive by a label of this package, such as :name",
+            "test/qemu/README.md, \"Guest image margin\"",
+        )
+    return None
+
+def guest_margin_row_refusal(name, mem, cpus, image, modules):
+    """Why guest_margin_test refuses a guest whose arguments lack a field."""
+    if not mem:
+        return refusal(
+            "%s: no --mem for the default build in its arguments" % name,
+            "give the guest's args a --mem for the default build",
+            "test/qemu/README.md, \"Guest image margin\"",
+        )
+    for what, value in (("image", image), ("modules", modules)):
+        if not value:
+            return refusal(
+                "%s: no %s archive in its arguments" % (name, what),
+                "give the guest's args the %s archive" % what,
+                "test/qemu/README.md, \"Guest image margin\"",
+            )
+    if not cpus:
+        return refusal(
+            "%s: no --cpus in its arguments" % name,
+            "give the guest's args a --cpus",
+            "test/qemu/README.md, \"Guest image margin\"",
+        )
+    return None
+
+def guest_margin_kind_refusal(name, kind):
+    """The refusal of an e2e guest of a kind guest_margin_test cannot read."""
+    return refusal(
+        ("%s: an e2e guest of kind %s, which guest_margin_test does not " +
+         "know how to read the archives and memory of") % (name, kind),
+        "give it a kind it reads (_host_sh_test or _tla_trace_test), or " +
+        "teach guest_margin_test to read the new kind",
+        "test/qemu/README.md, \"Guest image margin\"",
+    )

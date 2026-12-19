@@ -10,6 +10,12 @@ the distinct archives, from small actions, never the guests.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load(
+    "//test/qemu:refusals.bzl",
+    "guest_margin_kind_refusal",
+    "guest_margin_label_refusal",
+    "guest_margin_row_refusal",
+)
 
 _PACKAGE = "//test/qemu:"
 
@@ -24,8 +30,9 @@ def _name(label):
     """The name of a target of this package, from its label."""
     if label.startswith(_PACKAGE):
         label = label[len(_PACKAGE) - 1:]
-    if not label.startswith(":"):
-        fail("%s is not in this package" % label)
+    refusal = guest_margin_label_refusal(label)
+    if refusal:
+        fail(refusal)
     return label[1:]
 
 def _archive(text, start):
@@ -35,13 +42,9 @@ def _archive(text, start):
 
 def _row(name, mem, cpus, image, modules, scripts, ram_disks):
     """One tab separated line of the table; fails for a field it lacks."""
-    if not mem:
-        fail("%s: no --mem for the default build in its arguments" % name)
-    for what, value in (("image", image), ("modules", modules)):
-        if not value:
-            fail("%s: no %s archive in its arguments" % (name, what))
-    if not cpus:
-        fail("%s: no --cpus in its arguments" % name)
+    refusal = guest_margin_row_refusal(name, mem, cpus, image, modules)
+    if refusal:
+        fail(refusal)
     return "\t".join([
         _PACKAGE + name,
         mem,
@@ -110,13 +113,7 @@ def guest_margin_test(name, floor_mb, pins):
                 continue
             row = _tla_trace_test_row(rule_name, rule)
         else:
-            fail("%s: an e2e guest of kind %s, which guest_margin_test " % (
-                rule_name,
-                rule["kind"],
-            ) + "does not know how to read the archives and memory of; " +
-                "fix: give it a kind it reads (_host_sh_test or " +
-                "_tla_trace_test), or teach guest_margin_test to read the " +
-                "new kind")
+            fail(guest_margin_kind_refusal(rule_name, rule["kind"]))
         rows.append(row)
         for field in row.split("\t")[3:]:
             if field != "-":

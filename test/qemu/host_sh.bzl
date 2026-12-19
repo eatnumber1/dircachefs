@@ -30,7 +30,7 @@ The macro lives beside host_tools.bzl, which it depends on, and not in
 here.
 """
 
-load("//test/qemu:refusals.bzl", "host_sh_env_refusal")
+load("//test/qemu:refusals.bzl", "host_sh_env_refusal", "host_sh_srcs_refusal")
 
 # The tag by which //tools:host_sh_structure_test finds the tests of this
 # macro among all the tests.
@@ -119,15 +119,18 @@ def host_sh_test(
     Args:
       name: the test's name.
       srcs: the one script, run by the declared busybox's sh.
-      env: the script's environment, its values expanded as sh_test's are;
-          DCFS_HOST_TOOLS is added.
+      env: the script's environment; DCFS_HOST_TOOLS is added. A value
+          expands only $(location), $(rootpath), $(execpath) and their
+          plurals, not make variables ($(CC), ...) and not `$$`, which
+          sh_test would expand (host_sh_env_refusal refuses them).
       args: the script's arguments, expanded as sh_test's are.
       data: the files the test needs.
       tags: the test's tags, with HOST_SH_TAG added.
       **kwargs: the rest of a test's attributes (size, timeout, ...).
     """
-    if len(srcs) != 1:
-        fail("host_sh_test %s: one script in srcs" % name)
+    refusal = host_sh_srcs_refusal(name, srcs)
+    if refusal:
+        fail(refusal)
     refusal = host_sh_env_refusal(name, env)
     if refusal:
         fail(refusal)

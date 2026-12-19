@@ -253,7 +253,9 @@ def qemu_cc_test(
             target (time_travel_schedule_refusal). A `cut` rule
             (request_schedule.h, PowerCut) needs uml_boots = 2: the first
             boot is cut, and the second starts from the images it left, with
-            no schedule and the kernel word dcfs_after_cut (cut_boot.h).
+            no schedule and the kernel word dcfs_after_cut (cut_boot.h), and
+            needs a uml_seed (a cut boot's logs are not compared). A string,
+            with no quote (the runner quotes it).
         time_travel_request_log: with time_travel = "ext", the host prints
             one `TT-REQ` line per disk request to the test's standard error
             (`--test_output=all`; test/qemu/README.md, "The request log").
@@ -265,7 +267,9 @@ def qemu_cc_test(
             kernel's `dcfs_seed=`, hexadecimal): every boot of a target and
             every target of the same seed gets the same random bytes. None
             leaves the host's in, and the runner then fails a target whose
-            `uml_boots` boots agree (uml_seed_refusal).
+            `uml_boots` boots agree (uml_seed_refusal): None, and any seed but
+            the default, need time_travel = "ext", and None needs uml_boots
+            of 2 or more.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run-qemu.sh
@@ -277,11 +281,13 @@ def qemu_cc_test(
             and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
             so gtest runs its share of the cases; a shard with none passes,
             and its verdict and COST line name the shard. Expected skips are
-            compared for the cases the shard ran. Not with uml = True. None
+            compared for the cases the shard ran. An integer of 2 or more;
+            not with uml = True (shard_refusal). None
             (the default): one run of every case.
         kernel: label of the guest kernel (//test/env:kernel, the default,
             or //test/env:kernel_no_nfs for a test that needs a guest with
-            no NFS client).
+            no NFS client). With uml = True only the default: the UML target
+            runs the UML kernel (kernel_refusal).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """

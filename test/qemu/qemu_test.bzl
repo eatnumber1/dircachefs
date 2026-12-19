@@ -41,12 +41,15 @@ load(
     "qemu_test_refusal",
     "qemu_test_targets",
     "scripts_cpio_name",
+    "sanitized_refusal",
     "scripts_cpio_refusal",
+    "tags_by_fstype_refusal",
     "time_travel_refusal",
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "UML_DEFAULT_SEED",
     "uml_boots_refusal",
+    "uml_only_refusal",
     "uml_qemu_test_refusal",
     "uml_sanitizers_refusal",
     "uml_shell_boots_refusal",
@@ -541,7 +544,8 @@ def qemu_test(
             build configurations (step 17.1: the xfstests shards are
             incompatible with --config=asan and --config=ubsan).
         cpus: the guest's vCPUs (run-qemu.sh --cpus; step 26.14), also the
-            basis of the Bazel `cpu:` tag. Default E2E_CPUS (1); pass 2 for a
+            basis of the Bazel `cpu:` tag; a positive integer. Default
+            E2E_CPUS (1); pass 2 for a
             test that two make measurably faster or whose behaviour may
             differ on one.
         needs: what the test needs of its environment, from NEEDS in
@@ -556,7 +560,8 @@ def qemu_test(
         mem: guest RAM in MiB for the plain build (run-qemu.sh's --mem;
             default E2E_MEM), also the basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default:
-            E2E_ASAN_MEM, or mem if that is larger).
+            E2E_ASAN_MEM, or mem if that is larger). Not below `mem`, given
+            or default (mem_refusal).
         modules: kernel modules this test needs beyond the defaults (fuse,
             and virtio_blk plus the filesystem modules of `disks` and
             `rootfs`), e.g. ["nfsd", "nfsv4"]; the guest loads them with
@@ -573,7 +578,8 @@ def qemu_test(
             the tier (step 26.2), for a test that measures the shipped
             binary's own costs: memory_test its RSS and
             readdir_boundary_test a listing's time, which the checking
-            build's queries and bookkeeping would add to.
+            build's queries and bookkeeping would add to. Not with
+            checked_dcfs or no_dcfs (initramfs_refusal).
         power_cut: list of scenario names (step 11.2): instead of one boot,
             run-qemu.sh --power-cut boots the guest twice per scenario over
             the same disk images, killing QEMU at the cut the first time (a
@@ -582,15 +588,19 @@ def qemu_test(
             its kernel command line (guest/fault_power.sh).
         checked_dcfs: boot the checking build of dcfs (:initramfs_checked)
             although the tier is large, for a large test that exercises what
-            the invariant checks watch (the ACE sequences' recoveries).
+            the invariant checks watch (the ACE sequences' recoveries). Not
+            with plain_dcfs or no_dcfs (initramfs_refusal).
         no_dcfs: boot the image with a stand-in for dcfs
             (:initramfs_no_dcfs), for a test that runs on the backing file
             system alone: a change to dcfs then leaves its inputs as they
-            were, and Bazel serves it from the cache.
+            were, and Bazel serves it from the cache. Not with plain_dcfs or
+            checked_dcfs (initramfs_refusal).
         expected_skips: the guest checks that may print "TEST <name> SKIP",
             each with the reason it is allowed (a string that must not be
             empty): run-qemu.sh --expected-skips, always passed. A run whose
-            skipped checks are not exactly these fails.
+            skipped checks are not exactly these fails. A name is not empty,
+            has no comma or white space and does not start with "?" (a
+            reason that starts "may pass: " marks a may-pass name).
         expected_skips_asan: more expected skips under the ASan build only
             (a select(), as asan_mem is), a name not also in expected_skips.
         cmdline: extra words for the guest's kernel command line (run-qemu.sh
@@ -602,11 +612,13 @@ def qemu_test(
             dcfs_systemd= on the kernel command line, and guest/init
             switches into it, with dcfs and the test installed, instead of
             running the guest script itself (the script runs from a oneshot
-            unit). See third_party/debian_cloud/README.md.
+            unit). See third_party/debian_cloud/README.md. Not with
+            `rootfs` (qemu_test_refusal).
         boots: how many times the guest boots over the same disks
             (run-qemu.sh --boots; the guest script reads dcfs_boot= and
             dcfs_boots= from its kernel command line and reboots itself
-            between the boots). Default 1.
+            between the boots). Default 1; 1 or more, and more than one not
+            with power_cut (qemu_test_refusal).
         ram_disks: back `disks` with the guest's RAM instead of image files on
             the host (step 26.17; run-qemu.sh --ram-disks): guest/init makes
             each a loop device over a sparse tmpfs file, formats it with the
@@ -618,7 +630,8 @@ def qemu_test(
             blocks, and the page cache over them): set `mem` from a
             measurement. Not with power_cut or boots (the disks must outlive
             the guest), rootfs or systemd_image, and the disks carry no mkfs
-            options. Adds the `loop` module.
+            options, and no disk is named vda (the coverage disk's) or is
+            a SCSI disk (sd<letter>). Adds the `loop` module.
         tags: extra sh_test tags, e.g. ["manual"] for a test that only runs
             when asked for by name (step 11.2b: stress_random_test).
         size: required sh_test size, the test's tier: "small" (run
@@ -670,13 +683,21 @@ def qemu_test(
             ASan and UBSan by a configuration transition (sanitized.bzl),
             whatever --config the invocation has (its other binaries are not);
             the guest gets the ASan build's memory and dcfs_sanitizer=asan.
-            For the plain (:initramfs) tier only, not with `uml`.
+            For the plain (:initramfs) tier only: size = "enormous", and
+            not with `uml`, no_dcfs, checked_dcfs or read_attribution
+            (sanitized_refusal).
     """
-    if sanitized and (
-        uml or no_dcfs or checked_dcfs or read_attribution or
-        size != "enormous"
-    ):
-        fail("qemu_test(%s): sanitized needs enormous :initramfs" % name)
+    refusal = sanitized_refusal(
+        name,
+        sanitized,
+        uml,
+        no_dcfs,
+        checked_dcfs,
+        read_attribution,
+        size,
+    )
+    if refusal:
+        fail(refusal)
     refusal = qemu_test_refusal(
         name,
         size,
@@ -728,8 +749,9 @@ def qemu_test(
     )
     if refusal:
         fail(refusal)
-    if uml_only and not uml:
-        fail("qemu_test(%s): uml_only = True needs uml = True" % name)
+    refusal = uml_only_refusal(name, uml_only, uml)
+    if refusal:
+        fail(refusal)
     if uml:
         refusal = uml_qemu_test_refusal(
             name,
@@ -974,7 +996,8 @@ def qemu_test_matrix(
         name: the base name; generates "<name>_<fstype>" per fstypes entry
             plus a plain "<name>" alias to the first (ext4) variant.
         guest_script: same as qemu_test.
-        disks: same shape as qemu_test's `disks`, but the first entry's
+        disks: at least one entry (the backing source disk, vdb), else the
+            same shape as qemu_test's `disks`, but the first entry's
             fstype field is overridden per generated variant -- pass
             whatever placeholder fstype reads best (by convention "ext4").
             An optional fourth element (mke2fs options) is kept for the
@@ -996,14 +1019,15 @@ def qemu_test_matrix(
         needs: same as qemu_test.
         tags: same as qemu_test, for every variant.
         tags_by_fstype: more tags for the variant of one file system, keyed
-            by its name (e.g. {"btrfs": ["no-remote-exec"]}).
+            by its name (e.g. {"btrfs": ["no-remote-exec"]}); a key is one
+            of `fstypes` (tags_by_fstype_refusal).
         ram_disks: same as qemu_test.
         read_attribution: enable read diagnostics on the ext4 variant only.
         expected_skips: same as qemu_test, for every variant.
         expected_skips_asan: same as qemu_test, for every variant.
         expected_skips_by_fstype: more expected skips for the variant of one
-            file system, keyed by its name; a check is in this or in
-            expected_skips, not both.
+            file system, keyed by its name, which is one of `fstypes`; a
+            check is in this or in expected_skips, not both.
         fstypes: filesystems to generate variants for, in order; the first
             is what plain "<name>" aliases to.
     """
@@ -1018,9 +1042,9 @@ def qemu_test_matrix(
     )
     if refusal:
         fail(refusal)
-    for fstype in tags_by_fstype:
-        if fstype not in fstypes:
-            fail("%s: tags_by_fstype key %s is not in fstypes" % (name, fstype))
+    refusal = tags_by_fstype_refusal(name, tags_by_fstype, fstypes)
+    if refusal:
+        fail(refusal)
     for fstype in fstypes:
         # The mkfs options (a fourth element) are ext4's: the other variants
         # drop them.

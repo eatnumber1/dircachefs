@@ -14,23 +14,34 @@ load(
     "expected_skips_args",
     "expect_hang_refusal",
     "expected_skips_refusal",
+    "guest_margin_kind_refusal",
+    "guest_margin_label_refusal",
+    "guest_margin_row_refusal",
     "host_sh_env_refusal",
+    "host_sh_srcs_refusal",
     "initramfs_refusal",
     "matrix_skips_refusal",
     "kernel_refusal",
     "mem_refusal",
     "needs_refusal",
+    "not_daily_names_refusal",
+    "not_daily_reason_refusal",
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "refusal",
+    "refusal_problem",
     "qemu_test_targets",
     "scripts_cpio_name",
+    "sanitized_refusal",
     "scripts_cpio_refusal",
     "shard_refusal",
+    "tags_by_fstype_refusal",
     "time_travel_refusal",
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
+    "uml_only_refusal",
     "uml_seed_refusal",
     "uml_shell_boots_refusal",
     "uml_sanitizers_refusal",
@@ -56,10 +67,35 @@ _OK = {
     "timeout": None,
 }
 
-_TIER = "size is required (the test tier; see test/qemu/README.md)"
+_TIER = (
+    "size is required (the test tier); fix: set size to the test's tier: " +
+    "small, medium, large or enormous; see docs/rules/style/test-tiers.md"
+)
 _ONE_LIMIT = (
-    "timeout is not a test's to set: every guest test has the one limit, " +
-    "\"eternal\" (test/qemu/README.md, \"Guest timeout\")"
+    "timeout is not a test's to set; fix: delete the timeout attribute: " +
+    "every guest test has the one limit, \"eternal\"; see " +
+    "test/qemu/README.md, \"Guest timeout\""
+)
+_SEE_TT = (
+    "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel\""
+)
+_SEE_SEED = (
+    "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_seed\""
+)
+_SEE_SCHEDULE = (
+    "; see test/qemu/qemu_cc_test.bzl, " +
+    "\"qemu_cc_test: time_travel_schedule\""
+)
+_SEE_REQUEST_LOG = (
+    "; see test/qemu/qemu_cc_test.bzl, " +
+    "\"qemu_cc_test: time_travel_request_log\""
+)
+_SEE_CC_BOOTS = (
+    "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml_boots\""
+)
+_SEE_BOOTS = "; see test/qemu/qemu_test.bzl, \"qemu_test: uml_boots\""
+_SEE_SANITIZERS = (
+    "; see test/qemu/qemu_test.bzl, \"qemu_test: uml_sanitizers\""
 )
 _RAM = {"ram_disks": True, "mem": 512}
 _VDB = ("vdb", "ext4", "64")
@@ -99,7 +135,9 @@ def _kernel_failure_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "qemu_test(t): kernel_failure must be None or \"expected\"",
+        "qemu_test(t): kernel_failure must be None or \"expected\"; fix: " +
+        "set kernel_failure = \"expected\", or drop it; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: kernel_failure\"",
         _qemu_test(kernel_failure = "yes"),
     )
     return unittest.end(env)
@@ -108,22 +146,35 @@ def _systemd_and_rootfs_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "qemu_test(t): systemd_image and rootfs exclude each other",
+        "qemu_test(t): systemd_image and rootfs exclude each other; fix: " +
+        "keep one of systemd_image and rootfs; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: systemd_image\"",
         _qemu_test(systemd_image = ":s", rootfs = ":r"),
     )
     return unittest.end(env)
 
 def _boots_impl(ctx):
     env = unittest.begin(ctx)
-    expected = "qemu_test(t): boots is 1 or more, and excludes power_cut"
+    expected = (
+        "qemu_test(t): boots is 1 or more, and excludes power_cut; fix: " +
+        "set boots to 1 or more, and drop power_cut from a test of more " +
+        "than one boot; see test/qemu/qemu_test.bzl, \"qemu_test: boots\""
+    )
     asserts.equals(env, expected, _qemu_test(boots = 0))
     asserts.equals(env, expected, _qemu_test(boots = 2, power_cut = ["x"]))
     return unittest.end(env)
 
-_ONE_PROGRAM = "qemu_test(t): exactly one of guest_script and guest_binary"
+_ONE_PROGRAM = (
+    "qemu_test(t): exactly one of guest_script and guest_binary; fix: give " +
+    "guest_script (guest/<name>.sh) or guest_binary (a program in the " +
+    "systemd image), not both and not neither; see " +
+    "test/qemu/qemu_test.bzl, \"qemu_test: guest_binary\""
+)
 _BINARY = (
-    "qemu_test(t): guest_binary is a program in the systemd image: it " +
-    "needs systemd_image and an absolute path"
+    "qemu_test(t): guest_binary is a program in the systemd image; fix: " +
+    "set systemd_image and an absolute guest_binary path, or use " +
+    "guest_script instead; see test/qemu/qemu_test.bzl, " +
+    "\"qemu_test: guest_binary\""
 )
 
 def _guest_program_impl(ctx):
@@ -159,7 +210,9 @@ def _ram_disks_exclusions_impl(ctx):
     env = unittest.begin(ctx)
     expected = (
         "qemu_test(t): ram_disks excludes power_cut, boots, rootfs and " +
-        "systemd_image (the disks are in the guest's RAM)"
+        "systemd_image (the disks are in the guest's RAM); fix: drop " +
+        "ram_disks, or drop power_cut, boots, rootfs and systemd_image " +
+        "from the call; see test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\""
     )
     for overrides in [
         {"power_cut": ["x"]},
@@ -174,7 +227,9 @@ def _ram_disks_mkfs_options_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "qemu_test(t): ram_disks disks carry no mkfs options",
+        "qemu_test(t): ram_disks disks carry no mkfs options; fix: drop " +
+        "the mkfs options (the fourth entry) of each disk, or drop " +
+        "ram_disks; see test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         _qemu_test(disks = [("vdb", "ext4", "64", "-O x")], **_RAM),
     )
     return unittest.end(env)
@@ -184,7 +239,8 @@ def _ram_disks_needs_mem_impl(ctx):
     asserts.equals(
         env,
         "qemu_test(t): ram_disks needs an explicit mem (the guest holds " +
-        "its disks; size it from the MEM line, README.md \"Guest memory\")",
+        "its disks); fix: set mem, sized from the MEM line in the guest's " +
+        "serial log; see test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         _qemu_test(ram_disks = True),
     )
     return unittest.end(env)
@@ -194,7 +250,8 @@ def _ram_disks_vda_impl(ctx):
     asserts.equals(
         env,
         "qemu_test(t): a ram_disks disk cannot be named vda " +
-        "(the coverage disk's name)",
+        "(the coverage disk's name); fix: rename the disk vdb or a later " +
+        "letter; see test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         _qemu_test(disks = [("vda", "ext4", "64")], **_RAM),
     )
     return unittest.end(env)
@@ -203,7 +260,9 @@ def _ram_disks_scsi_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "qemu_test(t): a ram_disks disk cannot be a SCSI disk",
+        "qemu_test(t): a ram_disks disk cannot be a SCSI disk; fix: name " +
+        "the disk vd<letter>, not sd<letter>; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: ram_disks\"",
         _qemu_test(disks = [("sda", "ext4", "64")], **_RAM),
     )
     return unittest.end(env)
@@ -218,7 +277,9 @@ def _initramfs_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "plain_dcfs and checked_dcfs exclude each other",
+        "plain_dcfs and checked_dcfs exclude each other; fix: drop " +
+        "plain_dcfs or checked_dcfs from the call; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: plain_dcfs\"",
         initramfs_refusal(True, True),
     )
     asserts.equals(env, None, initramfs_refusal(True, False))
@@ -227,7 +288,9 @@ def _initramfs_impl(ctx):
     for plain, checked in [(True, False), (False, True)]:
         asserts.equals(
             env,
-            "no_dcfs excludes plain_dcfs and checked_dcfs",
+            "no_dcfs excludes plain_dcfs and checked_dcfs; fix: drop " +
+            "no_dcfs, or drop plain_dcfs and checked_dcfs; see " +
+            "test/qemu/qemu_test.bzl, \"qemu_test: no_dcfs\"",
             initramfs_refusal(plain, checked, True),
         )
     asserts.equals(env, None, initramfs_refusal(False, False, True))
@@ -237,7 +300,10 @@ def _mem_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
         env,
-        "asan_mem (256) is smaller than mem (512)",
+        "asan_mem (256) is smaller than mem (512); fix: raise asan_mem to " +
+        "mem or more, or lower mem: the sanitizer build needs at least " +
+        "what the plain build does; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: asan_mem\"",
         mem_refusal(512, 256),
     )
     asserts.equals(env, None, mem_refusal(512, 512))
@@ -249,14 +315,20 @@ def _matrix_no_disks_impl(ctx):
     asserts.equals(
         env,
         "qemu_test_matrix(m): disks must have at least one entry " +
-        "(the backing source disk, vdb, whose fstype is varied)",
+        "(the backing source disk, vdb, whose fstype is varied); fix: add " +
+        "the backing source disk, vdb, as the first entry of disks; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test_matrix: disks\"",
         qemu_test_matrix_refusal("m", [], "small", "medium", None),
     )
     return unittest.end(env)
 
 def _matrix_tiers_impl(ctx):
     env = unittest.begin(ctx)
-    expected = "qemu_test_matrix(m): size and other_size are required"
+    expected = (
+        "qemu_test_matrix(m): size and other_size are required; fix: set " +
+        "size and other_size to tiers: small, medium, large or enormous; " +
+        "see docs/rules/style/test-tiers.md"
+    )
     disks = [_VDB]
     asserts.equals(
         env,
@@ -298,24 +370,32 @@ def _expected_skips_impl(ctx):
     asserts.equals(env, None, expected_skips_refusal("qemu_test", "t", {"a": "why"}))
     asserts.equals(
         env,
-        "qemu_test(t): expected_skips[a] has no reason",
+        "qemu_test(t): expected_skips[a] has no reason; fix: write the " +
+        "reason the check may skip as the value of expected_skips[a]; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"",
         expected_skips_refusal("qemu_test", "t", {"a": ""}),
     )
     asserts.equals(
         env,
-        "qemu_test(t): a is in expected_skips and in expected_skips_asan",
+        "qemu_test(t): a is in expected_skips and in expected_skips_asan; " +
+        "fix: list a in expected_skips or in expected_skips_asan, not both; " +
+        "see test/qemu/qemu_test.bzl, \"qemu_test: expected_skips_asan\"",
         expected_skips_refusal("qemu_test", "t", {"a": "r"}, {"a": "r"}),
     )
     asserts.equals(
         env,
-        "qemu_test(t): expected_skips[b] has no reason",
+        "qemu_test(t): expected_skips[b] has no reason; fix: write the " +
+        "reason the check may skip as the value of expected_skips[b]; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"",
         expected_skips_refusal("qemu_test", "t", {}, {"b": ""}),
     )
     for bad in ["a,b", "a b", " a", "a\n", ""]:
         asserts.equals(
             env,
             ("qemu_test(t): expected_skips name '%s' is empty or has a " +
-             "comma or white space") % bad,
+             "comma or white space; fix: rename the entry to the check's " +
+             "name, which is not empty and has no comma or white space; " +
+             "see test/qemu/qemu_test.bzl, \"qemu_test: expected_skips\"") % bad,
             expected_skips_refusal("qemu_test", "t", {bad: "why"}),
         )
     asserts.equals(env, ["--expected-skips="], expected_skips_args({}))
@@ -332,7 +412,9 @@ def _expected_skips_impl(ctx):
     asserts.equals(
         env,
         "qemu_test(t): expected_skips name '?a' starts with '?', the mark " +
-        "of a may-pass name",
+        "of a may-pass name; fix: drop the '?' and start the reason with " +
+        "\"may pass: \"; see test/qemu/qemu_test.bzl, " +
+        "\"qemu_test: expected_skips\"",
         expected_skips_refusal("qemu_test", "t", {"?a": "why"}),
     )
     return unittest.end(env)
@@ -343,12 +425,19 @@ def _matrix_skips_impl(ctx):
     asserts.equals(env, None, matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"b": "r"}}, fstypes))
     asserts.equals(
         env,
-        "qemu_test_matrix(m): expected_skips_by_fstype key btrfs is not in fstypes",
+        "qemu_test_matrix(m): expected_skips_by_fstype key btrfs is not in " +
+        "fstypes; fix: use a key that is in fstypes, or add btrfs to " +
+        "fstypes; see test/qemu/qemu_test.bzl, " +
+        "\"qemu_test_matrix: expected_skips_by_fstype\"",
         matrix_skips_refusal("m", {}, {"btrfs": {}}, fstypes),
     )
     asserts.equals(
         env,
-        "qemu_test_matrix(m): a is in expected_skips and in expected_skips_by_fstype[xfs]",
+        "qemu_test_matrix(m): a is in expected_skips and in " +
+        "expected_skips_by_fstype[xfs]; fix: list a in expected_skips or " +
+        "in expected_skips_by_fstype[xfs], not both; see " +
+        "test/qemu/qemu_test.bzl, " +
+        "\"qemu_test_matrix: expected_skips_by_fstype\"",
         matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"a": "r"}}, fstypes),
     )
     return unittest.end(env)
@@ -417,30 +506,36 @@ def _device_limit_impl(ctx):
     asserts.equals(
         env,
         "//t:x needs 5 virtio-mmio devices and is listed at 6 in " +
-        "test/qemu/device_limit.bzl: lower the entry to 5",
+        "test/qemu/device_limit.bzl; fix: lower the entry of //t:x in " +
+        "test/qemu/device_limit.bzl to 5; see " +
+        "docs/rules/design/design-virtio-device-limit.md",
         device_refusal("//t:x", five, {"//t:x": 6}),
     )
     asserts.equals(
         env,
         "//t:x needs 5 virtio-mmio devices (vda filler, vdb, vdc, rootfs, " +
         "coverage disk), more than the 4 a microvm guest has: the fifth " +
-        "collides with the RTC (genirq: Flags mismatch irq 8); move disks " +
-        "behind the virtio-scsi controller, or list the target in " +
-        "test/qemu/device_limit.bzl",
+        "collides with the RTC (genirq: Flags mismatch irq 8); fix: move " +
+        "disks behind the virtio-scsi controller, or list the target in " +
+        "test/qemu/device_limit.bzl; see " +
+        "docs/rules/design/design-virtio-device-limit.md",
         device_refusal("//t:x", five, {}),
     )
     asserts.equals(
         env,
         "//t:x needs 6 virtio-mmio devices, more than the 5 the known list " +
         "(test/qemu/device_limit.bzl) allows it: the list only shrinks; " +
-        "fix: move disks behind the virtio-scsi controller until it needs " +
-        "5 or fewer",
+        "fix: move disks behind the virtio-scsi controller until //t:x " +
+        "needs 5 or fewer; see " +
+        "docs/rules/design/design-virtio-device-limit.md",
         device_refusal("//t:x", five + ["more"], {"//t:x": 5}),
     )
     asserts.equals(
         env,
         "//t:x needs 4 virtio-mmio devices and is listed in " +
-        "test/qemu/device_limit.bzl: remove it from the list",
+        "test/qemu/device_limit.bzl; fix: remove //t:x from the list in " +
+        "test/qemu/device_limit.bzl; see " +
+        "docs/rules/design/design-virtio-device-limit.md",
         device_refusal("//t:x", four, {"//t:x": 5}),
     )
     return unittest.end(env)
@@ -452,12 +547,16 @@ def _cpus_impl(ctx):
     for bad in [0, -1]:
         asserts.equals(
             env,
-            "qemu_cc_test(c): cpus must be a positive integer, got %d" % bad,
+            ("qemu_cc_test(c): cpus must be a positive integer, got %d; " +
+             "fix: set cpus to 1 or more; see test/qemu/qemu_test.bzl, " +
+             "\"qemu_test: cpus\"") % bad,
             cpus_refusal("qemu_cc_test", "c", bad),
         )
     asserts.equals(
         env,
-        "qemu_test(q): cpus must be a positive integer, got 0",
+        "qemu_test(q): cpus must be a positive integer, got 0; fix: set " +
+        "cpus to 1 or more; see test/qemu/qemu_test.bzl, " +
+        "\"qemu_test: cpus\"",
         cpus_refusal("qemu_test", "q", 0),
     )
     return unittest.end(env)
@@ -468,12 +567,16 @@ def _needs_impl(ctx):
     asserts.equals(env, None, needs_refusal("qemu_test", "q", ["smp"], 2))
     asserts.equals(
         env,
-        "qemu_cc_test(c): unknown need \"gpu\", the allowed ones are [\"smp\"]",
+        "qemu_cc_test(c): unknown need \"gpu\", the allowed ones are " +
+        "[\"smp\"]; fix: use one of the allowed needs, [\"smp\"], in needs; " +
+        "see test/qemu/qemu_test.bzl, \"qemu_test: needs\"",
         needs_refusal("qemu_cc_test", "c", ["gpu"], 2),
     )
     asserts.equals(
         env,
-        "qemu_test(q): needs = [\"smp\"] requires cpus >= 2, got 1",
+        "qemu_test(q): needs = [\"smp\"] requires cpus >= 2, got 1; fix: " +
+        "set cpus to 2 or more, or drop \"smp\" from needs; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: needs\"",
         needs_refusal("qemu_test", "q", ["smp"], 1),
     )
     return unittest.end(env)
@@ -496,7 +599,9 @@ def _uml_impl(ctx):
     ]:
         asserts.equals(
             env,
-            "qemu_cc_test(c): uml = True does not support %s yet" % what,
+            ("qemu_cc_test(c): uml = True does not support %s yet; fix: " +
+             "drop %s from the call, or set uml = False; see " +
+             "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: uml\"") % (what, what),
             uml_refusal("c", *args),
         )
     return unittest.end(env)
@@ -509,7 +614,8 @@ def _time_travel_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel = True needs uml = True (the QEMU " +
-        "guest has no time travel)",
+        "guest has no time travel); fix: set uml = True, or drop " +
+        "time_travel" + _SEE_TT,
         time_travel_refusal("c", False, True),
     )
 
@@ -522,7 +628,8 @@ def _time_travel_impl(ctx):
     asserts.equals(
         env,
         "qemu_test(q): time_travel = True needs uml = True (the QEMU " +
-        "guest has no time travel)",
+        "guest has no time travel); fix: set uml = True, or drop " +
+        "time_travel" + _SEE_TT,
         time_travel_refusal("q", False, True, "qemu_test"),
     )
     return unittest.end(env)
@@ -602,37 +709,43 @@ def _qemu_test_targets_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed = None needs time_travel = \"ext\" (only " +
-        "its guest has a seed to leave out)",
+        "its guest has a seed to leave out); fix: set time_travel = " +
+        "\"ext\", or drop uml_seed" + _SEE_SEED,
         uml_seed_refusal("c", True, None, 2),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed = None needs time_travel = \"ext\" (only " +
-        "its guest has a seed to leave out)",
+        "its guest has a seed to leave out); fix: set time_travel = " +
+        "\"ext\", or drop uml_seed" + _SEE_SEED,
         uml_seed_refusal("c", False, None, 1),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed = None says the guest's boots differ, " +
-        "which needs uml_boots = 2 or more",
+        "which needs uml_boots = 2 or more; fix: set uml_boots = 2 or " +
+        "more, or give uml_seed a value" + _SEE_SEED,
         uml_seed_refusal("c", "ext", None, 1),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed = \"xyz\" is not 1 to 16 lowercase " +
-        "hexadecimal digits",
+        "hexadecimal digits; fix: write uml_seed as 1 to 16 characters of " +
+        "0-9 and a-f" + _SEE_SEED,
         uml_seed_refusal("c", "ext", "xyz", 1),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed = \"\" is not 1 to 16 lowercase " +
-        "hexadecimal digits",
+        "hexadecimal digits; fix: write uml_seed as 1 to 16 characters of " +
+        "0-9 and a-f" + _SEE_SEED,
         uml_seed_refusal("c", "ext", "", 1),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_seed needs time_travel = \"ext\" (only its " +
-        "guest is deterministic)",
+        "guest is deterministic); fix: set time_travel = \"ext\", or drop " +
+        "uml_seed" + _SEE_SEED,
         uml_seed_refusal("c", True, "1f", 1),
     )
 
@@ -656,24 +769,28 @@ def _qemu_test_targets_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
-        "(only its guest's disk completions are scheduled)",
+        "(only its guest's disk completions are scheduled); fix: set " +
+        "time_travel = \"ext\", or drop time_travel_schedule" + _SEE_SCHEDULE,
         time_travel_schedule_refusal("c", True, "order 1 before 0"),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
-        "(only its guest's disk completions are scheduled)",
+        "(only its guest's disk completions are scheduled); fix: set " +
+        "time_travel = \"ext\", or drop time_travel_schedule" + _SEE_SCHEDULE,
         time_travel_schedule_refusal("c", False, "order 1 before 0"),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel_schedule holds a quote, which the " +
-        "runner's argument is quoted with",
+        "runner's argument is quoted with; fix: remove the quote from " +
+        "time_travel_schedule" + _SEE_SCHEDULE,
         time_travel_schedule_refusal("c", "ext", "order 1 before 0'"),
     )
     asserts.equals(
         env,
-        "qemu_cc_test(c): time_travel_schedule = 3 is not a string",
+        "qemu_cc_test(c): time_travel_schedule = 3 is not a string; fix: " +
+        "set time_travel_schedule to a string of rules" + _SEE_SCHEDULE,
         time_travel_schedule_refusal("c", "ext", 3),
     )
     for schedule in [
@@ -692,13 +809,15 @@ def _qemu_test_targets_impl(ctx):
                 env,
                 "qemu_cc_test(c): time_travel_schedule has a `cut` rule, " +
                 "which needs uml_boots = 2: the second boot starts from the " +
-                "images it leaves and checks them",
+                "images it leaves and checks them; fix: set uml_boots = 2, " +
+                "or drop the `cut` rule" + _SEE_SCHEDULE,
                 time_travel_schedule_refusal("c", "ext", schedule, boots = boots),
             )
         asserts.equals(
             env,
             "qemu_cc_test(c): time_travel_schedule has a `cut` rule, whose " +
-            "boots are not compared, so uml_seed = None shows nothing",
+            "boots are not compared, so uml_seed = None shows nothing; fix: " +
+            "give uml_seed a value, or drop the `cut` rule" + _SEE_SCHEDULE,
             time_travel_schedule_refusal(
                 "c",
                 "ext",
@@ -712,7 +831,8 @@ def _qemu_test_targets_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
-        "(only its guest's disk completions are scheduled)",
+        "(only its guest's disk completions are scheduled); fix: set " +
+        "time_travel = \"ext\", or drop time_travel_schedule" + _SEE_SCHEDULE,
         time_travel_schedule_refusal("c", True, "cut at 1 keep {}", boots = 2),
     )
     asserts.equals(
@@ -741,12 +861,15 @@ def _qemu_test_targets_impl(ctx):
         asserts.equals(
             env,
             "qemu_cc_test(c): time_travel_request_log needs time_travel = " +
-            "\"ext\" (only its host serves the disk)",
+            "\"ext\" (only its host serves the disk); fix: set " +
+            "time_travel = \"ext\", or drop time_travel_request_log" +
+            _SEE_REQUEST_LOG,
             time_travel_request_log_refusal("c", time_travel, True),
         )
     asserts.equals(
         env,
-        "qemu_test(c): time_travel_request_log = 1 is not a bool",
+        "qemu_test(c): time_travel_request_log = 1 is not a bool; fix: " +
+        "set time_travel_request_log to True or False" + _SEE_REQUEST_LOG,
         time_travel_request_log_refusal("c", "ext", 1, "qemu_test"),
     )
     return unittest.end(env)
@@ -757,13 +880,14 @@ def _time_travel_ext_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel = \"ext\" needs uml = True (the QEMU " +
-        "guest has no time travel)",
+        "guest has no time travel); fix: set uml = True, or drop " +
+        "time_travel" + _SEE_TT,
         time_travel_refusal("c", False, "ext"),
     )
     asserts.equals(
         env,
         "qemu_cc_test(c): time_travel = \"inf\" is not False, True or " +
-        "\"ext\"",
+        "\"ext\"; fix: set time_travel to False, True or \"ext\"" + _SEE_TT,
         time_travel_refusal("c", True, "inf"),
     )
     asserts.equals(env, None, uml_boots_refusal("c", "ext", 2))
@@ -771,12 +895,14 @@ def _time_travel_ext_impl(ctx):
     asserts.equals(
         env,
         "qemu_cc_test(c): uml_boots = 2 needs time_travel = \"ext\" (only " +
-        "its boots can be compared)",
+        "its boots can be compared); fix: set time_travel = \"ext\", or " +
+        "uml_boots = 1" + _SEE_CC_BOOTS,
         uml_boots_refusal("c", True, 2),
     )
     asserts.equals(
         env,
-        "qemu_cc_test(c): uml_boots = 0 is not a count",
+        "qemu_cc_test(c): uml_boots = 0 is not a count; fix: set " +
+        "uml_boots to a whole number of 1 or more" + _SEE_CC_BOOTS,
         uml_boots_refusal("c", "ext", 0),
     )
     return unittest.end(env)
@@ -792,8 +918,7 @@ def _uml_shell_boots_impl(ctx):
         "qemu_test(s): uml_boots = 2 has nothing to compare, because a " +
         "shell test prints no TT-LOG lines; fix: set " +
         "time_travel_request_log = True, whose TT-REQ lines the boots are " +
-        "compared on; see test/qemu/README.md, \"A UML guest with time " +
-        "travel\"",
+        "compared on" + _SEE_BOOTS,
         uml_shell_boots_refusal("s", 2, False),
     )
     return unittest.end(env)
@@ -808,7 +933,8 @@ def _uml_sanitizers_impl(ctx):
     asserts.equals(
         env,
         "qemu_test(q): uml_sanitizers = True needs uml = True (it says " +
-        "the UML target runs in the sanitizer builds)",
+        "the UML target runs in the sanitizer builds); fix: set uml = " +
+        "True, or drop uml_sanitizers" + _SEE_SANITIZERS,
         uml_sanitizers_refusal("q", False, True),
     )
     return unittest.end(env)
@@ -821,14 +947,19 @@ def _shard_impl(ctx):
     for bad in [0, 1, -1, "2", 1.5, True]:
         asserts.equals(
             env,
-            "qemu_cc_test(c): shard_count must be an integer of 2 or more, " +
-            "or None, got %s" % repr(bad),
+            ("qemu_cc_test(c): shard_count must be an integer of 2 or more, " +
+             "or None, got %s; fix: set shard_count to an integer of 2 or " +
+             "more, or to None; see test/qemu/qemu_cc_test.bzl, " +
+             "\"qemu_cc_test: shard_count\"") %
+            repr(bad),
             shard_refusal("c", bad, False),
         )
     asserts.equals(
         env,
         "qemu_cc_test(c): shard_count does not work with uml = True (the " +
-        "UML runner runs the whole test in every shard)",
+        "UML runner runs the whole test in every shard); fix: drop " +
+        "shard_count, or set uml = False; see test/qemu/qemu_cc_test.bzl, " +
+        "\"qemu_cc_test: shard_count\"",
         shard_refusal("c", 2, True),
     )
     return unittest.end(env)
@@ -849,9 +980,10 @@ def _host_sh_env_impl(ctx):
         asserts.equals(
             env,
             "host_sh_test(c): env V holds %s, which sh_test would " % word +
-            "expand as a make variable or an escape and this rule does not: " +
-            "only $(location), $(rootpath), $(execpath) and their plurals " +
-            "are expanded",
+            "expand as a make variable or an escape and this rule does not; " +
+            "fix: write only $(location), $(rootpath), $(execpath) or " +
+            "their plurals in env V; see test/qemu/host_sh.bzl, " +
+            "\"host_sh_test: env\"",
             host_sh_env_refusal("c", {"V": bad}),
         )
     return unittest.end(env)
@@ -861,7 +993,9 @@ def _expect_hang_impl(ctx):
     refused = (
         "qemu_cc_test(c): expect_hang needs a normal QEMU boot (no " +
         "kill_on, no uml) and env TIMEOUT over 20 s: a boot without the " +
-        "dump of its tasks cannot pass"
+        "dump of its tasks cannot pass; fix: drop kill_on and uml, and " +
+        "set env TIMEOUT to a number of seconds over 20; see " +
+        "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: expect_hang\""
     )
     asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "21"}))
     asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "120"}))
@@ -882,7 +1016,9 @@ def _kernel_impl(ctx):
         env,
         "qemu_cc_test(c): kernel = //test/env:kernel_no_nfs does not work " +
         "with uml = True (the UML target runs on the UML kernel, not on " +
-        "that one)",
+        "that one); fix: drop kernel to use the default " +
+        "(//test/env:kernel), or set uml = False; see " +
+        "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel\"",
         kernel_refusal("c", "//test/env:kernel_no_nfs", True),
     )
     return unittest.end(env)
@@ -908,7 +1044,9 @@ def _uml_qemu_test_impl(ctx):
         args[index] = value
         asserts.equals(
             env,
-            "qemu_test(q): uml = True does not support %s" % what,
+            ("qemu_test(q): uml = True does not support %s; fix: drop %s " +
+             "from the call, or set uml = False; see " +
+             "test/qemu/qemu_test.bzl, \"qemu_test: uml\"") % (what, what),
             uml_qemu_test_refusal(*args),
         )
     return unittest.end(env)
@@ -926,7 +1064,9 @@ def _block_size_impl(ctx):
     ]:
         asserts.equals(
             env,
-            "m(t): block_size does not work with %s" % what,
+            ("m(t): block_size does not work with %s; fix: drop " +
+             "block_size, or drop %s; see test/qemu/qemu_test.bzl, " +
+             "\"qemu_test: block_size\"") % (what, what),
             block_size_refusal("m", "t", 4096, disks, uml, ram_disks),
         )
     return unittest.end(env)
@@ -951,13 +1091,186 @@ def _scripts_cpio_refusals_impl(ctx):
         env,
         "the archive of cancel.sh is declared with another command: a != b; " +
         "fix: give this test the declared command: its archive name is set " +
-        "by script, ram_disks and systemd (scripts_cpio_name)",
+        "by script, ram_disks and systemd (scripts_cpio_name); see " +
+        "test/qemu/refusals.bzl, \"scripts_cpio_refusal: existing_cmd\"",
         scripts_cpio_refusal("cancel.sh", "a", "b"),
     )
     asserts.equals(
         env,
-        "guest_script a__b.sh: a guest script's name ends .sh and holds no __",
+        "guest_script a__b.sh: a guest script's name ends .sh and holds " +
+        "no __; fix: rename the script so it ends .sh and holds no __; " +
+        "see test/qemu/refusals.bzl, \"scripts_cpio_refusal: script\"",
         scripts_cpio_refusal("a__b.sh", None, "a"),
+    )
+    return unittest.end(env)
+
+def _refusal_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(
+        env,
+        "w; fix: f; see docs/rules/style/test-tiers.md",
+        refusal("w", "f", "docs/rules/style/test-tiers.md"),
+    )
+    asserts.equals(env, None, refusal_problem("w", "f", "a/b.md#x"))
+    asserts.equals(env, None, refusal_problem("w", "f", "a/b.bzl, \"m: a\""))
+    asserts.equals(
+        env,
+        "w; fix: f; see a/b.bzl, \"m: a\"",
+        refusal("w", "f", "a/b.bzl, \"m: a\""),
+    )
+
+    # refusal() fails with refusal_problem's text.
+    fix = (
+        "; fix: give what, fix and a rule path such as " +
+        "docs/rules/style/test-tiers.md; see test/qemu/refusals.bzl, " +
+        "\"refusal: rule\""
+    )
+    for argument, args in [
+        ("what", (None, "f", "a.md")),
+        ("what", ("", "f", "a.md")),
+        ("what", (" ", "f", "a.md")),
+        ("fix", ("w", 3, "a.md")),
+        ("fix", ("w", "", "a.md")),
+        ("rule", ("w", "f", ["a.md"])),
+        ("rule", ("w", "f", "")),
+    ]:
+        asserts.equals(
+            env,
+            "refusal(): %s is not a non-empty string" % argument + fix,
+            refusal_problem(*args),
+        )
+    for rule in ["a.txt", "/a/b.md", "../a.md", "a/../b.md", "a md"]:
+        asserts.equals(
+            env,
+            "refusal(): rule %s does not start with a relative .md or " % rule +
+            ".bzl path" + fix,
+            refusal_problem("w", "f", rule),
+        )
+    return unittest.end(env)
+
+def _direct_fails_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # The refusals that were literals in the macros' fail() calls.
+    ok = ("q", True, False, False, False, False, "enormous")
+    asserts.equals(env, None, sanitized_refusal(*ok))
+    asserts.equals(
+        env,
+        None,
+        sanitized_refusal("q", False, True, True, True, True, "small"),
+    )
+    for args in [
+        (True, False, False, False, "small"),
+        (True, True, False, False, "enormous"),
+        (True, False, True, False, "enormous"),
+        (True, False, False, True, "enormous"),
+    ]:
+        asserts.equals(
+            env,
+            "qemu_test(q): sanitized needs enormous :initramfs; fix: set " +
+            "size = \"enormous\" and drop uml, no_dcfs, checked_dcfs and " +
+            "read_attribution, or drop sanitized; see " +
+            "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
+            sanitized_refusal(
+                "q",
+                args[0],
+                args[1],
+                args[2],
+                False,
+                args[3],
+                args[4],
+            ),
+        )
+    asserts.equals(
+        env,
+        "qemu_test(q): sanitized needs enormous :initramfs; fix: set " +
+        "size = \"enormous\" and drop uml, no_dcfs, checked_dcfs and " +
+        "read_attribution, or drop sanitized; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test: sanitized\"",
+        sanitized_refusal("q", True, False, False, True, False, "enormous"),
+    )
+    asserts.equals(env, None, uml_only_refusal("q", False, False))
+    asserts.equals(env, None, uml_only_refusal("q", True, True))
+    asserts.equals(
+        env,
+        "qemu_test(q): uml_only = True needs uml = True; fix: set uml = " +
+        "True, or drop uml_only; see test/qemu/qemu_test.bzl, " +
+        "\"qemu_test: uml_only\"",
+        uml_only_refusal("q", True, False),
+    )
+    asserts.equals(env, None, tags_by_fstype_refusal("m", {"xfs": []}, ["xfs"]))
+    asserts.equals(
+        env,
+        "m: tags_by_fstype key btrfs is not in fstypes; fix: use a key " +
+        "that is in fstypes, or add btrfs to fstypes; see " +
+        "test/qemu/qemu_test.bzl, \"qemu_test_matrix: tags_by_fstype\"",
+        tags_by_fstype_refusal("m", {"btrfs": []}, ["xfs"]),
+    )
+    asserts.equals(env, None, host_sh_srcs_refusal("h", ["a.sh"]))
+    for srcs in [[], ["a.sh", "b.sh"]]:
+        asserts.equals(
+            env,
+            "host_sh_test h: one script in srcs; fix: list exactly one " +
+            "script in srcs; see test/qemu/host_sh.bzl, " +
+            "\"host_sh_test: srcs\"",
+            host_sh_srcs_refusal("h", srcs),
+        )
+    asserts.equals(
+        env,
+        "s: not_daily[t] has no reason; fix: write why t is left out of " +
+        "the daily run as the value of not_daily[t]; see " +
+        "test/qemu/manual_tests.bzl, \"daily_manual_tests_suite: not_daily\"",
+        not_daily_reason_refusal("s", "t"),
+    )
+    asserts.equals(env, None, not_daily_names_refusal("s", []))
+    asserts.equals(
+        env,
+        "s: not_daily names [\"a\", \"b\"], not manual tests of this " +
+        "package without `postsubmit`; fix: remove those names from " +
+        "not_daily; see test/qemu/manual_tests.bzl, \"daily_manual_tests_suite: not_daily\"",
+        not_daily_names_refusal("s", ["b", "a"]),
+    )
+    asserts.equals(env, None, guest_margin_label_refusal(":a"))
+    asserts.equals(
+        env,
+        "//x:a is not in this package; fix: name the archive by a label " +
+        "of this package, such as :name; see test/qemu/README.md, " +
+        "\"Guest image margin\"",
+        guest_margin_label_refusal("//x:a"),
+    )
+    asserts.equals(env, None, guest_margin_row_refusal("g", "1", "2", "i", "m"))
+    see = "; see test/qemu/README.md, \"Guest image margin\""
+    asserts.equals(
+        env,
+        "g: no --mem for the default build in its arguments; fix: give " +
+        "the guest's args a --mem for the default build" + see,
+        guest_margin_row_refusal("g", "", "2", "i", "m"),
+    )
+    asserts.equals(
+        env,
+        "g: no image archive in its arguments; fix: give the guest's " +
+        "args the image archive" + see,
+        guest_margin_row_refusal("g", "1", "2", None, "m"),
+    )
+    asserts.equals(
+        env,
+        "g: no modules archive in its arguments; fix: give the guest's " +
+        "args the modules archive" + see,
+        guest_margin_row_refusal("g", "1", "2", "i", None),
+    )
+    asserts.equals(
+        env,
+        "g: no --cpus in its arguments; fix: give the guest's args a " +
+        "--cpus" + see,
+        guest_margin_row_refusal("g", "1", None, "i", "m"),
+    )
+    asserts.equals(
+        env,
+        "g: an e2e guest of kind k, which guest_margin_test does not know " +
+        "how to read the archives and memory of; fix: give it a kind it " +
+        "reads (_host_sh_test or _tla_trace_test), or teach " +
+        "guest_margin_test to read the new kind" + see,
+        guest_margin_kind_refusal("g", "k"),
     )
     return unittest.end(env)
 
@@ -1001,6 +1314,8 @@ _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
 _block_size_test = unittest.make(_block_size_impl)
+_direct_fails_test = unittest.make(_direct_fails_impl)
+_refusal_test = unittest.make(_refusal_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
@@ -1042,6 +1357,8 @@ _TESTS = {
     "block_size": _block_size_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
+    "direct_fails": _direct_fails_test,
+    "refusal": _refusal_test,
 }
 
 def refusals_test_suite(name):

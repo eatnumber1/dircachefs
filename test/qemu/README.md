@@ -592,7 +592,10 @@ not read stops the package from loading. The `tla_trace_test` guests are in it
 tools, a different image for each test, so reading its size means building
 every unit test), the UML targets, and the sanitizer and coverage builds,
 whose images and `--mem` are other branches of the `select()` and cannot be
-built by a host test of the plain build. The call reads only the guests
+built by a host test of the plain build. A guest whose `args` lack the
+`--mem` of the default build, its image or modules archive or `--cpus`, or
+whose archive is not a label of this package, stops it too. The call reads
+only the guests
 declared above it; `//tools:test_needs_test` fails for an e2e guest of
 `test/qemu` that is not in the table, wherever it is declared.
 
