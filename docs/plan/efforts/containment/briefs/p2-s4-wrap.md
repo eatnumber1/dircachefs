@@ -7,9 +7,8 @@ You are the author of slice 4 (row F348) of lane-containment deployment: wrap fo
 `start_child` and foreman_session.py's turn launch in the `lane_sandbox` launcher. Lane
 $REPO/lanes/lane-7, branch p2-sandbox-wrap (fresh from origin/main). Start every
 shell command with `cd $REPO/lanes/lane-7 || exit 1;`. Never push.
-SHELL RULES: your Bash tool refuses (and a refusal ends your run) grep/cat/head/ls pipelines, anything
-naming ~/.cache/bazel or bazel-*, `pgrep -f`, process listings. Use Read, Grep, Glob; to keep a test log use
-`bazel test --test_output=errors TARGET >| .review/NAME.log 2>&1` and Read it. Every Bazel command
+SHELL RULES: your Bash tool refuses (and a refusal ends your run) grep/cat/head/ls pipelines,
+`pgrep -f`, process listings. Use Read, Grep, Glob. Every Bazel command
 through `python3 -I tools/agents/bazel_gate.py bazel ...`. No new shell scripts.
 Read first: AGENTS.md, docs/rules/index-process.md, index-code.md, index-tests.md, index-protocol.md;
 the design note docs/plan/notes/lane-containment-deploy-2026-10-31.md (esp. sections 1-5, 8 "slice 4"

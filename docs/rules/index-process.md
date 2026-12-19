@@ -74,9 +74,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `killall` of anyone else's and names the owner's lane (Main's ruling in F838,
   2026-11-10). [process](/docs/rules/process/kill-only-your-own.md)
 - Keep build and test output out of the context window: lanes run Bazel with
-  `--config=agent`, the inner loop tests only changed targets, logs are read by
-  grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces
-  of advice are to keep bazel & test output out of the context window.").
+  `--config=agent`, the inner loop tests only changed targets, a subagent
+  returns a summary (russ, 2026-10-18: "In general both pieces of advice are to
+  keep bazel & test output out of the context window.").
   [process](/docs/rules/process/quiet-output.md)
 - Run Bazel with `/dev/kvm`, never pipe it through `tail`, `head` or `grep` in
   an `&&` chain, and shut down servers you started in temporary worktrees.

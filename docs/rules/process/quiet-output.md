@@ -10,7 +10,7 @@ layout: bullet
 title: Quiet output
 index: process
 index_order: 190
-index_text: Keep build and test output out of the context window: lanes run Bazel with `--config=agent`, the inner loop tests only changed targets, logs are read by grep, a subagent returns a summary (russ, 2026-10-18: "In general both pieces of advice are to keep bazel & test output out of the context window.").
+index_text: Keep build and test output out of the context window: lanes run Bazel with `--config=agent`, the inner loop tests only changed targets, a subagent returns a summary (russ, 2026-10-18: "In general both pieces of advice are to keep bazel & test output out of the context window.").
 ---
 
 **Keep build and test output out of the context window** (russ, 2026-10-18:
@@ -53,11 +53,6 @@ shared on 2026-10-18.
   commits, which is why the suite runs them together; the line is three
   because the tests break there (788 span two packages, 7 span three,
   2026-12-17).
-- Read a test log by capturing it to `.review/NAME.log` and using `grep` or
-  `tail` on that copy, or search it under `bazel-testlogs` with the Grep
-  tool; read a CI log with `grep` or `tail` on the failing target. Never
-  `cat` a whole `test.log`, the `bazel-testlogs` tree or a `gh run log`
-  (`gh run view --log-failed | grep ...`).
 - Never pipe Bazel through `tail` or `head` in an `&&` chain
   ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
 - A subagent returns a summary, not raw output.
