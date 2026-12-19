@@ -545,18 +545,18 @@
 //test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_xfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pynfs_0_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:pynfs_0_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:pynfs_0_test | nfs_server | the modules bundle has nfsd
-//test/qemu:pynfs_1_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:pynfs_1_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:pynfs_1_test | nfs_server | the modules bundle has nfsd
-//test/qemu:pynfs_2_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:pynfs_2_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:pynfs_2_test | nfs_server | the modules bundle has nfsd
-//test/qemu:pynfs_3_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:pynfs_3_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:pynfs_3_test | nfs_server | the modules bundle has nfsd
+//test/qemu:pynfs_0_test_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:pynfs_0_test_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pynfs_0_test_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:pynfs_1_test_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:pynfs_1_test_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pynfs_1_test_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:pynfs_2_test_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:pynfs_2_test_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pynfs_2_test_uml | nfs_server | the modules bundle has nfsd
+//test/qemu:pynfs_3_test_uml | module_nfsd | the modules bundle has nfsd
+//test/qemu:pynfs_3_test_uml | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pynfs_3_test_uml | nfs_server | the modules bundle has nfsd
 //test/qemu:ram_disks_test | io_counters | guest/ram_disks.sh:112 compares the disk's sectors-read counter for a verdict
 //test/qemu:ram_disks_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:ram_disks_test | module_loop | the modules bundle has loop

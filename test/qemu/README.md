@@ -2568,7 +2568,15 @@ ext4, xfs and btrfs.
   (`nfs-boundary-*`), since dcfs itself never crosses the boundary in the
   first place.
 
-- `pynfs_test` (`guest/pynfs.sh`): F1131 -- the pinned pynfs
+- `pynfs_test` (`guest/pynfs.sh`; UML with `time_travel = "ext"` only, the
+  shards are `pynfs_<n>_test_uml`, no QEMU run since 2026-12-19: the suite's
+  waits for the grace period and the leases, 325 s of the 668 s, are jumps of
+  the guest's clock, and each shard takes about 10 s of wall time; two boots
+  must make the same requests and print the same `TIME` numbers, which the
+  runner also prints as `TT-LOG` lines; the codes still reach the guest as the
+  `dcfs_pynfs_codes=` kernel word, the shard's selection of what to judge,
+  not a value a verdict is computed from; what is lost is the QEMU kernel's
+  nfsd with virtio disks) -- F1131 -- the pinned pynfs
   conformance suite's locking groups run against dcfs exported over
   loopback NFSv4 and against the same backing exported plain, in one
   guest (four of them, each with a share of the test codes:

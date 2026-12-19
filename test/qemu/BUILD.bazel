@@ -4009,7 +4009,8 @@ qemu_test(
     size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
 )
 
-# Not under the sanitizers: the runner (//third_party/pynfs:runner) is guest software exec'd inside the
+# Not under the sanitizers (so the shards have no uml_sanitizers): the runner
+# (//third_party/pynfs:runner) is guest software exec'd inside the
 # Debian chroot, where only the image's own glibc exists, and a sanitizer
 # build is dynamic against the toolchain's newer glibc. (bazel coverage is
 # fine: the runner is built without coverage instrumentation, features
@@ -4057,7 +4058,10 @@ PYNFS_SHARDS = [
 [qemu_test(
     name = "pynfs_%d_test" % shard,
     cmdline = "dcfs_pynfs_codes=" + ",".join(codes),
+    # vda is a raw spare that nothing mounts, so that the backing stays vdb
+    # (pynfs_runner.cc); the Debian image is the disk after them (vdc).
     disks = [
+        ("vda", "raw", "16M"),
         ("vdb", "ext4", "256M"),
     ],
     guest_script = "guest/pynfs.sh",
@@ -4072,12 +4076,17 @@ PYNFS_SHARDS = [
     # The guest's MEM line reports peak_used=162980 KB, under 256 MiB; the
     # image and modules are what the allowance is for (MEM_BIG_MODULES).
     mem = MEM_BIG_MODULES,
-    # 668.5 s in that run: over large's `long` (900 s) once the factor of
-    # two a loaded host gives (docs/plan/notes/f304-sizing-2026-10-31.md,
-    # "Load") is applied, so enormous and `eternal`.
-    size = "enormous",
+    # 668.5 s on QEMU, almost all of it waits for the server's grace period
+    # and leases; UML with time-travel=ext only (no QEMU run) skips them, and
+    # two boots must make the same requests and print the same times (TT-LOG;
+    # uml_boots = 2).
+    size = "medium",
     tags = ["pynfs"],
     target_compatible_with = PYNFS_COMPATIBLE,
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
 ) for shard, codes in enumerate(PYNFS_SHARDS)]
 
 # The patched pynfs clients (third_party/pynfs/0001-no-rpc-timeout.patch):
@@ -4117,7 +4126,10 @@ cc_library(
 
 test_suite(
     name = "pynfs_test",
-    tests = [":pynfs_%d_test" % shard for shard in range(len(PYNFS_SHARDS))],
+    tests = [
+        ":pynfs_%d_test_uml" % shard
+        for shard in range(len(PYNFS_SHARDS))
+    ],
 )
 
 cc_test(
@@ -4137,7 +4149,7 @@ cc_test(
         # select, which str shows whole; its $(location)s are not for this
         # rule to expand).
         "PYNFS_SHARD_ARGS": "\n".join([
-            str(existing_rules()["pynfs_%d_test" % shard]["args"]).replace(
+            str(existing_rules()["pynfs_%d_test_uml" % shard]["args"]).replace(
                 "$",
                 "$$",
             )

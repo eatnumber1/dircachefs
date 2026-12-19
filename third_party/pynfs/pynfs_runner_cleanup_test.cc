@@ -697,6 +697,16 @@ TEST(RunnerVerdict, PassesWhenEveryCodeIsTheSameOnBothExports) {
   EXPECT_THAT(result.output, HasSubstr(Summary(2, 2, 0, 0, 0)));
 }
 
+// The times are also TT-LOG lines, so that a time-travel guest booted twice
+// (uml_boots = 2) fails unless both boots measured the same.
+TEST(RunnerVerdict, PrintsEachCodesTimesAsATtLogLine) {
+  FakeGuest fake;
+  RunResult result = RunRunner(fake);
+  EXPECT_EQ(result.exit, 0);
+  EXPECT_THAT(result.output,
+              HasSubstr("TT-LOG pynfs 40-LOCK1 plain=0ms dcfs=0ms\n"));
+}
+
 TEST(RunnerVerdict, FailsACodeThatDiffersBetweenTheExports) {
   FakeGuest fake;
   fake.SetResults("dcfs", "40", kFailLock1);

@@ -871,6 +871,11 @@ void Judge(const std::vector<PynfsBaselineEntry> &baseline, PynfsSuite suite,
   absl::PrintF("TIME %s-%s plain=%dms dcfs=%dms\n", id, code,
                absl::ToInt64Milliseconds(p.time),
                absl::ToInt64Milliseconds(d.time));
+  // The same numbers as a TT-LOG line: a guest on a virtual clock booted twice
+  // (uml_boots = 2) fails unless both boots print the same ones.
+  absl::PrintF("TT-LOG pynfs %s-%s plain=%dms dcfs=%dms\n", id, code,
+               absl::ToInt64Milliseconds(p.time),
+               absl::ToInt64Milliseconds(d.time));
 }
 
 // Compares every code either phase touched and prints the summary line.

@@ -171,14 +171,15 @@ knfsd's locks on the dcfs export are those kernel-local locks -- the
 same mechanism, on the same kernel, that the plain export exercises. A pynfs
 outcome is therefore expected to be identical on both exports.
 
-The runner is four guests, //test/qemu:pynfs_0_test to pynfs_3_test, and
+The runner is four guests, //test/qemu:pynfs_0_test_uml to pynfs_3_test_uml
+(UML with time-travel=ext, no QEMU run), and
 //test/qemu:pynfs_test is the suite of them: PYNFS_SHARDS in
 test/qemu/BUILD.bazel gives each its test codes (the `dcfs_pynfs_codes=`
 kernel word), and //test/qemu:pynfs_shards_test holds that every code of
 locking_tests.txt is in exactly one of them and every baseline entry is of
 a listed code. Each guest boots the pynfs image with a
-256 MiB ext4 disk at /dev/vdb (the one backing) and the nfsd and nfsv4
-modules, and runs the differential over its codes. It mounts the backing
+16 MiB raw spare disk at /dev/vda, a 256 MiB ext4 disk at /dev/vdb (the
+one backing) and the nfsd and nfsv4 modules, and runs the differential over its codes. It mounts the backing
 at /src and starts
 knfsd with --grace-time 10 --lease-time 30
 --no-nfs-version 3 --nfs-version 4 (guest/nfs.sh's values, shortened from
