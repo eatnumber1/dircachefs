@@ -9628,6 +9628,10 @@ daily_manual_tests_suite(
     name = "daily_manual_tests",
     not_daily = {
         "bench_write_test": "a benchmark: its numbers are read, not judged",
+        "expected_skips_fixture_cc_test": "a fixture of expected_skips_args_test: its skips are made up",
+        "expected_skips_fixture_cc_test_uml": "a fixture of expected_skips_args_test: its skips are made up",
+        "expected_skips_fixture_test": "a fixture of expected_skips_args_test: its skips are made up",
+        "expected_skips_fixture_test_uml": "a fixture of expected_skips_args_test: its skips are made up",
         "memory_selection_test_unit_fixture_test": "a fixture another test runs; it fails alone",
         "noisy_kernel_test": "passes only with --test_env=DCFS_NOISY=1",
         "stress_random_test_btrfs": "a search with a fresh seed, hours long",
