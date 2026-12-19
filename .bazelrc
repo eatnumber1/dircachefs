@@ -183,10 +183,17 @@ coverage:ubsan --config=ubsan
 
 # Per-checkout settings that are not committed (e.g. the agent lane
 # clones' `startup --max_idle_secs=...`). See docs/plan/process.md.
-# Opt-in remote build with BuildBuddy: `--config=remote`. The API key is not
-# here: ~/.bazelrc holds `common:remote --remote_header=...` and
-# `--bes_header=...` (BuildBuddy's quickstart). Without the flag nothing
-# leaves the machine.
+# Remote build with BuildBuddy: `--config=remote`. The API key is not here:
+# ~/.bazelrc holds `common:remote --remote_header=...` and `--bes_header=...`
+# (BuildBuddy's quickstart). So does the default on russ's machine: one line,
+# `common --config=remote`, beside the credentials (russ, 2026-12-19:
+# "Should we just make --config=remote the default, and introduce a
+# --config=local instead?"). Nothing here makes it the default, so CI and any
+# machine without that line stay local. Where the default is on, builds and
+# tests run on BuildBuddy's executors, the remote cache is read and written,
+# and the build event stream goes to BuildBuddy: sources, outputs and logs
+# leave the machine; `--config=local` (below) stops all that. `--config=remote`
+# typed again is redundant, not harmful.
 common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
 common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
@@ -214,5 +221,23 @@ common:remote --local_test_jobs=2
 # CI's sandbox does and runs it as uid 1001 when it starts as root (F1612).
 # It passes straight through for a non-root Bazel. See tools/README.md "stage".
 test:remote --run_under=//tools:stage
+
+# `--config=local`: for a machine whose own rc makes remote the default, so
+# that nothing leaves it and nothing runs elsewhere. A command line is read
+# after every rc file, so this comes after the default and empties what that
+# config set: no remote execution, no remote cache (reads or writes), no
+# build event upload, no results URL. Two things it cannot undo, and does not
+# pretend to: `--remote_download_regex` and
+# `--remote_default_exec_properties` are repeatable (an empty value would only
+# append), and they matter only to a remote spawn; and Bazel refuses an empty
+# --run_under, so `//tools:stage` stays: it passes straight through for a
+# non-root Bazel, so a local test runs as it always did. It sets no job
+# limits: CI's runners and `act` jobs take Bazel's own (or user.bazelrc's) and
+# a command line would override them; a lane's caps
+# (docs/rules/process/parallelism-and-budget.md) are in its own rc.
+common:local --remote_executor=
+common:local --remote_cache=
+common:local --bes_backend=
+common:local --bes_results_url=
 
 try-import %workspace%/user.bazelrc

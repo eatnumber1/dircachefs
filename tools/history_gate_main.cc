@@ -7,9 +7,10 @@
 //   history_gate [--local] --pull-request BEFORE TIP  (CI, a pull request)
 
 // Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
-// to run it all here: a runner without a BuildBuddy key (GitHub's) has KVM
-// for the guest tests instead (russ, 2026-12-11). Run remotely with no key,
-// the gate says so (no verdict, exit 2).
+// to run it all here (every invocation then carries --config=local, which
+// beats a remote default of the machine's own rc): a runner without a
+// BuildBuddy key (GitHub's) has KVM for the guest tests instead (russ,
+// 2026-12-11). Run remotely with no key, the gate says so (no verdict, exit 2).
 
 // CI's modes pick BASE. A pull request, a new branch (an all-zero BEFORE) or a
 // BEFORE the clone lacks is judged from where TIP left origin/main (`git
@@ -706,7 +707,9 @@ bool Gate::Prepare() {
   tools_ = Env(kToolsVariable);
   if (tools_.empty()) tools_ = absl::StrCat(scratch_, "/tools");
   tree_flags_.clear();
-  if (!local_) tree_flags_ = {"--config=remote"};
+  // --local runs everything here, whatever rc a machine has (its own may make
+  // remote the default); without it the tests run on BuildBuddy.
+  tree_flags_ = {local_ ? "--config=local" : "--config=remote"};
   prepared_ = true;
   return true;
 }
@@ -1399,7 +1402,13 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
       "bazel"};
-  argv.insert(argv.end(), args.begin(), args.end());
+  // A query or `info` expands a machine's remote default too: under --local
+  // it says --config=local, right after the command.
+  for (const std::string &arg : args) {
+    bool command = &arg == &args.front();
+    argv.push_back(arg);
+    if (local_ && command) argv.emplace_back("--config=local");
+  }
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   std::string output;
   auto collect = [&output](std::string_view chunk) { output.append(chunk); };

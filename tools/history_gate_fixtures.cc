@@ -8,6 +8,11 @@ namespace {
 
 const char kTests[] =
     "import os, signal, subprocess, sys\n"
+    "# Every Bazel invocation, one line of its arguments: the tests check "
+    "that\n"
+    "# --local put --config=local on each of them.\n"
+    "with open(os.environ[\"TREE_LOG\"] + \".argv\", \"a\") as argv_log:\n"
+    "    argv_log.write(\" \".join(sys.argv[2:]) + \"\\n\")\n"
     "def git(*args):\n"
     "    return subprocess.run([\"git\"] + list(args), capture_output=True,\n"
     "                          text=True, check=True).stdout.strip()\n"
@@ -280,6 +285,10 @@ const char kTests[] =
 
 const char kBuilds[] =
     "import os, sys\n"
+    "# What the fake of the tests does not answer is logged here, as there.\n"
+    "if sys.argv[2] not in (\"query\", \"info\", \"coverage\"):\n"
+    "    with open(os.environ[\"TREE_LOG\"] + \".argv\", \"a\") as argv_log:\n"
+    "        argv_log.write(\" \".join(sys.argv[2:]) + \"\\n\")\n"
     "# The queries, `info` and `coverage` are answered as the fake of the "
     "tests\n"
     "# does (kTests, committed next to this file as bazel_gate_tests.py).\n"

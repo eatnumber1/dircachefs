@@ -36,7 +36,9 @@ fi
 cleanup() {
 	for x in a b; do
 		if [ -d "$tmp/ob_$x" ]; then
-			(cd "$tmp/src_$x" && "${BAZEL[@]}" --output_base="$tmp/ob_$x" shutdown >/dev/null 2>&1) || true
+			(cd "$tmp/src_$x" &&
+				"${BAZEL[@]}" --output_base="$tmp/ob_$x" shutdown \
+					--config=local >/dev/null 2>&1) || true
 		fi
 	done
 	[ -n "${REPRO_TMP:-}" ] || rm -rf "$tmp"
@@ -72,7 +74,11 @@ for x in a b; do
 			mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
 			profile=("--profile=${DCFS_CI_PROFILE%.json.gz}-$x.json.gz")
 		fi
-		"${BAZEL[@]}" --output_base="$tmp/ob_$x" build --disk_cache= \
+		# --config=local: a machine whose own rc makes remote the default
+		# would otherwise serve both builds from one remote cache, and the
+		# comparison would prove nothing.
+		"${BAZEL[@]}" --output_base="$tmp/ob_$x" build --config=local \
+			--disk_cache= \
 			"${contents[@]}" "${profile[@]}" "$@" "${targets[@]}"
 		mkdir -p "$tmp/out_$x"
 		for o in "${outputs[@]}"; do

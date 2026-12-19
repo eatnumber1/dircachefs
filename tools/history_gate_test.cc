@@ -270,7 +270,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".env", ".analysis"}) {
+         {"", ".order", ".tagged", ".env", ".analysis", ".argv"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -278,6 +278,21 @@ class HistoryGateTest : public ::testing::Test {
 
   std::string Log(std::string_view suffix = "") {
     return ReadOrEmpty(absl::StrCat(log_, suffix));
+  }
+
+  // Expects every Bazel invocation since ForgetLogs (queries, `info`, tool
+  // builds, tests, coverage) to carry --config=local and none --config=remote:
+  // a machine whose own rc makes remote the default would otherwise expand
+  // it, and upload, on the ones that do not.
+  void ExpectEveryBazelLocal() {
+    std::string log = Log(".argv");
+    std::vector<std::string_view> lines =
+        absl::StrSplit(log, '\n', absl::SkipEmpty());
+    EXPECT_FALSE(lines.empty()) << "the fake Bazel saw no invocation";
+    for (std::string_view line : lines) {
+      EXPECT_THAT(line, HasSubstr("--config=local")) << line;
+      EXPECT_THAT(line, Not(HasSubstr("--config=remote"))) << line;
+    }
   }
 
   // The gate, started with the arguments, and what it printed.
@@ -1084,7 +1099,9 @@ TEST_F(HistoryGateTest, OnlyTipIsJudged) {
 }
 
 // The tests run on BuildBuddy, and with --local on no BuildBuddy: no
-// --config=remote. A run without it is as before.
+// --config=remote, and --config=local, because .bazelrc makes remote the
+// default and a gate that said nothing would run remotely. A run without
+// --local is as before.
 TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
@@ -1093,6 +1110,9 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
   EXPECT_NE(Log(), "") << "--local ran no tree checks";
   EXPECT_THAT(Log(), Not(HasSubstr("--config=remote")))
       << "--local tree checks named a remote flag";
+  EXPECT_THAT(Log(), HasSubstr("--config=local"))
+      << "--local tree checks did not turn the default remote off";
+  ExpectEveryBazelLocal();
   EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test"))
       << "--local tree checks lost their targets";
   ForgetLogs();
@@ -1329,10 +1349,12 @@ TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
   Remove({absl::StrCat(root_, "/fake.env")});
+  ForgetLogs();
   Expect(0, "PASSED", {"--local", fakebase_, "HEAD"}, Built());
   std::string env = ReadOrEmpty(absl::StrCat(root_, "/fake.env"));
   EXPECT_EQ(Count(env, " local\n"), 5u)
       << "--local built a tool remotely: " << env;
+  ExpectEveryBazelLocal();
 }
 
 // The gate started hands the range to the history_gate built at BASE, and
@@ -2383,6 +2405,7 @@ TEST_F(DiffCoverageTest, WithLocalBazelRunsHere) {
   ChangeWidget();
   Succeeds({"--local", base_, "HEAD"}, Dependents("//tools:widget_test"));
   EXPECT_THAT(Log(".coverage"), Not(HasSubstr("--config=remote")));
+  ExpectEveryBazelLocal();
   EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
 }
 
@@ -2900,6 +2923,7 @@ TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
   Succeeds({"--local", base_, "HEAD"});
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
   EXPECT_THAT(Log(".analysis"), Not(HasSubstr("--config=remote")));
+  ExpectEveryBazelLocal();
   Git({"update-ref", "refs/remotes/origin/main", base_});
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
     Forget();
