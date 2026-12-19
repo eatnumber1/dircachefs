@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The shipped dcfs binary depends dynamically on glibc and on nothing else.
 //
-// F1627 (russ, 2026-12-19): one dcfs binary ships, glibc linked dynamically
-// and everything else (libc++, Abseil, SQLite, ...) static. So the binary's
-// DT_NEEDED entries are glibc's libraries only, and the highest GLIBC_ symbol
-// version it requires is kGlibcFloor, the oldest glibc it runs on. Both are
-// read from //dcfs:main (BINARY) with the toolchain's llvm-readelf (READELF).
+// F1627 (russ, 2026-12-19): one dcfs binary ships, glibc linked dynamically,
+// everything else static. Every shipped binary (BINARIES, generated from
+// SHIPPED_BINARIES) names libc.so.6 and only glibc's libraries, whatever its
+// rule says (-static-pie, -l:libc.a, a feature set in a macro); //dcfs:main
+// (BINARY) requires GLIBC_ versions up to kGlibcFloor. Read with llvm-readelf.
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -26,11 +26,15 @@
 namespace dcfs {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
 // The glibc floor: the highest GLIBC_ version the shipped binary requires.
-// The one place it is written; README.md, "Building", cites this file.
+// The one place it is written; README.md, "Building", cites kGlibcFloor. The
+// test wants equality, not "at most": a lower measured value means the README
+// can state a lower floor, and a higher one is a new requirement on the
+// installing host that the README must state before it ships.
 constexpr std::string_view kGlibcFloor = "2.38";
 
 // The sonames of the (NEEDED) entries of llvm-readelf's --dynamic-table.
@@ -111,6 +115,25 @@ TEST(ShippedGlibc, TheBinaryNeedsOnlyGlibcLibraries) {
   EXPECT_FALSE(sonames.empty()) << "the binary names no library: not dynamic";
   EXPECT_THAT(ForeignLibraries(sonames), IsEmpty())
       << "a dynamic dependency that is not glibc's; fix: link it statically";
+}
+
+TEST(ShippedGlibc, EveryShippedBinaryLinksGlibcDynamicallyAndNothingElse) {
+  ProcessRunner runner("");
+  int checked = 0;
+  for (std::string_view binary :
+       absl::StrSplit(RequiredVariable("BINARIES"), ' ', absl::SkipEmpty())) {
+    absl::StatusOr<CommandResult> result = runner.Run(std::vector<std::string>{
+        RequiredVariable("READELF"), "--dynamic-table", std::string(binary)});
+    ASSERT_TRUE(result.ok()) << binary << ": " << result.status().ToString();
+    ASSERT_EQ(result->exit_code, 0) << binary << ": " << result->output;
+    std::vector<std::string> sonames = NeededLibraries(result->output);
+    EXPECT_THAT(sonames, Contains("libc.so.6"))
+        << binary << " does not name libc.so.6: it links a static libc";
+    EXPECT_THAT(ForeignLibraries(sonames), IsEmpty())
+        << binary << " has a dynamic dependency that is not glibc's";
+    ++checked;
+  }
+  EXPECT_GT(checked, 0);
 }
 
 TEST(ShippedGlibc, TheHighestGlibcVersionIsTheFloor) {

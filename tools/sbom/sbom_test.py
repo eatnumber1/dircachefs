@@ -260,62 +260,36 @@ class Shipped(unittest.TestCase):
         for r in ("googletest+", "google_benchmark+", "pjdfstest", "tla2tools",
                   "act", "rules_python+"):
             self.assertNotIn(r, graph)
-        shipped_debs = set(json.loads(read("pins"))["shipped_debs"])
         for c in docs["shipped"]["components"]:
-            pins = [p["value"] for p in c["properties"]
-                    if p["name"] == "dcfs:pin"]
-            for pin in pins:
-                if pin.startswith("deb:"):
-                    self.assertIn(pin[4:], shipped_debs)
             self.assertIn(("dcfs:scope", "shipped"),
                           {(p["name"], p["value"]) for p in c["properties"]})
 
-    def test_the_sysroots_glibc_is_shipped(self):
-        # main_static links glibc statically (libc.a of libc6-dev).
+    def test_no_debian_package_is_shipped(self):
+        # F1627: the binary links the installing host's glibc dynamically;
+        # the sysroot's glibc (libc6-dev) only builds it, so it is test-only
+        # with the rest of the toolchain's packages.
         docs = build()
-        glibc = [c for c in docs["shipped"]["components"]
+        self.assertEqual(
+            [], [c["name"] for c in docs["shipped"]["components"]
+                 if c["purl"].startswith("pkg:deb/")])
+        self.assertNotIn("shipped_debs", json.loads(read("pins")))
+        testonly = sbom.pins_covered(docs["testonly"])
+        self.assertIn("deb:libc6-dev", testonly)
+        self.assertIn("deb:libc6", testonly)
+        self.assertTrue(any(c["name"] == "icu"
+                            for c in docs["testonly"]["components"]))
+        glibc = [c for c in docs["testonly"]["components"]
                  if c["name"] == "glibc"]
         self.assertEqual(1, len(glibc))
         self.assertRegex(glibc[0]["purl"],
                          r"^pkg:deb/debian/glibc@2\.41-\d+(\.\d+)?\+deb13u\d+"
                          r"\?distro=trixie$")
-        self.assertIn(("dcfs:scope", "shipped"),
-                      {(p["name"], p["value"]) for p in glibc[0]["properties"]})
-        # The test-only document keeps the rest of the toolchain's packages
-        # and the rootfs's own glibc (libc6), but not the shipped pin.
-        self.assertNotIn("deb:libc6-dev",
-                         sbom.pins_covered(docs["testonly"]))
-        self.assertIn("deb:libc6", sbom.pins_covered(docs["testonly"]))
-        self.assertTrue(any(c["name"] == "icu"
-                            for c in docs["testonly"]["components"]))
 
-    def test_a_deb_in_a_lock_and_shipped_is_reported_once_as_shipped(self):
-        # The trixie sets hold the sysroot's libc6-dev: the same .deb.
-        line = [l for l in sbom.parse_toolchain_debs(read("module")).splitlines()
-                if l.startswith("libc6-dev_")][0]
-        docs = build(debs=read("debs") + line + "\n")
-        self.assertIn("deb:libc6-dev", sbom.pins_covered(docs["shipped"]))
-        self.assertNotIn("deb:libc6-dev", sbom.pins_covered(docs["testonly"]))
-
-    def test_a_shipped_deb_the_module_does_not_have_fails(self):
-        pins = self.pins()
-        pins["shipped_debs"] = {"libnotthere-dev": "x"}
-        with self.assertRaises(sbom.SbomError) as cm:
-            build(pins=pins)
-        self.assertEqual(
-            str(cm.exception),
-            "pins.json lists libnotthere-dev as a shipped Debian package but "
-            "the llvm_distribution call in MODULE.bazel has none; fix: delete "
-            "it from shipped_debs in tools/sbom/pins.json; see "
-            "tools/sbom/README.md")
-
-    def test_a_deb_is_not_given_a_git_root(self):
+    def test_every_shipped_component_is_given_a_git_root(self):
         docs = build()
         with tempfile.TemporaryDirectory() as out:
             roots = sbom.write_git_roots(docs["shipped"], out)
-        self.assertEqual(len(roots), len(
-            [c for c in docs["shipped"]["components"]
-             if not c["purl"].startswith("pkg:deb/")]))
+        self.assertEqual(len(roots), len(docs["shipped"]["components"]))
 
     def test_without_a_graph_every_shipped_pin_is_used(self):
         docs = sbom.build(read("module"), read("lock"), None, read("debs"),
