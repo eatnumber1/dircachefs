@@ -741,8 +741,9 @@ cc_library(
 
 # The holds of //dcfs:main_static_hold, the daemon of the rename crash tests
 # (dcfs/testonly/hold_hooks.cc), and its failing fsync of a -wal file
-# (poison_cache_test): linked only with the -Wl,--wrap of pwrite64,
-# BackingRenameat2 and fsync that target sets, so no other binary changes.
+# (poison_cache_test) and backing calls (kernel_cache_test): linked only with
+# the -Wl,--wrap of pwrite64, BackingRenameat2, fsync, BackingOpenat and
+# BackingFchmod that target sets, so no other binary changes.
 cc_library(
     name = "hold_hooks",
     srcs = ["hold_hooks.cc"],
@@ -750,6 +751,7 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",

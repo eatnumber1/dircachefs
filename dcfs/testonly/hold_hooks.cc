@@ -16,6 +16,13 @@
 // under `$DCFS_HOLD_CACHE_PREFIX` fails with EIO, as a cache disk's I/O
 // error makes it (poison_cache_test). SQLite's unix VFS syncs
 // with fsync (os_unix.c defines fdatasync to fsync unless HAVE_FDATASYNC).
+//
+// The backing calls of kernel_cache_test's error cases fail with EIO, as a
+// backing disk's I/O error makes them, by --wrap of BackingOpenat and
+// BackingFchmod: while `$DCFS_HOLD_DIR/fail_probe_<name>` exists, every
+// O_PATH open of the name `name` (a create's probe of the object it made,
+// RecordNewChild's); while `$DCFS_HOLD_DIR/fail_fchmod` exists, every fchmod
+// (a SETATTR's mode step, after its size step: SetAttrFd).
 
 #include <fcntl.h>
 #include <sys/types.h>
@@ -33,10 +40,12 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
 extern "C" {
@@ -60,6 +69,24 @@ absl::Status
 WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
     "__wrap__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
     "viewIcNS1_11char_traitsIcEEEES0_S5_j");
+// NOLINTEND(misc-use-internal-linkage)
+
+// The wrapped functions (external linkage: the linker resolves these names).
+absl::StatusOr<FileDescriptor>
+RealOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
+    "__real__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
+absl::Status RealFchmod(const FileDescriptor &fd, mode_t mode) asm(
+    "__real__ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj");
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
+// they must be external
+absl::StatusOr<FileDescriptor>
+WrapOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
+    "__wrap__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
+absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) asm(
+    "__wrap__ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -144,7 +171,32 @@ bool IsCountersDir(DirFd dir) {
          held->st_ino == named->st_ino;
 }
 
+// Whether `leaf` exists in $DCFS_HOLD_DIR: one of the failures armed.
+bool ArmedFailure(std::string_view leaf) {
+  std::string armed = HoldPath(leaf);
+  return !armed.empty() && syscalls::stat(armed).ok();
+}
+
 }  // namespace
+
+absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd,
+                                          std::string_view pathname, int flags,
+                                          mode_t mode) {
+  // A name, not a path: the probe opens it in its parent.
+  if ((flags & O_PATH) != 0 && !pathname.empty() &&
+      !absl::StrContains(pathname, '/') &&
+      ArmedFailure(absl::StrCat("fail_probe_", pathname))) {
+    return ErrnoToStatus(EIO, "hold_hooks: fail_probe");
+  }
+  return RealOpenat(dirfd, pathname, flags, mode);
+}
+
+absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) {
+  if (ArmedFailure("fail_fchmod")) {
+    return ErrnoToStatus(EIO, "hold_hooks: fail_fchmod");
+  }
+  return RealFchmod(fd, mode);
+}
 
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,

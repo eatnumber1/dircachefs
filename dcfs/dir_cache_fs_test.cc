@@ -1270,6 +1270,8 @@ class DirCacheFSTest : public ::testing::Test {
     FsIoctl() = {};
     FakeSubvolumes().clear();
     FakePlaceholders().clear();
+    // TearDown's own requests (the DESTROY) are not watched.
+    ctx_.kernel_cache = &NoKernelCache();
     if (se_ != nullptr) fuse_session_destroy(se_);
     current_ = nullptr;
     fs_.reset();
@@ -2152,8 +2154,84 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
  protected:
+  // A drop of the kernel's cached attributes (dcfs/kernel_cache.h) as the
+  // test saw it when dcfs made it: of which inode, whether the request being
+  // served had been replied to already, and how a GETATTR of the inode sent
+  // right then was answered. dcfs serves one request at a time, so that
+  // GETATTR stands for one the kernel sends once the drop has moved the
+  // inode's attr_version: if the drop came before the change it covers, it
+  // is answered with what the change has not changed yet, and the kernel
+  // installs that (formal/kcache.tla's getattr_race; formal/README.md,
+  // "Where the drop goes").
+  struct SeenDrop {
+    InodeId id = 0;
+    bool after_reply = false;
+    Reply getattr;
+  };
+  // Records each drop as a SeenDrop (WatchDrops).
+  class DropWatch final : public KernelCache {
+   public:
+    explicit DropWatch(absl::AnyInvocable<SeenDrop(InodeId)> see)
+        : see_(std::move(see)) {}
+    absl::Status DropAttributes(uint64_t ino) override {
+      drops.push_back(see_(static_cast<InodeId>(ino)));
+      return absl::OkStatus();
+    }
+    std::vector<SeenDrop> drops;
+
+   private:
+    absl::AnyInvocable<SeenDrop(InodeId)> see_;
+  };
+
+  // From here to the end of the test, dcfs's drops go to a DropWatch.
+  void WatchDrops() {
+    drop_watch_ = std::make_unique<DropWatch>([this](InodeId id) {
+      // Send takes each reply out as it returns, so a reply here is the
+      // one of the request being served.
+      SeenDrop seen{.id = id, .after_reply = !replies_.empty()};
+      seen.getattr = Getattr(id).first;
+      return seen;
+    });
+    ctx_.kernel_cache = drop_watch_.get();
+  }
+
+  // A GETATTR's answer with the access time left out (a GETATTR may itself
+  // be what changes it: step 23.8's held fills), as text.
+  static std::string AnswerButAtime(const Reply &reply) {
+    struct fuse_attr_out out{};
+    if (reply.error != 0 || reply.payload.size() < sizeof(out)) {
+      return absl::StrCat("error ", reply.error);
+    }
+    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    const struct fuse_attr &a = out.attr;
+    return absl::StrCat("timeout ", out.attr_valid, ".", out.attr_valid_nsec,
+                        " ino ", a.ino, " size ", a.size, " blocks ", a.blocks,
+                        " mtime ", a.mtime, ".", a.mtimensec, " ctime ",
+                        a.ctime, ".", a.ctimensec, " mode ", a.mode, " nlink ",
+                        a.nlink, " uid ", a.uid, " gid ", a.gid);
+  }
+
+  // Expects the drops since the last call to be of `ids`, each once in any
+  // order, each made before its request's reply and after the change it
+  // covers: a GETATTR at the drop was answered as one is now, after the
+  // request (the access time aside).
+  void ExpectDrops(std::vector<InodeId> ids) {
+    std::vector<SeenDrop> drops = std::exchange(drop_watch_->drops, {});
+    std::vector<InodeId> dropped;
+    for (const SeenDrop &drop : drops) {
+      SCOPED_TRACE(absl::StrCat("the drop of inode ", drop.id));
+      dropped.push_back(drop.id);
+      EXPECT_FALSE(drop.after_reply);
+      EXPECT_EQ(AnswerButAtime(drop.getattr),
+                AnswerButAtime(Getattr(drop.id).first));
+    }
+    EXPECT_THAT(dropped, ::testing::UnorderedElementsAreArray(ids));
+  }
+
   // The pid requests come from, when not this process's (Send).
   std::optional<pid_t> request_pid_;
+  // WatchDrops's, if called.
+  std::unique_ptr<DropWatch> drop_watch_;
   // The unique of the next request Send() sends.
   uint64_t NextUnique() const { return next_unique_; }
   size_t KernelReadsLeft() const { return kernel_reads_.size(); }
@@ -4424,6 +4502,199 @@ TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
                   HasSubstr("EINVAL"),
                   HasSubstr("the kernel may keep the old attributes unless "
                             "the connection was aborted"))));
+}
+
+// --- the kernel's attributes after a change (formal/kcache.tla) ------------
+//
+// dcfs drops the kernel's cached attributes of every inode a change through
+// it touched, after the change (the backing call, its record, its writer
+// state) and before the reply: formal/README.md, "The gaps, and the proposed
+// fixes" (drop_at_open, drop_after_change, error_paths). ExpectDrops checks
+// both ends of that order for each drop. The kernel's own side (what a stat
+// through the mount shows after each) is test/qemu/guest/
+// kernel_cache_test.cc's.
+
+// A writable open drops the file's: a writable MAP_SHARED mapping's stores
+// change its modify fields with no request, and the kernel marks only the
+// access time (formal/kcache.tla's map_store). A read-only open and a
+// release drop nothing.
+TEST_F(DirCacheFSTest, AWritableOpenDropsTheFilesCachedAttributes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  WatchDrops();
+  auto [read_only, read_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(read_only.error, 0);
+  ExpectDrops({});
+  auto [writable, write_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(writable.error, 0);
+  // While it is open: a GETATTR at the drop saw the writer's zero timeout.
+  ExpectDrops({f});
+  EXPECT_EQ(Release(f, write_fh).error, 0);
+  EXPECT_EQ(Release(f, read_fh).error, 0);
+  ExpectDrops({});
+}
+
+// A create drops its parent's (formal/kcache.tla's getattr_race: the
+// kernel marks the parent's modify fields without moving its attr_version,
+// so a GETATTR answered before the create would be installed after it). A
+// create whose backing syscall failed changed nothing and drops nothing.
+TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  WatchDrops();
+  ASSERT_EQ(Send(FUSE_MKNOD, d, MknodBody("fifo")).error, 0);
+  ExpectDrops({d});
+  ASSERT_EQ(Mkdir(d, "sub").first.error, 0);
+  ExpectDrops({d});
+  ASSERT_EQ(Send(FUSE_SYMLINK, d, NameBody("link") + NameBody("t")).error, 0);
+  ExpectDrops({d});
+  Created created = Create(d, "new", O_RDWR | O_CREAT);
+  ASSERT_EQ(created.reply.error, 0);
+  ExpectDrops({d});
+  EXPECT_EQ(Release(created.id, created.fh).error, 0);
+  EXPECT_EQ(Mkdir(d, "sub").first.error, -EEXIST);
+  ExpectDrops({});
+}
+
+// An unlink or an rmdir drops the parent's and the removed object's; one
+// that finds nothing drops nothing.
+TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
+  WatchDrops();
+  ASSERT_EQ(Unlink(d, "f").error, 0);
+  ExpectDrops({d, f});
+  ASSERT_EQ(Send(FUSE_RMDIR, d, NameBody("e")).error, 0);
+  ExpectDrops({d, e});
+  EXPECT_EQ(Unlink(d, "f").error, -ENOENT);
+  ExpectDrops({});
+}
+
+// A rename drops both parents' and the moved, replaced or exchanged
+// objects'; one that fails drops nothing.
+TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  for (std::string_view name : {"a", "b", "x", "y"}) {
+    WriteFile(Path(absl::StrCat("d/", name)));
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a", d));
+  ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d));
+  ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
+  ASSERT_OK_AND_ASSIGN(InodeId y, Id("y", d));
+  WatchDrops();
+  ASSERT_EQ(Rename(d, "a", d, "c").error, 0);
+  ExpectDrops({d, a});
+  ASSERT_EQ(Rename(d, "c", d, "b").error, 0);
+  ExpectDrops({d, a, b});
+  ASSERT_EQ(Rename(d, "b", e, "a").error, 0);
+  ExpectDrops({d, e, a});
+  ASSERT_EQ(Rename2(d, "x", d, "y", RENAME_EXCHANGE).error, 0);
+  ExpectDrops({d, x, y});
+  EXPECT_EQ(Rename(d, "gone", d, "z").error, -ENOENT);
+  ExpectDrops({});
+}
+
+// A link drops the new parent's. (The linked object's attributes come in
+// the reply, whose install moves its attr_version.)
+TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  WatchDrops();
+  ASSERT_EQ(Link(f, e, "g").error, 0);
+  ExpectDrops({e});
+  EXPECT_EQ(Link(f, e, "g").error, -EEXIST);
+  ExpectDrops({});
+}
+
+// A set or a removal of an extended attribute drops its object's (the
+// kernel marks its ctime without moving its attr_version), a removed
+// object's too; one that fails drops nothing.
+TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  WatchDrops();
+  ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  ExpectDrops({f});
+  ASSERT_EQ(Removexattr(f, "user.k").error, 0);
+  ExpectDrops({f});
+  EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
+  ExpectDrops({});
+  // Removed while open: answered through its descriptor.
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ExpectDrops({kRootInode, f});
+  ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  ExpectDrops({f});
+  ASSERT_EQ(Removexattr(f, "user.k").error, 0);
+  ExpectDrops({f});
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// A SETATTR whose size change succeeded and whose next step failed drops
+// the file's (formal/kcache.tla's setattr_error: the kernel keeps what it
+// had on an error reply); one that changed nothing drops nothing. The
+// failure is a real one: a caller without CAP_CHOWN giving the file away.
+TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
+  WriteFile(Path("f"), "data");
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0666, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  WatchDrops();
+  // chosen: a uid other than the caller's.
+  constexpr uid_t kOther = kThreadFsuid + 1;
+  auto give_away = [&](uint32_t valid) {
+    struct fuse_setattr_in in = {};
+    in.valid = valid;
+    in.size = 1;
+    in.uid = kOther;
+    std::string body;
+    AppendBytes(body, in);
+    ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
+    request_pid_ = thread.tid();
+    Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body,
+                       kThreadFsuid, kThreadFsuid);
+    request_pid_.reset();
+    return reply;
+  };
+  EXPECT_EQ(give_away(FATTR_UID).error, -EPERM);
+  ExpectDrops({});
+  EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
+  ExpectDrops({f});
+}
+
+// A create whose backing syscall made the object and whose probe of it
+// then failed replies EEXIST, as one that could not record it does
+// (CreatedButNotCompleted): any other error leaves the kernel's negative
+// entry, so the name the backing has would be served absent
+// (formal/kcache.tla's create_error). It drops the parent's, the create
+// having changed it.
+TEST_F(DirCacheFSTest, ACreateWhoseProbeFailsRepliesEexistAndDropsItsParent) {
+  Start();
+  WatchDrops();
+  // The first statx of the request is RecordNewChild's probe of the new
+  // directory.
+  StatxFailure() = EIO;
+  EXPECT_EQ(Mkdir(kRootInode, "d").first.error, -EEXIST);
+  ExpectDrops({kRootInode});
+  EXPECT_NE(Lookup(kRootInode, "d").second.nodeid, 0u);
 }
 
 // --- access times (step 23.8) -----------------------------------------------

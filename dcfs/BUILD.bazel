@@ -3064,6 +3064,11 @@ cc_binary(
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
         "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS1_11char_traitsIcEEEES0_S5_j",
+        # BackingOpenat and BackingFchmod, likewise (kernel_cache_test's
+        # failures).
+        "-Wl,--wrap=_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_" +
+        "viewIcNS1_11char_traitsIcEEEEij",
+        "-Wl,--wrap=_ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj",
     ],
     linkstatic = True,
     visibility = [

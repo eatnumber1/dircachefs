@@ -69,6 +69,13 @@ struct Script {
   uint64_t slot = 0;
   std::vector<uint64_t> uniques;
   bool refuse_init = false;
+  // Whether each statfs drops the kernel's cached attributes of the root
+  // (SessionLoop::DropAttributes), and what each drop returned.
+  bool statfs_drops = false;
+  std::vector<absl::Status> drops;
+  // The errno the device's write of a notification fails with (0: none),
+  // as the kernel's for one it refuses.
+  int notify_errno = 0;
 };
 
 ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
@@ -99,6 +106,18 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
   auto *script = static_cast<Script *>(userdata);
   ssize_t total = 0;
   for (int i = 0; i < count; ++i) total += static_cast<ssize_t>(iov[i].iov_len);
+  struct fuse_out_header out{};
+  EXPECT_GE(iov[0].iov_len, sizeof(out));
+  std::memcpy(&out, iov[0].iov_base, sizeof(out));
+  // A notification is the one write of unique 0 (fuse_kernel.h).
+  if (out.unique == 0) {
+    script->events.emplace_back("notify");
+    if (script->notify_errno != 0) {
+      errno = script->notify_errno;
+      return -1;
+    }
+    return total;
+  }
   script->events.emplace_back("write");
   return total;
 }
@@ -124,6 +143,9 @@ void FakeStatfs(fuse_req_t req, fuse_ino_t) {
     script->loop->Begin(req);
     script->interrupted.push_back(script->loop->Interrupted());
     script->loop->End();
+  }
+  if (script->statfs_drops) {
+    script->drops.push_back(script->loop->DropAttributes(FUSE_ROOT_ID));
   }
   fuse_reply_err(req, ENOENT);
 }
@@ -357,6 +379,33 @@ TEST(SessionLoopEndCheckTest, AFailedCheckAfterAnExtraEndsTheLoop) {
        }});
   EXPECT_EQ(served, failed);
   EXPECT_THAT(script.events, ElementsAre("poll"));
+}
+
+// A drop of the attributes of an inode the kernel does not hold is no
+// error: the kernel has nothing of it to drop, and refuses the
+// notification with ENOENT (fs/fuse/inode.c:fuse_reverse_inval_inode, Linux
+// v7.3-rc7), as it does for an object a change replaced that it never
+// looked up. Any other refusal is returned.
+TEST(SessionLoopDropTest, AnInodeTheKernelDoesNotHoldHasNothingToDrop) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + 1;
+  script.requests = {InitRequest(), StatfsRequest(kFirst)};
+  script.draining_statfs = 0;
+  script.statfs_drops = true;
+  script.notify_errno = ENOENT;
+  EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "notify", "write"));
+  EXPECT_THAT(script.drops, ElementsAre(absl_testing::IsOk()));
+
+  Script refused;
+  refused.requests = {InitRequest(), StatfsRequest(kFirst)};
+  refused.draining_statfs = 0;
+  refused.statfs_drops = true;
+  refused.notify_errno = EINVAL;
+  EXPECT_THAT(RunLoop(refused), absl_testing::IsOk());
+  ASSERT_EQ(refused.drops.size(), 1u);
+  EXPECT_EQ(StatusToErrno(refused.drops[0]), EINVAL) << refused.drops[0];
 }
 
 }  // namespace

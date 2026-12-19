@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What a stat through dcfs shows after the changes formal/kcache.tla finds
+// the kernel's attribute and dentry caches go stale across (formal/
+// README.md, "The gaps, and the proposed fixes"): each must show what the
+// backing has. The attribute and entry timeouts are dcfs's defaults (an
+// hour), so anything the kernel cached before the change is still unexpired
+// when the test looks: a stale field is served, not asked for. The daemon
+// is //dcfs:main_static_hold (dcfs/testonly/hold_hooks.cc), whose backing
+// calls fail on request for the error cases:
+//  - a store through a writable MAP_SHARED mapping (map_store; the fix is
+//    drop_at_open, dcfs's drop of the file's attributes at a writable open);
+//  - a create whose backing syscall made the object and whose probe of it
+//    failed (create_error and create_eexist; error_paths: an EEXIST reply,
+//    and a drop of the parent's attributes);
+//  - a SETATTR whose size step succeeded and whose next step failed
+//    (setattr_error; error_paths: a drop of the file's attributes).
+// The fourth gap, a GETATTR racing a change (getattr_race;
+// drop_after_change), needs a GETATTR the kernel sends while dcfs serves the
+// change, which a single serving thread never shows: dcfs/
+// dir_cache_fs_test.cc's ExpectDrops checks each drop's place instead.
+
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+#include <stdlib.h>
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+constexpr std::string_view kHoldDir = "/tmp/hold";
+
+// chosen: a modification time well before the test runs, so that a change
+// now moves it whatever the clock's granularity.
+constexpr struct timespec kOldTime = {.tv_sec = 1000000, .tv_nsec = 0};
+
+// A dcfs mount of a source of its own, `name`'s: the source's path and the
+// mount's.
+struct Served {
+  std::string source;
+  std::string mnt;
+  std::unique_ptr<DcfsMount> mount;
+};
+
+// The source for `name`, made by `fill` (given the source's path), then
+// served. The daemon inherits $DCFS_HOLD_DIR.
+absl::StatusOr<Served> Serve(
+    std::string_view name,
+    absl::FunctionRef<absl::Status(const std::string &)> fill) {
+  // Made by the first test of the run.
+  if (absl::Status made = Mkdir(kHoldDir);
+      !made.ok() && StatusToErrno(made) != EEXIST) {
+    return made;
+  }
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
+  if (::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1) != 0) {
+    return ErrnoToStatus(errno, "setenv");
+  }
+  Served served{.source = absl::StrCat(TestTmp(), "/", name, "-src"),
+                .mnt = absl::StrCat("/mnt/", name)};
+  RETURN_IF_ERROR(Mkdir(served.source));
+  RETURN_IF_ERROR(fill(served.source));
+  RETURN_IF_ERROR(Mkdir(served.mnt));
+  std::string cache = absl::StrCat("/tmp/", name, "-cache");
+  RETURN_IF_ERROR(Mkdir(cache));
+  ASSIGN_OR_RETURN(served.mount,
+                   DcfsMount::Start({.source = served.source,
+                                     .mountpoint = served.mnt,
+                                     .cache_db = absl::StrCat(cache, "/db")}));
+  return served;
+}
+
+// Sets `path`'s modification time to kOldTime, on the backing.
+absl::Status MakeOld(const std::string &path) {
+  const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                    kOldTime};
+  return syscalls::utimensat(DirFd::Cwd(), path, times, 0);
+}
+
+absl::StatusOr<struct statx> Statx(const std::string &path,
+                                   unsigned int mask) {
+  return syscalls::statx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, mask);
+}
+
+// Arms (or disarms) one of hold_hooks.cc's failures.
+absl::Status Arm(std::string_view leaf) {
+  return WriteFile(absl::StrCat(kHoldDir, "/", leaf));
+}
+absl::Status Disarm(std::string_view leaf) {
+  return syscalls::unlinkat(DirFd::Cwd(), absl::StrCat(kHoldDir, "/", leaf),
+                           0);
+}
+
+// map_store: the attributes the kernel cached before a writable open stay
+// unexpired through it, and a mapping's store marks only the access time
+// (fs/fuse/passthrough.c:fuse_passthrough_mmap's fuse_file_accessed, Linux
+// v7.3-rc7), so a statx that does not ask for the access time is served the
+// old mtime unless the open dropped them.
+TEST(KernelCacheTest, AStoreThroughAMappingShowsInTheNextStatx) {
+  ASSERT_OK_AND_ASSIGN(
+      Served served, Serve("map", [](const std::string &src) -> absl::Status {
+        RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
+        return MakeOld(absl::StrCat(src, "/f"));
+      }));
+  const std::string file = absl::StrCat(served.mnt, "/f");
+  const std::string backing = absl::StrCat(served.source, "/f");
+  // The kernel caches f's attributes.
+  ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_MTIME));
+  ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(file, O_RDWR | O_CLOEXEC));
+  constexpr size_t kLength = 4;
+  ASSERT_OK_AND_ASSIGN(void *map,
+                       syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, fd, 0));
+  static_cast<char *>(map)[0] = 'D';
+  ASSERT_OK_AND_ASSIGN(struct statx stored, Statx(backing, STATX_MTIME));
+  ASSERT_NE(stored.stx_mtime.tv_sec, kOldTime.tv_sec)
+      << "the store moved the backing's mtime";
+
+  ASSERT_OK_AND_ASSIGN(struct statx after, Statx(file, STATX_MTIME));
+
+  EXPECT_EQ(after.stx_mtime.tv_sec, stored.stx_mtime.tv_sec);
+  EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
+  ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
+  ASSERT_THAT(fd.Close(), IsOk());
+  EXPECT_THAT(served.mount->Unmount(), IsOk())
+      << served.mount->Log().value_or("");
+}
+
+// create_error and create_eexist: the backing made d/new, and dcfs's probe
+// of it failed (hold_hooks.cc's fail_probe_new). An error reply but EEXIST
+// leaves the kernel's negative entry of the name (fs/fuse/dir.c:
+// fuse_atomic_open drops it on EEXIST only, Linux v7.3-rc7), and none marks
+// d's attributes, which the create changed.
+TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
+  ASSERT_OK_AND_ASSIGN(
+      Served served,
+      Serve("create", [](const std::string &src) -> absl::Status {
+        RETURN_IF_ERROR(Mkdir(absl::StrCat(src, "/d")));
+        return MakeOld(absl::StrCat(src, "/d"));
+      }));
+  const std::string dir = absl::StrCat(served.mnt, "/d");
+  const std::string name = absl::StrCat(dir, "/new");
+  // The kernel caches d's attributes and a negative entry of d/new.
+  ASSERT_OK_AND_ASSIGN(struct statx before, Statx(dir, STATX_MTIME));
+  ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
+  ASSERT_EQ(StatusToErrno(Statx(name, STATX_INO).status()), ENOENT);
+  ASSERT_THAT(Arm("fail_probe_new"), IsOk());
+
+  absl::StatusOr<FileDescriptor> created =
+      syscalls::open(name, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+
+  ASSERT_THAT(Disarm("fail_probe_new"), IsOk());
+  EXPECT_EQ(StatusToErrno(created.status()), EEXIST) << created.status();
+  ASSERT_OK_AND_ASSIGN(struct statx made,
+                       Statx(absl::StrCat(served.source, "/d"), STATX_MTIME));
+  ASSERT_THAT(Statx(absl::StrCat(served.source, "/d/new"), STATX_INO), IsOk())
+      << "the backing made the object";
+  EXPECT_THAT(Statx(name, STATX_INO), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx after, Statx(dir, STATX_MTIME));
+  EXPECT_EQ(after.stx_mtime.tv_sec, made.stx_mtime.tv_sec);
+  EXPECT_EQ(after.stx_mtime.tv_nsec, made.stx_mtime.tv_nsec);
+  EXPECT_THAT(served.mount->Unmount(), IsOk())
+      << served.mount->Log().value_or("");
+}
+
+// setattr_error: a truncate by a caller without CAP_FSETID of a setuid file
+// is one SETATTR of the size and the removal of setuid (fs/fuse/dir.c:
+// fuse_do_setattr's FATTR_KILL_SUIDGID, Linux v7.3-rc7), which dcfs makes
+// as two backing calls: the truncate, then the chmod, which fails here
+// (hold_hooks.cc's fail_fchmod). The kernel changes nothing it cached on an
+// error reply but EINTR.
+TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
+  ASSERT_OK_AND_ASSIGN(
+      Served served,
+      Serve("setattr", [](const std::string &src) -> absl::Status {
+        RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
+        return syscalls::chmod(absl::StrCat(src, "/f"), 04755);
+      }));
+  const std::string file = absl::StrCat(served.mnt, "/f");
+  // The kernel caches f's attributes.
+  ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_SIZE));
+  ASSERT_EQ(before.stx_size, 4u);
+  ASSERT_THAT(Arm("fail_fchmod"), IsOk());
+  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets caps, syscalls::capget());
+  syscalls::CapabilitySets without = caps;
+  without.effective.Remove(CAP_FSETID);
+  ASSERT_THAT(syscalls::capset(without), IsOk());
+
+  absl::Status truncated = syscalls::truncate(file, 1);
+
+  ASSERT_THAT(syscalls::capset(caps), IsOk());
+  ASSERT_THAT(Disarm("fail_fchmod"), IsOk());
+  EXPECT_EQ(StatusToErrno(truncated), EIO) << truncated;
+  ASSERT_OK_AND_ASSIGN(
+      struct statx made,
+      Statx(absl::StrCat(served.source, "/f"), STATX_SIZE | STATX_MODE));
+  ASSERT_EQ(made.stx_size, 1u) << "the size step succeeded";
+  ASSERT_EQ(made.stx_mode & 07777, 04755) << "the chmod failed";
+  ASSERT_OK_AND_ASSIGN(struct statx after, Statx(file, STATX_SIZE));
+  EXPECT_EQ(after.stx_size, made.stx_size);
+  EXPECT_THAT(served.mount->Unmount(), IsOk())
+      << served.mount->Log().value_or("");
+}
+
+}  // namespace
+}  // namespace dcfs
