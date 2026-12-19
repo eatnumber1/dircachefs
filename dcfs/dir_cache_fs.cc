@@ -3360,8 +3360,17 @@ void DirCacheFS::RecordHeldAttrs(InodeId id, const FileDescriptor &fd,
   // FillHeldAttrs marks the attributes unknown after a failure (a later
   // access re-reads them), but that is a cache write too: if it failed as
   // well, the row still says the attributes from before the reads (a stale
-  // access time present), which is an ERROR.
+  // access time present), which is an ERROR. A row that cannot be read (an
+  // I/O error of the cache disk, a corrupt row) may say either: an ERROR
+  // too, saying that. NotFound is no row, so nothing cached.
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  if (!row.ok() && !absl::IsNotFound(row.status())) {
+    LOG(ERROR) << op << ": could not record the attributes of inode " << id
+               << " read through its held descriptor, and whether they stay "
+                  "cached is unknown (the row cannot be read: "
+               << row.status() << "): " << status;
+    return;
+  }
   if (row.ok() && row->valid) {
     LOG(ERROR) << op << ": could not record the attributes of inode " << id
                << " read through its held descriptor, and they stay cached "
