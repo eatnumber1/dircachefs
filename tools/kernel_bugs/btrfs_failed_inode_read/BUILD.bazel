@@ -12,6 +12,7 @@ tree_files()
 
 cc_binary(
     name = "handle_helper",
+    testonly = True,
     srcs = ["handle_helper.c"],
     features = select({
         "//test/qemu:asan_build": [],

@@ -558,15 +558,19 @@ one per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
 dynamically is not a violation and is not listed (`main` uses the host's glibc
 dynamically).
 
-glibc is a sysroot input with no Bazel label, so the label walk cannot see it.
-Its rows (`outside` in the ledger) are kept current from the link mode of the
-binary's rule instead: every shipped `cc_binary` whose rule asks for
-`fully_static_link` or `-static` takes the sysroot's `libc.a` and needs a glibc
-row, and a glibc row for a binary that no longer does is stale. That check reads
-the BUILD text (a literal `cc_binary(` rule, as the shipped-binaries walk does),
-so a binary that gets its static link from a macro or a flag set elsewhere is
-not seen; no other sysroot library is kept current, and a ledger row `outside`
-for one is refused.
+glibc is a sysroot input with no Bazel label, so the label walk cannot see it,
+and it is never admitted (russ, 2026-12-19, F1627: one binary ships, glibc
+linked dynamically and everything else static). Every shipped `cc_binary` whose
+rule asks for `fully_static_link` or `-static` takes the sysroot's `libc.a` and
+fails (`static_glibc_problems`), and a ledger row for glibc is refused. The
+fully static builds (`//dcfs:main_static`, `//test/qemu:pressure_probe`, the
+`tools/kernel_bugs` helpers) are `testonly`: the QEMU initramfs and the tests
+use them, and they are not shipped. That check reads the BUILD text (a literal
+`cc_binary(` rule, as the shipped-binaries walk does), so a binary that gets
+its static link from a macro or a flag set elsewhere is not seen.
+`//tools:shipped_glibc_test` reads the shipped `//dcfs:main` itself: its only
+dynamic dependencies are glibc's libraries, and its highest `GLIBC_` symbol
+version is the stated floor.
 
 **Third-party test-only code may be checked into the repository, as long as
 the linking rules hold: no GPL code in the dcfs binary** (russ, 2026-11-19, on

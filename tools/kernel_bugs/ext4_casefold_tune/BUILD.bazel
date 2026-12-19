@@ -11,6 +11,7 @@ tree_files()
 
 cc_binary(
     name = "casefold_helper",
+    testonly = True,
     srcs = ["casefold_helper.c"],
     features = select({
         "//test/qemu:asan_build": [],

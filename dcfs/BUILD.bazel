@@ -3044,6 +3044,7 @@ wrapped_qemu_cc_test(
 # dynamically linked qemu_cc_test binary.
 cc_binary(
     name = "main_static",
+    testonly = True,
     srcs = ["main.cc"],
     features = select({
         "//test/qemu:asan_build": [],
@@ -3136,23 +3137,20 @@ cc_binary(
     ],
 )
 
-# Every target the shipped binaries (the dynamic :main and the static
-# :main_static) depend on, one label per line: //tools/sbom:sbom_test checks
+# Every target the shipped binary (:main; the static :main_static is
+# testonly, F1627) depends on, one label per line: //tools/sbom:sbom_test checks
 # that every external repository in it has an entry in the shipped SBOM
 # (tools/sbom/README.md), so a new linked dependency cannot slip past the
 # vulnerability scan.
 genquery(
     name = "linked_deps",
-    expression = "deps(//dcfs:main) + deps(//dcfs:main_static)",
+    expression = "deps(//dcfs:main)",
     opts = [
         "--output=label",
         "--noimplicit_deps",
         "--consistent_labels",
     ],
-    scope = [
-        ":main",
-        ":main_static",
-    ],
+    scope = [":main"],
     visibility = [
         "//tools:__pkg__",  # //tools:shipped_deps_test (step 26.9)
         "//tools/sbom:__pkg__",
@@ -3166,10 +3164,7 @@ genquery(
 # (docs/rules/design/knobless.md).
 shipped_sources(
     name = "shipped_sources",
-    binaries = [
-        ":main",
-        ":main_static",
-    ],
+    binaries = [":main"],
     visibility = ["//tools:__pkg__"],
 )
 

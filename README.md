@@ -168,15 +168,20 @@ commit-message checks in that checkout (`docs/contributing.md`, "Lanes").
 ```
 bazel build //...                 # everything, including the test binaries
 bazel build //dcfs:main           # the daemon
-bazel build //dcfs:main_static    # the daemon, fully statically linked
 ```
 
-The daemon is `bazel-bin/dcfs/main` (or `bazel-bin/dcfs/main_static`).
-The static build is what the test initramfs uses and is the easiest one to
-install on another machine:
+The daemon is `bazel-bin/dcfs/main`: glibc linked dynamically, everything
+else (libc++, Abseil, SQLite, libfuse) static. It runs on a host with
+**Linux 6.12 or later** and **glibc 2.38 or later** (`GLIBC_FLOOR` in
+`tools/shipped_glibc_test.cc`, which measures the binary's highest required
+`GLIBC_` symbol version and its dynamic dependencies: glibc's `libc.so.6`,
+`libm.so.6` and the loader, nothing else). A host with an older glibc, or
+without glibc (Alpine and other musl systems), cannot run it. The fully
+static `//dcfs:main_static` is for the test initramfs only, not for
+installing.
 
 ```
-sudo install -m 0755 bazel-bin/dcfs/main_static /usr/local/bin/dcfs
+sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs    # mount -t dcfs runs this
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs    # and this, on a remount
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse.dcfs   # systemd's unmounts run this: it waits for the daemon
@@ -1036,7 +1041,7 @@ for an instance when that instance is unmounted and mounted again.
 state (see [Remounting](#remounting)) and leaves the daemon in place.
 
 ```bash
-sudo install -m 0755 bazel-bin/dcfs/main_static /usr/local/bin/dcfs.new
+sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs.new
 sudo mv /usr/local/bin/dcfs.new /usr/local/bin/dcfs
 sudo umount -R /data
 sudo mount -a      # or per instance, parents first

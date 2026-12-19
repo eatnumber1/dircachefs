@@ -18,7 +18,9 @@ violation that is listed, not failed; an unlisted one fails and a listed one
 that no longer occurs fails (violations, parse_ledger, compare_ledger). The
 shipped binaries are the cc_binary rules that are not testonly, found by a
 walk of the BUILD files (find_shipped_binaries); //tools:gpl_link_test checks
-them against the SHIPPED_BINARIES list of tools/BUILD.bazel. glibc
+them against the SHIPPED_BINARIES list of tools/BUILD.bazel. glibc is linked
+dynamically in what ships (F1627): a shipped binary that takes its libc.a
+fails (static_glibc_problems). glibc
 (LGPL-2.1-or-later), the LLVM runtime (Apache-2.0 WITH LLVM-exception) and the
 Linux UAPI headers are sysroot and toolchain inputs with no Bazel label, so
 they are outside the label walk; docs/licenses.md inventories them.
@@ -251,8 +253,7 @@ def find_static_binaries(root):
 
     That is find_shipped_binaries narrowed to a rule that asks for
     fully_static_link or -static: each carries glibc's libc.a, a sysroot
-    input no label names, so the ledger rows of glibc are kept current from
-    this list.
+    input no label names; static_glibc_problems fails each one.
     """
     return _shipped(root, True)
 
@@ -289,12 +290,17 @@ def compare_binaries(build_labels, walked_labels):
     return "\n".join(problems)
 
 
-# The libraries the ledger lists although no label names them, each with
-# its id: sysroot inputs of a static link. glibc is the only one kept
-# current (compare_ledger), from the link mode of the binary's rule.
-OUTSIDE_LIBRARIES = {"glibc": "LGPL-2.1-or-later"}
+def static_glibc_problems(static_binaries):
+    """The lines that say a shipped binary links glibc statically.
 
-_LEDGER_WALKS = ("label", "outside")
+    F1627 (russ, 2026-12-19): glibc ships dynamically, so a shipped
+    binary whose rule asks for a fully static link (find_static_binaries)
+    fails, and no ledger row can admit it. An empty string when none does.
+    """
+    return "\n".join(
+        "%s: links glibc statically (fully_static_link or -static takes the "
+        "sysroot's libc.a, LGPL); fix: make the rule testonly, or link it "
+        "dynamically" % canonical(binary) for binary in static_binaries)
 
 
 def _ledger_key(fields):
@@ -310,8 +316,9 @@ def parse_ledger(text):
 
     One row per line, `binary | library | licence | walk | closed by |
     reason`; blank lines and # comments are skipped. walk is `label` (found
-    by the link-input walk) or `outside` (a sysroot input no label names).
-    closed by is the F number of the row that removes the violation.
+    by the link-input walk). A row for glibc is refused: it is never
+    admitted (static_glibc_problems). closed by is the F number of the row
+    that removes the violation.
     """
     entries = []
     problems = []
@@ -325,26 +332,18 @@ def parse_ledger(text):
             problems.append(
                 "%s: want `binary | library | licence | walk | closed by | "
                 "reason`, got %r" % (where, line))
-        elif fields[3] not in _LEDGER_WALKS:
+        elif fields[1] == "glibc":
             problems.append(
-                "%s: walk is %r, want label or outside" % (where, fields[3]))
+                "%s: glibc is never admitted (F1627); fix: delete the row "
+                "and link the binary dynamically or make it testonly; see "
+                "docs/rules/licenses/gpl-no-linking.md" % where)
+        elif fields[3] != "label":
+            problems.append(
+                "%s: walk is %r, want label" % (where, fields[3]))
         elif not re.fullmatch(r"F[0-9]+", fields[4]):
             problems.append(
                 "%s: closed by is %r, want the F number of the row that "
                 "removes it" % (where, fields[4]))
-        elif fields[3] == "outside" and fields[1] not in OUTSIDE_LIBRARIES:
-            problems.append(
-                "%s: %r is outside the label walk and no check keeps it "
-                "current (only %s); fix: if a label names it, set its walk to "
-                "label; a sysroot library every fully static binary links goes "
-                "in OUTSIDE_LIBRARIES; any other needs the walk to find it; "
-                "see "
-                "docs/rules/licenses/gpl-no-linking.md"
-                % (where, fields[1], ", ".join(sorted(OUTSIDE_LIBRARIES))))
-        elif fields[3] == "label" and fields[1] in OUTSIDE_LIBRARIES:
-            problems.append(
-                "%s: %s is a sysroot input no label names, so its walk is "
-                "outside, not label" % (where, fields[1]))
         elif _ledger_key(fields) in seen:
             problems.append(
                 "%s: (binary, library, licence) %s is listed twice; fix: "
@@ -357,20 +356,15 @@ def parse_ledger(text):
     return entries, problems
 
 
-def compare_ledger(entries, found, static_binaries):
+def compare_ledger(entries, found):
     """The lines that say the ledger and the build disagree.
 
     An empty string when they agree. found is the (binary, library, spdx)
-    set of violations over the shipped binaries; static_binaries are the shipped
-    binaries linked fully statically (find_static_binaries), each of which
-    carries glibc. A violation without a row fails (add it to the ledger);
-    a row without a violation fails (remove it): the rows must match the
-    walk both ways.
+    set of violations over the shipped binaries. A violation without a row
+    fails (add it to the ledger); a row without a violation fails (remove
+    it): the rows must match the walk both ways.
     """
     expected = set(found)
-    for binary in static_binaries:
-        for library, spdx in OUTSIDE_LIBRARIES.items():
-            expected.add((canonical(binary), library, spdx))
     listed = {(canonical(entry[0]),) + entry[1:3] for entry in entries}
     problems = []
     for key in sorted(expected - listed):

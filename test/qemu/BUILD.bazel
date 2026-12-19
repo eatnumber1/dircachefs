@@ -8540,6 +8540,7 @@ cc_library(
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
 cc_binary(
     name = "pressure_probe",
+    testonly = True,
     srcs = ["pressure_probe.cc"],
     deps = [
         ":environment",

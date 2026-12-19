@@ -299,6 +299,7 @@ BANNED_SYMBOLS_COMPATIBLE = select({
 # library or the first-party file that references it.
 linked_objects(
     name = "main_static_objects",
+    testonly = True,
     binaries = ["//dcfs:main_static"],
 )
 
@@ -354,21 +355,31 @@ py_test(
 
 # F1627: the shipped //dcfs:main links glibc dynamically and nothing else
 # dynamically, and its highest GLIBC_ symbol version is the floor the README
-# states (GLIBC_FLOOR in shipped_glibc_test.py). Read with the pinned llvm-readelf.
-py_test(
+# states (kGlibcFloor in shipped_glibc_test.cc). Read with the pinned
+# llvm-readelf.
+cc_test(
     name = "shipped_glibc_test",
     size = "small",
-    srcs = ["shipped_glibc_test.py"],
-    args = [
-        "readelf=$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
-        "binary=$(rootpath //dcfs:main)",
-    ],
+    timeout = "short",
+    srcs = ["shipped_glibc_test.cc"],
     data = [
         "//dcfs:main",
         "@dcfs_llvm//:bin/llvm-readelf",
         "@dcfs_llvm//:runtime_libs",
     ],
-    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    env = {
+        "BINARY": "$(rootpath //dcfs:main)",
+        "READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check of the gate (26.1): the same checker and the real deny list over
@@ -466,8 +477,6 @@ py_library(
 # unnoticed.
 SHIPPED_BINARIES = [
     "//dcfs:main",
-    "//dcfs:main_static",
-    "//test/qemu:pressure_probe",
     "//third_party/debian:debian_exec",
     "//third_party/debian:tree_links",
     "//third_party/linux:need_fragment",
@@ -487,8 +496,6 @@ SHIPPED_BINARIES = [
     "//tools:unchanged_lines",
     "//tools:weakens_input_keys_gen",
     "//tools:weakens_tool",
-    "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
-    "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
 ]
 
 # Every label the shipped binaries depend on, one per line: deps() is a
