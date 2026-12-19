@@ -341,6 +341,17 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F1442: MC_stop.cfg under ext4's reordering (MC_stop_ext4.cfg).
+tlc_test(
+    name = "stop_ext4_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_stop_ext4.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 tlc_test(
     name = "liveness_test",
     resources = "default",
