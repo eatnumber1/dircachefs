@@ -2168,14 +2168,19 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx) {
   return count;
 }
 
+absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlCountDirty));
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+  // An aggregate with no GROUP BY returns one row, on an empty table too.
+  RET_CHECK(has_row) << "SELECT COUNT(*) FROM dirty returned no row";
+  return stmt->Column<int64_t>(0);
+}
+
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   int64_t count = 0;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlCountDirty));
-    RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
-                      count = row.Column<int64_t>(0);
-                      return absl::OkStatus();
-                    }).status());
+    ASSIGN_OR_RETURN(count, CountDirtyRows(ctx));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).

@@ -300,9 +300,10 @@ class DirCacheFS : private Bookkeeping {
   // durable point due after the reply (FinishSyncPoint). With a period of
   // zero, the kernel's periodic writeback off, it runs one only for a due
   // row, at most once an expiry (after a failed syncfs with an expiry of
-  // zero, not until a row is added). Logs a failure at WARNING: no request may
-  // fail over it. dcfs is single-threaded inside libfuse's blocking session
-  // loop, which offers no idle hook, so there is no timer: an idle daemon
+  // zero, not until a row is added). Logs a failure at WARNING
+  // (WarnFailedSync): no request may fail over it. dcfs is single-threaded
+  // inside libfuse's blocking session loop, which offers no idle hook, so
+  // there is no timer: an idle daemon
   // keeps a non-empty dirty set and its unsynced cache commits until its
   // next request or a clean shutdown. That is safe; it only makes the
   // re-read after a crash larger. The bound (step 25.28b,
@@ -319,6 +320,13 @@ class DirCacheFS : private Bookkeeping {
   // Whether a sync point's backing half has a reason to run now: a dirty
   // row past the kernel's expiry for its kind (see MaybeSyncNow).
   bool SyncDue(absl::Time now) const;
+  // MaybeSyncNow's WARNING for a sync point that failed at `now` with
+  // `failed`, before failed_at_inserts_ records it: how many dirty rows are
+  // kept and how long since the last sync point that succeeded (or the
+  // start). The first failure after a success, or of the run, is logged,
+  // and one whose errno differs from the last line's; a later one at most
+  // once kFailedSyncWarningInterval.
+  void WarnFailedSync(absl::Time now, const absl::Status &failed);
 
   // Called by the request handler after a request that reached the backing
   // filesystem (fuse_ops.cc): logs at INFO if the one before it was more
@@ -1123,6 +1131,15 @@ class DirCacheFS : private Bookkeeping {
   std::unique_ptr<DeadHolderScan> scan_;
   Closes scanning_closes_;
   Closes waiting_closes_;
+  // When this DirCacheFS was made, for WarnFailedSync's "since the start".
+  absl::Time started_;
+  // When the last sync point that ran a syncfs succeeded; none yet at
+  // first (WarnFailedSync).
+  std::optional<absl::Time> last_good_sync_;
+  // When WarnFailedSync last logged, and the errno of the failure it
+  // logged (StatusToErrno); none yet at first.
+  absl::Time last_sync_warning_ = absl::InfinitePast();
+  int last_sync_warning_errno_ = 0;
   // When the last sync point ran (or was attempted); see MaybeSyncNow.
   // Set only by MaybeSyncNow, which leaves a durable point due: a reset
   // without one would let commits older than one period wait

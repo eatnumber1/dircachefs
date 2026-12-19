@@ -961,6 +961,10 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // entries there are.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx);
 
+// How many rows the dirty table holds, of either kind: a scan of the table,
+// for a log line or recovery's count.
+absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);
+
 // Every start (StartRun), after RecoverDirty: deletes every
 // non-directory row whose recorded link count is 0 and that no present
 // dentry names -- an unnamed O_TMPFILE file, or an unlinked file dcfs still

@@ -194,6 +194,25 @@ constexpr absl::Duration kKernelCacheTimeout = absl::InfiniteDuration();
 // the product", item 6).
 constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
 
+// How often a periodic sync point that fails again may be warned about, so
+// that a backing that cannot be made durable logs a line a minute, not one
+// a period (row F150: "once a minute, like DirCacheFS::MayWarnUncached").
+// The first failure after a success, and one of a new errno, are always
+// logged (WarnFailedSync). A clock decides log volume here, never what is
+// synced.
+constexpr absl::Duration kFailedSyncWarningInterval = absl::Minutes(1);
+
+// Whether a line limited to one per `interval` may be logged at `now`,
+// `last` being when the last one was (InfinitePast: none yet); if so,
+// records `now` as the last. A clock set back since the last line (the
+// real clock is the wall clock) allows one at once, rather than none until
+// it catches up.
+bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
+  if (now >= last && now - last < interval) return false;
+  last = now;
+  return true;
+}
+
 // The symbolic name of `err` ("EBUSY"), for log lines.
 std::string ErrnoName(int err) {
   const char *name = strerrorname_np(err);
@@ -258,7 +277,8 @@ absl::Status CreatedButNotCompleted(InodeId parent, std::string_view name,
 DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
     : ctx_(ctx),
       opts_(opts),
-      last_sync_(ctx.clock->TimeNow()),
+      started_(ctx.clock->TimeNow()),
+      last_sync_(started_),
       written_(MaxHeldFds(opts).first) {
   ctx_.open_for_write = &open_for_write_;
   ctx_.written = &written_;
@@ -787,15 +807,8 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
 }
 
 bool DirCacheFS::MayWarnUncached() {
-  absl::Time now = ctx_.clock->TimeNow();
-  // A clock set back since the last warning (the real clock is the wall
-  // clock) allows one at once, rather than none until it catches up.
-  if (now >= last_uncached_warning_ &&
-      now - last_uncached_warning_ < kUncachedWarningInterval) {
-    return false;
-  }
-  last_uncached_warning_ = now;
-  return true;
+  return MayLogAgain(ctx_.clock->TimeNow(), kUncachedWarningInterval,
+                     last_uncached_warning_);
 }
 
 void DirCacheFS::LogUncachedReply(std::string_view op,
@@ -1680,19 +1693,59 @@ void DirCacheFS::MaybeSyncNow() {
   // Counted before the syncfs: a row added during it (a cold open's) is a
   // new one, which a failure must not hide.
   uint64_t inserts_before = ctx_.dirty.inserts;
-  absl::Status synced = SyncDue(now) ? SyncBacking(ctx_) : absl::OkStatus();
-  // Safe to carry on: the dirty entries stay, and only cost a larger
-  // re-read after a crash.
-  LOG_IF(WARNING, !synced.ok())
-      << "periodic sync of the backing filesystems failed, keeping the dirty "
-         "set: "
-      << synced;
-  failed_at_inserts_ =
-      synced.ok() ? std::nullopt : std::optional(inserts_before);
+  // Only a sync point that ran says whether syncing fails: one not due (a
+  // raised vm.dirty_expire_centisecs, with a period) leaves the last
+  // failure standing, so the next failure is still a repeat
+  // (WarnFailedSync). With no period it cannot happen: `due` needs SyncDue.
+  if (SyncDue(now)) {
+    absl::Status synced = SyncBacking(ctx_);
+    // Safe to carry on: the dirty entries stay, and only cost a larger
+    // re-read after a crash.
+    if (!synced.ok()) WarnFailedSync(now, synced);
+    if (synced.ok()) last_good_sync_ = now;
+    failed_at_inserts_ =
+        synced.ok() ? std::nullopt : std::optional(inserts_before);
+  }
   // The durable point comes after the backing half, so that it covers the
   // dirty set's clearing too, and after the request's reply
   // (FinishSyncPoint), so that no request waits for it (step 25.28b).
   durable_point_due_ = true;
+}
+
+void DirCacheFS::WarnFailedSync(absl::Time now, const absl::Status &failed) {
+  // failed_at_inserts_ still says whether the last sync point failed. A
+  // failure of another errno than the last line's is a new cause (a write
+  // error that then makes the filesystem go read-only: fault_shutdown_test's
+  // read-only case), so it is logged too.
+  int err = StatusToErrno(failed);
+  bool repeat =
+      failed_at_inserts_.has_value() && err == last_sync_warning_errno_;
+  if (repeat &&
+      !MayLogAgain(now, kFailedSyncWarningInterval, last_sync_warning_)) {
+    return;
+  }
+  last_sync_warning_ = now;
+  last_sync_warning_errno_ = err;
+  // The ages below are never negative: MaybeSyncNow runs a sync point only
+  // at a `now` no earlier than last_sync_, which is no earlier than
+  // started_ (its first value) and than any last_good_sync_ (a past value
+  // of it); a clock set back holds sync points off until it catches up.
+  absl::StatusOr<int64_t> rows = CountDirtyRows(ctx_);
+  std::string kept = rows.ok()
+                         ? absl::StrCat("keeping ", *rows, " dirty rows")
+                         : absl::StrCat("keeping the dirty rows (not counted: ",
+                                        rows.status().ToString(), ")");
+  std::string since =
+      last_good_sync_.has_value()
+          ? absl::StrCat("the last sync point that succeeded was ",
+                         absl::FormatDuration(now - *last_good_sync_), " ago")
+          : absl::StrCat("no sync point has succeeded since the start ",
+                         absl::FormatDuration(now - started_), " ago");
+  LOG(WARNING) << "periodic sync of the backing filesystems failed, " << kept
+               << "; " << since
+               << " (while it fails the same way, at most one such line a "
+                  "minute): "
+               << failed;
 }
 
 absl::Status DirCacheFS::MakeCacheDurable() {
