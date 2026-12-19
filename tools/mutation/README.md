@@ -2,7 +2,7 @@
 
 Limited mutation testing of the protocol code: a mutant that no test kills is
 a missing test. It is a tool, not a test or a gate: running it takes hours and
-starts Bazel itself. (Its own tests are host tests: `//tools/mutation:all`.)
+starts Bazel itself. (Its own tests are host tests: `//tools/mutation/...`.)
 
 Exceptions to "everything goes through Bazel", on purpose: the tool drives
 Bazel, so `generate` runs the pinned clang on the file's own compile command
@@ -14,10 +14,12 @@ pinned clang as a Bazel data dependency.
 ## What is mutated
 
 `scope.txt` names the files and, per file, the functions:
-`dcfs/metadata_cache.cc` and `dcfs/backing.cc` (every function) and the
+`dcfs/metadata_cache.cc` and `dcfs/backing.cc` (every function), the
 protocol paths of `dcfs/dir_cache_fs.cc` (every function that calls a
-`Begin*`/`End*`/`Mark*` function, plus Forget, ForgetRemoved, Release, the sync
-and reconcile helpers). The sites come from clang's own AST (`-ast-dump=json`,
+`Begin*`/`End*`/`Mark*` function, plus the named Forget, ForgetRemoved,
+Release, the sync and reconcile helpers) and `dcfs/fuse_ops.cc` (the functions
+that call `FinishSyncPoint`). The sites come from clang's own AST
+(`-ast-dump=json`,
 the pinned clang 22, the file's compile command from `bazel aquery`), so macros
 and templates are not guessed at by a regex; a node of a header taken for one
 of the main file is dropped (`sane()`).
@@ -189,7 +191,7 @@ the next sweep can be judged against the last). `--survivors-out` and
   the small tier, 311 s more for the quarter that survives it): about 57
   mutants and 2.7 hours per shard plus half an hour of cold build, under the
   6-hour limit. Per push: 30 mutants at most: 20 to 150 minutes, the job has a
-  180-minute limit.
+  240-minute limit.
 
 `mutate_test` covers the modes: sampling (one per line, the per-function
 bound, seeds, the budget), equivalents, the report, the hunk-to-function
@@ -239,8 +241,9 @@ The `BackingCall` deletion is a trace hook; others may be equivalent or arid
 ## TLA+ mode (step 12.13)
 
 `mutate.py --lang tla` mutates the TLA+ model (`formal/dcfs.tla` and the
-modules of `tla_scope.txt`: `ident`, `lifetime`, `reval` and the `Trace*`
-modules; not the `MC*` harnesses, whose mutants would change a test, nor the
+modules of `tla_scope.txt`: the `dcfs_*` modules, `ident`, `lifetime`,
+`reval` and the `Trace*` modules; not the `MC*` harnesses, whose mutants
+would change a test, nor the
 `known_bugs/` and `limitations/` variants) and asks which mutants no `//formal`
 test tells from the real model. A survivor is an under-specified property:
 the model, with that step changed, still passes every test, including that

@@ -9,7 +9,7 @@ the model half is not here. The note in
 how to restore it (its "Restoring the model runs" section).
 
 ```text
-bazel test //tools/embeddings:all             # unit tests, lock check
+bazel test //tools/embeddings:all             # the unit tests
 ```
 
 - `baselines.py`: the deterministic methods: use 0 (normalized-token
