@@ -2345,10 +2345,14 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
         return MknodAt(ctx_, caller, parent_fd, name, mode, rdev);
       }));
   // The object exists: a refresh that fails falls back to its probe's
-  // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry,
-                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
-  return ReplyEntry(req, entry);
+  // attributes rather than failing the create, and a reply that still
+  // cannot be made is EEXIST (CreatedButNotCompleted).
+  absl::StatusOr<fuse_entry_param> entry =
+      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+  if (!entry.ok()) {
+    return CreatedButNotCompleted(parent, name, entry.status());
+  }
+  return ReplyEntry(req, *entry);
 }
 
 absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
@@ -2362,10 +2366,14 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
         return MkdirAt(ctx_, caller, parent_fd, name, mode);
       }));
   // The object exists: a refresh that fails falls back to its probe's
-  // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry,
-                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
-  return ReplyEntry(req, entry);
+  // attributes rather than failing the create, and a reply that still
+  // cannot be made is EEXIST (CreatedButNotCompleted).
+  absl::StatusOr<fuse_entry_param> entry =
+      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+  if (!entry.ok()) {
+    return CreatedButNotCompleted(parent, name, entry.status());
+  }
+  return ReplyEntry(req, *entry);
 }
 
 // Unlink, Rmdir and Rename never call fuse_lowlevel_notify_inval_entry():
@@ -2499,10 +2507,14 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
         return SymlinkAt(ctx_, caller, parent_fd, name, link);
       }));
   // The object exists: a refresh that fails falls back to its probe's
-  // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry,
-                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
-  return ReplyEntry(req, entry);
+  // attributes rather than failing the create, and a reply that still
+  // cannot be made is EEXIST (CreatedButNotCompleted).
+  absl::StatusOr<fuse_entry_param> entry =
+      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
+  if (!entry.ok()) {
+    return CreatedButNotCompleted(parent, name, entry.status());
+  }
+  return ReplyEntry(req, *entry);
 }
 
 absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,

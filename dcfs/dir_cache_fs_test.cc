@@ -3674,7 +3674,10 @@ class DropNewRowAfterPhase3 : public ProtocolEvents {
   void MutationEnded(Context &, IdsFn) override {
     absl::StatusOr<struct stat> st =
         BackingFstatat(DirFd::Cwd(), path_, AT_SYMLINK_NOFOLLOW);
-    if (!st.ok()) return;
+    if (!st.ok()) {
+      dropped = st.status();
+      return;
+    }
     std::string row =
         absl::StrCat("SELECT id FROM inodes WHERE backing_ino = ", st->st_ino);
     dropped = db_.ExecScript(
@@ -3696,7 +3699,7 @@ class DropNewRowAfterPhase3 : public ProtocolEvents {
 TEST_F(DirCacheFSTest, AMknodMkdirOrSymlinkWhoseRowCannotBeReadRepliesEexist) {
   Start();
   struct fuse_mkdir_in mkdir_in = {};
-  mkdir_in.mode = 0755;
+  mkdir_in.mode = S_IRWXU;
   std::string mkdir_body;
   AppendBytes(mkdir_body, mkdir_in);
   mkdir_body += NameBody("dir");
@@ -7549,7 +7552,7 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
 // infinite one (lib/fuse_lowlevel.c:calc_timeout_sec and calc_timeout_nsec,
 // libfuse 3.18.2), which the kernel never reaches
 // (test/qemu/guest/kernel_facts_test.cc's
-// TheLongestTimeoutIsNeverReached).
+// FuseTimeoutFactsTest.TheLongestTimeoutHasNotEndedAtTheNextWalk).
 TEST_F(DirCacheFSTest, NamesAndAttributesAreRepliedWithTheLongestTimeout) {
   WriteFile(Path("f"));
   Start();
