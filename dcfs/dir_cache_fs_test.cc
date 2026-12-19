@@ -6505,6 +6505,32 @@ TEST_F(DirCacheFSTest, ARowWithANotATimeAnswersEio) {
   EXPECT_EQ(Getattr(f).first.error, 0);
 }
 
+// A read-only RELEASE whose held fill fails because the row cannot be read
+// (a corrupt time) cannot tell whether the attributes stay cached: the
+// ERROR says so, and never "leaving them unknown".
+TEST_F(DirCacheFSTest, AReleaseThatCannotReadTheRowSaysSo) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = ",
+                                    kNanosPerSecond, " WHERE id = ", f)),
+              IsOk());
+  AllLogCapture log;
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
+                      "whether they stay cached is unknown"),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "leaving them unknown"), 0)
+      << log.Dump();
+  // The fixture's DESTROY checks the rows: leave this one a time.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = 0 WHERE id = ", f)),
+      IsOk());
+}
+
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
 // cache disk) is logged, and the sync point's backing half has still
 // cleared the dirty set. Every later durable point fails too, though its
