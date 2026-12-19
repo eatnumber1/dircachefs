@@ -28,10 +28,9 @@ it fails, a returned error or an exception of any kind, releases it first:
   member or an out-parameter before a failing return does not hand it over, so
   that path still releases it: a `start()` that stored its proxy in
   `self.proxy` and then raises stops it. An option by which the caller asks to
-  keep the resource (`SandboxRun::keep_scratch` in
-  `tools/agents/lane_acceptance_runner.h`) is a handing over the caller asked
-  for: the function's contract names the option, and without it every path
-  releases.
+  keep the resource (a `keep_scratch` flag, say) is a handing over the caller
+  asked for: the function's contract names the option, and without it every
+  path releases.
 - **In C++** kernel resources are owned from creation
   ([function names](/docs/rules/style/function-names.md), RAII at creation)
   and an undo is an `absl::Cleanup`
@@ -52,19 +51,7 @@ item seeded 61732ae4d1-19 (py-except-narrow) narrowed `start()`'s
 `except OSError: self.proxy.stop(); raise` to `except FileNotFoundError`, so a
 stale token file's `FileExistsError` left the proxy running until the caller's
 own `stop()`; all three Claude correctness reviewers saw it and called it
-non-blocking, because no rule named it. The `start()` on main that matches the
-seed, `tools/agents/api_route.py`'s, is itself short of this rule: its
-`except OSError` is narrower than one that catches everything (a
-`KeyboardInterrupt` leaves the proxy running), and the `os.fdopen` and the
-token's write after it are under no handler at all, so an `ENOSPC` or `EIO`
-there leaves the proxy running and the token file behind. Row F1099 fixes all
-of that `start()`: after `self.proxy.start()`, any failure of any kind stops
-the proxy, closes the token fd if `fdopen` has not taken it, and removes the
-token file the run made, then re-raises. The row also lists the other existing
-handlers its check matches, and fixes or allowlists each before the check
-lands. Until then that `start()` is a known breach on main, not a precedent:
-the rule applies to every change from the day it lands, and a change that
-touches `start()` meets it.
+non-blocking, because no rule named it.
 
 Mechanized: not checked by a tool; by construction for kernel resources, which
 only owning types hold (function names, and

@@ -28,7 +28,7 @@ row F1275). Each such line is indented (it starts with a space, a tab or
 includes the model's `Co-Authored-By` trailer naming the model that
 actually wrote the commit (russ, 2026-10-18, on the model; the block it
 stands in is Main's ruling, 2026-12-04, not russ's words, row F1364): a
-Haiku clerk writes
+Haiku agent writes
 `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`, a Sonnet
 implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
 before or after it, such as the `Claude-Session:` line the harness adds
@@ -47,7 +47,4 @@ pushed or pull request range, and the commit-msg hook only the message
 being written, so history keeps its old messages.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
-The `Reviewed-By:` trailers of a step's tip are land's, built from the
-recorded review verdicts, never typed (`tools/agents/README.md`,
-"review_verdict").
 Never push.

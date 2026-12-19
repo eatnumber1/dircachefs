@@ -32,7 +32,5 @@ file:function instead? Up to you." Main decided:
    has.
 3. A review finding and a report describe one commit, so they keep `file:line`.
 
-`tools/agents/research_check.py` checks a research note's `path:symbol`: the
-file is tracked and holds the symbol as a whole word (a Markdown anchor: as the
-anchor of one of its headings). Existing line citations are converted as the
-files that hold them are touched, not in a sweep.
+Existing line citations are converted as the files that hold them are touched,
+not in a sweep.

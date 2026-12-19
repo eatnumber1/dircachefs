@@ -33,4 +33,4 @@ Correctness rules apply as always: a Claude Code hook always exits 0,
 for instance, since exit 2 blocks a prompt or a Stop (the hooks reference,
 https://code.claude.com/docs/en/hooks, "Exit code 2 behavior"), but for
 an `asyncRewake` hook's exit 2, which is how it wakes the session ("Run
-hooks in the background"; `tools/agents/tell.py --hook watch`, F1299).
+hooks in the background").

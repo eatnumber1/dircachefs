@@ -17,5 +17,4 @@ index_text: Host-side tools get no blanket exemption from the timer rule (orches
 2026-10-16, from the first per-step style review): the rule applies to
 scripts and tools under `tools/` too; a poll there passes the same
 "cannot signal" test, with the comment saying what cannot signal and what
-the interval bounds. Example: `tools/agents/gemini_watchdog.py` polls
-because a stall is the absence of activity, which no event reports.
+the interval bounds.

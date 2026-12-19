@@ -19,5 +19,5 @@ man page). Test usage: `test/qemu/README.md`. A pin: its
 `third_party/<name>/README.md`. Plan, log, status: `docs/plan/`. The
 implementing agent writes its own step's "As built" notes in that
 step's phase file; everything else in `docs/plan/` (status, log, other
-steps, ledger) is the orchestrator's or its bookkeeping clerk's, and an
+steps, ledger) is the orchestrator's, and an
 agent reports what else it needs.
