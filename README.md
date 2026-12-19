@@ -1283,8 +1283,8 @@ the two sanitizer suites:
 | `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `coverage`, `reproducible`, `full`, `osv` |
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
-of `xfstests`, whose six shards per file system, 11 to 21 minutes each on the
-loaded development host, would roughly double them: `ci_test_driver` leaves
+of `xfstests`, whose 23 shards per file system (`XFSTESTS_SHARDS`,
+`test/qemu/BUILD.bazel`) would roughly double them: `ci_test_driver` leaves
 the tag
 `xfstests` out of their partitions, and the shards are incompatible with the
 sanitizers; test/qemu/README.md, "xfstests (Phase 17)"), each with its

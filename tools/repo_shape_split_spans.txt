@@ -5,7 +5,6 @@
 
 docs/abseil-utilities.md 2
 docs/conformance.md 2
-docs/coverage.md 1
 docs/design.md 12
 docs/licenses.md 5
 docs/maintainability.md 4
@@ -52,6 +51,6 @@ docs/style.md 29
 docs/testing.md 1
 formal/README.md 3
 README.md 12
-test/qemu/README.md 25
+test/qemu/README.md 22
 tools/mutation/README.md 6
 tools/sbom/README.md 1

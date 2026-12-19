@@ -191,19 +191,7 @@ test log, which `--test_output=errors` does not print for a passing test.
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
 | Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
-| CI `history` | the same gate over the pushed range, without the whole tree's tests | `ci.yml`, job `history` |
-| CI `fast` | small tier | `ci.yml`, job `fast` |
-| CI `presubmit` | small and medium, three shards; needs `fast` | job `presubmit` |
-| CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | job `coverage`, `.github/ci/coverage.sh` |
-| CI `reproducible` | two builds in two output bases, byte-identical | job `reproducible` |
-| CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | job `mutation-changed` |
-| CI `full` | large and enormous, three shards (`ci_test_driver --sizes=large,enormous --shard=I/3`) | job `full` |
-| CI `xfstests` | xfstests shards, one runner per backing filesystem; does nothing on runners without KVM (the CI test driver) | job `xfstests` |
-| CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | jobs `asan`, `ubsan` |
-| CI `osv` | dependency vulnerability scan | job `osv` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed (three runs of each small and medium test, the large and enormous tests once, on six runners, three of them under ASan), `fault_ace_mixed_long_test_<fs>` seeded by run number, and the kernel facts suite of each filesystem on every kernel; a report of findings, not a gate, except that the runs of one test must print the same verdicts (`//tools:noisy_verdicts`) | job `noisy` |
-| Weekly `sanitizers-weekly`, `xfstests-sanitizers-weekly` | ASan and UBSan runs of `idle_long_test`, pjdfstest and `bench_full_test` (`ci_test_driver --weekly`), and the xfstests shards under each sanitizer on each backing filesystem | jobs of those names |
-| Weekly `lock-drift` | re-resolves the embeddings lock and fails if it changes | job `lock-drift` |
+| CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `README.md`, "Continuous integration"; `.github/workflows/ci.yml` |
 | Weekly mutation | C++ mutants over six shards and TLA+ mutants over three | `.github/workflows/mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 

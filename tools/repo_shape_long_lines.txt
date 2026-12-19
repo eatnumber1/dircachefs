@@ -160,7 +160,7 @@ test/qemu/mkinitramfs_test.sh 13
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 8
 test/qemu/ram_disks_lib_test.sh 4
-test/qemu/README.md 29
+test/qemu/README.md 23
 test/qemu/run_qemu_cost_test.sh 65
 test/qemu/run_qemu_mkfs_test.sh 7
 test/qemu/run_qemu_ram_disks_test.sh 22
