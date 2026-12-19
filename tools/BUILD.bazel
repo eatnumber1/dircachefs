@@ -17,6 +17,7 @@ load(
     "TOOLCHAIN_BIN_TOOLS",
 )
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:staged_test.bzl", "staged_test")
 load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
@@ -4297,6 +4298,204 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
+)
+
+# ---- The launcher that stages a test's runfiles as CI does (stage.h) --------
+# Test infrastructure: testonly, so that it is no shipped binary
+# (SHIPPED_BINARIES) and may use dcfs/testonly/files.h.
+cc_library(
+    name = "stage_lib",
+    testonly = True,
+    srcs = ["stage.cc"],
+    hdrs = ["stage.h"],
+    deps = [
+        ":environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the staging tests run: writes what the launcher gave it to a file.
+# A test program, not a test: a test is run from the launcher or a test of the
+# launcher (manual, so that no pattern runs it alone; a test target's sources
+# are not instrumented, which a program of tests need not be).
+cc_test(
+    name = "stage_probe",
+    size = "small",
+    timeout = "short",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    srcs = ["stage_probe_test.cc"],
+    deps = [
+        ":environment",
+        ":stage_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "stage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stage_test.cc"],
+    data = [":stage_probe"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":stage_lib",
+        ":test_environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The launcher: `bazel test --run_under=//tools:stage TEST...` (tools/README.md,
+# "stage").
+cc_binary(
+    name = "stage",
+    testonly = True,
+    srcs = ["stage_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":stage_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The launcher and its test program linked statically, for
+# :stage_main_test, which runs them in a guest that has no dynamic loader
+# (same select() as :atime_results_static).
+cc_binary(
+    name = "stage_static",
+    testonly = True,
+    srcs = ["stage_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":stage_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "stage_probe_static",
+    size = "small",
+    timeout = "short",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    srcs = ["stage_probe_test.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":environment",
+        ":stage_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the launcher does as root: stages, makes the user's directories its
+# own, runs the test as CI's user, and ends as it did.
+qemu_cc_test(
+    name = "stage_main_test",
+    size = "small",
+    srcs = ["stage_main_test.cc"],
+    cov_objects = [":stage_static"],
+    data = [
+        ":stage_probe_static",
+        ":stage_static",
+    ],
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":stage_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/time",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What CI's sandbox gives a test, asserted (tools/stage_parity.cc).
+cc_test(
+    name = "stage_parity",
+    size = "small",
+    timeout = "short",
+    tags = ["manual"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    srcs = ["stage_parity_test.cc"],
+    data = ["stage.h"],
+    deps = [
+        ":stage_lib",
+        ":test_environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Run by the launcher with no --run_under: on an executor it is staged, in CI
+# it is the sandbox's own tree, and the same assertions hold.
+staged_test(
+    name = "stage_parity_test",
+    size = "small",
+    timeout = "short",
+    test = ":stage_parity",
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Stages a test's runfiles the way CI's processwrapper-sandbox does, and runs
+// the test there as CI's user (tools/README.md, "stage"). The tree is built
+// from hard links of the executor's own files, so no data is copied.
+#ifndef DCFS_TOOLS_STAGE_H_
+#define DCFS_TOOLS_STAGE_H_
+
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+
+namespace dcfs {
+
+// The directory that holds Bazel's output base on a GitHub runner, and the
+// hex digits of the output base's own name: CI's staged paths start with
+// these, so a path made here is as long as CI's when its root is the same
+// length.
+inline constexpr std::string_view kCiOutputBases =
+    "/home/runner/.cache/bazel/_bazel_runner/";
+// chosen: Bazel names an output base by the 32 hex digits of an MD5.
+inline constexpr size_t kCiOutputBaseHexBytes = 32;
+inline constexpr size_t kCiRootBytes =
+    kCiOutputBases.size() + kCiOutputBaseHexBytes;
+
+// The user a GitHub runner's tests run as, with the group of the same number.
+// Not 65534: that is NFS's squashed "nobody", and a test that checks a file is
+// "owned by nobody" would then pass for the wrong reason.
+inline constexpr ChildCredentials kCiUser = {.uid = 1001, .gid = 1001};
+
+// The variable the launcher sets for a test it staged, so that a test can tell
+// the launcher's tree from CI's own.
+inline constexpr std::string_view kStagedVariable = "DCFS_STAGED";
+
+// What Stage and Launch do to the file system and to processes, one thin step
+// each, replaceable by a test's fake (a subclass that delegates to this one
+// and fails the step it is told to). A step that fails hands the file to the
+// next: a link that fails is copied. The defaults are the system's own.
+class StageOperations {
+ public:
+  StageOperations() = default;
+  StageOperations(const StageOperations &) = delete;
+  StageOperations &operator=(const StageOperations &) = delete;
+  StageOperations(StageOperations &&) = delete;
+  StageOperations &operator=(StageOperations &&) = delete;
+  virtual ~StageOperations() = default;
+
+  // fstatat(2) of `path`, with `flags` (AT_SYMLINK_NOFOLLOW or none).
+  virtual absl::StatusOr<struct stat> Stat(std::string_view path,
+                                           int flags) const;
+  // realpath(3).
+  virtual absl::StatusOr<std::string> RealPath(std::string_view path) const;
+  // mkdtemp(3): a new directory by `pattern`, which ends in XXXXXX; its name.
+  virtual absl::StatusOr<std::string> MakeTemporaryDirectory(
+      std::string_view pattern) const;
+  // mkdirat(2), of mode `mode`.
+  virtual absl::Status MakeDirectory(std::string_view path, mode_t mode) const;
+  // The names in a directory, without "." and "..".
+  virtual absl::StatusOr<std::vector<std::string>> List(
+      std::string_view path) const;
+  // readlinkat(2): where the symlink `path` points.
+  virtual absl::StatusOr<std::string> ReadLink(std::string_view path) const;
+  // symlinkat(2): a symlink at `path` to `target`.
+  virtual absl::Status SymLink(std::string_view target,
+                               std::string_view path) const;
+  // A hard link at `to` of the file `from` (symlinks followed): linkat(2).
+  virtual absl::Status Link(std::string_view from, std::string_view to) const;
+  // openat(2).
+  virtual absl::StatusOr<FileDescriptor> Open(std::string_view path, int flags,
+                                              mode_t mode) const;
+  // The contents of `from` copied to the new, empty file `to`.
+  virtual absl::Status Copy(const FileDescriptor &from,
+                            const FileDescriptor &to) const;
+  // fchmod(2) of an open file, and fchmodat(2) of a path.
+  virtual absl::Status SetMode(const FileDescriptor &file, mode_t mode) const;
+  virtual absl::Status SetModeOf(std::string_view path, mode_t mode) const;
+  // The owner of `path` made `uid` and `gid`: fchownat(2).
+  virtual absl::Status Chown(std::string_view path, uid_t uid, gid_t gid) const;
+  // unlinkat(2) of `path`, with `flags` (AT_REMOVEDIR or none).
+  virtual absl::Status Remove(std::string_view path, int flags) const;
+  // This process's own environment (tools/environment.h).
+  virtual absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
+  Environment() const;
+  // RunProgram (subprocess.h).
+  virtual absl::StatusOr<ProgramRun> Run(std::string_view path,
+                                         std::span<const std::string> argv,
+                                         const ProgramSetting &setting) const;
+};
+
+// How many files went each way.
+struct StageCounts {
+  int linked = 0;
+  int copied = 0;
+  int symlinks = 0;  // dangling ones, kept as they were
+};
+
+// A staged tree: `root` holds all of it; `runfiles` is the tree a test sees.
+struct Staged {
+  std::string root;
+  std::string runfiles;
+  StageCounts counts;
+};
+
+// Builds, below a new directory in `parent` (an absolute path), the store (a
+// file of `runfiles` each, hard-linked, else
+// copied read-only) and the farm (an absolute symlink to each
+// file of the store, as the sandbox has), and returns the farm's runfiles
+// directory. A symlink of `runfiles` to a directory is a directory of the farm;
+// a dangling one stays a symlink. The root's name is as long as CI's when
+// `parent` is short enough, so that a path below it is as deep as CI's. A tree
+// that cannot be built is removed again: the caller never has part of one.
+absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
+                             const StageOperations &operations);
+
+// Removes `path` and all below it, directories that are not writable included.
+absl::Status RemoveTree(std::string_view path,
+                        const StageOperations &operations);
+
+// The user to run a staged test as when the launcher is run by `euid`: CI's
+// user (kCiUser) when it is root and so may become it; else none, and the
+// launcher runs the test as it is, unstaged.
+std::optional<ChildCredentials> CredentialsOf(uid_t euid);
+
+// A test to launch: its arguments, the environment it was started with, and
+// what the launcher can do for it.
+struct LaunchRequest {
+  // The test's path (as Bazel gives it, relative to its runfiles directory or
+  // absolute) and its arguments.
+  std::vector<std::string> argv;
+  absl::flat_hash_map<std::string, std::string> environment;
+  // Whether to stage and run in the staged tree; if not, the test just runs.
+  bool stage = false;
+  // The user to run the staged test as, which the caller must be privileged
+  // for; none runs it as the caller.
+  std::optional<ChildCredentials> credentials;
+  // Signals to forward to the test (subprocess.h).
+  const FileDescriptor *forwarded_signals = nullptr;
+};
+
+// What a launch gave: the test's wait status, and whether the staged tree was
+// removed again (an error says what was not; the test's own status is the
+// launch's, and a tree that stays is the report's to make).
+struct Launched {
+  int wait_status = 0;
+  absl::Status cleanup;
+};
+
+// Runs the test after it has staged what `request.stage` asks for, and removes
+// the tree again. An error names what cannot be done and what to do, "WHAT;
+// fix: FIX; see RULE".
+absl::StatusOr<Launched> Launch(const LaunchRequest &request,
+                                const StageOperations &operations);
+
+// The arguments in the NUL-separated file at `path` (each ends with a NUL, as
+// /proc/self/cmdline's do): an empty one among them is an argument.
+absl::StatusOr<std::vector<std::string>> ReadArguments(std::string_view path);
+
+// Says on standard error that the tree of a launch was not removed, if it was
+// not.
+void ReportCleanup(const absl::Status &cleanup);
+
+// The launcher (tools/stage_main.cc) without its exit: reads its arguments
+// (the first is the launcher itself) from the NUL-separated file
+// `arguments_path`, which is /proc/self/cmdline for the launcher (no argv: the
+// style checks refuse a char pointer), and launches the test as `CredentialsOf`
+// says. Returns the test's wait status. Blocks signals of the calling thread
+// for good: a process that is the launcher only.
+absl::StatusOr<int> RunLauncher(std::string_view arguments_path,
+                                const StageOperations &operations);
+
+}  // namespace dcfs
+
+#endif  // DCFS_TOOLS_STAGE_H_

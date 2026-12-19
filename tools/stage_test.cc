@@ -1,0 +1,1044 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Tests of the staging (tools/stage.h) over a fake runfiles tree, as an
+// ordinary user: what the launcher does as root is the steps `credentials` and
+// `chown` stand for, made here as the user the test is.
+#include "tools/stage.h"
+
+#include <bits/types/sigset_t.h>
+#include <fcntl.h>
+#include <linux/limits.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+
+// WIFEXITED, WEXITSTATUS: misc-include-cleaner attributes the POSIX macros to
+// this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+
+// sigemptyset(3), sigaddset(3) and the SIG* names: misc-include-cleaner
+// attributes them to this C header, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
+#include <signal.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/test_environment.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::StartsWith;
+
+// chosen: the usual modes, rw-r--r-- and rwxr-xr-x.
+constexpr mode_t kFileMode = 0644;
+constexpr mode_t kExecutableMode = 0755;
+// chosen: what a copy of a file is given, r--r--r-- or r-xr-xr-x, and the mode
+// bits that st_mode carries beyond the file type.
+constexpr mode_t kReadOnlyMode = 0444;
+constexpr mode_t kReadOnlyExecutableMode = 0555;
+constexpr mode_t kModeBits = 07777;
+// chosen: a directory its user may read but not write.
+constexpr mode_t kFrozenDirectoryMode = 0555;
+
+// The files of the fake tree that are files (data.txt, tool, inner.txt and
+// elsewhere/file.txt), and the exit code the probe is asked for.
+constexpr int kFiles = 4;
+constexpr int kProbeExit = 5;
+// "stage." and the six characters mkdtemp adds: what a root's name has beside
+// its padding.
+constexpr size_t kRootNameBytes = 12;
+
+constexpr std::string_view kProbe = "tools/stage_probe";
+
+absl::Status Write(const std::string &path, std::string_view text,
+                   mode_t mode = kFileMode) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+  RETURN_IF_ERROR(BackingFchmod(fd, mode));
+  return BackingWrite(fd, text.data(), text.size()).status();
+}
+
+// A directory of the test's own, with a fake runfiles tree in it:
+//   <dir>/bazel-out/k8-fastbuild/bin/pkg/t.runfiles/_main/{data.txt, tool,
+//   sub/inner.txt, linked -> <dir>/elsewhere, dangling -> nowhere}
+// and, in <dir>/elsewhere, file.txt.
+class StageTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(
+        std::string made,
+        MakeTempDirectory(RequiredVariable("TEST_TMPDIR"), "stage"));
+    dir_ = made;
+    std::string bin = dir_ + "/bazel-out/k8-fastbuild/bin/pkg";
+    runfiles_ = bin + "/t.runfiles";
+    workspace_ = runfiles_ + "/_main";
+    for (const std::string &path :
+         {dir_ + "/bazel-out", dir_ + "/bazel-out/k8-fastbuild",
+          dir_ + "/bazel-out/k8-fastbuild/bin", bin, runfiles_, workspace_,
+          workspace_ + "/sub", dir_ + "/elsewhere", dir_ + "/parent"}) {
+      ASSERT_THAT(MakeDirectory(path), IsOk());
+    }
+    ASSERT_THAT(Write(workspace_ + "/data.txt", "data"), IsOk());
+    ASSERT_THAT(Write(workspace_ + "/tool", "tool", kExecutableMode), IsOk());
+    ASSERT_THAT(Write(workspace_ + "/sub/inner.txt", "inner"), IsOk());
+    ASSERT_THAT(Write(dir_ + "/elsewhere/file.txt", "far"), IsOk());
+    ASSERT_THAT(syscalls::symlink(dir_ + "/elsewhere", workspace_ + "/linked"),
+                IsOk());
+    ASSERT_THAT(syscalls::symlink("nowhere", workspace_ + "/dangling"), IsOk());
+  }
+  void TearDown() override { RemoveAll(dir_); }
+
+  std::string parent() const { return dir_ + "/parent"; }
+
+  // The names Stage left below `parent()`: none, or its root.
+  std::vector<std::string> Left() {
+    absl::StatusOr<std::vector<std::string>> names = ListDirectory(parent());
+    EXPECT_THAT(names, IsOk());
+    return names.value_or(std::vector<std::string>{});
+  }
+
+  std::string dir_;
+  std::string runfiles_;
+  std::string workspace_;
+};
+
+// The real operations, with what a test makes of them: counted, one of them
+// failed (`fail_at`, the number of the call that is), a link refused as one
+// across file systems is (EXDEV), a second copy that fails, a chown
+// that is only recorded, a run that does not start a program, and the stat of
+// some paths altered.
+class FakeOperations : public StageOperations {
+ public:
+  // What a Stat of `path` is given: its owner, group, mode and device.
+  struct Patch {
+    uid_t uid;
+    gid_t gid;
+    mode_t mode;
+    dev_t device;
+  };
+
+  int fail_at = 0;            // the call that fails with EIO (0: none)
+  bool no_link = false;       // a link fails with EXDEV
+  int copy_error = 0;         // the second copy fails with this errno
+  bool run_for_real = true;   // else Run answers exit status 0
+  bool fail_removal = false;  // every unlink fails with EIO
+  std::map<std::string, Patch> patches;
+
+  // Whether the failing call has happened.
+  bool failed() const { return failed_; }
+  // The name of the step that failed ("link", "stat", ...).
+  const std::string &failed_step() const { return failed_step_; }
+  const std::vector<std::string> &chowned() const { return chowned_; }
+  const std::vector<std::string> &run() const { return run_; }
+
+  absl::StatusOr<struct stat> Stat(std::string_view path,
+                                   int flags) const override {
+    if (Fails("stat")) return ErrnoToStatus(EIO, "stat");
+    ASSIGN_OR_RETURN(struct stat st, StageOperations::Stat(path, flags));
+    auto found = patches.find(std::string(path));
+    if (found != patches.end()) {
+      st.st_uid = found->second.uid;
+      st.st_gid = found->second.gid;
+      st.st_mode = (st.st_mode & ~kModeBits) | found->second.mode;
+      st.st_dev = found->second.device;
+    }
+    return st;
+  }
+  absl::StatusOr<std::string> RealPath(std::string_view path) const override {
+    if (Fails("realpath")) return ErrnoToStatus(EIO, "realpath");
+    return StageOperations::RealPath(path);
+  }
+  absl::StatusOr<std::string> MakeTemporaryDirectory(
+      std::string_view pattern) const override {
+    if (Fails("mkdtemp")) return ErrnoToStatus(EIO, "mkdtemp");
+    return StageOperations::MakeTemporaryDirectory(pattern);
+  }
+  absl::Status MakeDirectory(std::string_view path,
+                             mode_t mode) const override {
+    if (Fails("mkdir")) return ErrnoToStatus(EIO, "mkdir");
+    return StageOperations::MakeDirectory(path, mode);
+  }
+  absl::StatusOr<std::vector<std::string>> List(
+      std::string_view path) const override {
+    if (Fails("list")) return ErrnoToStatus(EIO, "list");
+    return StageOperations::List(path);
+  }
+  absl::StatusOr<std::string> ReadLink(std::string_view path) const override {
+    if (Fails("readlink")) return ErrnoToStatus(EIO, "readlink");
+    return StageOperations::ReadLink(path);
+  }
+  absl::Status SymLink(std::string_view target,
+                       std::string_view path) const override {
+    if (Fails("symlink")) return ErrnoToStatus(EIO, "symlink");
+    return StageOperations::SymLink(target, path);
+  }
+  absl::Status Link(std::string_view from, std::string_view to) const override {
+    if (Fails("link")) return ErrnoToStatus(EIO, "link");
+    if (no_link) return ErrnoToStatus(EXDEV, "link");
+    return StageOperations::Link(from, to);
+  }
+  absl::StatusOr<FileDescriptor> Open(std::string_view path, int flags,
+                                      mode_t mode) const override {
+    if (Fails("open")) return ErrnoToStatus(EIO, "open");
+    return StageOperations::Open(path, flags, mode);
+  }
+  absl::Status Copy(const FileDescriptor &from,
+                    const FileDescriptor &to) const override {
+    if (Fails("copy")) return ErrnoToStatus(EIO, "copy");
+    if (++copies_ == 2 && copy_error != 0) {
+      return ErrnoToStatus(copy_error, "copy");
+    }
+    return StageOperations::Copy(from, to);
+  }
+  absl::Status SetMode(const FileDescriptor &file, mode_t mode) const override {
+    if (Fails("fchmod")) return ErrnoToStatus(EIO, "fchmod");
+    return StageOperations::SetMode(file, mode);
+  }
+  absl::Status SetModeOf(std::string_view path, mode_t mode) const override {
+    if (Fails("chmod")) return ErrnoToStatus(EIO, "chmod");
+    return StageOperations::SetModeOf(path, mode);
+  }
+  absl::Status Chown(std::string_view path, uid_t, gid_t) const override {
+    if (Fails("chown")) return ErrnoToStatus(EIO, "chown");
+    chowned_.emplace_back(path);
+    return absl::OkStatus();
+  }
+  absl::Status Remove(std::string_view path, int flags) const override {
+    if (Fails("unlink") || fail_removal) return ErrnoToStatus(EIO, "unlink");
+    return StageOperations::Remove(path, flags);
+  }
+  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> Environment()
+      const override {
+    if (Fails("environment")) return ErrnoToStatus(EIO, "environment");
+    return StageOperations::Environment();
+  }
+  absl::StatusOr<ProgramRun> Run(std::string_view path,
+                                 std::span<const std::string> argv,
+                                 const ProgramSetting &setting) const override {
+    if (Fails("run")) return ErrnoToStatus(EIO, "run");
+    run_.emplace_back(setting.directory.empty() ? path : setting.directory);
+    if (run_for_real) return StageOperations::Run(path, argv, setting);
+    return ProgramRun{};
+  }
+
+ private:
+  // Counts the call; whether it is the one to fail.
+  bool Fails(std::string_view step) const {
+    if (++calls_ != fail_at) return false;
+    failed_ = true;
+    failed_step_ = step;
+    return true;
+  }
+
+  mutable int calls_ = 0;
+  mutable bool failed_ = false;
+  mutable std::string failed_step_;
+  mutable int copies_ = 0;
+  mutable std::vector<std::string> chowned_;
+  mutable std::vector<std::string> run_;
+};
+
+TEST_F(StageTest, EachFileIsAnAbsoluteLinkToAHardLinkOfTheFile) {
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(runfiles_, parent(), StageOperations()));
+  std::string farm_file = staged.runfiles + "/_main/data.txt";
+  ASSERT_OK_AND_ASSIGN(struct stat link, BackingFstatat(DirFd::Cwd(), farm_file,
+                                                        AT_SYMLINK_NOFOLLOW));
+  EXPECT_TRUE(S_ISLNK(link.st_mode));
+  absl::FixedArray<char> target(PATH_MAX);
+  ASSERT_OK_AND_ASSIGN(
+      size_t size,
+      BackingReadlinkat(DirFd::Cwd(), farm_file, target.data(), target.size()));
+  std::string where(target.data(), size);
+  EXPECT_THAT(where, StartsWith(staged.root + "/execroot/_main/"));
+  EXPECT_THAT(staged.runfiles,
+              StartsWith(staged.root + "/sandbox/processwrapper-sandbox/"));
+  // The link's target is the original's own inode.
+  ASSERT_OK_AND_ASSIGN(struct stat original,
+                       BackingFstatat(DirFd::Cwd(), workspace_ + "/data.txt"));
+  ASSERT_OK_AND_ASSIGN(struct stat through,
+                       BackingFstatat(DirFd::Cwd(), farm_file));
+  EXPECT_EQ(through.st_ino, original.st_ino);
+  EXPECT_EQ(through.st_dev, original.st_dev);
+  EXPECT_EQ(staged.counts.copied, 0);
+  EXPECT_EQ(staged.counts.linked, kFiles);
+}
+
+TEST_F(StageTest, ASymlinkToADirectoryIsADirectoryOfTheFarm) {
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(runfiles_, parent(), StageOperations()));
+  ASSERT_OK_AND_ASSIGN(
+      struct stat dir,
+      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/linked",
+                     AT_SYMLINK_NOFOLLOW));
+  EXPECT_TRUE(S_ISDIR(dir.st_mode));
+  ASSERT_OK_AND_ASSIGN(
+      std::string text,
+      ReadFileToString(staged.runfiles + "/_main/linked/file.txt"));
+  EXPECT_EQ(text, "far");
+}
+
+TEST_F(StageTest, ADanglingSymlinkStaysAsItWas) {
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(runfiles_, parent(), StageOperations()));
+  absl::FixedArray<char> target(PATH_MAX);
+  ASSERT_OK_AND_ASSIGN(
+      size_t size,
+      BackingReadlinkat(DirFd::Cwd(), staged.runfiles + "/_main/dangling",
+                        target.data(), target.size()));
+  EXPECT_EQ(std::string(target.data(), size), "nowhere");
+  EXPECT_EQ(staged.counts.symlinks, 1);
+}
+
+TEST_F(StageTest, ASymlinkBackToAnAncestorIsRefusedAndLeavesNothing) {
+  ASSERT_THAT(syscalls::symlink("..", workspace_ + "/sub/loop"), IsOk());
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), StageOperations());
+  ASSERT_FALSE(staged.ok());
+  EXPECT_THAT(staged.status().ToString(),
+              HasSubstr("is its own ancestor (a symlink loop); fix: remove the "
+                        "loop from the test's data; see tools/README.md"));
+  EXPECT_THAT(Left(), IsEmpty());
+}
+
+TEST_F(StageTest, AFileThatIsNeitherFileNorDirectoryIsRefused) {
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), workspace_ + "/fifo",
+                             S_IFIFO | kFileMode, 0),
+              IsOk());
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), StageOperations());
+  ASSERT_FALSE(staged.ok());
+  EXPECT_THAT(
+      staged.status().ToString(),
+      HasSubstr("is neither a file nor a directory; fix: leave it out"));
+  EXPECT_THAT(Left(), IsEmpty());
+}
+
+TEST_F(StageTest, ARootIsAsLongAsCisWhenTheParentLeavesRoom) {
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(runfiles_, parent(), StageOperations()));
+  if (parent().size() + 1 + kRootNameBytes <= kCiRootBytes) {
+    EXPECT_EQ(staged.root.size(), kCiRootBytes);
+  }
+  // The test's own directory may be too long for that: a short one is not.
+  ASSERT_OK_AND_ASSIGN(std::string shorter,
+                       syscalls::mkdtemp("/tmp/stageXXXXXX"));
+  ASSERT_OK_AND_ASSIGN(Staged short_staged,
+                       Stage(runfiles_, shorter, StageOperations()));
+  EXPECT_EQ(short_staged.root.size(), kCiRootBytes);
+  EXPECT_THAT(short_staged.root, StartsWith(shorter + "/stage._"));
+  RemoveAll(shorter);
+}
+
+TEST_F(StageTest, ALongParentGetsARootWithNoPadding) {
+  std::string deep = dir_ + "/" + std::string(kCiRootBytes, 'd');
+  ASSERT_THAT(MakeDirectory(deep), IsOk());
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(runfiles_, deep, StageOperations()));
+  EXPECT_EQ(staged.root.size(), deep.size() + 1 + kRootNameBytes);
+}
+
+TEST_F(StageTest, TwoStagesNeverShareARoot) {
+  ASSERT_OK_AND_ASSIGN(Staged first,
+                       Stage(runfiles_, parent(), StageOperations()));
+  ASSERT_OK_AND_ASSIGN(Staged second,
+                       Stage(runfiles_, parent(), StageOperations()));
+  EXPECT_NE(first.root, second.root);
+}
+
+TEST_F(StageTest, AFileThatCannotBeLinkedIsCopiedReadOnly) {
+  FakeOperations operations;
+  operations.no_link = true;
+  ASSERT_OK_AND_ASSIGN(Staged staged, Stage(runfiles_, parent(), operations));
+  EXPECT_EQ(staged.counts.copied, kFiles);
+  EXPECT_EQ(staged.counts.linked, 0);
+  ASSERT_OK_AND_ASSIGN(
+      struct stat data,
+      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/data.txt"));
+  ASSERT_OK_AND_ASSIGN(
+      struct stat tool,
+      BackingFstatat(DirFd::Cwd(), staged.runfiles + "/_main/tool"));
+  EXPECT_EQ(data.st_mode & kModeBits, kReadOnlyMode);
+  EXPECT_EQ(tool.st_mode & kModeBits, kReadOnlyExecutableMode);
+  ASSERT_OK_AND_ASSIGN(struct stat original,
+                       BackingFstatat(DirFd::Cwd(), workspace_ + "/data.txt"));
+  EXPECT_NE(data.st_ino, original.st_ino);
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       ReadFileToString(staged.runfiles + "/_main/data.txt"));
+  EXPECT_EQ(text, "data");
+  // The original is as it was: the copy's mode is not its.
+  EXPECT_EQ(original.st_mode & kModeBits, kFileMode);
+}
+
+TEST_F(StageTest, ACopyThatFailsMidwayLeavesNothingBehind) {
+  FakeOperations operations;
+  operations.no_link = true;
+  operations.copy_error = ENOSPC;
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
+  ASSERT_FALSE(staged.ok());
+  EXPECT_EQ(StatusToErrno(staged.status()), ENOSPC);
+  EXPECT_THAT(Left(), IsEmpty());
+}
+
+TEST_F(StageTest, ATreeWithReadOnlyDirectoriesIsRemoved) {
+  std::string top = dir_ + "/frozen";
+  ASSERT_THAT(MakeDirectory(top), IsOk());
+  ASSERT_THAT(MakeDirectory(top + "/inner"), IsOk());
+  ASSERT_THAT(Write(top + "/inner/file", "x", kReadOnlyMode), IsOk());
+  ASSERT_THAT(syscalls::chmod(top + "/inner", kFrozenDirectoryMode), IsOk());
+  ASSERT_THAT(syscalls::chmod(top, kFrozenDirectoryMode), IsOk());
+  EXPECT_THAT(RemoveTree(top, StageOperations()), IsOk());
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok());
+}
+
+TEST_F(StageTest, RemovingWhatIsNotThereFails) {
+  EXPECT_FALSE(RemoveTree(dir_ + "/not-there", StageOperations()).ok());
+}
+
+// The environment a Bazel test has, for the fake tree.
+absl::flat_hash_map<std::string, std::string> TestEnvironment(
+    const std::string &dir, const std::string &runfiles) {
+  return {{"TEST_SRCDIR", runfiles},
+          {"RUNFILES_DIR", runfiles},
+          {"TEST_WORKSPACE", "_main"},
+          {"TEST_TMPDIR", dir + "/parent/tmp"}};
+}
+
+// The probe's report: line `name`=value.
+absl::StatusOr<std::string> Reported(const std::string &path,
+                                     std::string_view name) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
+  std::string key = absl::StrCat(name, "=");
+  size_t at = text.find(key);
+  if (at == std::string::npos) return absl::NotFoundError(key);
+  size_t end = text.find('\n', at);
+  return text.substr(at + key.size(), end - at - key.size());
+}
+
+class LaunchTest : public StageTest {
+ protected:
+  void SetUp() override {
+    StageTest::SetUp();
+    // The program to run: the launcher's test program, among the test's data.
+    probe_ = RequiredVariable("TEST_SRCDIR") + "/_main/" + std::string(kProbe);
+    ASSERT_THAT(MakeDirectory(dir_ + "/parent/tmp"), IsOk());
+  }
+  // Writes the real tree's own copy of the probe: Launch is given runfiles it
+  // can stage the probe from.
+  absl::Status AddProbe() {
+    return syscalls::symlink(probe_, workspace_ + "/probe");
+  }
+  std::string probe_;
+};
+
+TEST_F(LaunchTest, WithoutStagingTheTestJustRuns) {
+  ASSERT_THAT(AddProbe(), IsOk());
+  std::string report = dir_ + "/report";
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({.argv = {probe_, report, std::to_string(kProbeExit)}},
+             StageOperations()));
+  int status = launched.wait_status;
+  ASSERT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), kProbeExit);
+  ASSERT_OK_AND_ASSIGN(std::string staged, Reported(report, "staged"));
+  EXPECT_EQ(staged, "");
+}
+
+TEST_F(LaunchTest, AStagedTestRunsInTheFarmWithItsVariablesRepointed) {
+  ASSERT_THAT(AddProbe(), IsOk());
+  std::string report = dir_ + "/report";
+  LaunchRequest request = {
+      .argv = {workspace_ + "/probe", report, std::to_string(kProbeExit)},
+      .environment = TestEnvironment(dir_, runfiles_),
+      .stage = true};
+  ASSERT_OK_AND_ASSIGN(Launched launched, Launch(request, StageOperations()));
+  int status = launched.wait_status;
+  ASSERT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), kProbeExit);
+  ASSERT_OK_AND_ASSIGN(std::string srcdir, Reported(report, "srcdir"));
+  EXPECT_THAT(srcdir, StartsWith(parent()));
+  EXPECT_THAT(srcdir, HasSubstr("/sandbox/processwrapper-sandbox/"));
+  ASSERT_OK_AND_ASSIGN(std::string cwd, Reported(report, "cwd"));
+  EXPECT_EQ(cwd, srcdir + "/_main");
+  ASSERT_OK_AND_ASSIGN(std::string argv0, Reported(report, "argv0"));
+  EXPECT_EQ(argv0, srcdir + "/_main/probe");
+  ASSERT_OK_AND_ASSIGN(std::string staged, Reported(report, "staged"));
+  EXPECT_EQ(staged, "1");
+  // The tree is gone again; what the test wrote stays.
+  EXPECT_THAT(Left(), ElementsAre("tmp"));
+}
+
+TEST_F(LaunchTest, ARelativeTestIsRunInTheFarmToo) {
+  ASSERT_THAT(AddProbe(), IsOk());
+  std::string report = dir_ + "/report";
+  LaunchRequest request = {.argv = {"./probe", report},
+                           .environment = TestEnvironment(dir_, runfiles_),
+                           .stage = true};
+  ASSERT_OK_AND_ASSIGN(Launched launched, Launch(request, StageOperations()));
+  int status = launched.wait_status;
+  EXPECT_EQ(status, 0);
+  ASSERT_OK_AND_ASSIGN(std::string cwd, Reported(report, "cwd"));
+  EXPECT_THAT(cwd, HasSubstr("/sandbox/processwrapper-sandbox/"));
+}
+
+TEST_F(LaunchTest, AMissingTestDirectoryOrWorkspaceIsRefusedWithAFix) {
+  ASSERT_THAT(AddProbe(), IsOk());
+  auto environment = TestEnvironment(dir_, runfiles_);
+  environment.erase("TEST_WORKSPACE");
+  absl::StatusOr<Launched> status =
+      Launch({.argv = {"probe"}, .environment = environment, .stage = true},
+             StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(),
+              HasSubstr("TEST_SRCDIR or TEST_WORKSPACE is not set; fix: run "
+                        "the launcher as a Bazel test does"));
+  EXPECT_THAT(status.status().ToString(),
+              HasSubstr("; see tools/README.md, section \"stage\""));
+}
+
+TEST_F(LaunchTest, ATestWithoutARunfilesDirectoryIsRefusedWithAFix) {
+  auto environment = TestEnvironment(dir_, runfiles_);
+  environment.erase("TEST_SRCDIR");
+  absl::StatusOr<Launched> status =
+      Launch({.argv = {"probe"}, .environment = environment, .stage = true},
+             StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(),
+              HasSubstr("TEST_SRCDIR or TEST_WORKSPACE is not set; fix: "));
+}
+
+TEST_F(LaunchTest, ATestWithoutATemporaryDirectoryIsRefused) {
+  auto environment = TestEnvironment(dir_, runfiles_);
+  environment.erase("TEST_TMPDIR");
+  absl::StatusOr<Launched> status =
+      Launch({.argv = {"probe"}, .environment = environment, .stage = true},
+             StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(),
+              HasSubstr("TEST_TMPDIR is not set; fix: "));
+}
+
+TEST_F(LaunchTest, ARunfilesManifestIsRefusedWithAFix) {
+  auto environment = TestEnvironment(dir_, runfiles_);
+  environment["RUNFILES_MANIFEST_FILE"] = dir_ + "/MANIFEST";
+  absl::StatusOr<Launched> status =
+      Launch({.argv = {"probe"}, .environment = environment, .stage = true},
+             StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(),
+              HasSubstr("has a runfiles manifest, not a runfiles tree; fix: "));
+}
+
+TEST_F(LaunchTest, NoTestIsRefused) {
+  absl::StatusOr<Launched> status = Launch({}, StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(), HasSubstr("no test to run; fix: "));
+}
+
+// The user's directories are made the user's when it cannot write them, and
+// left alone when it can: here by an `chown` that records what it is asked.
+TEST_F(LaunchTest, OnlyWhatTheUserCannotWriteIsMadeTheUsers) {
+  ASSERT_THAT(AddProbe(), IsOk());
+  // The test's own user, so that no group or world bit decides: the directory
+  // is its own and read-only for it (mode 0555), the other not.
+  uid_t uid = syscalls::getuid();
+  gid_t gid = syscalls::getegid();
+  ASSERT_THAT(MakeDirectory(dir_ + "/outputs"), IsOk());
+  ASSERT_THAT(syscalls::chmod(dir_ + "/outputs", kFrozenDirectoryMode), IsOk());
+  ASSERT_THAT(MakeDirectory(dir_ + "/coverage"), IsOk());
+  ASSERT_THAT(Write(dir_ + "/shard", ""), IsOk());
+  ASSERT_THAT(Write(dir_ + "/frozen-file", "", kReadOnlyMode), IsOk());
+  auto environment = TestEnvironment(dir_, runfiles_);
+  environment["TEST_UNDECLARED_OUTPUTS_DIR"] = dir_ + "/outputs";
+  environment["COVERAGE_DIR"] = dir_ + "/coverage";
+  environment["TEST_SHARD_STATUS_FILE"] = dir_ + "/shard";
+  environment["XML_OUTPUT_FILE"] = dir_ + "/frozen-file";
+  FakeOperations operations;
+  operations.run_for_real = false;
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({.argv = {workspace_ + "/probe", dir_ + "/report"},
+              .environment = environment,
+              .stage = true,
+              .credentials = ChildCredentials{.uid = uid, .gid = gid}},
+             operations));
+  int status = launched.wait_status;
+  // credentials: the launcher cannot drop to the same user as non-root here
+  // (setgroups), so the status is the child's refusal to start.
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_THAT(operations.chowned(),
+              ::testing::UnorderedElementsAre(dir_ + "/outputs",
+                                              dir_ + "/frozen-file"));
+}
+
+// The real file operations on files of the fake tree: what the staging does
+// when a link is not possible, and what the launcher does to the user's
+// directories.
+TEST_F(StageTest, TheRealCopyAndChownAndReadLinkMakeWhatTheyAreAskedAndFail) {
+  StageOperations real;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor from,
+                       real.Open(workspace_ + "/data.txt", O_RDONLY, 0));
+  std::string path = dir_ + "/copied";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor to,
+                       real.Open(path, O_WRONLY | O_CREAT | O_EXCL, kFileMode));
+  ASSERT_THAT(real.Copy(from, to), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(path));
+  EXPECT_EQ(text, "data");
+  ASSERT_OK_AND_ASSIGN(struct stat before,
+                       real.Stat(path, AT_SYMLINK_NOFOLLOW));
+  EXPECT_THAT(real.Chown(path, before.st_uid, before.st_gid), IsOk());
+  // A file that is no symlink has no target, and a descriptor that is no
+  // file's cannot be copied from.
+  EXPECT_FALSE(real.ReadLink(path).ok());
+  EXPECT_FALSE(real.Copy(FileDescriptor(), to).ok());
+  // And a file that is not open for writing cannot be copied to.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor again,
+                       real.Open(workspace_ + "/data.txt", O_RDONLY, 0));
+  EXPECT_FALSE(real.Copy(from, again).ok());
+}
+
+// What RunLauncher does when its first files cannot be had: the descriptor for
+// its signals is the first, the one it reads its arguments through the second,
+// and a file that is not there or cannot be read (a directory) is refused
+// too. The signals it blocks are unblocked again here: a launcher is a process
+// that only launches.
+class RunLauncherTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(before_, syscalls::getrlimit(RLIMIT_NOFILE));
+    // chosen: a limit well above the descriptors the test has open.
+    constexpr rlim_t kLimit = 64;
+    struct rlimit limit = before_;
+    limit.rlim_cur = kLimit;
+    ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, limit), IsOk());
+    // The table full, as far as the limit lets it be.
+    auto open_null = [] {
+      return BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+    };
+    for (absl::StatusOr<FileDescriptor> opened = open_null(); opened.ok();
+         opened = open_null()) {
+      filling_.push_back(*std::move(opened));
+    }
+  }
+  void TearDown() override {
+    filling_.clear();
+    ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, before_), IsOk());
+    sigset_t blocked;
+    sigemptyset(&blocked);
+    for (int signal : {SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2}) {
+      sigaddset(&blocked, signal);
+    }
+    EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, blocked), IsOk());
+  }
+
+  // Frees `count` descriptors of the filled table.
+  void Free(int count) {
+    for (int i = 0; i < count; ++i) filling_.pop_back();
+  }
+
+  struct rlimit before_ = {};
+  std::vector<FileDescriptor> filling_;
+};
+
+TEST_F(RunLauncherTest, NoDescriptorForTheSignalsIsAnError) {
+  EXPECT_FALSE(RunLauncher("/nonexistent/arguments", StageOperations()).ok());
+}
+
+TEST_F(RunLauncherTest, ArgumentsThatCannotBeReadAreAnError) {
+  Free(2);
+  EXPECT_FALSE(RunLauncher("/nonexistent/arguments", StageOperations()).ok());
+  EXPECT_FALSE(RunLauncher("/", StageOperations()).ok());
+}
+
+TEST_F(RunLauncherTest, AnEnvironmentThatCannotBeReadIsAnError) {
+  // chosen: the signals' descriptor and room for the files read after it.
+  constexpr int kRoom = 3;
+  Free(kRoom);
+  FakeOperations operations;
+  operations.fail_at = 1;
+  EXPECT_FALSE(RunLauncher("/proc/self/cmdline", operations).ok());
+  EXPECT_TRUE(operations.failed());
+}
+
+TEST_F(RunLauncherTest, NoDescriptorForTheArgumentsIsAnError) {
+  Free(1);
+  EXPECT_FALSE(RunLauncher("/proc/self/cmdline", StageOperations()).ok());
+}
+
+// Each argument ends with a NUL, and an empty one is an argument.
+TEST_F(StageTest, ArgumentsAreSplitAtEveryNulAndAnEmptyOneStays) {
+  struct Case {
+    std::string_view text;
+    std::vector<std::string> arguments;
+  };
+  for (const Case &c :
+       {Case{.text = "", .arguments = {}},
+        Case{.text = std::string_view("a\0b\0", 4), .arguments = {"a", "b"}},
+        Case{.text = std::string_view("a\0\0b\0", 5),
+             .arguments = {"a", "", "b"}},
+        Case{.text = std::string_view("a\0b", 3), .arguments = {"a", "b"}}}) {
+    ASSERT_THAT(Write(dir_ + "/arguments", c.text), IsOk());
+    EXPECT_THAT(ReadArguments(dir_ + "/arguments"),
+                ::absl_testing::IsOkAndHolds(c.arguments));
+  }
+  EXPECT_FALSE(ReadArguments(dir_ + "/not-there").ok());
+}
+
+// A removal that did not happen is said on standard error, and none is not.
+TEST(ReportCleanupTest, OnlyAFailedRemovalIsSaid) {
+  testing::internal::CaptureStderr();
+  ReportCleanup(absl::OkStatus());
+  EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+  testing::internal::CaptureStderr();
+  ReportCleanup(ErrnoToStatus(EIO, "unlink"));
+  EXPECT_THAT(testing::internal::GetCapturedStderr(),
+              StartsWith("stage: the staged tree stays: "));
+}
+
+TEST(CredentialsTest, OnlyRootRunsATestAsCisUser) {
+  constexpr uid_t kSomeone = 1000;
+  EXPECT_FALSE(CredentialsOf(kSomeone).has_value());
+  std::optional<ChildCredentials> root = CredentialsOf(0);
+  if (!root.has_value()) FAIL() << "root has no credentials";
+  EXPECT_EQ(root->uid, kCiUser.uid);
+  EXPECT_EQ(root->gid, kCiUser.gid);
+}
+
+TEST_F(StageTest, ARunfilesDirectoryOutsideBazelOutIsStagedWhereItWouldBe) {
+  std::string plain = dir_ + "/plain.runfiles";
+  ASSERT_THAT(MakeDirectory(plain), IsOk());
+  ASSERT_THAT(Write(plain + "/file", "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Staged staged,
+                       Stage(plain, parent(), StageOperations()));
+  EXPECT_THAT(staged.runfiles,
+              testing::EndsWith("/execroot/_main/bazel-out/k8-fastbuild/bin/"
+                                "plain.runfiles"));
+}
+
+// Every step of a staging, a removal and a launch fails in turn, once, each run
+// over a fresh parent. The failed step is an error of the run, whichever it
+// is, but for a link, which the staging goes round by copying (and counts as
+// copied); an error leaves no staged tree behind, unless it is the removal's;
+// and the sweep ends when the step that is to fail is no step any more.
+class SweepTest : public StageTest {
+ protected:
+  void SetUp() override {
+    StageTest::SetUp();
+    ASSERT_THAT(MakeDirectory(parent() + "/tmp"), IsOk());
+  }
+
+  // chosen: far above the number of steps of any scenario here; a bound that
+  // makes a sweep that does not end a failure and not a hang.
+  static constexpr int kSweepLimit = 100000;
+
+  // What a scenario gives back: its status, whether that is the removal of
+  // the tree failing, and how many files it copied.
+  struct Outcome {
+    absl::Status status;
+    bool cleanup_failed = false;
+    int copied = -1;  // -1: not counted by the scenario
+  };
+
+  template <typename Scenario>
+  void Sweep(Scenario scenario) {
+    for (int n = 1; n < kSweepLimit; ++n) {
+      FakeOperations operations;
+      operations.fail_at = n;
+      Outcome outcome = scenario(operations);
+      if (operations.failed() && operations.failed_step() == "link") {
+        EXPECT_THAT(outcome.status, IsOk());
+        if (outcome.copied >= 0) EXPECT_GT(outcome.copied, 0);
+      } else if (operations.failed()) {
+        EXPECT_FALSE(outcome.status.ok()) << operations.failed_step();
+        EXPECT_EQ(StatusToErrno(outcome.status), EIO)
+            << operations.failed_step();
+      }
+      if (!outcome.status.ok() && !outcome.cleanup_failed) {
+        EXPECT_THAT(Left(), ElementsAre("tmp")) << operations.failed_step();
+      }
+      RemoveAll(parent());
+      ASSERT_THAT(MakeDirectory(parent()), IsOk());
+      ASSERT_THAT(MakeDirectory(parent() + "/tmp"), IsOk());
+      if (!operations.failed()) return;
+    }
+    FAIL() << "the sweep did not end";
+  }
+
+  Outcome Staging(const FakeOperations &operations) {
+    absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
+    if (!staged.ok()) return {.status = staged.status()};
+    return {.status = absl::OkStatus(), .copied = staged->counts.copied};
+  }
+
+  static Outcome Launching(const absl::StatusOr<Launched> &launched) {
+    if (!launched.ok()) return {.status = launched.status()};
+    return {.status = launched->cleanup,
+            .cleanup_failed = !launched->cleanup.ok()};
+  }
+};
+
+TEST_F(SweepTest, AFailedStepOfAStagingByLinksIsAnErrorOrGoneRound) {
+  Sweep([&](FakeOperations &operations) { return Staging(operations); });
+}
+
+TEST_F(SweepTest, AFailedStepOfAStagingByCopiesIsAnError) {
+  Sweep([&](FakeOperations &operations) {
+    operations.no_link = true;
+    return Staging(operations);
+  });
+}
+
+TEST_F(SweepTest, AFailedStepOfARemovalIsAnError) {
+  Sweep([&](FakeOperations &operations) {
+    std::string top = dir_ + "/frozen";
+    EXPECT_THAT(MakeDirectory(top), IsOk());
+    EXPECT_THAT(MakeDirectory(top + "/inner"), IsOk());
+    EXPECT_THAT(Write(top + "/inner/file", "x"), IsOk());
+    Outcome outcome = {.status = RemoveTree(top, operations),
+                       .cleanup_failed = true};
+    RemoveAll(top);
+    return outcome;
+  });
+}
+
+// A launch of a staged test that is only asked for, with every variable that
+// names a place the test writes, and the user's rights over each altered so
+// that each is the user's to be made.
+class LaunchSweepTest : public SweepTest {
+ protected:
+  void SetUp() override {
+    SweepTest::SetUp();
+    for (std::string_view name :
+         {"outputs", "annotations", "coverage", "xml"}) {
+      ASSERT_THAT(MakeDirectory(absl::StrCat(dir_, "/", name)), IsOk());
+    }
+    for (std::string_view name : {"test.xml", "shard", "premature", "warnings",
+                                  "infrastructure", "logsplitter"}) {
+      ASSERT_THAT(Write(absl::StrCat(dir_, "/xml/", name), ""), IsOk());
+    }
+  }
+
+  // The paths of the fake tree that a variable of Environment names, and the
+  // directory of the files among them.
+  std::vector<std::string> Places() const {
+    std::vector<std::string> places = {dir_ + "/parent/tmp", dir_ + "/outputs",
+                                       dir_ + "/annotations",
+                                       dir_ + "/coverage", dir_ + "/xml"};
+    for (std::string_view name : {"test.xml", "shard", "premature", "warnings",
+                                  "infrastructure", "logsplitter"}) {
+      places.push_back(absl::StrCat(dir_, "/xml/", name));
+    }
+    return places;
+  }
+
+  absl::flat_hash_map<std::string, std::string> Environment() const {
+    auto environment = TestEnvironment(dir_, runfiles_);
+    environment["TEST_UNDECLARED_OUTPUTS_DIR"] = dir_ + "/outputs";
+    environment["TEST_UNDECLARED_OUTPUTS_ANNOTATIONS_DIR"] =
+        dir_ + "/annotations";
+    environment["COVERAGE_DIR"] = dir_ + "/coverage";
+    environment["XML_OUTPUT_FILE"] = dir_ + "/xml/test.xml";
+    environment["TEST_SHARD_STATUS_FILE"] = dir_ + "/xml/shard";
+    environment["TEST_PREMATURE_EXIT_FILE"] = dir_ + "/xml/premature";
+    environment["TEST_WARNINGS_OUTPUT_FILE"] = dir_ + "/xml/warnings";
+    environment["TEST_INFRASTRUCTURE_FAILURE_FILE"] =
+        dir_ + "/xml/infrastructure";
+    environment["TEST_LOGSPLITTER_OUTPUT_FILE"] = dir_ + "/xml/logsplitter";
+    return environment;
+  }
+
+  // The user, which no path of the fake tree belongs to: every directory and
+  // file in `patches` is another user's, with no group or world write.
+  static FakeOperations::Patch Foreign() {
+    return {.uid = syscalls::getuid() + 1,
+            .gid = syscalls::getegid() + 1,
+            .mode = kReadOnlyMode,
+            .device = 0};
+  }
+
+  Outcome Launching(FakeOperations &operations) {
+    operations.run_for_real = false;
+    for (const std::string &path : Places()) {
+      FakeOperations::Patch patch = Foreign();
+      absl::StatusOr<struct stat> st = StageOperations().Stat(path, 0);
+      EXPECT_THAT(st, IsOk());
+      patch.device = st.ok() ? st->st_dev : 0;
+      operations.patches[path] = patch;
+    }
+    // A stat above counts as a step; the sweep counts them with the rest.
+    return SweepTest::Launching(
+        Launch({.argv = {workspace_ + "/probe"},
+                .environment = Environment(),
+                .stage = true,
+                .credentials = ChildCredentials{.uid = syscalls::getuid(),
+                                                .gid = syscalls::getegid()}},
+               operations));
+  }
+};
+
+TEST_F(LaunchSweepTest, AFailedStepOfALaunchIsAnErrorOrTheRemovalsReport) {
+  Sweep([&](FakeOperations &operations) { return Launching(operations); });
+}
+
+TEST_F(LaunchSweepTest, EveryPlaceTheTestWritesIsMadeTheUsers) {
+  FakeOperations operations;
+  EXPECT_THAT(Launching(operations).status, IsOk());
+  EXPECT_THAT(operations.chowned(), ::testing::IsSupersetOf(Places()));
+}
+
+// A directory beside which to build that is not there is passed over, to the
+// first, which is where the copies go.
+TEST_F(LaunchSweepTest, ADirectoryThatIsNotThereIsNotWhereTheTreeIsBuilt) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  ASSERT_OK_AND_ASSIGN(struct stat tree, StageOperations().Stat(runfiles_, 0));
+  operations.patches[dir_ + "/parent"] = {
+      .uid = 0, .gid = 0, .mode = kFileMode, .device = tree.st_dev + 1};
+  auto environment = Environment();
+  environment["XML_OUTPUT_FILE"] = dir_ + "/not-there/test.xml";
+  ASSERT_THAT(
+      Launch({.argv = {"probe"}, .environment = environment, .stage = true},
+             operations),
+      IsOk());
+  EXPECT_THAT(operations.run().back(), StartsWith(dir_ + "/parent/stage."));
+}
+
+// A tree that cannot be removed does not change the test's own status: the
+// removal is the launch's report, and the status is the test's.
+TEST_F(LaunchSweepTest, ATreeThatCannotBeRemovedIsReportedNotTheTestsStatus) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  operations.fail_removal = true;
+  ASSERT_OK_AND_ASSIGN(
+      Launched launched,
+      Launch({.argv = {"probe"}, .environment = Environment(), .stage = true},
+             operations));
+  EXPECT_EQ(launched.wait_status, 0);
+  EXPECT_EQ(StatusToErrno(launched.cleanup), EIO);
+}
+
+TEST_F(LaunchSweepTest, AFailedRunOfAnUnstagedTestIsAnError) {
+  FakeOperations operations;
+  operations.fail_at = 1;
+  absl::StatusOr<Launched> status = Launch({.argv = {"probe"}}, operations);
+  ASSERT_FALSE(status.ok());
+  EXPECT_EQ(StatusToErrno(status.status()), EIO);
+}
+
+// The directory the tree is built beside: TEST_TMPDIR's own, unless that is on
+// another file system than the runfiles and the XML file's is not.
+TEST_F(LaunchSweepTest,
+       TheTreeIsBuiltBesideTheTemporaryDirectoryOnTheRunfilesDevice) {
+  FakeOperations operations;
+  operations.run_for_real = false;
+  ASSERT_OK_AND_ASSIGN(struct stat tree, StageOperations().Stat(runfiles_, 0));
+  LaunchRequest request = {
+      .argv = {"probe"}, .environment = Environment(), .stage = true};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  EXPECT_THAT(operations.run().back(), StartsWith(dir_ + "/parent/stage."));
+  // The temporary directory's parent is on another device: the XML file's.
+  operations.patches[dir_ + "/parent"] = {
+      .uid = 0, .gid = 0, .mode = kFileMode, .device = tree.st_dev + 1};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  EXPECT_THAT(operations.run().back(), StartsWith(dir_ + "/xml/stage."));
+  // Both are: the first is as good as any, copies being what the tree is of.
+  operations.patches[dir_ + "/xml"] = {
+      .uid = 0, .gid = 0, .mode = kFileMode, .device = tree.st_dev + 1};
+  ASSERT_THAT(Launch(request, operations), IsOk());
+  EXPECT_THAT(operations.run().back(), StartsWith(dir_ + "/parent/stage."));
+}
+
+// The user may write what is its own and writable for the owner, what is its
+// group's and writable for the group, and what is writable for all: only the
+// rest is made its own.
+TEST_F(LaunchSweepTest, WhatTheUserCanWriteByOwnerGroupOrWorldIsLeftAlone) {
+  // chosen: modes that differ in the one bit that matters in each case.
+  constexpr mode_t kOwnerWritable = 0700;
+  constexpr mode_t kOwnerReadOnly = 0500;
+  constexpr mode_t kGroupWritable = 0070;
+  constexpr mode_t kGroupReadOnly = 0050;
+  constexpr mode_t kWorldWritable = 0007;
+  constexpr mode_t kWorldReadOnly = 0005;
+  uid_t uid = syscalls::getuid();
+  gid_t gid = syscalls::getegid();
+  struct Case {
+    uid_t owner;
+    gid_t group;
+    mode_t mode;
+    bool made_the_users;
+  };
+  for (const Case &c : {Case{.owner = uid,
+                             .group = gid,
+                             .mode = kOwnerWritable,
+                             .made_the_users = false},
+                        Case{.owner = uid,
+                             .group = gid,
+                             .mode = kOwnerReadOnly,
+                             .made_the_users = true},
+                        Case{.owner = uid + 1,
+                             .group = gid,
+                             .mode = kGroupWritable,
+                             .made_the_users = false},
+                        Case{.owner = uid + 1,
+                             .group = gid,
+                             .mode = kGroupReadOnly,
+                             .made_the_users = true},
+                        Case{.owner = uid + 1,
+                             .group = gid + 1,
+                             .mode = kWorldWritable,
+                             .made_the_users = false},
+                        Case{.owner = uid + 1,
+                             .group = gid + 1,
+                             .mode = kWorldReadOnly,
+                             .made_the_users = true}}) {
+    FakeOperations operations;
+    operations.run_for_real = false;
+    operations.patches[dir_ + "/outputs"] = {
+        .uid = c.owner, .gid = c.group, .mode = c.mode, .device = 0};
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         StageOperations().Stat(dir_ + "/outputs", 0));
+    operations.patches[dir_ + "/outputs"].device = st.st_dev;
+    ASSERT_THAT(
+        Launch({.argv = {"probe"},
+                .environment = Environment(),
+                .stage = true,
+                .credentials = ChildCredentials{.uid = uid, .gid = gid}},
+               operations),
+        IsOk());
+    bool chowned = std::ranges::find(operations.chowned(), dir_ + "/outputs") !=
+                   operations.chowned().end();
+    EXPECT_EQ(chowned, c.made_the_users) << c.mode;
+  }
+}
+
+}  // namespace
+}  // namespace dcfs
