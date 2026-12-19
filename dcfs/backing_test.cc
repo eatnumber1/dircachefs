@@ -1374,6 +1374,22 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
+// A failed sync point forgets which dirty rows are durable, as a successful
+// one does (formal/dcfs_sync.tla's S2: SyncKeepsDurable is FALSE, failed
+// steps or not). Context::dirty.durable is memory, not the table: kept
+// across failures, it grows by every inode a phase 1 marks for as long as
+// the backing cannot be synced, with no bound (row F150).
+TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
+  ASSERT_THAT(ctx_.dirty.durable, Contains(file));
+  ASSERT_NO_FATAL_FAILURE(Stop());
+
+  ASSERT_THAT(SyncBacking(ctx_), Not(IsOk()));
+  EXPECT_THAT(ctx_.dirty.durable, testing::IsEmpty());
+}
+
 // --- The clone of SOURCE (CloneSource) -------------------------------------
 
 // What a caller's place is: its mount namespace's /proc inode, its root's
