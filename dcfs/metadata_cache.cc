@@ -21,6 +21,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
@@ -2104,7 +2105,9 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
       // inode that was not dirty must not become dirty), each with its
       // reason (nothing moved: the snapshot's is the row's), or atime-only
       // if only being open keeps it (see above).
-      absl::flat_hash_set<InodeId> put_back = kept;
+      // In inode order: a hash set's order follows the address the binary
+      // was loaded at, and the cache database's writes must not.
+      absl::btree_set<InodeId> put_back(kept.begin(), kept.end());
       put_back.insert(kept_open.begin(), kept_open.end());
       for (InodeId id : put_back) {
         if (!absl::c_binary_search(synced.dirty, id)) {

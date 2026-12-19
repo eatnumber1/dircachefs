@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/flat_hash_map.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/device_id.h"
@@ -48,13 +48,14 @@ class MountFds {
   void Erase(const DeviceId &id);
 
   // Every registered fd (still owned by *this, valid until the next Insert or
-  // Erase), in no particular order.
+  // Erase), in the order of their DeviceIds: a sync point's syncfs calls go
+  // in that order, whatever address the binary was loaded at.
   std::vector<const FileDescriptor *absl_nonnull> Fds() const;
 
   size_t size() const { return fds_.size(); }
 
  private:
-  absl::flat_hash_map<DeviceId, FileDescriptor> fds_;
+  absl::btree_map<DeviceId, FileDescriptor> fds_;
 };
 
 }  // namespace dcfs

@@ -26,8 +26,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -66,6 +68,38 @@
 namespace dcfs {
 
 namespace {
+
+// The keys of the hash table `table` (a set's elements, a map's keys), in
+// ascending order. Where a walk of the table writes the cache database or
+// calls the backing filesystem, it takes the keys from here: an absl hash
+// table is seeded with the address of a static (absl/hash/internal/hash.h,
+// MixingHashState::Seed, of `kSeed`), so its own order changes with ASLR and
+// with the binary's layout, and the order of those writes must not. A copy
+// and a sort per walk: the walks are a shutdown's and a sweep's, not a
+// request's.
+template <typename Table>
+std::vector<typename Table::key_type> SortedKeys(const Table &table) {
+  std::vector<typename Table::key_type> keys;
+  keys.reserve(table.size());
+  for (const auto &entry : table) {
+    if constexpr (requires { entry.first; }) {
+      keys.push_back(entry.first);
+    } else {
+      keys.push_back(entry);
+    }
+  }
+  absl::c_sort(keys);
+  return keys;
+}
+
+// Empties `table` one entry at a time in key order, so that the descriptors
+// its values hold are closed in that order: the last close of an unlinked
+// file evicts it, and that is the backing filesystem's metadata I/O (the
+// order of a hash table's own clear follows the address, as SortedKeys says).
+template <typename Table>
+void EraseInOrder(Table &table) {
+  for (const auto &key : SortedKeys(table)) table.erase(key);
+}
 
 // A refresh made only on the way out of a failed operation, whose own error
 // is what gets replied: a failure of it is logged here, where it is consumed
@@ -230,6 +264,12 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
 }
 
 DirCacheFS::~DirCacheFS() {
+  // The descriptors the tables hold, closed in key order (EraseInOrder). A
+  // Destroy that ran has emptied removed_ and pins_ already.
+  EraseInOrder(removed_);
+  EraseInOrder(pins_);
+  EraseInOrder(open_files_);
+  EraseInOrder(backing_files_);
   if (ctx_.open_for_write == &open_for_write_) ctx_.open_for_write = nullptr;
   if (ctx_.open_files == &open_files_held_) ctx_.open_files = nullptr;
   if (ctx_.adopted == &adopted_) ctx_.adopted = nullptr;
@@ -380,7 +420,8 @@ absl::Status DirCacheFS::Destroy() {
   // with none left forgets the held mounts.
   if (scan_ != nullptr) FinishScans();
   writers_left_ = !adopted_.empty();
-  for (const auto &[id, backing_file] : backing_files_) {
+  for (InodeId id : SortedKeys(backing_files_)) {
+    const BackingFile &backing_file = backing_files_.at(id);
     if (backing_file.writable_refs > 0) {
       writers_left_ = true;
       // Still open for writing, through the dead mount too: a phase 1 makes
@@ -409,6 +450,7 @@ absl::Status DirCacheFS::Destroy() {
   std::vector<InodeId> written;
   written.reserve(written_.entries());
   written_.ForEach([&](InodeId id, bool) { written.push_back(id); });
+  absl::c_sort(written);
   for (size_t i = 0; i < written.size(); i += kBatch) {
     ReconcileWritten(std::span<const InodeId>(written).subspan(
         i, std::min(kBatch, written.size() - i)));
@@ -417,7 +459,7 @@ absl::Status DirCacheFS::Destroy() {
   // writers above, and they keep the held mounts for the next start. After
   // the reconciliation, which then keeps an adopted file's attributes
   // unknown (it is still in open_for_write_: WriteAttrs).
-  for (int64_t id : adopted_) {
+  for (int64_t id : SortedKeys(adopted_)) {
     auto own = backing_files_.find(id);
     if (own != backing_files_.end() && own->second.writable_refs > 0) continue;
     if (absl::Status begun = DestroyPhase1(id); !begun.ok()) {
@@ -431,9 +473,9 @@ absl::Status DirCacheFS::Destroy() {
   adopted_.clear();
   adopted_watch_.clear();
   watched_.clear();
-  removed_.clear();
+  EraseInOrder(removed_);
   lookups_.clear();
-  pins_.clear();
+  EraseInOrder(pins_);
   placeholders_.clear();
   bad_time_warned_.clear();
   written_.Clear();
@@ -459,7 +501,8 @@ absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
   // On this thread: dcfs serves nothing yet, so nobody waits for it.
   ASSIGN_OR_RETURN(std::vector<DeadHolder> holders,
                    FindDeadHolders(proc, mounts));
-  absl::flat_hash_set<InodeId> found;
+  // In inode order, as SortedKeys says why: each is a phase 1 and a watch.
+  absl::btree_set<InodeId> found;
   for (const DeadHolder &holder : holders) {
     InodeId id = static_cast<InodeId>(holder.node.nodeid);
     if (found.contains(id)) continue;
@@ -599,7 +642,7 @@ void DirCacheFS::EndUnheld(
     held.insert(static_cast<InodeId>(holder.node.nodeid));
   }
   std::vector<InodeId> ended;
-  for (int64_t id : adopted_) {
+  for (int64_t id : SortedKeys(adopted_)) {
     if (held.contains(id) || !closed.Has(id)) continue;
     ended.push_back(id);
   }
@@ -1021,12 +1064,11 @@ void DirCacheFS::SweepPins() {
   }
   if (*dropped == rows_dropped_at_sweep_) return;
   bool all_checked = true;
-  for (auto pin = pins_.begin(); pin != pins_.end();) {
-    InodeId id = pin->first;
+  for (InodeId id : SortedKeys(pins_)) {
+    auto pin = pins_.find(id);
     if (absl::StatusOr<SubvolumeRow> row = GetSubvolume(ctx_, id);
         row.ok() || !absl::IsNotFound(row.status())) {
       all_checked = all_checked && row.ok();  // unreadable: ask again
-      ++pin;
       continue;
     }
     absl::StatusOr<bool> gone = PinGone(ctx_, pin->second.handle);
@@ -1038,10 +1080,9 @@ void DirCacheFS::SweepPins() {
     // A live subvolume's pin without a row stays, and is asked about again
     // at the next sweep: the subvolume may be deleted meanwhile.
     if (gone.value_or(false)) {
-      pins_.erase(pin++);
+      pins_.erase(pin);
     } else {
       all_checked = false;
-      ++pin;
     }
   }
   if (all_checked) rows_dropped_at_sweep_ = *dropped;

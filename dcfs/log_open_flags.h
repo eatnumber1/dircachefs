@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 
@@ -19,15 +19,16 @@ namespace dcfs {
 //
 //   LOG(INFO) << "opening with " << LogOpenFlags(flags);
 //
-// The names come out in no particular order. AbslStringify is a hidden
-// friend (docs/style.md 1.2): defined in the class, found by ADL.
+// The names come out in the order of the flags' values (not a hash table's,
+// whose order follows the address the binary was loaded at). AbslStringify is
+// a hidden friend (docs/style.md 1.2): defined in the class, found by ADL.
 class LogOpenFlags {
  public:
   explicit LogOpenFlags(int flags) : flags_(flags) {}
 
   template <typename Sink>
   friend void AbslStringify(Sink &sink, const LogOpenFlags &l) {
-    static const absl::flat_hash_map<int, const std::string> kFlagsToNames{
+    static const absl::btree_map<int, std::string> kFlagsToNames{
 #define F(n) {n, #n}
 #ifdef O_ACCMODE
         F(O_ACCMODE),

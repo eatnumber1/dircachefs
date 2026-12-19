@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -29,6 +30,11 @@ struct DeviceId {
   }
   friend bool operator!=(const DeviceId &a, const DeviceId &b) {
     return !(a == b);
+  }
+  // By the uuid bytes, then the subvolume id: the order MountFds walks its
+  // descriptors in.
+  friend bool operator<(const DeviceId &a, const DeviceId &b) {
+    return std::tie(a.uuid, a.subvol_id) < std::tie(b.uuid, b.subvol_id);
   }
 
   template <typename H>

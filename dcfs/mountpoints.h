@@ -2,14 +2,14 @@
 #ifndef DCFS_MOUNTPOINTS_H_
 #define DCFS_MOUNTPOINTS_H_
 
+#include <linux/stat.h>
+
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 
-#include <linux/stat.h>
-
-#include "absl/container/flat_hash_map.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
@@ -28,9 +28,12 @@ struct MountpointOnBacking {
   struct statx stx = {};
 };
 
-// What CheckMountpointsOnBacking found, by name.
+// What CheckMountpointsOnBacking found, by name: ordered, so that
+// NoteMountpointsInCache's cache writes go in the order of the names, not of
+// a hash seed (an absl hash table is seeded with an address, and so follows
+// ASLR).
 using MountpointsOnBacking =
-    absl::flat_hash_map<std::string, std::optional<MountpointOnBacking>>;
+    absl::btree_map<std::string, std::optional<MountpointOnBacking>>;
 
 // dcfs.mountpoints' names (HelperOptions::mountpoints), before the cache is
 // read: each must be a directory of SOURCE's root on the backing, which a
