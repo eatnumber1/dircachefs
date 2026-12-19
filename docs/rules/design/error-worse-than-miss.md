@@ -31,10 +31,27 @@ if dcfs's cache fails to become durable is the correct choice."
 (A reading, 2026-11-17, not russ's words:)
 - When dcfs cannot cache what the backing filesystem reported (a value it
   cannot store, or a refresh it cannot record), it serves the backing's
-  answer uncached: it commits nothing of what it could not cache, sets every
-  cache timeout its reply carries to 0 (the attribute timeout, and on an entry
-  reply the entry timeout too), and logs a WARNING, at most one such
-  warning per minute for the whole daemon (one limit shared by every case).
+  answer uncached: it commits nothing of what it could not cache, sets the
+  attribute timeout its reply carries to 0, and logs a WARNING (an ERROR
+  where the cause is the cache's own failure to record), at most one such
+  line per minute for the whole daemon (one limit shared by every case:
+  `DirCacheFS::MayWarnUncached`).
+- An entry reply's entry timeout stays dcfs's usual one, forever
+  (`dir_cache_fs.cc:kKernelCacheTimeout`): what dcfs could not cache is
+  attributes, and the entry timeout covers the name's binding to the
+  nodeid, which is the backing's at the reply. When it expires the kernel
+  asks only whether the name still leads to the same nodeid and generation
+  (fs/fuse/dir.c:fuse_dentry_revalidate (Linux v6.18.68)). dcfs drops what
+  it changes from the kernel's caches before it replies ([the kernel's
+  cache timeouts](/docs/design.md#the-kernels-cache-timeouts)), so apart
+  from a change made outside dcfs, which dcfs does not support, one case
+  alone changes that answer: a link of a removed file the kernel still
+  holds (an `O_TMPFILE` file) whose record failed (`DirCacheFS::LinkRemoved`)
+  leaves the object with no row, so a lookup of the name after the kernel
+  has dropped its dentry records the object again under a second nodeid
+  (row F1632). A zero entry timeout would only bring that lookup sooner;
+  anywhere else it costs a LOOKUP at every walk of the name and catches
+  nothing.
 - dcfs fails a request only where the backing failed it, where answering
   success would let the cache later serve something wrong, or where dcfs
   has no correct answer to give. A failed durable point is the second
