@@ -33,6 +33,7 @@
 
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -56,6 +57,7 @@ using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // chosen: the usual modes, rw-r--r-- and rwxr-xr-x.
@@ -72,6 +74,9 @@ constexpr mode_t kFrozenDirectoryMode = 0555;
 // The files of the fake tree that are files (data.txt, tool, inner.txt and
 // elsewhere/file.txt), and the exit code the probe is asked for.
 constexpr int kFiles = 4;
+// The symlinks of the fake tree that reach nothing: dangling, selfloop and
+// throughfile.
+constexpr int kUnreachableLinks = 3;
 constexpr int kProbeExit = 5;
 // "stage." and the six characters mkdtemp adds: what a root's name has beside
 // its padding.
@@ -90,7 +95,8 @@ absl::Status Write(const std::string &path, std::string_view text,
 
 // A directory of the test's own, with a fake runfiles tree in it:
 //   <dir>/bazel-out/k8-fastbuild/bin/pkg/t.runfiles/_main/{data.txt, tool,
-//   sub/inner.txt, linked -> <dir>/elsewhere, dangling -> nowhere}
+//   sub/inner.txt, linked -> <dir>/elsewhere, dangling -> nowhere,
+//   selfloop -> selfloop, throughfile -> data.txt/inside}
 // and, in <dir>/elsewhere, file.txt.
 class StageTest : public ::testing::Test {
  protected:
@@ -115,6 +121,11 @@ class StageTest : public ::testing::Test {
     ASSERT_THAT(syscalls::symlink(dir_ + "/elsewhere", workspace_ + "/linked"),
                 IsOk());
     ASSERT_THAT(syscalls::symlink("nowhere", workspace_ + "/dangling"), IsOk());
+    ASSERT_THAT(syscalls::symlink("selfloop", workspace_ + "/selfloop"),
+                IsOk());
+    ASSERT_THAT(
+        syscalls::symlink("data.txt/inside", workspace_ + "/throughfile"),
+        IsOk());
   }
   void TearDown() override { RemoveAll(dir_); }
 
@@ -152,12 +163,25 @@ class FakeOperations : public StageOperations {
   int copy_error = 0;         // the second copy fails with this errno
   bool run_for_real = true;   // else Run answers exit status 0
   bool fail_removal = false;  // every unlink fails with EIO
+  bool fail_chmod = false;    // every chmod of a path fails with EIO
+  bool fail_run = false;      // Run fails with EAGAIN, as a fork may
   std::map<std::string, Patch> patches;
+  // The directory of this name, when opened, shows another owner (else another
+  // device) to StatOpen: one that was moved in from elsewhere.
+  std::string foreign_name;
+  bool foreign_owner = false;
+  // Called with the path of each file examined, after it was: a test's way to
+  // change what was just seen, as another process could.
+  mutable absl::AnyInvocable<void(std::string_view)> after_stat;
 
   // Whether the failing call has happened.
   bool failed() const { return failed_; }
   // The name of the step that failed ("link", "stat", ...).
   const std::string &failed_step() const { return failed_step_; }
+  // The names StatAt was asked of, in order.
+  const std::vector<std::string> &examined() const { return examined_; }
+  // Which chmod, counting from 1, was the one that failed (0: none did).
+  int failed_chmod() const { return failed_chmod_; }
   const std::vector<std::string> &chowned() const { return chowned_; }
   const std::vector<std::string> &run() const { return run_; }
 
@@ -225,7 +249,10 @@ class FakeOperations : public StageOperations {
     return StageOperations::SetMode(file, mode);
   }
   absl::Status SetModeOf(std::string_view path, mode_t mode) const override {
-    if (Fails("chmod")) return ErrnoToStatus(EIO, "chmod");
+    bool injected = Fails("chmod");
+    ++chmods_;
+    if (injected) failed_chmod_ = chmods_;
+    if (injected || fail_chmod) return ErrnoToStatus(EIO, "chmod");
     return StageOperations::SetModeOf(path, mode);
   }
   absl::Status Chown(std::string_view path, uid_t, gid_t) const override {
@@ -233,9 +260,55 @@ class FakeOperations : public StageOperations {
     chowned_.emplace_back(path);
     return absl::OkStatus();
   }
-  absl::Status Remove(std::string_view path, int flags) const override {
+  absl::StatusOr<FileDescriptor> OpenDirectory(
+      DirFd parent, std::string_view name) const override {
+    if (Fails("opendir")) return ErrnoToStatus(EIO, "opendir");
+    ASSIGN_OR_RETURN(FileDescriptor dir,
+                     StageOperations::OpenDirectory(parent, name));
+    if (name == foreign_name) {
+      ASSIGN_OR_RETURN(struct stat st, StageOperations::StatOpen(dir));
+      foreign_inode_ = st.st_ino;
+    }
+    return dir;
+  }
+  absl::StatusOr<struct stat> StatOpen(
+      const FileDescriptor &dir) const override {
+    if (Fails("fstat")) return ErrnoToStatus(EIO, "fstat");
+    ASSIGN_OR_RETURN(struct stat st, StageOperations::StatOpen(dir));
+    if (st.st_ino == foreign_inode_) {
+      if (foreign_owner) {
+        st.st_uid += 1;
+      } else {
+        st.st_dev += 1;
+      }
+    }
+    return st;
+  }
+  absl::StatusOr<struct stat> StatAt(DirFd parent,
+                                     std::string_view name) const override {
+    if (Fails("statat")) return ErrnoToStatus(EIO, "statat");
+    ASSIGN_OR_RETURN(struct stat st, StageOperations::StatAt(parent, name));
+    examined_.emplace_back(name);
+    if (after_stat) after_stat(name);
+    return st;
+  }
+  absl::StatusOr<std::vector<std::string>> ListOpen(
+      const FileDescriptor &dir) const override {
+    if (Fails("listopen")) return ErrnoToStatus(EIO, "listopen");
+    return StageOperations::ListOpen(dir);
+  }
+  absl::Status SetDirectoryMode(const FileDescriptor &dir,
+                                mode_t mode) const override {
+    bool injected = Fails("chmod");
+    ++chmods_;
+    if (injected) failed_chmod_ = chmods_;
+    if (injected || fail_chmod) return ErrnoToStatus(EIO, "chmod");
+    return StageOperations::SetDirectoryMode(dir, mode);
+  }
+  absl::Status RemoveAt(DirFd parent, std::string_view name,
+                        int flags) const override {
     if (Fails("unlink") || fail_removal) return ErrnoToStatus(EIO, "unlink");
-    return StageOperations::Remove(path, flags);
+    return StageOperations::RemoveAt(parent, name, flags);
   }
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> Environment()
       const override {
@@ -246,6 +319,7 @@ class FakeOperations : public StageOperations {
                                  std::span<const std::string> argv,
                                  const ProgramSetting &setting) const override {
     if (Fails("run")) return ErrnoToStatus(EIO, "run");
+    if (fail_run) return ErrnoToStatus(EAGAIN, "run");
     run_.emplace_back(setting.directory.empty() ? path : setting.directory);
     if (run_for_real) return StageOperations::Run(path, argv, setting);
     return ProgramRun{};
@@ -264,6 +338,10 @@ class FakeOperations : public StageOperations {
   mutable bool failed_ = false;
   mutable std::string failed_step_;
   mutable int copies_ = 0;
+  mutable ino_t foreign_inode_ = 0;
+  mutable std::vector<std::string> examined_;
+  mutable int chmods_ = 0;
+  mutable int failed_chmod_ = 0;
   mutable std::vector<std::string> chowned_;
   mutable std::vector<std::string> run_;
 };
@@ -294,6 +372,25 @@ TEST_F(StageTest, EachFileIsAnAbsoluteLinkToAHardLinkOfTheFile) {
   EXPECT_EQ(staged.counts.linked, kFiles);
 }
 
+// CI's sandbox is made by the user that runs the test (measured, F1612), so a
+// test may write in the directories of its runfiles tree, the one it runs in
+// included; the store's directories and files are not the test's.
+TEST_F(StageTest, EachDirectoryOfTheFarmIsTheOwnersAndNothingElseIs) {
+  FakeOperations operations;
+  ASSERT_OK_AND_ASSIGN(
+      Staged staged,
+      Stage(runfiles_, parent(), operations,
+            ChildCredentials{.uid = kCiUser.uid, .gid = kCiUser.gid}));
+  EXPECT_THAT(
+      operations.chowned(),
+      ::testing::UnorderedElementsAre(
+          staged.runfiles, staged.runfiles + "/_main",
+          staged.runfiles + "/_main/sub", staged.runfiles + "/_main/linked"));
+  FakeOperations unowned;
+  ASSERT_THAT(Stage(runfiles_, parent(), unowned, std::nullopt), IsOk());
+  EXPECT_THAT(unowned.chowned(), IsEmpty());
+}
+
 TEST_F(StageTest, ASymlinkToADirectoryIsADirectoryOfTheFarm) {
   ASSERT_OK_AND_ASSIGN(Staged staged,
                        Stage(runfiles_, parent(), StageOperations()));
@@ -308,16 +405,24 @@ TEST_F(StageTest, ASymlinkToADirectoryIsADirectoryOfTheFarm) {
   EXPECT_EQ(text, "far");
 }
 
-TEST_F(StageTest, ADanglingSymlinkStaysAsItWas) {
+// A link to nothing, to itself (ELOOP) and through a file (ENOTDIR) is a link
+// whose target cannot be reached; each stays as it was.
+TEST_F(StageTest, ASymlinkThatReachesNothingStaysAsItWas) {
   ASSERT_OK_AND_ASSIGN(Staged staged,
                        Stage(runfiles_, parent(), StageOperations()));
-  absl::FixedArray<char> target(PATH_MAX);
-  ASSERT_OK_AND_ASSIGN(
-      size_t size,
-      BackingReadlinkat(DirFd::Cwd(), staged.runfiles + "/_main/dangling",
-                        target.data(), target.size()));
-  EXPECT_EQ(std::string(target.data(), size), "nowhere");
-  EXPECT_EQ(staged.counts.symlinks, 1);
+  for (const auto &[name, where] :
+       {std::pair<std::string_view, std::string_view>{"dangling", "nowhere"},
+        {"selfloop", "selfloop"},
+        {"throughfile", "data.txt/inside"}}) {
+    absl::FixedArray<char> target(PATH_MAX);
+    ASSERT_OK_AND_ASSIGN(
+        size_t size,
+        BackingReadlinkat(DirFd::Cwd(),
+                          absl::StrCat(staged.runfiles, "/_main/", name),
+                          target.data(), target.size()));
+    EXPECT_EQ(std::string(target.data(), size), where) << name;
+  }
+  EXPECT_EQ(staged.counts.symlinks, kUnreachableLinks);
 }
 
 TEST_F(StageTest, ASymlinkBackToAnAncestorIsRefusedAndLeavesNothing) {
@@ -408,6 +513,46 @@ TEST_F(StageTest, ACopyThatFailsMidwayLeavesNothingBehind) {
   EXPECT_THAT(Left(), IsEmpty());
 }
 
+// A tree that cannot be built and cannot be removed either says both: the
+// step that failed, and that the tree stays.
+TEST_F(StageTest, AStagingThatFailsAndCannotBeRemovedSaysTheTreeStays) {
+  FakeOperations operations;
+  operations.no_link = true;
+  operations.copy_error = ENOSPC;
+  operations.fail_removal = true;
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
+  ASSERT_FALSE(staged.ok());
+  EXPECT_EQ(StatusToErrno(staged.status()), ENOSPC);
+  EXPECT_THAT(staged.status().ToString(), HasSubstr("the staged tree stays"));
+  EXPECT_THAT(Left(), ::testing::SizeIs(1));
+}
+
+// The same for the root's own mode, the first step after the root is made.
+TEST_F(StageTest, ARootWhoseModeCannotBeSetAndCannotBeRemovedSaysSo) {
+  FakeOperations operations;
+  operations.fail_chmod = true;
+  operations.fail_removal = true;
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
+  ASSERT_FALSE(staged.ok());
+  EXPECT_THAT(staged.status().ToString(), HasSubstr("chmod"));
+  EXPECT_THAT(staged.status().ToString(), HasSubstr("the staged tree stays"));
+}
+
+// A mode that cannot be set on a directory of ours matters only if the
+// removal then fails: the tree is gone, and nothing is said of it.
+TEST_F(StageTest, AModeThatCannotBeSetDoesNotKeepATreeThatIsRemoved) {
+  FakeOperations operations;
+  operations.fail_chmod = true;
+  absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
+  ASSERT_FALSE(staged.ok());
+  EXPECT_THAT(staged.status().ToString(), Not(HasSubstr("stays")));
+  EXPECT_THAT(Left(), IsEmpty());
+  ASSERT_THAT(MakeDirectory(dir_ + "/plain"), IsOk());
+  EXPECT_THAT(RemoveTree(dir_ + "/plain", operations), IsOk());
+  EXPECT_FALSE(
+      BackingFstatat(DirFd::Cwd(), dir_ + "/plain", AT_SYMLINK_NOFOLLOW).ok());
+}
+
 TEST_F(StageTest, ATreeWithReadOnlyDirectoriesIsRemoved) {
   std::string top = dir_ + "/frozen";
   ASSERT_THAT(MakeDirectory(top), IsOk());
@@ -417,6 +562,141 @@ TEST_F(StageTest, ATreeWithReadOnlyDirectoriesIsRemoved) {
   ASSERT_THAT(syscalls::chmod(top, kFrozenDirectoryMode), IsOk());
   EXPECT_THAT(RemoveTree(top, StageOperations()), IsOk());
   EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok());
+}
+
+// A directory that another process replaces by a symlink after it was seen to
+// be a directory is not followed: what the symlink points to is untouched, and
+// the symlink is what is removed.
+TEST_F(StageTest, ADirectoryReplacedByASymlinkWhileRemovingIsNotFollowed) {
+  constexpr mode_t kVictimMode = kReadOnlyMode;
+  std::string tree = dir_ + "/doomed";
+  std::string victim = dir_ + "/victim";
+  ASSERT_THAT(MakeDirectory(tree), IsOk());
+  ASSERT_THAT(MakeDirectory(tree + "/swapped"), IsOk());
+  ASSERT_THAT(MakeDirectory(victim), IsOk());
+  ASSERT_THAT(Write(victim + "/file", "keep", kVictimMode), IsOk());
+  ASSERT_THAT(syscalls::chmod(victim, kFrozenDirectoryMode), IsOk());
+  FakeOperations operations;
+  operations.after_stat = [&](std::string_view name) {
+    // Once: after the swap, the entry is a symlink and no longer a directory.
+    absl::StatusOr<struct stat> now =
+        BackingFstatat(DirFd::Cwd(), tree + "/swapped", AT_SYMLINK_NOFOLLOW);
+    if (name != "swapped" || !now.ok() || !S_ISDIR(now->st_mode)) return;
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), tree + "/swapped", AT_REMOVEDIR),
+                IsOk());
+    EXPECT_THAT(syscalls::symlink(victim, tree + "/swapped"), IsOk());
+  };
+  EXPECT_THAT(RemoveTree(tree, operations), IsOk());
+  EXPECT_THAT(operations.examined(), ::testing::Contains("swapped"));
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree, AT_SYMLINK_NOFOLLOW).ok());
+  ASSERT_OK_AND_ASSIGN(struct stat dir, BackingFstatat(DirFd::Cwd(), victim));
+  EXPECT_EQ(dir.st_mode & kModeBits, kFrozenDirectoryMode);
+  ASSERT_OK_AND_ASSIGN(struct stat file,
+                       BackingFstatat(DirFd::Cwd(), victim + "/file"));
+  EXPECT_EQ(file.st_mode & kModeBits, kVictimMode);
+  ASSERT_THAT(syscalls::chmod(victim, kExecutableMode), IsOk());
+}
+
+// A directory that is not the tree's own (it was moved in from another
+// device, or is another user's) is not entered, not changed and not emptied:
+// it is reported, and what is around it goes.
+TEST_F(StageTest, ADirectoryThatIsNotTheTreesOwnIsLeftAloneAndReported) {
+  for (bool owner : {false, true}) {
+    std::string tree = dir_ + "/doomed";
+    std::string foreign = tree + "/foreign";
+    ASSERT_THAT(MakeDirectory(tree), IsOk());
+    ASSERT_THAT(MakeDirectory(foreign), IsOk());
+    ASSERT_THAT(Write(tree + "/own", "x"), IsOk());
+    ASSERT_THAT(Write(foreign + "/kept", "keep", kReadOnlyMode), IsOk());
+    ASSERT_THAT(syscalls::chmod(foreign, kFrozenDirectoryMode), IsOk());
+    FakeOperations operations;
+    operations.foreign_name = "foreign";
+    operations.foreign_owner = owner;
+    absl::Status removed = RemoveTree(tree, operations);
+    EXPECT_FALSE(removed.ok()) << owner;
+    EXPECT_THAT(removed.ToString(), HasSubstr("foreign")) << owner;
+    EXPECT_THAT(removed.ToString(), HasSubstr("is not the staged tree's"))
+        << owner;
+    ASSERT_OK_AND_ASSIGN(struct stat dir,
+                         BackingFstatat(DirFd::Cwd(), foreign));
+    EXPECT_EQ(dir.st_mode & kModeBits, kFrozenDirectoryMode) << owner;
+    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), foreign + "/kept"), IsOk())
+        << owner;
+    EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree + "/own").ok()) << owner;
+    ASSERT_THAT(syscalls::chmod(foreign, kExecutableMode), IsOk());
+    RemoveAll(tree);
+  }
+}
+
+// The staged user's own directories are the tree's too.
+TEST_F(StageTest, ADirectoryOfTheStagedUserIsTheTreesOwn) {
+  std::string tree = dir_ + "/doomed";
+  ASSERT_THAT(MakeDirectory(tree), IsOk());
+  ASSERT_THAT(MakeDirectory(tree + "/theirs"), IsOk());
+  FakeOperations operations;
+  operations.foreign_name = "theirs";
+  operations.foreign_owner = true;
+  EXPECT_THAT(RemoveTree(tree, operations,
+                         ChildCredentials{.uid = syscalls::getuid() + 1,
+                                          .gid = syscalls::getegid()}),
+              IsOk());
+}
+
+// And one replaced by a file is removed as a file.
+TEST_F(StageTest, ADirectoryReplacedByAFileWhileRemovingIsRemovedAsAFile) {
+  std::string tree = dir_ + "/doomed";
+  ASSERT_THAT(MakeDirectory(tree), IsOk());
+  ASSERT_THAT(MakeDirectory(tree + "/swapped"), IsOk());
+  FakeOperations operations;
+  operations.after_stat = [&](std::string_view name) {
+    absl::StatusOr<struct stat> now =
+        BackingFstatat(DirFd::Cwd(), tree + "/swapped", AT_SYMLINK_NOFOLLOW);
+    if (name != "swapped" || !now.ok() || !S_ISDIR(now->st_mode)) return;
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), tree + "/swapped", AT_REMOVEDIR),
+                IsOk());
+    EXPECT_THAT(Write(tree + "/swapped", "file"), IsOk());
+  };
+  EXPECT_THAT(RemoveTree(tree, operations), IsOk());
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), tree, AT_SYMLINK_NOFOLLOW).ok());
+}
+
+// Directories nested by name, one below the other, each held open only to
+// make the next: `depth` of them, with names of `width` bytes.
+absl::Status Nest(const std::string &top, int depth, size_t width) {
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), top, O_RDONLY | O_DIRECTORY));
+  for (int level = 0; level < depth; ++level) {
+    std::string name(width, 'd');
+    RETURN_IF_ERROR(BackingMkdirat(DirFd(at), name, kExecutableMode));
+    ASSIGN_OR_RETURN(at,
+                     BackingOpenat(DirFd(at), name, O_RDONLY | O_DIRECTORY));
+  }
+  return absl::OkStatus();
+}
+
+// A tree nested deeper than a path may be long is removed, as the removal
+// holds no path: names of 255 bytes, twenty of them, are over PATH_MAX.
+TEST_F(StageTest, ATreeDeeperThanAPathMayBeIsRemoved) {
+  constexpr int kLevels = 20;
+  constexpr size_t kNameBytes = 255;
+  std::string top = dir_ + "/deep";
+  ASSERT_THAT(MakeDirectory(top), IsOk());
+  ASSERT_THAT(Nest(top, kLevels, kNameBytes), IsOk());
+  ASSERT_GT(kLevels * (kNameBytes + 1), static_cast<size_t>(PATH_MAX));
+  EXPECT_THAT(RemoveTree(top, StageOperations()), IsOk());
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok());
+}
+
+// What a test could nest without end is not followed without end: a tree
+// deeper than kMaxRemovalDepth stays, with the reason.
+TEST_F(StageTest, ATreeNestedWithoutEndIsNotFollowedWithoutEnd) {
+  std::string top = dir_ + "/endless";
+  ASSERT_THAT(MakeDirectory(top), IsOk());
+  ASSERT_THAT(Nest(top, kMaxRemovalDepth + 1, 1), IsOk());
+  absl::Status removed = RemoveTree(top, StageOperations());
+  EXPECT_FALSE(removed.ok());
+  EXPECT_THAT(removed.ToString(), HasSubstr("nested more than"));
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW), IsOk());
 }
 
 TEST_F(StageTest, RemovingWhatIsNotThereFails) {
@@ -470,7 +750,9 @@ TEST_F(LaunchTest, WithoutStagingTheTestJustRuns) {
   ASSERT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), kProbeExit);
   ASSERT_OK_AND_ASSIGN(std::string staged, Reported(report, "staged"));
-  EXPECT_EQ(staged, "");
+  // The test may itself run staged (under the launcher): the test it runs
+  // unstaged has only what it inherits, and sets nothing.
+  EXPECT_EQ(staged, TestVariable(kStagedVariable).value_or(""));
 }
 
 TEST_F(LaunchTest, AStagedTestRunsInTheFarmWithItsVariablesRepointed) {
@@ -595,9 +877,20 @@ TEST_F(LaunchTest, OnlyWhatTheUserCannotWriteIsMadeTheUsers) {
   // credentials: the launcher cannot drop to the same user as non-root here
   // (setgroups), so the status is the child's refusal to start.
   EXPECT_TRUE(WIFEXITED(status));
-  EXPECT_THAT(operations.chowned(),
-              ::testing::UnorderedElementsAre(dir_ + "/outputs",
-                                              dir_ + "/frozen-file"));
+  // The staged tree's farm directories are the user's too (the entries below
+  // the tree's root); the rest is exactly what the user could not write.
+  std::vector<std::string> outside;
+  size_t inside = 0;
+  for (const std::string &path : operations.chowned()) {
+    if (path.starts_with(parent() + "/stage.")) {
+      ++inside;
+    } else {
+      outside.push_back(path);
+    }
+  }
+  EXPECT_GT(inside, 0u);
+  EXPECT_THAT(outside, ::testing::UnorderedElementsAre(dir_ + "/outputs",
+                                                       dir_ + "/frozen-file"));
 }
 
 // The real file operations on files of the fake tree: what the staging does
@@ -616,6 +909,8 @@ TEST_F(StageTest, TheRealCopyAndChownAndReadLinkMakeWhatTheyAreAskedAndFail) {
   ASSERT_OK_AND_ASSIGN(struct stat before,
                        real.Stat(path, AT_SYMLINK_NOFOLLOW));
   EXPECT_THAT(real.Chown(path, before.st_uid, before.st_gid), IsOk());
+  // A descriptor that is no directory's has no entries to list.
+  EXPECT_FALSE(real.ListOpen(from).ok());
   // A file that is no symlink has no target, and a descriptor that is no
   // file's cannot be copied from.
   EXPECT_FALSE(real.ReadLink(path).ok());
@@ -670,7 +965,10 @@ class RunLauncherTest : public ::testing::Test {
 };
 
 TEST_F(RunLauncherTest, NoDescriptorForTheSignalsIsAnError) {
-  EXPECT_FALSE(RunLauncher("/nonexistent/arguments", StageOperations()).ok());
+  absl::StatusOr<int> status =
+      RunLauncher("/nonexistent/arguments", StageOperations());
+  ASSERT_FALSE(status.ok());
+  EXPECT_THAT(status.status().ToString(), HasSubstr("signalfd"));
 }
 
 TEST_F(RunLauncherTest, ArgumentsThatCannotBeReadAreAnError) {
@@ -766,6 +1064,10 @@ class SweepTest : public StageTest {
     absl::Status status;
     bool cleanup_failed = false;
     int copied = -1;  // -1: not counted by the scenario
+    // How many of the scenario's first chmods are of a tree it is building
+    // (the root's mode): one that fails is the run's error. A later one is a
+    // removal's, which goes on without it.
+    int building_modes = 0;
   };
 
   template <typename Scenario>
@@ -777,6 +1079,13 @@ class SweepTest : public StageTest {
       if (operations.failed() && operations.failed_step() == "link") {
         EXPECT_THAT(outcome.status, IsOk());
         if (outcome.copied >= 0) EXPECT_GT(outcome.copied, 0);
+      } else if (operations.failed_step() == "chmod" &&
+                 operations.failed_chmod() > outcome.building_modes) {
+        // A mode that a removal could not set: the removal goes on without
+        // it, so the run's status is ok and the tree is gone (the sweep's
+        // own "tmp" is all that is left below the parent).
+        EXPECT_THAT(outcome.status, IsOk());
+        EXPECT_THAT(Left(), ElementsAre("tmp"));
       } else if (operations.failed()) {
         EXPECT_FALSE(outcome.status.ok()) << operations.failed_step();
         EXPECT_EQ(StatusToErrno(outcome.status), EIO)
@@ -795,14 +1104,21 @@ class SweepTest : public StageTest {
 
   Outcome Staging(const FakeOperations &operations) {
     absl::StatusOr<Staged> staged = Stage(runfiles_, parent(), operations);
-    if (!staged.ok()) return {.status = staged.status()};
-    return {.status = absl::OkStatus(), .copied = staged->counts.copied};
+    if (!staged.ok()) {
+      return {.status = staged.status(), .building_modes = 1};
+    }
+    return {.status = absl::OkStatus(),
+            .copied = staged->counts.copied,
+            .building_modes = 1};
   }
 
   static Outcome Launching(const absl::StatusOr<Launched> &launched) {
-    if (!launched.ok()) return {.status = launched.status()};
+    if (!launched.ok()) {
+      return {.status = launched.status(), .building_modes = 1};
+    }
     return {.status = launched->cleanup,
-            .cleanup_failed = !launched->cleanup.ok()};
+            .cleanup_failed = !launched->cleanup.ok(),
+            .building_modes = 1};
   }
 };
 
@@ -825,6 +1141,11 @@ TEST_F(SweepTest, AFailedStepOfARemovalIsAnError) {
     EXPECT_THAT(Write(top + "/inner/file", "x"), IsOk());
     Outcome outcome = {.status = RemoveTree(top, operations),
                        .cleanup_failed = true};
+    // A removal that says it went well has left nothing.
+    if (outcome.status.ok() &&
+        BackingFstatat(DirFd::Cwd(), top, AT_SYMLINK_NOFOLLOW).ok()) {
+      outcome.status = absl::InternalError("the tree stays");
+    }
     RemoveAll(top);
     return outcome;
   });
@@ -944,6 +1265,26 @@ TEST_F(LaunchSweepTest, ATreeThatCannotBeRemovedIsReportedNotTheTestsStatus) {
              operations));
   EXPECT_EQ(launched.wait_status, 0);
   EXPECT_EQ(StatusToErrno(launched.cleanup), EIO);
+}
+
+// A run that does not start (fork or pidfd_open failing) is the launch's
+// error, which also says that the tree it built stays, if it does.
+TEST_F(LaunchSweepTest, ARunThatDoesNotStartIsAnErrorThatSaysIfTheTreeStays) {
+  FakeOperations operations;
+  operations.fail_run = true;
+  LaunchRequest request = {
+      .argv = {"probe"}, .environment = Environment(), .stage = true};
+  absl::StatusOr<Launched> launched = Launch(request, operations);
+  ASSERT_FALSE(launched.ok());
+  EXPECT_EQ(StatusToErrno(launched.status()), EAGAIN);
+  EXPECT_THAT(launched.status().ToString(), Not(HasSubstr("stays")));
+  EXPECT_THAT(Left(), ElementsAre("tmp"));
+  operations.fail_removal = true;
+  launched = Launch(request, operations);
+  ASSERT_FALSE(launched.ok());
+  EXPECT_EQ(StatusToErrno(launched.status()), EAGAIN);
+  EXPECT_THAT(launched.status().ToString(), HasSubstr("the staged tree stays"));
+  EXPECT_THAT(launched.status().ToString(), HasSubstr("unlink"));
 }
 
 TEST_F(LaunchSweepTest, AFailedRunOfAnUnstagedTestIsAnError) {

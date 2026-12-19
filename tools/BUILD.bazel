@@ -4342,6 +4342,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:cord",
     ],
 )
 
@@ -4385,6 +4386,7 @@ cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

@@ -35,6 +35,10 @@ inline constexpr size_t kCiOutputBaseHexBytes = 32;
 inline constexpr size_t kCiRootBytes =
     kCiOutputBases.size() + kCiOutputBaseHexBytes;
 
+// How deep RemoveTree goes: a tree nested further than this stays.
+// chosen: far deeper than any tree staged here (about thirty levels).
+inline constexpr int kMaxRemovalDepth = 256;
+
 // The user a GitHub runner's tests run as, with the group of the same number.
 // Not 65534: that is NFS's squashed "nobody", and a test that checks a file is
 // "owned by nobody" would then pass for the wrong reason.
@@ -70,6 +74,24 @@ class StageOperations {
   // The names in a directory, without "." and "..".
   virtual absl::StatusOr<std::vector<std::string>> List(
       std::string_view path) const;
+  // What the removal of a tree does, one thin step each, never by a path that
+  // a process of the tree's user could have made lead elsewhere: the
+  // directory `name` of `parent` opened with no symlink followed at its end
+  // (openat(2), O_NOFOLLOW); fstatat(2) of `name` in `parent`, symlinks not
+  // followed; the names in an open directory; fchmod(2) of one; unlinkat(2)
+  // of `name` in `parent`, with `flags` (AT_REMOVEDIR or none).
+  virtual absl::StatusOr<FileDescriptor> OpenDirectory(
+      DirFd parent, std::string_view name) const;
+  virtual absl::StatusOr<struct stat> StatAt(DirFd parent,
+                                             std::string_view name) const;
+  // fstat(2) of an open directory.
+  virtual absl::StatusOr<struct stat> StatOpen(const FileDescriptor &dir) const;
+  virtual absl::StatusOr<std::vector<std::string>> ListOpen(
+      const FileDescriptor &dir) const;
+  virtual absl::Status SetDirectoryMode(const FileDescriptor &dir,
+                                        mode_t mode) const;
+  virtual absl::Status RemoveAt(DirFd parent, std::string_view name,
+                                int flags) const;
   // readlinkat(2): where the symlink `path` points.
   virtual absl::StatusOr<std::string> ReadLink(std::string_view path) const;
   // symlinkat(2): a symlink at `path` to `target`.
@@ -88,8 +110,6 @@ class StageOperations {
   virtual absl::Status SetModeOf(std::string_view path, mode_t mode) const;
   // The owner of `path` made `uid` and `gid`: fchownat(2).
   virtual absl::Status Chown(std::string_view path, uid_t uid, gid_t gid) const;
-  // unlinkat(2) of `path`, with `flags` (AT_REMOVEDIR or none).
-  virtual absl::Status Remove(std::string_view path, int flags) const;
   // This process's own environment (tools/environment.h).
   virtual absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
   Environment() const;
@@ -113,20 +133,30 @@ struct Staged {
   StageCounts counts;
 };
 
-// Builds, below a new directory in `parent` (an absolute path), the store (a
-// file of `runfiles` each, hard-linked, else
-// copied read-only) and the farm (an absolute symlink to each
-// file of the store, as the sandbox has), and returns the farm's runfiles
-// directory. A symlink of `runfiles` to a directory is a directory of the farm;
-// a dangling one stays a symlink. The root's name is as long as CI's when
-// `parent` is short enough, so that a path below it is as deep as CI's. A tree
-// that cannot be built is removed again: the caller never has part of one.
-absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
-                             const StageOperations &operations);
+// Builds, below a new directory in `parent` (an absolute path), the store
+// (hard links of the files of `runfiles`, else read-only copies) and the farm
+// (an absolute symlink to each file of the store, as the sandbox has), and
+// returns the farm's runfiles directory. A symlink to a directory is a
+// directory of the farm; a dangling one stays a symlink. The root's name is as
+// long as CI's when `parent` is short enough. A tree that cannot be built is
+// removed again. With an `owner`, each directory of the farm is made its own,
+// as CI's sandbox has it. Stricter than CI on purpose: a source file is
+// read-only too (README.md, "stage").
+absl::StatusOr<Staged> Stage(
+    std::string_view runfiles, std::string_view parent,
+    const StageOperations &operations,
+    const std::optional<ChildCredentials> &owner = std::nullopt);
 
 // Removes `path` and all below it, directories that are not writable included.
-absl::Status RemoveTree(std::string_view path,
-                        const StageOperations &operations);
+// It works by descriptors: a directory that is replaced by a symlink while it
+// is removed is not followed, and its symlink is what goes. A tree nested more
+// than kMaxRemovalDepth levels stays, with the error that says so. A directory
+// below it that is on another device than the root, or owned by neither the
+// root's owner nor `staged_user`, was put there from outside (by a rename of a
+// process of the user's): it is left as it is, with an error that says so.
+absl::Status RemoveTree(
+    std::string_view path, const StageOperations &operations,
+    const std::optional<ChildCredentials> &staged_user = std::nullopt);
 
 // The user to run a staged test as when the launcher is run by `euid`: CI's
 // user (kCiUser) when it is root and so may become it; else none, and the

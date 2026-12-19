@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/limits.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 // sigemptyset(3), sigaddset(3), SIG_BLOCK and the SIG* names:
 // misc-include-cleaner attributes them to this C header, not <csignal>.
@@ -26,6 +27,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
@@ -153,8 +155,50 @@ absl::Status StageOperations::Chown(std::string_view path, uid_t uid,
   return BackingFchownat(DirFd::Cwd(), path, uid, gid, AT_SYMLINK_NOFOLLOW);
 }
 
-absl::Status StageOperations::Remove(std::string_view path, int flags) const {
-  return BackingUnlinkat(DirFd::Cwd(), path, flags);
+absl::StatusOr<FileDescriptor> StageOperations::OpenDirectory(
+    DirFd parent, std::string_view name) const {
+  return BackingOpenat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+}
+
+absl::StatusOr<struct stat> StageOperations::StatAt(
+    DirFd parent, std::string_view name) const {
+  return BackingFstatat(parent, name, AT_SYMLINK_NOFOLLOW);
+}
+
+absl::StatusOr<std::vector<std::string>> StageOperations::ListOpen(
+    const FileDescriptor &dir) const {
+  std::vector<std::string> names;
+  // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
+  // to the end, so any size lists the same names.
+  constexpr size_t kBufferBytes = 32768;
+  absl::FixedArray<char> buf(kBufferBytes);
+  ssize_t n = 0;
+  do {
+    ASSIGN_OR_RETURN(n, BackingGetdents64(dir, buf.data(), buf.size()));
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      std::string_view name(entry->d_name);
+      if (name != "." && name != "..") names.emplace_back(name);
+    }
+  } while (n != 0);
+  return names;
+}
+
+absl::StatusOr<struct stat> StageOperations::StatOpen(
+    const FileDescriptor &dir) const {
+  return BackingFstat(dir);
+}
+
+absl::Status StageOperations::SetDirectoryMode(const FileDescriptor &dir,
+                                               mode_t mode) const {
+  return BackingFchmod(dir, mode);
+}
+
+absl::Status StageOperations::RemoveAt(DirFd parent, std::string_view name,
+                                       int flags) const {
+  return BackingUnlinkat(parent, name, flags);
 }
 
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
@@ -169,6 +213,27 @@ absl::StatusOr<ProgramRun> StageOperations::Run(
 }
 
 namespace {
+
+// `failure`, with `other` said in its message after `what`, and its code and
+// payloads (the errno) kept; `failure` itself when `other` is no error.
+absl::Status Joined(const absl::Status &failure, std::string_view what,
+                    const absl::Status &other) {
+  if (other.ok()) return failure;
+  absl::Status both(failure.code(),
+                    absl::StrCat(failure, "; ", what, ": ", other));
+  failure.ForEachPayload(
+      [&both](std::string_view url, const absl::Cord &payload) {
+        both.SetPayload(url, payload);
+      });
+  return both;
+}
+
+// `failure`, with what is left of a tree that could not be removed said in its
+// message; `failure` itself when the removal went well.
+absl::Status WithCleanup(const absl::Status &failure,
+                         const absl::Status &cleanup) {
+  return Joined(failure, "the staged tree stays", cleanup);
+}
 
 // The directories below `base` that `relative` names, all new.
 absl::Status MakeDirectories(const StageOperations &operations,
@@ -195,20 +260,94 @@ std::string OutputPath(std::string_view runfiles) {
 
 }  // namespace
 
-// NOLINTNEXTLINE(misc-no-recursion): the tree is as deep as the one staged.
-absl::Status RemoveTree(std::string_view path,
-                        const StageOperations &operations) {
-  ASSIGN_OR_RETURN(struct stat st, operations.Stat(path, AT_SYMLINK_NOFOLLOW));
-  if (!S_ISDIR(st.st_mode)) return operations.Remove(path, 0);
-  // A directory that is not writable cannot lose its entries; one of ours
-  // may be made so.
-  absl::Status result = operations.SetModeOf(path, kOwnerOnlyMode);
-  ASSIGN_OR_RETURN(std::vector<std::string> names, operations.List(path));
-  for (const std::string &name : names) {
-    result.Update(RemoveTree(absl::StrCat(path, "/", name), operations));
+namespace {
+
+// What the directories of the tree being removed are: on the root's device,
+// and owned by the root's owner or the staged user.
+struct Own {
+  dev_t device;
+  uid_t owner;
+  std::optional<uid_t> staged;
+};
+
+bool IsOwn(const struct stat &st, const Own &own) {
+  return st.st_dev == own.device &&
+         (st.st_uid == own.owner || st.st_uid == own.staged);
+}
+
+// Removes what the open directory `dir`, which is `name` in `parent`, holds,
+// and then it, holding a descriptor of each directory and naming each entry
+// only relative to its directory's: no path leads the removal, so an entry
+// that a process of the tree's user swaps for a symlink is not followed.
+// `depth` is how many directories deep `dir` is.
+absl::Status RemoveDirectory(const StageOperations &operations,
+                             const FileDescriptor &dir, DirFd parent,
+                             std::string_view name, int depth, const Own &own);
+
+// One entry of the directory `dir`: a directory is removed with what it
+// holds; anything else, a symlink included, is unlinked.
+// NOLINTNEXTLINE(misc-no-recursion): bounded by kMaxRemovalDepth.
+absl::Status RemoveEntry(const StageOperations &operations,
+                         const FileDescriptor &dir, std::string_view name,
+                         int depth, const Own &own) {
+  ASSIGN_OR_RETURN(struct stat st, operations.StatAt(dir, name));
+  if (!S_ISDIR(st.st_mode)) return operations.RemoveAt(dir, name, 0);
+  absl::StatusOr<FileDescriptor> opened = operations.OpenDirectory(dir, name);
+  // What was a directory a moment ago is a symlink or a file now (O_DIRECTORY
+  // with O_NOFOLLOW refuses either with ENOTDIR): that is what is unlinked.
+  if (StatusToErrno(opened.status()) == ENOTDIR) {
+    return operations.RemoveAt(dir, name, 0);
   }
-  result.Update(operations.Remove(path, AT_REMOVEDIR));
-  return result;
+  RETURN_IF_ERROR(opened.status());
+  // A directory that a process of the user moved in from elsewhere is not the
+  // tree's to change or empty.
+  ASSIGN_OR_RETURN(struct stat inside, operations.StatOpen(*opened));
+  if (!IsOwn(inside, own)) {
+    return Refusal(absl::StrCat("the directory ", name,
+                                " is not the staged tree's (another device or "
+                                "owner) and is left as it is"),
+                   "run the test again; a process of the test's user moved it "
+                   "into the tree");
+  }
+  return RemoveDirectory(operations, *opened, dir, name, depth + 1, own);
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): bounded by kMaxRemovalDepth.
+absl::Status RemoveDirectory(const StageOperations &operations,
+                             const FileDescriptor &dir, DirFd parent,
+                             std::string_view name, int depth, const Own &own) {
+  if (depth > kMaxRemovalDepth) {
+    return Refusal(absl::StrCat("a directory is nested more than ",
+                                kMaxRemovalDepth, " levels deep"),
+                   "keep a test's own files in TEST_TMPDIR, not nested that "
+                   "deep in its runfiles");
+  }
+  // A directory that is not writable cannot lose its entries; one of ours
+  // may be made so. A mode that cannot be set is the removal's concern only if
+  // the removal then fails: the entries are removable as often as not.
+  absl::Status mode = operations.SetDirectoryMode(dir, kOwnerOnlyMode);
+  ASSIGN_OR_RETURN(std::vector<std::string> names, operations.ListOpen(dir));
+  absl::Status result = absl::OkStatus();
+  for (const std::string &entry : names) {
+    result.Update(RemoveEntry(operations, dir, entry, depth, own));
+  }
+  result.Update(operations.RemoveAt(parent, name, AT_REMOVEDIR));
+  return result.ok() ? result : Joined(result, "its mode was not set", mode);
+}
+
+}  // namespace
+
+absl::Status RemoveTree(std::string_view path,
+                        const StageOperations &operations,
+                        const std::optional<ChildCredentials> &staged_user) {
+  // The root is opened from a parent that is not the user's, with no symlink
+  // followed at its end.
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   operations.OpenDirectory(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat self, operations.StatOpen(root));
+  Own own = {.device = self.st_dev, .owner = self.st_uid};
+  if (staged_user.has_value()) own.staged = staged_user->uid;
+  return RemoveDirectory(operations, root, DirFd::Cwd(), path, 1, own);
 }
 
 namespace {
@@ -229,8 +368,7 @@ absl::StatusOr<std::string> MakeRoot(const StageOperations &operations,
                    operations.MakeTemporaryDirectory(pattern));
   if (absl::Status mode = operations.SetModeOf(root, kDirectoryMode);
       !mode.ok()) {
-    RemoveTree(root, operations).IgnoreError();
-    return mode;
+    return WithCleanup(mode, RemoveTree(root, operations));
   }
   return root;
 }
@@ -239,8 +377,9 @@ absl::StatusOr<std::string> MakeRoot(const StageOperations &operations,
 // another.
 class Stager {
  public:
-  explicit Stager(const StageOperations &operations)
-      : operations_(operations) {}
+  Stager(const StageOperations &operations,
+         const std::optional<ChildCredentials> &owner)
+      : operations_(operations), owner_(owner) {}
 
   // Stages the directory `source` as `store` and `farm`.
   // NOLINTNEXTLINE(misc-no-recursion): the tree is as deep as the runfiles.
@@ -256,6 +395,9 @@ class Stager {
     ancestors_.push_back(id);
     RETURN_IF_ERROR(operations_.MakeDirectory(store, kDirectoryMode));
     RETURN_IF_ERROR(operations_.MakeDirectory(farm, kDirectoryMode));
+    if (owner_.has_value()) {
+      RETURN_IF_ERROR(operations_.Chown(farm, owner_->uid, owner_->gid));
+    }
     ASSIGN_OR_RETURN(std::vector<std::string> names, operations_.List(source));
     for (const std::string &name : names) {
       RETURN_IF_ERROR(Entry(absl::StrCat(source, "/", name),
@@ -277,7 +419,7 @@ class Stager {
                      operations_.Stat(source, AT_SYMLINK_NOFOLLOW));
     absl::StatusOr<struct stat> target = operations_.Stat(source, 0);
     if (S_ISLNK(own.st_mode) && !target.ok() &&
-        StatusToErrno(target.status()) == ENOENT) {
+        Unreachable(StatusToErrno(target.status()))) {
       return Dangling(source, farm);
     }
     RETURN_IF_ERROR(target.status());
@@ -288,6 +430,12 @@ class Stager {
     }
     RETURN_IF_ERROR(File(source, store, *target));
     return operations_.SymLink(store, farm);
+  }
+
+  // Whether `error` of following a symlink says that its target cannot be
+  // reached: gone, through a file, or in a loop. Any other is the launch's.
+  static bool Unreachable(int error) {
+    return error == ENOENT || error == ENOTDIR || error == ELOOP;
   }
 
   // A symlink whose target is gone stays as it was.
@@ -318,6 +466,7 @@ class Stager {
   }
 
   const StageOperations &operations_;
+  const std::optional<ChildCredentials> &owner_;
   StageCounts counts_;
   // The directories being staged, so that a symlink back to one is refused.
   std::vector<std::pair<dev_t, ino_t>> ancestors_;
@@ -326,7 +475,8 @@ class Stager {
 }  // namespace
 
 absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
-                             const StageOperations &operations) {
+                             const StageOperations &operations,
+                             const std::optional<ChildCredentials> &owner) {
   ASSIGN_OR_RETURN(std::string real, operations.RealPath(runfiles));
   ASSIGN_OR_RETURN(std::string root, MakeRoot(operations, parent));
   std::string output = OutputPath(real);
@@ -340,7 +490,7 @@ absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
         MakeDirectories(operations, root, absl::StrCat(kExecroot, above)));
     RETURN_IF_ERROR(MakeDirectories(
         operations, root, absl::StrCat(kSandboxes, kExecroot, above)));
-    Stager stager(operations);
+    Stager stager(operations, owner);
     staged.runfiles = absl::StrCat(farm_base, output);
     RETURN_IF_ERROR(stager.Directory(real, absl::StrCat(store_base, output),
                                      staged.runfiles));
@@ -348,8 +498,7 @@ absl::StatusOr<Staged> Stage(std::string_view runfiles, std::string_view parent,
     return absl::OkStatus();
   }();
   if (!built.ok()) {
-    RemoveTree(root, operations).IgnoreError();
-    return built;
+    return WithCleanup(built, RemoveTree(root, operations, owner));
   }
   return staged;
 }
@@ -529,11 +678,13 @@ absl::StatusOr<Launched> Launch(const LaunchRequest &request,
     RETURN_IF_ERROR(MakeWritableForTest(operations, request.environment,
                                         *request.credentials));
   }
-  ASSIGN_OR_RETURN(Staged staged, Stage(real, parent, operations));
+  ASSIGN_OR_RETURN(Staged staged,
+                   Stage(real, parent, operations, request.credentials));
   absl::StatusOr<int> status =
       RunStaged(operations, request, staged, real, *workspace);
-  absl::Status cleanup = RemoveTree(staged.root, operations);
-  RETURN_IF_ERROR(status.status());
+  absl::Status cleanup =
+      RemoveTree(staged.root, operations, request.credentials);
+  if (!status.ok()) return WithCleanup(status.status(), cleanup);
   return Launched{.wait_status = *status, .cleanup = cleanup};
 }
 

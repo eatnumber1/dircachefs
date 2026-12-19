@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -655,11 +656,13 @@ absl::StatusOr<std::string> MakeFifo(const std::string &name) {
 // run: the parent it has is not the caller that called RunProgram.
 TEST(RunProgramTest, ADieWithCallerChildWhoseCallerHasGoneDoesNotRun) {
   g_getppid_answer = 1;
+  // Reset whether or not the run succeeds: a failed one must not leave the
+  // answer for the next test.
+  absl::Cleanup reset = [] { g_getppid_answer = 0; };
   ASSERT_OK_AND_ASSIGN(
       ProgramRun run,
       RunProgram("/bin/sh", std::vector<std::string>{"sh", "-c", "exit 0"},
                  Capture::kNothing, {.die_with_caller = true}));
-  g_getppid_answer = 0;
   ASSERT_TRUE(WIFEXITED(run.wait_status));
   EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
 }
