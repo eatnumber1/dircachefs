@@ -589,6 +589,16 @@ TEST(DaemonCountsTest, AFileThatCannotBeReadIsReportedAndTheRestAreSummed) {
             "COST-DAEMON-UNREADABLE file=daemon.2");
 }
 
+// A target that asks for the counters (`dcfs_counters=required`, BUILD) fails
+// when there are none; any other guest has no such line.
+TEST(DaemonCountsTest, RequiredCountersThatAreNotThereFailTheGuest) {
+  EXPECT_EQ(MissingCountersVerdict("console=ttyS0 dcfs_counters=required", 0),
+            "TEST dcfs-cost-counters FAIL (no daemon wrote a counters file)");
+  EXPECT_EQ(MissingCountersVerdict("dcfs_counters=required", 2), "");
+  EXPECT_EQ(MissingCountersVerdict("console=ttyS0", 0), "");
+  EXPECT_EQ(MissingCountersVerdict("dcfs_counters=requiredx", 0), "");
+}
+
 TEST(DaemonCountsTest, NoFilesIsNoReportAndOnlyUnreadableFilesStillSayWhat) {
   EXPECT_EQ(DaemonCountsReport({}, ""), "");
   EXPECT_EQ(DaemonCountsReport({{"daemon.9", "steps"}}, ""),

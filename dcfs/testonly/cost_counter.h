@@ -67,6 +67,16 @@ std::optional<int64_t> ProcessStartTicks(std::string_view stat);
 std::string CountersFileIn(std::string_view directory, int pid,
                            int64_t start_ticks);
 
+// The directory `directory` names, in the root of this process, or, when it
+// is not there but `init_root` + `directory` is, that: an xfstests guest
+// (test/qemu/guest/xfstests.sh) runs in a chroot and mounts a tmpfs on the
+// /tmp that guest/init bound the counters directory into, which hides it, and
+// init's root (/proc/1/root, as CheckingObservers passes) still shows it. The
+// text of guest/init and the variable stay as they were: the exact I/O of the
+// other guests moves with init's layout.
+std::string CountersDirectory(std::string_view directory,
+                              std::string_view init_root);
+
 class CostCounter final : public ProtocolEvents {
  public:
   struct Counts {

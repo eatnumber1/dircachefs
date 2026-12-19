@@ -546,5 +546,37 @@ TEST_F(CostCounterTest, ACounterThatCanPublishWritesItsFileFromTheStart) {
               ::absl_testing::IsOkAndHolds(counter->Text()));
 }
 
+// An xfstests guest remounts a tmpfs on the /tmp its chroot has, which hides
+// the directory guest/init bound there: it is then missing in the daemon's own
+// root and present under init's (/proc/1/root, `init_root` here).
+class CountersDirectoryTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(
+        root_, syscalls::mkdtemp(
+                   absl::StrCat(absl::StripSuffix(::testing::TempDir(), "/"),
+                                "/init_root.XXXXXX")));
+  }
+
+  std::string root_;
+};
+
+TEST_F(CountersDirectoryTest, ADirectoryOnlyInInitsRootIsTheOneUnderIt) {
+  std::string absent = "/dcfs-counters-test-absent";
+  ASSERT_THAT(MakeDirectory(absl::StrCat(root_, absent)), IsOk());
+  EXPECT_EQ(CountersDirectory(absent, root_), absl::StrCat(root_, absent));
+}
+
+// The root is in both (as init's root path of "/" is): the daemon's own wins.
+TEST_F(CountersDirectoryTest, ADirectoryThatIsThereIsTheDirectory) {
+  EXPECT_EQ(CountersDirectory("/", root_), "/");
+}
+
+TEST_F(CountersDirectoryTest, ADirectoryThatIsNowhereIsLeftAsItIs) {
+  EXPECT_EQ(CountersDirectory("/dcfs-counters-test-nowhere", root_),
+            "/dcfs-counters-test-nowhere");
+  EXPECT_EQ(CountersDirectory("", root_), "");
+}
+
 }  // namespace
 }  // namespace dcfs

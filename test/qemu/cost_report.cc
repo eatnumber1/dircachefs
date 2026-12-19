@@ -138,14 +138,21 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
 // checked daemon) prints nothing.
 constexpr char kCountersDirectory[] = "/tmp/cost-counters";
 
-absl::Status PrintDaemonCounts() {
+absl::Status PrintDaemonCounts(std::string_view cmdline) {
   auto files = dcfs::ReadDaemonCountersFiles(kCountersDirectory);
-  if (!files.ok() && absl::IsNotFound(files.status())) return absl::OkStatus();
-  if (!files.ok()) return files.status();
-  std::string report =
-      dcfs::DaemonCountsReport(*files, dcfs::CostShardWordFromEnvironment());
-  if (!report.empty()) absl::PrintF("%s\n", report);
-  return absl::OkStatus();
+  if (!files.ok() && !absl::IsNotFound(files.status())) return files.status();
+  size_t count = files.ok() ? files->size() : 0;
+  if (count > 0) {
+    std::string report =
+        dcfs::DaemonCountsReport(*files, dcfs::CostShardWordFromEnvironment());
+    if (!report.empty()) absl::PrintF("%s\n", report);
+  }
+  // A guest that asked for the counters and has none fails (init's
+  // `cost_report || rc=1`), after the rest of the report is printed.
+  std::string verdict = dcfs::MissingCountersVerdict(cmdline, count);
+  if (verdict.empty()) return absl::OkStatus();
+  absl::PrintF("%s\n", verdict);
+  return dcfs::FailedPreconditionErrorBuilder() << "no counters file";
 }
 
 // qemu_cc_test's declared cost_attribution attribute alone installs this
@@ -260,9 +267,9 @@ absl::StatusOr<Attribution> ReportAttribution(
 
 absl::Status RunReport(std::span<const std::string_view> args,
                        const DiskSet &disks, bool disks_known, bool attribute,
-                       bool reads_only) {
+                       bool reads_only, std::string_view cmdline) {
   dcfs::syscalls::sync();
-  RETURN_IF_ERROR(PrintDaemonCounts());
+  absl::Status counters = PrintDaemonCounts(cmdline);
   ASSIGN_OR_RETURN(auto io, Counters(args[2], disks.devices));
   Attribution attribution;
   if (attribute) {
@@ -292,7 +299,7 @@ absl::Status RunReport(std::span<const std::string_view> args,
                    attribution.excluded,
                    absl::optional_ref<const dcfs::VfsCounts>(attribution.vfs)),
                dcfs::CostShardWordFromEnvironment());
-  return absl::OkStatus();
+  return counters;
 }
 
 absl::Status Run(std::span<const std::string_view> args) {
@@ -310,7 +317,7 @@ absl::Status Run(std::span<const std::string_view> args) {
   if (args.size() != kReportArgs) {
     return dcfs::InvalidArgumentErrorBuilder() << "report needs baseline";
   }
-  return RunReport(args, disks, disks_known, attribute, reads_only);
+  return RunReport(args, disks, disks_known, attribute, reads_only, cmdline);
 }
 
 }  // namespace

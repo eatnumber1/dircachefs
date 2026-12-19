@@ -881,4 +881,17 @@ TEST_F(XfstestsNotRunReasonTest, TheListsCheckRefusesAMixedLine) {
               testing::HasSubstr("TEST xfstests-lists PASS"));
 }
 
+// A single-case profile target boots the checking daemon and requires its
+// counters on the command line (BUILD: dcfs_counters=required; cost_report
+// fails a guest without them: cost_attribution_test).
+TEST(XfstestsCounterScriptTest, TheProfileTargetsBootTheCheckingDaemon) {
+  std::string build = ReadFile(TestEnvironmentValue("XFSTESTS_BUILD"));
+  size_t target = build.find("name = \"xfstests_slow_%s_test_%s\"");
+  ASSERT_NE(target, std::string::npos);
+  std::string rule =
+      build.substr(target, build.find("for test_id", target) - target);
+  EXPECT_TRUE(absl::StrContains(rule, "checked_dcfs = True")) << rule;
+  EXPECT_TRUE(absl::StrContains(rule, "dcfs_counters=required")) << rule;
+}
+
 }  // namespace

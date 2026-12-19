@@ -6766,8 +6766,11 @@ xfstests_test(
 # (daily_manual_tests leaves it out); the guest that runs is `<name>_uml`.
 [xfstests_test(
     name = "xfstests_slow_%s_test_%s" % (test_id.replace("/", "_"), fstype),
+    # The checking daemon: its cost counters are what these cases are run
+    # for (dcfs_counters=required: cost_report fails the guest without counters; row F1633).
+    checked_dcfs = True,
     cmdline = "xfstests_set=slow xfstests_one=" + test_id +
-              _XFSTESTS_UML_OWN_FLAG,
+              _XFSTESTS_UML_OWN_FLAG + " dcfs_counters=required",
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = ["manual"],

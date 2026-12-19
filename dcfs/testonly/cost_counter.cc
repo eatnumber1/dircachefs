@@ -198,6 +198,17 @@ std::optional<int64_t> ProcessStartTicks(std::string_view stat) {
   return ticks;
 }
 
+std::string CountersDirectory(std::string_view directory,
+                              std::string_view init_root) {
+  if (directory.empty()) return std::string(directory);
+  if (BackingFstatat(DirFd::Cwd(), directory).ok()) {
+    return std::string(directory);
+  }
+  std::string under_init = absl::StrCat(init_root, directory);
+  return BackingFstatat(DirFd::Cwd(), under_init).ok() ? under_init
+                                                       : std::string(directory);
+}
+
 std::string CountersFileIn(std::string_view directory, int pid,
                            int64_t start_ticks) {
   return absl::StrCat(directory, "/daemon.", pid, ".", start_ticks);

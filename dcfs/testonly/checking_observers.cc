@@ -66,7 +66,9 @@ Observers &CheckingObservers() {
     // not share (0 if /proc has none: the name then repeats).
     absl::StatusOr<std::string> stat = ReadFileToString("/proc/self/stat");
     std::string path = CountersPath(
-        file, environment("DCFS_COUNTERS_DIR"), syscalls::getpid(),
+        file,
+        CountersDirectory(environment("DCFS_COUNTERS_DIR"), "/proc/1/root"),
+        syscalls::getpid(),
         (stat.ok() ? ProcessStartTicks(*stat) : std::nullopt).value_or(0));
     return new Observers(
         {checker, MakeCostCounter(path, /*named=*/!file.empty()).release()});

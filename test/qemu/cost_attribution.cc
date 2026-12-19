@@ -497,6 +497,17 @@ std::string DaemonCountsReport(
   return report;
 }
 
+std::string MissingCountersVerdict(std::string_view cmdline, size_t files) {
+  if (files > 0) return "";
+  for (std::string_view word :
+       absl::StrSplit(cmdline, absl::ByAsciiWhitespace(), absl::SkipEmpty())) {
+    if (word == "dcfs_counters=required") {
+      return "TEST dcfs-cost-counters FAIL (no daemon wrote a counters file)";
+    }
+  }
+  return "";
+}
+
 std::string FormatDaemonCounts(const DaemonCounts &counts) {
   std::string line = "COST-DAEMON";
   for (const auto &[key, value] : counts) {

@@ -154,6 +154,13 @@ std::string DaemonCountsReport(
     const std::vector<std::pair<std::string, std::string>> &files,
     std::string_view shard_word);
 
+// The verdict line for a guest whose kernel command line says
+// `dcfs_counters=required` (a test that boots the checking daemon for its
+// counters) when no daemon wrote a counters file (`files` is how many did):
+// "TEST dcfs-cost-counters FAIL (...)", else empty. A guest whose daemons
+// all failed to write would otherwise print nothing and pass.
+std::string MissingCountersVerdict(std::string_view cmdline, size_t files);
+
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);
 absl::Status CheckAggregationErrors(uint64_t errors);
