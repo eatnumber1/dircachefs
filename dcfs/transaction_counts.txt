@@ -45,11 +45,11 @@ open-for-writing 1 1
 read 0 0
 write 1 1
 flush-after-reading 1 1
-flush-after-writing 1 1
+flush-after-writing 0 0
 release-after-reading 1 1
 release-after-writing 1 1
 release-of-an-unlinked-file 2 2
-fsync 1 1
+fsync 0 0
 opendir 0 0
 readdir-cold 2 2
 readdir-warm 0 0
