@@ -873,13 +873,13 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags);
 // read, once each; EINVAL if the list grew in between).
 absl::StatusOr<std::vector<gid_t>> GetGroups();
 
-// OK if `program` may keep CAP_FSETID for a caller (WriteFile, FallocateFd,
-// CopyFileRangeFd and SetAttr's truncate raise it again from the permitted
-// set, and SetAttr's chown raises it for a caller that holds it): it is in
-// this thread's permitted set. Otherwise FAILED_PRECONDITION,
-// for the startup to refuse with, rather than an EPERM for each of those
-// calls.
-absl::Status RequireCapFsetid(std::string_view program);
+// OK if this thread's effective and permitted sets hold every capability the
+// kernel headers name (kEveryCapability): dcfs requires a fully privileged
+// root (russ, 2026-12-10). Otherwise FAILED_PRECONDITION naming each one
+// missing and the sets it is missing from; capget(2)'s error where it fails.
+// Every one, not those dcfs asks for itself, and not the bounding set:
+// docs/design.md, "Caller credentials", says why.
+absl::Status RequireFullPrivileges(std::string_view program);
 
 // Run at startup, after InitRoot: forgets every non-source filesystem row,
 // whether or not its filesystem is still mounted. Nothing writes such a row
@@ -1092,11 +1092,12 @@ class ProcDir final : public ProcReader {
   // fstatat(2) of <tid>/task/<tid>/ns/user reaches, against the one Open
   // read (the daemon calls neither setns(2) nor unshare(2), so its own
   // stays). Following that link needs ptrace read access to the task
-  // (fs/proc/namespaces.c:proc_ns_get_link), which a reader without
-  // CAP_SYS_PTRACE lacks for a task of another uid, or one holding a
-  // capability it does not (security/commoncap.c:cap_ptrace_access_check
-  // (Linux v7.3-rc7)); then this fails, and FuseRequest vouches for none of
-  // the caller's capabilities.
+  // (fs/proc/namespaces.c:proc_ns_get_link), which the daemon has through
+  // CAP_SYS_PTRACE (mount.dcfs refuses to start without it:
+  // RequireFullPrivileges) unless a security module refuses it
+  // (kernel/ptrace.c:__ptrace_may_access (Linux v6.18.68)); then this fails,
+  // as it does for a thread that has exited, and FuseRequest vouches for none
+  // of the caller's capabilities.
   absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid) const;
 
   // Whether the user namespace of thread `tid` maps both `uid` and `gid`

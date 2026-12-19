@@ -20,4 +20,8 @@ There are no fallback paths for running without them (for example, no
 name-based walk when `open_by_handle_at` fails with `EPERM`): `mount.dcfs`
 refuses to start unless it runs as uid 0 (`RequireRoot`) in the init user
 namespace (`RequireInitUserNamespace`, `dcfs/main.cc`), since a child
-namespace's root lacks the capabilities where the kernel checks them.
+namespace's root lacks the capabilities where the kernel checks them, and
+holds every capability in its effective and permitted sets
+(`RequireFullPrivileges`, `dcfs/backing.h`; russ, 2026-12-10, on a daemon
+without `CAP_SYS_PTRACE`: "Yes, refuse to start. dcfs requires a fully
+privileged root to run").

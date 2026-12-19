@@ -7576,8 +7576,8 @@ cc_test(
 )
 
 # Setuid, setgid and file capabilities where the answer turns on capabilities:
-# the daemon's (without CAP_SYS_PTRACE or CAP_FSETID, in a child user
-# namespace) and a namespaced caller's, natively and through dcfs
+# the daemon's (without every capability, in a child user namespace) and a
+# namespaced caller's, natively and through dcfs
 # (guest/caller_capabilities_test.cc; credentials.sh keeps the tables).
 qemu_cc_test(
     name = "caller_capabilities_test",

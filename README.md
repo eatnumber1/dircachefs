@@ -67,17 +67,13 @@ The repository carries forward the history of a 2023 experiment called
   and says why (see [Responsibilities](#responsibilities-of-the-administrator)),
   and refuses to run as the root of a user namespace other than the
   host's, whose capabilities do not count where the kernel asks for them.
-  It also refuses to run without `CAP_FSETID` in its permitted set: it
-  keeps that capability for every truncate, fallocate and copy_file_range
-  it makes for a caller (and for a write it serves itself, without FUSE
-  passthrough, on the fallback path), and for a chown by a caller that
-  holds it, so that the kernel's decision on what they clear of setuid
-  and setgid is the only one.
-  `CAP_SYS_PTRACE` is not needed (Docker's default set lacks it): without
-  it, a write by root (or another process holding `CAP_FSETID`) to a
-  setuid or setgid file with file capabilities clears the bits where the
-  backing filesystem keeps them, and nothing else changes
-  (`docs/design.md`, "Caller credentials").
+  It also refuses to run as a root without every capability in its
+  effective and permitted sets (a container's default set, or a bounding
+  set something dropped from), and names each one missing: dcfs uses
+  `CAP_FSETID`, `CAP_SYS_PTRACE` and others itself, and a backing call it
+  makes for a caller carries the caller's own capabilities, which only a
+  daemon holding them can give it (`docs/design.md`, "Caller
+  credentials").
 - **Linux 6.12 or later** (russ, 2026-10-18: the minimum is 6.12 LTS). The
   kernel facts dcfs needs, `FS_IOC_GETFSUUID` (filesystem identity) and FUSE
   passthrough (`CONFIG_FUSE_PASSTHROUGH`), came in v6.9 and in no earlier
@@ -1081,7 +1077,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `cache database directory ... is group- or world-accessible` / `... was mode 0644; tightened to 0600` | The cache holds metadata as sensitive as the source. `chmod 700` the directory; the file is fixed by dcfs. |
 | WARNING `a remount of dcfs changes only the dcfs mount (dcfs.ro); ignoring the underlying mount's options ...` | A remount named native options; they were ignored. See [Remounting](#remounting). |
 | WARNING `pid N: supplementary groups unreadable ...; using none` | A request came from a process whose groups dcfs could not read; it was checked without them and may have got `EACCES`. At most once a minute. |
-| WARNING `pid N: capabilities unverifiable ...; using none` | A request came from a process other than root whose filesystem capabilities (such as `CAP_CHOWN` or `CAP_DAC_OVERRIDE`) dcfs could not vouch for, usually because dcfs lacks `CAP_SYS_PTRACE` to look up the process's user namespace; the backing filesystem saw none of them, so the request may have got `EPERM` or `EACCES` where a native one would succeed. At most once a minute. |
+| WARNING `pid N: capabilities unverifiable ...; using none` | A request came from a process other than root whose filesystem capabilities (such as `CAP_CHOWN` or `CAP_DAC_OVERRIDE`) dcfs could not vouch for, because the process exited first or a security module refused dcfs the look-up of its user namespace; the backing filesystem saw none of them, so the request may have got `EPERM` or `EACCES` where a native one would succeed. At most once a minute. |
 | ERROR `cannot restore root's filesystem credentials after a request, poisoning the backing filesystem: ...`, then `The backing filesystem is poisoned: ...` | After acting as a caller, dcfs could not switch back to root (the kernel could not allocate the group list: memory is short). It touches the backing filesystem no more, fails the request in progress with `EIO`, serves nothing else and exits with a non-zero status, leaving its mount dead (`Transport endpoint is not connected`) for you to unmount, with a warning that says so; the next start recovers the entries that request left dirty. Look at the kernel log for memory pressure, then unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again. |
 
 A start that fails prints its reason on the standard error of `mount`, with
@@ -1639,11 +1635,11 @@ recovery protocol, concurrency, and the test strategy.
   of a file held open for writing is still taken for a write's removal.
   And a caller that dcfs cannot confirm from `/proc` holds `CAP_FSETID`
   (a process outside dcfs's pid namespace, a kernel service such as nfsd
-  acting for a client, or, with dcfs running without `CAP_SYS_PTRACE`,
-  root) is taken to lack it: writing a file with file capabilities, it
-  loses the bits even where the backing filesystem would keep them, and
-  as root, its chown of a setgid file without group execute, outside the
-  file's group, clears setgid where the backing filesystem would keep it.
+  acting for a client) is taken to lack it: writing a file with file
+  capabilities, it loses the bits even where the backing filesystem would
+  keep them, and as root, its chown of a setgid file without group
+  execute, outside the file's group, clears setgid where the backing
+  filesystem would keep it.
   dcfs needs a kernel with
   `FUSE_CAP_HANDLE_KILLPRIV_V2` (Linux 5.11 and later) and refuses to
   mount without it (`docs/design.md`, "Caller credentials").

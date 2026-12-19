@@ -384,7 +384,11 @@ the slope at zero.
   name-based walk when `open_by_handle_at` fails with `EPERM`): `mount.dcfs`
   refuses to start unless it runs as uid 0 (`RequireRoot`) in the init user
   namespace (`RequireInitUserNamespace`, `dcfs/main.cc`), since a child
-  namespace's root lacks the capabilities where the kernel checks them.
+  namespace's root lacks the capabilities where the kernel checks them, and
+  holds every capability in its effective and permitted sets
+  (`RequireFullPrivileges`, `dcfs/backing.h`; russ, 2026-12-10, on a daemon
+  without `CAP_SYS_PTRACE`: "Yes, refuse to start. dcfs requires a fully
+  privileged root to run").
 - **Kernel features.**
   - `FS_IOC_GETFSUUID` (Linux 6.9) on the backing filesystem (a network
     backing, which has none, is identified another way from step 14.10b:
@@ -3501,12 +3505,9 @@ never a `/proc/...` path after startup, and `mount.dcfs` refuses to start
 unless `/proc` is procfs of its own pid namespace, its `self/status`
 showing one pid, the daemon's: FUSE sends a caller's pid in that
 namespace, and another's `/proc` would name another process by it),
-which any process may read: dcfs needs no
-`CAP_SYS_PTRACE` for them (Docker's default capability set has none;
-`caller_capabilities_test`'s
-`ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps` runs a daemon without
-it). Only requests a process makes (the mutations above) read them; the
-kernel's own requests (`FORGET`, `BATCH_FORGET`, `INTERRUPT`) carry no
+which any process may read. Only requests a process makes (the mutations
+above) read them; the kernel's own requests (`FORGET`, `BATCH_FORGET`,
+`INTERRUPT`) carry no
 caller and never do. A pid of 0 comes only from a caller outside the
 daemon's pid namespace (the kernel sends `pid_nr_ns` of the caller in the
 mount's namespace, 0 if it has none there, fs/fuse/req.c:13 (Linux
@@ -3543,11 +3544,34 @@ the init namespace: `mount.dcfs` refuses to start in any other
 root's capabilities
 would not count where the kernel asks for them. Following the `ns/user`
 link takes ptrace read access (`proc_ns_get_link`,
-fs/proc/namespaces.c:63 (Linux v7.3-rc7)), which a daemon without
-`CAP_SYS_PTRACE` lacks for a task of another uid or one holding a
-capability the daemon does not. Wherever `/proc` cannot vouch (that, a
-pid of 0, a caller that exited), the caller is taken to lack it, with a
-WARNING (at most one per minute).
+fs/proc/namespaces.c:63 (Linux v7.3-rc7)), which the daemon has through
+`CAP_SYS_PTRACE` unless a security module refuses it
+(kernel/ptrace.c:__ptrace_may_access (Linux v6.18.68)). Wherever `/proc`
+cannot vouch (that refusal, a pid of 0, a caller that exited), the caller
+is taken to lack it, with a WARNING (at most one per minute).
+
+dcfs requires a fully privileged root (russ, 2026-12-10, on a daemon
+without `CAP_SYS_PTRACE`: "Yes, refuse to start. dcfs requires a fully
+privileged root to run"). `mount.dcfs` refuses to start unless its
+effective and permitted sets hold every capability the kernel headers
+name, and its refusal names each one missing and the sets it is missing
+from (`RequireFullPrivileges`, `dcfs/backing.h`;
+`caller_capabilities_test`'s
+`MountDcfsRefusesADaemonWithoutEveryCapability`). There is no degraded
+mode. Every capability, not only those dcfs asks for itself
+(`CAP_SYS_ADMIN`, `CAP_DAC_READ_SEARCH`, `CAP_SETUID`, `CAP_SETGID`,
+`CAP_FSETID`, `CAP_SYS_PTRACE`): a backing call made for a caller carries
+the caller's capabilities from the daemon's (below), so one the daemon
+lacked would be one a caller loses on the backing where the native call
+keeps it. The bounding set is not read: what dcfs uses is its
+permitted and effective sets, and a capability the permitted set lacks is
+refused whatever its cause. An exec as root makes the permitted set the
+union of the bounding and inheritable sets
+(security/commoncap.c:handle_privileged_root (Linux v6.18.68)), so a
+capability dropped from the bounding set is refused unless the
+inheritable set kept it, and then the daemon holds it; beyond that a
+bounding set limits only the programs a process executes, and the daemon
+executes none while it serves.
 
 A non-root caller's filesystem capabilities (`CAP_FS_SET`,
 `kFilesystemCapabilities`, include/linux/capability.h:CAP_FS_SET (Linux
@@ -3562,11 +3586,9 @@ failed on the backing filesystem calls the kernel had already allowed on
 the FUSE side (`caller_capabilities_test`'s
 `ANonRootCallersCapabilitiesReachTheBacking`, each case against the
 backing filesystem natively). Every switch to the caller (`AsCaller`)
-raises exactly those the caller holds, from the daemon's permitted set
-(`CallerEffective`), never one more; one the daemon's permitted set lacks
-(a bounding set without it) is not raised, and the call goes on without it
-(`backing_fault_test`'s `ACapabilityTheDaemonLacksIsNotRaisedForTheCaller`);
-root keeps all of its own. The
+raises exactly those the caller holds, from the daemon's permitted set,
+which holds every one (`CallerEffective`), never one more; root keeps all
+of its own. The
 backing filesystem then decides with the caller's own capabilities, as
 natively, and stays a second check of what the caller may do. The design
 fails closed: a capability `/proc` cannot vouch for is not raised, and the
@@ -3577,7 +3599,7 @@ its namespace's capabilities over the inode (per capability and per inode:
 `capable_wrt_inode_uidgid`). A caller acting under overridden credentials
 (nfsd for a client, overlayfs as its mounter, an io_uring worker) gets
 none where its status shows another fsuid. A caller `/proc` cannot vouch
-for otherwise (a daemon without `CAP_SYS_PTRACE`, a caller that exited)
+for otherwise (a caller that exited, a security module's refusal)
 gets none, with a WARNING (at most one per minute).
 
 Overridden credentials can also err the other way, which does not fail
@@ -3976,9 +3998,7 @@ kernel sends with it:
   `security.capability` whose `CAP_FSETID` `/proc` cannot vouch for loses
   the bits where the native filesystem might keep
   them: a kernel caller with overridden credentials that keeps
-  `CAP_FSETID`, a caller outside dcfs's pid namespace, and, with a daemon
-  without `CAP_SYS_PTRACE`, root and any writer of another uid
-  (`ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps`); and one whose
+  `CAP_FSETID`, and a caller outside dcfs's pid namespace; and one whose
   `/proc` entry shows a `CAP_FSETID` it does not write with keeps them
   where the native filesystem clears them: an io_uring worker created
   before its process dropped `CAP_FSETID` runs a later request with the

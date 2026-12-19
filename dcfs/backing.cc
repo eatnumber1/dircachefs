@@ -397,15 +397,15 @@ enum class RootCapabilities {
 };
 
 // The effective set for a backing call as `caller`, from `sets` (the
-// thread's after the switch), plus `required` (unmasked: capset(2) fails
-// with EPERM for one the daemon lacks). Root keeps its own (less
+// thread's after the switch), plus `required`. Root keeps its own (less
 // CAP_SYS_RESOURCE where its own lacks it, with
 // kTheDaemonsButItsOwnSysResource); any other caller, and root with kItsOwn,
-// gets its own, those the daemon's permitted set has: the filesystem ones the
-// switch took out come back, and the rest it lacks go, CAP_SYS_RESOURCE among
-// them (ext4's reserve, quota hard limits). But CAP_SETFCAP stays: the
-// kernel's own killpriv REMOVEXATTR of security.capability comes as the caller
-// (docs/design.md, "Caller credentials").
+// gets its own: the filesystem ones the switch took out come back, and the
+// rest it lacks go, CAP_SYS_RESOURCE among them (ext4's reserve, quota hard
+// limits). But CAP_SETFCAP stays: the kernel's own killpriv REMOVEXATTR of
+// security.capability comes as the caller (docs/design.md, "Caller
+// credentials"). The daemon's permitted set holds every capability
+// (RequireFullPrivileges) and never loses one, so capset(2) allows this set.
 CapabilitySet CallerEffective(const Credentials &caller,
                               const syscalls::CapabilitySets &sets,
                               CapabilitySet required, RootCapabilities root) {
@@ -419,9 +419,8 @@ CapabilitySet CallerEffective(const Credentials &caller,
     return effective;
   }
   CapabilitySet effective = CapabilitySet::FromKernel(
-      (caller.capabilities.ToKernel() & sets.permitted.ToKernel()) |
-      required.ToKernel());
-  if (sets.effective.Has(CAP_SETFCAP)) effective.Add(CAP_SETFCAP);
+      caller.capabilities.ToKernel() | required.ToKernel());
+  effective.Add(CAP_SETFCAP);
   return effective;
 }
 
@@ -478,8 +477,7 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
 // FUSE side (docs/design.md, "Caller credentials", "Run as the caller").
 // AsCallerWithCapFsetidOf runs a chown by a caller that holds CAP_FSETID
 // through it too: there the backing chown decides, with the caller's
-// capability. CAP_FSETID goes into AsCallerRaising's one capset(2),
-// required: EPERM if the daemon lacks it.
+// capability. CAP_FSETID goes into AsCallerRaising's one capset(2).
 template <typename Op>
 std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                                                   Op &&op) {
@@ -3132,15 +3130,93 @@ absl::StatusOr<std::vector<gid_t>> GetGroups() {
   return std::vector<gid_t>(groups.begin(), groups.begin() + got);
 }
 
-absl::Status RequireCapFsetid(std::string_view program) {
+namespace {
+
+// A capability and the name capabilities(7) gives it.
+struct NamedCapability {
+  int cap;
+  std::string_view name;
+};
+
+// Every capability the kernel headers name (credentials.h's kEveryCapability),
+// in order: include/uapi/linux/capability.h (Linux v6.18.68).
+constexpr std::array<NamedCapability, CAP_LAST_CAP + 1> kNamedCapabilities = {{
+    {.cap = CAP_CHOWN, .name = "CAP_CHOWN"},
+    {.cap = CAP_DAC_OVERRIDE, .name = "CAP_DAC_OVERRIDE"},
+    {.cap = CAP_DAC_READ_SEARCH, .name = "CAP_DAC_READ_SEARCH"},
+    {.cap = CAP_FOWNER, .name = "CAP_FOWNER"},
+    {.cap = CAP_FSETID, .name = "CAP_FSETID"},
+    {.cap = CAP_KILL, .name = "CAP_KILL"},
+    {.cap = CAP_SETGID, .name = "CAP_SETGID"},
+    {.cap = CAP_SETUID, .name = "CAP_SETUID"},
+    {.cap = CAP_SETPCAP, .name = "CAP_SETPCAP"},
+    {.cap = CAP_LINUX_IMMUTABLE, .name = "CAP_LINUX_IMMUTABLE"},
+    {.cap = CAP_NET_BIND_SERVICE, .name = "CAP_NET_BIND_SERVICE"},
+    {.cap = CAP_NET_BROADCAST, .name = "CAP_NET_BROADCAST"},
+    {.cap = CAP_NET_ADMIN, .name = "CAP_NET_ADMIN"},
+    {.cap = CAP_NET_RAW, .name = "CAP_NET_RAW"},
+    {.cap = CAP_IPC_LOCK, .name = "CAP_IPC_LOCK"},
+    {.cap = CAP_IPC_OWNER, .name = "CAP_IPC_OWNER"},
+    {.cap = CAP_SYS_MODULE, .name = "CAP_SYS_MODULE"},
+    {.cap = CAP_SYS_RAWIO, .name = "CAP_SYS_RAWIO"},
+    {.cap = CAP_SYS_CHROOT, .name = "CAP_SYS_CHROOT"},
+    {.cap = CAP_SYS_PTRACE, .name = "CAP_SYS_PTRACE"},
+    {.cap = CAP_SYS_PACCT, .name = "CAP_SYS_PACCT"},
+    {.cap = CAP_SYS_ADMIN, .name = "CAP_SYS_ADMIN"},
+    {.cap = CAP_SYS_BOOT, .name = "CAP_SYS_BOOT"},
+    {.cap = CAP_SYS_NICE, .name = "CAP_SYS_NICE"},
+    {.cap = CAP_SYS_RESOURCE, .name = "CAP_SYS_RESOURCE"},
+    {.cap = CAP_SYS_TIME, .name = "CAP_SYS_TIME"},
+    {.cap = CAP_SYS_TTY_CONFIG, .name = "CAP_SYS_TTY_CONFIG"},
+    {.cap = CAP_MKNOD, .name = "CAP_MKNOD"},
+    {.cap = CAP_LEASE, .name = "CAP_LEASE"},
+    {.cap = CAP_AUDIT_WRITE, .name = "CAP_AUDIT_WRITE"},
+    {.cap = CAP_AUDIT_CONTROL, .name = "CAP_AUDIT_CONTROL"},
+    {.cap = CAP_SETFCAP, .name = "CAP_SETFCAP"},
+    {.cap = CAP_MAC_OVERRIDE, .name = "CAP_MAC_OVERRIDE"},
+    {.cap = CAP_MAC_ADMIN, .name = "CAP_MAC_ADMIN"},
+    {.cap = CAP_SYSLOG, .name = "CAP_SYSLOG"},
+    {.cap = CAP_WAKE_ALARM, .name = "CAP_WAKE_ALARM"},
+    {.cap = CAP_BLOCK_SUSPEND, .name = "CAP_BLOCK_SUSPEND"},
+    {.cap = CAP_AUDIT_READ, .name = "CAP_AUDIT_READ"},
+    {.cap = CAP_PERFMON, .name = "CAP_PERFMON"},
+    {.cap = CAP_BPF, .name = "CAP_BPF"},
+    {.cap = CAP_CHECKPOINT_RESTORE, .name = "CAP_CHECKPOINT_RESTORE"},
+}};
+
+// Whether entry n names capability n, so that a header with a capability the
+// table lacks fails the build rather than the check skipping it.
+consteval bool NamedInOrder() {
+  for (int i = 0; i <= CAP_LAST_CAP; ++i) {
+    if (kNamedCapabilities[i].cap != i || kNamedCapabilities[i].name.empty()) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(NamedInOrder(), "kNamedCapabilities must name CAP_0..LAST");
+
+}  // namespace
+
+absl::Status RequireFullPrivileges(std::string_view program) {
   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-  if (sets.permitted.Has(CAP_FSETID)) return absl::OkStatus();
+  std::vector<std::string> lacking;
+  for (const auto &[cap, name] : kNamedCapabilities) {
+    std::vector<std::string_view> sets_without;
+    if (!sets.effective.Has(cap)) sets_without.emplace_back("effective");
+    if (!sets.permitted.Has(cap)) sets_without.emplace_back("permitted");
+    if (sets_without.empty()) continue;
+    lacking.emplace_back(
+        absl::StrCat(name, " (", absl::StrJoin(sets_without, ", "), ")"));
+  }
+  if (lacking.empty()) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()
-         << program
-         << " needs CAP_FSETID in its permitted set: a caller's truncate, "
-            "fallocate and copy_file_range keep it, and a chown keeps it for "
-            "a caller that holds it, so that the kernel's decision on what "
-            "they clear of setuid and setgid is the only one";
+         << program << " lacks " << absl::StrJoin(lacking, ", ")
+         << "; dcfs requires a fully privileged root, holding every "
+            "capability: it uses CAP_SYS_ADMIN, CAP_DAC_READ_SEARCH, "
+            "CAP_SETUID, CAP_SETGID, CAP_FSETID and CAP_SYS_PTRACE itself, "
+            "and a caller's backing call carries the caller's own "
+            "capabilities, which only a daemon holding them can give it";
 }
 
 namespace {
