@@ -5480,17 +5480,26 @@ cc_test(
 
 # Fixtures of expected_skips_args_test: a target with a QEMU run and a UML
 # twin, each with a non-empty list and an ASan add-on, so that the test reads
-# that the twin is given the QEMU target's list. Manual: nothing runs them.
+# that the twin is given the QEMU target's list. Their skips are made up, so
+# no platform is compatible with them: nothing runs them (the test reads it).
+# The shell fixture says so itself; the cc one has a file in its guest that no
+# platform is compatible with (its binary may not say it: tools/style_checks).
+filegroup(
+    name = "expected_skips_fixture_never",
+    srcs = ["guest/test_filter_test.cc"],
+    target_compatible_with = ["@platforms//:incompatible"],
+)
+
 qemu_cc_test(
     name = "expected_skips_fixture_cc_test",
     size = "small",
     srcs = ["guest/test_filter_test.cc"],
+    data = [":expected_skips_fixture_never"],
     expected_skips = {
         "alpha": "the fixture's reason",
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    tags = ["manual"],
     uml = True,
     deps = [
         "//dcfs:proc_file",
@@ -5513,7 +5522,7 @@ qemu_test(
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
     guest_script = "guest/mount_dcfs.sh",
     size = "small",
-    tags = ["manual"],
+    target_compatible_with = ["@platforms//:incompatible"],
     uml = True,
 )
 
@@ -5532,6 +5541,10 @@ cc_test(
         "ARGS_FIXTURE_CC_UML": str(existing_rules()["expected_skips_fixture_cc_test_uml"]["args"]).replace("$", "$$"),
         "ARGS_FIXTURE_SH": str(existing_rules()["expected_skips_fixture_test"]["args"]).replace("$", "$$"),
         "ARGS_FIXTURE_SH_UML": str(existing_rules()["expected_skips_fixture_test_uml"]["args"]).replace("$", "$$"),
+        "NEVER_COMPAT": str(existing_rules()["expected_skips_fixture_never"]["target_compatible_with"]),
+        "CC_INITRAMFS_SRCS": str(existing_rules()["expected_skips_fixture_cc_test_initramfs"]["srcs"]),
+        "SH_COMPAT": str(existing_rules()["expected_skips_fixture_test"]["target_compatible_with"]),
+        "SH_UML_COMPAT": str(existing_rules()["expected_skips_fixture_test_uml"]["target_compatible_with"]),
         "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs"]["args"]).replace("$", "$$"),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -9738,10 +9751,6 @@ daily_manual_tests_suite(
     name = "daily_manual_tests",
     not_daily = {
         "bench_write_test": "a benchmark: its numbers are read, not judged",
-        "expected_skips_fixture_cc_test": "a fixture of expected_skips_args_test: its skips are made up",
-        "expected_skips_fixture_cc_test_uml": "a fixture of expected_skips_args_test: its skips are made up",
-        "expected_skips_fixture_test": "a fixture of expected_skips_args_test: its skips are made up",
-        "expected_skips_fixture_test_uml": "a fixture of expected_skips_args_test: its skips are made up",
         "memory_selection_test_unit_fixture_test": "a fixture another test runs; it fails alone",
         "noisy_kernel_test": "passes only with --test_env=DCFS_NOISY=1",
         "stress_random_test_btrfs": "a search with a fresh seed, hours long",

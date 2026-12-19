@@ -97,5 +97,21 @@ TEST(ExpectedSkipsArgsTest, AShellTestsUmlTwinHasItsQemuTargetsSkips) {
                             TestEnvironmentValue("ARGS_FIXTURE_SH_UML"));
 }
 
+// The fixtures above are test targets that must never run: their skips are
+// made up. Each, and each twin, is compatible with no platform, so Bazel
+// skips it and no list has to keep it out of a suite.
+TEST(ExpectedSkipsArgsTest, EachFixtureIsCompatibleWithNoPlatform) {
+  EXPECT_TRUE(absl::StrContains(TestEnvironmentValue("NEVER_COMPAT"),
+                                "platforms//:incompatible"));
+  std::string initramfs = TestEnvironmentValue("CC_INITRAMFS_SRCS");
+  EXPECT_TRUE(absl::StrContains(initramfs, ":expected_skips_fixture_never"))
+      << initramfs;
+  for (std::string_view name : {"SH_COMPAT", "SH_UML_COMPAT"}) {
+    std::string compat = TestEnvironmentValue(std::string(name));
+    EXPECT_TRUE(absl::StrContains(compat, "platforms//:incompatible"))
+        << name << ": " << compat;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs
