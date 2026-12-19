@@ -90,7 +90,8 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
               ::absl_testing::IsOk());
 
   // run-qemu.sh's machine under TCG (the executors have no KVM): the legacy
-  // timers are on because TCG has no clock to calibrate against.
+  // timers are on because TCG has no clock to calibrate against, and one
+  // CPU of two possible (row F1578).
   std::vector<std::string> args = {
       "-M",
       "microvm,x-option-roms=off,pit=on,pic=on,rtc=on,isa-serial=on,acpi=off",
@@ -109,7 +110,7 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
       "-m",
       absl::StrCat(kMemoryMiB),
       "-smp",
-      "1",
+      "1,maxcpus=2",
       "-kernel",
       ScriptPathFromEnv("QEMU_BOOT_KERNEL"),
       "-initrd",

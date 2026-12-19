@@ -235,7 +235,7 @@ const std::vector<NotRead> &KnownNotRead() {
        .lines =
            {
                R"sh("$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
-               R"sh(--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?)sh",
+               R"sh(--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 ||)sh",
            }},
       {.host = "test/qemu/run_qemu_verdict_test.sh",
        .guest = "casefold_tune_oops.sh",

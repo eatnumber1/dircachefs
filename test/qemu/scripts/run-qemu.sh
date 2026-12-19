@@ -1063,6 +1063,15 @@ echo "run-qemu.sh: qemu start $start" >>"$LOG"
 # -chardev socket,fd=3 -mon: the HMP monitor pressure_probe --sysrq-at gives
 # QEMU as its descriptor 3, for QEMU's view of a hang (qemu_monitor.h); quiet
 # until asked.
+
+# -smp under TCG names one possible CPU more than the guest has (row F1578).
+# QEMU 10.0.13 bug: with CF_PARALLEL off, a LOCK-prefixed x86 read-modify-write
+# (Linux's smp_mb, virtio_ring.c's fence) is emitted by do_nonatomic_op
+# (tcg/tcg-op-ldst.c) without the full barrier it implies, though explicit
+# barriers are kept (c914d46d0a "Do not elide memory barriers for !CF_PARALLEL
+# in system mode"). A vCPU gets CF_PARALLEL only if max_cpus > 1
+# (accel/tcg/tcg-accel-ops-mttcg.c): maxcpus above 1 guards against the bug, it
+# does not fix it. The guest keeps its CPUs.
 qemu_cmd() {
 	# shellcheck disable=SC2086 # drive_args is a deliberately unquoted list of flags, the others a word or nothing
 	$QEMU_TIMEOUT $QEMU_WRAP $QEMU_TASKSET "$QEMU_BIN" \
@@ -1070,8 +1079,8 @@ qemu_cmd() {
 		-bios "$QBOOT" -nodefaults -no-user-config -nographic \
 		-chardev stdio,id=con,mux=on,signal=off -serial chardev:con \
 		-chardev socket,id=mon,fd=3 -mon chardev=mon -no-reboot \
-		-accel "$ACCEL" -cpu "$CPU" \
-		-m "$MEM" -smp "$SMP" \
+		-accel "$ACCEL" -cpu "$CPU" -m "$MEM" \
+		-smp "$SMP$([ $ACCEL = tcg ] && echo ,maxcpus=$((SMP+1)))" \
 		-kernel "$KERNEL" -initrd "$INITRD" \
 		-append "$append" \
 		$drive_args

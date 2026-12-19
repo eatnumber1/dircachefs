@@ -158,7 +158,6 @@ guest_timeout() {
 	canned_e2e ALL-TESTS-PASSED
 	FLAG=""
 	rm -f "$WORK/out/serial.log"
-	RC=0
 	env -u TEST_TIMEOUT -u TIMEOUT "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
 		sh "$RUN_QEMU" --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
 		--mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
@@ -520,18 +519,21 @@ echo "PASS: --systemd-image needs the Bazel-built qemu-img and excludes --rootfs
 # run: run-qemu.sh turns it into the kernel command-line word guest/init reads
 # (dcfs_noisy=1) and two vCPUs (-smp 2) for a guest that would have had one, and
 # a guest that already has two keeps them. Unset, neither: the quiet default.
-# (The environment is cleared first: this test may itself run under the knob.)
+# (The environment is cleared first: this test may itself run under the knob.
+# The accelerator is KVM by a device file of its own, so no host's /dev/kvm
+# decides the -smp word.)
 noisy_run() {
-	: >"$WORK/extra"
+	: >"$WORK/extra" >"$WORK/kvm"
 	canned_e2e ALL-TESTS-PASSED
 	rm -f "$WORK/qemu-calls" "$WORK/out/serial.log"
 	RC=0
-	env -u DCFS_NOISY -u DCFS_SEED -u DCFS_FORCE_CPUS "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
+	env -u DCFS_NOISY -u DCFS_SEED -u DCFS_FORCE_CPUS -u DCFS_FORCE_TCG \
+		DCFS_KVM_DEVICE="$WORK/kvm" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
 		sh "$RUN_QEMU" --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
 		--mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
 		--mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
-		--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 || RC=$?
-	[ "$RC" -eq 0 ] || fail "a run under '$*' failed: $(cat "$WORK/stdout")"
+		--cpus "$NOISY_CPUS" "$WORK/kernel" "$WORK/initrd" boot.sh >"$WORK/stdout" 2>&1 ||
+		fail "a run under '$*' failed: $(cat "$WORK/stdout")"
 }
 NOISY_CPUS=1
 noisy_run
