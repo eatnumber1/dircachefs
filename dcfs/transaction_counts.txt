@@ -47,8 +47,8 @@ write 1 1
 flush-after-reading 1 1
 flush-after-writing 1 1
 release-after-reading 1 1
-release-after-writing 2 2
-release-of-an-unlinked-file 4 4
+release-after-writing 1 1
+release-of-an-unlinked-file 2 2
 fsync 1 1
 opendir 0 0
 readdir-cold 2 2

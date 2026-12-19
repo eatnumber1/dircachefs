@@ -47,8 +47,12 @@ create sql_txns 10
 forget-written backing 2
 forget-written procfd 0
 forget-written sync 0
-forget-written sql_stmts 1
-forget-written sql_txns 0
+# 1 statement and no transaction before: the record then stayed current
+# from the last release. A mapping may outlive the open, so the record is
+# unknown until the last FORGET, whose fill records it current
+# (DirCacheFS::ReconcileWritten, formal/kcache.tla's unknown_until_forget).
+forget-written sql_stmts 8
+forget-written sql_txns 1
 
 unlink backing 12
 unlink procfd 1
@@ -76,19 +80,26 @@ write sql_txns 6
 
 # Step 25.28b: 12 backing, 76 statements and 8 transactions before (the
 # sync point's syncfs and fstatfs, its snapshot and ClearDirty).
-fsync backing 10
+# 10 before: the open's two GETATTRs of wr, written above, each a statx of
+# its held O_PATH descriptor (see fsync sql_stmts below).
+fsync backing 12
 fsync procfd 3
 # Step 25.28b: exactly what it makes, so that an added barrier fails here
 # too: the backing fsync and the cache's durable point (an fsync of its
 # WAL), since something committed after the last one. (2 before too: the
 # backing fsync and the sync point's syncfs.)
 fsync sync 2
-fsync sql_stmts 64
+# 64 before: wr was written above and the kernel has not forgotten it, so its
+# attributes are replied with a zero timeout (DirCacheFS::MayStoreUnseen) and
+# the open's two GETATTRs ask, each reading its row.
+fsync sql_stmts 69
 fsync sql_txns 7
 
 # Step 25.28b: an FSYNC with nothing committed since the last durable point:
 # the backing fsync alone.
-fsync-clean backing 8
+# 8 before: the open's two GETATTRs ask, as in fsync above, each a statx of
+# the O_PATH descriptor held since the write's close.
+fsync-clean backing 10
 fsync-clean procfd 1
 fsync-clean sync 1
 fsync-clean sql_stmts 7

@@ -4860,21 +4860,22 @@ the starting assumption, and the property is stated against the backing
 ("before 12.16, what the backing holds where the cache is complete", in
 12.20's words: 12.16a has delivered the pinned reading reference of
 SibylFS's model, `third_party/sibylfs`, and no `Ideal.tla` yet). dcfs's
-records of files' attributes are in the state for the one place the
-assumption is known to fail (26.40b), and `DcfsRecordsCurrent` checks them.
+records of files' attributes are in the state for the place the
+assumption failed (26.40b), and `DcfsRecordsCurrent` checks them.
 
-**What it says: effectively infinite timeouts are not safe yet.** Six client
-behaviours need dcfs to drop the kernel's cached attributes; without the
-drop each is stale until the timeout, with an infinite one until the inode
-is evicted. dcfs makes the drops for five of them (kcache-drops:
-`DirCacheFS::DropKernelAttrs`), which the real configurations check; each
-is red without its drop (`known_bugs/`). The sixth, 26.40b's mapping that
-outlives its open, no drop covers: a limitation, red.
+**What it says.** Six client behaviours need dcfs to act for the kernel's
+cached attributes; without it each is stale until the timeout, with an
+infinite one until the inode is evicted. For five dcfs drops them
+(kcache-drops: `DirCacheFS::DropKernelAttrs`). For the sixth, 26.40b's
+mapping that outlives its open, no drop can come at the right time (dcfs
+sees no store), so dcfs keeps the file's attributes unknown and every reply
+of them at a zero timeout until the kernel's last FORGET of it. The real
+configurations check all six; each is red without its fix (`known_bugs/`).
 
 ```sh
 bazel test //formal:kcache_test //formal:kcache_expiring_test
 bazel test //formal:known_bug_kcache_getattr_race_test  # and the others
-bazel test //formal:limitation_kcache_map_store_after_close_test
+bazel test //formal:known_bug_kcache_map_store_after_close_test
 ```
 
 ### What is in it
@@ -4892,7 +4893,7 @@ holds a version; `A` is only ever marked.
 | Variable | Meaning | In dcfs or the kernel |
 |---|---|---|
 | `bN`, `b`, `used` | D's names on the backing, each inode's fields (D's too), the objects made so far | the backing |
-| `dA`, `written` | dcfs's record of each object's fields, or `Unknown`; whether it had a writable open in this run | `inodes.attrs_valid` and attributes; `DirCacheFS::written_` |
+| `dA`, `written` | dcfs's record of each object's fields, or `Unknown`; whether it had a writable open in this run, not forgotten since and not removed by dcfs | `inodes.attrs_valid` and attributes; `DirCacheFS::written_` |
 | `kE`, `kEV` | the kernel's dentry of each name (an object, negative, or none) and whether its timeout has not ended | the dcache, `fuse_dentry_time` |
 | `kv`, `kinv`, `kt` | the kernel's cached fields of each inode, the fields marked stale, whether the attribute timeout has not ended | `fuse_inode`'s attributes, `inval_mask`, `i_time` |
 | `fly` | a GETATTR between dcfs's reply and the kernel's install, and whether the inode's `attr_version` moved since it was sent | `fuse_change_attributes`'s `attr_version` check |
@@ -4919,7 +4920,7 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | `Setattr(o)`; with `setattr_error`, `SetattrFails(o)` | the kernel installs the reply; on an error (the size changed, a later step failed) it keeps what it had | `dir.c:fuse_do_setattr` | `Setattr`, `backing.cc:SetAttr` |
 | `Setxattr(o)` | the kernel marks the ctime | `xattr.c:fuse_setxattr` | `Setxattr`, `Removexattr` |
 | `SetFlags(o)` | the ctime, maybe the mode (xfs); the kernel does nothing, dcfs drops its attributes before it replies | `ioctl.c:fuse_fileattr_set` | `Ioctl`, `KernelCache::DropAttributes` |
-| `OpenW(n, o)`, `ReleaseW(o)` | a writable open (the kernel keeps its attributes) and its release (dcfs records the fields it reads) | `file.c:fuse_open` | `Open`, `BeginWriting`; `Release`, `RecordWrittenAttrs` |
+| `OpenW(n, o)`, `ReleaseW(o)` | a writable open (the kernel keeps its attributes) and its release (dcfs records the fields it reads, unknown with `unknown_until_forget`) | `file.c:fuse_open` | `Open`, `BeginWriting`; `Release`, `RecordWrittenAttrs` |
 | `Write(o)` | a passthrough write: the kernel marks the modify fields with a move of `attr_version`. Setuid and setgid are not the write's: the kernel removes them first, as the caller, with a SETATTR (`fs/backing-file.c:backing_file_write_iter`'s `file_remove_privs` on the FUSE file; `fuse_setattr` sends it for `ATTR_FORCE`), a `Setattr` step here; the backing write runs with dcfs's credentials (`backing.c`'s `fb->cred`, `CAP_FSETID`) and clears nothing. Suspected, not modelled: the kernel decides from the FUSE inode's cached mode, with no refresh, and skips an `S_NOSEC` inode (`fs/inode.c:file_remove_privs_flags`), so with a stale cached mode (a `setattr_error` that set setuid and then failed on the times) a non-owner's write sends no SETATTR and the backing keeps setuid where a native write clears it; `error_paths`' drop marks the mode stale, but `file_remove_privs` does not read the marks | `file.c:fuse_write_update_attr` | none (passthrough); the SETATTR: `Setattr` |
 | `Mmap(o)`, `MapStore(o)`, `Munmap(o)` | the kernel marks the access time alone when the mapping is made; with `map_store` a store changes the modify fields, no request (through an outlived mapping only with `map_store_after_close`) | `passthrough.c:fuse_passthrough_mmap`, `fs/backing-file.c:backing_file_mmap` | none |
 
@@ -4929,13 +4930,16 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | `DcfsRecordsCurrent` | invariant | dcfs's record of a named object's fields is unknown or current |
 | `TypeOK` | invariant | every variable has the expected shape |
 
-`Gaps` turns on the client behaviours above that need a drop from dcfs,
-`Fixes` the drops dcfs makes for them: `drop_at_open` (dcfs's
+`Gaps` turns on the client behaviours above that need dcfs to act,
+`Fixes` what dcfs does for them: `drop_at_open` (dcfs's
 `notify_inval_inode` of the file at a writable OPEN, before its reply),
 `drop_after_change` (of every inode a change through dcfs touched, before
 its reply), `error_paths` (after a backing change, an error reply drops it
-too, and a create replies EEXIST). The real configurations have every gap
-but `map_store_after_close` and every fix.
+too, and a create replies EEXIST), `unknown_until_forget` (a file with a
+writable open in this run keeps its record unknown and every reply of its
+attributes a zero timeout until the kernel's last FORGET; a removed object
+is replied with a zero timeout too). The real configurations have every
+gap and every fix.
 
 Abstractions, each in the module's header: one directory, no hard links
 (the link count is the kernel's own), objects never reused (`ident.tla`'s;
@@ -4951,10 +4955,10 @@ changes.
 
 ### The gaps, and the fixes
 
-Each fix is built (kcache-drops), and each gap but the fourth is red
-without its fix (`known_bugs/`, below: the code before kcache-drops) and
-green in `MC_kcache.cfg` and `MC_kcache_expiring.cfg`. Every fix is a
-`notify_inval_inode` with a negative offset, attributes only
+Each fix is built (kcache-drops, 26.40b), and each gap is red without its
+fix (`known_bugs/`, below: the code before kcache-drops or 26.40b) and
+green in `MC_kcache.cfg` and `MC_kcache_expiring.cfg`. Every fix but the
+fourth's is a `notify_inval_inode` with a negative offset, attributes only
 (`DirCacheFS::DropKernelAttrs`, through `SessionLoop::DropAttributes`): it
 takes no inode lock (`inode.c:fuse_reverse_inval_inode`: `fc->killsb`,
 `fi->lock`), so it is safe inside any request, as `DirCacheFS::Ioctl`'s
@@ -5034,9 +5038,30 @@ concurrent, and no configuration can show it.
    take D's lock the kernel holds) and drops D's attributes; a setattr
    that changed something drops the file's.
 4. **A mapping that outlives its open** (`map_store_after_close`, 26.40b).
-   Red with every fix above (`limitations/`): dcfs's record, current at
-   the release, and the kernel's fields from it go stale at the next store,
-   also while the file is open again. 26.40b's fix has to cover it.
+   A passthrough mapping holds the backing file, not dcfs's
+   (`fs/backing-file.c:backing_file_mmap`'s `vma_set_file`, v7.3-rc7 and
+   v6.12), so close(2) sends the last RELEASE while it can still store,
+   and its stores, and its munmap, send nothing (the backing file's last
+   fput releases the backing filesystem's file; its path reference,
+   `backing_file_open`'s `path_get` of the FUSE path, keeps dcfs's inode
+   until then). Nothing tells dcfs whether a writable mapping exists: the
+   backing inode's writer count is not readable from user space, and a
+   lease (`F_SETLEASE`) would only probe it with a signal handler, a
+   blocked opener and dcfs's own descriptors in the count. The last FORGET
+   is the first event after which no store can come. So without a fix,
+   dcfs's record, current at the release, and the kernel's fields from it
+   go stale at the next store, also while the file is open again for
+   reading (`known_bugs/kcache_map_store_after_close`). Fix:
+   `unknown_until_forget` (`DirCacheFS::MayStoreUnseen`, `AttrTimeoutFor`,
+   `Context::written`): until the last FORGET the record stays unknown
+   (every record of it marks it so, as a writable open's does), every
+   reply carries a zero timeout, and a stat reads the O_PATH descriptor
+   held since the last close, recording nothing; the FORGET records the
+   attributes (`ReconcileWritten`). A removed object has left `written_`
+   but may still be mapped: it is answered from its held descriptor, with
+   a zero timeout (red without it: unlink while open, mmap, release, a
+   SETATTR, a store). No drop is needed, and nothing is deferred: the
+   kernel never holds the file's attributes with a timeout.
 
 The model has no entry invalidation (`notify_inval_entry`,
 `notify_delete`): every name change goes through the kernel, which updates
@@ -5045,14 +5070,15 @@ is fixed by its reply.
 
 ### Configurations
 
-Distinct states from TLC's report (the runs of 2026-12-19, remote).
+Distinct states from TLC's report (the runs of 2026-12-19, remote; with
+26.40b's gap and fix).
 `MCkcache.tla` declares the names and the objects symmetric (D starts
 empty, so no element of either is special).
 
 | Configuration | Test | Checks | States | Depth |
 |---|---|---|---|---|
-| `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 7 min 58 s in the default class) | the code as it is, every fix, against every gap but 26.40b's: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 5,321,323 | 31 |
-| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 3 min 32 s) | the same with any timeout ending at any step, 2 objects, 3 changes | 2,019,969 | 26 |
+| `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 3 min 2 s) | the code as it is, every fix, against every gap: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 3,393,029 | 32 |
+| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes | 1,532,034 | 26 |
 
 Before kcache-drops the two had no gaps and no fixes (817,632 and 283,685
 states), and `MC_kcache_fixed.cfg` checked the fixes against the gaps at 2
@@ -5090,7 +5116,7 @@ class, a second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_create_error` | gap 3a, every fix but `error_paths` (before kcache-drops) | 3: lookup (negative), a create that fails after its syscall |
 | `known_bugs/kcache_create_eexist` | gap 3b, every fix but `error_paths` (before kcache-drops) | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
 | `known_bugs/kcache_setattr_error` | gap 3c, every fix but `error_paths` (before kcache-drops) | 4: lookup, create, a setattr that fails after changing the size |
-| `limitations/kcache_map_store_after_close` | gap 4, 26.40b, with every fix | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
+| `known_bugs/kcache_map_store_after_close` | gap 4, every fix but `unknown_until_forget` (before 26.40b) | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
 
 ## The foreman model
 

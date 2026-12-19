@@ -2,6 +2,8 @@
 #ifndef DCFS_WRITTEN_FILES_H_
 #define DCFS_WRITTEN_FILES_H_
 
+#include <linux/stat.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -9,6 +11,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
 
 namespace dcfs {
@@ -16,12 +19,28 @@ namespace dcfs {
 // DirCacheFS::written_: the inodes that had a writable open during a run and
 // whose last FORGET has not come, each with the O_PATH descriptor held from
 // its last close, if any (design.md, "mmap after close"; at most `max_held`
-// hold one: review M-1). The entries and the count of those holding a
+// hold one: review M-1), and what its last writable release read of the
+// fields a store through a mapping changes (ReconcileWritten compares its
+// re-read with them). The entries and the count of those holding a
 // descriptor are one thing: only Add, Hold, Take and Clear change either,
-// each leaving the count equal to the number holding, so that no caller can
-// break it and no check needs to count them again. Not thread-safe.
+// so that no caller can break it and no check counts them again.
+// Not thread-safe.
 class WrittenFiles {
  public:
+  // What a store through a MAP_SHARED mapping changes, as a statx reads
+  // them: the size (not past EOF, but the file may have been truncated or
+  // written before), the blocks it allocates, mtime and ctime.
+  struct StoreFields {
+    uint64_t size = 0;
+    uint64_t blocks = 0;
+    struct statx_timestamp mtime{};
+    struct statx_timestamp ctime{};
+
+    static StoreFields Of(const struct statx &stx);
+    // Field by field; a timestamp's padding is not compared.
+    friend bool operator==(const StoreFields &a, const StoreFields &b);
+  };
+
   // `max_held`: the most entries that may hold a descriptor.
   explicit WrittenFiles(size_t max_held = 0) : max_held_(max_held) {}
 
@@ -42,11 +61,21 @@ class WrittenFiles {
   bool Contains(int64_t id) const { return entries_.contains(id); }
   // Whether `id` has an entry and it holds a descriptor.
   bool Holds(int64_t id) const;
+  // The descriptor `id`'s entry holds, if it has one that holds one.
+  absl::optional_ref<const FileDescriptor> HeldOf(int64_t id) const;
   // Calls `each` with every entry and whether it holds a descriptor.
   void ForEach(absl::FunctionRef<void(int64_t, bool)> each) const;
 
-  // Gives `id` an entry that holds no descriptor, if it has none.
-  void Add(int64_t id) { entries_.try_emplace(id); }
+  // Gives `id` an entry that holds no descriptor, if it has none. Either
+  // way the entry has no released fields: a writable open is beginning, so
+  // what an earlier release read is not what the next one will.
+  void Add(int64_t id) { entries_[id].released.reset(); }
+  // Notes the fields `id`'s last writable release read. FailedPrecondition
+  // if `id` has no entry; nothing changes then.
+  absl::Status NoteReleased(int64_t id, const StoreFields &fields);
+  // The fields NoteReleased noted for `id` since its entry's last Add, if
+  // any.
+  std::optional<StoreFields> ReleasedOf(int64_t id) const;
   // Gives `id`'s entry `fd`. A caller that has not checked what it needs
   // (an entry that holds none, room under the cap: Contains, Holds,
   // HasRoom) gets a FailedPrecondition naming what is missing; nothing
@@ -58,7 +87,11 @@ class WrittenFiles {
   void Clear();
 
  private:
-  absl::flat_hash_map<int64_t, std::optional<FileDescriptor>> entries_;
+  struct Entry {
+    std::optional<FileDescriptor> fd;
+    std::optional<StoreFields> released;
+  };
+  absl::flat_hash_map<int64_t, Entry> entries_;
   size_t held_ = 0;
   const size_t max_held_;
 };

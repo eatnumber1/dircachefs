@@ -1,18 +1,28 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# dcfs step 4.14 regression test for 2a4f672: Release() must never leak the
-# backing file (fd + passthrough registration) when the attribute refresh
-# it does on the last writable close fails.
+# dcfs step 4.14 regression test for 2a4f672: a written file's last close
+# and last FORGET must never leak a descriptor (the backing file, its
+# passthrough registration, the O_PATH one held until the FORGET) when the
+# cache-database writes they make fail.
 #
 # Before 2a4f672, Release() propagated a failed RefreshAttrsFromFd
 # via ABSL_RETURN_IF_ERROR *before* decrementing BackingFile::refs -- so on
 # a refresh failure, refs never reached 0, and the fd/passthrough
 # registration for that inode were never torn down: a real, permanent
-# resource leak inside the daemon (see dir_cache_fs.cc's Release()).
+# resource leak inside the daemon (see dir_cache_fs.cc's Release()). The
+# last writable release now records no attributes (a mapping may
+# outlive the open: they stay unknown until the last FORGET, whose
+# ReconcileWritten records them), so this test guards the FORGET's
+# failing record; the release's own writes (FLUSH's refresh, the
+# security.capability read-back) still fail under the lock below. The
+# Release ordering 2a4f672 fixed (a failure before the refs drop) can no
+# longer be forced from here: the release's read of the attributes is a
+# statx of its own fd, which the lock cannot fail. dcfs/dir_cache_fs_test.cc
+# guards it: AFailedReadAtTheLastWritableReleaseLeaksNothing.
 #
-# RefreshAttrsFromFd's only two failure modes are a bad fd (unreachable
-# here: it is dcfs's own still-open backing fd) and a failed cache-database
-# write, so this test forces the latter: a plain shell/busybox cannot see
+# A cache write fails on a bad fd (unreachable here: dcfs's own
+# descriptors) or a failed cache-database write, so this test forces the
+# latter: a plain shell/busybox cannot see
 # dcfs's cache database, let alone lock it, so //tools:testutil grows a
 # "sqlite-lock" subcommand that opens dcfs's own cache_db file directly via
 # libsqlite3 and holds the single WAL writer lock (BEGIN IMMEDIATE) for
@@ -114,15 +124,11 @@ else
 fi
 
 # Take dcfs's own cache database's single WAL writer lock from outside the
-# daemon, across the close of the file: dcfs's own write transactions fail at
-# once while it is held (no busy timeout), and RecordWrittenAttrs makes up to
-# two of them back to back on a failure (the attribute refresh, then -- since
-# that failed -- MarkAttrsUnknown). Flush's own RecordWrittenAttrs runs first,
-# then Release's -- for Release's refresh, the one 2a4f672 fixed, to be the one
-# that actually fails (not just Flush's), the lock must be held across both,
-# which it is from READY until sqlite-lock exits. The lock is let go as soon as
-# the Release's failure is in the daemon's log (below), the event the hold is
-# for; the 30 s only bounds a lock the test never lets go of.
+# daemon, across the close of the file and its last FORGET: dcfs's own write
+# transactions fail at once while it is held (no busy timeout). The lock is
+# let go as soon as the FORGET's failure is in the daemon's log (below), the
+# event the hold is for; the 30 s only bounds a lock the test never lets go
+# of.
 "$TESTUTIL" sqlite-lock "$DB" 30 >/tmp/sqlite-lock.out 2>&1 &
 LOCK_PID=$!
 "$TESTUTIL" waitline /tmp/sqlite-lock.out READY "$LOCK_PID" || true
@@ -138,38 +144,34 @@ kill -KILL "$HOLD_PID" 2>/dev/null || true
 wait "$HOLD_PID" 2>/dev/null || true
 HOLD_PID=""
 
-# Wait for the Release's refresh to have failed under the lock (the warning
-# checked below; up to the 30s the lock is held for), then let go of the
-# lock (killed: the transaction it holds is rolled back, as its COMMIT of
-# nothing would have left it) and give the daemon a moment to finish
-# processing FLUSH/RELEASE.
-# The last failure of the Release, the one that keeps the row and leaves the
-# descriptor to be torn down (the Release's earlier ones, "leaving them
-# unknown", come within a millisecond of each other now that nothing waits for
-# the lock, and the lock must outlive this one).
-"$TESTUTIL" waitline "$LOG" "from its open fd, keeping its row" "$DAEMON_PID" || true
-kill "$LOCK_PID" 2>/dev/null || true
-wait "$LOCK_PID" 2>/dev/null || true
-LOCK_PID=""
-sleep 2
-
-if grep -q "Release: could not refresh the attributes.*keeping its row" "$LOG"; then
-	pass release-refresh-failed-as-forced
-else
-	fail release-refresh-failed-as-forced \
-		"no 'Release: could not refresh the attributes ... keeping its row' warning in $LOG -- the fault injection did not land"
-fi
-
 # Since step 23.6 dcfs keeps one O_PATH descriptor on a written file from
 # its last close until the kernel forgets it (design.md, "mmap after
 # close"); make the kernel forget it (twice: the dentry LRU's second
-# chance), so the count compares the leaked backing file alone.
+# chance), still under the lock: the FORGET's record of the attributes
+# (ReconcileWritten) fails. The O_PATH descriptor goes with the FORGET. The
+# script holds no dcfs inode now (the writer is dead, no working directory
+# on $MNT), so every node the daemon had is forgotten, the root's too.
 echo 2 >/proc/sys/vm/drop_caches
 echo 2 >/proc/sys/vm/drop_caches
-# The O_PATH descriptor goes with the FORGET. The script holds no dcfs inode
-# now (the writer is dead, no working directory on $MNT), so every node the
-# daemon had is forgotten, the root's too.
 wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
+
+# The FORGET's failure (ReconcileWritten's ERROR: its fill, or its phase 1
+# for a file stored to since the release) is in the log by the time the
+# count above is 0: the checking daemon writes it at each request's end,
+# after its handler (dcfs/testonly/cost_counter.cc:
+# CostCounter::CheckRequestEnd). Then let go of the lock (killed: the
+# transaction it holds is rolled back, as its COMMIT of nothing would have
+# left it).
+kill "$LOCK_PID" 2>/dev/null || true
+wait "$LOCK_PID" 2>/dev/null || true
+LOCK_PID=""
+
+if grep -qE "could not (record|begin reconciling) the attributes of .*written inode.*leaving them" "$LOG"; then
+	pass forget-record-failed-as-forced
+else
+	fail forget-record-failed-as-forced \
+		"no 'could not record the attributes of written inode ... leaving them' error in $LOG -- the fault injection did not land"
+fi
 after_release=$(daemon_fd_count)
 if [ "$after_release" -eq "$before_open" ]; then
 	pass no-fd-leak
@@ -179,7 +181,7 @@ else
 fi
 
 # The daemon must still be alive and functional: the attributes are left
-# unknown by the forced failure, not the process.
+# unknown by the forced failure (the row kept), not the process.
 if kill -0 "$DAEMON_PID" 2>/dev/null; then
 	pass daemon-still-alive
 else

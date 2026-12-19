@@ -25,6 +25,5 @@ test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear
 test/qemu/guest/memory.sh 3 | settles after drop_caches so RSS is read after the FORGETs are served (same event gap as quiesce_daemon)
 test/qemu/guest/nfs.sh 3 | settles after starting rpc.idmapd and rpc.mountd (the events are their listening sockets); a polling loop
 test/qemu/guest/quiet_kernel.sh 1 | ten seconds of idle to show that nothing happens by itself (time is the subject)
-test/qemu/guest/release_leak.sh 1 | lets RELEASEs arrive after the sqlite-lock exits (the event is the daemon having served them)
 test/qemu/guest/rename.sh 1 | settles after backgrounding a rename (the event is the rename blocking in its backing syscall)
 test/qemu/guest/setattr.sh 2 | lets a second pass so timestamps differ (time is the subject)

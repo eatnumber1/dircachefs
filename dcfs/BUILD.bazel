@@ -1243,6 +1243,7 @@ cc_library(
       "@absl//absl/status",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/functional:function_ref",
+      "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -1259,6 +1260,7 @@ qemu_cc_test(
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/types:optional_ref",
       "@googletest//:gtest_main",
     ],
 )
@@ -2678,6 +2680,7 @@ cc_library(
       ":mount_fds",
       ":protocol_events",
       ":sqlite",
+      ":written_files",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/random:bit_gen_ref",

@@ -16,15 +16,15 @@
 (* what the backing holds (CacheNeverWrong, ReplyObservable); here that is *)
 (* the starting assumption, standing in for 12.16's ideal filesystem      *)
 (* (12.16a has only the reading pin). dcfs's own attribute records are in *)
-(* the state for the one place it fails (26.40b): DcfsRecordsCurrent.     *)
+(* the state for the place it failed (26.40b): DcfsRecordsCurrent.        *)
 (*                                                                         *)
 (* `Gaps` turns on client behaviours that need a drop of the kernel's     *)
 (* attributes from dcfs; `Fixes` turns on the drops dcfs makes for them   *)
-(* (built in kcache-drops: DirCacheFS::DropKernelAttrs). The real         *)
-(* configurations have every gap but 26.40b's, which no drop covers (a    *)
-(* limitation), and every fix: the code as it is. Each known_bugs/        *)
-(* variant named for a gap leaves its fix out: the code before            *)
-(* kcache-drops.                                                          *)
+(* (built in kcache-drops: DirCacheFS::DropKernelAttrs) and 26.40b's      *)
+(* record kept unknown, with a zero timeout, until the last FORGET. The   *)
+(* real configurations have every gap and every fix: the code as it is.  *)
+(* Each known_bugs/ variant named for a gap leaves its fix out: the code  *)
+(* before kcache-drops, or before 26.40b.                                 *)
 (*                                                                         *)
 (* Timeouts: with `Expires` anything cached may expire at any step;      *)
 (* without it nothing does (an effectively infinite timeout, 26.40c).    *)
@@ -46,6 +46,11 @@
 (*    (fs/fuse/inode.c:fuse_change_attributes). One GETATTR in flight.    *)
 (*    LOOKUP's attributes are installed in the same step (the same race   *)
 (*    exists there; the same fixes cover it).                             *)
+(*  - dcfs sees no mmap, store or munmap of a passthrough file: a mapping *)
+(*    holds the backing file (backing_file_mmap's vma_set_file), which    *)
+(*    holds the FUSE dentry (backing_file_open's path_get of user_path), *)
+(*    and its last munmap sends nothing. The last FORGET is the first    *)
+(*    event after which no store through it can come.                     *)
 (*  - A FUSE inode goes when its last reference does (inode_just_drop):   *)
 (*    its dentry, a writable open, a mapping, a GETATTR in flight. Its    *)
 (*    FORGET reaches dcfs in the same step (it can come later:            *)
@@ -116,9 +121,17 @@ FixKinds == {"drop_at_open",       \* notify_inval_inode at a writable
              "drop_after_change",  \* notify_inval_inode of every inode a
                                    \* change made through dcfs touched,
                                    \* after its phase 3
-             "error_paths"}        \* after a backing change, an error
+             "error_paths",        \* after a backing change, an error
                                    \* reply drops what it changed: EEXIST
                                    \* for a create, notify_inval_inode
+             "unknown_until_forget"} \* 26.40b: no drop. A file with a
+                                   \* writable open in this run keeps its
+                                   \* record unknown, and every reply of
+                                   \* its attributes a zero timeout, until
+                                   \* the kernel's last FORGET of it
+                                   \* (written_; MayStoreUnseen): what a
+                                   \* mapping that outlived its open
+                                   \* stores, the next stat reads
 
 ASSUME /\ Gaps \subseteq GapKinds /\ Fixes \subseteq FixKinds
 
@@ -149,8 +162,9 @@ VARIABLES
     b,       \* b[i]: inode i's fields on the backing
     used,    \* the objects made so far
     dA,      \* dA[o]: dcfs's record of o's fields, or Unknown
-    written, \* written[o]: o had a writable open in this run and the kernel
-             \* has not forgotten it since (DirCacheFS::written_)
+    written, \* written[o]: o had a writable open in this run, the kernel
+             \* has not forgotten it since and dcfs has not removed its last
+             \* link (DirCacheFS::written_)
     kE,      \* kE[n]: the kernel's dentry of n: an object, Neg or NoDentry
     kEV,     \* kEV[n]: the dentry's timeout has not ended
     kv,      \* kv[i]: the kernel's cached fields of inode i
@@ -228,23 +242,36 @@ Held(i, e, w, m, fl) ==
 \* removal: RequireAttrOrRemoved).
 Reply(i) == IF i # D /\ Named(i) /\ dA[i] # Unknown THEN dA[i] ELSE b[i]
 
+\* With "unknown_until_forget": the kernel may store to o with no request,
+\* through a mapping that outlived o's writable open, until its last
+\* FORGET (DirCacheFS::MayStoreUnseen: open_for_write_ or written_).
+Unseen(o) == wOpen[o] \/ (Fix("unknown_until_forget") /\ written[o])
+
 \* dcfs's record of o after it answers for o: filled if unknown
 \* (FillAttrs), never while o is open for writing (dcfs.tla's
-\* WritableOpenUnknown).
+\* WritableOpenUnknown) or, with "unknown_until_forget", may be stored to
+\* unseen (WriteAttrs).
 Filled(o) ==
-    IF wOpen[o] THEN Unknown
+    IF Unseen(o) THEN Unknown
     ELSE IF dA[o] = Unknown /\ Named(o) THEN b[o]
     ELSE dA[o]
 
 FillOf(i) == IF i = D THEN dA ELSE [dA EXCEPT ![i] = Filled(i)]
 
 \* dcfs's reply carries a zero attribute timeout for a file open for writing
-\* (DirCacheFS::AttrTimeoutFor).
-Zero(i) == i # D /\ wOpen[i] /\ ~BugWriterAttrTimeout
+\* and, with "unknown_until_forget", for one that may be stored to unseen
+\* and for a removed one (DirCacheFS::AttrTimeoutFor). A removed object
+\* has left written_ (RetireRemoved) but may still have a mapping: dcfs
+\* answers it from a statx of its held descriptor (RequireAttrOrRemoved),
+\* current, and the zero timeout keeps the kernel asking.
+Zero(i) ==
+    /\ i # D /\ ~BugWriterAttrTimeout
+    /\ \/ Unseen(i)
+       \/ Fix("unknown_until_forget") /\ ~Named(i)
 
 \* dcfs's record after a change of o through dcfs (phase 3's read back,
-\* unknown while open for writing).
-Recorded(o, v) == IF wOpen[o] THEN Unknown ELSE v
+\* unknown while open for writing or stored to unseen).
+Recorded(o, v) == IF Unseen(o) THEN Unknown ELSE v
 
 -----------------------------------------------------------------------------
 (* The kernel's attribute caches, as functions of the next state: `K` is a *)
@@ -312,6 +339,14 @@ CacheStep(K) == KernelStep(kE, kEV, K)
 \* kernel's caches after the reply.
 Change(bn, bb, us, da, e, ev, K) ==
     Step(bn, bb, us, da, written, e, ev, K, wOpen, mapped, changes + 1)
+
+\* A change that removes the last link of each of `R`: each leaves written_
+\* (DirCacheFS::RetiredInMemory), at once, or at its last release if it is
+\* open (Release's RetireRemoved); either way open_for_write_ covers it
+\* until then.
+ChangeRemoving(bn, bb, us, da, e, ev, K, R) ==
+    Step(bn, bb, us, da, [o \in Objs |-> IF o \in R THEN FALSE ELSE written[o]],
+         e, ev, K, wOpen, mapped, changes + 1)
 
 CanChange == changes < MaxChanges
 
@@ -413,12 +448,12 @@ CreateFails(n, o) ==
 Unlink(n, o) ==
     /\ CanChange
     /\ Walked(n, o)
-    /\ Change([bN EXCEPT ![n] = NoObj],
+    /\ ChangeRemoving([bN EXCEPT ![n] = NoObj],
               [b EXCEPT ![o].T = @ + 1, ![D].T = @ + 1], used,
               [dA EXCEPT ![o] = Unknown],
               [kE EXCEPT ![n] = Neg], [kEV EXCEPT ![n] = FALSE],
               AfterChange(KMark(KBump(KMark(KNow, o, {"T"}), o), D, {"T"}),
-                          {D, o}))
+                          {D, o}), {o})
 
 \* RENAME of n to m: the moved object's ctime, a replaced one's, D's
 \* modify fields. The kernel marks the moved one's ctime stale (no bump),
@@ -431,14 +466,14 @@ Rename(n, m, o) ==
            touched == IF old = NoObj THEN {o} ELSE {o, old}
            K1 == KMark(KMark(KNow, o, {"T"}), D, {"T"})
            K2 == IF old = NoObj THEN K1 ELSE KBump(KMark(K1, old, {"T"}), old)
-       IN Change([bN EXCEPT ![m] = o, ![n] = NoObj],
+       IN ChangeRemoving([bN EXCEPT ![m] = o, ![n] = NoObj],
                  [i \in Inodes |-> IF i \in touched \cup {D}
                                    THEN [b[i] EXCEPT !.T = @ + 1] ELSE b[i]],
                  used,
                  [x \in Objs |-> IF x \in touched THEN Unknown ELSE dA[x]],
                  [kE EXCEPT ![m] = o, ![n] = NoDentry],
                  [kEV EXCEPT ![m] = kEV[n], ![n] = FALSE],
-                 AfterChange(K2, touched \cup {D}))
+                 AfterChange(K2, touched \cup {D}), touched \ {o})
 
 \* RENAME_EXCHANGE: both ctimes and D's; the kernel marks both and D's
 \* (no bump) and swaps the dentries.
@@ -538,12 +573,16 @@ Munmap(o) ==
     /\ Step(bN, b, used, dA, written, kE, kEV, KNow, wOpen,
             [mapped EXCEPT ![o] = NoMap], changes)
 
-\* The last RELEASE (at close(2), with a mapping too): dcfs records the
-\* fields it reads as current (EndWriting, RecordWrittenAttrs).
+\* The last RELEASE (at close(2), with a mapping too: the mapping holds the
+\* backing file, not the FUSE one): dcfs records the fields it reads as
+\* current (EndWriting, RecordWrittenAttrs), but with
+\* "unknown_until_forget" keeps them unknown (WriteAttrs: o is still in
+\* written_).
 ReleaseW(o) ==
     /\ wOpen[o]
     /\ Step(bN, b, used,
-            [dA EXCEPT ![o] = IF Named(o) THEN b[o] ELSE Unknown],
+            [dA EXCEPT ![o] = IF Named(o) /\ ~Fix("unknown_until_forget")
+                              THEN b[o] ELSE Unknown],
             written, kE, kEV, KNow, [wOpen EXCEPT ![o] = FALSE],
             [mapped EXCEPT ![o] = IF @ = Live THEN Outlived ELSE @], changes)
 

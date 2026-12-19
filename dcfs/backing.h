@@ -142,9 +142,9 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 
 // Refreshes `id`'s cached attributes from the backing filesystem (StatNode
 // followed by UpdateAttr). Called when CachedAttr.valid is false.
-// If `id` is in ctx.open_for_write (a writable open is outstanding), the
-// fresh values are stored but stay marked unknown, in the same transaction
-// (true of RefreshAttrsFromFd, RecordPhase3Attrs and PopulateDirectory too).
+// If the kernel may store to `id` unseen (ctx.open_for_write, ctx.written),
+// the fresh values are stored but stay marked unknown, in the same
+// transaction (RefreshAttrsFromFd, RecordPhase3Attrs, PopulateDirectory too).
 //
 // A fill (see CanFill): if a mutation of `id` began, ended or is in
 // flight while the statx was under way, nothing is recorded. Either way,
@@ -176,13 +176,19 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
 // flight: through `fd` if given (any descriptor on `id`, O_PATH included),
 // else StatNode. Records nothing (RecordPhase3Attrs does). Model: the
 // mutations' DirStat steps (C_dstat, U_dstat, R_dstat, R_estat, A_dstat).
+// As RefreshAttrsFromFd, with the statx the caller made after taking
+// `snapshot` (BeginFill): DirCacheFS::ReconcileWritten's, which compares
+// it first, so that recording it costs no second statx.
+absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
+                                const struct statx &stx);
+
 absl::StatusOr<struct statx> ReadPhase3Attrs(
     Context &ctx, InodeId id,
     absl::optional_ref<const FileDescriptor> fd = std::nullopt);
 
 // Inside a mutation's phase-3 transaction: `stx` (ReadPhase3Attrs') as
 // `id`'s attributes, if `mutation` Owns `id` (as WriteAttrs: kept unknown
-// while open for writing, or with no link left); else nothing, and they
+// while MayStoreUnseen, or with no link left); else nothing, and they
 // stay unknown, as phase 1 left them (another mutation of `id` overlapped
 // this one, and `stx` may predate its change). Model: Phase3DAttrs under
 // Owned.
@@ -223,13 +229,14 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status);
 absl::Status Phase3Step(Context &ctx, std::string_view op,
                         absl::FunctionRef<absl::Status()> step);
 
-// `id`'s attributes from `fd`, the shared backing descriptor of an inode
-// open for writing, recording nothing: its row is unknown
-// from the writable open's phase 1 until the last writable release
-// (DirCacheFS::BeginWriting), so a record would store values marked
-// unknown that nothing reads as current (formal/dcfs_atime.tla,
-// "Writable opens": WritingFill). The inode is pinned, so the statx needs
-// no disk access.
+// `id`'s attributes from `fd`, a descriptor dcfs holds on an inode the
+// kernel may store to unseen (the shared backing descriptor of one open, or
+// a written file's held O_PATH one), recording nothing: its row is unknown
+// from the writable open's phase 1 until its last FORGET
+// (DirCacheFS::BeginWriting, ReconcileWritten), so a record would store
+// values marked unknown that nothing reads as current (formal/
+// dcfs_atime.tla, "Writable opens": WritingFill). The inode is pinned, so
+// the statx needs no disk access.
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd);
 
@@ -240,7 +247,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
 // every read the kernel made through passthrough, the access time those
 // gave included. If the row already holds exactly that, nothing is written.
 // Otherwise, in one transaction: the attributes (as WriteAttrs: kept unknown
-// while open for writing) if CanFill holds for the snapshot taken before
+// while MayStoreUnseen) if CanFill holds for the snapshot taken before
 // the statx, else the attributes marked unknown; and the row dirty, atime
 // only (MarkAtimeDirty: the backing filesystem writes the access time
 // back lazily, so only a later sync point's syncfs makes it durable, and

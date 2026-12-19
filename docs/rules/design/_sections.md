@@ -1398,9 +1398,13 @@ released (phase 3), however often they are read meanwhile:
   sync point that begins after that last release.
 
 `Flush` and `Fsync` refresh the attributes from the descriptor; the last
-writable `Release` records them as current and reads `security.capability`
-back. A crash while the file is open leaves its attributes unknown, never
-the pre-write size and mtime marked current.
+writable `Release` refreshes them and reads `security.capability` back. The
+attributes stay unknown after it too, until the kernel's last `FORGET` of
+the file, since a `MAP_SHARED` mapping may outlive the open and store
+unseen (plan step 26.40b: see
+[mmap after close](#mmap-after-close-held-fd-workaround)). A crash while
+the file is open leaves its attributes unknown, never the pre-write size
+and mtime marked current.
 
 The last writable `Release` first tells the fill guards the writes are over
 (`DirCacheFS::EndWriting`: `EndWrites` touches the inode, and it
@@ -1433,7 +1437,9 @@ every `RELEASE`, and for every attribute reply while it is held (`GETATTR`,
 (then the attributes are kept unknown as above, and served from the same
 descriptor). It costs one `statx` per `FLUSH`, per `RELEASE` and per held
 attribute reply, and no transaction when nothing changed since the last
-record (the common case: a stat of an open file nobody read since). It is
+record (the common case: a stat of an open file nobody read since). A
+file written in this run is the same until its last `FORGET`: kept
+unknown, and read without a record. It is
 always current, and needs no disk access:
 
 - an open file pins its dentry and inode (reference counts, not an LRU), so
@@ -1622,23 +1628,33 @@ backing file (`backing_file_mmap`, `vma_set_file`), so the mapping keeps
 only the backing file, not the dcfs (FUSE) file. `close()` after
 `mmap(MAP_SHARED, PROT_WRITE)` therefore drops the last reference to the
 dcfs file, and the kernel sends RELEASE before `munmap`, while the mapping
-can still store. The last writable release records the file's attributes
-as current; stores through the mapping after it reach the backing file
-with no FUSE request at all and change its mtime, ctime and blocks
-(amendment 16). The mapping's backing file does hold the dcfs file's
+can still store. Stores through the mapping after it reach the backing
+file with no FUSE request at all and change its mtime, ctime and blocks
+(amendment 16), and `munmap` sends nothing either. Nothing tells dcfs
+whether a writable mapping exists (the backing inode's writer count is not
+readable from user space). The mapping's backing file does hold the dcfs file's
 *path* (`backing_file_open` takes a reference on its `user_path`), so the
 kernel cannot forget the dcfs inode while the mapping exists: its last
 `FORGET` comes after the last store, and it is the only later event dcfs
-sees. Hence the reconciliation there (steps 23.1 and 23.6): every inode
-that had a writable open during this run is in `written_`, and at its last
-`FORGET` (and at `DESTROY`, since the kernel sends no `FORGET`s at
-unmount) dcfs re-reads its attributes. If they match the cache nothing
-happens. If they differ, or are unknown, they are recorded as a mutation
-records them: a phase 1 (`BeginAttrChange`: unknown, durably
-dirty), then a refresh as a fill, so that a power loss before the next
-sync point cannot keep the new attributes and lose the stores. If the
-backing object has no link left (removed behind dcfs's back since), the
-row goes.
+sees. So every inode that had a writable open during this run is in
+`written_` until then, and while it is (plan step 26.40b,
+`formal/kcache.tla`'s `unknown_until_forget`) its attributes stay unknown
+as a writable open's do (every record of them marks them unknown:
+`Context::written`), every reply of them carries a zero attribute timeout
+(`DirCacheFS::AttrTimeoutFor`), and a stat reads the held descriptor below,
+recording nothing. The kernel thus never serves them from its cache, and
+dcfs never serves a record a store may have outdated. At the last `FORGET`
+(and at `DESTROY`, since the kernel sends no `FORGET`s at unmount) dcfs
+re-reads them (steps 23.1 and 23.6). If the fields a store changes (size,
+blocks, mtime, ctime) are what the last writable release read (kept in
+`written_`), nothing was stored since, and a fill records them. Otherwise
+they are recorded as a mutation records them: a phase 1
+(`BeginAttrChange`: unknown, durably dirty), then a refresh as a fill, so
+that a power loss before the next sync point cannot keep the new
+attributes and lose the stores. If the backing object has no link left
+(removed behind dcfs's back since), the row goes. A removed object leaves
+`written_` (its row is gone) but may still be mapped: dcfs answers it from
+its held descriptor, and with a zero timeout too.
 
 **Why a held descriptor.** At the file's last close (the release that
 tears down its shared backing descriptor), dcfs reopens it `O_PATH` and
@@ -1685,11 +1701,12 @@ limits:
 
 **What is still not covered.**
 
-- Between `munmap` and the last `FORGET` (the kernel keeps an inode it is
-  not short of memory for as long as it likes), dcfs serves the attributes
-  the release recorded, and NFS clients, which detect changes from ctime,
-  may serve stale data. A daemon crash or power loss in that window leaves
-  those attributes recorded as current.
+- The cost of the window from the last close to the last `FORGET` (the
+  kernel keeps an inode it is not short of memory for as long as it
+  likes): every stat of a written file is a `GETATTR` and a `statx` of its
+  held descriptor (no disk), or past the cap a refresh by handle. Before
+  26.40b these were served from the kernel's cache, and stale after a
+  store through a mapping until the inode was evicted.
 - A mapping still live at unmount. As root, libfuse's
   `fuse_kern_unmount` closes `/dev/fuse` (which aborts the connection) and
   then unmounts lazily, so a process's passthrough mapping keeps storing to
@@ -3314,7 +3331,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `enospc_backing_test`, `enospc_cache_test` | Out of space (step 11.4): the backing filesystem full (create, write, mkdir, setxattr, rename through dcfs fail with `ENOSPC`, as on the backing filesystem, and nothing is served as done; btrfs reserves metadata apart, so only the write must fail there), and the cache database's filesystem full before a create's phase 1, between a create and its close (the release cannot record the attributes, so a listing of the directory fails), during a create's phase 3 and a rename's, and before a sync point. Requests fail with `ENOSPC` or are replied as done; the kernel never answers "no such file" for a created file; the dirty set survives; after space is freed (and a restart) everything served matches the backing filesystem. |
 | `fault_shutdown_test` | An instant crash of the backing filesystem under a running dcfs (`FS_IOC_SHUTDOWN` in each flavour on ext4 and xfs; a dead disk on btrfs): completed unsynced mutations, a create held in phase 1 and in phase 2, an idle crash, a daemon crash before the backing crash, starts without a remount. Mutations and reads of contents fail, nothing new is served, the dirty set survives the failed clean shutdown, and after the remount everything served matches the backing filesystem. |
 | `fault_backing_test`, `fault_lookup_test`, `fault_cache_test`, `fault_power_test` | Real disk failures through dm-flakey and dm-error (`test/qemu/README.md`, "Fault injection"): read and write errors on the backing disk, write errors on the cache disk, and power cuts (both disks drop writes at one instant) placed in a create's phases and in a sync point with fsfreeze. The error goes back to the caller, the mutation does not reach the backing filesystem when phase 1 failed, the dirty set survives a failed clearing, and after a restart everything served matches the backing filesystem. The power cuts also run as real ones (`fault_power_kill_test`: the host kills QEMU at the cut and a second boot checks), and as bounded sequences of operations with a cut after them (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test`). |
-| `release_leak_test` | A failed attribute refresh on the last writable close (forced by holding the SQLite write lock) does not leak the backing descriptor or passthrough registration. |
+| `release_leak_test` | Failed cache writes at a written file's last close and at its last FORGET, which records its attributes (forced by holding the SQLite write lock across both), leak no descriptor (the backing one, its passthrough registration, the O_PATH one held until the FORGET) and leave the row unknown. |
 | `removed_test` | A removed working directory (`stat` reports `nlink` 0, `open(".")` works, listing it fails `ENOENT`) and an `O_PATH` descriptor on an unlinked file behave as on the backing filesystem instead of failing `ESTALE`, also when their rows and attributes were cached, including changing them (truncate, chmod, chown, utimes, xattrs, fsync, through an open descriptor, an `O_PATH` descriptor's magic link or a removed working directory), reopening an unlinked file through `/proc/self/fd`, and linking a removed file or directory back (the backing filesystem's `ENOENT` and `EPERM`) and a closed, unnamed `O_TMPFILE` file (linked, under its own inode); no `FORGET` exceeds dcfs's lookup count after a tree walk and dropping the kernel's caches. |
 | `readdir_boundary_test` | A directory too large for one READDIR or READDIRPLUS reply lists every entry exactly once across several replies, and in time linear in its size (the daemon's CPU ticks for 6000 entries against 1500, at most 8x). |
 | `names_test`, `names_random_test` | File names are bytes: about 60 names, one per hazard class (format delimiters, control and high-bit bytes, invalid UTF-8, the overlong "fake slash", NFC/NFD and other look-alike sets in the spirit of xfstests generic/453 and generic/454, path-walk specials, ordering and prefixes, 255-byte names), go through create, mkdir, symlink (including a 4095-byte target; 1023 on xfs), link, xattrs with NUL-containing values, a rename chain, handles, listing and removal, both created directly on the backing filesystem (dcfs populates from it) and created through dcfs, and are compared with the backing filesystem byte for byte; after a restart the same checks pass, the handles taken before it still open and a metadata pass reads zero sectors. Errors for `.`, `..` and 256-byte names match the backing filesystem's, a directory chain deeper than `PATH_MAX` works by descriptors and handles, and a newline in a logged name cannot forge a log line. The random test makes 1,000 seeded names of random bytes, half through dcfs and half on the backing filesystem, and compares the trees. |

@@ -2,6 +2,7 @@
 #include "dcfs/written_files.h"
 
 #include <fcntl.h>
+#include <linux/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -143,6 +145,51 @@ TEST(WrittenFilesTest, AddKeepsAnEntryThatHoldsADescriptor) {
   files.Add(kFirst);
   EXPECT_TRUE(files.Holds(kFirst));
   EXPECT_EQ(files.held(), 1);
+}
+
+TEST(WrittenFilesTest, HeldOfGivesTheHeldDescriptor) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  files.Add(kSecond);
+  HoldResult held = HoldNew(files, kFirst);
+  ASSERT_THAT(held.status, IsOk());
+  absl::optional_ref<const FileDescriptor> fd = files.HeldOf(kFirst);
+  if (!fd.has_value()) FAIL() << "HeldOf returned no descriptor";
+  EXPECT_EQ(InodeOf(*fd), held.ino);
+  EXPECT_FALSE(files.HeldOf(kSecond).has_value()) << "an entry holding none";
+  EXPECT_FALSE(files.HeldOf(kNone).has_value()) << "no entry";
+}
+
+// What the last writable release read is noted until the next Add (a
+// writable open beginning), kept by Hold, and gone with the entry.
+TEST(WrittenFilesTest, ReleasedFieldsLastUntilTheNextAdd) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
+  // chosen: fields that differ from each other and from zero.
+  constexpr uint64_t kSize = 4;
+  constexpr uint64_t kBlocks = 8;
+  constexpr struct statx_timestamp kMtime = {.tv_sec = 1, .tv_nsec = 2};
+  constexpr struct statx_timestamp kCtime = {.tv_sec = 3, .tv_nsec = 4};
+  constexpr uint32_t kLaterNsec = 5;  // chosen: not kCtime's
+  WrittenFiles::StoreFields fields = {
+      .size = kSize, .blocks = kBlocks, .mtime = kMtime, .ctime = kCtime};
+  ASSERT_THAT(files.NoteReleased(kFirst, fields), IsOk());
+  ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
+  EXPECT_EQ(files.ReleasedOf(kFirst), fields);
+  WrittenFiles::StoreFields later = fields;
+  later.ctime.tv_nsec = kLaterNsec;
+  EXPECT_NE(files.ReleasedOf(kFirst), later);
+  files.Add(kFirst);
+  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
+  EXPECT_TRUE(files.Holds(kFirst));
+  ASSERT_THAT(files.NoteReleased(kFirst, later), IsOk());
+  files.Take(kFirst);
+  EXPECT_FALSE(files.ReleasedOf(kFirst).has_value());
+  EXPECT_THAT(files.NoteReleased(kNone, fields),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("has no entry")));
+  EXPECT_FALSE(files.ReleasedOf(kNone).has_value());
 }
 
 TEST(WrittenFilesTest, HoldOfAnInodeWithNoEntryIsRefusedAndClosed) {

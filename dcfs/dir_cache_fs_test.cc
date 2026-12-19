@@ -13844,6 +13844,38 @@ TEST_F(DirCacheFSTest, ReleaseReportsAFailedPassthroughClose) {
   }
 }
 
+// The last writable release reads the attributes from the shared fd and
+// records nothing; a failure of that read is logged and skips none of the
+// release's teardown (the 2a4f672 regression: a failure returned before
+// the refs dropped leaked the fd and the passthrough registration). Its
+// statx is the release's first.
+TEST_F(DirCacheFSTest, AFailedReadAtTheLastWritableReleaseLeaksNothing) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  struct fuse_open_out out{};
+  ASSERT_GE(open.payload.size(), sizeof(out));
+  std::memcpy(&out, open.payload.data(), sizeof(out));
+  ASSERT_GT(out.backing_id, 0);
+  ASSERT_TRUE(Book()->SharedFileOf(f).has_value());
+  WarningCapture capture;
+  StatxFailure() = EIO;
+
+  EXPECT_EQ(Release(f, fh).error, 0);
+
+  EXPECT_THAT(capture.lines,
+              Contains(HasSubstr(absl::StrCat(
+                  "Release: could not read the attributes of inode ", f))));
+  EXPECT_THAT(Passthrough().closed, ElementsAre(out.backing_id));
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_FALSE(Book()->SharedFileOf(f).has_value())
+      << "the shared backing fd is torn down";
+  EXPECT_EQ(Getattr(f).first.error, 0);
+}
+
 // An open that fails after the passthrough id was granted gives it back (a
 // cold open: nothing else uses it) and keeps it when the failing open is
 // one of several (a shared one: an earlier open still depends on it, and on

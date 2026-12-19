@@ -73,7 +73,7 @@ test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63
 test/qemu/guest/readdir_boundary.sh 104
 test/qemu/guest/readonly.sh 177
-test/qemu/guest/release_leak.sh 103
+test/qemu/guest/release_leak.sh 101
 test/qemu/guest/rename.sh 383
 test/qemu/guest/request_counts.sh 83
 test/qemu/guest/request_lib.sh 9
@@ -89,7 +89,7 @@ test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2
 test/qemu/guest/stress_random.sh 2
 test/qemu/guest/stress_short.sh 2
-test/qemu/guest/syscall_traces.sh 287
+test/qemu/guest/syscall_traces.sh 285
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525

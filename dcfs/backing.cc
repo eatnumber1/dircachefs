@@ -572,17 +572,20 @@ bool Adopted(const Context &ctx, InodeId id) {
   return ctx.adopted != nullptr && ctx.adopted->contains(id);
 }
 
-// Whether `id` has a writable dcfs open outstanding (see
-// Context::open_for_write).
-bool OpenForWrite(const Context &ctx, InodeId id) {
-  return ctx.open_for_write != nullptr && ctx.open_for_write->contains(id);
+// Whether the kernel may change `id` with no request: a writable dcfs open
+// of it is outstanding (Context::open_for_write), or one was during this
+// run and its last FORGET has not come, so a MAP_SHARED mapping may still
+// store to it (Context::written).
+bool MayStoreUnseen(const Context &ctx, InodeId id) {
+  return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
+         (ctx.written != nullptr && ctx.written->Contains(id));
 }
 
-// Records `stx` as `id`'s attributes -- current, unless `id` is open for
-// writing (then stored but still marked unknown, in the same transaction:
-// the kernel may write through the passthrough fd at any moment, so the
-// values are stale as soon as they are read; see the README's "Crash
-// robustness").
+// Records `stx` as `id`'s attributes -- current, unless the kernel may
+// store to `id` unseen (MayStoreUnseen: then stored but still marked
+// unknown, in the same transaction: the kernel may write through the
+// passthrough fd or a mapping at any moment, so the values are stale as
+// soon as they are read; see the README's "Crash robustness").
 //
 // Also kept unknown when the link count is 0 (an unlinked file dcfs still
 // holds open): such a row only lives until the last close deletes it
@@ -595,7 +598,7 @@ bool OpenForWrite(const Context &ctx, InodeId id) {
 absl::Status WriteAttrs(Context &ctx, InodeId id, const struct statx &stx) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));
-    if (OpenForWrite(ctx, id) || stx.stx_nlink == 0) {
+    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     }
     return absl::OkStatus();
@@ -1398,6 +1401,18 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
   }());
 }
 
+absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
+                                const struct statx &stx) {
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+              &ProtocolEvents::RefreshEnd, id);
+  // The frame's result is its End's status.
+  return scope.Finish([&]() -> absl::Status {
+    // Model: as in RefreshAttrs.
+    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
+    return FillAttrs(ctx, snapshot, id, stx);
+  }());
+}
+
 absl::StatusOr<struct statx> ReadPhase3Attrs(
     Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> fd) {
   struct statx stx{};
@@ -1489,12 +1504,13 @@ absl::Status HeldAttrsUnreadable(Context &ctx, InodeId id) {
 }
 
 // Whether a held fill of `row` against the statx it just read would record
-// nothing: the row's attributes are current, the inode is not open for
-// writing and not unlinked, and the statx agrees. A statx time that is no
-// time never agrees (SameAttrs): recording it leaves the row unknown.
-bool HeldAttrsUnchanged(const CachedAttr &row, bool open_for_write,
+// nothing: the row's attributes are current, the kernel may not store to
+// the inode unseen (MayStoreUnseen) and it is not unlinked, and the statx
+// agrees. A statx time that is no time never agrees (SameAttrs): recording
+// it leaves the row unknown.
+bool HeldAttrsUnchanged(const CachedAttr &row, bool may_store_unseen,
                         const struct statx &stx) {
-  if (!row.valid || open_for_write || stx.stx_nlink == 0) return false;
+  if (!row.valid || may_store_unseen || stx.stx_nlink == 0) return false;
   return SameAttrs(row, stx);
 }
 
@@ -1532,8 +1548,7 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
       return absl::OkStatus();
     }
     RETURN_IF_ERROR(row.status());
-    const bool open_for_write = OpenForWrite(ctx, id);
-    if (HeldAttrsUnchanged(*row, open_for_write, *stx)) {
+    if (HeldAttrsUnchanged(*row, MayStoreUnseen(ctx, id), *stx)) {
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
@@ -2097,14 +2112,14 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, child.handle, child.stx,
                                                  child.backing_gen));
   const bool child_ok = CanFill(ctx, snapshot, row.id);
-  // UpsertInode marks the attributes current; a child that is open for
-  // writing keeps them unknown (see WriteAttrs), as does one a mutation
+  // UpsertInode marks the attributes current; a child the kernel may store
+  // to unseen keeps them unknown (see WriteAttrs), as does one a mutation
   // may have changed since the probe and one whose statx times are not
   // times (UpsertInode updates no attribute of a matching row from it, and
   // gives a row it inserts the statx's other attributes and no times, its
   // time columns NULL, which it marks unknown).
   const bool filled =
-      child_ok && !OpenForWrite(ctx, row.id) && StatxTimesAreTimes(child.stx);
+      child_ok && !MayStoreUnseen(ctx, row.id) && StatxTimesAreTimes(child.stx);
   if (!filled) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
   }
@@ -2448,7 +2463,7 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, stx, gen));
-    filled = CanFill(ctx, snapshot, row.id) && !OpenForWrite(ctx, row.id) &&
+    filled = CanFill(ctx, snapshot, row.id) && !MayStoreUnseen(ctx, row.id) &&
              StatxTimesAreTimes(stx);
     if (!filled) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
@@ -2750,7 +2765,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     // transaction.)
     const InodeId new_id[] = {row.id};
     RETURN_IF_ERROR(MarkDirty(ctx, new_id));
-    if (open_for_write || OpenForWrite(ctx, row.id) || !child_ok) {
+    if (open_for_write || MayStoreUnseen(ctx, row.id) || !child_ok) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
     result =

@@ -74,11 +74,7 @@ stop_daemon() {
 mount /dev/vdb /src
 mkdir /src/cold /src/t
 echo x >/src/cold/known
-echo x >/src/t/known
-echo x >/src/t/chm
-echo x >/src/t/victim
-echo x >/src/t/rensrc
-echo x >/src/t/wr
+for f in known chm victim rensrc wr; do echo x >"/src/t/$f"; done
 
 if ! command -v strace >/dev/null 2>&1 || ! strace -V >/dev/null 2>&1; then
 	fail strace-runs "strace does not start in this guest"
@@ -306,18 +302,20 @@ close(backing)
 EOT
 strace_budget budget-write write
 
-# FSYNC of a written file: the backing fsync and nothing more of the
-# backing's (step 25.28b: a sync point with no syncfs), between the open's and
-# the release's reads; then the cache's durable point (an fsync of its WAL,
-# a "sync" in the budget), since the write's attributes were committed.
-# As in the write above, the write reads security.capability back (the
-# getxattr after the open's reads): the open drops the kernel's cached
-# attributes (DirCacheFS::DropKernelAttrs, formal/kcache.tla's drop_at_open),
-# and the install of the fresh ones clears the inode's S_NOSEC
-# (fs/fuse/inode.c:fuse_change_attributes_common, Linux v7.3-rc7), so the
-# write's file_remove_privs asks for it (FUSE_CAP_HANDLE_KILLPRIV_V2).
+# FSYNC of a written file: first two GETATTRs, each a statx of the held
+# O_PATH descriptor (wr was written above and not forgotten: a zero timeout,
+# DirCacheFS::MayStoreUnseen); the backing fsync between the open's and the
+# release's reads (step 25.28b: no syncfs); then the cache's durable point.
+# As in the write above, the write reads security.capability back: the open
+# drops the kernel's cached attributes (DirCacheFS::DropKernelAttrs,
+# formal/kcache.tla's drop_at_open), and the install of the fresh ones
+# clears the inode's S_NOSEC (fs/fuse/inode.c:fuse_change_attributes_common,
+# Linux v7.3-rc7), so the write's file_remove_privs asks for it
+# (FUSE_CAP_HANDLE_KILLPRIV_V2).
 strace_op fsync dd if=/dev/zero of="$MNT/wr" bs=4096 count=1 conv=notrunc,fsync
 strace_golden fsync fsync <<'EOT'
+statx(backing)
+statx(backing)
 open_by_handle_at(backing)
 statx(backing)
 openat(procfd)

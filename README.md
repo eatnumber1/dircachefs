@@ -303,7 +303,7 @@ flag is set as the option `dcfs.<flag>`, e.g. `dcfs.entry_timeout_sec=60`.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `dcfs.attr_timeout_sec` | `3600` | How long the kernel may cache an inode's attributes. Long by design, since dcfs has exclusive access. While a file is open for writing, its attributes are always returned with a timeout of 0. |
+| `dcfs.attr_timeout_sec` | `3600` | How long the kernel may cache an inode's attributes. Long by design, since dcfs has exclusive access. While a file is open for writing, and after that until the kernel forgets it (a shared mapping may outlive the open), its attributes are always returned with a timeout of 0. |
 | `dcfs.entry_timeout_sec` | `3600` | How long the kernel may cache a lookup result, including a negative one. |
 
 When dcfs makes what it changed and cached durable has no flag: it follows

@@ -4036,9 +4036,11 @@ qemu_test_matrix(
 )
 
 # Step 4.14: regression test for 2a4f672 (Release() leaking the backing fd
-# and passthrough registration when its attribute refresh fails) -- see
-# guest/release_leak.sh for how the failure is forced (a real SQLITE_BUSY
-# from //tools:testutil's "sqlite-lock" subcommand).
+# and passthrough registration when its attribute refresh failed): failed
+# cache writes at the last close and at the last FORGET, which now records
+# the attributes, leak no descriptor -- see guest/release_leak.sh for how the
+# failure is forced (a real SQLITE_BUSY from //tools:testutil's
+# "sqlite-lock" subcommand).
 qemu_test(
     name = "release_leak_test",
     disks = [("vdb", "ext4", "64M")],

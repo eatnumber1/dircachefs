@@ -2604,11 +2604,13 @@ SUBVOL_PINS_KNOWN_BUGS = {
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with
-# no request is the backing's, under every drop dcfs makes (kcache-drops),
-# with every client behaviour that needs one but 26.40b's, with effectively
+# no request is the backing's, under every fix dcfs makes (kcache-drops,
+# 26.40b), with every client behaviour that needs one, with effectively
 # infinite timeouts and with finite ones (_expiring).
-# kcache_test: 5,321,323 distinct states, 7 min 58 s remotely in the default
-# class (2026-12-19), so largest with the eternal timeout, as rename2_test.
+# kcache_test: 3,393,029 distinct states, 3 min 2 s remotely in the largest
+# class with 26.40b's gap and fix (5,321,323 and 7 min 58 s in the default
+# class before it, 2026-12-19), so largest with the eternal timeout, as
+# rename2_test.
 tlc_test(
     name = "kcache_test",
     resources = "largest",
@@ -2619,8 +2621,8 @@ tlc_test(
     srcs = ["kcache.tla"],
 )
 
-# kcache_expiring_test: 2,019,969 distinct states, 3 min 32 s remotely
-# (2026-12-19), hence the class.
+# kcache_expiring_test: 1,532,034 distinct states, 2 min 35 s remotely
+# (2026-12-19, with 26.40b's gap and fix), hence the class.
 tlc_test(
     name = "kcache_expiring_test",
     resources = "default",
@@ -2632,8 +2634,9 @@ tlc_test(
 )
 
 # Its known bugs: the code before a104c9078 (no drop after a chattr), before
-# audit-races F1b (a writer's attributes kept) and before kcache-drops (each
+# audit-races F1b (a writer's attributes kept), before kcache-drops (each
 # of its drops left out: a writable open's, a change's, an error reply's),
+# before 26.40b (a written file's attributes recorded at its last release),
 # and a drop made before the change it covers.
 KCACHE_KNOWN_BUGS = {
     "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
@@ -2644,6 +2647,7 @@ KCACHE_KNOWN_BUGS = {
     "kcache_create_error": "Invariant KernelServesCurrent is violated",
     "kcache_create_eexist": "Invariant KernelServesCurrent is violated",
     "kcache_setattr_error": "Invariant KernelServesCurrent is violated",
+    "kcache_map_store_after_close": "Invariant KernelServesCurrent is violated",
 }
 
 [
@@ -2658,25 +2662,6 @@ KCACHE_KNOWN_BUGS = {
         srcs = ["kcache.tla"],
     )
     for bug, violation in KCACHE_KNOWN_BUGS.items()
-]
-
-# The client behaviour today's code gets wrong, red under every drop dcfs
-# makes: 26.40b's mapping that outlives its open.
-KCACHE_LIMITATIONS = [
-    "kcache_map_store_after_close",
-]
-
-[
-    tlc_test(
-        name = "limitation_%s_test" % limitation,
-        resources = "small",
-        size = "small",
-        timeout = "short",
-        config = "limitations/%s.cfg" % limitation,
-        expect_violation = "Invariant KernelServesCurrent is violated",
-        spec = "kcache.tla",
-    )
-    for limitation in KCACHE_LIMITATIONS
 ]
 
 IDENT = [

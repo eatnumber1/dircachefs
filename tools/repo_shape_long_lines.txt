@@ -141,7 +141,7 @@ test/qemu/guest/ram_disks_lib.sh 4
 test/qemu/guest/ram_disks.sh 9
 test/qemu/guest/readdir_boundary.sh 4
 test/qemu/guest/readonly.sh 1
-test/qemu/guest/release_leak.sh 6
+test/qemu/guest/release_leak.sh 5
 test/qemu/guest/rename.sh 2
 test/qemu/guest/request_lib.sh 2
 test/qemu/guest/setattr.sh 2

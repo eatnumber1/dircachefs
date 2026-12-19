@@ -542,8 +542,24 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, const struct statx &fetched = {},
       absl::optional_ref<const struct statx> probed = std::nullopt);
 
-  // The attribute timeout to reply for `id`: 0 while a writable open of it
-  // is outstanding, else opts_.attr_timeout.
+  // Whether the kernel may store to `id` with no request: a writable open
+  // of it is outstanding (open_for_write_), or one was during this run and
+  // its last FORGET has not come (written_), so a MAP_SHARED mapping that
+  // outlived the open may still store (formal/kcache.tla's
+  // unknown_until_forget). dcfs cannot see
+  // the mapping: mmap and munmap of a passthrough file send nothing, and
+  // the mapping holds dcfs's dentry, so the last FORGET is the first event
+  // after which none can be left. Context::written is the same set for the
+  // backing layer, which keeps such a file's attributes unknown.
+  bool MayStoreUnseen(InodeId id) const;
+  // The descriptor to read `id`'s attributes from while MayStoreUnseen
+  // holds: the shared one while it is open, else the O_PATH one written_
+  // holds from its last close. None otherwise, or past the cap (FreshAttr
+  // then refreshes by handle, which records them unknown).
+  absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id) const;
+
+  // The attribute timeout to reply for `id`: 0 while MayStoreUnseen holds
+  // or it is a removed object (removed_), else opts_.attr_timeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time
@@ -623,8 +639,8 @@ class DirCacheFS : private Bookkeeping {
   // it, recorded in the cache only (TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync
-  // and Release: RefreshAttrsFromFd through `fd`.
+  // Phase 3 for writes to `id` by any descriptor, called by Flush and
+  // Fsync: RefreshAttrsFromFd through `fd`.
   // A failure is logged at ERROR and the attributes are left (re-marked)
   // unknown, never returned: none of those ops may skip its bookkeeping, or
   // fail the caller's close(2)/fsync(2), over a cache refresh. `op` names
@@ -692,19 +708,24 @@ class DirCacheFS : private Bookkeeping {
   //
   // FORGET reconciliation (steps 23.1, 23.6). With passthrough, a shared
   // writable mapping holds only the backing file, so the last close sends
-  // RELEASE (which records the attributes) while the mapping can still
-  // store, and those stores change the backing size, mtime, ctime and
-  // blocks with no request at all. The only later request about the file
-  // is the kernel's last FORGET of it, which cannot come before munmap
-  // (the mapping's backing file holds the dcfs file's path). So for an
-  // inode that had a writable open during this run (written_), the last
-  // FORGET -- and DESTROY, since the kernel sends no FORGETs at unmount --
-  // re-reads its attributes through the descriptor held since its last
-  // close (a statx the kernel answers from the pinned inode: no disk
-  // read, so a sleeping backing disk stays asleep). If they match the
-  // cache, nothing happens. If they differ, or are unknown, they are
-  // recorded as a mutation records: a phase 1 (attributes unknown,
-  // durably dirty), then a refresh as a fill through the same descriptor;
+  // RELEASE while the mapping can still store, and those stores change the
+  // backing size, mtime, ctime and blocks with no request at all. The only
+  // later request about the file is the kernel's last FORGET of it, which
+  // cannot come before munmap (the mapping's backing file holds the dcfs
+  // file's path). So an inode that had a writable open during this run
+  // (written_) keeps its attributes unknown until then (MayStoreUnseen,
+  // formal/kcache.tla), and its last FORGET -- and DESTROY, since the kernel
+  // sends no FORGETs at unmount -- re-reads them through the descriptor
+  // held since its last close (a statx the kernel answers from the pinned
+  // inode: no disk read, so a sleeping backing disk stays asleep). If the
+  // row is current and matches, nothing happens: only a file whose open
+  // failed after BeginWriting gave it its entry, so that no write came.
+  // Otherwise the row is unknown since the open's phase 1. If the fields a
+  // store changes are what the last writable release read (written_'s
+  // StoreFields: nothing stored since), a fill through the descriptor
+  // records them. Otherwise they are recorded as a mutation records: a
+  // phase 1 (attributes unknown, durably dirty), then a refresh as a fill
+  // through the same descriptor;
   // the dirty row keeps a power loss from keeping the new attributes while
   // losing the stores, until a sync point's syncfs has covered them.
   // Without a held descriptor (none could be opened, or the cap) it is
@@ -973,7 +994,8 @@ class DirCacheFS : private Bookkeeping {
     // Number of writable OpenFile handles currently referencing this
     // BackingFile (a subset of `refs`). While it is nonzero the inode is in
     // open_for_write_ and its cached attributes stay unknown (see
-    // BeginWriting); the Release() that takes it to 0 records them for real.
+    // BeginWriting); the Release() that takes it to 0 records them, still
+    // unknown until the last FORGET (MayStoreUnseen, ReconcileWritten).
     int writable_refs = 0;
     // Number of OpenFile handles currently referencing this inode's shared
     // fd. Reaches 0 exactly when the Release() of the last of them runs,
