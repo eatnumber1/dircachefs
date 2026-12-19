@@ -2,19 +2,24 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Supervises a Bazel client: the disk check and signal forwarding.
 
-Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.
-A command that may run an action is refused while the output base's disk is
-short of space (space_refusal); a refused or accepted command starts its
-client at once: nothing queues, nothing is counted. The wrapper forwards
+Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk|PATH] ARGS.
+The wrapper runs only the Bazel launcher (bazelisk) whose sha256 is the pin
+below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
+(resolve_launcher). A command that may run an action is refused while the
+output base's disk is short of space (space_refusal); a refused or accepted
+command starts its client at once: nothing queues, nothing is counted. The
+wrapper forwards
 SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
 a `bazel run`'s program it runs itself, and a signal before the program may
 start cancels the program (exit 128+N).
-The disk check is always on: no environment variable or argument turns it
-off (russ, F214, "no escape hatch").
+The disk check and the pin are always on: no environment variable or argument
+turns either off (russ, F214, "no escape hatch"; 2026-12-19, "pin the
+launcher").
 """
 
 import argparse
 import contextlib
+import hashlib
 import os
 import pathlib
 import shutil
@@ -102,44 +107,161 @@ def space_refusal(path):
     return refusal + SPACE_FIX if refusal else None
 
 
-# How much of a candidate's start is read to see whether it is a script: a
-# wrapper is a few lines, and a real bazel (bazelisk is an executable of
-# several MB) is not read to its end. 64 KiB is far over any shim.
-SHIM_BYTES = 65536
+# The pinned Bazel launcher (russ, 2026-12-19: "pin the launcher"). One pin:
+# .github/ci/prepare.sh reads these three lines (tools/agents/README.md,
+# "bazel_gate"), and history_gate copies this file with the rest of
+# tools/agents, so the pin travels with the wrapper. To update, change the
+# version and the hash together: the hash is the release's own
+# bazelisk-linux-amd64.sha256.
+# https://github.com/bazelbuild/bazelisk/releases
+PIN_VERSION = "v1.29.0"
+PIN_SHA256 = "5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992"
+PIN_URL = "https://github.com/bazelbuild/bazelisk/releases/download/{version}/bazelisk-linux-amd64"
 
 
-def looping_wrapper(path):
-    """Why the file `path` is a wrapper of this gate (the exec would start
-    the gate again), or None: it is a script whose text names bazel_gate.
+class Refusal(Exception):
+    """A launcher the wrapper will not run; the text says what to do."""
 
-    That is the shape a PATH shim has when it exists to send `bazel` through
-    the gate, and the gate's own file has it too, so a link or a copy of the
-    gate is one (no inode comparison: nothing could tell it from this).
-    Such a shim named `bazel` made `os.execvp("bazel")` find it again, and
-    two processes exec'd each other with no Bazel started
-    (docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md, "Mistake of
-    mine").
+
+class DownloadFailed(Exception):
+    """The release could not be fetched; the text says why."""
+
+
+def sha256_of(path):
+    """The sha256 of the file `path` in hex; raises OSError."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def fetch_url(url, out):
+    """Writes the bytes of `url` (https, or file: for tests) to `out`."""
+    # Imported here: bash_guard imports this module on every hook call, and
+    # the two modules cost about 35 ms.
+    # https://docs.python.org/3/library/urllib.request.html#urllib.request.urlopen
+    import urllib.request
+    with urllib.request.urlopen(url) as response:
+        shutil.copyfileobj(response, out)
+
+
+def release_url():
+    return PIN_URL.replace("{version}", PIN_VERSION)
+
+
+def not_the_pin(what, got):
+    return ("refusing to run %s: its sha256 is %s, not %s (the pin of "
+            "bazelisk %s, tools/agents/bazel_gate.py)"
+            % (what, got, PIN_SHA256, PIN_VERSION))
+
+
+def install_launcher(directory, fetch=fetch_url):
+    """Downloads the pinned release into `directory` as bazelisk-VERSION.
+
+    The bytes go to a temporary name of their own in `directory`, are
+    checked against the pin, and are renamed into place: rename(2) is
+    atomic, so two wrappers that download at once each end with a verified
+    file (the later rename replaces the earlier with the same bytes), and no
+    reader ever sees a partial one. Raises DownloadFailed if the fetch
+    fails, Refusal if the bytes are not the pin; either way nothing is left.
+    https://man7.org/linux/man-pages/man2/rename.2.html
     """
+    import http.client  # only a download needs it (see fetch_url)
+    final = os.path.join(directory, "bazelisk-" + PIN_VERSION)
+    os.makedirs(directory, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(
+        prefix=os.path.basename(final) + ".", suffix=".tmp", dir=directory)
     try:
-        with open(path, "rb") as f:
-            head = f.read(SHIM_BYTES)
-    except OSError:
-        return None
-    if head.startswith(b"#!") and b"bazel_gate" in head:
-        return "it is a script that runs bazel_gate"
-    return None
+        with os.fdopen(handle, "wb") as out:
+            try:
+                fetch(release_url(), out)
+            except (OSError, ValueError, http.client.HTTPException) as error:
+                raise DownloadFailed(
+                    "downloading %s failed: %s" % (release_url(), error)
+                ) from error
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temporary, 0o755)
+        got = sha256_of(temporary)
+        if got != PIN_SHA256:
+            raise Refusal(
+                "refusing the download of %s: its sha256 is %s, not %s (the "
+                "pin of bazelisk %s, tools/agents/bazel_gate.py). Nothing "
+                "was installed. Fix: run again, and if it repeats check "
+                "that the pin is right and that no proxy answers for the "
+                "release." % (release_url(), got, PIN_SHA256,
+                              PIN_VERSION))
+        os.replace(temporary, final)
+        temporary = None
+    finally:
+        if temporary is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary)
 
 
-def exec_loop(executable, environ):
-    """A refusal text when exec of `executable` (found by PATH as exec finds
-    it, shutil.which) would run a wrapper of this gate, else None."""
-    found = shutil.which(executable, path=environ.get("PATH"))
-    why = looping_wrapper(found) if found else None
-    if why is None:
-        return None
-    return ("refusing to run %s: %s, so the gate would run itself without "
-            "ever starting Bazel. Put the real bazel first on PATH, or name "
-            "it by path (for example /usr/bin/bazel)." % (found, why))
+def resolve_launcher(name, path_env, cache_dir, fetch=fetch_url):
+    """The path of the launcher to run, whose sha256 is the pin.
+
+    `name` with a "/" is that file, held to the pin. Otherwise, in order: the
+    first file named `name` on `path_env` whose hash is the pin (a file with
+    another hash, a shim or the real bazelisk 1.25.0, is skipped, never
+    run); the copy in `cache_dir`, which is refused if its hash is not the
+    pin; and the pinned release downloaded there. Raises Refusal.
+    """
+    fix = ("Fix: leave the launcher out of the command, and the wrapper "
+           "uses its own verified copy (tools/agents/README.md, "
+           "\"bazel_gate\").")
+    if "/" in name:
+        try:
+            got = sha256_of(name)
+        except OSError as error:
+            raise Refusal(
+                "refusing to run %s: it cannot be read (%s); the wrapper "
+                "runs only the Bazel launcher whose sha256 is %s (bazelisk "
+                "%s). %s" % (name, type(error).__name__, PIN_SHA256,
+                             PIN_VERSION, fix)) from error
+        if got != PIN_SHA256:
+            raise Refusal("%s. %s" % (not_the_pin(name, got), fix))
+        return name
+    other = []
+    for entry in path_env.split(os.pathsep):
+        candidate = os.path.join(entry, name) if entry else None
+        if candidate is None or not (os.path.isfile(candidate) and
+                                     os.access(candidate, os.X_OK)):
+            continue
+        try:
+            got = sha256_of(candidate)
+        except OSError:
+            continue
+        if got == PIN_SHA256:
+            return candidate
+        other.append("%s sha256 %s" % (candidate, got))
+    cached = os.path.join(cache_dir, "bazelisk-" + PIN_VERSION)
+    if os.path.lexists(cached):
+        try:
+            got = sha256_of(cached)
+        except OSError as error:
+            raise Refusal(
+                "refusing to run %s: it cannot be read (%s). Fix: delete "
+                "the file and run again: the wrapper downloads the pinned "
+                "release." % (cached, type(error).__name__)) from error
+        if got != PIN_SHA256:
+            raise Refusal(
+                "%s. Fix: delete the file and run again: the wrapper "
+                "downloads the pinned release." % not_the_pin(cached, got))
+        return cached
+    try:
+        install_launcher(cache_dir, fetch)
+    except DownloadFailed as error:
+        raise Refusal(
+            "no Bazel launcher with sha256 %s (bazelisk %s) is on PATH or "
+            "at %s%s; %s. Fix: connect to the network and run again, or "
+            "copy that release to %s yourself." % (
+                PIN_SHA256, PIN_VERSION, cached,
+                " (found on PATH, not the pin: %s)" % "; ".join(other)
+                if other else "", error, cached)) from error
+    return cached
 
 
 def startup_end(argv):
@@ -195,10 +317,6 @@ def main(argv):
     if not args:
         parser.error("a Bazel command is required")
     executable, bazel_args = args[0], args[1:]
-    loop = exec_loop(executable, os.environ)
-    if loop is not None:
-        print("bazel_gate: " + loop, file=sys.stderr)
-        return 1
 
     # The check comes first: a command that may run an action (any command
     # not in NO_ACTION, an unparsable one included) starts nothing before it
@@ -210,6 +328,16 @@ def main(argv):
             print("bazel_gate: refusing to start: " + refusal,
                   file=sys.stderr)
             return 1
+
+    # The launcher is resolved after the room is known and before any
+    # handler or client: only a file with the pinned hash is ever run.
+    try:
+        executable = resolve_launcher(
+            executable, os.environ.get("PATH", os.defpath),
+            os.path.expanduser("~/.cache/dcfs"))
+    except Refusal as refusal:
+        print("bazel_gate: " + str(refusal), file=sys.stderr)
+        return 1
 
     try:
         child = None

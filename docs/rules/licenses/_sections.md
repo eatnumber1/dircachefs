@@ -434,7 +434,7 @@ one its binary packages ship, so no binary of the 105 is read apart.
 | actions/upload-artifact | `ea165f8d65b6` (v4.6.2) | MIT (same text) | workflows |
 | actions/download-artifact | `d3f86a106a0b` (v4.3.0) | MIT (same text) | workflows |
 | google/osv-scanner-action | `a345acffa64b` (v2.6.0) | Apache-2.0 (`LICENSE` at that commit); the osv-scanner it runs is **unverified** here | `osv` job |
-| Bazelisk | v1.29.0 (`prepare.sh`) | Apache-2.0 (`LICENSE` of `bazelbuild/bazelisk`, master) | downloaded by `prepare.sh` on runners; not in the repository |
+| Bazelisk | v1.29.0 (`tools/agents/bazel_gate.py`, `PIN_VERSION`) | Apache-2.0 (`LICENSE` of `bazelbuild/bazelisk`, master) | downloaded by `prepare.sh` on runners and by the Bazel wrapper elsewhere; not in the repository |
 | the ubuntu-24.04 hosted runner; the `act` runner image `ghcr.io/catthehacker/ubuntu@sha256:62d572...` | not ours | **unverified** (GitHub's and catthehacker's images) | where the jobs run |
 
 ## What is redistributed

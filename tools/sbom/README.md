@@ -61,7 +61,7 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
 | `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
 | the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is linked statically into the dcfs binaries, so it is in the shipped SBOM too (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
-| `.github/ci/prepare.sh` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
+| `tools/agents/bazel_gate.py` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
 bison, flex, m4, make, patch, perl and the dev libraries) are listed as

@@ -2,12 +2,13 @@
 """Tests of the Bazel wrapper: the disk check, the client, its signals."""
 
 import contextlib
+import hashlib
 import importlib
 import io
 import json
 import os
 import pathlib
-import shutil
+import re
 import signal
 import subprocess
 import sys
@@ -219,11 +220,26 @@ class SpaceRefusalTest(unittest.TestCase):
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
-# The program a subprocess test runs the gate through.
+def digest(path):
+    """The sha256 of the file `path`, as the pin spells it."""
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def pinned(gate, launcher):
+    """The pin of `gate` set to the hash of the fake launcher `launcher`:
+    what a test needs to run its own launcher, as a copy of the wrapper
+    beside its own pin would. The wrapper has no switch for it."""
+    return mock.patch.object(gate, "PIN_SHA256", digest(launcher))
+
+
+# The program a subprocess test runs the gate through; its pin is the hash
+# of the launcher it is given (argv[2]).
 GATE_MAIN = '''
-import sys
+import hashlib, sys
 sys.path.insert(0, sys.argv[1])
 import bazel_gate
+bazel_gate.PIN_SHA256 = hashlib.sha256(
+    open(sys.argv[2], "rb").read()).hexdigest()
 sys.exit(bazel_gate.main(sys.argv[2:]))
 '''
 
@@ -269,13 +285,14 @@ class NoQueueTest(unittest.TestCase):
                         ["coverage", "//dcfs/..."]):
             with self.subTest(command=command):
                 (self.root / "started").unlink(missing_ok=True)
-                with mock.patch("builtins.open", recording_open), \
+                client = self.client()
+                with pinned(self.gate, client), \
+                        mock.patch("builtins.open", recording_open), \
                         mock.patch.object(pathlib.Path, "mkdir",
                                           recording_mkdir), \
                         mock.patch.object(self.gate, "space_refusal",
                                           return_value=None):
-                    self.assertEqual(
-                        self.gate.main([self.client()] + command), 0)
+                    self.assertEqual(self.gate.main([client] + command), 0)
                 self.assertEqual(opened, [])
                 self.assertTrue((self.root / "started").exists())
 
@@ -305,6 +322,7 @@ class NoQueueTest(unittest.TestCase):
                         % str(self.root / "env"), encoding="utf-8")
         path.chmod(0o755)
         with mock.patch.dict(os.environ, {"X": "kept"}), \
+                pinned(self.gate, path), \
                 mock.patch.object(self.gate, "space_refusal",
                                   return_value=None):
             self.assertEqual(
@@ -342,7 +360,7 @@ class SupervisorTest(unittest.TestCase):
 
     def run_main(self, executable, *command):
         err = io.StringIO()
-        with contextlib.redirect_stderr(err):
+        with contextlib.redirect_stderr(err), pinned(self.gate, executable):
             status = self.gate.main([executable] + list(
                 command or ("test", "//...")))
         self.assertEqual(err.getvalue(), "")
@@ -353,7 +371,8 @@ class SupervisorTest(unittest.TestCase):
         space check is off there as here."""
         code = GATE_MAIN.replace(
             "import bazel_gate\n",
-            "import bazel_gate\nbazel_gate.space_refusal = lambda p: None\n")
+            "import bazel_gate\nbazel_gate.space_refusal = lambda p: None\n",
+            1)
         child = subprocess.Popen(
             [sys.executable, "-I", "-c", code,
              str(pathlib.Path(self.gate.__file__).parent), executable,
@@ -792,6 +811,7 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(signalled, [True])
 
     def test_unknown_previous_handlers_restore_default_on_spawn_error(self):
+        client = self.fake_client("")
         real_signal = signal.signal
         calls = []
 
@@ -805,8 +825,11 @@ class SupervisorTest(unittest.TestCase):
                 cleanup.callback(real_signal, signum, signal.getsignal(signum))
             cleanup.callback(setattr, signal, "signal", real_signal)
             signal.signal = unknown_previous
-            with contextlib.redirect_stderr(io.StringIO()):
-                result = self.gate.main(["/missing/bazel", "test", "//..."])
+            with contextlib.redirect_stderr(io.StringIO()), \
+                    pinned(self.gate, client), \
+                    mock.patch.object(self.gate.subprocess, "Popen",
+                                      side_effect=OSError("no exec")):
+                result = self.gate.main([client, "test", "//..."])
             self.assertEqual(result, 1)
             self.assertEqual([handler for _, handler in calls[-4:]],
                              [signal.SIG_DFL] * 4)
@@ -828,12 +851,28 @@ class SupervisorTest(unittest.TestCase):
             self.assertEqual(error.exception.code, 0)
             self.assertIn("usage:", out.getvalue())
 
-    def test_exec_error_is_reported(self):
+    def test_a_launcher_that_cannot_be_read_is_refused_naming_it(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = self.gate.main(["/missing/bazel", "test", "//..."])
-        self.assertNotEqual(code, 0)
-        self.assertIn("/missing/bazel", err.getvalue())
+        self.assertEqual(code, 1)
+        self.assertEqual(err.getvalue(), (
+            "bazel_gate: refusing to run /missing/bazel: it cannot be read "
+            "(FileNotFoundError); the wrapper runs only the Bazel launcher "
+            "whose sha256 is %s (bazelisk %s). Fix: leave the launcher out "
+            "of the command, and the wrapper uses its own verified copy "
+            "(tools/agents/README.md, \"bazel_gate\").\n" % (
+                self.gate.PIN_SHA256, self.gate.PIN_VERSION)))
+
+    def test_a_launcher_that_cannot_exec_is_reported(self):
+        client = self.fake_client("")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), pinned(self.gate, client), \
+                mock.patch.object(self.gate.subprocess, "Popen",
+                                  side_effect=OSError("no exec")):
+            self.assertEqual(self.gate.main([client, "test", "//..."]), 1)
+        self.assertEqual(err.getvalue(),
+                         "bazel_gate: %s: no exec\n" % client)
 
     def test_ambiguous_startup_is_passed_on_and_checked_as_heavy(self):
         # The wrapper does not read an option it has no table for: the
@@ -883,10 +922,12 @@ class NoSwitchTest(unittest.TestCase):
     # The gate over a filesystem with no room: the statvfs of the output
     # root says nothing is free, and no loop device sits behind it.
     GATE_MAIN = '''
-import os, sys
+import hashlib, os, sys
 from unittest import mock
 sys.path.insert(0, sys.argv[1])
 import bazel_gate
+bazel_gate.PIN_SHA256 = hashlib.sha256(
+    open(sys.argv[2], "rb").read()).hexdigest()
 short = mock.Mock(f_frsize=4096, f_bavail=0, f_files=1000, f_favail=1000)
 bazel_gate.os.statvfs = lambda path: short
 bazel_gate.backing_file = lambda path: None
@@ -959,11 +1000,30 @@ sys.exit(bazel_gate.main(sys.argv[2:]))
                 self.assertTrue((self.root / "started").exists())
 
 
-class ExecLoopTest(unittest.TestCase):
-    """The `bazel` the gate would run must not be a wrapper of the gate: a
-    shim named `bazel` first on PATH, whose script runs the gate, made two
-    processes exec each other with no Bazel ever started (the cost note,
-    "Mistake of mine")."""
+SOURCE = pathlib.Path(bash_guard.bazel_gate.__file__).resolve()
+
+# The three lines of the pin, as the wrapper's text spells them.
+PIN_LINE = r'^(PIN_%s = )"[^"]*"$'
+
+
+def with_pin(text, sha256, url):
+    """The wrapper's text with its pin's hash and URL replaced: a copy
+    of the wrapper that pins the fake launcher of a test."""
+    for name, value in (("SHA256", sha256), ("URL", url)):
+        text, count = re.subn(PIN_LINE % name, r'\1"%s"' % value, text,
+                              flags=re.M)
+        assert count == 1, name
+    return text
+
+
+class LauncherPinTest(unittest.TestCase):
+    """The wrapper runs only a launcher whose sha256 is the pin. Each test
+    runs a copy of the wrapper whose pin is the hash of its own fake
+    launcher and whose URL is a file the test made: no network, and no
+    switch of the wrapper."""
+
+    GOOD = ("#!/usr/bin/python3\nimport os, sys\n"
+            "open(os.environ['ARGS'], 'w').write('\\n'.join(sys.argv[1:]))\n")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -971,104 +1031,502 @@ class ExecLoopTest(unittest.TestCase):
         self.root = pathlib.Path(tmp.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        # The gate and its module, as copies that are executable (the file in
-        # the repository is not, and a symlink to it could not run at all).
-        source = pathlib.Path(bash_guard.bazel_gate.__file__).resolve().parent
-        self.gate_dir = self.root / "gate"
-        self.gate_dir.mkdir()
-        for name in ("bazel_gate.py",):
-            copy = self.gate_dir / name
-            shutil.copy(source / name, copy)
-            copy.chmod(0o755)
-        self.gate_file = self.gate_dir / "bazel_gate.py"
         self.args_file = self.root / "args"
+        self.release = self.root / "release"
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.cache = self.home / ".cache" / "dcfs"
+        self.good = self.GOOD
+        self.url = "file://" + str(self.root / "no-release")
 
-    def install(self, name, text, executable=True):
-        path = self.bin / name
+    def install(self, directory, name, text):
+        path = directory / name
         path.write_text(text, encoding="utf-8")
-        path.chmod(0o755 if executable else 0o644)
+        path.chmod(0o755)
         return path
 
-    def run_gate(self, args, path=None):
+    def gate_file(self):
+        """The copy of the wrapper that pins the good launcher."""
+        gate_dir = self.root / "gate"
+        gate_dir.mkdir(exist_ok=True)
+        copy = gate_dir / "bazel_gate.py"
+        copy.write_text(with_pin(
+            SOURCE.read_text(encoding="utf-8"),
+            hashlib.sha256(self.good.encode()).hexdigest(), self.url),
+                        encoding="utf-8")
+        return copy
+
+    def run_gate(self, args, path=None, extra=None):
         environ = {"PATH": str(self.bin) if path is None else path,
-                   "HOME": str(self.root), "ARGS": str(self.args_file)}
-        # A loop never ends: the timeout turns it into a failure, not a hang.
-        # A refusal or a fake bazel takes well under a second.
-        try:
-            return subprocess.run(
-                [sys.executable, "-I", str(self.gate_file)] + args,
-                cwd=self.root, env=environ, capture_output=True, text=True,
-                check=False, timeout=5)
-        except subprocess.TimeoutExpired:
-            self.fail("the gate did not end in 5 s: it loops through %s" %
-                      args[0])
+                   "HOME": str(self.home), "ARGS": str(self.args_file),
+                   **(extra or {})}
+        # No timeout: nothing here waits for a clock.
+        return subprocess.run(
+            [sys.executable, "-I", str(self.gate_file())] + args,
+            cwd=self.root, env=environ, capture_output=True, text=True,
+            check=False)
 
-    def shim_text(self):
-        return '#!/bin/sh\nexec %s -I %s bazel "$@"\n' % (
-            sys.executable, self.gate_file)
+    def pin(self):
+        return hashlib.sha256(self.good.encode()).hexdigest()
 
-    def test_a_shim_named_bazel_that_runs_the_gate_is_refused(self):
-        shim = self.install("bazel", self.shim_text())
+    def version(self):
+        return re.search(r'^PIN_VERSION = "(.*)"$',
+                         SOURCE.read_text(encoding="utf-8"), re.M).group(1)
 
-        done = self.run_gate(["bazel", "test", "//x"])
+    def cached(self):
+        return self.cache / ("bazelisk-" + self.version())
 
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(str(shim), done.stderr)
-        self.assertIn("bazel_gate", done.stderr)
-
-    def test_the_implicit_executable_is_checked_too(self):
-        shim = self.install("bazel", self.shim_text())
-
-        done = self.run_gate(["test", "//x"])
-
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(str(shim), done.stderr)
-
-    def test_a_link_to_the_gate_itself_is_refused(self):
-        link = self.bin / "bazel"
-        link.symlink_to(self.gate_file)
-        done = self.run_gate(["bazel", "test", "//x"])
-
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(str(link), done.stderr)
-
-    def test_a_copy_of_the_gate_named_bazel_is_refused(self):
-        copy = self.install(
-            "bazel", self.gate_file.read_text(encoding="utf-8"))
-
-        done = self.run_gate(["bazel", "test", "//x"])
-
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(str(copy), done.stderr)
-
-    def test_a_shim_given_by_path_is_refused(self):
-        shim = self.install("bazel", self.shim_text())
-
-        done = self.run_gate([str(shim), "test", "//x"], path="/nonexistent")
-
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn(str(shim), done.stderr)
-
-    def test_an_ordinary_bazel_on_path_still_runs(self):
-        self.install("bazel", '#!/bin/sh\nprintf "%s\\n" "$@" >| "$ARGS"\n')
+    def test_a_launcher_on_path_with_the_pin_runs_and_downloads_nothing(self):
+        self.install(self.bin, "bazel", self.good)
 
         done = self.run_gate(["bazel", "query", "//x"])
 
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(
-            self.args_file.read_text(encoding="utf-8").split(),
-            ["query", "//x"])
+        self.assertEqual(self.args_file.read_text().split(), ["query", "//x"])
+        self.assertFalse(self.cache.exists())
 
-    def test_a_script_that_does_not_name_the_gate_runs(self):
-        # Another wrapper is none of the gate's business: only a loop is.
-        self.install("bazel", '#!/bin/sh\n# a bazelisk shim\n'
-                     'printf "%s\\n" "$@" >| "$ARGS"\n')
+    def test_a_launcher_named_bazelisk_on_path_runs_too(self):
+        self.install(self.bin, "bazelisk", self.good)
 
-        done = self.run_gate(["bazel", "version"])
+        done = self.run_gate(["bazelisk", "version"])
 
         self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.args_file.read_text().split(), ["version"])
+
+    def test_the_implicit_executable_is_resolved_too(self):
+        self.install(self.bin, "bazel", self.good)
+
+        done = self.run_gate(["query", "//x"])
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.args_file.read_text().split(), ["query", "//x"])
+
+    def test_a_later_path_entry_with_the_pin_is_found_past_one_without(self):
+        other = self.root / "other"
+        other.mkdir()
+        self.install(other, "bazel",
+                     "#!/usr/bin/python3\nopen('%s/shim', 'w')\n" % self.root)
+        self.install(self.bin, "bazel", self.good)
+
+        done = self.run_gate(["bazel", "version"],
+                             path="%s:%s" % (other, self.bin))
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse((self.root / "shim").exists())
+
+    def refusal_without_a_download(self, found):
+        return (
+            "bazel_gate: no Bazel launcher with sha256 %s (bazelisk %s) is "
+            "on PATH or at %s%s; downloading %s failed: <urlopen error "
+            "[Errno 2] No such file or directory: '%s'>. Fix: connect to "
+            "the network and run again, or copy that release to %s "
+            "yourself.\n" % (
+                self.pin(), self.version(), self.cached(), found,
+                self.url.replace("{version}", self.version()),
+                self.root / "no-release", self.cached()))
+
+    def test_a_shim_that_runs_the_gate_is_never_run(self):
+        # The exec loop of F277c: a script named bazel that runs the gate.
+        # Its hash is not the pin, so it is skipped, never exec'd.
+        gate = self.gate_file()
+        shim = self.install(self.bin, "bazel",
+                            "#!/usr/bin/python3\nimport os, sys\n"
+                            "open('%s/shim', 'w')\n"
+                            "os.execv('%s', ['x', '-I', '%s'] + sys.argv[1:])\n"
+                            % (self.root, sys.executable, gate))
+        self.good = "#!/usr/bin/python3\n# another file\n"
+
+        done = self.run_gate(["bazel", "test", "//x"])
+
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr, self.refusal_without_a_download(
+            " (found on PATH, not the pin: %s sha256 %s)" % (
+                shim, hashlib.sha256(shim.read_bytes()).hexdigest())))
+        self.assertFalse((self.root / "shim").exists())
+
+    def test_a_copy_of_the_gate_named_bazel_is_never_run(self):
+        copy = self.install(self.bin, "bazel", SOURCE.read_text())
+        self.good = "#!/usr/bin/python3\n# another file\n"
+
+        done = self.run_gate(["bazel", "test", "//x"])
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("found on PATH, not the pin: %s sha256 " % copy,
+                      done.stderr)
+        self.assertFalse(self.args_file.exists())
+
+    def test_a_cached_copy_with_the_pin_runs_with_no_download(self):
+        self.cache.mkdir(parents=True)
+        self.install(self.cache, self.cached().name, self.good)
+
+        done = self.run_gate(["bazel", "query", "//x"], path="/nonexistent")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.args_file.read_text().split(), ["query", "//x"])
+
+    def test_a_cached_copy_without_the_pin_is_refused_and_never_run(self):
+        self.cache.mkdir(parents=True)
+        bad = ("#!/usr/bin/python3\nopen('%s/ran', 'w')\n" % self.root)
+        self.install(self.cache, self.cached().name, bad)
+
+        done = self.run_gate(["bazel", "query", "//x"], path="/nonexistent")
+
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr, (
+            "bazel_gate: refusing to run %s: its sha256 is %s, not %s (the "
+            "pin of bazelisk %s, tools/agents/bazel_gate.py). Fix: delete "
+            "the file and run again: the wrapper downloads the pinned "
+            "release.\n" % (self.cached(),
+                            hashlib.sha256(bad.encode()).hexdigest(),
+                            self.pin(), self.version())))
+        self.assertFalse((self.root / "ran").exists())
+
+    def make_release(self, text):
+        self.release.write_text(text, encoding="utf-8")
+        self.url = "file://" + str(self.release)
+
+    def test_a_missing_copy_is_downloaded_verified_and_run(self):
+        self.make_release(self.good)
+
+        done = self.run_gate(["bazel", "query", "//x"], path="/nonexistent")
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.args_file.read_text().split(), ["query", "//x"])
+        self.assertEqual(os.listdir(self.cache), [self.cached().name])
+        self.assertEqual(self.cached().read_text(), self.good)
+        self.assertEqual(self.cached().stat().st_mode & 0o777, 0o755)
+        # The second run needs no download.
+        self.release.unlink()
+        self.args_file.unlink()
+        again = self.run_gate(["bazel", "version"], path="/nonexistent")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.args_file.read_text().split(), ["version"])
+
+    def test_a_download_without_the_pin_is_refused_and_leaves_nothing(self):
+        bad = ("#!/usr/bin/python3\nopen('%s/ran', 'w')\n" % self.root)
+        self.make_release(bad)
+
+        done = self.run_gate(["bazel", "query", "//x"], path="/nonexistent")
+
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr, (
+            "bazel_gate: refusing the download of %s: its sha256 is %s, not "
+            "%s (the pin of bazelisk %s, tools/agents/bazel_gate.py). "
+            "Nothing was installed. Fix: run again, and if it repeats check "
+            "that the pin is right and that no proxy answers for the "
+            "release.\n" % (self.url, hashlib.sha256(bad.encode()).hexdigest(),
+                            self.pin(), self.version())))
+        self.assertEqual(os.listdir(self.cache), [])
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_a_launcher_given_by_path_is_held_to_the_pin(self):
+        (self.root / "mine").mkdir()
+        (self.root / "theirs").mkdir()
+        good = self.install(self.root / "mine", "bazel", self.good)
+        bad = self.install(self.root / "theirs", "bazel",
+                           "#!/usr/bin/python3\nopen('%s/ran', 'w')\n"
+                           % self.root)
+
+        ran = self.run_gate([str(good), "query", "//x"], path="/nonexistent")
+        refused = self.run_gate([str(bad), "query", "//x"],
+                                path="/nonexistent")
+
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(refused.returncode, 1)
+        self.assertEqual(refused.stderr, (
+            "bazel_gate: refusing to run %s: its sha256 is %s, not %s (the "
+            "pin of bazelisk %s, tools/agents/bazel_gate.py). Fix: leave the "
+            "launcher out of the command, and the wrapper uses its own "
+            "verified copy (tools/agents/README.md, \"bazel_gate\").\n" % (
+                bad, hashlib.sha256(bad.read_bytes()).hexdigest(),
+                self.pin(), self.version())))
+        self.assertFalse((self.root / "ran").exists())
+
+    def test_no_switch_runs_a_launcher_without_the_pin(self):
+        shim = self.install(self.bin, "bazel",
+                            "#!/usr/bin/python3\nopen('%s/ran', 'w')\n"
+                            % self.root)
+        self.good = "#!/usr/bin/python3\n# another file\n"
+        for extra in ({}, {"BAZELISK_SKIP_WRAPPER": "1"},
+                      {"DCFS_BAZEL_GATE": "0"},
+                      {"DCFS_PIN_SHA256": hashlib.sha256(
+                          shim.read_bytes()).hexdigest()},
+                      {"PIN_SHA256": hashlib.sha256(
+                          shim.read_bytes()).hexdigest()},
+                      {"DCFS_BAZEL_UNPINNED": "1", "CI": "1"}):
+            for command in (["query", "//x"], ["--nopin", "version"],
+                            ["test", "--unpinned", "//x"],
+                            [str(shim), "version"]):
+                with self.subTest(extra=extra, command=command):
+                    done = self.run_gate(command, extra=extra)
+                    self.assertEqual(done.returncode, 1, done.stderr)
+                    self.assertFalse((self.root / "ran").exists())
+
+    def test_the_wrapper_reads_no_variable_but_path(self):
+        text = SOURCE.read_text(encoding="utf-8")
         self.assertEqual(
-            self.args_file.read_text(encoding="utf-8").split(), ["version"])
+            set(re.findall(r'environ(?:\.get)?[\[(]\s*"(\w+)"', text)),
+            {"PATH"})
+        self.assertNotIn("getenv", text)
+
+
+class ImportTest(unittest.TestCase):
+    """bash_guard imports bazel_gate on every hook call: importing it must
+    not load the network modules that only a download uses (measured: about
+    35 ms of every Bash call)."""
+
+    def test_importing_the_wrapper_loads_no_network_module(self):
+        done = subprocess.run(
+            [sys.executable, "-I", "-c",
+             "import sys\nsys.path.insert(0, sys.argv[1])\n"
+             "import bazel_gate\n"
+             "print(sorted(m for m in ('urllib.request', 'http.client')\n"
+             "             if m in sys.modules))",
+             str(SOURCE.parent)],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "[]\n")
+
+
+class ResolveBranchTest(unittest.TestCase):
+    """Two refusals of resolve_launcher that a file system state makes. The
+    unreadable file is made by the open failing, not by a file mode: root
+    reads a mode-0111 file, and //tools:stage runs the remote tests as
+    uid 1001, which does not, so a mode would test one and not the other."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+
+    def test_an_unreadable_path_entry_is_skipped_not_fatal(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        unreadable = bin_dir / "bazel"
+        unreadable.write_text("x")
+        unreadable.chmod(0o755)
+        good = self.root / "good"
+        good.mkdir()
+        (good / "bazel").write_text("y")
+        (good / "bazel").chmod(0o755)
+        real = self.gate.sha256_of
+
+        def failing(path):
+            if path == str(unreadable):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path)
+
+        with mock.patch.object(self.gate, "sha256_of", failing), \
+                pinned(self.gate, good / "bazel"):
+            found = self.gate.resolve_launcher(
+                "bazel", "%s:%s" % (bin_dir, good), str(self.root / "c"))
+        self.assertEqual(found, str(good / "bazel"))
+
+    def test_a_dangling_link_at_the_cache_path_is_refused_and_named(self):
+        cache = self.root / "cache"
+        cache.mkdir()
+        link = cache / ("bazelisk-" + self.gate.PIN_VERSION)
+        link.symlink_to(self.root / "nowhere")
+
+        with self.assertRaises(self.gate.Refusal) as caught:
+            self.gate.resolve_launcher("bazel", "", str(cache))
+
+        self.assertEqual(str(caught.exception), (
+            "refusing to run %s: it cannot be read (FileNotFoundError). Fix: "
+            "delete the file and run again: the wrapper downloads the pinned "
+            "release." % link))
+        self.assertTrue(link.is_symlink())
+
+
+class RaceTest(unittest.TestCase):
+    """Two wrappers may download at once: both end with a verified file."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.text = b"#!/usr/bin/python3\n# a release\n"
+        self.enterContext(mock.patch.object(
+            self.gate, "PIN_SHA256",
+            hashlib.sha256(self.text).hexdigest()))
+
+    def test_a_second_download_during_the_first_ends_with_a_verified_file(
+            self):
+        fetched = []
+
+        def fetch(url, out):
+            fetched.append(url)
+            if len(fetched) == 1:
+                # The other wrapper runs its whole download here.
+                self.assertIsNone(
+                    self.gate.install_launcher(self.dir, fetch))
+            out.write(self.text)
+
+        self.assertIsNone(self.gate.install_launcher(self.dir, fetch))
+
+        self.assertEqual(len(fetched), 2)
+        files = os.listdir(self.dir)
+        self.assertEqual(files, ["bazelisk-" + self.gate.PIN_VERSION])
+        self.assertEqual((self.dir / files[0]).read_bytes(), self.text)
+
+    def test_a_download_that_fails_leaves_no_partial_file(self):
+        def fetch(url, out):
+            out.write(self.text[:5])
+            raise OSError("connection reset")
+
+        with self.assertRaises(self.gate.DownloadFailed) as caught:
+            self.gate.install_launcher(self.dir, fetch)
+
+        self.assertIn("connection reset", str(caught.exception))
+        self.assertEqual(os.listdir(self.dir), [])
+
+
+class SwallowedSignalTest(unittest.TestCase):
+    """A launcher that swallows the four signals and does not exec its
+    client (bazelisk 1.25.0 was seen to). The wrapper can send only to the
+    launcher it started: what it guarantees then is what the README says."""
+
+    LAUNCHER_TEXT = r"""#!/usr/bin/python3
+import os, signal, subprocess, sys
+SIGNALS = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]
+def swallow(signum, frame):
+    os.write(1, b"swallowed\n")
+for signum in SIGNALS:
+    signal.signal(signum, swallow)
+# Its client, as a child that is not signalled: it blocks the signals and
+# looks for one when its stdin ends.
+client = subprocess.Popen([sys.executable, "-c", CLIENT], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE)
+client.stdout.readline()
+WRITE_SCRIPT
+print("launcher", flush=True)
+os.read(0, 1)
+client.stdin.close()
+sys.exit(client.wait())
+""".replace("CLIENT", repr(r"""
+import os, signal, sys
+S = [signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT]
+signal.pthread_sigmask(signal.SIG_BLOCK, S)
+print("up", flush=True)
+sys.stdin.read()
+got = signal.sigtimedwait(S, 0)
+sys.exit(0 if got is None else 9)
+"""))
+    LAUNCHER = LAUNCHER_TEXT.replace("WRITE_SCRIPT", "")
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        self.enterContext(mock.patch.object(
+            self.gate, "space_refusal", return_value=None))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.launcher = self.root / "bazel"
+        self.launcher.write_text(self.LAUNCHER, encoding="utf-8")
+        self.launcher.chmod(0o755)
+
+    def start(self, *command):
+        code = GATE_MAIN.replace(
+            "import bazel_gate\n",
+            "import bazel_gate\nbazel_gate.space_refusal = lambda p: None\n", 1)
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-c", code,
+             str(pathlib.Path(self.gate.__file__).parent),
+             str(self.launcher), *command],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.stdin.close)
+        self.addCleanup(child.wait)
+        return child
+
+    def test_a_command_runs_on_to_the_launchers_own_status(self):
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                child = self.start("test", "//x")
+                self.assertEqual(child.stdout.readline().strip(), "launcher")
+                child.send_signal(signum)
+                self.assertEqual(child.stdout.readline().strip(), "swallowed")
+                child.stdin.write("x")
+                child.stdin.close()
+                # The signal was delivered to the launcher only, and the
+                # client behind it never saw it (it exits 0, not 9); the
+                # wrapper returns the launcher's status, not 128+N.
+                self.assertEqual(child.wait(), 0)
+
+    def test_a_runs_program_never_starts_after_a_signal(self):
+        ran = self.root / "ran"
+        program = self.root / "program"
+        program.write_text("#!/usr/bin/python3\nopen(%r, 'w')\n" % str(ran),
+                           encoding="utf-8")
+        program.chmod(0o755)
+        script = self.LAUNCHER_TEXT.replace("WRITE_SCRIPT", (
+            "path = [a for a in sys.argv if a.startswith('--script_path=')]\n"
+            "path = path[0].split('=', 1)[1]\n"
+            "program = %r\n"
+            "open(path, 'w').write('#!/usr/bin/python3\\nimport os\\n'\n"
+            "    'os.execv(%%r, [%%r])\\n' %% (program, program))\n"
+            "os.chmod(path, 0o755)\n" % str(program)))
+        for signum in SIGNALS:
+            with self.subTest(signum=signum):
+                self.launcher.write_text(script, encoding="utf-8")
+                child = self.start("run", "//x", "--")
+                self.assertEqual(child.stdout.readline().strip(), "launcher")
+                child.send_signal(signum)
+                self.assertEqual(child.stdout.readline().strip(), "swallowed")
+                child.stdin.write("x")
+                child.stdin.close()
+                self.assertEqual(child.wait(), 128 + signum)
+                self.assertFalse(ran.exists())
+
+
+class PinInPrepareTest(unittest.TestCase):
+    """One pin: tools/agents/bazel_gate.py holds the version, the hash and the
+    URL, and .github/ci/prepare.sh reads them from there."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        repo = pathlib.Path(self.gate.__file__).resolve().parents[2]
+        self.prepare = pathlib.Path(os.environ.get(
+            "PREPARE_SH", repo / ".github/ci/prepare.sh"))
+        self.text = self.prepare.read_text(encoding="utf-8")
+
+    def test_the_pin_is_a_release_and_a_sha256(self):
+        self.assertRegex(self.gate.PIN_VERSION, r"^v\d+\.\d+\.\d+$")
+        self.assertRegex(self.gate.PIN_SHA256, r"^[0-9a-f]{64}$")
+        self.assertIn("{version}", self.gate.PIN_URL)
+
+    def test_prepare_holds_no_version_or_hash_of_its_own(self):
+        self.assertNotIn(self.gate.PIN_SHA256, self.text)
+        self.assertNotIn(self.gate.PIN_VERSION, self.text)
+        # Only around the Bazelisk lines: another tool's pin may live here.
+        for line in self.text.splitlines():
+            if "BAZELISK" in line or "bazelisk" in line:
+                self.assertNotRegex(line, r"[0-9a-f]{64}")
+                self.assertNotRegex(line, r"v\d+\.\d+\.\d+")
+        self.assertNotIn("releases/download", self.text)
+        self.assertIn("sha256sum -c", self.text)
+
+    def test_prepare_reads_what_the_wrapper_holds(self):
+        # Runs prepare's own lines that read the pin, against the real file.
+        lines = [line for line in self.text.splitlines()
+                 if line.startswith(("pin()", "BAZELISK_"))]
+        self.assertEqual(len(lines), 4, lines)
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, "tools", "agents")
+            agents.mkdir(parents=True)
+            (agents / "bazel_gate.py").symlink_to(
+                pathlib.Path(self.gate.__file__).resolve())
+            done = subprocess.run(
+                ["bash", "-c", "set -eu\n" + "\n".join(lines) + "\n"
+                 'printf "%s\\n%s\\n%s\\n" "$BAZELISK_VERSION" '
+                 '"$BAZELISK_SHA256" "$BAZELISK_URL"'],
+                cwd=root, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(), [
+            self.gate.PIN_VERSION, self.gate.PIN_SHA256,
+            self.gate.PIN_URL])
 
 
 load_tests = test_shards.load_tests

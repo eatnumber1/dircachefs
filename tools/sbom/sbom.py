@@ -23,7 +23,8 @@ git root per shipped component (README.md). Test-only pins come from:
     (the llvm_distribution call in MODULE.bazel, third_party/llvm), by the
     same table; the table's optional fifth column is the package's Debian
     release when it is not bookworm;
-  * .github/ci/prepare.sh: the pinned Bazelisk.
+  * tools/agents/bazel_gate.py: the pinned Bazelisk (the one pin, which
+    .github/ci/prepare.sh reads).
 
 `pins.json` maps each pin to its purl; a pin without an entry is an error
 (tools/sbom/sbom_test.py), so a new pin cannot slip past the scanner.
@@ -143,9 +144,10 @@ def parse_debs(debs_lock, sources_tsv):
 
 
 def parse_bazelisk(prepare_sh):
-    m = re.search(r"^BAZELISK_VERSION=v?(\S+)$", prepare_sh, re.M)
+    # Its argument is the text of tools/agents/bazel_gate.py, which holds the pin.
+    m = re.search(r'^PIN_VERSION = "v?([^"]+)"$', prepare_sh, re.M)
     if not m:
-        raise SbomError("BAZELISK_VERSION not found in .github/ci/prepare.sh")
+        raise SbomError("PIN_VERSION not found in tools/agents/bazel_gate.py")
     return m.group(1)
 
 
@@ -480,7 +482,8 @@ def main(argv):
                    " (bazel build //dcfs:linked_deps; bazel-bin/dcfs/linked_deps)")
     g.add_argument("--debs-lock", default="third_party/debian/debs.lock")
     g.add_argument("--debian-sources", default="tools/sbom/debian_sources.tsv")
-    g.add_argument("--prepare-sh", default=".github/ci/prepare.sh")
+    g.add_argument("--prepare-sh", default="tools/agents/bazel_gate.py",
+                   help="the file with the Bazelisk pin (the name is older)")
     g.add_argument("--pins", default="tools/sbom/pins.json")
     g.add_argument("--out-dir", required=True)
     r = sub.add_parser("git-roots", help="write a detached git root per SBOM component")

@@ -82,14 +82,21 @@ fi
 ls -l /dev/kvm 2>&1 || true
 
 # --- 2. Bazelisk ------------------------------------------------------------
-# Pinned release, checked against the sha256 recorded here (the release's
-# own .sha256 file agrees). To update, change both values together (README.md,
-# "CI").
-BAZELISK_VERSION=v1.29.0
-BAZELISK_SHA256=5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992
+# The pinned release, checked against the sha256 of the pin. The pin is the
+# PIN_ lines of tools/agents/bazel_gate.py, the one place that holds it:
+# the Bazel wrapper runs only a launcher with that hash, and finds this one
+# on PATH. To update, change the version and the hash there together
+# (README.md, "CI").
+pin() { sed -n "s/^PIN_$1 = \"\(.*\)\"\$/\1/p" tools/agents/bazel_gate.py; }
+BAZELISK_VERSION=$(pin VERSION)
+BAZELISK_SHA256=$(pin SHA256)
+BAZELISK_URL=$(pin URL)
+: "${BAZELISK_VERSION:?no BAZELISK_VERSION in tools/agents/bazel_gate.py}"
+: "${BAZELISK_SHA256:?no BAZELISK_SHA256 in tools/agents/bazel_gate.py}"
+: "${BAZELISK_URL:?no BAZELISK_URL in tools/agents/bazel_gate.py}"
 mkdir -p "$HOME/.local/bin"
 curl -fsSL -o "$HOME/.local/bin/bazel" \
-	"https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/bazelisk-linux-amd64"
+	"${BAZELISK_URL//\{version\}/$BAZELISK_VERSION}"
 echo "$BAZELISK_SHA256  $HOME/.local/bin/bazel" | sha256sum -c -
 chmod +x "$HOME/.local/bin/bazel"
 echo "$HOME/.local/bin" >>"$GITHUB_PATH"

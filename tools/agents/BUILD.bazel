@@ -8,6 +8,9 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# The file that holds the Bazelisk pin, read by //tools/sbom:sbom_test.
+exports_files(["bazel_gate.py"])
+
 # Test helpers that attack a gate with the states it must refuse (F797); the
 # test uses toy gates that fail open in the ways a gate can.
 py_library(
@@ -40,6 +43,9 @@ py_test(
         "testonly/test_shards.py",
     ],
     main = "bazel_gate_test.py",
+    # The pin test reads prepare.sh, which must hold no pin of its own.
+    data = ["//:.github/ci/prepare.sh"],
+    env = {"PREPARE_SH": "$(rootpath //:.github/ci/prepare.sh)"},
     imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

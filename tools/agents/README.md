@@ -20,7 +20,8 @@ test helpers that attack a gate; each has its own tests (`followups_test.py`,
 
 ## bazel_gate
 
-The Bazel wrapper. It checks disk space and supervises the client. It admits
+The Bazel wrapper. It checks disk space, runs only the pinned Bazel launcher
+and supervises the client. It admits
 nothing, queues nothing and limits nothing (russ, 2026-12-19, on the admission
 queue that was here: "I agree with your recommendation. Delete the queue."; on
 its caps: "Delete the caps"). What holds a machine's load is Bazel's own limits
@@ -37,15 +38,7 @@ python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
 
 What `main` does, in order:
 
-1. It refuses (exit 1, naming the file) to run a `bazel` that is a wrapper of
-   itself: the file that exec would find (`shutil.which` over `PATH`) is a
-   script, with a `#!` line, whose text names `bazel_gate`. A shim named
-   `bazel` first on `PATH` that runs the gate once made the gate's own
-   `os.execvp("bazel")` find the shim again, and two processes exec'd each
-   other for hours with no Bazel started (F277c). Name the real Bazel by path
-   (`python3 -I tools/agents/bazel_gate.py /usr/bin/bazel ...`) or put it first
-   on `PATH`.
-2. It refuses (exit 1) any command that may run an action while the
+1. It refuses (exit 1) any command that may run an action while the
    filesystem of `~/.cache/bazel` (or of the image behind it, on a loop
    device) has under 14 GiB or 5% of its inodes free (F1109: a cold lane
    costs 9.1 GiB, and a full disk failed every run with ENOSPC). The message
@@ -56,6 +49,35 @@ What `main` does, in order:
    `canonicalize-flags`, `mod`, `fetch`, `vendor`), a command with startup
    options it cannot read included.
    No client has started yet.
+2. It resolves the launcher, and runs only a file whose sha256 is the pin:
+   `PIN_VERSION`, `PIN_SHA256` and `PIN_URL` at the top of
+   `bazel_gate.py` (bazelisk v1.29.0; the release's own `.sha256` agrees).
+   `.github/ci/prepare.sh` reads the same three lines, so CI and a machine run
+   the same launcher and no number is written twice; the pin is in the wrapper
+   because `tools/history_gate_main.cc` copies BASE's `tools/agents/*.py` into
+   its scratch and nothing else, so a separate data file would not travel.
+   The order, for a launcher named `bazel` or `bazelisk` (or left out):
+   a. the first file of that name on `PATH` whose hash is the pin (CI's, which
+      `prepare.sh` installed: no second download there). A file of another
+      hash, a shim or a bazelisk 1.25.0, is skipped, never run;
+   b. `~/.cache/dcfs/bazelisk-v1.29.0`. A copy whose hash is not the pin is
+      refused (it says what the file's hash is and to delete it);
+   c. none: the pinned release is downloaded to a temporary name in
+      `~/.cache/dcfs/`, checked against the pin, made executable and renamed
+      into place. Rename is atomic, so two wrappers that download at once
+      both end with a verified file, and a failed or wrong download leaves
+      nothing. Offline, the refusal names what was found on `PATH`, the URL,
+      the error and the file to copy a release to.
+   A launcher given by path (as in `bazel_gate.py /usr/bin/bazel ...`) is held
+   to the same hash, so the machine's `/usr/bin/bazel` (bazelisk 1.25.0) is
+   refused by path: leave the launcher out. This replaces the old refusal of a
+   `bazel` that is a wrapper of the gate (F277c: two processes exec'd each
+   other): the exec is of a file with the pinned hash, which a shim or a copy of
+   the gate never has, so that loop cannot start. The wrapper reads only `PATH`
+   and `HOME`; no variable, argument or other switch runs another launcher
+   (`LauncherPinTest` in `bazel_gate_test.py`). One limit: the hash is read,
+   then the file is exec'd, so a user who can replace a file between the two can
+   defeat it.
 3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
    client with the arguments as given (startup options, command, `run --`
    program arguments). A signal that comes before the client is bound waits and
@@ -79,20 +101,44 @@ What `main` does, in order:
    there or waits for the program. A `run` with a `--script_path` of its own is
    a build, and the gate runs no program.
 
+   With a launcher that swallows the four signals and does not exec its client
+   (bazelisk 1.25.0 was seen to swallow SIGTERM), the wrapper can send only to
+   the launcher it started, so what it guarantees is this and no more
+   (`SwallowedSignalTest`). A `bazel run`: the program never starts after a
+   signal, and the exit is 128+N, as above; the build itself is not cancelled
+   and ends on its own, because the signal never reached the client. Any
+   other command: the signal is sent to the launcher, which keeps it; the
+   client behind it does not hear it, and the wrapper returns the launcher's
+   own status, not 128+N, when it ends. A pinned launcher is meant not to do
+   this (see "Measured" below), which is why only one is run.
+
+Measured (2026-12-19, this machine, the pinned bazelisk v1.29.0 downloaded by
+the wrapper's own path, one remote `bazel test` of `bazel_gate_test` while it
+ran): the wrapper's child, the process it started from the launcher, was the
+Bazel client itself (`/proc/PID/exe` the Bazel binary under
+`~/.cache/bazelisk/downloads/`, no bazelisk process between): v1.29.0 execs the
+client and does not stay as a parent. One SIGTERM to the wrapper's PID reached
+it: the client printed "Bazel caught terminate signal; cancelling pending
+invocation", the client was gone and the wrapper's exit status was 8, Bazel's
+own status for an interrupted build. bazelisk 1.25.0 (`/usr/bin/bazel`) was not
+measured: the wrapper refuses it, and Bazel may not be run another way.
+
 The only flag it ever adds is a run's `--script_path`.
 
-The disk check is always on: no environment variable, argument or other switch
-turns it off (F214, "no escape hatch"; `NoSwitchTest` in `bazel_gate_test.py`
-runs commands under many names of a switch, and under every kind of command, to
-show that each is refused for want of space and starts no client). Variables of
-the old queue (`DCFS_BAZEL_GATE_LANDING`, `DCFS_BAZEL_GATE_TRACE`,
-`DCFS_GATE_CLAIM`) mean nothing now and are ignored.
+The disk check and the pin are always on: no environment variable, argument or
+other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in
+`bazel_gate_test.py` runs commands under many names of a switch, and under every
+kind of command, to show that each is refused for want of space and starts no
+client). Variables of the old queue (`DCFS_BAZEL_GATE_LANDING`,
+`DCFS_BAZEL_GATE_TRACE`, `DCFS_GATE_CLAIM`) mean nothing now and are ignored.
 
 `bash_guard` still refuses a heavy Bazel command that does not go through the
 wrapper, so the disk check cannot be skipped by mistake.
 
 Tests: `bazel_gate_test.py` (the guard, the disk check, that nothing is queued
-or appended, signals and exit status, the exec loop, the no-switch tests).
+or appended, signals and exit status, the launcher pin and its download, a
+launcher that swallows signals, that prepare.sh holds no pin, the no-switch
+tests).
 
 ## bash_guard
 
