@@ -20,7 +20,7 @@ Contents:
 1. [Architecture and layering](#architecture-and-layering)
 1. [Identity model](#identity-model)
 1. [File descriptors and handles, never paths](#file-descriptors-and-handles-never-paths)
-1. [Filesystem identity and why submounts are refused](#filesystem-identity-and-why-submounts-are-refused)
+1. [Filesystem identity and submounts](#filesystem-identity-and-submounts)
 1. [The schema](#the-schema)
 1. [Population policy](#population-policy)
 1. [The write-through protocol](#the-write-through-protocol)
@@ -71,9 +71,10 @@ Non-goals:
   the only way the backing tree changes (see Assumptions). It notices
   out-of-band changes only where that costs nothing extra, and never polls
   or watches.
-- **Several backing filesystems under one mount.** Refused for now, for
-  the reason given in
-  [the section on submounts](#filesystem-identity-and-why-submounts-are-refused).
+- **Several backing filesystems under one mount.** dcfs serves a
+  private, non-recursive clone of SOURCE's mount, so a mount below SOURCE
+  is not served: the directory it covers is served as itself (see
+  [Filesystem identity and submounts](#filesystem-identity-and-submounts)).
 - **Handles that survive a cache wipe.** Possible only with kernel work
   that dcfs deliberately does not pursue (see
   [Identity model](#identity-model)).
@@ -98,8 +99,10 @@ Non-goals:
   impossible for anything that uses the path. Nothing in dcfs is designed
   to be correct otherwise; out-of-band changes are detected where it is
   free and otherwise go unnoticed.
-- **One daemon per cache database.** `main.cc` takes an exclusive
-  `flock(2)` on the database file for the life of the process. SQLite
+- **One daemon per cache database.** The daemon takes an exclusive
+  `flock(2)` on the database file (`InstanceLock`,
+  `dcfs/instance_lock.h`) from startup until it has shut down; fsck.dcfs
+  holds it too. SQLite
   would serialize two daemons' transactions but not their three-phase
   protocols or their in-memory state.
 <!-- rules: test-minimum-kernel -->
@@ -151,18 +154,20 @@ model that relies on it lists it as temporary
   io_uring"); FUSE over io_uring is not: it arrived in 6.14 and the
   minimum kernel is 6.12, so dcfs uses it where the kernel offers it and
   the FUSE device otherwise (russ, 2026-12-10: "Keep 6.12 as the minimum
-  and make io_uring optional."; row F1431). The test kernel (Alpine
-  6.18.59) builds
-  `CONFIG_FUSE_IO_URING=y`, but the `fuse` module parameter `enable_uring`
-  defaults to false (`fs/fuse/dev_uring.c:15-18`; `FUSE_INIT` offers it only
-  if `fuse_uring_enabled()`, `fs/fuse/inode.c:1521`), so it stays off until
-  the guest or host sets `fuse.enable_uring=1`; dcfs sets it itself. libfuse
+  and make io_uring optional."; row F1431). The test kernel (6.18.68,
+  `//third_party/linux:qemu_6_18`) builds `CONFIG_FUSE_IO_URING=y`, but the
+  `fuse` module parameter `enable_uring` defaults to false
+  (`fs/fuse/dev_uring.c:15-17`; `FUSE_INIT` offers it only if
+  `fuse_uring_enabled()`, `fs/fuse/inode.c:1522-1523`; Linux v6.18), so it
+  stays off until the guest or host sets `fuse.enable_uring=1`; dcfs will
+  set it itself (today `Init` unsets `FUSE_CAP_OVER_IO_URING`). libfuse
   3.18.2 owns its ring, one thread per CPU
   (`lib/fuse_uring.c:511,864-870`), and its public API cannot take a
   caller-owned ring: dcfs's coroutine ring would be a second ring unless
-  dcfs speaks `FUSE_IO_URING_CMD` itself (`fs/fuse/dev_uring.c:1282-1303`).
-  Which of the two is open, not decided. Foreman-10 read the pinned
-  sources; a Gemini fact check confirmed all six claims (2026-10-31).
+  dcfs speaks `FUSE_IO_URING_CMD` itself (`fs/fuse/dev_uring.c:1126-1191`,
+  `fuse_uring_cmd`, Linux v6.18). Which of the two is open, not decided.
+  The pinned sources were read for these facts, and a fact check confirmed
+  all six claims (2026-10-31).
   Plan step: none numbered yet; see [Future work](#future-work).
 - **Cancellation is a per-request token, checked at every await, and in-flight
   backing I/O on the ring is cancelled with `IORING_OP_ASYNC_CANCEL`;
@@ -202,7 +207,7 @@ model that relies on it lists it as temporary
 ```
               kernel FUSE (/dev/fuse)
                        |
-                 libfuse low-level session loop (one thread)
+                 dcfs's session loop (session_loop.cc, one thread)
                        |
                fuse_ops.cc: one static function per op;
                builds a FuseRequest, runs a sync point if due,
@@ -296,7 +301,7 @@ which is safe.
 
 <!-- rules: fds-never-paths -->
 
-## Filesystem identity and why submounts are refused
+## Filesystem identity and submounts
 
 ### Device ids
 
@@ -318,7 +323,8 @@ The database records the source filesystem's device id when it is created
 (`cache_state.source_device_id`), and startup refuses a SOURCE on a
 different filesystem. It also refuses a different source directory on the
 same filesystem, by comparing the root row's backing inode number,
-generation and handle with the directory being opened: otherwise the old
+generation, birth time and handle with the directory being opened
+(`CheckRootMatchesCache` in `backing.cc`): otherwise the old
 directory's cached tree, whose handles still decode on this filesystem,
 would be served under the new one.
 
@@ -422,7 +428,8 @@ identity either (step 14's 2026-10-08 plan had it): it is 0 on NFS.
 The check is a guard against the likely mistakes (a database pointed at
 another export, an export re-made with another fsid), not a guarantee.
 What the administrator guarantees for a network backing, and dcfs cannot
-check, is in README ("Network backings"):
+check, is below; README's text of it comes with step 14.10b (today README
+says only that network backings are not supported):
 
 - **Exclusive access**: no other client, and nothing on the server,
   changes the exported tree while dcfs serves it or between its runs.
@@ -433,7 +440,7 @@ check, is in README ("Network backings"):
   `fsid=`, or a filesystem with a UUID; exports(5) asks for a unique one).
   This is also what makes the server's handles persistent; a server that
   hands out volatile handles cannot give it.
-- **No replacement while dcfs runs**: README says (russ, 2026-10-17):
+- **No replacement while dcfs runs**: README is to say (russ, 2026-10-17):
   "NFS failover to a replica under a running dcfs is not recommended. The
   replica answers with the same address, filesystem id and, for a
   block-level copy, the same file handles, so dcfs cannot tell that the
@@ -582,9 +589,9 @@ and `limitations/ident_target_net_wipe`.
   on that filesystem. Unsupported: excluded by the guarantee of a unique,
   fixed fsid.
 
-The identity model (`formal/ident.tla`, README "The identity model")
-checks these: a backing swapped while dcfs is down (`Swap`) for one whose
-root handle differs, refused by the start's root check even if its
+The identity model (`formal/ident.tla`; `formal/README.md`, "The identity
+model") checks these: a backing swapped while dcfs is down (`Swap`) for
+one whose root handle differs, refused by the start's root check even if its
 objects' handles were byte-identical to the old ones (`MC_ident_net.cfg`;
 `known_bugs/ident_net_no_source_check` without the check), and the swap
 the check cannot see, two filesystems under one fsid number
@@ -594,19 +601,17 @@ while the server answers" (14.10b's fix; today's depth-two behaviour is
 `known_bugs/ident_net_unconfirmed_estale`); volatile handles; and Phase 14
 without opening by inode number.
 
-### Why submounts are refused
+### One filesystem, one `st_dev`
 
-**History, with what replaced it.** dcfs refused a mount below SOURCE until
-row F1346's slice S4b (2026-12-15; russ: "I think we can remove all of that,
-including the mount rejection."). Since slice S4a dcfs reads the backing
-only through a private, non-recursive clone of SOURCE's mount, which holds
-no mount below SOURCE, so a directory a mount covers is served as the
-directory it covers and nothing is refused at the start or at runtime: see
+dcfs refused a mount below SOURCE until row F1346's slice S4b (2026-12-15;
+russ: "I think we can remove all of that, including the mount
+rejection."). It reads the backing only through a private, non-recursive
+clone of SOURCE's mount, which holds no mount below SOURCE, so a directory
+a mount covers is served as the directory it covers and nothing is refused
+at the start or at runtime: see
 [Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source).
-The reasoning below is still why one filesystem is one `st_dev`, and so why a
-btrfs subvolume, which is in the clone, is a stub. What it describes of the
-refusal (`MountsBelow`, `RefuseMountsBelow`, `IsBoundary`'s mount id and the
-`refused` dentries of mounts) is gone.
+The reasoning below is why one filesystem is one `st_dev`, and so why a
+btrfs subvolume, which is in the clone, is a stub.
 
 A FUSE mount is one superblock with one `st_dev`. dcfs shows backing inode
 numbers as `st_ino`, and inode numbers are only unique within one
@@ -618,59 +623,40 @@ GNU `find`'s loop detection (which was observed to refuse to descend
 across such a boundary over NFS). Offsetting or remapping inode numbers
 would break the promise that `st_ino` is the backing inode number.
 
-So, until slice S4b (amendment 12 of the plan):
-
-- At startup, before mounting, `MountsBelow()` (`dcfs/mounts_below.h`)
-  reads `/proc/self/mountinfo` and dcfs refuses to start if any mount
-  point lies strictly below SOURCE, naming them. A mount on
-  SOURCE itself is fine.
-- A boundary that appears at runtime, which the startup check cannot see
-  (a filesystem mounted later, or a btrfs subvolume, which is not a mount),
-  is detected when its parent is listed or the name is probed:
-  `IsBoundary()` in `backing.cc` compares the child's device numbers and
-  mount id (`STATX_MNT_ID_UNIQUE`) with its parent's. The name is
-  recorded as a `refused` dentry, logged only at `dcfs.v=1` (it is the
-  intended layout, not an error: russ, 2026-12-16, F1550), and served
+- **A subvolume is a boundary.** `IsBoundary()` in `backing.cc` takes a
+  directory whose device numbers differ from its parent's for one: in the
+  clone, only a btrfs subvolume (or a snapshot's placeholder of a nested
+  one). It is found when its parent is listed or the name is probed. The
+  name is recorded as a `refused` dentry, logged only at `dcfs.v=1` (it is
+  the intended layout, not an error: russ, 2026-12-16, F1550), and served
   as a stub directory (below). It is never reported as absent.
 - **One instance per filesystem** (plan phase 15, decision 1, russ
-  2026-10-04). Submounts and btrfs subvolumes are boundaries
-  (`IsBoundary`: a different `st_dev` or mount id), and each filesystem
-  gets its own dcfs, so one cache can be wiped, or one daemon restarted,
-  without touching the others. Each instance needs exclusive access to what
-  it serves, and keeping it so is the administrator's job: dcfs does not try
-  to detect overlapping instances (it only keeps two daemons off one cache
-  database, by `flock`).
+  2026-10-04). Each filesystem gets its own dcfs, so one cache can be
+  wiped, or one daemon restarted, without touching the others. Each
+  instance needs exclusive access to what it serves, and keeping it so is
+  the administrator's job: dcfs does not try to detect overlapping
+  instances (it only keeps two daemons off one cache database, by
+  `flock`).
 - **Trees need a mount order.** Mount order (parents first) and unmount order
   (children first, `umount -R`) are the administrator's, expressed by fstab
   order or, under systemd, by the path-prefix dependencies of mount units.
-  dcfs served a directory of the caller's namespace and so met real mounts
-  below it: it refused, as above. Now it serves the clone, and the
-  administrator binds over the dcfs mount: a mount over a name of dcfs
+  The administrator binds over the dcfs mount: a mount over a name of dcfs
   costs dcfs no request and keeps dcfs's own mount busy
-  (`test/qemu/guest/deployment_test.cc`). The plan's stub records for the
-  submounts present at start (which only the removed clone form needed, step
-  15.9) and the rest of step 15.4 were not built.
+  (`test/qemu/guest/deployment_test.cc`). A name of SOURCE's root that a
+  bind is expected over can be named in `dcfs.mountpoints`: dcfs then
+  serves it as an empty directory of its own, refuses changes at or below
+  it with `EROFS`, never caches what is below it, and forgets what it had
+  cached there at each start (`dcfs/mountpoints.h`; README, "Binding a raw
+  directory over its name").
 
 ### Boundary stubs
 
-**History.** This is the design of the stubs before row F1346's slice S5a
-(2026-12-15): a stub's nodeid was a counter in the cache (`last_stub_id`),
-its row was written by `SetRefused` in the `stubs` table, and a boundary
-could be a mount as well as a subvolume. Today only a btrfs subvolume (and a
-snapshot's placeholder of a nested one) is a stub, its identity is derived
-from the subvolume, and the `stubs` table, `cache_state.last_stub_id`
-and the high-water mark `SetRefused` kept are gone (`SetRefused` writes the
-dentry and a `subvolumes` row): see
-[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source),
-which says what holds now. What stays as it was: the range at or above 2^63
-for nodeids, `RefuseStub`'s refusals inside a stub (`ENOTSUP`, `EBUSY`,
-`EXDEV`, `ENOTTY`), and the compat `getdents`'s `EOVERFLOW`. The rest of this
-section is the older design, kept for its reasons.
-
-Step 23.5 (Phase 15's decision 3, pulled forward): a refused name was shown
-as a stub directory, so that it appears in listings and can serve as a
-mount point for another instance, while nothing behind it is cached or
-served.
+A boundary is shown as a stub directory (step 23.5, Phase 15's decision 3,
+pulled forward), so that it appears in listings and can serve as a mount
+point for the administrator's bind, while nothing behind it is cached or
+served. Only a btrfs subvolume (and a snapshot's placeholder of a nested
+one) is a stub; where its identity and attributes come from is in
+[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source).
 
 - **Identity.** A stub's nodeid is at or above 2^63 (`IsStub`: a
   negative `InodeId`), a range `inodes.id` never reaches. Its inode
@@ -684,53 +670,37 @@ served.
   inode numbers are 32-bit, xfs's below 2^56, btrfs's objectids count up
   from 256, so none is ever met). A directory containing one cannot be
   listed.
-- **Record.** `SetRefused` writes the dentry and its `stubs` row in
-  one transaction: the next nodeid up from the highest ever handed out
-  (`cache_state.last_stub_id`, advanced in the same transaction, from
-  2^63; step 12.4b: a stub's nodeid is never handed out again, since a
-  kernel may still hold it), a random nonzero generation (as for inode
-  rows), and the boundary root's attributes from the probe's `statx`. A
-  name refused again keeps its stub (nodeid and generation) and refreshes
-  the attributes, also after its refusal was forgotten meanwhile (the
-  kernel's revalidation of the name must find the nodeid it holds:
-  another would detach a mount sitting on the stub). They are therefore
-  as of the last probe (review L4): the other filesystem's root changes
-  through its own mount without dcfs hearing of it, and the stub keeps the
-  old values, across restarts, until the directory is listed again. A
-  refusal forgotten (a mutation's phase 1, or `ForgetNegativeDentries`
-  before an out-of-band relisting) makes the dentry unknown and keeps the
-  stub; triggers delete the stub when the dentry is recorded present or
-  absent (relisted as something else, or gone) or deleted (a relisting
-  that does not find it, recovery), and the foreign key with its parent,
-  so a `stubs` row exists while its dentry is `refused`, or `unknown`
-  since it was. An unknown dentry is served as unknown (a lookup probes
-  it again); its stub only answers requests on its nodeid meanwhile. So a
-  forgotten boundary's stub can outlive the boundary until its parent is
-  listed again (or the name looked up): bounded, and deliberate, since it
-  keeps a mount sitting on the stub attached. The attributes have no unknown state of their own: dcfs never
-  changes them (every change to a stub is refused), so the dentry's
-  present/absent/unknown/refused state is the record the tri-state rule
-  applies to. A listing or probe that could not record its result (a
-  concurrent mutation of the directory, possible only under coroutines)
-  has no stub to serve and answers `EAGAIN`.
+- **Record.** `SetRefused` writes the `refused` dentry and its
+  `subvolumes` row in one transaction. A refusal forgotten (a mutation's
+  phase 1, or `ForgetNegativeDentries` before an out-of-band relisting)
+  makes the dentry unknown and keeps the row; triggers delete the row when
+  the dentry is recorded present or absent (relisted as something else,
+  or gone) or deleted (a relisting that does not find it, recovery), and
+  the foreign key with its parent, so a row exists while its dentry is
+  `refused`, or `unknown` since it was. An unknown dentry is served as
+  unknown (a lookup probes it again); its stub only answers requests on
+  its nodeid meanwhile, which keeps a mount sitting on the stub attached.
+  dcfs never changes a stub (every change to one is refused), so the
+  dentry's present/absent/unknown/refused state is the record the
+  tri-state rule applies to. A listing or probe that could not record its
+  result (a concurrent mutation of the directory, possible only under
+  coroutines) has no stub to serve and answers `EAGAIN` (`WithStub` in
+  `backing.cc`).
 - **Serving.** `ListDir` merges present names and stubs in rowid order
   (each half a range scan of its own partial index). `GETATTR`, `LOOKUP`
   of the stub and of its `.` and `..`, `STATFS` (the source's), `GETXATTR`
   (`ENODATA`: no ACLs, so its mode decides permission checks),
-  `LISTXATTR` (empty), `ACCESS` and `FORGET` are answered from the stub's
-  row. Everything else -- any lookup, listing, open or creation inside it,
-  and `SETATTR` or xattr changes of it -- is refused with `ENOTSUP`
+  `LISTXATTR` (empty) and `FORGET` are answered. Everything else -- any
+  lookup, listing, open or creation inside it, and `SETATTR` or xattr
+  changes of it -- is refused with `ENOTSUP`
   (`DirCacheFS::RefuseStub`, logged at ERROR once per stub per run, naming
   the errno), `UNLINK`/`RMDIR` of it with `EBUSY` (as for a mount point),
   an ioctl with `ENOTTY`, and a `RENAME` or `LINK` across it, or of the
   stub itself, with `EXDEV`. A stub whose row is gone (its dentry was
-  recorded present or absent, or deleted) is a stale nodeid: `ESTALE`, so the kernel looks the
-  name up again. The kernel looks a link's or rename's target name up
-  before sending the request, so a link or rename *into* a stub fails at
-  that lookup, with `ENOTSUP`.
-- **Not done here** (Phase 15.4): reverting stubs that are no longer
-  boundaries without a relisting, and
-  non-directory boundaries (file mount points).
+  recorded present or absent, or deleted) is a stale nodeid: `ESTALE`, so
+  the kernel looks the name up again. The kernel looks a link's or
+  rename's target name up before sending the request, so a link or rename
+  *into* a stub fails at that lookup, with `ENOTSUP`.
 
 The machinery for several filesystems is kept rather than deleted: device
 ids in every row, the `filesystems` table, `MountFds` keyed by device id,
@@ -746,7 +716,8 @@ until a reviewed change deletes them.
 Row F1346, built in slices S4a to S5d (2026-12-15 and -16; the plan is
 `docs/plan/notes/clone-of-source-plan-2026-12-15.md`; the model is
 `formal/ident.tla` and `formal/subvol_pins.tla`, `formal/README.md`, "The
-identity model"). It replaced the mount refusal and the boundary stubs above.
+identity model"). It replaced the mount refusal, and the stubs' nodeid
+counter (`cache_state.last_stub_id`) and `stubs` table.
 
 **The clone.** `CloneSource` (`dcfs/clone_source.h`) makes, before
 the daemon serves, a private, non-recursive clone of SOURCE's mount
@@ -887,7 +858,7 @@ forget the ones that are not. The comment at `LogRefusedBoundary()` in
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 8. All tables are
+`dcfs/schema.sql` is the full definition, schema version 10. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
 transaction, keeps one of this version, and refuses a version newer than the
 build's. A cache of an older version is not upgraded: dcfs keeps no
@@ -905,7 +876,9 @@ a row that stands for an access time only and does not drive sync points;
 version 7 made an unknown birth time NULL in `inodes` and `stubs` (rebuilt
 with nullable `btime_*`); version 8 replaced `stubs` with `subvolumes` (a
 nodeid derived from the tree id, not handed out), `last_stub_id` with
-`cache_state.last_placeholder_id`, and added `cache_state.sync_owed`.
+`cache_state.last_placeholder_id`, and added `cache_state.sync_owed`;
+version 9 added `cache_state.subvolume_rows_dropped`; version 10 the
+`held_mounts` table.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -917,6 +890,7 @@ nodeid derived from the tree id, not handed out), `last_stub_id` with
 | `clean_shutdown` | 1 after a clean shutdown (backing synced, dirty set empty, WAL checkpointed); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start, so that recovery can log whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
 | `sync_owed` | 1 in every fresh database: the start syncs the backing once before it caches anything, then clears it. |
+| `subvolume_rows_dropped` | How many `subvolumes` rows have been deleted (trigger `subvolumes_dropped`): the sweep of the stub pins (`DirCacheFS::SweepPins`) looks for a pin whose row went only once it has moved. |
 | `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
 
 History: until version 8 this table had `last_stub_id`, the highest boundary
@@ -994,7 +968,8 @@ unoptimized one) against 0.03-0.05 s on the backing filesystem, and now
 takes about 0.08 s. `ListDir` and `IsDirComplete` must keep the literal
 `state = '...'` in their SQL or the planner will not use the indexes; the
 unit tests count SQLite virtual-machine instructions per page for that
-reason.
+reason. A third, `dentries_refused (parent) WHERE state = 'refused'`, gives
+`ListDir` the stubs it merges with the present names in rowid order.
 
 **The inode-delete trigger.** Deleting an inode row (an invalidation, or a
 cascade from its filesystem) must forget what the object was, not the
@@ -1074,8 +1049,20 @@ must not vanish with it.
 
 `atime_only` (step 23.8, schema v6): 1 for a row that stands only for a
 regular file's access time, which the backing filesystem changes on its own
-reads (see [Access times](#access-times)); a mutation's phase 1 sets it to
-0. Recovery treats both alike; only rows with 0 make a sync point run.
+reads (see [Access times](#access-times)): a cold read-only open's row, and
+any record of the attributes of a file dcfs holds open. A mutation's phase 1
+sets it to 0. Recovery makes only such a row's attributes unknown
+(`RecoverDirty`); only rows with 0 make a sync point run.
+
+### `held_mounts`
+
+`mount_id` (primary key: the mount id, mountinfo's first field) and
+`connection` (the FUSE connection's number, under
+`/sys/fs/fuse/connections`). The dcfs mounts of this cache's runs that may
+still hold writable opens: a run adds its own once mounted, and a clean stop
+with no writable open left empties the table. The next start looks in
+`/proc` for the writable opens of the mounts listed and adopts them
+(`DirCacheFS::Adopt`; `dcfs/dead_holders.h`).
 
 ### Completeness flags, summarized
 
@@ -1097,8 +1084,8 @@ below is as built and stays until 22.7 lands.*
 **One spin-up per directory.** The first time a directory's contents are
 needed and its listing is not complete, `PopulateDirectory` reads
 all of it: `getdents64`, then for each child `openat(dir_fd, name,
-O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes, birth time and mount
-id), `name_to_handle_at`, the generation, the symlink target and every
+O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes and the birth time),
+`name_to_handle_at`, the generation, the symlink target and every
 xattr, all through that one descriptor. It pins the inode, so its number
 cannot be freed and recycled between the reads, and the statx, the handle
 and the generation describe one object whatever their order; read by name
@@ -1109,7 +1096,7 @@ child's row, links its dentry, records refused boundaries, prunes cached
 names that no longer exist, and marks the directory complete. After that
 every lookup and listing in the directory is answered from the cache,
 including lookups of names that do not exist (a complete listing makes a
-missing name absent; `LookupOrPopulate` records it as a negative entry).
+missing name absent: `CachedLookup` answers it negative, with no row).
 
 **Single-name resolve.** If the listing is complete but one name is
 `unknown` (left by a mutation, a failed mutation, or an invalidation),
@@ -1141,9 +1128,9 @@ before they are served. That is safe: the kernel's `attr_version` discards
 stale READDIRPLUS attributes, and today dcfs is single-threaded. The cost
 is counted, not timed: `ReaddirWorkTest` (`dir_cache_fs_test.cc`) bounds the
 SQLite steps of a warm listing of 100 and of 1000 entries per entry
-(about 1.1 to 1.3 steps each, plain or plus), and `readdir_boundary_test`
-compares the daemon's CPU ticks listing 6000 entries with 1500 (a linear
-listing is about 4x, a quadratic one 10x or more; it fails above 8x).
+(about 1.1 to 1.3 steps each, plain or plus), so a listing's work is linear
+in its size; `readdir_boundary_test` checks that a 6000-entry listing
+returns every entry exactly once, and times nothing.
 
 **What still touches the backing filesystem** when the cache is warm:
 opening a file (contents go through passthrough), any mutation, `statfs`
@@ -1184,9 +1171,9 @@ unknown, and, by design, nothing else.
 - **It costs the read path.** Every fill (populating a directory, caching
   a negative lookup, refreshing attributes) commits; with `FULL` each would
   pay a flush.
-- **It costs mutations several times over.** A create commits about five
-  times (phase 1, the new child, the parent refresh, and so on); only phase
-  1 needs to be durable.
+- **It costs mutations several times over.** A mkdir commits twice (phase 1
+  and phase 3's one transaction), an open's create three times (with its
+  writable open's phase 1); only phase 1 needs to be durable.
 
 Measured during development, in QEMU on a virtual disk: about 3.3 ms per
 create with the fast path, against 9.4 ms when every phase 1 flushed. For real
@@ -1207,8 +1194,9 @@ Recovery runs on either signal: a 0 flag, or a non-empty dirty set.
 
 ### Today
 
-dcfs serves one request at a time on one thread, in libfuse's
-`fuse_session_loop`. `DirCacheFS::Init` explicitly unsets
+dcfs serves one request at a time on one thread, in its own loop
+(`SessionLoop`, `dcfs/session_loop.h`), which hands each message to
+libfuse. `DirCacheFS::Init` explicitly unsets
 `FUSE_CAP_OVER_IO_URING`: libfuse enables it by default when the kernel
 offers it, and with `FUSE_URING_ENABLE=1` in the environment or
 `-o io_uring` it would serve requests from one thread per CPU, against
@@ -1255,10 +1243,9 @@ btrfs alike):
   dirty set is cleared. **Shutdown** by `SIGTERM` with nothing held completes
   within a moment, the last sync point included, and is recorded as clean.
   With a mutation held the signal waits behind it; after the thaw the mutation
-  completes, the loop ends before the client's `RELEASE` of the created file,
-  so the clean-shutdown flag is left unset ("a writable open is still
-  outstanding") and the next start recovers the dirty entry, which is correct
-  and only costs a re-read.
+  completes, and the shutdown is clean whether or not the client's `RELEASE`
+  of the created file came before the loop ended: `DESTROY` ends the writes
+  of a file still open (F1555; see [Access times](#access-times)).
 
 For the cancellation phase (22): an interruption point is before a backing
 syscall, so a request held inside one cannot be interrupted, and with one
@@ -1317,9 +1304,10 @@ that nothing stacks on them (fs/proc/root.c:proc_fill_super,
 fs/binfmt_misc.c:bm_fill_super, fs/hugetlbfs/inode.c:hugetlbfs_fill_super;
 all Linux v7.3-rc7); none of the three has file handles, which dcfs's
 backing needs, and overlayfs and ecryptfs refuse them as layers, so dcfs
-never meets them. With nothing mounted below SOURCE
-(dcfs refuses to start otherwise) and every backing file opened by handle on
-that one filesystem, its depth is every backing file's.
+never meets them. dcfs reads through a non-recursive clone of SOURCE's
+mount (`dcfs/clone_source.h`), which holds no mount below SOURCE, and opens
+every backing file by handle on that one filesystem, so its depth is every
+backing file's.
 
 - Over ext4, xfs or btrfs dcfs declares 0 and is itself at depth 1, so an
   overlayfs can take a directory of dcfs as its upper or lower layer
@@ -1677,8 +1665,10 @@ limits:
   a container's 65,536, and none at 16Ki or less (the usual 1,024, when
   the limit cannot be raised without `CAP_SYS_RESOURCE`). `main.cc` warns
   when the raise to `fs.nr_open` fails, and dcfs warns at startup when the
-  cap is 0, since the workaround is then off. The reserve is for what requests open (shared
-  backing descriptors, removed objects' holds, SQLite's files): without a
+  cap is 0, since the workaround is then off. The reserve is for what
+  requests open (shared backing descriptors, removed objects' holds,
+  SQLite's files) and for the descriptor dcfs pins for each btrfs subvolume
+  it has handed out (F1549): without a
   cap, enough cached written files would make every one of them fail with
   `EMFILE`. A file written beyond the cap holds none, and neither does one
   whose descriptor cannot be opened (`EMFILE`): its reconciliation is the
@@ -1789,8 +1779,9 @@ Step 23.4.
   that changes `FS_CASEFOLD_FL`
   (`chattr +F`/`-F`) is refused with `EOPNOTSUPP` (review M1): on an ext4
   with the casefold feature it would make a directory case-insensitive,
-  which dcfs's cache of byte names cannot follow (Phase 16 refuses such
-  directories); `FSSETXATTR` has no casefold bit. Everything else, and
+  which dcfs's cache of byte names cannot follow (Phase 16, which is to
+  refuse such directories, is planned, not built); `FSSETXATTR` has no
+  casefold bit. Everything else, and
   anything else from a 32-bit caller, is `ENOTTY`. After a successful set,
   neither `fuse_fileattr_set` (`fs/fuse/ioctl.c`) nor `vfs_fileattr_set`
   drops the FUSE inode's cached attributes, so `stat` would serve the
@@ -1946,12 +1937,17 @@ mode, owner, group, link count, size, mtime or ctime,
 `ReconcileAttrs` logs one WARNING ("out-of-band change on the
 backing filesystem (unsupported)") naming the fields, and then:
 
-- adopts the fresh attributes;
+- adopts the fresh attributes (or leaves them unknown when a time in them
+  is no time);
 - for a directory whose mtime or ctime changed, forgets its negative and
   refused entries and marks its listing incomplete, so that new names
   become visible on the next lookup or readdir (positive entries are kept,
   which keeps subdirectories' `..` resolvable);
 - for any object whose ctime changed, marks its xattrs unknown.
+
+A directory a `dcfs.mountpoints` name covers changes below its mount by
+design: its fresh attributes are adopted with no warning and nothing else
+marked (`Context::mountpoints`).
 
 atime and block counts are not compared: reads and delayed allocation
 change them legitimately. Nothing is compared when the cached attributes
@@ -2003,8 +1999,9 @@ conversion to `unsigned long` is undefined.
 
 ### Why the kernel is not told
 
-dcfs updates its own cache but does not call
-`fuse_lowlevel_notify_inval_entry` or `_inval_inode` (amendment 11). The
+dcfs updates its own cache but does not tell the kernel of a change it
+finds behind its back: no `fuse_lowlevel_notify_inval_entry` or
+`_inval_inode` for it (amendment 11). The
 kernel keeps its cached attributes and dentries until it evicts them: dcfs
 replies them with a timeout that never ends
 (`dcfs/dir_cache_fs.cc:kKernelCacheTimeout`), so an out-of-band change can
@@ -2027,10 +2024,11 @@ asynchronously while the request thread carries on. That is not worth its
 complexity for changes that are unsupported anyway; the accepted cost is
 staleness until the kernel evicts what it cached. (The deadlock analysis is
 from reading the kernel source; it was not reproduced in a test.) This is
-about changes made behind dcfs's back. The one notification dcfs does send
-is for a change of its own, a file attribute set, and it is an
-attributes-only `_inval_inode`, which takes no inode lock (see "Ioctls"
-under "copy_file_range, reflinks, ioctls and O_TMPFILE").
+about changes made behind dcfs's back. For changes of its own dcfs does
+send one notification, an attributes-only `_inval_inode`, which takes no
+inode lock (`DirCacheFS::DropKernelAttrs`, `dcfs/kernel_cache.h`; see
+[Phase 3](#phase-3) and "Ioctls" under "copy_file_range, reflinks, ioctls
+and O_TMPFILE").
 
 ## Caller credentials
 
@@ -2047,7 +2045,8 @@ and nfsd take:
   thread), then `setfsuid`; each is read back, since `setfsuid` and
   `setfsgid` report no errors, and a switch that did not take fails with
   `EPERM`;
-- afterwards, back to root, each of the three even if another failed. A
+- afterwards, back to root: fsuid, then the groups, then fsgid
+  (`RestoreRoot`), the first that fails ending the process. A
   restore that fails (`setgroups` can fail with `ENOMEM`) leaves the thread
   running as the wrong user, so the process ends at once:
   `ExitAfterFailedCredentialRestore` (`dcfs/backing.cc`, style 1.6b) logs
@@ -2059,8 +2058,7 @@ and nfsd take:
   it (`FailedRestoreTest`), and the dirty set is kept for that recovery.
   Its mount stays, dead, until the administrator unmounts it, as after any
   shutdown: dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal
-  just leave a dead mount."), and says so at WARNING
-  (`dcfs/umount_helper.h`, `SayMountLeft`). What the
+  just leave a dead mount."). What the
   request had made unknown stays unknown and dirty: the tri-state rule
   holds.
 
@@ -2335,8 +2333,8 @@ Stores through a passthrough mapping are the faulting task's own
 natively. dcfs asks for no writeback cache (`DirCacheFS::Init`), and no
 option turns it on: libfuse 3.18.2 knows `writeback_cache` only as a
 connection option (lib/helper.c), which dcfs never parses, and
-`fuse_session_new` refuses an option it does not know, so a `--fuse_opt`
-of it fails the mount.
+`fuse_session_new` refuses an option it does not know, so a
+`dcfs.fuse_opt=writeback_cache` fails the mount.
 
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the
@@ -2641,8 +2639,10 @@ and the caller's umask alongside (`fuse_ctx::umask`), and `AsCaller` makes
 that the process umask around the backing syscall, so the backing
 filesystem applies it, or the default ACL instead, exactly as for a local
 create. The umask is per process, not per thread, which is fine while dcfs
-is single-threaded; worker threads will need `unshare(CLONE_FS)`, as
-virtiofsd does. Outside a switch dcfs's umask is 0 (set at startup), so the
+serves requests on one thread (its helper thread, `DeadHolderScan`, reads
+`/proc` and creates nothing); worker threads will need
+`unshare(CLONE_FS)`, as virtiofsd does. Outside a switch dcfs's umask is
+0 (set at startup), so the
 umask it inherited never alters a mode on the backing filesystem.
 
 ## Extended attributes
@@ -2758,9 +2758,10 @@ one file.
 **Option split** (decision 6; `dcfs/mount_dcfs.{h,cc}`, pure functions with
 unit tests). Options are not shared: each belongs to the layer it
 configures. `dcfs.<name>` is dcfs's own options
-(`ro`, `foreground`, `cache_db`, `fuse_opt`; `cache_dir` is
-refused until the instance identity exists) and the settable Abseil flags
-(`kSettableFlags`: dcfs's flags and the logging ones). An unknown `dcfs.`
+(`ro`, `foreground`, `cache_db`, `fuse_opt`, `mountpoints`; `cache_dir`
+is refused until the instance identity exists) and the settable Abseil
+logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v` and
+`vmodule`; dcfs defines none of its own). An unknown `dcfs.`
 option is an error that lists the known ones. Native options are refused:
 dcfs makes no underlying mount to give them to. `flags_consistency_test`
 keeps the settable flags and the README's tables equal.
@@ -2781,11 +2782,13 @@ start, not a usage mistake). The marks are payloads on
 `absl::Status` rather than codes because the code says what failed and the
 exit status says who is to blame.
 
-**Opening the backing tree.** dcfs opens SOURCE directly in place in the
-caller's mount namespace (`openat`, the one use of a path) and applies the start
-checks: nothing mounted below it (`RefuseMountsBelow`, naming the mount points)
-and no forced-read-only superblock (`RefuseIfForcedReadOnly`). The descriptor
-is a real directory descriptor, not `O_PATH`: `open_by_handle_at`
+**Opening the backing tree.** dcfs opens SOURCE in the caller's mount
+namespace (`openat`, the one use of a path), refuses a forced-read-only
+superblock (`RefuseIfForcedReadOnly`), and serves a private, non-recursive
+clone of SOURCE's mount (`CloneSource`, `dcfs/clone_source.h`): a mount
+below SOURCE is not in the clone and is not refused, and the directory it
+covers is served as itself. The clone's root is reopened as a real
+directory descriptor, not `O_PATH`: `open_by_handle_at`
 resolves its mount descriptor as a regular file, which rejects `O_PATH` (see
 "File descriptors and handles, never paths"). dcfs walks and decodes handles
 through that descriptor; root has `CAP_DAC_READ_SEARCH`, which is what
@@ -3108,10 +3111,11 @@ underlying filesystem, which the administrator owns. `RemountDcfs` finds
 the topmost mount at the mount point in `/proc/self/mountinfo`, requires its
 type to be `fuse.dcfs`, and calls `mount(2)` with `MS_REMOUNT`, the
 per-mount flags it already has (`MS_REMOUNT` resets what it is not given) and
-`MS_RDONLY` if `dcfs.ro` was given, so `dcfs.ro` is a toggle and its absence
-is read-write. libmount merges the options of the fstab line into a
-remount, so native options turn up in it: they are ignored with a WARNING
-naming them, except the ones that are mount(8)'s own (above). The other
+`MS_RDONLY` if the last of `ro`, `rw` and `dcfs.ro` asks for it, as the
+kernel applies them in order; with none of them it is read-write.
+libmount merges the options of the fstab line into a remount, so native
+options turn up in it: they are ignored with a WARNING naming them, except
+`ro` and the ones that are mount(8)'s own (above). The other
 `dcfs.` options are validated and not applied: the running daemon's
 configuration is fixed at its start.
 
@@ -3121,8 +3125,9 @@ What the daemon does after the wrapper has parsed, validated and forked
 (`RunDaemon`, `main.cc`; a foreground run is the same code without the
 fork):
 
-1. `umask(0)`, logging set up (`WARNING` and above to standard error until
-   the syslog sink replaces it), the open-file limit raised.
+1. Before the fork, in `Main`: `umask(0)`, logging set up (`WARNING` and
+   above to standard error until the syslog sink replaces it), the
+   open-file limit raised.
 2. Open the backing tree (`openat` on SOURCE directly in place in the
    caller's namespace), hold that descriptor on SOURCE's own mount, and make
    the clone of it (`CloneSource`, "Subvolumes and the clone of
@@ -3177,16 +3182,22 @@ fork):
 11. `StartupPurge`: forget any non-source `filesystems` row. Nothing
     writes one any more and an older cache starts fresh, so it finds none (see
     the end of "Boundary stubs"). The plan said this would go with
-    `--source`; it stays until a reviewed change deletes it.
+    `--source`; it stays until a reviewed change deletes it. Then the
+    names of `dcfs.mountpoints`, checked on the backing before step 6, are
+    noted in the cache (`dcfs/mountpoints.h`), and the writable opens that
+    dead dcfs mounts of earlier runs still hold become this run's
+    (`DirCacheFS::Adopt`, F1555; "Access times").
 12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
     `allow_other` is always on"), plus `dcfs.fuse_opt`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`;
     install libfuse's signal handlers; run the session loop. `Init` requests
-    export support, readdirplus, symlink caching and passthrough; requires
+    export support, readdirplus, symlink caching, directory ioctls and
+    passthrough; requires
     POSIX ACLs, `FUSE_CAP_DONT_MASK` and `FUSE_CAP_HANDLE_KILLPRIV_V2`
     (refusing the mount without them);
-    turns off atomic `O_TRUNC` and FUSE-over-io_uring; and logs whether the
-    kernel offered passthrough (whether it took dcfs's reply shows only at
+    turns off atomic `O_TRUNC`, splice reads and FUSE-over-io_uring; and
+    logs whether the kernel offered passthrough (whether it took dcfs's
+    reply shows only at
     the first backing registration, "The stack depth dcfs declares"). The
     first answered `FUSE_INIT` is the
     "ready" the wrapper waits for (below).
@@ -3194,18 +3205,29 @@ fork):
 ### Shutdown
 
 `SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (libfuse's
-handlers), as does an external unmount. Then, in order:
+handlers), as do an external unmount and a failed fsync of the cache's
+WAL. Then, in order (`RunDaemon`):
 
-1. unmount, so the kernel stops sending requests;
-2. remove the signal handlers and destroy the session;
-3. `FinishRun`: a sync point (`syncfs`, empty the dirty set), a
-   `TRUNCATE` WAL checkpoint, and, if the dirty set is then empty,
-   `clean_shutdown = 1` committed durably. A failure is logged and leaves
-   the flag at 0, so the next start recovers;
-4. close the database (releasing the lock with the process).
+1. end the FUSE connection, so that no request can come any more (a
+   caller of the mount gets `ENOTCONN`); remove the signal handlers and
+   destroy the session (`DirCacheFS::Destroy`, which joins the helper
+   thread). dcfs does not unmount (below): the mount stays, dead, until
+   the administrator's `umount`, said at INFO, or at ERROR if dcfs never
+   served it;
+2. `FinishRun`, unless the cache's storage failed: a sync point
+   (`syncfs`, empty the dirty set), a `TRUNCATE` WAL checkpoint, and, if
+   the dirty set is then empty, `clean_shutdown = 1` committed durably. A
+   failure is logged and leaves the flag at 0, so the next start recovers.
+   After a clean finish with no writable open left, the held mounts are
+   forgotten (F1555);
+3. set a poisoned cache aside (`DiscardIfPoisoned`) and close the
+   database;
+4. if the mount is gone, remove the lock file's name in `/run/dcfs`; then
+   let go of the instance lock. The lock file's flock goes with the
+   process.
 
-After a crash the dead FUSE mount stays in place and must be unmounted
-before dcfs can start again.
+A dead FUSE mount, after a crash or a signal, stays in place and must be
+unmounted before dcfs can start again at that mount point.
 
 <!-- rules: dcfs-never-unmounts -->
 
@@ -3224,7 +3246,9 @@ The daemon reports once over a socket pair (`dcfs/startup_channel.h`): "ready"
 from `SessionLoop` (`SetOnInit`) after the kernel's FUSE_INIT was answered
 and the session continues (so ready means serving, and a refused INIT is a
 failure whose reason the wrapper prints), or the failure's text and exit
-status (`StartupReport`: `R`, or `E`, the status byte and the message). A
+status (`StartupReport`: `R`, or `E`, the status byte and the message),
+after any warnings for mount(8)'s standard error (`EncodeStartupWarning`:
+that the daemon's log is lost, for one). A
 refused INIT is the case where libfuse gives `init()` no way to say why, so
 `LastErrorSink` (an `absl::LogSink` that lives until the first INIT) keeps
 the text of the last ERROR logged, and the report uses it instead of
@@ -3241,15 +3265,18 @@ exits, which the report makes accurate.
 
 **Logging.** A daemon logs to syslog alone, as gocryptfs, s3fs and ntfs-3g
 do once they are in the background. `SyslogSink` (`dcfs/syslog_sink.h`) is an
-`absl::LogSink` registered after `absl::InitializeLog`: it opens syslog with
-the identity `dcfs` and the pid (`LOG_PID`, `LOG_DAEMON`) and sends every
-entry's text message at or above its threshold, with the priority from the
-severity (`SyslogPriority`). Abseil's own stderr output is silenced
+`absl::LogSink` registered after `absl::InitializeLog`. It does not use
+syslog(3), which connects by path at the first message: it connects a
+datagram socket to `/dev/log` when it is made, before the mount, and sends
+every entry's text message at or above its threshold as
+`<PRI>dcfs[PID]: MESSAGE`, `LOG_DAEMON` with the priority from the
+severity (`SyslogPriority`), never waiting (`MSG_DONTWAIT`). A line the
+logger cannot take is lost. Abseil's own stderr output is silenced
 (`SetStderrThreshold(kInfinity)`) because stderr is `/dev/null` there. The
 sink takes the configured `stderrthreshold` when it is made (after the
 `dcfs.` options were applied), so the one existing knob governs both
-destinations and `--v`'s INFO lines need it lowered, as on a terminal. The
-syslog calls go through the `syscalls` wrappers like every other syscall.
+destinations and `--v`'s INFO lines need it lowered, as on a terminal. Its
+socket calls go through the `syscalls` wrappers like every other syscall.
 
 A foreground dcfs (`dcfs.foreground`, for debugging and the tests) does not
 register the sink and logs to stderr only. The plan had it use `LOG_PERROR`,
@@ -3334,11 +3361,13 @@ the call chain added.
 
 ### Conformance
 
-`pjdfstest_test` runs all of pjdfstest (238 files, about 8800 checks) as
-root inside the guest, once through a dcfs mount over ext4 and once
-directly on the same ext4 filesystem, and diffs the failure sets. Any
-dcfs-specific failure not in the (now empty) baseline fails the test. dcfs
-and raw ext4 currently fail the same 28 checks. It also checks that dcfs
+`pjdfstest_test_<fs>` (ext4, xfs, btrfs; `pjdfstest_test` is the suite of
+all three) runs all of pjdfstest (238 files, 8827 checks) as root inside
+the guest, once through a dcfs mount over the filesystem and once directly
+on it, and diffs the failure sets. Any dcfs-specific failure not in the
+(now empty) baseline fails the test. dcfs and the raw filesystem fail the
+same checks (28 on ext4; the counts per filesystem are in
+`docs/conformance.md`). It also checks that dcfs
 logged no out-of-band warning. See `docs/conformance.md`.
 
 ### End-to-end suites and what each proves
@@ -3353,39 +3382,44 @@ database. "Zero sectors" below means the backing device's read counter in
 | Test | What it proves |
 |---|---|
 | `boot_test` | The guest environment works: dcfs and helpers are present, disks mount. |
-| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE refused; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
+| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE served as the file it covers; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
 | `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
 | `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; a filesystem mounted below `SOURCE` after dcfs started is not seen: the directory it covers is listed, written and logged no ERROR. |
 | `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees; the native filesystem's differ) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; handles that decode from the tree id after a restart and a wipe and are stale for a deleted, replaced, moved-out, nested or SOURCE subvolume; a write inside seen at the next stat and a deleted subvolume gone at the next stat (live attributes); subvolumes made and deleted in the host while dcfs runs (one made in a directory already listed is the out-of-band change F1545 covers). Cold and warm. |
 | `deployment_test` | An administrator's layout over dcfs: a filesystem mounted below `SOURCE` before the start, or after dcfs listed the name, is served as the covered directory; its mount bound over that name of the dcfs mount costs no request, nor does anything under it; a walk of the cached tree after the kernel's caches are dropped makes no backing call; `umount` of dcfs under the bind is `EBUSY`, and unmounting the bind and then dcfs ends with status 0 and a clean shutdown. ext4, xfs and btrfs. |
-| `kernel_facts_clone_test`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
-| `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and cost the daemon almost no CPU for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
+| `kernel_facts_clone_test_<fs>`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
+| `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and reach the daemon as no READ request for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
 | `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `dcfs.fuse_opt`, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
-| `handles_test` | NFS-style handles via `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and nonzero and stable otherwise; handles survive a restart; a doctored generation, a recycled inode number and a wiped database each give `ESTALE`; no handle can be made behind a boundary, and the stub's own handle decodes to the stub. |
+| `handles_test` | NFS-style handles via `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and nonzero and stable otherwise; handles survive a restart; a doctored generation, a recycled inode number and a wiped database each give `ESTALE`. |
 | `setattr_test` | chmod (file, directory, FIFO; `EOPNOTSUPP` on a symlink), chown, truncate and utimes land on the backing filesystem and are then served from the cache with zero sectors, also after a restart. |
-| `create_test` | mkdir, create, mknod, symlink and link, including error cases; the whole tree's listing agrees with the backing filesystem; zero sectors for a full metadata pass over everything created; `EEXIST` for a boundary stub's name and `ENOTSUP` inside it. |
+| `create_test` | mkdir, create, mknod, symlink and link, including error cases; the whole tree's listing agrees with the backing filesystem; zero sectors for a full metadata pass over everything created. |
 | `rename_test` | unlink (including of an open file, whose row and handle live until the last close), rmdir, and every rename variant (across directories, over an existing file, `RENAME_NOREPLACE`, `RENAME_EXCHANGE`, a directory with its cached subtree); negative entries and completeness are recorded, not re-read. |
 | `atime_test` | A `stat` through dcfs reports exactly the access time the backing filesystem has: after an open that reads nothing (unchanged), a read, a read while the file stays open (a stat while held), `chattr +A` and `O_NOATIME` (unchanged), an mmap read, lsattr's private open (unchanged), and from the cache with no backing read once closed; a directory listing and a readlink stamp the relatime "now" in the cache only (the backing filesystem's stays), a second within the day changes nothing, and all of it survives a restart of dcfs. (The power cut after a read: `fault_power_test`'s `atime` scenario.) |
 | `copy_test` | `copy_file_range` through dcfs shares extents on btrfs and xfs as natively and leaves the copy's attributes cached; `FICLONE` fails `EOPNOTSUPP` (the VFS's answer); `lsattr`/`chattr` (`FS_IOC_GETFLAGS`/`SETFLAGS`, `FSGETXATTR`) and `FS_IOC_GETVERSION` match the backing file, `chattr +i` is enforced (also for a file already open for writing), other ioctls get `ENOTTY`; `O_TMPFILE` linked by `AT_EMPTY_PATH` and through `/proc/self/fd`, `O_EXCL` and never linked, each as on the backing filesystem; a warm metadata pass reads nothing. |
 | `write_test` | Writes, appends, `O_TRUNC`, a 64 MiB passthrough write, concurrent opens of one file (the one-backing-file rule), fsync, fallocate, xattrs on files, directories and symlinks, ACL read-back after setxattr and chmod, `security.capability` removal on chown, truncate and write; a store through a shared mapping after the last close is reconciled at the inode's last `FORGET` (no out-of-band warning); served from the cache after a restart. |
-| `credentials_test` | As two unprivileged users: ownership of every create, setgid inheritance, supplementary groups, chown and chgrp rules, sticky directories, truncate, utimes, chmod and user xattrs, allowed and denied, agree with the backing filesystem; so do the setuid and setgid bits left by writes, fallocate, copy_file_range and truncate from owners, non-owners outside the file's group and group members, root with and without `CAP_FSETID`, a non-root holder of `CAP_FSETID` and the root of a user namespace, through passthrough and with a read-only open held, warm and after the kernel's caches are dropped, with the known divergences pinned; `mount.dcfs` refuses a child user namespace; POSIX ACLs (named entries denying and granting access, default ACL inheritance and the umask) are enforced as on the backing filesystem; the daemon is back to root afterwards. |
+| `credentials_test` | As two unprivileged users: ownership of every create, setgid inheritance, supplementary groups, chown and chgrp rules, sticky directories, truncate, utimes, chmod and user xattrs, allowed and denied, agree with the backing filesystem; POSIX ACLs (named entries denying and granting access, default ACL inheritance and the umask) are enforced as on the backing filesystem; the daemon is back to root afterwards. |
+| `setid_diff_test_<fs>_<op>` | The setuid and setgid bits an operation leaves (writes, fallocate, copy_file_range, truncate, chown and the rest of the cross product), from owners, non-owners and group members, root with and without `CAP_FSETID` and a non-root holder of it, with native behaviour as the oracle. |
+| `caller_capabilities_test` | Where the answer turns on capabilities (a daemon without `CAP_SYS_PTRACE`, a namespaced caller), natively and through dcfs, with the known divergences pinned; `mount.dcfs` refuses a child user namespace. |
 | `crash_test` | `SIGKILL` while files are open for writing with unflushed passthrough writes: after a restart, sizes and mtimes match the backing files (this failed before writable opens marked attributes unknown). An out-of-band change is noticed on open and logged exactly once; dcfs's own mutations log no false positive. |
-| `power_test` | The state a power loss leaves, produced deterministically: mutate through the mount, `SIGKILL`, undo each mutation directly on the backing filesystem, restart. Recovery logs a warning, every touched entry shows the backing filesystem's truth, untouched entries stay warm. With recovery disabled, the checks fail. A periodic sync point empties the dirty set. It cannot produce a real power loss, since a guest's page cache survives anything short of a reboot. |
+| `power_test` | The state a power loss leaves, produced deterministically: mutate through the mount, `SIGKILL`, undo each mutation directly on the backing filesystem, restart. Recovery logs a warning, every touched entry shows the backing filesystem's truth, untouched entries stay warm. A sync point empties the dirty set, so a crash after it recovers nothing. It cannot produce a real power loss, since a guest's page cache survives anything short of a reboot. |
 | `enospc_backing_test`, `enospc_cache_test` | Out of space (step 11.4): the backing filesystem full (create, write, mkdir, setxattr, rename through dcfs fail with `ENOSPC`, as on the backing filesystem, and nothing is served as done; btrfs reserves metadata apart, so only the write must fail there), and the cache database's filesystem full before a create's phase 1, between a create and its close (the release cannot record the attributes, so a listing of the directory fails), during a create's phase 3 and a rename's, and before a sync point. Requests fail with `ENOSPC` or are replied as done; the kernel never answers "no such file" for a created file; the dirty set survives; after space is freed (and a restart) everything served matches the backing filesystem. |
 | `fault_shutdown_test` | An instant crash of the backing filesystem under a running dcfs (`FS_IOC_SHUTDOWN` in each flavour on ext4 and xfs; a dead disk on btrfs): completed unsynced mutations, a create held in phase 1 and in phase 2, an idle crash, a daemon crash before the backing crash, starts without a remount. Mutations and reads of contents fail, nothing new is served, the dirty set survives the failed clean shutdown, and after the remount everything served matches the backing filesystem. |
 | `fault_backing_test`, `fault_lookup_test`, `fault_cache_test`, `fault_power_test` | Real disk failures through dm-flakey and dm-error (`test/qemu/README.md`, "Fault injection"): read and write errors on the backing disk, write errors on the cache disk, and power cuts (both disks drop writes at one instant) placed in a create's phases and in a sync point with fsfreeze. The error goes back to the caller, the mutation does not reach the backing filesystem when phase 1 failed, the dirty set survives a failed clearing, and after a restart everything served matches the backing filesystem. The power cuts also run as real ones (`fault_power_kill_test`: the host kills QEMU at the cut and a second boot checks), and as bounded sequences of operations with a cut after them (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test`). |
 | `release_leak_test` | Failed cache writes at a written file's last close and at its last FORGET, which records its attributes (forced by holding the SQLite write lock across both), leak no descriptor (the backing one, its passthrough registration, the O_PATH one held until the FORGET) and leave the row unknown. |
 | `removed_test` | A removed working directory (`stat` reports `nlink` 0, `open(".")` works, listing it fails `ENOENT`) and an `O_PATH` descriptor on an unlinked file behave as on the backing filesystem instead of failing `ESTALE`, also when their rows and attributes were cached, including changing them (truncate, chmod, chown, utimes, xattrs, fsync, through an open descriptor, an `O_PATH` descriptor's magic link or a removed working directory), reopening an unlinked file through `/proc/self/fd`, and linking a removed file or directory back (the backing filesystem's `ENOENT` and `EPERM`) and a closed, unnamed `O_TMPFILE` file (linked, under its own inode); no `FORGET` exceeds dcfs's lookup count after a tree walk and dropping the kernel's caches. |
-| `readdir_boundary_test` | A directory too large for one READDIR or READDIRPLUS reply lists every entry exactly once across several replies, and in time linear in its size (the daemon's CPU ticks for 6000 entries against 1500, at most 8x). |
+| `readdir_boundary_test` | A directory too large for one READDIR or READDIRPLUS reply lists every entry exactly once across several replies (6000 entries). That the listing's work is linear is counted in the harness (`dir_cache_fs_test`'s `ReaddirWorkTest`). |
 | `names_test`, `names_random_test` | File names are bytes: about 60 names, one per hazard class (format delimiters, control and high-bit bytes, invalid UTF-8, the overlong "fake slash", NFC/NFD and other look-alike sets in the spirit of xfstests generic/453 and generic/454, path-walk specials, ordering and prefixes, 255-byte names), go through create, mkdir, symlink (including a 4095-byte target; 1023 on xfs), link, xattrs with NUL-containing values, a rename chain, handles, listing and removal, both created directly on the backing filesystem (dcfs populates from it) and created through dcfs, and are compared with the backing filesystem byte for byte; after a restart the same checks pass, the handles taken before it still open and a metadata pass reads zero sectors. Errors for `.`, `..` and 256-byte names match the backing filesystem's, a directory chain deeper than `PATH_MAX` works by descriptors and handles, and a newline in a logged name cannot forge a log line. The random test makes 1,000 seeded names of random bytes, half through dcfs and half on the backing filesystem, and compares the trees. |
 | `mount_dcfs_systemd_test` | The wrapper through util-linux's `mount(8)`, fstab and systemd in a released Debian cloud image booted with systemd as PID 1, two boots (`test/qemu/README.md`, "The systemd guest"): `mount -t dcfs`, libmount's options, remount by `mount.fuse.dcfs`, the exit statuses `mount` returns, fstab lines of each kind by `mount -a` and by the generated mount units, the daemon's log in the journal under its unit, fstab mounts at boot after a reboot with the cache warm and the previous daemons shut down cleanly, a `nofail` mount of a missing device not holding the boot. `systemctl restart` of a mount (also of one `local-fs.target` requires) and the reboot's clean shutdown of every daemon work through `umount.fuse.dcfs`, which systemd's `umount -c` runs; which helper libmount runs for `umount -c`, plain `umount`, the `umount.fuse` fallback and `-N` is pinned too (step 15.6b); `fsck` runs `fsck.dcfs` for a passno-2 line, with the statuses of fsck(8) (step 15.5), and the boot-time `systemd-fsck@` does not. |
-| `nfs_test` | dcfs re-exported over loopback NFSv4 from a Debian chroot: listings match, a metadata pass over NFS reads zero sectors, contents match, a file held open over NFS survives a dcfs restart (after `exportfs -f`), writes over NFS land, and a wiped database gives `ESTALE` for an old handle without touching the backing file; nothing behind a boundary is reachable even with `crossmnt` (the stub is listed). |
+| `nfs_test` | dcfs re-exported over loopback NFSv4 from a Debian chroot: listings match, a metadata pass over NFS reads zero sectors, contents match, a file held open over NFS survives a dcfs restart (after `exportfs -f`), writes over NFS land, and a wiped database gives `ESTALE` for an old handle without touching the backing file; on btrfs, nothing inside a subvolume's stub is reachable even with `crossmnt` (the stub is listed). |
 | `pjdfstest_test` | POSIX conformance, as above. |
 
 What is not covered: real concurrency (there is none to test until
 coroutines exist). Step 5.2 built the per-filesystem suites the plan
-promised: every e2e test in the table above (and pjdfstest; see
-docs/conformance.md) now runs against ext4, xfs and btrfs, not just ext4.
+promised: most e2e tests in the table above (and pjdfstest; see
+docs/conformance.md) run against ext4, xfs and btrfs, one target each;
+`boot_test`, `mount_dcfs_test`, `crashed_daemon_test`, `lifecycle_test`,
+`enospc_cache_test`, `release_leak_test` and `readdir_boundary_test` run
+on ext4, and `subvolume_test` on btrfs.
 
 ## Known gaps
 
@@ -3412,7 +3446,7 @@ None of this is built.
 
 - **C++ coroutines over io_uring.** FUSE-over-io_uring for requests
   (libfuse's `fuse_uring.c` is already compiled in through the BCR module,
-  and the test kernel has `CONFIG_FUSE_IO_URING`), io_uring for backing
+  and the 6.18 test kernel has `CONFIG_FUSE_IO_URING`), io_uring for backing
   I/O (`statx`, `openat2`, `read`/`write`, `fsync`, `fallocate`, get and set
   xattrs, `linkat`, `unlinkat`, `renameat`, `mkdirat`, `symlinkat`), possibly an
   io_uring `sqlite3_vfs` for SQLite's own I/O, and one ring plus one SQLite
@@ -3426,7 +3460,7 @@ None of this is built.
   `FS_IOC_GETVERSION`). Until they exist these stay synchronous calls on
   worker threads.
 - **Kernel FUSE submounts for `/dev/fuse` servers**, an INIT-time opt-in
-  to `FUSE_ATTR_SUBMOUNT`, so that filesystems mounted below the source can
+  to `FUSE_ATTR_SUBMOUNT`, so that btrfs subvolumes below the source can
   be cached with their own `st_dev` (see
   [above](#how-kernel-submount-support-would-plug-in-not-built)).
 - **A kernel fix for passthrough shared writable mappings,** so that

@@ -25,7 +25,7 @@ Backing identifiers never serve as keys. They are recorded on the row:
 
 | Column | Meaning |
 |---|---|
-| `device_id` | The filesystem (see [Filesystem identity](#filesystem-identity-and-why-submounts-are-refused)). |
+| `device_id` | The filesystem (see [Filesystem identity](#filesystem-identity-and-submounts)). |
 | `backing_ino` | The backing inode number. |
 | `backing_gen` | The backing inode generation (`FS_IOC_GETVERSION`), 0 if unknown. |
 | `handle_type`, `handle` | The backing file handle from `name_to_handle_at`. |
