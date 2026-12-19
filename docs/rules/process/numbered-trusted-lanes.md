@@ -9,7 +9,7 @@ order: 10
 layout: block
 title: Numbered, trusted lanes
 index: process
-index_order: 35
+index_order: 36
 index_text: Lanes are persistent warm caches, with no ephemeral checkout for a step or run (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
 ---
 

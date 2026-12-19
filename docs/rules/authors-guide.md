@@ -6,7 +6,7 @@
 Every rule an author follows, by section of the guide. The full
 text on one page is [docs/style.md](/docs/style.md).
 
-## Working in this repository
+## Working on agents' habits
 
 - [No polling loops](/docs/rules/agents/no-polling-loops.md)
 - [No pkill self](/docs/rules/agents/no-pkill-self.md)
@@ -468,7 +468,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Report only observed](/docs/rules/process/report-only-observed.md)
 - [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
 - [Stay in lane](/docs/rules/process/stay-in-lane.md)
-- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [No direct test run](/docs/rules/process/no-direct-test-run.md)
 - [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
@@ -478,8 +477,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Test the production path in the cheapest
   environment](/docs/rules/process/cheapest-environment.md)
-- [Design notes describe the production path before
-  slicing](/docs/rules/process/design-note-path.md)
 - [The simplest design that proves the
   property](/docs/rules/process/simplest-design-proves-property.md)
 - [Host acceptance checks for properties only the maintainer's host
@@ -498,21 +495,15 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
-## How the orchestrator works with russ
+## What russ asked for in conversation
 
 - [Non-reproducible failures
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- [Provider terms are russ's to
-  judge](/docs/rules/process/provider-terms-are-russs.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
-
-## Timers (russ, 2026-10-17)
-
-- [Timers](/docs/rules/process/agent-timers.md)
 
 ## Host installs (russ, 2026-10-24)
 

@@ -16,7 +16,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [AGENTS.md](/docs/rules/agents/cd-into-lane.md)
 - Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
   [process](/docs/rules/process/warm-lanes-only.md)
-- Review and merge procedure. [process](/docs/rules/process/step-review.md)
+- Lanes are persistent warm caches, with no ephemeral checkout for a step or run
+  (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
+  russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
+  lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
+  [process](/docs/rules/process/numbered-trusted-lanes.md)
 - A direct commit to main is still made on a branch in the lane of the agent
   doing the work, and only its merge reaches the main checkout, which is never
   left dirty (Main, message 704, under lane clones; russ's permission,
@@ -31,19 +35,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- A step is a series of reviewed slices (about 800 changed lines or one
-  subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
-  "I agree, however this means we need to allow a coding agent to make multiple
-  commits, with a review for each commit, before eventually asking for a PR into
-  main."); once review starts, fixes go on top as new commits and history is not
-  rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes
-  go on top as new commits"), save a message reword in three cases: a history
-  check demands it, a conflict-resolving rebase has made the message false, or a
-  tool that reads the message would act wrongly, and a split of a commit into
-  its tests and its code when test_first_tool refuses a reviewed branch; a
-  rebase that keeps the patch is not a rewrite (Main's rulings, 2026-11-27 and
-  2026-12-01, rows F1250, F1253 and F1294; in part Church's reading, see 3a).
-  [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
@@ -54,10 +45,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
   [process](/docs/rules/process/report-only-observed.md),
   [process](/docs/rules/process/stay-in-lane.md)
-- A writing worker reads only its lane and the approved trees; downloads, logs
-  and scratch belong under the lane's .review/, and foreman gives every worker a
-  lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
-  [process](/docs/rules/process/worker-readable-scratch.md)
 - Main may clean, without asking, the Bazel output base of a checkout that will
   never be used again, once no build or run uses it; russ advised against
   cleaning a live lane's (russ, 2026-10-25).
@@ -92,12 +79,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/no-reset-hard-dirty.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](/docs/rules/process/sanitizers-do-not-block.md)
-- A pointer row is reviewed against what it holds (the decision, its source
-  words and date, its home and the tool it names); a finding that asks it for
-  detail its home carries is declined with the home's file:line, and the bar
-  stays one quality bar (Main, 2026-11-16: "The bar stays the same
-  (one-quality-bar); only the scope is stated.").
-  [process](/docs/rules/process/review-scope-of-a-row.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
@@ -119,18 +100,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Agents may use polling loops while working on a change.").
   [AGENTS.md](/docs/rules/agents/no-polling-loops.md),
   [AGENTS.md](/docs/rules/agents/no-pkill-self.md)
-- Timers in the codebase stay banned except a wait on what cannot signal and
-  russ's two named exceptions, the quota meter reading (at most hourly from the
-  Stop hook, every 15 minutes from the dashboard refresh timer; russ,
-  2026-11-22: "Keep 15 minutes") and the daemon's sync-point and idle timer
-  (russ, 2026-10-12, and 2026-10-17: "same intent"); agents may set timers for
-  themselves (russ, 2026-10-17: "The timer ban only applies inside our codebase.
-  Not to agents themselves."). [process](/docs/rules/process/agent-timers.md)
-- An agent neither researches nor rules on a provider's terms; it names the
-  question and sends it to Main, who asks russ, and his judgment stands (russ,
-  2026-11-07, relayed by Main: "Whenever there is a question in the future of
-  provider terms ask me and I will review them and judge.").
-  [process](/docs/rules/process/provider-terms-are-russs.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).
@@ -148,22 +117,18 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   committed (russ, 2026-11-07, of the Console cookies; widened by Main the same
   day). [process](/docs/rules/process/keys-stay-on-this-machine.md)
 - Everything goes in the repository except what russ enumerated (Main's list:
-  keys and credentials, screen answer keys, the Gemini quota source, handoffs,
-  and in Main's reading his log); dcfs's own host config is generated from the
-  repository by reviewed installers, which write only what dcfs owns (russ,
-  2026-11-07: "I've enumerated what I don't want in the repo, and everything
-  else should be."). [process](/docs/rules/process/default-to-the-repo.md)
+  keys and credentials); dcfs's own host config is generated from the repository
+  by reviewed installers, which write only what dcfs owns (russ, 2026-11-07:
+  "I've enumerated what I don't want in the repo, and everything else should
+  be."). [process](/docs/rules/process/default-to-the-repo.md)
 - Within the order of work, tests, formal models and tooling come before
   features, and a step that proves a property missing comes before the step that
   adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add
   more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
-- Parallelism and budget: no limit on the number of lanes or foremen running
+- Parallelism and budget: no limit on the number of lanes or agents running
   (Bazel's own limits and the remote executors hold the load; nothing queues);
-  per-lane command caps stay (russ, 2026-10-31); quota is held back only by the
-  quota line; the per-foreman cap has ended, since its reason, machine overload,
-  is gone (russ, 2026-11-06).
-  [process](/docs/rules/process/parallelism-and-budget.md),
-  [process](/docs/rules/process/push-points.md)
+  per-lane command caps stay (russ, 2026-10-31).
+  [process](/docs/rules/process/parallelism-and-budget.md)
 - Every Bazel invocation in the repository's tools, CI and tests goes through
   the Bazel wrapper, so its disk-space check and the pre-merge record hold
   (russ, 2026-10-31: "Ok to your rule", relayed by Main; the queue was deleted
@@ -177,10 +142,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/formal-methods-proposals.md)
 - The trailer names the model that wrote the commit (russ, 2026-10-18).
   [process](/docs/rules/process/coauthor-trailer.md)
-- Mechanical first: for every incident, review finding, chore or own mistake,
-  the first question is which check, script, type or skill stops it recurring
-  (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,
-  not yet ratified). [process](/docs/rules/process/mechanical-first.md)
 - A new tool or check starts with a survey of prior art, and its brief and plan
   entry name the mechanism and why more authoritative options do not fit (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,
@@ -188,15 +149,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Review checks that each name moved to a new home or a wider audience still
   fits it (russ, 2026-10-19: "Agreed").
   [process](/docs/rules/process/moved-names-redecided.md)
-- A changed screen prompt is a new version kept beside the old, and each run
-  records the version it ran on (Main, 2026-11-18, guidance until russ approves
-  it). [process](/docs/rules/process/prompt-versions.md)
 - Read the docs before using a new thing (russ, 2026-10-23).
   [AGENTS.md](/docs/rules/agents/read-the-docs.md)
 - A claim about the code cites a file and symbol read that turn (a report or
   finding, file:line); before proposing or withdrawing a step, search for the
   evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
-  [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
+  [process](/docs/rules/process/check-before-claiming.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and
   is checked against the intent; a second occurrence of a problem class is a
@@ -221,10 +179,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   its property: host-static, a QEMU guest, or host acceptance (russ, 2026-10-29:
   "I agree with your rule adjustments.").
   [process](/docs/rules/process/cheapest-environment.md)
-- A design note describes the production path end to end before it is sliced,
-  and each slice names the step of that path it builds or tests (russ,
-  2026-10-29: "I agree with your rule adjustments.").
-  [process](/docs/rules/process/design-note-path.md)
 - Before ruling a binary choice, check whether either option is needed at all
   (russ, 2026-10-29: "I agree with your rule adjustments.").
   [process](/docs/rules/process/binary-choice-needed.md)

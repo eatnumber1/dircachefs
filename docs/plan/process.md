@@ -9,30 +9,12 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Roles
 
-- **Subagents**: one step at a time, as one of the agent types in
-  `/docs/plan/orchestrator.md` (each fixes a model and an effort level),
-  chosen from the phase's "Owner" line and `execution.md`:
-  - Haiku for boilerplate with a precise spec and patterns to copy;
-  - Sonnet by default;
-  - Opus where subtle invariants live (the write-through protocol,
-    identity, crash and failure handling, the TLA+ model).
-  A step that fails review twice escalates one tier.
 - **russ**: decides open questions, reviews the plan and anything marked
   for russ's review (e.g. the TLA+ model's README), sends anything outside
   the repository (LKML mail, pushes).
 
 ## Mechanical first (russ, 2026-10-18)
 
-- **Mechanical first.** russ, 2026-10-18: "in general, you seem to be
-  forgetting to prioritize mechanical first in our process. How can we
-  better avoid you forgetting to do that?" The rule as the orchestrator
-  reads it (labelled as its reading; russ has not yet ratified this
-  wording): for every incident, review finding, chore or own mistake, the
-  first question is which check, script, type or skill stops it recurring;
-  that is queued (or built) before or instead of a manual fix; a chore done
-  by hand a second time becomes a script or skill; a manual fix without a
-  queued mechanism says why none is possible. The queued mechanisms are in
-  25.47 items 7 to 9 and 25.45.
 - **A new tool or check starts with a survey of prior art** (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,
   that's ok too"): native checks, upstream tools and the authoritative
@@ -88,11 +70,7 @@ russ's "How can we prevent these continued deviations? This is the ~third time
 this has happened.": the persistent lanes are the numbered lanes
 `~/Sources/dircachefs/lanes/lane-N` that russ has trusted, and a fresh clone,
 a worktree, a per-branch checkout or a suffixed copy such as `lane-15.s1` is a
-checkout made for a run; `lane-19` is the one ruled exception (below). Land's
-`<lane>.gate` is the one other checkout a lane has ("2" in the proposal russ
-approved). No count per foreman bounds them: russ ended the cap that
-`parallelism-and-budget.md` set (2026-11-06), and that file says what bounds
-the lanes now.
+checkout made for a run; `lane-19` is the one ruled exception (below).
 
 The trusted lanes are 1 to 200 as of 2026-11-18. In Main's reading (row
 F1105), russ made lanes 35 to 200 that day (russ, 2026-11-18: "I created lanes
@@ -141,414 +119,11 @@ the rule is applied from this file.
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
    them pass.
-5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
-   in the lane; and a deciding `dcfs-reviewer` round on every step, by
-   Opus or a model that meets the one review bar): before a step merges,
-   its full diff is reviewed by `dcfs-style-reviewer` (russ, 2026-10-16:
-   the per-step review he asked
-   for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
-   orchestrator's harness), which enforces `AGENTS.md`, `docs/style.md` (including section 1.9's
-   Comments & Documentation Standards), Abseil Tips of the Week, and the
-   project invariants before the tooling derives a MERGE from its
-   findings. The orchestrator runs the step's tests and the tier russ
-   expects for the phase (see "Running tests").
-   Each round's verdict is recorded by tree with `review_verdict.py record`,
-   and land and merge_lane refuse a branch whose final tree has none that
-   passes or no `dcfs-style-reviewer` verdict, whatever the size of the
-   change (`tools/agents/README.md`, "review_verdict").
-   Check:
-   - the rules in `/AGENTS.md` (test first, fakes not mocks, test code
-     out of production files, warnings, names as bytes, `third_party/`)
-     and `/docs/style.md` (StatusBuilder helpers, flat namespaces,
-     `syscalls::` call form, manpage-named wrappers only in `syscalls.h`,
-     `enum class`, message wording, and the new Comments & Documentation
-     Standards: Self-Explanatory Code First, Document Timeless Invariants /
-     Deliberate Omissions / Subtle Caveats, and Ban Redundant
-     Method-Name-Echoing Docstrings);
-   - behaves like the backing, only faster (russ, 2026-10-17;
-     `docs/design.md`, "Behave like the backing, only faster"): for each
-     operation the diff touches ask "With dcfs not in the loop, what does
-     the backing do for this operation, over time? Where does dcfs block,
-     snapshot, retry or decide by its own rule where the backing would
-     not? Does any buffer grow with directory or file size?"; a claim about what the backing, the kernel or POSIX promises
-     cites its source (POSIX text, a man page, or the kernel code path)
-     where it is written, and a native differential test backs it where it
-     can be measured; a design decision with a real alternative is in the
-     step's As built notes, and has a question row for russ if it changes
-     user-visible behavior or a guarantee;
-   - the dcfs invariants: every cache/backing function takes `Context&`;
-     no paths after startup (objects are reached by fd or handle; Phase 13
-     opens names relative to a parent fd, which is still not a path); no
-     database transaction spans a backing syscall; every syscall that can
-     reach the backing filesystem (a backing fd, handle or name) is made
-     in `backing.cc` (process-local syscalls may use `syscalls::` anywhere;
-     russ, 2026-10-07); no globals or `thread_local`; every record that
-     mirrors the backing filesystem follows the present/absent/unknown
-     rule (from 26.2 these are also checked at run time by the checking
-     build the small and medium tiers boot; the precise forms are in
-     `docs/design.md` "Runtime invariant checks": the dirty set is NOT
-     "equal to the unknown rows", and a held fd may coexist with a later
-     writable open);
-   - coverage of the new code (from Phase 7) and the TLA+ model updated if
-     the protocol changed (from Phase 12);
-   - docs updated (`docs/design.md`, `README.md`) and no drift from the
-     plan; if the plan was wrong, the phase file is corrected in the same
-     merge;
-   - a change to start-up or shutdown is tested in `main.cc`'s order
-     (the harness fixture's order hid 12.4b's probe running before the
-     mount fds existed; one shared `Startup()` for both);
-   - for a new tool or check, the brief and plan entry name the mechanism
-     and why the more authoritative options do not fit; a sign of
-     re-deriving the model sends the step back to design
-     ([`rule-survey-and-name-mechanism`](/docs/rules/process/survey-and-name-mechanism.md));
-   - for a refactor slice (consolidation, extraction), that each name
-     moved to a new home or a wider audience still fits it
-     ([`rule-moved-names-redecided`](/docs/rules/process/moved-names-redecided.md));
-   - every gate the step adds (a test or check whose job is to reject
-     something) has a committed self-check with a known-bad fixture
-     (Phase 26.1; `test/qemu/README.md` "Gates and their self-checks");
-     a gate without one is a review finding.
    **Moved names are re-decided** (russ, 2026-10-19: "Agreed"): when code
    moves to a new home or a wider audience, the review checks that each
    moved name still fits there. `DCFS_TEST_CONCAT` was born file-local in 1.3,
    was pasted into six more test files through 12.2b, moved verbatim into
    `dcfs/testonly` in 25.1 and was approved as-is in 25.58.
-   Fixes go back to the same agent with `SendMessage` (it keeps its
-   context, which is cheaper than a new agent). Steps 5 and 6 describe one
-   review and one merge per step; for any step larger than a slice,
-   [`rule-reviewed-slices`](/docs/rules/process/reviewed-slices.md) below
-   governs both.
-5a. **A step is a series of reviewed slices, merged once** (russ,
-   2026-10-19: ratified "about 800 lines or one subsystem per review round,
-   plus the three-pass review", with: "I agree, however this means we need
-   to allow a coding agent to make multiple commits, with a review for each
-   commit, before eventually asking for a PR into main."; basis: the
-   backlog analysis of 2026-10-19, where four steps over 3,400 added lines
-   held 170 of 342 findings).
-   1. The implementer works on its step branch in slices of about 800
-      changed lines or one subsystem, one or a few commits each. A step's
-      failing test or model property is its first slice (test first).
-      Each slice's first commit adds or changes only tests (test files, test
-      data, test-only helpers and the test targets' BUILD rules; the evidence
-      that may ride with them is in
-      [test first](/docs/rules/style/test-first.md)) and is named
-      in the slice report with the slice's last commit.
-   2. After each slice the implementer reports. The orchestrator dispatches
-      that slice's review over its diff only, in three passes: mechanical
-      gates (no model); a fact pass on a cheaper model (citations, doc
-      claims, comments, naming); Opus correctness on every diff, the fact
-      pass being an addition to it, not a substitute (Main, 2026-11-07:
-      "Opus correctness on all code until measured otherwise, and the fact
-      pass is an addition, not a substitute"). Another model takes
-      the Opus pass only where one review
-      bar seats it: by its screen,
-      or by russ's grant until its screen reports.
-   3. Fixes are follow-up commits in the slice; each round reviews the
-      whole slice, not only the fix (Main, 2026-11-05). The same implementer
-      is resumed with `SendMessage` for the next slice. Reviews of docs and
-      code alike continue until a round has no findings on the final tree, or
-      the reviewer of record confirms a round's fixes as FIXES-APPLIED;
-      any other change needs another round (russ, 2026-11-05: "Also I want to
-      remove the exemption on doc nit reviews. Docs are code for agents and
-      it's important to get it right since it's so unstructured."; on code:
-      "Yes that should go too. Reviews continue until convergence. We can
-      allow escalations if they continue, but there must be a merge from a
-      reviewer eventually or it doesn't merge."; then "Ah sorry, a reviewer
-      can say MERGE after these fixes."; Main 468, 2026-11-13, reads this
-      as the reviewer of record confirming the fixes in a delta read:
-      FIXES-APPLIED, and MERGE-AFTER-FIXES is retired). The reviewer
-      decides, not a
-      blanket rule: this replaces the nits-or-docs exemption of 2026-11-01
-      (F369 (`docs/plan/followups/F369.tsv`)). If rounds keep going, the author
-      may escalate to its parent foreman, then Main, for a different
-      reviewer, a clarified rule or a split change; an escalation never
-      stands in for the `MERGE` (Main's reading). land's check that the diff
-      since the reviewed tree is confined to the listed fixes is F526. As
-      guidance: "Let's not punish picky reviewers as long as they are
-      consistent with the spirit of our rules." (russ, 2026-11-05). Many
-      rounds call for better recall per pass and more precise rules, not
-      limits on reviewers (Main's reading).
-   3a. **Once review starts, history is not rewritten: fixes go on top**
-      (russ, 2026-11-27: "No rewriting history once review starts: fixes
-      go on top as new commits" and "One test capture per change", agreeing
-      to two of Main's three proposals; he declined the third, to stop
-      reviewing fix commits' messages (Main's account: because their truth
-      matters); row F1250). From the
-      start of a change's first review round, no commit of the change is
-      amended, squashed, reordered or rebuilt (no `git commit --amend`,
-      `git rebase -i`, reset and recommit). Each round's fixes are new
-      commits on top, each with a body that says what it changes and why,
-      like any other commit ([commit
-      subject](/docs/rules/style/commit-subject.md)). Why (Main's
-      measurement from the dispatch ledger, 2026-11-27): review seats on the
-      nine changes then in flight cost about 7 to 11 million tokens per
-      round each between 00:00 PST and the time of the measurement on
-      2026-11-27, and each round found more in commit messages, notes and
-      captures, much of it made again: rebuilt histories (stale hashes,
-      bodies that lost their why) and a capture per round.
-      The rest of 3a is not russ's words. Its timing (each change from its
-      next round, changes already in review included; past rounds stand),
-      the reword a history check demands, the rebase that keeps the patch
-      (Main's "keeps every patch", read as the change's whole patch, which
-      `--rebased-from` compares) are Main's rulings of 2026-11-27, recorded
-      in row F1250. The reword after a
-      conflict-resolving rebase and the fix on top of a message found false
-      are Main's rulings of 2026-11-27, recorded in row F1253; that the fix
-      commit lands beside the false message, as the correction on `main`,
-      is Main's ruling of 2026-11-28, recorded in row F1253 too. That a
-      style-only fault in a reviewed commit's message stands is Main's
-      ruling of 2026-11-28, recorded in row F1275. That a message a tool
-      would act wrongly on may be reworded, and that a commit may be split
-      when `test_first_tool` refuses a reviewed branch, are Main's rulings
-      of 2026-12-01, recorded in row F1294; the split's keep-ref path, the
-      hashes it rebuilds, the FIXES-APPLIED it ends and the test-first
-      bullet's clause for a split are the author's reading (Church's,
-      2026-12-01); that its red capture goes in a commit on top, carried by
-      the new tests-only commit's one failing capture, and that F1251
-      accepts a tip descended from the split, were also the author's
-      reading, which Main confirmed the same day (row F1294). The
-      test-first bullet, the keep refs under `refs/keep/<branch>/`, the
-      hashes of commits a reword rebuilds, which verdicts carry and the
-      empty commit are the author's reading (Church's, 2026-11-27), which
-      Main asked the rule to give.
-      - Test first is met by the first round's history, the one judged:
-        its slice's tests-only first commit is what `test_first_tool` and
-        4a read, and fixes on top do not move it; after a split (below),
-        it is met by the split's tests-only commit, which the tool then
-        reads. A fix that needs a new
-        failing test adds a tests-only commit and then the fix commit, both
-        on top, and the fix commit's message quotes the failure, as [test
-        first](/docs/rules/style/test-first.md) asks, and names the path of
-        its capture, which is the one evidence from
-        captures allows for
-        that tests-only commit.
-      - A rebase onto a newer `main` that keeps the change's patch is not a
-        rewrite: the patch is unchanged. Once the old tip's tree may merge,
-        `review_verdict.py record --rebased-from` carries its verdicts to
-        the new tip, checked by `git patch-id --verbatim` of the two changes
-        (`tools/agents/README.md`, "review_verdict"); before then, in the
-        middle of a review, the review continues on the rebased tip. A
-        rebase that has to change the patch (a conflict resolved) is
-        allowed, since the merge needs it, and its new tree is reviewed.
-      - One rewrite is allowed: a reword of a commit message with the tree
-        unchanged, in three cases only: when a history check
-        (`//tools:commit_subjects`, `weakens_tool` or
-        `test_first_tool`) demands it (Main's ruling of 2026-11-27, row
-        F1250); when a conflict-resolving rebase has made the message false
-        (Main's ruling of 2026-11-27, row F1253, which follows russ's
-        reason for keeping fix messages reviewed: their truth matters); and
-        when a tool reads the message and it would make that tool act
-        wrongly (Main's ruling of 2026-12-01, row F1294), since a fix on top
-        cannot reach what the tool reads. The case that prompted the third:
-        a rows commit whose subject starts `24.8:`, which
-        `tools/agents/followups.py` reads as step 24.8 (`step_of_subject`),
-        so it would fire the rows waiting on `merged:24.8` before the step
-        merges. No tracked text cites the hash of a
-        reworded commit or of any commit it rebuilds, and the rebuilt
-        commits' old hashes are kept under `refs/keep/<branch>/`. The trees
-        are the same, so MERGE verdicts, recorded by tree, carry. A standing
-        FIXES-APPLIED, the verdict `tools/agents/review_verdict.py` records
-        as NITS-FIXED, carries while its reviewed commit stays an ancestor
-        of the commit judged (`nits_fixed_problem`); a reword that rebuilds
-        that commit or one of its ancestors ends it, and the reviewer of
-        record confirms the fixes again.
-      - A second rewrite is allowed: when `test_first_tool`, the history
-        check foreman runs after each round (`tools/agents/README.md`,
-        "History check") and the orchestrator runs before merge (4a),
-        refuses a reviewed branch, a commit may be split
-        into a tests-only commit followed by the code, with a real red
-        capture of the tests-only commit, the tip's tree unchanged and the
-        old tip kept in a keep ref; verdicts recorded by tree then carry
-        (Main's ruling of 2026-12-01, row F1294). The split itself adds no
-        file, so its tip's tree is the old tip's. The red capture is
-        committed after it, in a commit on top, and is the one failing
-        capture evidence from
-        captures allows the
-        new tests-only commit, and no earlier capture is deleted to make
-        room for it (Main's ruling of 2026-12-01, row F1332: "Never delete
-        evidence to satisfy a count"). The keep ref is under
-        `refs/keep/<branch>/`, and, as after a reword, no tracked text but
-        the captures and the note and row lines named below cites the hash
-        of a commit the split rebuilds, and a standing
-        FIXES-APPLIED on a rebuilt commit ends
-        (the author's reading, Church's, 2026-12-01). A capture (a file
-        under a `captures/` directory) keeps its name, header and body as
-        the run made them, so it keeps the commit and tree the run was
-        made on, which the keep ref holds; the split never edits or renames
-        a capture (made by
-        `tee`, never by hand). A capture, and a line of a note (a file
-        under `docs/plan/notes/`) or a follow-up row
-        (`docs/plan/followups/`) that names a capture's kept commit beside
-        its rebuilt one on that same line, are the only tracked text that
-        may cite a commit the split rebuilds. Evidence binds to the tree,
-        not to the commit hash: a capture whose header records a tree (the
-        tree on its `code:` line, or a `tree:` line) that is a prefix of
-        the tree of a commit at the new tip stands as that commit's
-        evidence, and the note or row that cites it says so, naming the
-        kept commit and the rebuilt one on one line. A capture whose
-        recorded tree is no commit's at the new tip, such as the red run of
-        a tests-only commit the split made, a capture that records no tree,
-        and a capture whose header records edits on top of its tree
-        (`tree: X plus:`) match no commit and are run again with `tee` at
-        the new commit. A capture run again stands in for the one it
-        replaces in evidence from
-        captures' counts
-        of failing captures and of passing ones, and the old one stays. A
-        passing capture whose tests are all ones land's presubmit runs is
-        not run again; the note or row says land's presubmit shows those
-        tests pass. The split's own
-        tip keeps the old tip's tree; the captures run again and the edits
-        to notes and rows are committed on top, as the red capture is, so
-        the branch's tip then differs from the old tip only in them, never
-        in production or test code (Main's ruling of 2026-12-07 on row
-        F1348, as Main amended it three times the same day, row F1407).
-      - A finding that an earlier commit's message is false, where no
-        history check demands a reword, no rebase made it false and no tool
-        would act wrongly on it, is
-        fixed on top: the next fix commit's body names the commit by its
-        subject and states the correction (an empty commit,
-        `git commit --allow-empty`, when the round has no other fix). The
-        correction lands beside the false message: `tools/agents:land`
-        merges the branch with `git merge --ff-only` and never squashes
-        (`tools/agents/merge_lane.py:merge_lane`), and no slice is squashed
-        before land (4a), so both commits reach `main`, and the fix commit
-        is where `main` states the truth (Main's ruling, 2026-11-28, not
-        russ's words: it keeps "fixes go on top" without a rebuild and is
-        true of what land does).
-      - A style-only fault in the message of a reviewed commit, one no
-        history check refuses, that states nothing false and that no tool
-        would act wrongly on (row F1294), stands; the commits after it
-        follow the rule (Main's ruling, 2026-11-28, not russ's words; row
-        F1275).
-      A check is row F1251 of `docs/plan/followups/`: each round's tip
-      descends from the last recorded tip, or carries by `--rebased-from`,
-      or is a reword (each commit's tree unchanged and in its place, the
-      old commits under `refs/keep/<branch>/`), or is a split (the tip's
-      tree unchanged, one old commit replaced by a tests-only commit and
-      the code, the old tip under `refs/keep/<branch>/`, or descends from
-      such a split, as a tip with its red capture on top does), or is a
-      rebase onto a newer `main` (its merge base with `main` newer than the
-      last recorded tip's, the pre-rebase tip kept under
-      `refs/keep/<branch>/` or passed explicitly, as F1251 decides, and
-      each commit's patch unchanged and in its place: a commit whose patch
-      matches an old commit's in another place is a reorder and is
-      refused, and one whose patch matches no old commit's, as a resolved
-      conflict leaves it, is named; an empty commit, which has no patch,
-      matches by being empty in its place); and no line the change adds
-      cites a hash (seven to forty hex digits) of an old commit that a
-      reword or split the check accepted rebuilt, the old commits it
-      compared, except, for the commits a split rebuilt, in a capture (a
-      file under a `captures/` directory: its name, header and body) and
-      in a line of a file under `docs/plan/notes/` or
-      `docs/plan/followups/` that names a capture's kept
-      commit beside its rebuilt one (row F1407). Citing other commits kept under
-      `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
-      or a rebase's old hashes, is allowed. Until it lands, and for the
-      commits it names, reviewers enforce 3a; a reorder that also changes
-      the patches looks like resolved conflicts and is only named.
-   4. One merge to main at the end, after a cheap whole-branch check: all
-      gates, the full test tier and a short integration read for
-      cross-slice issues, not a second full review. Main is updated by
-      fast-forward (no GitHub PRs; never push).
-   4a. **Test-first evidence is checked mechanically at merge** (step 25.52).
-      For each slice the orchestrator runs, from the implementer's lane with a
-      clean tree,
-      `bazel run //tools:test_first_tool -- --first=<slice's first commit> --last=<slice's last commit> [--bazel_flag=--config=fast]`
-      (`tools/agents/README.md`, "test_first_tool"). The slice merges only
-      if it prints `ACCEPTED` (exit 0): the first commit touches only test
-      files and the evidence [test first](/docs/rules/style/test-first.md)
-      allows, the tests that read those test files fail there (a build
-      failure there is accepted and labelled `build failed`, and the
-      reviewer confirms its quoted `ERROR:` lines name a symbol or target
-      the code commit adds) and pass at the last commit. A `REJECTED`
-      slice (exit 3) goes back to the implementer; any
-      other exit is no verdict. `tools/agents:land` fast-forwards `main`
-      over each slice's commits as reviewed, never squashing or
-      cherry-picking them (`tools/agents/merge_lane.py:merge_lane`), and
-      the test-first evidence lives on the branch's commits (Main's
-      direction of 2026-11-28, row F1253, not russ's words, given as a
-      correction to what land does; it replaces the per-slice squash of
-      step 25.52 and the report that squash quoted).
-      Church's reading of that direction (2026-11-28, not russ's words):
-      - The orchestrator squashes no slice in the lane, so the tests and
-        the code arrive in the same land.
-      - Main stays green at its tip: land fast-forwards only to a tip whose
-        tree has a passing pre-merge record (`tools/agents/README.md`, "The
-        pre-merge record"), which runs the small and medium tests
-        (`.bazelrc`, `test:presubmit`). A slice's tests-only first commit
-        that `test_first_tool` runs on is in `main`'s history but not its
-        tip: that slice lands only once its `ACCEPTED` report (above) shows
-        its tests passing at a later commit, and the record also refuses
-        that commit when its failing tests are small or medium. A slice that
-        only strengthens a test (below) may end at its tests-only commit,
-        which passes.
-      - The evidence is two commits, which `main` then holds: the
-        tests-only first commit, and the code commit's message, which
-        quotes the failure as [test first](/docs/rules/style/test-first.md)
-        asks. The tool's own output is quoted in no commit; the tool is run
-        on the branch before land.
-      Orchestrator's ruling, not russ's words (AGENTS.md, "Test first": it
-      applies to every bug fix and behaviour change, so a pure refactor is
-      outside it; 2026-10-19, 25.53 slice 2):
-      A slice that changes no behaviour (a refactor) has no tests-only commit;
-      its report names the existing tests that pin the behaviour,
-      test_first_tool is not run on it, and the reviewer confirms no behaviour
-      changed.
-      Orchestrator's ruling, not russ's words (2026-10-19, 5.18's last pair,
-      which test_first_tool rejected with "every test passed at the first
-      commit" because it strengthened a test for code already correct):
-      A slice that only strengthens a test for behaviour already correct
-      cannot fail at its first commit; its report instead shows the test
-      failing against a deliberate, uncommitted break of the code (a
-      recorded mutation), and test_first_tool is not run on it.
-      Main's ruling of 2026-11-22 on Opus's answer in F948's review, not
-      russ's words, covers every model step:
-
-      A tests-only first commit that adds `.cfg` files ahead of the model
-      may be red with TLC's configuration error. A cfg that names a
-      constant or a property the spec does not define yet is the model's
-      missing symbol: TLC stops before it checks any state, with exit
-      status 151. For a property its message is "The property ...
-      specified in the configuration file is not defined in the
-      specification"
-      (`docs/plan/notes/f1100-waiting-set/captures/red_known_bug_admission_waiting_set_hopeless_held_test.log`);
-      for a constant, "In the configuration file, the identifier ...
-      does not appear in the specification"
-      (`docs/plan/notes/f1100-waiting-set/captures/f948_994_first_red.log`,
-      for `Recurring`). That red is held to 4a's rule for a build failure,
-      read from the failing test's log because test_first_tool lists it
-      as an ordinary failing test: the reviewer confirms the log's
-      `Error:` line names a constant or property the model commit adds,
-      and the commit body calls it a missing symbol, not a failed
-      property. The check that would label it (`config error`, as
-      `build failed` is) is planned in row F1215. What shows that a
-      property has teeth is the known-bug cells: each puts one mistake
-      back as a variant (a value of a constant such as `Variant` in
-      `formal/admission_one_slot.tla`), and its `expect_violation` test
-      must pass at the model commit.
-   4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
-      arrives fully covered). The coverage gate compares only the total with
-      the baseline, so a new uncovered branch passes it. The CI job
-      `coverage` runs `bazel run //tools/diff_coverage:check`
-      over the diff of each push
-      (`tools/agents/README.md`, "diff_coverage_check"): every line and
-      branch the push adds or touches has a hit in that job's report, or is
-      listed in `docs/coverage.md` under "Exempt changed lines" with its
-      reason. A failure names each file, line and branch.
-      Proposed, for russ to decide (not yet a merge rule): the orchestrator
-      also runs the check at merge, once per step branch at its tip, on a
-      report made at that tip, and a failure goes back to the implementer
-      as a fix round. The report is the expensive input: one
-      `bazel coverage --config=presubmit` took 40:50 with the test cache
-      off and a warm build cache (F277c,
-      `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), so it
-      would not run per slice; the check itself takes seconds and is cached
-      on its three inputs. The pre-merge record now holds the check's
-      answer for the lane's change, run on the tests that read the changed
-      C++ (13 to 42 s; none for a change without C++; about 34 minutes
-      when core `dcfs/` code changed), and `merge_lane` refuses a merge of
-      C++ without it (`tools/agents/README.md`, "The diff-coverage part").
-
 **A commit that deletes a test case, loses an assertion from a function
 or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts, unless a
@@ -896,8 +471,7 @@ and each reason. Exit 3: the report names each finding (commit, file, line,
 old and new text) without a waiver; the author answers the judge's question
 (Main's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
-reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
-allows when a history check demands it, not an amend of the commit's tree,
+reword a history check demands, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
 it. If a later commit undoes the weakening, and the commit that weakened
@@ -988,21 +562,16 @@ Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.
 
-   5. Findings are recorded per slice in `review-findings/`.
-
-   Until 25.47's focused review passes land, the orchestrator runs the
-   three passes as separate dispatches.
-
 **russ's permission to commit directly to main does not lift
 [lane clones](/docs/rules/process/lane-clones.md): the work is still done on
-a branch in the lane of the agent doing the work (a foreman's own lane, or a
+a branch in the lane of the agent doing the work (a session's own lane, or a
 worker's), and only its merge reaches the main checkout, so the main checkout
 is never left dirty** (Main, message 704, row F1117, a ruling under
 lane clones, whose steps run in lanes and never in the main checkout). russ's
 words (2026-11-18): "they have my permission to skip all our normal tooling and
 commit directly to main"; and again, for the release-delay fix (2026-11-18, as
 Main's message 704 gives it): "Direct to main now". In Main's reading, the
-permission skips `tools/agents:land` and its reviews; it does not make the main
+permission skips the usual tooling and its reviews; it does not make the main
 checkout a place to edit files.
 
 The form is Main's (message 704): edit, test and commit in the lane; then one
@@ -1014,12 +583,9 @@ conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this
 rule forbids. It is the same fast-forward that
 the landing in AGENTS.md makes.
 
-Why: twice on the night of 2026-11-18 (Erlang about 23:10 PST, Dijkstra
-about 01:40 PST), a foreman working under that permission edited files in
-the main checkout and left them uncommitted. `tools/agents/foreman.py`
-refuses every launch while the main checkout is not clean
-(`main_checkout_dirt`), so every foreman's launches failed until the
-checkout was cleaned (Main, message 704).
+Why: twice on the night of 2026-11-18, an agent working under that
+permission edited files in the main checkout and left them uncommitted
+(Main, message 704).
 
 Mechanized: the guard on main (`tools/githooks/reference-transaction`)
 refuses to move main unless the work tree and index equal the new tip
@@ -1044,9 +610,6 @@ that can change its outcome, and no others, because the build graph decides
 Large and enormous tests run in CI, not at the merge (russ, 2026-10-29:
 "Don't run large tests at every merge"), except the ones a step's own
 evidence needs ([test first](/docs/rules/style/test-first.md)).
-
-7. **Sync-point suites** run in a lane checked out at `main` (already
-   built), not in `~/Sources/dircachefs`, whose Bazel server is russ's.
 
 ## Docs are code
 
@@ -1169,8 +732,8 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   before review, everything (CI) before a phase is marked done. Before a
   merge, `--config=presubmit //...` whole in the lane, through
   `tools/agents/bazel_gate.py`: [broken
-  main](/docs/rules/process/broken-main-blocks-merges.md) has the pre-merge
-  record `merge_lane` requires.
+  main](/docs/rules/process/broken-main-blocks-merges.md) has what the
+  merge requires.
 - From Phase 5, CI must be green on the merged commit (superseded for
   large-tier failures by
   [red CI until ship](/docs/rules/process/red-ci-until-ship.md), russ,
@@ -1201,13 +764,6 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   `Coverage-run` line. The tool cannot tell a run that happened from one that
   did not; a baseline above what CI measures fails the coverage gate of CI,
   which is what catches a false citation.
-- Push points (russ, 2026-10-08): while development is fast, a push point
-  needs every merged branch green on its tiers and nothing more; CI catches
-  the sanitizer-only, coverage and large-tier failures. After launch, when
-  development slows, russ wants green pushes: a push point becomes a sync
-  point, and the candidate commit gets CI's checks locally first (plain
-  full suite, asan, ubsan, the coverage gate, the mutation tool's changed
-  mode) via one script that calls the same `.github/ci/*.sh` scripts.
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
 
@@ -1235,7 +791,7 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
-- **There is no limit on the number of lanes, foremen or agents running at
+- **There is no limit on the number of lanes or agents running at
   once** (russ, 2026-10-31: "I think this means we can remove the limit on
   number of lanes running at a time?", after the lane launcher landed).
   What holds the load now is Bazel's own limits (`--jobs`, `--local_test_jobs`
@@ -1248,16 +804,6 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 
   What stays:
 
-  - **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
-    avoid the quota limit at all costs. In fact, if you _don't_ use it all
-    it's basically wasted money for credits. Just pace yourself."). What
-    holds it back is the quota line alone;
-    the daily rate and the count of concurrent Sonnet or
-    Opus agents this bullet set until F958 are gone. Opus reviews follow one
-    quality bar, not the path;
-    rules are front-loaded into
-    dispatch prompts so a review is a check, not a second design pass; low
-    effort for mechanical work. A red push still gets fixed.
   - **The per-lane `user.bazelrc` caps**: `--jobs=4`,
     `--local_test_jobs=2`, 20 GB of build memory and
     `--local_resources=cpu=4` for the build. They limit the width of one
@@ -1266,18 +812,8 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
     `docs/plan/notes/time-analysis-2026-10-18.md` section 7: a lane
     without the cap ran uncapped and agents spent 40% of their active
     hours in Bazel on an oversubscribed host).
-  - Prefer `SendMessage` follow-ups to new agents. Shut down agents,
-    background loops and Bazel servers that are no longer needed.
-
-  What has ended: **the per-foreman cap**, at most three warm checkouts per
-  foreman plus their gate checkouts (russ, 2026-10-31). russ ended it on
-  2026-11-06: "The intent of the lane limit was to prevent machine overload.
-  That reason is now gone entirely." Bazel's limits and the remote
-  executors bound the machine's load, not a count of lanes; the lanes are the
-  trusted set of `numbered-trusted-lanes.md`, and their disk is Hopper's budget
-  (Main,
-  2026-11-06; in Main's words "F541's free-space floor and the per-lane
-  output-base budget", neither yet in the repository).
+  - Shut down agents, background loops and Bazel servers that are no longer
+    needed.
 **Every Bazel invocation in the repository's tools, CI and tests goes through
 the Bazel wrapper, so its disk-space check and the pre-merge record hold.** A
 script or tool that runs Bazel runs it as
@@ -1315,22 +851,6 @@ from the orchestrator on 2026-10-31).
   order of work, and still in
   dependency order, a step that writes the failing test or model property goes
   before the step that makes it pass.
-- **The scope of a pointer row's review** (Main, 2026-11-16, Main's own call
-  after ten Opus rounds on one pointer row; russ gave no words on it, and
-  these are Main's: "The bar stays the same (one-quality-bar); only the scope is
-  stated."): a followups row
-  that records a ruling (a pointer row) holds the decision, its source words and
-  date, its home (the rule file or tool that carries it) and the tool it names.
-  It leaves definitions, cases and semantics to the rule file and to the tool's
-  tests. A review of a diff that only adds or changes rows judges a pointer row
-  against that scope. A finding that asks the row for detail its home carries is
-  answered as declined, with the home's file:line; one that finds the home
-  lacks the detail is about a file outside the diff and is filed as a followups
-  row against the home. The quality bar is
-  one quality bar, unchanged: every
-  finding against the diff blocks, and a
-  pointer row that omits its source words, its date or its home is a finding. A
-  brief for a row-only review cites this rule and restates none of it.
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
@@ -1387,47 +907,10 @@ denial to its source (Main's account, row F1075).
 
 Mechanized: none. A denial that names its rule and the rule's file makes the
 trace cheap. Whether a proposal came after a trace is review's: the
-[coder checklist](/docs/rules/checklist-coder.md) asks it of a report, and the
-[orchestrator checklist](/docs/rules/checklist-orchestrator.md) before a
-question to russ.
+[coder checklist](/docs/rules/checklist-coder.md) asks it of a report.
 
 - Never create, download or edit files outside your lane, the one your brief
-  names. A coordinator's lane claim in
-  `~/.cache/dcfs/lane-owners.md` is its own to write, outside any lane.
-
-**Worker-readable scratch** (russ, 2026-10-25, approved "OK" in
-[F190](/docs/plan/followups/F190.tsv)): a writing worker reads only its lane and
-the approved trees; every download, log or scratch file goes under
-`LANE/.review/`. Foreman states this in every worker/fix prompt and starts
-every worker backend, writing or read-only, with `TMPDIR=LANE/.review/tmp`,
-created if missing; the review launchers, which are not workers, keep the
-caller's environment. The checked-in `.gitignore` ignores `.review/`, which
-is private to the lane.
-
-The approved trees are `~/.cache/bazel`; the seven source trees
-`~/Sources/linux`, `~/Sources/libfuse`, `~/Sources/mergerfs`,
-`~/Sources/liburing`, `~/Sources/systemd`, `~/Sources/zfs` and
-`~/Sources/qemu`; and the dashboard's data, `~/.cache/dcfs-dashboard` (russ,
-2026-11-14, for Erlang's admission measurements, F941 and F949: "Yes Erlang
-should be able to read ~/.cache/dcfs-dashboard."; that every writing worker
-may read it is a reading, since foreman keeps one list, not russ's words). A
-worker's edit tools may not write any approved tree; the lane sandbox still
-binds the dashboard writable, for foreman's own writes there (premerge
-stamps, the dispatch ledger). Foreman's `APPROVED_READ_TREES` supplies the
-prompt preamble and OpenCode permissions. Foreman does not scan a brief's
-prose for paths (russ, 2026-10-26: "The scan goes"): a brief may mention any
-path and the run still starts.
-
-`//tools/agents:foreman_test` covers the environment and prompt setup, and
-`//tools:gitignore_test` checks that the checked-in `.gitignore` ignores
-`.review/`. Neither can enforce where a worker writes after it starts, so
-that part of the rule is not mechanized.
-
-Workers repeatedly stopped on permission denials when documents, CI logs,
-other briefs or their own logs lived outside the lane. A private scratch
-directory keeps temporary downloads readable without a shared allowlisted
-directory where lanes could see and clobber each other's files and leave
-unowned files behind. The incident and ruling are recorded in F190.
+  names.
 
 **No direct test run** (Main's ruling of 2026-11-07 in
 [F796](/docs/plan/followups/F796.tsv), on the stray row `api_credit_test` wrote to
@@ -1459,8 +942,7 @@ F568).
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
 2026-11-07: "Ok to the temporary gap."), so the gap for the rule is recorded
-there and not here. Foreman
-puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
+there and not here.
 
 **Kill only your own processes** (Main's ruling of 2026-11-10 in
 [F838](/docs/plan/followups/F838.tsv): an agent killed another agent's
@@ -1474,12 +956,10 @@ under one of its lanes), or when it is the agent CLI that runs the hook
 2026-11-10) or a descendant of it, or in a session that agent leads. For
 these two cases, no other agent CLI may sit between the process and the
 caller (a process's owner is the nearest Claude Code, OpenCode or agy above
-it; a foreman is no owner): a dispatcher may stop the worker CLI it started
-and the foreman that started it, not what runs inside the worker (F851). The top
+it). The top
 of a session does not count: it is russ's login or tmux shell, shared by Main,
-every interactive session and every worker a foreman started under it, so a
-process a `foreman.py` run started belongs to that run's agent, not to
-Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
+every interactive session and every worker started under it, so a
+process a worker started belongs to that worker, not to Main. A hook run by hand, with no agent CLI above it, has nothing to anchor
 on, and the guard says so in its context. It anchors on the hook's parent,
 and what that started, when the parent leads no session. When the parent
 leads a session (the top of a session, which does not count, as above;
@@ -1492,7 +972,7 @@ The refusal names the process and the lane that owns it.
 A coordinator's runs are also its own, in every lane (russ, 2026-11-19: "I ran
 the kill, but I want to stop doing that. How can we make it so you can safely
 do it until the fix actually gets in?";
-[F1108](/docs/plan/followups/F1108.tsv)): a foreman session puts its state
+[F1108](/docs/plan/followups/F1108.tsv)): a coordinator session puts its state
 file in `DCFS_DISPATCHER_STATE` of everything it starts, so a process whose
 `/proc/PID/environ` names the same state file as the hook's own environment
 was started by the caller's session, however deep in the run's tree, in
@@ -1532,7 +1012,7 @@ F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
 nobody works around a refusal). A process is an orphan when it is the caller's
 user's, its working directory is in a lane, its session leader is dead or it was
 reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
-OpenCode or agy CLI, a foreman or its drainer) is alive as that process, as one
+OpenCode or agy CLI) is alive as that process, as one
 of its ancestors, in its session, or anywhere with that lane as its directory.
 The last condition matters: every Bash shell is its own session (measured on
 2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
@@ -1557,8 +1037,7 @@ run is wrong for a neighbour's.
 `tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
-for the rule is recorded there and not here. Foreman
-puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
+for the rule is recorded there and not here.
 
 - **Main may clean, without asking, the Bazel output base of a checkout that
   will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
@@ -1619,7 +1098,7 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   reviewer does not flag them as a guess.
 
   **A pronoun guessed from a name is not a finding** (russ, 2026-11-27:
-  "Pronouns guessed from names are acceptable."). "He" for a foreman named
+  "Pronouns guessed from names are acceptable."). "He" for an agent named
   Dijkstra, say, is acceptable, and a reviewer does not raise it. Why (the
   author's reading, row F1233, not russ's words): the paragraph above concerns
   russ's stated pronouns and is not a ban on any other pronoun.
@@ -1643,19 +1122,6 @@ How to apply: before a test is written or dispatched, name the production
 path it exercises (the design note's step, see the design-note rule) and the
 cheapest environment that shows the property. Ask the question in the
 orchestrator's before-dispatch checklist and the reviewer's checklist.
-**A design note describes the production path end to end before it is
-sliced, and each slice names the step of that path it builds or tests.**
-
-Why: the Debian lane rootfs slice 2 was sliced before its path was written
-down, and the ext4 image and guest test it added were not a step production
-takes. A written path makes each slice's place visible, so a step with no
-production caller shows up before anyone builds it. russ agreed with the rule
-adjustments on 2026-10-29.
-
-How to apply: a design note lists the path from the first input to the last
-output (for the lane rootfs, the tar, the extract, the mount, the launch). Each
-slice's text names the step it builds or tests. A slice that names no step is
-sent back before dispatch.
 **Before a binary choice is ruled, check whether either option is needed.** A
 choice between two mechanisms is often a choice between two things nothing
 needs, so the ruling should first ask whether the property needs either one.
@@ -1703,7 +1169,7 @@ property. If a guest or a host-static test can show it, use that instead.
 ## The formal model (russ, 2026-10-29)
 
 - **Model everything that is stateful or concurrent** (russ, 2026-10-29): the
-  dcfs protocol, the lanes, the caches, the foreman and the merge gate all go
+  dcfs protocol, the lanes, the caches and the merge gate all go
   into the formal model in `formal/`, in the same change as the code or in an
   earlier model step of it. Every built model is cross-checked against the
   traces the real code emits in a test (the `IdentTrace`
@@ -1758,10 +1224,7 @@ sufficient abstraction for you to not lose sight of what we're trying to
 achieve."
 
 How to apply: a design, or a rule or gate change, carries its four items in its
-design note ([design note path](/docs/rules/process/design-note-path.md)) before
-it is dispatched. The orchestrator checks the recurrence question before a
-dispatch and the intent question before a design reaches russ
-([orchestrator checklist](/docs/rules/checklist-orchestrator.md)). A review by a
+design note before it is built. A review by a
 different model family checks the simplest form and whether the proposal is a
 proxy for the goal.
 
@@ -1828,10 +1291,9 @@ listing of a shard fails or is empty, and never runs `bazel test` on it
 planned check is F230 (test_first: zero selected targets is no answer). Each
 check's failure message names this file.
 
-## How the orchestrator works with russ
+## What russ asked for in conversation
 
-Standing preferences russ gave in conversation, collected here from the
-orchestrator's notes (2026-10-18) so that they are in the repository:
+Standing preferences russ gave in conversation, collected here from notes (2026-10-18) so that they are in the repository:
 - **Until we ship, a red CI is not a problem** (russ, 2026-10-17, declining
   a pre-push run of the large tests a change reaches: "No. Until we ship, a
   red CI is not a problem."). (Orchestrator's reading: the large and
@@ -1839,6 +1301,24 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
   propose pre-push or pre-merge gates for them, do not hedge a "push or not"
   answer on untested large tests: say push, watch CI and dispatch fixes for
   any failure. Revisit when dcfs ships.)
+A claim about what the code, the tests or the plan do cites a file and symbol
+read in that turn (a finding or report that describes one commit cites
+file:line; see [cite by symbol](/docs/rules/style/cite-by-symbol.md)); one not
+read is said to be unchecked. Notes, handoffs and audits are leads, not
+sources: they go stale. Before proposing or
+withdrawing a step, a test or a rule, search the code, the tests and the
+plan for the evidence against it (the existing test, the step that already
+did it) and cite what was found or that nothing was. A plan change waits
+until the claim behind it is checked. The checking is silent: answers to russ
+use what was read without reporting it (russ, 2026-10-23: "You don't
+have to tell me what you checked. Just do it silently and use that
+knowledge to guide your answers to me."); citations go in the plan entry
+or the commit, not the chat. Why (2026-10-23, after russ asked
+whether a failed credential restore should poison the cache's database):
+step 25.104 was queued without searching the tests, which already covered
+the case through `setgroups` (25.9b), then withdrawn on an audit note's
+claim that `setfsuid` reports no failure, which 25.15 had made untrue; it
+was reinstated a turn later. russ: "Why do you keep messing up here?"
 russ, 2026-10-30: "A non-reproducible failure, after investigation and
 material attempts to reproduce it, can be cleared as green only after
 meaningful changes have been made to make the issue more debuggable or
@@ -1857,28 +1337,7 @@ its observability merged.
   moves to a later CI wave only if it is not catching bugs before review. The CI
   cache is large and not duplicated (russ, 2026-10-18: "I'd prefer a large CI
   cache to no cache hits, as long as there's no duplication."; step 5.6).
-- **An agent neither researches nor rules on a provider's terms** (russ,
-  2026-11-07, relayed by Main: "Whenever there is a question in the future of
-  provider terms ask me and I will review them and judge." and "Proceed on the
-  assumption that T is acceptable without wasting further tokens investigating
-  provider terms."; T, in Main's gloss: option T of the OpenCode-harness design
-  (Kleinrock's, not in the repository as of 2026-11-07), in which OpenCode
-  drives the agent loop and calls the unmodified `claude` and `agy` CLIs once
-  per turn, with their tools off, under russ's Claude subscription; the terms
-  in question were Anthropic's on subscription credentials, which russ read
-  himself and judged acceptable). (Main's reading, 2026-11-07:) whether a
-  provider's terms of service or usage policy allow a use of its models or its
-  quota is a question for russ, not a ruling any agent makes, provisional or
-  final: neither principle settles
-  question nor the
-  provisional rulings of questions and
-  rulings reach it. The agent
-  that meets such a question names it (the provider, the use, and what depends
-  on the answer) and sends it to Main, who asks russ; it does not fetch or read
-  the terms to settle it. A judgment russ already gave on the same provider and
-  use settles the question (T is one); Main looks for one before asking, as for
-  any question, and russ's judgment stands until he changes it. Work that
-  depends on the answer waits for it, and other work goes on.
+
 - **Keys stay on this machine** (russ, 2026-11-04, asked by Main where the
   cold-boot state and the screen answer keys may live and whether the keys may
   leave this machine at all: "The keys MUST NOT leave this machine. That part
@@ -1887,21 +1346,13 @@ its observability merged.
   They stay on this machine, for now. I'll probably move them to a separate
   repo at some point, but not now. Keep this noted though so we don't
   forget."). It covers the credentials a cold boot needs and the screen answer
-  keys under `~/.cache/dcfs/screen-keys/` and
-  `~/.local/state/dcfs-trial-keys/` alike (Main's reading, 2026-11-07).
+  keys alike (Main's reading, 2026-11-07).
   The cold-boot state may live outside the machine; a cold boot is given its
-  own keys. Moving the answer keys to a separate repository is a noted future
-  row, F635, not a decision. (Reading, not russ's or Main's words:) a key file
+  own keys. (Reading, not russ's or Main's words:) a key file
   is never committed, pushed or stored off this machine (no remote, no backup
   elsewhere). Reading a key is its use, not its leaving: an agent or scorer
   may read it, and a tool may send a credential to the service it
-  authenticates to. (Main's decision, 2026-11-07:) a closed screen's verdicts
-  may be quoted in a checked-in note only when those units are retired from
-  every future screen; otherwise quoting them is committing the key. For
-  example, `docs/plan/notes/model-quality-calibration-2026-11-04.md` quotes
-  five units of the F211 screen in its section 1, and Knuth retired them
-  (Knuth, 2026-11-07, by message: "I retire the five units from every future
-  screen"; recorded in the screen key store on this machine, F642).
+  authenticates to.
 
   **russ's Console cookies are used only through the tool built for them**
   (russ, 2026-11-07, of his Claude Console cookies:
@@ -1914,10 +1365,7 @@ its observability merged.
   built for it, which reads it at each use; it is never printed, logged,
   committed or written to another file; sending it in a request to the
   service it authenticates to is its use, and a test's fake credential is not
-  one. Today they are `tools/agents/cloudflare_meter.py` (the Cloudflare token
-  in `cloudflare.toml`), Erlang's API forwarder (`anthropic.key`, read per
-  request) and Erlang's meter for the API credit balance on the Console
-  billing page (the cookies, sent only to the Console), and
+  one. Today that is
   `//tools:buildbuddy_log` (the BuildBuddy API key, which it reads from the
   `--remote_header` or `--bes_header` option of `~/.bazelrc` at each run and
   sends only to app.buildbuddy.io, in curl's configuration on curl's standard
@@ -1927,10 +1375,8 @@ its observability merged.
 - **Everything goes in the repository except what russ enumerated** (russ,
   2026-11-07: "I've enumerated what I don't want in the repo, and everything
   else should be."). (Main's list, 2026-11-07:) out of the repository are keys
-  and credentials and the screen answer keys ([keys stay on this
-  machine](/docs/rules/process/keys-stay-on-this-machine.md)), the Gemini quota
-  source (what supplies the Gemini quota), and the handoffs and logs of Main
-  and of the foremen (`foreman-N.handoff.md`, Main's log). (Main's reading,
+  and credentials ([keys stay on this
+  machine](/docs/rules/process/keys-stay-on-this-machine.md)). (Main's reading,
   2026-11-07:) the rule is about the project's durable state; it does not move
   caches, records a re-run re-derives (Bazel outputs, merge evidence, session
   ids), scratch that still serves its one task. The maintainer's
@@ -1939,26 +1385,11 @@ its observability merged.
   without asking russ whether it may; what a change to it needs (review, gated
   files, a binary blob's approval) is unchanged.
 
-  Handoffs stay out (russ, 2026-11-04: "Foreman handoffs should stay private.",
-  `docs/plan/notes/cold-boot-state-2026-11-04.md` section 2; the rest of russ's
-  answer, relayed by Main on 2026-11-07: "The initial prompts however need
-  periodic refinement in case a foreman is shut down and needs to be restarted
-  from nothing"), and so does Main's running log (Main's reading of that
-  ruling, 2026-11-07: it is session state like a handoff, unreviewed, and
-  carries routing and pool detail). (Main's reading, 2026-11-07:) the
-  repository will be public, and a handoff carries machine names, routing,
-  costs and the day-to-day running, is not reviewed and can hold the Gemini
-  quota source. Durable truth goes in the repository (briefs, rules, follow-up
-  rows, notes); a handoff is session state, a local cache that nobody reviews,
-  and a brief must restart its foreman from nothing. The handoffs checked in
-  before 2026-11-07 leave the tree in a slice of their own, once what cites
-  them has moved (Main, 2026-11-07).
-
   dcfs's host config (its systemd user units, its crontab lines and its files
   under `~/.config`), other than the exclusions above, is generated from the
   repository too (russ, 2026-11-07, confirming Main's statement of it: "Yes
   that's correct"), and installed by a reviewed installer, as
-  `tools/agents/cron.tsv` is by `tools/agents/cron_install.py`. A hand edit is
+  the git hooks are by `bazel run //tools:install_hooks`. A hand edit is
   only a stopgap, with a follow-up row to bring it into the repository. Neither
   the edit nor the installer needs a separate approval from russ. The rules
   that keep a decision his still apply: user-level settings and every trust
@@ -1971,8 +1402,7 @@ its observability merged.
   ~/.config is more than just dcfs. It's config for my entire user and
   everything I do on the machine. So you do want to apply some care when
   touching it."). (Main's decision, 2026-11-07:) an edit to shared tool config
-  under `~/.config` (`~/.config/opencode/opencode.json`, git config) also
-  changes russ's own use of those tools, so it merges only dcfs's keys, never
+  under `~/.config` (git config, say) also changes russ's own use of those tools, so it merges only dcfs's keys, never
   overwrites the file, keeps a backup, is reported to russ and never adds a
   permission or trust entry.
 
@@ -1988,7 +1418,7 @@ its observability merged.
   mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
   to prevent foremen from dirtying main."). The lane launcher had merged and
   Main reported P2 (lane containment) solved, but no agent ran inside it, and
-  a foreman's stray command dirtied main. The observation tests the intent (a
+  a stray command dirtied main. The observation tests the intent (a
   sandboxed process running; a stray write failing with `EROFS`), and a
   mechanism that has merged but is not deployed is reported as not deployed.
   This applies [report only what you
@@ -2017,13 +1447,7 @@ its observability merged.
   formal methods, let me know."). (Orchestrator's reading:) when a design
   question, a bug or a review turns up something a model could judge,
   propose the model step first and tell russ without being asked.
-- **A changed screen prompt is a new version beside the old** (Main,
-  2026-11-18, Main's own addition to
-  screen prompt changes; russ gave
-  no words on it, so it is guidance until he approves it): keep the old
-  prompt beside the new version rather than editing it in place, and record
-  in each run the version it ran on, so a change's effect on recall can be
-  told apart from the model's.
+
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
   judgement calls on a case-by-case basis."): prefer a fresh agent with a full
@@ -2041,36 +1465,6 @@ its observability merged.
   fuse-generation-qemu` stays untouched (see the standing instructions
   above).
 
-## Timers (russ, 2026-10-17)
-
-Timers in the codebase stay banned except where
-[no timers](/docs/rules/style/no-timers.md) permits a wait on what cannot
-signal, and russ has approved two exceptions by name:
-
-- **The quota meter reading** (`dashboard_lanes.py quota`). russ approved
-  it on 2026-10-17 at most hourly, from the main session's Stop hook:
-  "this violates the no-timers rule. however I approve this exception
-  *because* I'm sometimes spending credits out-of-band, meaning you can't
-  know about it without polling" (`docs/plan/log.md`, 2026-10-17). Since
-  2026-11-08 (commit 217d07d4e, rows F531 and F750) the
-  `dcfs-dashboard-refresh` systemd user timer has also run it every 15
-  minutes, beside the Stop hook's reading at most hourly
-  (`tools/agents/README.md`, "dashboard_lanes"), and russ kept that period
-  on 2026-11-22. Main asked: "What period should the meter reading run
-  at?", and russ answered "Keep 15 minutes", the option Main described as
-  "Ratify what runs now. Waiting work is admitted within 15 min of a
-  reading's release, and perishable pools are tracked more closely. The
-  extra polling's cost hasn't been measured; I'd have it measured." Row
-  F1220 tracks that measurement (Lamport).
-- **The daemon's sync-point and idle timer.** russ approved tying the WAL
-  checkpoint to `--sync_interval_sec` as an exception to the no-timers rule
-  on 2026-10-12, and on 2026-10-17 confirmed that the one-shot idle timer
-  is that exception: "same intent" (`docs/plan/log.md`, 2026-10-17;
-  `docs/plan/phases/25-style-convergence.md`).
-
-Agents themselves may set timers: a self-scheduled wakeup at a quota reset
-or a check-back on a long job is fine (russ, 2026-10-17: "The timer ban
-only applies inside our codebase. Not to agents themselves.").
 
 ## Host installs (russ, 2026-10-24)
 
@@ -2101,7 +1495,7 @@ A tool that changes the repository or `main` lives in `tools/` and is
 reviewed; a scratch script only reads. When a reviewed tool does not fit,
 file a follow-up and ask, never build a parallel one. The incident that set
 this: the orchestrator landed steps all day with a private squash script,
-`land2.sh` in its job scratch, instead of `tools/agents/merge_lane.py`, and
+`land2.sh` in its job scratch, instead of the reviewed merge tool, and
 lost 25.162's code half. Enforcement of the merge path is 25.173's hook
 (F139) (russ, 2026-10-24: "I've been noticing this issue where we have a
 policy you're not following repeatedly. What can we do about it?").
@@ -2123,114 +1517,3 @@ by russ.
 |---|---|---|---|
 | Omit `STATX_BTIME` through dcfs when the backing reports it? | Answered by Main (R4) | Record the temporary divergence: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets no `statx` op; serving btime is deferred. | Plan step 25.40, "Support FUSE_STATX" (`docs/plan/phases/25-style-convergence.md`). |
 | After 25.40, keep serving the last btime when the backing stops reporting it for a live object, rather than clear it? | Answered by Main (R2) | Keep known identity evidence on omission, as the kernel does for a FUSE inode; see the rule above for the kernel citation. | The object's lifetime; a continuing decision, not ended by 25.40. |
-
-## Using Gemini through `agy` (2026-10-16)
-
-russ is on Google AI Pro: the Antigravity quota is part of a paid
-subscription, so the aim is to spend all of it before each weekly reset,
-responsibly. Facts (local `agy -p "/usage"`, and Google's developer forum;
-Google publishes no per-model numbers):
-- Pools: the general Gemini pool (weekly and five-hour), Gemini 4 Argon's
-  weekly limit, and a Claude-and-GPT pool. Argon's limit may be on top of
-  the general pool, not instead of it (russ, 2026-10-16): an Argon job
-  spends from both, so watch both and stop at whichever is lower. One Argon
-  review took about 9% of Argon's week and 2% of the general pool.
-- The Claude-and-GPT pool on Pro is a small baseline, drains much faster,
-  and forum reports describe multi-day lockouts once it is empty; it was
-  at 0% on 2026-10-16. Paid top-ups ("AI credits") exist.
-Guidelines:
-1. Read `agy -p "/usage"` before every dispatch and note the figures in
-   log.md when a job starts.
-What Gemini is good at (2026-10-16, published figures, mostly Google's own,
-so treat them as leads): both Argon and 3.8 Flash take about a million
-tokens of input, and Argon's long-context retrieval is reported best in
-class (GraphWalks 84% at 256K-1M tokens, against Opus 5.5's 67%), so the
-whole dcfs tree (dcfs/, the TLA+ models, the guest scripts, the plan) fits
-in one Argon prompt. It is also positioned for defensive security work.
-Its general coding and agentic scores are weaker than Opus's, and
-independent rankings put it below Opus 5.5. So Gemini's work is
-whole-repository reading that our Claude subagents, which read excerpts,
-do badly: consistency between code, comments, README, design.md and the
-plan; duplicate code across the tree; dead code and stale references
-(15.11's leftovers are the kind); spec-to-code tracing (every TLA+ action
-to its code site and back; every README promise to a test); and security
-reading. Not for writing code, nor for subtle protocol judgement.
-2. Gemini 3.8 Flash for volume (censuses, surveys, mechanical reading;
-   Gemini 4 Hydrogen may take its seats, as
-   model choice says); Gemini 4
-   Argon for medium work (reviews, investigations), about ten jobs a week,
-   stopping at 10% of its limit; the general pool down to 5%.
-3. Claude and GPT models through agy are fine, and worth using since that
-   pool is separate and unspent quota is wasted (russ, 2026-10-16: "Feel
-   free to use Claude or GPT models, especially if it's a separate pool.
-   Unspent credits are wasted money. Just be cognizant of the limits."):
-   its Claude Opus/Sonnet are the same models as our subagents, so it
-   takes read-only reviews that would otherwise spend the Claude plan;
-   stop at 10% of that pool. Paid top-ups ("AI credits") are still not
-   enabled without russ. Measured 2026-10-17: one Opus (high) review of
-   a medium diff spent 56% of that pool's week and all of its five-hour
-   window, and was cut off before writing anything; the pool cannot carry
-   an Opus review. Use it only for small Sonnet jobs; reviews go to Argon.
-4a. Cost per job (measured 2026-10-17 from agy's transcripts, which log
-   tokens per model call; russ: "Agreed"): a job's cost is roughly its
-   number of model calls times its context, since every call re-sends the
-   session. The query-plan worker took 355 calls (173 file views, many
-   rereading slices; 133 commands), 51.7M cached context tokens and 260k
-   output, about 5% of the Gemini week. So a prompt: (1) gives the map
-   (files and line ranges) and says to read each file whole, once; (2)
-   uses Flash medium for mechanical work and medium where judgement is
-   needed, higher only as model choice allows (rule 6); (3) keeps one
-   task per job (a refactor and its test are two jobs); (4) prefers the
-   narrow design to a wide refactor. The dispatch
-   ledger records each job's calls and token totals from the transcript.
-5. Narrow jobs, several of them (russ, 2026-10-17: "The long context is
-   good, but be wary of Flash's limitations. Consider using multiple,
-   narrowly targeted reviewers."). Give each job the whole tree as
-   context but one question: one invariant, one document against the
-   code, one directory's dead code. Where Flash breaks down is not
-   known (russ: "Maybe it'll work as one big one? idk"), so it is
-   measured: once 26.31 has verified the Argon sweep's 35 findings,
-   Flash answers the same five questions as one broad job and as five
-   narrow ones, and both are scored for precision and recall against
-   the verified set. Measured 2026-10-17 (notes/gemini-sweep-2026-10-17.md,
-   last section): five narrow Flash jobs found 11 of the 34 verified
-   defects, one broad Flash job 4; use narrow jobs for Flash.
-6. Vary the effort knob per job, for Gemini and Claude alike (russ,
-   2026-10-17), and name the choice in the dispatch:
-
-   | Job | Gemini | Claude subagent |
-   |---|---|---|
-   | Listing, census, grep-like survey | Flash low | Haiku low |
-   | One narrow check (a doc against code, one directory) | Flash medium | Sonnet medium |
-   | Verification of findings, an audit | Argon low or Flash medium | Sonnet medium |
-   | Review needing judgement | Argon medium | Sonnet medium, Opus medium |
-   | Protocol, crash safety, a puzzling failure | not Gemini | Opus medium |
-
-   Start a job one notch lower than seems needed and raise it, up to
-   medium, only when the answer comes back shallow; above medium only as
-   model choice allows, which
-   replaces the reviewer default of 2026-10-18 (Opus high, xhigh for
-   protocol steps). The orchestrator's own effort is the session's, which
-   russ sets.
-7. Gemini has no network: a prompt that asks about style tells it to read
-   the pinned Google guides in `bazel-bin/third_party/google_styleguide/`
-   (`cpp.md`, `python.md`, `shell.md`, `markdown.md`; build them with
-   `bazel build //third_party/google_styleguide:guides` first, and name the
-   section) and `docs/style.md`, not to recall them.
-8. Gemini's findings are treated as leads, not facts: a claim that would
-   change the plan is re-verified (12.18 is the precedent: its "not
-   usable" verdict was wrong).
-
-## Quota management, Claude and Gemini together (russ, 2026-10-16)
-
-russ: "I'd like you to manage all quota spend, both Gemini and Claude. That
-means Claude quota is more important, and you need to make sure we don't run
-out of Claude before Gemini. Plan ahead!" and "unspent Claude quota is
-wasted money." So both are spent to the end of their weeks, Claude never
-first.
-- **Spend Gemini to the end of its week too**: if a day's Claude budget is
-  used up and Gemini quota remains, queue read-only Gemini work (the
-  consistency, duplication, dead-code and spec-tracing sweeps of the
-  Gemini section above) rather than leave it idle. If the Claude plan has
-  headroom near its reset that would otherwise be lost, pull the next
-  writing steps forward.

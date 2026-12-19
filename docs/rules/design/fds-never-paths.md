@@ -47,8 +47,8 @@ the mount covers the path, the path leads back into dcfs.
    `FS_IOC_GETVERSION`), dcfs reopens the descriptor through its
    `/proc/self/fd/N` magic link, for regular files and directories only.
    For symlinks and special files it uses the path-based `*xattr`,
-   `fchmodat` and `utimensat` calls on the same magic link. These are derived from a
-   descriptor, not from a stored path.
+   `fchmodat` and `utimensat` calls on the same magic link. These are
+   derived from a descriptor, not from a stored path.
 6. Handles are stored serialized with their device id and are the only
    durable reference to a backing object.
 7. The one exemption, permanent (russ, 2026-12-11: "Let's not use

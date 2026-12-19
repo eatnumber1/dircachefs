@@ -17,8 +17,8 @@ A request's working memory is O(1) in the size of the files and
 directories it touches: the backing's `getdents64` fills a fixed caller
 buffer, and dcfs never holds a whole directory to answer. Total memory is
 the configured caches (SQLite's `cache_size`) plus that, times the requests
-in flight (one today; bounded by the thread pool once there is one). Sizes the kernel bounds (names,
-paths, xattr values up to 64 KiB) count as bounded. The cache database
+in flight (one today; bounded by the thread pool once there is one). Sizes
+the kernel bounds (names, paths, xattr values up to 64 KiB) count as bounded. The cache database
 itself grows with the filesystem by design; the bound is on working
 memory. Any exception is a recorded decision with its reason. One case of
 the rule: an ENAMETOOLONG answer for an over-long name is not recorded

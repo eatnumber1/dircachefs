@@ -231,22 +231,14 @@ the guide. A rule a check enforces is in
 
 - [No file every change must edit](/docs/rules/process/no-conflict-files.md)
 
-## Parallelism and budget
-
-- [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
-  (guidance)
-
 ## Rules for every agent
 
-- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
 - [Test the production path in the cheapest
   environment](/docs/rules/process/cheapest-environment.md)
-- [Design notes describe the production path before
-  slicing](/docs/rules/process/design-note-path.md)
 - [Check whether either option is needed before ruling a
   choice](/docs/rules/process/binary-choice-needed.md)
 - [The simplest design that proves the
@@ -262,10 +254,8 @@ the guide. A rule a check enforces is in
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
-## How the orchestrator works with russ
+## What russ asked for in conversation
 
-- [Provider terms are russ's to
-  judge](/docs/rules/process/provider-terms-are-russs.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 

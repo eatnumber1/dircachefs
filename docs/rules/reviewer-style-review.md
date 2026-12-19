@@ -299,14 +299,8 @@ the guide. A rule a check enforces is in
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
-## Parallelism and budget
-
-- [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
-  (guidance)
-
 ## Rules for every agent
 
-- [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## dcfs style guide

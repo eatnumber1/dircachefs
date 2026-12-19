@@ -558,7 +558,7 @@ use it as design guidance rather than firm rules."
   Abseil](/docs/rules/style/reach-for-abseil.md)): look in Abseil, then in
   gloop, before writing a helper. The migration to gloop may touch dcfs code
   under the product moratorium (F297; russ, 2026-11-03: "as long as the work
-  to lift the moratorium continues as top priority"); Milner runs it.
+  to lift the moratorium continues as top priority").
 
   Why: one familiar set of helpers keeps the code in the idiom its reviewers
   already know, and a helper written in the tree that gloop already has is a
@@ -1812,11 +1812,7 @@ not in a sweep.
   [comments name their source](/docs/rules/style/comments-name-source.md)
   lists. A Python module docstring is not a comment here:
   [Python modules](/docs/rules/style/python-modules.md) has it name the file's
-  plan step, so of that note's four module-docstring findings, the two of step
-  25.97c that asked for a lost step (`site_edit.py` and `site_edit_test.py`)
-  followed the rules, and the two that flagged a step (25.97c in
-  `site_edit.py`, F207.2 in `cov_objects_test.py`) went against them (Church,
-  the rules foreman, 2026-11-06, answering Backus's question).
+  plan step.
   `tools/repo_shape.py` refuses a new step number in a comment, except those
   counted in `tools/repo_shape_step_numbers.txt`, a list that only shrinks;
   F571 widens the check to the sub-step forms, and the rule is mechanized
@@ -1944,26 +1940,6 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   Ctrl-C, systemd killing the helper); it never ends because a number of
   seconds went by. A slow machine then makes everything slower and nothing
   wrong.
-- (Church's reading of russ's words below, 2026-11-20, not his words, the
-  headline included:) **A periodic job is a timer, so it runs only what
-  cannot signal.** This holds for every periodic job: a wait checked on
-  each run of a periodic job ends when the job next runs, not when the
-  thing happens, so piling a wait on one is a timer like any other. The
-  dashboard's periodic job, for example, is on the thing that cannot
-  signal, the quota meter reading; whatever follows from it, the
-  dashboard refresh among them, is chained off its completion. A wait
-  whose cause can signal is woken by that event: a screening's completion
-  wakes what waits on it (russ, 2026-11-20: "For a while now I've been
-  letting you cheat the no timers rule by piling things on the dashboard
-  refresh. Time to stop that. Screening completion is an event, but
-  you've been ignoring that event and waiting for a timer. A direct rule
-  violation."; and then: "One adjustment: the timer should be on the
-  thing that cannot refresh: the meter reading. The dashboard doesn't
-  need a timer since the meter reading can signal once complete"). A
-  check that every periodic job runs only what cannot signal is row
-  F1189 of `docs/plan/followups/`; the Mechanically bullet below names
-  it once it lands, and `mechanized:` stays `none`, since it covers this
-  bullet only (`tools/rules_gen.py`).
 - **A timeout is permitted only where the thing waited for cannot signal**, and
   then it is named and justified in a comment: say what cannot signal and what
   the duration is a bound on. In the daemon each use is an `allow` line of

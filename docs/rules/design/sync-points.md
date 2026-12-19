@@ -143,7 +143,8 @@ it back delays it.
 
 dcfs serves requests one at a time in its blocking session loop
 (`SessionLoop`, `dcfs/session_loop.h`: libfuse's loop plus the interrupt
-drain), which wakes only for a message, so sync points have no timer: an idle daemon keeps a non-empty dirty
+drain), which wakes only for a message, so sync points have no timer: an
+idle daemon keeps a non-empty dirty
 set, and unsynced cache commits, until its next request or shutdown. That
 is safe; it only makes the re-read after a crash larger. (libfuse 3.18.2
 has no `SYNCFS` handler, and the kernel sends `SYNCFS` only where

@@ -9,7 +9,7 @@ docs/maintainability.md 18
 docs/plan/log.md 23
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 29
-docs/plan/notes/25.69-survey-2026-10-24.md 18
+docs/plan/notes/25.69-survey-2026-10-24.md 17
 docs/plan/notes/25.75-survey-2026-10-24.md 20
 docs/plan/notes/25.76-survey-2026-10-24.md 48
 docs/plan/notes/25.77-survey-2026-10-24.md 13
@@ -19,7 +19,7 @@ docs/plan/notes/25.81-survey-2026-10-24.md 27
 docs/plan/notes/25.89-survey-2026-10-22.md 10
 docs/plan/notes/25.90-survey-2026-10-22.md 1
 docs/plan/notes/26.46-round2-map-2026-10-22.md 33
-docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 2
+docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 1
 docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md 6
 docs/plan/notes/F288-boringssl-survey-2026-10-29.md 3
 docs/plan/notes/citation-screen-2026-10-24.md 7
@@ -28,7 +28,7 @@ docs/plan/notes/coverage-baseline-2026-10-08.md 9
 docs/plan/notes/coverage-determinism-2026-10-08.md 9
 docs/plan/notes/coverage-fork-artifacts-2026-10-09.md 9
 docs/plan/notes/crash-hoare-logic-2026-10-25.md 36
-docs/plan/notes/dashboard-design-2026-10-23.md 28
+docs/plan/notes/dashboard-design-2026-10-23.md 20
 docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2
 docs/plan/notes/dependency-injection-2026-10-18.md 40
@@ -52,7 +52,7 @@ docs/plan/notes/lane-sandbox-2026-10-27.md 3
 docs/plan/notes/liveness-waits-for-2026-11-07.md 1
 docs/plan/notes/llvm-from-source-2026-10-24.md 19
 docs/plan/notes/m0-status-2026-10-23.md 2
-docs/plan/notes/model-chain-backends-2026-10-22.md 5
+docs/plan/notes/model-chain-backends-2026-10-22.md 2
 docs/plan/notes/model-quality-calibration-2026-11-04.md 4
 docs/plan/notes/model-selection-2026-11-01.md 5
 docs/plan/notes/model-trial-2026-10-21/t1-scores.md 7
@@ -67,7 +67,7 @@ docs/plan/notes/plan-inventory-2026-10-24.md 1
 docs/plan/notes/retry-loops-2026-10-10.md 10
 docs/plan/notes/rootfs-design-2026-10-28.md 11
 docs/plan/notes/rootfs-survey-2026-10-28.md 35
-docs/plan/notes/routing-survey-2026-10-24.md 20
+docs/plan/notes/routing-survey-2026-10-24.md 15
 docs/plan/notes/stress-test-coverage-2026-10-25.md 77
 docs/plan/notes/test-placement-2026-10-18.md 3
 docs/plan/notes/test-regime-2026-10-29.md 1

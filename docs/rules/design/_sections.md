@@ -1319,7 +1319,8 @@ backing file's.
   passthrough (`test/qemu/guest/stacked_backing_test.cc`).
 - dcfs never compares the depth with the kernel's limit
   (`FILESYSTEM_MAX_STACK_DEPTH`, 2;
-  [reuse the paths you have](/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
+  [reuse the paths you
+  have](/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
   over an overlayfs (depth 2) it declares 2; the kernel takes no
   `max_stack_depth` over its limit and leaves passthrough off, silently, so
   every registration fails with `EPERM` (fuse_backing_open again; dcfs holds
