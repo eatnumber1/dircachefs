@@ -71,6 +71,8 @@ constexpr std::string_view kWhy = R"("why":")";
 // counts.
 constexpr std::string_view kActionPrefix = "T_";
 constexpr std::string_view kCountsMark = ">: ";
+// The line that begins each of TLC's coverage blocks.
+constexpr std::string_view kCoverageBlock = "The coverage statistics";
 
 std::vector<std::string_view> Lines(std::string_view text) {
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
@@ -302,6 +304,24 @@ std::optional<std::pair<std::string, int64_t>> CoverageLine(
     return std::nullopt;
   }
   return std::pair(std::string(name), distinct);
+}
+
+// Adds the states each action of the last coverage block in `output`
+// generated to `coverage`. TLC's -coverage N prints a block every N minutes
+// and one at the end, each counting from the start of the run: only the
+// last counts the whole run, once.
+void AddCoverage(std::string_view output,
+                 std::map<std::string, int64_t> &coverage) {
+  std::map<std::string, int64_t> last;
+  for (std::string_view line : Lines(output)) {
+    if (absl::StartsWith(line, kCoverageBlock)) last.clear();
+    // <T_Name line ...>: distinct:generated
+    if (std::optional<std::pair<std::string, int64_t>> action =
+            CoverageLine(line)) {
+      last[action->first] += action->second;
+    }
+  }
+  for (const auto &[action, states] : last) coverage[action] += states;
 }
 
 // The lines of `all` that grep -A3 '^Error: ' prints.
@@ -736,15 +756,11 @@ std::string TraceTally::Add(const TraceFile &file, int tlc_status,
     return absl::StrCat(ErrorReport(output), kName, "ERROR: TLC failed on ",
                         file.name, " (exit status ", tlc_status, ")\n");
   }
-  for (std::string_view line : Lines(output)) {
-    // <T_Name line ...>: distinct:generated
-    if (std::optional<std::pair<std::string, int64_t>> action =
-            CoverageLine(line)) {
-      coverage_[action->first] += action->second;
-    }
-  }
   int64_t depth = *found;
   if (depth == events + 1) {
+    // Only a valid trace's steps are actions the code took: TLC also
+    // counts the steps it matched in a trace it then could not explain.
+    AddCoverage(output, coverage_);
     ++valid_;
     return absl::StrCat(kName, "valid: ", file.name, " (", events,
                         " events, TLC ", TlcTime(output), ")\n");
