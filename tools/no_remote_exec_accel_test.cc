@@ -38,6 +38,9 @@ using ::dcfs::kGuestRunner;
 using ::dcfs::ReadGuestGraph;
 
 constexpr std::string_view kTag = "no-remote-exec";
+// The test whose source reads the switches and which sets one itself.
+constexpr std::string_view kVerdictTest =
+    "//test/qemu:run_qemu_verdict_cc_test";
 // The fix clause of an untagged reader; the check and its tests share it.
 constexpr std::string_view kUntaggedFix =
     "; fix: stop the test reading the accelerator, so that it runs on the "
@@ -460,9 +463,16 @@ TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {
 }
 
 // Positive control: the check sees what the hand-made tags are for, so a
-// clean run above is not a check that reads nothing.
+// clean run above is not a check that reads nothing. No test needs the tag
+// today: run_qemu_verdict_cc_test reads the switches and sets DCFS_FORCE_TCG
+// itself, so it is read here as if its target did not set it.
 TEST_F(RealTreeTest, WithNoTagsItFindsTheTestsThatReadTheAccelerator) {
-  EXPECT_THAT(UntaggedReaders(rules_, {}, root_),
+  ASSERT_TRUE(rules_.at(std::string(kVerdictTest))
+                  .env_names.contains(std::string(kGuestForceTcg)));
+  std::map<std::string, GuestRule> without_env = rules_;
+  without_env.at(std::string(kVerdictTest))
+      .env_names.erase(std::string(kGuestForceTcg));
+  EXPECT_THAT(UntaggedReaders(without_env, {}, root_),
               ::testing::IsSupersetOf({::testing::HasSubstr(
                   "//test/qemu:run_qemu_verdict_cc_test lacks the tag "
                   "no-remote-exec: "

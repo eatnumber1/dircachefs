@@ -2839,9 +2839,16 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
 
 // Positive control: the derivation finds what the file is for, so a clean
 // run above is not a check that sees nothing.
+//
+// run_qemu_verdict_cc_test reads the accelerator switches and sets
+// DCFS_FORCE_TCG, which shows no kvm need, so its rule is judged here as
+// if its target did not set it.
 TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
+  std::map<std::string, GuestRule> without_env = rules_;
+  without_env.at("//test/qemu:run_qemu_verdict_cc_test")
+      .env_names.erase(std::string(dcfs::kGuestForceTcg));
   EXPECT_THAT(
-      Problems(rules_, "", root_, XfstestsTests()),
+      Problems(without_env, "", root_, XfstestsTests()),
       ::testing::IsSupersetOf(
           {::testing::HasSubstr(
                "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),

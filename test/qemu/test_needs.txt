@@ -613,7 +613,6 @@
 //test/qemu:rename_test_ext4 | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:run_qemu_verdict_cc_test | kvm | reads the accelerator: test/qemu/run_qemu_verdict_cc_test.cc reads DCFS_FORCE_TCG
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi

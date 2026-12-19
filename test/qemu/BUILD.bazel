@@ -9451,11 +9451,12 @@ qemu_cc_test(
 # run_qemu_verdict_test.
 qemu_cc_test(
     name = "run_qemu_verdict_cc_test",
-    size = "small",
-    # no-remote-exec: it sets run-qemu.sh's accelerator switches
-    # (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives
-    # (//tools:no_remote_exec_accel_test).
-    tags = ["no-remote-exec"],
+    # medium: 89 s on an executor under TCG (3 runs, 2026-12-19); it was
+    # small when it ran here under KVM.
+    size = "medium",
+    # The outer guest runs under TCG everywhere, as on an executor: the test
+    # drives a fake qemu and sets the accelerator switches of its own runner.
+    env = {"DCFS_FORCE_TCG": "1"},
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
         ":cov_collect",
