@@ -6,7 +6,7 @@ Claude Code runs this tool as a PreToolUse hook on Bash and Monitor: it reads
 the hook's JSON on stdin and, for a command that breaks one of the rules below,
 exits 2 with the reasons on stderr, which Claude Code shows to the agent
 instead of running the command. Anything else exits 0 and the call proceeds,
-with a moment checklist in stdout JSON for dispatch, merge and stop commands.
+with a one-sentence reminder in stdout JSON for kill and pkill commands.
 A hook input it cannot read, or any failure of its own, exits 2 as well
 (the harness's contract changed, or the guard broke: an allow then would
 leave every rule off without a word; F813). See README.md in this
@@ -1291,7 +1291,9 @@ def git_tree_is_dirty(path):
     return done.returncode == 0 and bool(done.stdout.strip())
 
 
-CHECKLIST_PATH = "docs/rules/checklist-orchestrator.md"
+# What kill and pkill commands are answered with, as context to the agent.
+KILL_REMINDER = ("Stop a process only by its exact, checked PID (AGENTS.md, "
+                 "\"What protects the machine\", item 4).")
 
 # Python options that take a separate value argument, so the value is not
 # the script (python(1): -W, -X, --check-hash-based-pycs).
@@ -1324,69 +1326,26 @@ def python_script(args):
     return None
 
 
-def names_tool(script, relative, bare=None):
-    """Whether script names the tool at relative (with or without a leading
-    path) or, where bare is given, by the bare name."""
-    if script == relative or script.endswith("/" + relative):
-        return True
-    return bare is not None and script == bare
+def names_tool(script, relative):
+    """Whether script names the tool at relative, with or without a leading
+    path."""
+    return script == relative or script.endswith("/" + relative)
 
 
-def checklist_moments(hook):
-    """Select reminders for commands, not mentions in echo or message text."""
+def kill_reminder(hook):
+    """KILL_REMINDER for a command that runs kill or pkill, else "". Only a
+    command counts, not a mention in echo or message text."""
     if hook.get("tool_name") not in COMMAND_TOOLS:
-        return []
+        return ""
     tool_input = hook.get("tool_input")
     command = (tool_input.get("command")
                if isinstance(tool_input, dict) else None)
     if not isinstance(command, str):
-        return []
-    moments = []
-    for simple in parse(command) or []:
-        name = name_of(simple)
-        args = args_of(simple) if name else []
-        executable = simple.words[command_index(simple.words)] if name else ""
-        script = executable
-        if name in ("python", "python3"):
-            script = python_script(args) or ""
-        script = os.path.normpath(script)
-        moment = None
-        if names_tool(script, "tools/agents/foreman.py"):
-            moment = "before-dispatch"
-        elif (names_tool(script, "tools/agents/merge_lane.py", "merge_lane")
-              or names_tool(script, "tools/agents/merge_lane")):
-            moment = "before-merge"
-        elif name in ("kill", "pkill"):
-            moment = "before-stop"
-        elif name == "opencode" and args[:1] == ["run"] and any(
-                arg == "--session" or arg.startswith("--session=")
-                for arg in args[1:]):
-            moment = "before-dispatch"
-        if moment and moment not in moments:
-            moments.append(moment)
-    return moments
-
-
-def checklist_context(hook, root=None):
-    moments = checklist_moments(hook)
-    if not moments:
         return ""
-    if root is None:
-        root = os.path.dirname(os.path.dirname(os.path.dirname(
-            os.path.realpath(__file__))))
-    try:
-        with open(os.path.join(root, CHECKLIST_PATH), encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
-        return "Did you check %s (%s)? Checklist unavailable." % (
-            CHECKLIST_PATH, ", ".join(moments))
-    sections = re.split(r"(?m)^## ([^\n]+)\n", text)
-    bodies = dict(zip(sections[1::2], sections[2::2]))
-    return "\n\n".join(
-        "Did you check the %s checklist? (%s)\n%s" % (
-            moment, CHECKLIST_PATH,
-            bodies.get(moment, "Section unavailable.").strip())
-        for moment in moments)
+    for simple in parse(command) or []:
+        if name_of(simple) in ("kill", "pkill"):
+            return KILL_REMINDER
+    return ""
 
 
 def main(stdin, stderr, environ, stdout=None):
@@ -1420,7 +1379,7 @@ def decide_and_report(hook, stderr, environ, stdout):
         stderr.write(refusal.message + "\n")
     if not refusals:
         context = "\n\n".join(
-            part for part in (checklist_context(hook), "\n".join(procs.notes))
+            part for part in (kill_reminder(hook), "\n".join(procs.notes))
             if part)
         if context:
             # Claude Code hooks: PreToolUse decision control, additionalContext.

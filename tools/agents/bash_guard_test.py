@@ -336,9 +336,9 @@ class AllowedTest(unittest.TestCase):
                 self.assertEqual(rules(decide(command, tool="Monitor")),
                                  rules(decide(command)))
                 self.assertNotEqual(decide(command, tool="Monitor"), [])
-        moments = bash_guard.checklist_moments(hook("kill 1", tool="Monitor"))
-        self.assertNotEqual(moments, [])
-        self.assertEqual(moments, bash_guard.checklist_moments(hook("kill 1")))
+        reminder = bash_guard.kill_reminder(hook("kill 1", tool="Monitor"))
+        self.assertNotEqual(reminder, "")
+        self.assertEqual(reminder, bash_guard.kill_reminder(hook("kill 1")))
 
     def test_a_command_tool_without_a_command_is_refused(self):
         # The harness changed its PreToolUse contract if a Bash call has
@@ -1491,55 +1491,37 @@ class MainEntryTest(unittest.TestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
 
 
-class ChecklistContextTest(unittest.TestCase):
+class KillReminderTest(unittest.TestCase):
 
-    def test_matching_commands_select_moments_once_in_order(self):
+    REMINDER = ("Stop a process only by its exact, checked PID (AGENTS.md, "
+                "\"What protects the machine\", item 4).")
+
+    def test_the_reminder_is_the_rule_and_where_it_is_written(self):
+        self.assertEqual(self.REMINDER,
+                         bash_guard.kill_reminder(hook("kill 123")))
+
+    def test_only_a_kill_or_pkill_command_gets_it(self):
         cases = [
-            ("python3 -I tools/agents/foreman.py --step x",
-             ["before-dispatch"]),
-            ("python3 -W ignore tools/agents/foreman.py", ["before-dispatch"]),
-            ("python3 -X dev tools/agents/foreman.py", ["before-dispatch"]),
-            ("python3 -Wignore tools/agents/foreman.py", ["before-dispatch"]),
-            ("python3 --check-hash-based-pycs always tools/agents/foreman.py",
-             ["before-dispatch"]),
-            ("python3 -- tools/agents/foreman.py", ["before-dispatch"]),
-            ("python3 -W ignore tools/agents/merge_lane.py", ["before-merge"]),
-            ("python3 tools/agents/foreman.py --prompt -m",
-             ["before-dispatch"]),
-            ("tools/agents/merge_lane --lane 1", ["before-merge"]),
-            ("python3 tools/agents/merge_lane.py", ["before-merge"]),
-            ("sudo kill -TERM 123", ["before-stop"]),
-            ("pkill -x foreman", ["before-stop"]),
-            ("opencode run --session ses_x hello", ["before-dispatch"]),
-            ("opencode run --session=ses_x hello", ["before-dispatch"]),
-            ("kill 123 && kill 456 && tools/agents/merge_lane",
-             ["before-stop", "before-merge"]),
-            ("echo tools/agents/foreman.py kill", []),
-            ("python3 other/foreman.py", []),
-            ("python3 -c 'tools/agents/foreman.py'", []),
-            ("python3 -m tools/agents/foreman.py", []),
-            ("python3 -W ignore -c 'tools/agents/foreman.py'", []),
-            ("python3 -ctools/agents/foreman.py", []),
-            ("python3 -mtools/agents/foreman.py", []),
-            ("python3 another.py tools/agents/foreman.py", []),
-            ("python3 -W", []),
-            ("python3 --", []),
-            ("echo kill --session x", []),
-            ("python3 -I /repo/tools/agents/foreman.py", ["before-dispatch"]),
-            ("python3 nottools/agents/foreman.py", []),
-            ("merge_lane --lane 1", ["before-merge"]),
-            ("opencode run hello", []),
-            ("opencode export --session x", []),
-            ("echo 'kill", []),
+            ("sudo kill -TERM 123", True),
+            ("pkill -x claude", True),
+            ("kill 123 && kill 456", True),
+            ("echo 'kill", False),
+            ("echo kill --session x", False),
+            ("echo hi", False),
+            # The dispatch and merge moments of the old checklist are gone.
+            ("python3 -I tools/agents/foreman.py --step x", False),
+            ("tools/agents/merge_lane --lane 1", False),
+            ("opencode run --session ses_x hello", False),
         ]
-        for command, expected in cases:
+        for command, wanted in cases:
             with self.subTest(command=command):
-                self.assertEqual(bash_guard.checklist_moments(hook(command)),
-                                 expected)
-        self.assertEqual(bash_guard.checklist_moments(
-            hook("kill 1", tool="Edit")), [])
-        self.assertEqual(bash_guard.checklist_moments(
-            {"tool_name": "Bash"}), [])
+                self.assertEqual(
+                    self.REMINDER if wanted else "",
+                    bash_guard.kill_reminder(hook(command)))
+        self.assertEqual("", bash_guard.kill_reminder(
+            hook("kill 1", tool="Edit")))
+        self.assertEqual("", bash_guard.kill_reminder(
+            {"tool_name": "Bash"}))
 
     def test_context_is_json_on_stdout_without_a_permission_decision(self):
         output = io.StringIO()
@@ -1559,26 +1541,7 @@ class ChecklistContextTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(json.loads(output.getvalue()), {"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "additionalContext": bash_guard.checklist_context(data)}})
-
-    def test_real_section_is_shown_not_the_whole_file(self):
-        context = bash_guard.checklist_context(hook("kill 123"))
-        self.assertIn("before-stop", context)
-        self.assertIn("PIDs", context)
-        self.assertNotIn("Did the foreman's history check pass?", context)
-
-    def test_dispatch_and_merge_show_their_actual_questions(self):
-        context = bash_guard.checklist_context(hook(
-            "python3 tools/agents/foreman.py && tools/agents/merge_lane.py"))
-        self.assertIn("Is the lane's working tree clean?", context)
-        self.assertIn("Did the foreman's history check pass?", context)
-        self.assertNotIn("Are the target PIDs individually verified?", context)
-
-    def test_no_context_and_missing_checklist_are_nonblocking(self):
-        self.assertEqual(bash_guard.checklist_context(hook("echo hi")), "")
-        with tempfile.TemporaryDirectory() as root:
-            self.assertIn("checklist-orchestrator.md",
-                          bash_guard.checklist_context(hook("kill 123"), root))
+            "additionalContext": self.REMINDER}})
 
     def test_an_existing_refusal_still_blocks_without_context_json(self):
         output = io.StringIO()
@@ -1588,15 +1551,6 @@ class ChecklistContextTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(output.getvalue(), "")
         self.assertIn(PKILL, err.getvalue())
-
-    def test_missing_section_still_gives_a_nonblocking_reminder(self):
-        with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, bash_guard.CHECKLIST_PATH)
-            os.makedirs(os.path.dirname(path))
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("# No sections\n")
-            self.assertIn("Section unavailable",
-                          bash_guard.checklist_context(hook("kill 123"), root))
 
 
 class SelfCheckTest(unittest.TestCase):
