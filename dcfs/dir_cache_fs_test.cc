@@ -3663,6 +3663,58 @@ TEST_F(DirCacheFSTest, CreateWhoseObjectIsGoneRepliesEnoent) {
       << "the model's CreateProbe found nothing";
 }
 
+// Takes away the row of the object at `path` once a create's phase 3 has
+// recorded it, so that the reply's read of the row (EntryAfterPhase2)
+// fails: ESTALE, as a row that is gone reads (RequireAttr).
+class DropNewRowAfterPhase3 : public ProtocolEvents {
+ public:
+  DropNewRowAfterPhase3(sqlite3::Connection &db, std::string path)
+      : db_(db), path_(std::move(path)) {}
+  // After phase 3 committed (Mutation::End).
+  void MutationEnded(Context &, IdsFn) override {
+    absl::StatusOr<struct stat> st =
+        BackingFstatat(DirFd::Cwd(), path_, AT_SYMLINK_NOFOLLOW);
+    if (!st.ok()) return;
+    std::string row =
+        absl::StrCat("SELECT id FROM inodes WHERE backing_ino = ", st->st_ino);
+    dropped = db_.ExecScript(
+        absl::StrCat("DELETE FROM dentries WHERE inode IN (", row,
+                     "); DELETE FROM inodes WHERE id IN (", row, ");"));
+  }
+  absl::Status dropped = absl::UnknownError("no mutation ended");
+
+ private:
+  sqlite3::Connection &db_;
+  std::string path_;
+};
+
+// A mknod, mkdir or symlink whose object the backing made and phase 3
+// recorded, but whose reply cannot read the row, replies EEXIST
+// (CreatedButNotCompleted), as a create does: any other error leaves the
+// kernel's negative entry of the name, which never expires, so the name
+// the backing has would be served absent.
+TEST_F(DirCacheFSTest, AMknodMkdirOrSymlinkWhoseRowCannotBeReadRepliesEexist) {
+  Start();
+  struct fuse_mkdir_in mkdir_in = {};
+  mkdir_in.mode = 0755;
+  std::string mkdir_body;
+  AppendBytes(mkdir_body, mkdir_in);
+  mkdir_body += NameBody("dir");
+  std::tuple<std::string, std::string, uint32_t> requests[] = {
+      {"fifo", MknodBody("fifo"), FUSE_MKNOD},
+      {"dir", mkdir_body, FUSE_MKDIR},
+      {"link", NameBody("link") + NameBody("t"), FUSE_SYMLINK}};
+  for (const auto &[name, body, opcode] : requests) {
+    SCOPED_TRACE(name);
+    DropNewRowAfterPhase3 dropper(db_, Path(name));
+    observers_->Add(&dropper);
+    int error = Send(opcode, kRootInode, body).error;
+    observers_->Remove(&dropper);
+    ASSERT_THAT(dropper.dropped, IsOk());
+    EXPECT_EQ(error, -EEXIST);
+  }
+}
+
 // A writable create whose phase 1 for the writes (BeginWriting) cannot be
 // recorded: the file exists and is recorded, so EEXIST.
 TEST_F(DirCacheFSTest, CreateWhoseWritesCannotBeginRepliesEexist) {
