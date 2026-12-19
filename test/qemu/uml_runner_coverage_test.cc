@@ -194,6 +194,31 @@ TEST_F(UmlRunnerCoverageTest, TheGuestsProfilesBecomeTheRunsLcov) {
                          "\nPATH=", Path("tools"), "\nx.profraw\n"));
 }
 
+// The runner holds a guest to its target's expected_skips as run-qemu.sh does
+// (UmlSkipsProblem has the cases): a skip no one listed fails the run.
+TEST_F(UmlRunnerCoverageTest, AnUnlistedSkipFailsTheRun) {
+  SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
+  Outcome outcome = Run(false);
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(
+      outcome.output,
+      "== RESULT: FAIL (skipped checks differ from expected_skips: skipped "
+      "but not in expected_skips: nfs_btrfs (not btrfs)) =="))
+      << outcome.output;
+}
+
+TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
+  SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
+  Outcome listed = Run(false, {}, "profdata", {"--expected-skips=nfs_btrfs"});
+  EXPECT_EQ(listed.exit_code, 0) << listed.output;
+  Outcome unlisted =
+      Run(false, {}, "profdata", {"--expected-skips=nfs_btrfs,other"});
+  EXPECT_EQ(unlisted.exit_code, 1) << unlisted.output;
+  EXPECT_TRUE(absl::StrContains(unlisted.output,
+                                "in expected_skips but not skipped: other"))
+      << unlisted.output;
+}
+
 // The coverage disk comes after the rootfs image too.
 TEST_F(UmlRunnerCoverageTest, TheCoverageDiskFollowsTheRootfs) {
   ASSERT_TRUE(WriteStringToFile(Path("rootfs"), "").ok());

@@ -45,6 +45,7 @@
 #include "dcfs/syscalls.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/skip_check.h"
 #include "test/qemu/sysrq_dump.h"
 
 namespace {
@@ -158,7 +159,9 @@ std::vector<std::string> Lines(const std::string &path) {
   return lines;
 }
 
-std::string PlainLine(std::string_view line);
+using ::dcfs::PlainLine;
+using ::dcfs::RanCase;
+using ::dcfs::SkippedCheck;
 
 // The guest sampler's last ACTIVITY line in `log` without its first word, or
 // "" (guest/mem_sampler.h: one a minute of the guest's uptime).
@@ -484,58 +487,6 @@ int Taskset(const Environment &env, const std::string &sysfs,
   return 0;
 }
 
-// `line` without its ANSI control sequences (ESC [ ... and a final byte: the
-// colours gtest gives its lines when the guest's console is a terminal, an
-// erase-line) and without CRs.
-std::string PlainLine(std::string_view line) {
-  std::string plain;
-  for (size_t i = 0; i < line.size(); ++i) {
-    if (line[i] == '\x1b' && i + 1 < line.size() && line[i + 1] == '[') {
-      // A control sequence ends at its first byte from '@' to '~'.
-      size_t end = i + 2;
-      while (end < line.size() && (line[end] < '@' || line[end] > '~')) ++end;
-      if (end < line.size()) {
-        i = end;
-        continue;
-      }
-    }
-    if (line[i] != '\r') plain.push_back(line[i]);
-  }
-  return plain;
-}
-
-// The check a log line says was skipped, with the rest of the line as the
-// reason, or nothing: "TEST NAME SKIP (reason)" of guest/lib.sh's skip, or
-// gtest's "[  SKIPPED ] Suite.Test (N ms)" (its summary lines, "1 test,
-// listed below:", name no test).
-std::optional<std::pair<std::string, std::string>> SkippedCheck(
-    std::string_view line) {
-  constexpr std::string_view kGtest = "[  SKIPPED ] ";
-  if (absl::ConsumePrefix(&line, kGtest)) {
-    size_t space = line.find(' ');
-    std::string_view name = line.substr(0, space);
-    uint32_t count = 0;
-    if (name.empty() || absl::SimpleAtoi(name, &count)) return std::nullopt;
-    std::string reason = space == std::string_view::npos
-                             ? ""
-                             : std::string(line.substr(space + 1));
-    return std::make_pair(std::string(name), reason);
-  }
-  if (!absl::ConsumePrefix(&line, "TEST ")) return std::nullopt;
-  size_t space = line.find(' ');
-  std::string_view after =
-      space == std::string_view::npos ? "" : line.substr(space);
-  if (!absl::ConsumePrefix(&after, " SKIP")) return std::nullopt;
-  if (!after.empty() && after[0] != ' ') return std::nullopt;
-  return std::make_pair(std::string(line.substr(0, space)),
-                        std::string(absl::StripPrefix(after, " ")));
-}
-
-// The gtest case a log line says started ("[ RUN      ] Suite.Test"), or "".
-std::string_view RanCase(std::string_view line) {
-  return absl::ConsumePrefix(&line, "[ RUN      ] ") ? line : "";
-}
-
 // The --expected-skips list of a --skips ARGS into `list`. False for a child
 // run (it has --log-name): its parent compares over all the boots.
 bool ExpectedSkipsOf(const std::string &args, std::string *list) {
@@ -570,8 +521,7 @@ std::vector<std::string> BootLogFiles(const std::vector<std::string> &logs) {
 
 // Adds to `seen` the checks `file` says it skipped (name, reason), and to `ran`
 // the cases it says started.
-void ScanSkipLog(const std::string &file,
-                 std::vector<std::pair<std::string, std::string>> *seen,
+void ScanSkipLog(const std::string &file, dcfs::SkipReport *seen,
                  std::vector<std::string> *ran) {
   std::ifstream in(file, std::ios::binary);
   for (std::string line; std::getline(in, line);) {
@@ -582,86 +532,6 @@ void ScanSkipLog(const std::string &file,
       ran->emplace_back(name);
     }
   }
-}
-
-using SkipReport = std::vector<std::pair<std::string, std::string>>;
-
-// Whether `name` is this run's case: in a sharded run, one that started here.
-bool IsOurs(bool sharded, const std::vector<std::string> &ran,
-            const std::string &name) {
-  return !sharded || absl::c_linear_search(ran, name);
-}
-
-// Reports each name `seen` skipped that neither list gives; true if none does.
-bool ReportUnlisted(const SkipReport &seen,
-                    const std::vector<std::string> &expected,
-                    const std::vector<std::string> &may_pass) {
-  bool matches = true;
-  std::vector<std::string> reported;
-  for (const auto &[name, reason] : seen) {
-    if (absl::c_linear_search(expected, name) ||
-        absl::c_linear_search(may_pass, name) ||
-        absl::c_linear_search(reported, name)) {
-      continue;
-    }
-    reported.push_back(name);
-    matches = false;
-    absl::FPrintF(stderr,
-                  "run-qemu.sh: skipped but not in expected_skips: %s %s\n",
-                  name, reason);
-  }
-  return matches;
-}
-
-// Reports each expected name that did not skip here; true if none did not.
-bool ReportMissing(const SkipReport &seen,
-                   const std::vector<std::string> &expected, bool sharded,
-                   const std::vector<std::string> &ran) {
-  bool matches = true;
-  for (const std::string &name : expected) {
-    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; }) ||
-        !IsOurs(sharded, ran, name)) {
-      continue;
-    }
-    matches = false;
-    absl::FPrintF(stderr,
-                  "run-qemu.sh: in expected_skips but not skipped: %s\n", name);
-  }
-  return matches;
-}
-
-// Reports each may-pass name of this run that was not skipped.
-void ReportMayPass(const SkipReport &seen,
-                   const std::vector<std::string> &may_pass, bool sharded,
-                   const std::vector<std::string> &ran) {
-  for (const std::string &name : may_pass) {
-    if (IsOurs(sharded, ran, name) &&
-        absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
-      absl::FPrintF(stderr,
-                    "run-qemu.sh: listed as may pass, and did not skip: %s\n",
-                    name);
-    }
-  }
-}
-
-// Reports on standard error what differs between the skips `list` expects and
-// the `seen` ones; true if nothing does. In a sharded run a name with no
-// "[ RUN      ]" line in `ran` is another shard's case.
-bool CompareSkips(bool sharded, const std::string &list, const SkipReport &seen,
-                  const std::vector<std::string> &ran) {
-  std::vector<std::string> expected;
-  std::vector<std::string> may_pass;  // "?NAME": may skip or pass
-  for (std::string_view name : absl::StrSplit(list, ',', absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&name, "?")) {
-      may_pass.emplace_back(name);
-    } else {
-      expected.emplace_back(name);
-    }
-  }
-  bool unlisted_ok = ReportUnlisted(seen, expected, may_pass);
-  bool missing_ok = ReportMissing(seen, expected, sharded, ran);
-  ReportMayPass(seen, may_pass, sharded, ran);
-  return unlisted_ok && missing_ok;
 }
 
 // --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
@@ -677,12 +547,20 @@ int Skips(const Environment &env, const std::string &args,
           const std::vector<std::string> &logs) {
   std::string list;
   if (!ExpectedSkipsOf(args, &list)) return 0;
-  std::vector<std::pair<std::string, std::string>> seen;  // name, reason
+  dcfs::SkipReport seen;
   std::vector<std::string> ran;
   for (const std::string &file : BootLogFiles(logs)) {
     ScanSkipLog(file, &seen, &ran);
   }
-  return CompareSkips(TotalShards(env) > 0, list, seen, ran) ? 0 : 1;
+  dcfs::SkipComparison comparison =
+      dcfs::CompareSkips(TotalShards(env) > 0, list, seen, ran);
+  for (const std::string &problem : comparison.problems) {
+    absl::FPrintF(stderr, "run-qemu.sh: %s\n", problem);
+  }
+  for (const std::string &note : comparison.notes) {
+    absl::FPrintF(stderr, "run-qemu.sh: %s\n", note);
+  }
+  return comparison.problems.empty() ? 0 : 1;
 }
 
 // A line holding "BUG:" or "Oops:"/"Oops " at its start or after a space or

@@ -25,10 +25,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/cut_boot.h"
+#include "test/qemu/skip_check.h"
 
 namespace dcfs {
 namespace {
 
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -1111,6 +1113,93 @@ TEST(UmlBootsTest, WithoutRequestsTheLogsMustExistAndAgree) {
   EXPECT_EQ(UmlBootsDifference({}, {{"TT-LOG x"}, {"TT-LOG x"}}, false), "");
   EXPECT_THAT(UmlBootsDifference({}, {{"TT-LOG x"}, {"TT-LOG y"}}, false),
               HasSubstr("the boots differ: boot 2 line 1 differs"));
+}
+
+// The problem with the skips of consoles `boots` (one text per boot, joined as
+// the runner joins them) against `expected`, as run-qemu.sh's list gives it.
+std::string SkipsProblem(std::string_view expected,
+                         const std::vector<std::string_view> &boots,
+                         std::vector<std::string> *notes = nullptr) {
+  SkipReport seen;
+  for (std::string_view text : boots) {
+    UmlVerdict verdict;
+    for (std::string_view line :
+         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+      verdict.Feed(absl::StrCat(line, "\r"));
+    }
+    seen.insert(seen.end(), verdict.Skips().begin(), verdict.Skips().end());
+  }
+  return UmlSkipsProblem(expected, seen, notes);
+}
+
+TEST(UmlSkipsTest, NoSkipAndNothingExpectedPasses) {
+  EXPECT_EQ(SkipsProblem("", {Passed()}), "");
+}
+
+TEST(UmlSkipsTest, AnUnexpectedSkipFailsWithTheGuestsReason) {
+  EXPECT_THAT(SkipsProblem("", {Passed("TEST nfs_btrfs SKIP (not btrfs)\n")}),
+              AllOf(HasSubstr("skipped but not in expected_skips: nfs_btrfs "
+                              "(not btrfs)"),
+                    HasSubstr("skipped checks differ from expected_skips")));
+}
+
+TEST(UmlSkipsTest, AnUnexpectedSkipFailsBesideAnExpectedOne) {
+  EXPECT_THAT(SkipsProblem("a", {Passed("TEST a SKIP (r)\nTEST b SKIP (s)\n")}),
+              HasSubstr("skipped but not in expected_skips: b (s)"));
+}
+
+TEST(UmlSkipsTest, AnExpectedSkipThatNeverAppearsFails) {
+  EXPECT_THAT(SkipsProblem("a,b", {Passed("TEST a SKIP (r)\n")}),
+              HasSubstr("in expected_skips but not skipped: b"));
+}
+
+TEST(UmlSkipsTest, TheExactSetPasses) {
+  EXPECT_EQ(SkipsProblem("b,a", {Passed("TEST a SKIP (r)\nTEST b SKIP (s)\n")}),
+            "");
+}
+
+TEST(UmlSkipsTest, ASkipPrintedTwiceIsOneSkipAndNamedOnce) {
+  EXPECT_EQ(SkipsProblem("a", {Passed("TEST a SKIP (r)\nTEST a SKIP (r)\n")}),
+            "");
+  std::string problem =
+      SkipsProblem("", {Passed("TEST a SKIP (r)\nTEST a SKIP (r)\n")});
+  EXPECT_EQ(problem.find("not in expected_skips: a"),
+            problem.rfind("not in expected_skips: a"));
+}
+
+TEST(UmlSkipsTest, EveryBootIsJudged) {
+  EXPECT_THAT(SkipsProblem("a", {Passed("TEST a SKIP (r)\n"),
+                                 Passed("TEST a SKIP (r)\nTEST c SKIP (t)\n")}),
+              HasSubstr("skipped but not in expected_skips: c (t)"));
+}
+
+TEST(UmlSkipsTest, ACheckSkippedInAnyBootIsSkipped) {
+  EXPECT_EQ(SkipsProblem("a", {Passed(), Passed("TEST a SKIP (r)\n")}), "");
+  EXPECT_THAT(SkipsProblem("a", {Passed(), Passed()}),
+              HasSubstr("in expected_skips but not skipped: a"));
+}
+
+TEST(UmlSkipsTest, AMayPassNameMaySkipOrNot) {
+  std::vector<std::string> notes;
+  EXPECT_EQ(SkipsProblem("?a", {Passed("TEST a SKIP (r)\n")}, &notes), "");
+  EXPECT_THAT(notes, IsEmpty());
+  EXPECT_EQ(SkipsProblem("?a", {Passed()}, &notes), "");
+  EXPECT_THAT(notes, ElementsAre("listed as may pass, and did not skip: a"));
+}
+
+TEST(UmlSkipsTest, AGtestSkipCountsAsRunQemuShCountsIt) {
+  EXPECT_THAT(
+      SkipsProblem("", {Passed("[  SKIPPED ] Suite.Case (3 ms)\n"
+                               "[  SKIPPED ] 1 test, listed below:\n")}),
+      HasSubstr("skipped but not in expected_skips: Suite.Case (3 ms)"));
+  EXPECT_EQ(SkipsProblem("Suite.Case",
+                         {Passed("\x1b[0;33m[  SKIPPED ] \x1b[mSuite.Case\n")}),
+            "");
+}
+
+TEST(UmlSkipsTest, ALineThatOnlyMentionsASkipIsNotOne) {
+  EXPECT_EQ(SkipsProblem("", {Passed("TEST a SKIPPED-ish\nTEST a PASS\n")}),
+            "");
 }
 
 }  // namespace

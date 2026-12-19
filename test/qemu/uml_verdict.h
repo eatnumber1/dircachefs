@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
 
 namespace dcfs {
@@ -166,6 +167,16 @@ bool UmlHostCut(std::optional<int> host_wait_status);
 std::string UmlRunFailureReason(std::string_view guest_reason,
                                 std::optional<int> host_wait_status);
 
+// "" when the checks the boots skipped (`seen`, the UmlVerdict::Skips of every
+// boot, joined) are exactly the names of `expected` (the text of
+// --expected-skips=, as run-qemu.sh's: "A,B", with "?A" for a name that may
+// also not skip), else why not, worded as run-qemu.sh words it: an unlisted
+// skip with the guest's reason, then a listed name that never skipped. A
+// "?A" that did not skip is said in `notes` (if not null), not a failure. The
+// rule is CompareSkips (skip_check.h), pressure_probe --skips' too.
+std::string UmlSkipsProblem(std::string_view expected, const SkipReport &seen,
+                            std::vector<std::string> *notes = nullptr);
+
 class UmlVerdict;
 
 // Why a boot failed: UmlVerdict::CutFailureReason for one the host cut
@@ -287,6 +298,11 @@ class UmlVerdict {
   // own clock (UmlBootLogsDifference compares them across boots).
   const std::vector<std::string> &TimeLog() const { return time_log_; }
 
+  // The checks the guest said it skipped ("TEST NAME SKIP (reason)" or
+  // gtest's "[  SKIPPED ] Suite.Test"), in order: UmlSkipsProblem judges
+  // them over all the boots.
+  const SkipReport &Skips() const { return skips_; }
+
   // The first "LLVM Profile Error" line, "" for none: a coverage profile the
   // guest could not write (its root tmpfs full), which fails a coverage run.
   const std::string &LostProfile() const { return lost_profile_; }
@@ -314,6 +330,8 @@ class UmlVerdict {
   std::string StartFailureReason() const;
   // The part of Feed that only CutFailureReason reads.
   void FeedCutLine(std::string_view line);
+  // The part of Feed that only Skips reads.
+  void FeedSkipLine(std::string_view line);
   // The part of Feed that only LostProfile reads.
   void FeedCoverageLine(std::string_view line);
 
@@ -327,6 +345,7 @@ class UmlVerdict {
   std::string first_gtest_failure_;
   bool armed_ = false;
   std::vector<std::string> time_log_;
+  SkipReport skips_;
   bool saw_passed_ = false;
   bool saw_failed_ = false;
   int boots_ = 0;

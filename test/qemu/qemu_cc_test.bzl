@@ -599,4 +599,6 @@ def qemu_cc_test(
             request_log = time_travel_request_log,
             cov_objects = [":" + bin_name] + dcfs_label + cov_objects,
             modules = modules_archive,
+            expected_skips = expected_skips,
+            expected_skips_asan = expected_skips_asan,
         )

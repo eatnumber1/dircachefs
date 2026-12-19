@@ -5322,6 +5322,45 @@ cc_test(
     ],
 )
 
+# Fixtures of expected_skips_args_test: a target with a QEMU run and a UML
+# twin, each with a non-empty list and an ASan add-on, so that the test reads
+# that the twin is given the QEMU target's list. Manual: nothing runs them.
+qemu_cc_test(
+    name = "expected_skips_fixture_cc_test",
+    size = "small",
+    srcs = ["guest/test_filter_test.cc"],
+    expected_skips = {
+        "alpha": "the fixture's reason",
+        "beta": "may pass: the fixture's other reason",
+    },
+    expected_skips_asan = {"gamma": "the fixture's ASan reason"},
+    tags = ["manual"],
+    uml = True,
+    deps = [
+        "//dcfs:proc_file",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_test(
+    name = "expected_skips_fixture_test",
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "128M"),
+    ],
+    expected_skips = {
+        "alpha": "the fixture's reason",
+        "beta": "may pass: the fixture's other reason",
+    },
+    expected_skips_asan = {"gamma": "the fixture's ASan reason"},
+    guest_script = "guest/mount_dcfs.sh",
+    size = "small",
+    tags = ["manual"],
+    uml = True,
+)
+
 # What the guest targets are given as --expected-skips, from their rules
 # (args is a select, which str shows whole).
 cc_test(
@@ -5332,6 +5371,11 @@ cc_test(
     env = {
         "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4"]["args"]).replace("$", "$$"),
         "ARGS_MEMORY": str(existing_rules()["memory_test_ext4"]["args"]).replace("$", "$$"),
+        "ARGS_UML": str(existing_rules()["time_travel_disk_clock_test_uml"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_CC": str(existing_rules()["expected_skips_fixture_cc_test"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_CC_UML": str(existing_rules()["expected_skips_fixture_cc_test_uml"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_SH": str(existing_rules()["expected_skips_fixture_test"]["args"]).replace("$", "$$"),
+        "ARGS_FIXTURE_SH_UML": str(existing_rules()["expected_skips_fixture_test_uml"]["args"]).replace("$", "$$"),
         "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs"]["args"]).replace("$", "$$"),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -8235,6 +8279,18 @@ cc_library(
     ],
 )
 
+# Which checks a guest skipped and whether its target lists them: the one rule
+# of pressure_probe --skips (run-qemu.sh) and of uml_verdict (uml_runner).
+cc_library(
+    name = "skip_check",
+    srcs = ["skip_check.cc"],
+    hdrs = ["skip_check.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
 cc_binary(
     name = "pressure_probe",
@@ -8242,6 +8298,7 @@ cc_binary(
     deps = [
         ":environment",
         ":gtest_filter_word",
+        ":skip_check",
         ":sysrq_dump",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
@@ -8274,6 +8331,7 @@ cc_library(
         ":cut_boot",
         ":gtest_filter_word",
         ":request_schedule",
+        ":skip_check",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -8551,6 +8609,7 @@ cc_library(
     visibility = ["//tools:__pkg__"],
     deps = [
         ":cut_boot",
+        ":skip_check",
         ":uml_boot_marker",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
@@ -9075,6 +9134,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cut_boot",
+        ":skip_check",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

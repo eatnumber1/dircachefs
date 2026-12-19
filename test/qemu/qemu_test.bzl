@@ -275,7 +275,9 @@ def uml_test_target(
         sanitizers = False,
         env = {},
         cov_objects = [],
-        modules = None):
+        modules = None,
+        expected_skips = {},
+        expected_skips_asan = {}):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -330,7 +332,20 @@ def uml_test_target(
             which holds no file (modules.bzl): the UML guest has none to
             load, and the archive's name is how tools/test_needs_test.cc
             reads the modules the test needs.
+        expected_skips: the checks that may skip, each with its reason: the
+            QEMU target's, as it passes them (expected_skips_select). The
+            runner's --expected-skips= is always passed, and a run whose
+            skipped checks, over all its boots, are not exactly these fails.
+        expected_skips_asan: more expected skips under the ASan build only.
     """
+    refusal = expected_skips_refusal(
+        "uml_test_target",
+        label_name,
+        expected_skips,
+        expected_skips_asan,
+    )
+    if refusal:
+        fail(refusal)
     disk_args = [
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
         for d in disks
@@ -418,7 +433,7 @@ def uml_test_target(
                 "--provides-ext",
                 "$(rootpath //test/qemu:uml_ext_provides.txt)",
             ] if time_travel == "ext" else []
-        ) + uml_time_travel_args(
+        ) + expected_skips_select(expected_skips, expected_skips_asan) + uml_time_travel_args(
             time_travel,
             boots,
             "$(rootpath //test/qemu:uml_time_travel_host)",
@@ -880,6 +895,8 @@ def qemu_test(
             sanitizers = uml_sanitizers,
             cov_objects = cov_objects,
             modules = modules_archive,
+            expected_skips = expected_skips,
+            expected_skips_asan = expected_skips_asan,
         )
     if not targets["qemu"]:
         return

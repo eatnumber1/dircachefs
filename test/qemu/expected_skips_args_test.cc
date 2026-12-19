@@ -7,13 +7,17 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/strings/match.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
 namespace {
+
+using ::testing::ElementsAre;
 
 TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
   std::string ext4 = TestEnvironmentValue("ARGS_EXT4");
@@ -51,6 +55,46 @@ TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=\""),
             "Label(\"//conditions:default\")")
       << memory;
+}
+
+// A UML target always has the flag, as a QEMU one does, so that uml_runner
+// holds its guest to a list (empty here) and a skip cannot pass unseen.
+TEST(ExpectedSkipsArgsTest, AUmlTargetAlwaysPassesTheFlag) {
+  std::string uml = TestEnvironmentValue("ARGS_UML");
+  EXPECT_TRUE(absl::StrContains(uml, "\"--expected-skips=\"")) << uml;
+}
+
+// The `--expected-skips=` arguments of `args`, in order: the ASan branch of the
+// select, then the default.
+std::vector<std::string> SkipsFlags(const std::string &args) {
+  std::vector<std::string> flags;
+  constexpr std::string_view flag = "\"--expected-skips=";
+  for (size_t at = args.find(flag); at != std::string::npos;
+       at = args.find(flag, at + 1)) {
+    flags.push_back(args.substr(at, args.find('"', at + 1) + 1 - at));
+  }
+  return flags;
+}
+
+// A UML twin is held to its QEMU target's list, plain and under ASan.
+void ExpectTwinHasTheSameSkips(const std::string &qemu,
+                               const std::string &uml) {
+  EXPECT_THAT(SkipsFlags(qemu),
+              ElementsAre("\"--expected-skips=alpha,?beta,gamma\"",
+                          "\"--expected-skips=alpha,?beta\""))
+      << qemu;
+  EXPECT_EQ(SkipsFlags(uml), SkipsFlags(qemu)) << uml;
+  EXPECT_EQ(LabelOf(uml, "gamma"), "Label(\"//test/qemu:asan_build\")") << uml;
+}
+
+TEST(ExpectedSkipsArgsTest, ACcTestsUmlTwinHasItsQemuTargetsSkips) {
+  ExpectTwinHasTheSameSkips(TestEnvironmentValue("ARGS_FIXTURE_CC"),
+                            TestEnvironmentValue("ARGS_FIXTURE_CC_UML"));
+}
+
+TEST(ExpectedSkipsArgsTest, AShellTestsUmlTwinHasItsQemuTargetsSkips) {
+  ExpectTwinHasTheSameSkips(TestEnvironmentValue("ARGS_FIXTURE_SH"),
+                            TestEnvironmentValue("ARGS_FIXTURE_SH_UML"));
 }
 
 }  // namespace

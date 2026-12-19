@@ -49,6 +49,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
@@ -60,6 +61,7 @@
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/gtest_filter_word.h"
 #include "test/qemu/request_schedule.h"
+#include "test/qemu/skip_check.h"
 #include "test/qemu/uml_images.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -145,6 +147,9 @@ struct Options {
   // the host's request lines (CompareRequests).
   std::string boots = "1";
   int boot_count = 1;
+  // --expected-skips=A,B, as run-qemu.sh's: the checks the guest may skip
+  // ("?A" may also not), none if absent (UmlSkipsProblem).
+  std::string expected_skips;
   // --seed: the kernel's dcfs_seed= (hexadecimal), which makes the guest's
   // randomness a function of it. --unseeded: the guest takes the host's, and
   // its boots must then differ (uml_seed = None).
@@ -304,6 +309,11 @@ bool ParseArguments(const std::vector<std::string> &arguments,
   for (std::size_t index = 1; index < arguments.size(); ++index) {
     const std::string &argument = arguments[index];
     if (TakeSwitch(options, arguments, &index)) continue;
+    std::string_view flag = argument;
+    if (absl::ConsumePrefix(&flag, "--expected-skips=")) {
+      options->expected_skips = std::string(flag);
+      continue;
+    }
     std::string *value = OptionValue(options, argument);
     if (value == nullptr) {
       positional.push_back(argument);
@@ -915,7 +925,7 @@ std::optional<std::string> RunBoot(
     const Options &options, const Environment &environment, bool noisy,
     const std::string &work, const std::string &directory, int boot,
     const std::string *cut_images, std::vector<std::string> *time_log,
-    std::vector<std::string> *requests, bool *cut) {
+    std::vector<std::string> *requests, bool *cut, dcfs::SkipReport *skips) {
   absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
   if (!made.ok() && !absl::IsAlreadyExists(made)) {
     Fail(absl::StrCat("cannot make ", directory, ": ", made.ToString()));
@@ -954,6 +964,7 @@ std::optional<std::string> RunBoot(
                              options.time_travel_ext ? directory : "");
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();
+  skips->insert(skips->end(), verdict.Skips().begin(), verdict.Skips().end());
   std::optional<int> host_status;
   if (host.has_value()) {
     host_status = FinishHost(&*host);
@@ -990,6 +1001,23 @@ std::string BootsProblem(
   return dcfs::UmlBootsDifference(requests, logs, CompareRequests(options));
 }
 
+// What fails a run whose boots each passed: skipped checks that are not the
+// target's expected_skips (over all the boots), else BootsProblem. A may-pass
+// name that did not skip is said.
+std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
+                       const std::vector<bool> &cuts,
+                       const std::vector<std::vector<std::string>> &logs,
+                       const std::vector<std::vector<std::string>> &requests) {
+  std::vector<std::string> notes;
+  std::string skipped =
+      dcfs::UmlSkipsProblem(options.expected_skips, skips, &notes);
+  absl::c_for_each(notes, [](const std::string &note) {
+    std::printf("uml_runner: %s\n", note.c_str());
+  });
+  if (!skipped.empty()) return skipped;
+  return BootsProblem(options, cuts, logs, requests);
+}
+
 // Boots the guest `options.boot_count` times and prints the verdict; the
 // process's exit status. One boot runs in `work`; several each in a directory
 // of their own under it, so that no boot sees another's disk or sockets. The
@@ -1002,6 +1030,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
   std::vector<std::vector<std::string>> time_logs;
   std::vector<std::vector<std::string>> requests;
   std::vector<bool> cuts;
+  dcfs::SkipReport skips;  // over all the boots
   std::string cut_directory;
   for (int boot = 1; boot <= options.boot_count; ++boot) {
     std::string directory =
@@ -1012,7 +1041,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     std::optional<std::string> reason =
         RunBoot(options, environment, noisy, work, directory, boot,
                 cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
-                &time_logs.back(), &requests.back(), &cut);
+                &time_logs.back(), &requests.back(), &cut, &skips);
     if (!reason.has_value()) return 2;
     if (!reason->empty()) {
       std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
@@ -1021,7 +1050,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     cuts.push_back(cut);
     cut_directory = directory;
   }
-  std::string problem = BootsProblem(options, cuts, time_logs, requests);
+  std::string problem = RunProblem(options, skips, cuts, time_logs, requests);
   if (!problem.empty()) {
     std::printf("== RESULT: FAIL (%s) ==\n", problem.c_str());
     return 1;

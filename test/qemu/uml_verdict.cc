@@ -33,6 +33,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "test/qemu/cut_boot.h"
+#include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
 
 namespace dcfs {
@@ -560,6 +561,16 @@ std::vector<std::string> UmlTimeTravelHostArguments(
   return argv;
 }
 
+std::string UmlSkipsProblem(std::string_view expected, const SkipReport &seen,
+                            std::vector<std::string> *notes) {
+  // Not sharded: the runner boots the whole test, every case of it.
+  SkipComparison comparison = CompareSkips(false, expected, seen, {});
+  if (notes != nullptr) *notes = std::move(comparison.notes);
+  if (comparison.problems.empty()) return "";
+  return absl::StrCat("skipped checks differ from expected_skips: ",
+                      absl::StrJoin(comparison.problems, "; "));
+}
+
 std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
                                   bool unseeded, int boots) {
   if (!time_travel_ext && !seed.empty()) {
@@ -637,6 +648,13 @@ void UmlVerdict::Feed(std::string_view line) {
     invariant_ = std::string(line);
   }
   FeedCoverageLine(line);
+  FeedSkipLine(line);
+}
+
+void UmlVerdict::FeedSkipLine(std::string_view line) {
+  if (std::optional<SkippedName> skipped = SkippedCheck(PlainLine(line))) {
+    skips_.push_back(*std::move(skipped));
+  }
 }
 
 void UmlVerdict::FeedCoverageLine(std::string_view line) {
