@@ -41,6 +41,7 @@ MAIN_DEPS = [
     ":mount_dcfs",
     ":mount_options",
     ":mounts_below",
+    ":mountpoints",
     ":proc_file",
     ":proc_status",
     ":remount",
@@ -1855,6 +1856,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:cost_counter",
     "//dcfs/testonly:invariant_checker",
     "//dcfs/testonly:observers",
+    "//dcfs/testonly:phase1_order_log",
     "//dcfs/testonly:thread_at_fsuid",
     "//dcfs/testonly:trace_recorder",
     "@absl//absl/algorithm:container",
@@ -1910,6 +1912,8 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # FUSE_DEV_IOC_BACKING_OPEN reaches it.
     "-Wl,--wrap=ioctl",
     "-Wl,--wrap=fuse_passthrough_close",
+    # The order in which dcfs lets go of descriptors (CloseRecorder).
+    "-Wl,--wrap=close",
     # The credential switch's setgroups, setfsuid and setfsgid
     # (CredentialFault).
     "-Wl,--wrap=" + SETGROUPS,
@@ -2715,6 +2719,31 @@ cc_library(
     ],
 )
 
+# dcfs.mountpoints at the start: what the backing has at each name, and what
+# the cache then forgets (main.cc).
+cc_library(
+    name = "mountpoints",
+    srcs = ["mountpoints.cc"],
+    hdrs = ["mountpoints.h"],
+    deps = [
+      ":backing",
+      ":backing_syscalls",
+      ":context",
+      ":escape",
+      ":file_handle",
+      ":metadata_cache",
+      ":mount_dcfs",
+      ":status",
+      ":syscalls",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_builder",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+    ],
+)
+
 qemu_cc_test(
     name = "metadata_cache_test",
     size = "small",
@@ -2726,10 +2755,13 @@ qemu_cc_test(
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
+      ":mountpoints",
       ":ret_check",
       ":sqlite",
       ":subvolume",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:phase1_order_log",
+      "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/random",
       "@absl//absl/status",

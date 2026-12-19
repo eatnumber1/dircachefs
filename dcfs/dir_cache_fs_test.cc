@@ -82,6 +82,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -155,6 +156,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/phase1_order_log.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "dcfs/testonly/wrapper_calls.h"
@@ -167,6 +169,37 @@
 
 namespace dcfs {
 namespace {
+
+// Where __wrap_close appends the backing inode of each descriptor it closes,
+// while a CloseRecorder lives (null: nothing is recorded).
+std::vector<ino_t> *&ClosedInodes() {
+  static std::vector<ino_t> *recorded = nullptr;
+  return recorded;
+}
+
+// Records, while it lives, the backing inodes of the descriptors the process
+// closes, in order: how a test sees the order in which dcfs lets go of the
+// descriptors a table holds.
+class CloseRecorder {
+ public:
+  CloseRecorder() { ClosedInodes() = &inodes; }
+  CloseRecorder(const CloseRecorder &) = delete;
+  CloseRecorder &operator=(const CloseRecorder &) = delete;
+  CloseRecorder(CloseRecorder &&) = delete;
+  CloseRecorder &operator=(CloseRecorder &&) = delete;
+  ~CloseRecorder() { ClosedInodes() = nullptr; }
+
+  // The closed inodes that are among `of`, in the order they were closed.
+  std::vector<ino_t> Among(const std::vector<ino_t> &of) const {
+    std::vector<ino_t> among;
+    for (ino_t closed : inodes) {
+      if (absl::c_linear_search(of, closed)) among.push_back(closed);
+    }
+    return among;
+  }
+
+  std::vector<ino_t> inodes;
+};
 
 // The errnos the next open_by_handle_at calls fail with, one per call, in
 // order (0: that call is not failed).
@@ -581,6 +614,26 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
     return -1;
   }
   return fake.next_id++;
+}
+int __real_close(int fd);
+int __wrap_close(int fd) {
+  // Not counted: Fired() sets up the counters' shared page, which closes a
+  // descriptor, so counting here recurses into the first call's setup.
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm("__dcfs_wrapper_calls_close"){
+          dcfs::WrapperScope::kOptional,
+          "every test closes descriptors; the counter is not read"};
+  if (std::vector<ino_t> *recorded = dcfs::ClosedInodes();
+      recorded != nullptr) {
+    // A borrowed descriptor: the number this hook is called with.
+    dcfs::BorrowedFd borrowed(fd);
+    if (absl::StatusOr<struct stat> st = dcfs::BackingFstat(borrowed.get());
+        st.ok()) {
+      recorded->push_back(st->st_ino);
+    }
+  }
+  return __real_close(fd);
 }
 int __real_fuse_passthrough_close(fuse_req_t req, int backing_id);
 int __wrap_fuse_passthrough_close(fuse_req_t req, int backing_id) {
@@ -1021,6 +1074,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -8266,6 +8320,86 @@ TEST_F(SweepTest, ADroppedRowOfAnotherSubvolumeMakesTheSweepLook) {
       << "one pin was reopened: the one with no row";
 }
 
+// The sweep checks the pins one inode after the other, not in a hash
+// table's order (which an absl hash seeds with an address): each check is a
+// row read and a reopen of the pin's handle, here failing with EIO so that
+// the log names each pin as it is checked. Twelve stubs, a hash order equal
+// to the inode order by chance is one in 12!.
+TEST_F(SweepTest, ASweepChecksThePinsInInodeOrder) {
+  constexpr int kStubs = 12;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (int i = 0; i < kStubs; ++i) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+                               Path(absl::StrFormat("d/mp%02d", i)), 0755),
+                IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  for (int i = 0; i < kStubs; ++i) {
+    FakeSubvolume(absl::StrFormat("d/mp%02d", i));  // Before d's listing.
+  }
+  std::vector<InodeId> stubs;
+  for (int i = 0; i < kStubs; ++i) {
+    auto [lookup, entry] = Lookup(d, absl::StrFormat("mp%02d", i));
+    ASSERT_EQ(lookup.error, 0);
+    stubs.push_back(static_cast<InodeId>(entry.nodeid));
+  }
+  absl::c_sort(stubs);
+  for (InodeId stub : stubs) Forget(stub, 1);
+  ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
+  OpenByHandleFailures().assign(kStubs, EIO);
+  AllLogCapture log;
+  clock_.AdvanceTime(ctx_.writeback.period);
+  Tick();
+  std::vector<InodeId> in_log_order;
+  for (const auto &[severity, line] : log.lines) {
+    for (InodeId stub : stubs) {
+      if (absl::StrContains(
+              line, absl::StrCat("could not check the pin of subvolume "
+                                 "nodeid ",
+                                 static_cast<uint64_t>(stub), " with"))) {
+        in_log_order.push_back(stub);
+      }
+    }
+  }
+  EXPECT_THAT(in_log_order, ElementsAreArray(stubs)) << log.Dump();
+  OpenByHandleFailures().clear();
+}
+
+// DESTROY lets go of the pins in inode order (the descriptors of the
+// subvolumes' roots; the last close of a deleted subvolume's frees it).
+TEST_F(SweepTest, DestroyClosesThePinsInInodeOrder) {
+  constexpr int kStubs = 12;  // As ASweepChecksThePinsInInodeOrder.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (int i = 0; i < kStubs; ++i) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+                               Path(absl::StrFormat("d/mp%02d", i)), 0755),
+                IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  for (int i = 0; i < kStubs; ++i) {
+    FakeSubvolume(absl::StrFormat("d/mp%02d", i));  // Before d's listing.
+  }
+  std::vector<std::pair<InodeId, ino_t>> stubs;
+  for (int i = 0; i < kStubs; ++i) {
+    std::string name = absl::StrFormat("mp%02d", i);
+    auto [lookup, entry] = Lookup(d, name);
+    ASSERT_EQ(lookup.error, 0);
+    absl::StatusOr<struct stat> st =
+        BackingFstatat(DirFd::Cwd(), Path("d/" + name));
+    ASSERT_THAT(st, IsOk());
+    stubs.emplace_back(static_cast<InodeId>(entry.nodeid), st->st_ino);
+  }
+  absl::c_sort(stubs);
+  std::vector<ino_t> expected;
+  expected.reserve(stubs.size());
+  for (const auto &[id, ino] : stubs) expected.push_back(ino);
+  CloseRecorder recorder;
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_THAT(recorder.Among(expected), ElementsAreArray(expected));
+}
+
 // A pin whose reopen fails other than with ESTALE says nothing of its
 // subvolume: it stays, and the failure is logged.
 TEST_F(SweepTest, ASweepKeepsAPinItCannotCheck) {
@@ -11425,6 +11559,191 @@ TEST_F(AdoptionScanTest, DestroyEndsTheAdoptedOpensClosedByThen) {
   se_ = nullptr;
   EXPECT_FALSE(fs_->WritersLeft());
   for (InodeId id : ids) EXPECT_FALSE(fs_->bookkeeping().IsAdopted(id));
+}
+
+// --- The order of the cache database's writes does not depend on a hash ---
+//
+// Abseil seeds its hash tables with the address of a static, so the iteration
+// order of an absl::flat_hash_* changes with the binary's layout and with
+// ASLR. Where the daemon walks such a table and each step writes the cache
+// database or calls the backing filesystem, the walk is in inode order
+// instead. Each test below makes thirty inodes (a hash order equal to the
+// inode order by chance is one in 30!) and reads the order in which the
+// phase 1 rows are written (testonly/phase1_order_log.h).
+
+class IoOrderTest : public AdoptionScanTest {
+ protected:
+  static constexpr int kFiles = 30;
+
+  // Makes the files "f00" .. "f29" on the backing, and after Start, looks
+  // each up: their inodes with their names, in ascending order of the
+  // inodes (not that of their names).
+  void MakeFilesNamed(std::vector<std::pair<InodeId, std::string>> &files) {
+    std::vector<std::string> names;
+    names.reserve(kFiles);
+    for (int i = 0; i < kFiles; ++i) {
+      names.push_back(absl::StrFormat("f%02d", i));
+      WriteFile(Path(names.back()));
+    }
+    Start();
+    for (const std::string &name : names) {
+      auto [lookup, entry] = Lookup(kRootInode, name);
+      ASSERT_EQ(lookup.error, 0);
+      files.emplace_back(static_cast<InodeId>(entry.nodeid), name);
+    }
+    absl::c_sort(files);
+  }
+
+  // As MakeFilesNamed: the names, and the inodes in ascending order.
+  void MakeFiles(std::vector<std::string> &names, std::vector<InodeId> &ids) {
+    std::vector<std::pair<InodeId, std::string>> files;
+    ASSERT_NO_FATAL_FAILURE(MakeFilesNamed(files));
+    for (const auto &[id, name] : files) {
+      ids.push_back(id);
+      names.push_back(name);
+    }
+  }
+
+  // The backing inode of the file `rel`.
+  ino_t BackingIno(std::string_view rel) {
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
+    EXPECT_THAT(st, IsOk());
+    return st.ok() ? st->st_ino : 0;
+  }
+};
+
+// DESTROY ends the writes of the files still open for writing one inode
+// after the other: each is a phase 1 and a backing statx.
+TEST_F(IoOrderTest, DestroyEndsTheWritesOfOpenFilesInInodeOrder) {
+  std::vector<std::string> names;
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
+  for (InodeId id : std::views::reverse(ids)) {
+    ASSERT_EQ(Open(id, O_WRONLY).first.error, 0);
+  }
+  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
+  EXPECT_THAT(touched, ElementsAreArray(ids));
+}
+
+// DESTROY reconciles the written files the kernel still held (it sends no
+// FORGETs at unmount) in inode order.
+TEST_F(IoOrderTest, DestroyReconcilesWrittenFilesInInodeOrder) {
+  std::vector<std::string> names;
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
+  for (InodeId id : std::views::reverse(ids)) {
+    auto [open, fh] = Open(id, O_RDWR);
+    ASSERT_EQ(open.error, 0);
+    ASSERT_EQ(Release(id, fh).error, 0);
+  }
+  for (const std::string &name : names) AppendToFile(Path(name), "stored");
+  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
+  EXPECT_THAT(touched, ElementsAreArray(ids));
+}
+
+// Adopting a dead mount's writable opens: each is a phase 1, a watch of its
+// inode, and the watch descriptor's number follows the order.
+TEST_F(IoOrderTest, AdoptTakesTheOpensInInodeOrder) {
+  std::vector<std::string> names;
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
+  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  std::vector<InodeId> adopted;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
+  EXPECT_THAT(touched, ElementsAreArray(ids));
+}
+
+// DESTROY ends the adopted opens a dead mount still holds in inode order.
+TEST_F(IoOrderTest, DestroyEndsTheAdoptedOpensInInodeOrder) {
+  std::vector<std::string> names;
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
+  std::vector<InodeId> adopted;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
+  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
+  EXPECT_THAT(touched, ElementsAreArray(ids));
+}
+
+// The adopted opens a scan finds closed end in inode order (each ends its
+// watch, and says so in the log).
+TEST_F(IoOrderTest, AdoptedOpensThatClosedEndInInodeOrder) {
+  std::vector<std::string> names;
+  std::vector<InodeId> ids;
+  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
+  std::vector<InodeId> adopted;
+  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
+  gated_proc_.Set(FakeProc{});
+  for (const std::string &name : std::views::reverse(names)) {
+    ASSERT_THAT(CloseAWriter(name), IsOk());
+  }
+  AllLogCapture log;
+  int begun = gated_proc_.Begun();
+  fs_->OnAdoptedCloses();
+  gated_proc_.AwaitBegun(begun + 1);
+  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
+  std::vector<InodeId> in_log_order;
+  for (const auto &[severity, line] : log.lines) {
+    for (InodeId id : ids) {
+      if (absl::StrContains(line, absl::StrCat("the last writable open of "
+                                               "inode ",
+                                               id, " that"))) {
+        in_log_order.push_back(id);
+      }
+    }
+  }
+  EXPECT_THAT(in_log_order, ElementsAreArray(ids)) << log.Dump();
+}
+
+// The last close of an unlinked file evicts it, and that is the backing
+// filesystem's metadata I/O: dcfs lets go of the descriptors the kernel's
+// nodeids pinned (removed objects, below) and of its open files in inode
+// order. The descriptors' backing inodes are read from the closes
+// (CloseRecorder).
+
+// DESTROY lets go of the removed objects the kernel still held in inode
+// order. Each file is replaced by another under its name after its lookup, so
+// that its object has no row and its record holds the descriptor.
+TEST_F(IoOrderTest, DestroyClosesTheRemovedObjectsInInodeOrder) {
+  for (int i = 0; i < kFiles; ++i) WriteFile(Path(absl::StrFormat("g%02d", i)));
+  std::vector<std::pair<InodeId, std::string>> files;
+  ASSERT_NO_FATAL_FAILURE(MakeFilesNamed(files));
+  std::vector<ino_t> expected;
+  expected.reserve(files.size());
+  for (const auto &[id, name] : files) {
+    expected.push_back(BackingIno(name));
+    std::string other = "g" + name.substr(1);
+    ASSERT_EQ(Rename(kRootInode, other, kRootInode, name).error, 0);
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(id));
+  }
+  CloseRecorder recorder;
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_THAT(recorder.Among(expected), ElementsAreArray(expected));
+}
+
+// The daemon's destruction lets go of the open files' descriptors in inode
+// order (DirCacheFS::~DirCacheFS).
+TEST_F(IoOrderTest, DestructionClosesTheOpenFilesInInodeOrder) {
+  std::vector<std::pair<InodeId, std::string>> files;
+  ASSERT_NO_FATAL_FAILURE(MakeFilesNamed(files));
+  std::vector<ino_t> expected;
+  for (const auto &[id, name] : std::views::reverse(files)) {
+    ASSERT_EQ(Open(id, O_RDONLY).first.error, 0);
+  }
+  expected.reserve(files.size());
+  for (const auto &[id, name] : files) expected.push_back(BackingIno(name));
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  CloseRecorder recorder;
+  fs_.reset();
+  EXPECT_THAT(recorder.Among(expected), ElementsAreArray(expected));
 }
 
 // DESTROY with a file open for writing whose phase 1 there cannot be

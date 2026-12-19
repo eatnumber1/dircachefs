@@ -10,11 +10,12 @@
 //dcfs:device_id
 //dcfs:file_handle
 
-# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id
+# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the dcfs.mountpoints directories of the source's root
 //dcfs:main
 //dcfs:main_static
 //dcfs:main_static_hold
 //dcfs:main_static_traced
+//dcfs:mountpoints
 //dcfs:mounts_below
 
 # the mount.dcfs wrapper (step 15.2): remount mounts, the startup channel reads the daemon's report, fsck (step 15.5) opens the cache database to lock and delete it (the umount helper's fusectl directory uses syscalls.h's by-path calls, which have no Backing* twin: 25.9b)

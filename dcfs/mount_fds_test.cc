@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/log/check.h"
@@ -81,6 +82,33 @@ TEST(MountFdsTest, EraseNotPresentIsNoop) {
   DeviceId id = MakeId(4);
   fds.Erase(id);
   EXPECT_EQ(fds.size(), 0u);
+}
+
+// Fds() is the order the syncfs calls of a sync point go in, so it is the
+// order of the DeviceIds (their uuid bytes, then the subvolume id), not that
+// of a hash table, which an absl hash seeds with an address. Thirty ids
+// inserted from the highest down: a hash order equal to the id order by
+// chance is one in 30!.
+TEST(MountFdsTest, FdsAreInDeviceIdOrder) {
+  constexpr int kMounts = 30;
+  MountFds fds;
+  std::vector<std::string> path_of_id(kMounts);
+  std::vector<FileDescriptor> opened;
+  for (int i = 0; i < kMounts; ++i) {
+    opened.push_back(OpenPlaceholderFd());
+    path_of_id[i] = ProcFdPath(opened.back());
+  }
+  for (int i = kMounts - 1; i >= 0; --i) {
+    ASSERT_THAT(
+        fds.Insert(MakeId(static_cast<uint8_t>(i), static_cast<uint64_t>(i)),
+                   std::move(opened[i])),
+        IsOk());
+  }
+  std::vector<std::string> in_order;
+  for (const FileDescriptor *fd : fds.Fds()) {
+    in_order.push_back(ProcFdPath(*fd));
+  }
+  EXPECT_EQ(in_order, path_of_id);
 }
 
 }  // namespace

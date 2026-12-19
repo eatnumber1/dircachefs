@@ -10,12 +10,14 @@
 #include <ctime>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
@@ -23,16 +25,19 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mountpoints.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/phase1_order_log.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -46,6 +51,7 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
@@ -396,6 +402,62 @@ TEST_F(MetadataCacheTest, ForgetBelowForgetsOnlyWhatIsBelow) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file.id)));
   // Nothing left below: a second pass forgets nothing.
   EXPECT_THAT(ForgetBelow(ctx_, snapraid), IsOkAndHolds(0));
+}
+
+// The mountpoints' rows are noted in the order of their names, not of a hash
+// table's (which an absl hash seeds with an address, so the cache database's
+// writes would follow ASLR): each name forgets what is cached below it. Twelve
+// names found in no order, the rows below them made in the reverse order of
+// the names, so that the order of the forgotten inodes is that of the names
+// only if the walk is.
+TEST_F(MetadataCacheTest, MountpointsAreNotedInNameOrder) {
+  constexpr int kMountpoints = 12;
+  constexpr int kStride = 5;  // Coprime to kMountpoints: every name once.
+  constexpr uint64_t kFirstIno = 100;
+  std::vector<std::string> names;
+  names.reserve(kMountpoints);
+  for (int i = 0; i < kMountpoints; ++i) {
+    names.push_back(absl::StrFormat("mp%02d", i));
+  }
+  std::vector<std::pair<std::string, InodeId>> child_of_name;
+  child_of_name.reserve(kMountpoints);
+  uint64_t ino = kFirstIno;
+  for (const std::string &name : std::views::reverse(names)) {
+    ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, name, ino++));
+    ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(ino++));
+    ASSERT_THAT(LinkDentry(ctx_, dir, "below", file.id), IsOk());
+    ctx_.mountpoints.names.insert(name);
+    child_of_name.emplace_back(name, file.id);
+  }
+  absl::c_sort(child_of_name);
+  MountpointsOnBacking found;
+  for (int i = 0; i < kMountpoints; ++i) {
+    // Neither in name order nor in the order of the rows.
+    found[names[(i * kStride) % kMountpoints]] = std::nullopt;
+  }
+  ASSERT_EQ(found.size(), names.size());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TABLE forgotten "
+                       "(n INTEGER PRIMARY KEY, inode INTEGER NOT NULL)"),
+              IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER forgotten_rows AFTER DELETE ON "
+                       "main.inodes BEGIN INSERT INTO forgotten (inode) "
+                       "VALUES (OLD.id); END"),
+              IsOk());
+
+  ASSERT_THAT(NoteMountpointsInCache(ctx_, found), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(sqlite3::Statement * rows,
+                       db_.Prepared("SELECT inode FROM forgotten ORDER BY n"));
+  std::vector<InodeId> in_order;
+  ASSERT_THAT(rows->ForEachRow([&](sqlite3::Statement &row) {
+    in_order.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }),
+              IsOk());
+  std::vector<InodeId> expected;
+  expected.reserve(child_of_name.size());
+  for (const auto &[name, child] : child_of_name) expected.push_back(child);
+  EXPECT_THAT(in_order, ElementsAreArray(expected));
 }
 
 // The start finds a mountpoint's row by the backing directory's identity,
@@ -2794,6 +2856,29 @@ TEST_F(MetadataCacheTest, MarkDirtyIsNotDurableAndClearDirtyKeeps) {
   ASSERT_THAT(SyncClear(), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(::testing::IsEmpty()));
   EXPECT_FALSE(ctx_.dirty.any);
+}
+
+// The kept rows a sync point puts back are written in inode order, not in
+// the order of a hash set (which an absl hash seeds with an address, so a
+// change of the binary's layout would reorder the cache database's writes).
+// Thirty inodes, kept as a list from the highest down: a hash order equal to
+// the inode order by chance is one in 30!.
+TEST_F(MetadataCacheTest, ClearDirtyPutsBackTheKeptRowsInInodeOrder) {
+  // chosen: thirty inodes, so that a hash order equal to the inode order by
+  // chance is one in 30!.
+  constexpr uint64_t kFirstIno = 100;
+  constexpr uint64_t kInodes = 30;
+  std::vector<InodeId> ids;
+  for (uint64_t ino = kFirstIno; ino < kFirstIno + kInodes; ++ino) {
+    ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(ino));
+    ids.push_back(made.id);
+  }
+  ASSERT_THAT(SyncClear(), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  std::vector<InodeId> keep(ids.rbegin(), ids.rend());
+  ASSERT_THAT(SyncClear(keep), IsOk());
+  EXPECT_THAT(Phase1Order(db_), IsOkAndHolds(ElementsAreArray(ids)));
 }
 
 // formal/ finding sync_during_mutation: a sync point clears only the rows

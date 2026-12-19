@@ -85,15 +85,20 @@ if [ "$DCFS_NOISY" = 0 ]; then
   # write_test failed because no FORGET or LOOKUP followed, and at 0 the counts
   # are zero (quiet_kernel_test checks that drop_caches still works).
   set_sysctl vfs_cache_pressure 100
-  # kernel.randomize_va_space is left at the kernel's default (2). dcfs is PIE
-  # and no behavior of it depends on an address, with one observable exception:
-  # Abseil seeds its hash tables with the address of a static, so ASLR changes
-  # the iteration order of the absl::flat_hash_* members of DirCacheFS. Two
-  # places iterate them (DirCacheFS::Destroy, the order in which the written
-  # files still held at unmount are reconciled; MountFds::Fds), so the order of
-  # those backing syscalls can differ between runs; no test asserts it, and the
-  # result of each is the same. Setting it to 0 would remove even that; left as
-  # it is so that the guests keep the daemon's production layout.
+  # kernel.randomize_va_space is left at the kernel's default (2), so that the
+  # guests keep the daemon's production layout. Abseil seeds its hash tables
+  # with the address of a static, so ASLR changes the iteration order of an
+  # absl::flat_hash_*; dcfs does not let that order reach its I/O: the walks
+  # that write the cache database or call the backing filesystem (Destroy,
+  # Adopt, EndUnheld, SweepPins, the closes of the descriptors its tables
+  # hold, ClearDirty's put-back, the syncfs of MountFds, the mountpoints'
+  # names, LogOpenFlags) are in key order. dcfs/dir_cache_fs_test.cc
+  # (IoOrderTest, SweepTest.ASweepChecksThePinsInInodeOrder,
+  # SweepTest.DestroyClosesThePinsInInodeOrder), dcfs/metadata_cache_test.cc
+  # (ClearDirtyPutsBackTheKeptRowsInInodeOrder, MountpointsAreNotedInNameOrder),
+  # dcfs/mount_fds_test.cc (FdsAreInDeviceIdOrder) and
+  # dcfs/log_open_flags_test.cc (NamesComeInTheOrderOfTheirFlagValues) fail
+  # on a walk in hash order.
 fi
 
 # Populate any device nodes devtmpfs didn't create on its own.

@@ -34,6 +34,23 @@ cc_library(
     ],
 )
 
+# The order in which a cache connection writes the rows a mutation's phase 1
+# writes (dirty, xattrs and inodes), read from temp triggers
+# (phase1_order_log.h): what a test of "which inode first" observes without a
+# hook in dcfs.
+cc_library(
+    name = "phase1_order_log",
+    hdrs = ["phase1_order_log.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:sqlite",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # A backing descriptor for a test whose descriptor another call made
 # (backing_adopt.h). testonly, so no shipped target can depend on it:
 # tools/style_matchers/backing_access.query relies on that.
