@@ -2295,6 +2295,8 @@ IDENT = [
     )
     for suffix, timeout in {
         "": "moderate",
+        # Row F1632: a LINK of a removed object whose record fails.
+        "_relink": "moderate",
         "_oob": "moderate",
         "_power": "moderate",
         "_btime": "moderate",
@@ -2408,6 +2410,12 @@ IDENT_KNOWN_BUGS = {
     # S5a's review: a snapshot placeholder's generation fixed at 1.
     "ident_placeholder_fixed_generation": "Invariant HandlesResolveToTheirObject is violated",
     "ident_tree_limit_at_subbase": "Invariant NodeidKindsDisjoint is violated",
+    # Row F1632: a resolve that makes an object a removed record holds a new
+    # row and nodeid.
+    "ident_relink_unrecorded_new_row": "Invariant OneObjectOneNodeid is violated",
+    # ... and the last FORGET of its removed record, which leaves no row for
+    # the nodeid an NFS handle names.
+    "ident_relink_unrecorded_evict_drops": "Invariant ServedWhileLive is violated",
 }
 
 [
@@ -2428,6 +2436,8 @@ IDENT_KNOWN_BUGS = {
 IDENT_LIMITATIONS = {
     "ident_wipe": "Invariant ServedWhileLive is violated",
     "ident_power_loss": "Invariant ServedWhileLive is violated",
+    # Row F1632: a crash after a LINK whose record failed.
+    "ident_relink_crash": "Invariant ServedWhileLive is violated",
     "ident_no_generations": "Invariant ReuseDetected is violated",
     "ident_target_out_of_band": "Invariant NoBadInode is violated",
     "ident_target_uncached_nodeid": "Invariant HeldResolvesToItsObject is violated",

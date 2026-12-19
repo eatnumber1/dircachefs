@@ -85,7 +85,8 @@
 (* (NodeidKindsDisjoint); SOURCE's own mount stays busy while dcfs runs    *)
 (* (SourceBusyWhileServing); no handle decodes to a subvolume outside     *)
 (* SOURCE or inside a stub (OnlySourceDecoded); dcfs never removes or     *)
-(* moves a name the host has a mount on (HostMountsKept).                 *)
+(* moves a name the host has a mount on (HostMountsKept); no two nodeids   *)
+(* the kernel holds stand for one live object (OneObjectOneNodeid).        *)
 (*                                                                         *)
 (* Abstractions:                                                           *)
 (*  - One directory, names Names; objects Objs. Each file has a fixed     *)
@@ -215,9 +216,19 @@ CONSTANTS
                        \* placeholder, not a random one),
                        \* "tree_limit_at_subbase" (tree ids refused only
                        \* from SubBase, 2^63, not PlaceBase - SubBase)
+                       \* and, not a subvolume's, row F1632's
+                       \* "relink_unrecorded_new_row" (a resolve that
+                       \* finds an object a removed record holds makes it
+                       \* a new row and nodeid, as before the row) and
+                       \* "relink_unrecorded_evict_drops" (the last FORGET
+                       \* of a record whose object has a name again drops
+                       \* it with no row, as before the row)
     Unassume,          \* assumptions taken back, by name:
                        \* "tree_reuse_while_up" (treeSeen),
-                       \* "zero_uuid_later" (ZeroFirstOnTree)
+                       \* "zero_uuid_later" (ZeroFirstOnTree),
+                       \* "relink_record_fails" (a LINK's record may fail
+                       \* after its linkat: RelinkUnrecorded; no other
+                       \* record of the model fails)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
@@ -724,16 +735,31 @@ Freed(bs) ==
 
 FileRowIds(rs) == {r \in Ids : rs[r].ex}
 
+\* The row ReinstateInode gives back to a removed record's nodeid, for x
+\* seen as i, with the nodeid's generation g: the birth time the probe saw.
+ReinstatedRow(x, i, g) ==
+    [FileRow(x, i, g) EXCEPT
+       !.bt = Written(0, i, "reinstate_raw" \in BtimeBugs, TRUE)]
+
+\* The nodeids whose removed record holds the object at inode number ino
+\* (DirCacheFS::RemovedRecords::Holding). Its descriptor pins the object,
+\* so no other live object has that number (Create, OobCreate): the
+\* number alone is the object.
+HeldAt(ino) == {k \in Ids : rec[k] # None /\ InoOf[rec[k]] = ino}
+
 \* UpsertInode over rows rs, for an object seen as i (ghost x):
-\* [rows, nextId, mints, id], and ok FALSE if a bound stops it.
+\* [rows, nextId, mints, id, rec], and ok FALSE if a bound stops it. With
+\* no row matching, an object a removed record holds gets its row back
+\* under the record's nodeid, and the record goes, as Relink's would (row
+\* F1632; "relink_unrecorded_new_row" puts back a new row and nodeid).
 Upsert(rs, i, x) ==
     IF Target
     THEN LET r == i.ino IN
          IF rs[r].ex /\ UpsertMatch(rs[r], i)
          THEN [ok |-> TRUE, rows |-> rs, nextId |-> nextId, mints |-> mints,
-               id |-> r]
+               id |-> r, rec |-> rec]
          ELSE [ok |-> TRUE, rows |-> [rs EXCEPT ![r] = FileRow(x, i, i.hgen)],
-               nextId |-> nextId, mints |-> mints, id |-> r]
+               nextId |-> nextId, mints |-> mints, id |-> r, rec |-> rec]
     ELSE LET m == {r \in FileRowIds(rs) : UpsertMatch(rs[r], i)}
              stale == {r \in FileRowIds(rs) : rs[r].ino = i.ino} \ m
              kept == [k \in Ids |-> IF k \in stale THEN NoRow ELSE rs[k]]
@@ -748,14 +774,21 @@ Upsert(rs, i, x) ==
                   rows |-> [rs EXCEPT ![e].bt =
                               Written(@, i, "upsert_raw" \in BtimeBugs,
                                       "upsert_overwrite" \in BtimeBugs)],
-                  nextId |-> nextId, mints |-> mints, id |-> e]
+                  nextId |-> nextId, mints |-> mints, id |-> e, rec |-> rec]
+            ELSE IF HeldAt(i.ino) # {}
+                    /\ "relink_unrecorded_new_row" \notin SubvolBugs
+            THEN LET k == CHOOSE k \in HeldAt(i.ino) : TRUE IN
+                 [ok |-> TRUE,
+                  rows |-> [kept EXCEPT ![k] = ReinstatedRow(x, i, kin[k].gen)],
+                  nextId |-> nextId, mints |-> mints, id |-> k,
+                  rec |-> [rec EXCEPT ![k] = None]]
             ELSE [ok |-> r \in RowIds /\ (BugGenFromId \/ mints < MaxMints),
                   rows |-> IF r \in RowIds
                            THEN [kept EXCEPT ![r] = FileRow(x, i, g)]
                            ELSE kept,
                   nextId |-> Max({nextId, r + 1}),
                   mints |-> IF BugGenFromId THEN mints ELSE mints + 1,
-                  id |-> r]
+                  id |-> r, rec |-> rec]
 
 \* A resolve of a name that found x, seen as i: its row is found or made,
 \* and its nodeid handed out (LookupOrPopulate, ResolveName, EntryFor,
@@ -764,6 +797,7 @@ Record(i, x) ==
     LET u == Upsert(rows, i, x) IN
     /\ u.ok
     /\ rows' = u.rows /\ nextId' = u.nextId /\ mints' = u.mints
+    /\ rec' = u.rec
     /\ Reply(u.id, u.rows[u.id].fgen, x)
 
 \* A phase 1 marking rows R dirty: a durable commit (kSync) unless every
@@ -797,7 +831,7 @@ Lookup(n) ==
          /\ cmpSplit' = (cmpSplit \/ \E r \in FileRowIds(rows) :
                                         rows[r].ino = i.ino
                                         /\ ListingSplit(rows[r], i))
-    /\ UNCHANGED <<bName, bState, dirty, dur, rec, nfs, probe, run,
+    /\ UNCHANGED <<bName, bState, dirty, dur, nfs, probe, run,
                    clean, countVars>>
 
 \* LOOKUP of a subvolume at n (row F1346): nodeid and generation derived
@@ -858,7 +892,7 @@ Create(n) ==
          /\ bName' = [bName EXCEPT ![n] = o]
          /\ bState' = [bState EXCEPT ![o] = "alive"]
          /\ \E i \in Seen(o) : Record(i, o)
-    /\ UNCHANGED <<dirty, dur, rec, nfs, probe, run, clean,
+    /\ UNCHANGED <<dirty, dur, nfs, probe, run, clean,
                    countVars>>
 
 \* UNLINK (RMDIR) of n: phase 1 marks its row dirty; the syscall; a removed
@@ -971,24 +1005,38 @@ Refresh(r) ==
     /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
-\* LINK of the object a removed record holds (rec[r], still alive) to a
-\* free name n (LinkRemoved, RecordRelinked, ReinstateInode): its
+\* Whether x has a name in the directory.
+Named(x) == \E n \in Names : bName[n] = x
+
+\* LINK of the object a removed record holds (rec[r], still alive, and
+\* with no name: the model has no hard links, and Unlink takes an object's
+\* only name) to a free name n (LinkRemoved, RecordRelinked,
+\* ReinstateInode): its
 \* row comes back with the nodeid's generation and the birth time a statx
 \* of the held descriptor saw, and the removed record goes.
 Relink(r, n) ==
     /\ Up /\ Idle /\ Answering /\ rec[r] # None /\ bState[rec[r]] = "alive"
-    /\ ~rows[r].ex /\ bName[n] = None
+    /\ ~rows[r].ex /\ bName[n] = None /\ ~Named(rec[r])
     /\ \E i \in Seen(rec[r]) :
-         rows' = [rows EXCEPT
-                   ![r] = [FileRow(rec[r], i, kin[r].gen) EXCEPT
-                             !.bt = Written(0, i,
-                                            "reinstate_raw" \in BtimeBugs,
-                                            TRUE)]]
+         rows' = [rows EXCEPT ![r] = ReinstatedRow(rec[r], i, kin[r].gen)]
     /\ bName' = [bName EXCEPT ![n] = rec[r]]
     /\ rec' = [rec EXCEPT ![r] = None]
     /\ MarkDirty({r})
     /\ UNCHANGED <<bState, nextId, kin, nfs, mints, probe, run,
                    clean, countVars, badMade>>
+
+\* The same LINK whose record fails after the linkat (RecordRelinked's
+\* statx, probe or transaction; row F1632): the name holds the object,
+\* the reply hands out r (whose inode the kernel holds already, with its
+\* generation), and r keeps its removed record and no row. A later
+\* resolve of n finds no row of the object: Upsert gives r its row back.
+RelinkUnrecorded(r, n) ==
+    /\ "relink_record_fails" \in Unassume
+    /\ Up /\ Idle /\ Answering /\ rec[r] # None /\ bState[rec[r]] = "alive"
+    /\ ~rows[r].ex /\ bName[n] = None /\ ~Named(rec[r])
+    /\ bName' = [bName EXCEPT ![n] = rec[r]]
+    /\ UNCHANGED <<bState, rows, nextId, dirty, dur, rec, kin, nfs, mints,
+                   probe, run, clean, countVars, badMade>>
 
 \* The NFS client gets a handle of an inode the kernel holds
 \* (fuse_encode_fh: its nodeid and generation).
@@ -999,13 +1047,38 @@ NfsTake(r) ==
     /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    mints, probe, run, clean, countVars, badMade>>
 
+\* The rows once the kernel lets go of every nodeid (DESTROY: Destroy's
+\* ForgetRecord of each removed record, before FinishRun's sync point):
+\* Evict's, for every record at once. The probe sees the object whole
+\* (IdentOf): the configurations with a failing LINK record have no
+\* BtimeMayDrop.
+LetGo ==
+    [r \in Ids |->
+       IF /\ rec[r] # None /\ Named(rec[r]) /\ Answering
+          /\ "relink_unrecorded_evict_drops" \notin SubvolBugs
+       THEN ReinstatedRow(rec[r], IdentOf(rec[r]), kin[r].gen)
+       ELSE rows[r]]
+
 \* The kernel evicts its inode for r (the last FORGET): a removed record
-\* for it goes.
+\* for it goes. One whose object a LINK named again without recording it
+\* (RelinkUnrecorded; DirCacheFS::RemovedRecords' `named`) first gives r
+\* its row back from a probe of the record's descriptor, dirty, as
+\* RecordRelinked would have (row F1632: RecordNamedRemoved), so that a
+\* handle of r still reaches the object; not while the server is out (the
+\* probe fails, and the row stays gone), nor with
+\* "relink_unrecorded_evict_drops".
 Evict(r) ==
     /\ Up /\ kin[r].held
     /\ kin' = [kin EXCEPT ![r] = NoK]
     /\ rec' = IF r \in Ids THEN [rec EXCEPT ![r] = None] ELSE rec
-    /\ UNCHANGED <<bName, rows, nextId, dirty, dur, nfs, mints,
+    /\ IF /\ r \in Ids /\ rec[r] # None /\ Named(rec[r]) /\ Answering
+          /\ "relink_unrecorded_evict_drops" \notin SubvolBugs
+       THEN /\ \E i \in Seen(rec[r]) :
+                 rows' = [rows EXCEPT
+                            ![r] = ReinstatedRow(rec[r], i, kin[r].gen)]
+            /\ MarkDirty({r})
+       ELSE UNCHANGED <<rows, dirty, dur>>
+    /\ UNCHANGED <<bName, nextId, nfs, mints,
                    probe, run, clean, countVars, badMade>>
     /\ Freed(bState)
 
@@ -1050,16 +1123,16 @@ ProbeRead ==
        IN IF x \notin Files
           THEN \* The name vanished (ENOENT): nothing is recorded.
                /\ probe' = NoProbe
-               /\ UNCHANGED <<rows, nextId, mints, kin, badMade>>
+               /\ UNCHANGED <<rows, nextId, mints, kin, badMade, rec>>
           ELSE IF probe.step = 1
           THEN /\ probe' = [p EXCEPT !.step = 2]
-               /\ UNCHANGED <<rows, nextId, mints, kin, badMade>>
+               /\ UNCHANGED <<rows, nextId, mints, kin, badMade, rec>>
           ELSE /\ probe' = NoProbe
                /\ Record([ino |-> p.ino, hino |-> p.hino,
                                    hgen |-> p.hgen, hep |-> hep,
                                    gen |-> p.gen, bt |-> p.bt,
                                    raw |-> p.raw], probe.st)
-    /\ UNCHANGED <<bName, bState, dirty, dur, rec, nfs, run, clean,
+    /\ UNCHANGED <<bName, bState, dirty, dur, nfs, run, clean,
                    countVars>>
 
 -----------------------------------------------------------------------------
@@ -1254,9 +1327,11 @@ PowerLoss ==
 Stop ==
     /\ Up /\ Idle
     /\ Reset /\ clean' = TRUE /\ dirty' = {}
-    /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
+    /\ rows' = LetGo
+    /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}, !.rows = LetGo]
+              ELSE dur
     /\ bName' = bName /\ Freed(bState)
-    /\ UNCHANGED <<rows, nextId, nfs, mints, countVars, badMade>>
+    /\ UNCHANGED <<nextId, nfs, mints, countVars, badMade>>
 
 \* The cache database is deleted while dcfs is stopped.
 Wipe ==
@@ -1464,7 +1539,7 @@ Next ==
     \/ /\ \/ \E n \in Names : SubLookup(n) \/ Create(n) \/ ProbeStat(n)
           \/ \E r \in AllIds : NfsTake(r) \/ Evict(r)
           \/ \E r \in Ids : Access(r) \/ Refresh(r)
-          \/ \E r \in Ids, n \in Names : Relink(r, n)
+          \/ \E r \in Ids, n \in Names : Relink(r, n) \/ RelinkUnrecorded(r, n)
           \/ \E h \in nfs \cup Forged : DotLookup(h)
           \/ ProbeRead \/ Sync \/ Persist
        /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld,
@@ -1633,5 +1708,14 @@ OnlySourceDecoded ==
 \* (10) The host's mounts below SOURCE stay where the host put them: no
 \* request of dcfs's removes or moves a name the host has a mount on.
 HostMountsKept == ~hostMntMoved
+
+\* (11) One live object, one nodeid (row F1632): no two nodeids the kernel
+\* holds stand for one object that still exists. Two would be two kernel
+\* inodes for one backing file, whose cached attributes and pages, and
+\* dcfs's own per-nodeid state, would diverge.
+OneObjectOneNodeid ==
+    \A r1, r2 \in Ids :
+      r1 # r2 /\ kin[r1].held /\ kin[r2].held /\ Live(kin[r1].obj)
+        => kin[r1].obj # kin[r2].obj
 
 =============================================================================

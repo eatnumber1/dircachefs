@@ -47,6 +47,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_target_net_test": "small",  # 9,945
     "ident_target_test": "default",  # 255,351
     "ident_test": "small",  # 14,361
+    "ident_relink_test": "small",  # 9,922
     "interrupt_reach_A_sys_test": "small",  # 329
     "interrupt_reach_C_sys_test": "small",  # 121
     "interrupt_reach_FC_sys_test": "small",  # 187
@@ -116,6 +117,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_decode_own_subvolume_test": "small",  # 3
     "known_bug_ident_placeholder_fixed_generation_test": "small",  # 133
     "known_bug_ident_tree_limit_at_subbase_test": "small",  # 2
+    "known_bug_ident_relink_unrecorded_new_row_test": "small",  # 120
+    "known_bug_ident_relink_unrecorded_evict_drops_test": "small",  # 373
     "known_bug_ident_files_subvols_wrap_test": "small",  # 57
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
     "known_bug_ident_net_forget_on_error_test": "small",  # 990
@@ -242,6 +245,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437
     "limitation_ident_wipe_test": "small",  # 1,057
+    "limitation_ident_relink_crash_test": "small",  # 1,337
     "limitation_idle_journal_abort_test": "small",  # 137
     "limitation_litmus_create_ext4_test": "small",  # 1,801
     "limitation_litmus_create_metaprefix_test": "small",  # 1,255
