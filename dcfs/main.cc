@@ -777,12 +777,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       value.ok()) {
     int64_t seconds = 0;
     if (absl::SimpleAtoi(*value, &seconds) && seconds > 0) {
-      ctx.dirty.atime_expiry = absl::Seconds(seconds);
+      ctx.writeback.atime_expiry = absl::Seconds(seconds);
     }
   } else {
     LOG(WARNING) << "vm.dirtytime_expire_seconds: " << value.status()
                  << "; atime-only dirty rows drive a sync point after "
-                 << absl::FormatDuration(ctx.dirty.atime_expiry);
+                 << absl::FormatDuration(ctx.writeback.atime_expiry);
   }
 
   ASSIGN_OR_RETURN(auto mountpoints_on_backing,

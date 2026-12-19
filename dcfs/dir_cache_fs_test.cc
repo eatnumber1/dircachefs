@@ -1162,9 +1162,16 @@ class GatedProc final : public ProcReader {
   mutable bool on_holders_thread_ ABSL_GUARDED_BY(mu_) = false;
 };
 
+// A period no test lasts (DirCacheFSTest).
+constexpr int64_t kNoPeriodHours = 24;
+constexpr absl::Duration kNoPeriodInATest = absl::Hours(kNoPeriodHours);
+
 class DirCacheFSTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    // No periodic sync point in the middle of a test (a test may set
+    // ctx_.writeback after this, as the kernel's settings would).
+    ctx_.writeback.period = kNoPeriodInATest;
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     std::string templ = absl::StrCat(tmpdir, "/dcfs_XXXXXX");
@@ -2056,13 +2063,11 @@ class DirCacheFSTest : public ::testing::Test {
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
   Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
   // What Start() makes the DirCacheFS with (a test may change it first).
-  // No periodic sync point in the middle of a test; held descriptors
-  // (written_) up to a fixed cap, not the default derived from the test
-  // process's descriptor limit (0 at the usual 1024).
+  // Held descriptors (written_) up to a fixed cap, not the default derived
+  // from the test process's descriptor limit (0 at the usual 1024).
   // The mount options are main.cc's for a plain command line, which
   // Start() gives libfuse too, and /proc is opened as main.cc opens it.
   DirCacheFS::Options options_{
-      .sync_interval = absl::Hours(24),
       .max_held_fds = 64,
       .mount_options = BuildMountOptions({}).value().options,
       .proc_dir = ProcDir::Open().value()};
@@ -5233,9 +5238,14 @@ TEST_F(ReaddirWorkTest, ThousandEntriesPlusAreLinearToo) {
 
 class ClockTest : public DirCacheFSTest {
  protected:
-  ClockTest() {
+  // The kernel's default period, and an expiry of zero, so that every
+  // dirty row drives the periodic sync point (the tests of the expiry set
+  // their own).
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
     ctx_.clock = &clock_;
-    options_.sync_interval = absl::Seconds(5);
+    ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
+                      .expiry = absl::ZeroDuration()};
   }
 
   // An empty request, at which the periodic sync point is considered.
@@ -6828,7 +6838,7 @@ TEST_F(ClockTest, AMutationOfAnOpenFileDrivesOneSyncPoint) {
 // older than the kernel's dirtytime expiry (by then it writes the access
 // times back anyway).
 TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
-  ctx_.dirty.atime_expiry = absl::Seconds(30);
+  ctx_.writeback.atime_expiry = absl::Seconds(30);
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -6851,6 +6861,235 @@ TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   EXPECT_EQ(syncs, 1) << "past it";
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
   SyncfsHook() = {};
+}
+
+// Counts the sync points' syncfs calls while it observes (SyncfsStarting).
+class SyncfsCount : public ProtocolEvents {
+ public:
+  void SyncfsStarting(Context & /*ctx*/) override { ++count; }
+  int count = 0;
+};
+
+// The kernel's default expiry, and a period the kernel's settings may change
+// to (ClockTest's own is the kernel's default, 5 s).
+constexpr absl::Duration kExpiry = WritebackSettings::kKernelExpiry;
+constexpr int64_t kChangedPeriodSeconds = 60;
+constexpr absl::Duration kChangedPeriod = absl::Seconds(kChangedPeriodSeconds);
+
+// docs/rules/design/dirty-row-no-sooner.md: a mutation's dirty row drives
+// no syncfs before the kernel's own writeback would write its state back
+// (vm.dirty_expire_centisecs); the periodic sync point runs every period
+// meanwhile, with its durable point and no syncfs (formal/durability.tla's
+// NoEarlySyncfs).
+TEST_F(ClockTest, AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry) {
+  ctx_.writeback.expiry = kExpiry;
+  absl::Duration period = ctx_.writeback.period;
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  auto [mkdir, d] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(mkdir.error, 0);
+  counter_.Reset();
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "a period, within the expiry";
+  EXPECT_EQ(counter_.counts().cache_durable_points, 1)
+      << "the periodic sync point ran, its durable point too";
+  clock_.AdvanceTime(kExpiry - period - absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "a second within the expiry";
+  EXPECT_THAT(Dirty(), Contains(d));
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "past it";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// With the kernel's periodic writeback off (vm.dirty_writeback_centisecs =
+// 0), dcfs runs no periodic sync point either (russ, 2026-12-18: "No
+// periodic sync"): no durable point for commits alone, however long; a
+// mutation's row still drives a sync point once past the expiry
+// (formal/durability.tla's NoPeriodicPointAtZero).
+TEST_F(ClockTest, APeriodOfZeroRunsNoPeriodicSyncPoint) {
+  ctx_.writeback = {.period = absl::ZeroDuration(), .expiry = kExpiry};
+  WriteFile(Path("f"));
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);  // A fill.
+  counter_.Reset();
+  clock_.AdvanceTime(absl::Hours(1));
+  Tick();
+  EXPECT_EQ(counter_.counts().cache_durable_points, 0)
+      << "no periodic durable point";
+
+  auto [mkdir, d] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(mkdir.error, 0);
+  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "within the expiry";
+  clock_.AdvanceTime(absl::Seconds(1));
+  counter_.Reset();
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "at the expiry";
+  EXPECT_EQ(counter_.counts().cache_durable_points, 1)
+      << "the row's sync point makes the cache durable too";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// With no period, a sync point whose syncfs failed is not run again at the
+// next request: the row is still past its expiry, but the next attempt
+// waits an expiry after this one.
+TEST_F(ClockTest, APeriodOfZeroDoesNotRepeatAFailedSyncAtEveryRequest) {
+  ctx_.writeback = {.period = absl::ZeroDuration(), .expiry = kExpiry};
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat source,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  FsyncFailsFor() = source.st_ino;
+  clock_.AdvanceTime(kExpiry);
+  Tick();
+  ASSERT_EQ(syncs.count, 1);
+  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
+  clock_.AdvanceTime(kExpiry - absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "not again within an expiry of the failed one";
+  FsyncFailsFor() = 0;
+  clock_.AdvanceTime(absl::Seconds(1));
+  Tick();
+  EXPECT_EQ(syncs.count, 2) << "an expiry after it";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// The expiry counts from the oldest row (Context::dirty.any_since): a row
+// added later does not hold back an older one's syncfs.
+TEST_F(ClockTest, TheOldestRowsAgeDrivesTheSyncfs) {
+  ctx_.writeback.expiry = kExpiry;
+  absl::Duration period = ctx_.writeback.period;
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ASSERT_EQ(Mkdir(kRootInode, "a").first.error, 0);
+  clock_.AdvanceTime(kExpiry - period - period);
+  Tick();
+  ASSERT_EQ(Mkdir(kRootInode, "b").first.error, 0);
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(syncs.count, 0) << "the older row within the expiry";
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "the older row at the expiry, the younger not";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// With a period, a syncfs that failed is tried again at the next period:
+// the rows keep their age, so they are due still.
+TEST_F(ClockTest, AFailedSyncfsIsTriedAgainAPeriodLater) {
+  ctx_.writeback.expiry = kExpiry;
+  absl::Duration period = ctx_.writeback.period;
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat source,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  FsyncFailsFor() = source.st_ino;
+  clock_.AdvanceTime(kExpiry);
+  Tick();
+  ASSERT_EQ(syncs.count, 1);
+  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
+  FsyncFailsFor() = 0;
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(syncs.count, 2) << "a period later";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// With no period and an expiry of zero, a sync point whose syncfs failed is
+// not run again at every request, where the expiry no longer spaces them:
+// the next waits for a new dirty row.
+TEST_F(ClockTest, AFailedSyncfsWithNoPeriodAndNoExpiryWaitsForANewRow) {
+  ctx_.writeback = {.period = absl::ZeroDuration(),
+                    .expiry = absl::ZeroDuration()};
+  Start();
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat source,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  FsyncFailsFor() = source.st_ino;
+  Tick();
+  ASSERT_EQ(syncs.count, 1);
+  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
+  Tick();
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "not again without a new row";
+  FsyncFailsFor() = 0;
+  ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
+  Tick();
+  EXPECT_EQ(syncs.count, 2) << "again after one";
+  EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// A row added while a failed syncfs ran (what a cold open's mark does, atime
+// only, under coroutines: here without a request, which would run a sync
+// point of its own) is a new row: with no period and no expiry, the next
+// request tries again.
+TEST_F(ClockTest, ARowAddedDuringAFailedSyncfsCountsAsNew) {
+  ctx_.writeback = {.period = absl::ZeroDuration(),
+                    .expiry = absl::ZeroDuration()};
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  ctx_.syncfs_fails_if_stopped = false;  // The source's fsync follows.
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat source,
+                       BackingFstatat(DirFd::Cwd(), source_));
+  FsyncFailsFor() = source.st_ino;
+  SyncfsHook() = [this, f] {
+    EXPECT_THAT(MarkAtimeDirty(ctx_, f, GuardTouch::kNone), IsOk());
+  };
+  Tick();
+  ASSERT_EQ(syncs.count, 1);
+  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the sync point failed";
+  FsyncFailsFor() = 0;
+  Tick();
+  EXPECT_EQ(syncs.count, 2) << "the row is new";
+}
+
+// The period is the one ctx_.writeback holds when the request starts: a
+// change (WritebackWatch, on the kernel's IN_MODIFY) moves the next
+// periodic sync point.
+TEST_F(ClockTest, ThePeriodicSyncPointFollowsAChangedPeriod) {
+  WriteFile(Path("f"));
+  Start();
+  absl::Duration period = ctx_.writeback.period;
+  clock_.AdvanceTime(period);
+  Tick();  // A sync point now: the start's commits durable.
+  ctx_.writeback.period = kChangedPeriod;
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);  // A fill.
+  counter_.Reset();
+  clock_.AdvanceTime(period);
+  Tick();
+  EXPECT_EQ(counter_.counts().cache_durable_points, 0)
+      << "the old period has passed, the new one has not";
+  clock_.AdvanceTime(kChangedPeriod - period);
+  Tick();
+  EXPECT_EQ(counter_.counts().cache_durable_points, 1) << "the new one has";
 }
 
 // Step 23.8 (review): a cold open during a sync point's syncfs adds a row
@@ -7917,12 +8156,12 @@ TEST_F(ClockTest, ASweepDropsTheUnlistedPinOfADeletedSubvolume) {
   ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub).status()))
       << "its row went with its parent's";
 
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base + 1) << "a live subvolume's pin stays";
 
   OpenByHandleFailures() = {ESTALE};
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base) << "a deleted one's goes";
 }
@@ -7964,7 +8203,7 @@ TEST_F(SweepTest, ASweepWithNoRowDroppedLooksAtNoPin) {
   ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub_).status()));
   OpenByHandleFailures() = {EIO};
   AllLogCapture log;
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base_ + 1);
   EXPECT_THAT(OpenByHandleFailures(), ::testing::SizeIs(1))
@@ -7991,7 +8230,7 @@ TEST_F(SweepTest, ASettledSweepRecordsTheCounter) {
 
   // The first sweep: the first stub's row is gone and it is deleted.
   OpenByHandleFailures() = {ESTALE};
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   ASSERT_EQ(OpenFdCount(), base_ + 1) << "the deleted subvolume's pin went";
   ASSERT_THAT(OpenByHandleFailures(), ::testing::IsEmpty());
@@ -8000,7 +8239,7 @@ TEST_F(SweepTest, ASettledSweepRecordsTheCounter) {
   ASSERT_THAT(db_.Exec("DROP TRIGGER subvolumes_dropped"), IsOk());
   ASSERT_THAT(DeleteInode(ctx_, d2), IsOk());
   OpenByHandleFailures() = {EIO};
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base_ + 1);
   EXPECT_THAT(OpenByHandleFailures(), ::testing::SizeIs(1))
@@ -8019,7 +8258,7 @@ TEST_F(SweepTest, ADroppedRowOfAnotherSubvolumeMakesTheSweepLook) {
   ASSERT_EQ(Lookup(kRootInode, "live").first.error, 0);
   ASSERT_EQ(OpenFdCount(), base_ + 2);
   OpenByHandleFailures() = {ESTALE};
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base_ + 1)
       << "the deleted subvolume's pin went, the listed one's stayed";
@@ -8034,7 +8273,7 @@ TEST_F(SweepTest, ASweepKeepsAPinItCannotCheck) {
   ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub_).status()));
   OpenByHandleFailures() = {EIO};
   AllLogCapture log;
-  clock_.AdvanceTime(options_.sync_interval);
+  clock_.AdvanceTime(ctx_.writeback.period);
   Tick();
   EXPECT_EQ(OpenFdCount(), base_ + 1) << "the pin stays";
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not check the pin"),

@@ -317,7 +317,10 @@ TEST(SessionLoopDrainTest, AnEmptyDeviceAtTheLoopsReadIsNoError) {
 
 // A request the drain read ahead is served before the loop waits again: the
 // device no longer holds it, so a poll would not report it, and would wait
-// for the next message. Fails if Run polls first.
+// for the next message. Fails if Run waits on the device first. A readable
+// extra is served before it, as before a request the poll sees (a change of
+// the kernel's writeback settings, read before the request is decided):
+// fails if Run serves the queued request without looking at the extras.
 TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
   Script script;
   constexpr uint64_t kFirst = kInitUnique + 1;
@@ -328,9 +331,10 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
               absl_testing::IsOk());
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kReadAhead));
   // The first statfs's drain read the second ahead; its reply follows the
-  // first's with no poll between them.
-  EXPECT_THAT(script.events, ElementsAre("poll", "init", "write", "on_init",
-                                         "poll", "write", "write", "poll"));
+  // first's with no wait between them, only the extra served.
+  EXPECT_THAT(script.events,
+              ElementsAre("poll", "init", "write", "on_init", "poll", "write",
+                          "poll", "write", "poll"));
 }
 
 // A device whose status flags cannot be set stops the loop with fcntl's errno,

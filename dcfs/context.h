@@ -31,9 +31,11 @@ struct DirtyState {
   // Whether the dirty table may hold a row that is not atime_only (a
   // mutation's). Conservatively true until startup recovery or a sync point
   // has emptied it; lets the periodic sync (DirCacheFS::MaybeSyncNow)
-  // skip idle periods without a query per request. Only these rows make a
-  // sync point run (step 23.8): an atime_only row waits for one that runs
-  // for another reason, for the clean shutdown's, or for recovery.
+  // skip idle periods without a query per request. These rows drive a sync
+  // point's syncfs once the oldest is older than the kernel's expiry
+  // (any_since, WritebackSettings::expiry); an atime_only row once older
+  // than the dirtytime expiry (step 23.8), or with one that runs for another
+  // reason, the clean shutdown's, or recovery.
   bool any = true;
   // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
   // conservative: a clean shutdown needs both false.
@@ -43,13 +45,13 @@ struct DirtyState {
   // ClearDirty takes its fast path only if none was made since its
   // BeginSync (a cold open's or a fill's insert advances no fill guard).
   uint64_t inserts = 0;
-  // How old an atime-only row may grow before it drives a sync point after
-  // all: the kernel's dirtytime expiry (/proc/sys/vm/dirtytime_expire_seconds,
-  // read at startup), after which it writes access times back anyway.
-  absl::Duration atime_expiry = absl::Hours(12);
-  // When the oldest atime-only row may have been added (InfiniteFuture: none
-  // since a sync point or recovery left none): with atime_expiry, when they
-  // drive a sync point (DirCacheFS::MaybeSyncNow).
+  // When the oldest mutation's row (`any`) may have been added
+  // (InfiniteFuture: none since a sync point or recovery left none): with
+  // WritebackSettings::expiry, when they drive a sync point
+  // (DirCacheFS::SyncDue; formal/durability.tla's `age`).
+  absl::Time any_since = absl::InfiniteFuture();
+  // Likewise for the oldest atime-only row, with
+  // WritebackSettings::atime_expiry.
   absl::Time atime_since = absl::InfiniteFuture();
   // Inodes whose dirty row is known to be durable: committed with
   // sqlite3::Durability::kSync since the table was last cleared. A phase 1
@@ -57,6 +59,30 @@ struct DirtyState {
   // recovery will treat all of their cached state as unknown anyway (see
   // BeginMutation).
   absl::flat_hash_set<int64_t> durable;
+};
+
+// The kernel's writeback settings, which dcfs's sync points follow
+// (docs/rules/design/dirty-row-no-sooner.md; formal/durability.tla's
+// seenPeriod and seenExpiry): read from /proc/sys/vm at startup and again
+// whenever one changes (WritebackWatch, in backing.h). The defaults are the
+// kernel's (Linux v7.3-rc7), what a Context nothing has initialised has.
+struct WritebackSettings {
+  // vm.dirty_writeback_centisecs, how often the kernel's flusher writes back
+  // what has expired (dirty_writeback_interval, mm/page-writeback.c:102): the
+  // periodic sync point's period. Zero turns the kernel's periodic writeback
+  // off (fs/fs-writeback.c:wb_check_old_data_flush), and dcfs's periodic
+  // sync point with it (russ, 2026-12-18: "No periodic sync").
+  absl::Duration period = absl::Seconds(5);
+  // vm.dirty_expire_centisecs, how old dirty data grows before the flusher
+  // writes it back (dirty_expire_interval, mm/page-writeback.c:109): how old
+  // a mutation's dirty row grows before it drives a syncfs.
+  absl::Duration expiry = absl::Seconds(30);
+  // vm.dirtytime_expire_seconds, how long the kernel keeps a lazytime
+  // access time in memory (dirtytime_expire_interval,
+  // fs/fs-writeback.c:64): how old an atime-only row grows before it drives
+  // a syncfs (step 23.8). Infinite for 0, which turns that writeback off
+  // (dirtytime_interval_handler cancels it, fs/fs-writeback.c:2653).
+  absl::Duration atime_expiry = absl::Hours(12);
 };
 
 // In-memory bookkeeping that keeps a cache fill (a population: reading the
@@ -167,6 +193,8 @@ struct Context {
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;
   FillGuards fills;
+  // What the sync points follow (DirCacheFS::MaybeSyncNow, SyncDue).
+  WritebackSettings writeback;
   // The device of the source filesystem, as cache_state.source_device_id
   // holds it: read once by InitRoot, which refuses a cache whose
   // stored device is another. Nothing changes the stored value while the

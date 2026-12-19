@@ -1630,6 +1630,19 @@ void RegisterMutation(Context &ctx, std::span<const InodeId> ids,
 
 }  // namespace
 
+namespace {
+
+// A mutation's row is in the dirty table: Context::dirty.any, and the
+// oldest such row's time if there was none.
+void NoteMutationRow(Context &ctx) {
+  ctx.dirty.any = true;
+  if (ctx.dirty.any_since == absl::InfiniteFuture()) {
+    ctx.dirty.any_since = ctx.clock->TimeNow();
+  }
+}
+
+}  // namespace
+
 absl::Status MarkAtimeDirty(Context &ctx, InodeId id, GuardTouch touch) {
   // A mutation's row stays one (its reason is the stronger).
   RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id).status());
@@ -1826,7 +1839,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
       },
       known ? sqlite3::Durability::kNormal : sqlite3::Durability::kSync);
   RETURN_IF_ERROR(committed);
-  ctx.dirty.any = true;
+  NoteMutationRow(ctx);
   if (!known) ctx.dirty.durable.insert(ids.begin(), ids.end());
   Mutation mutation(&ctx);
   RegisterMutation(ctx, ids, mutation.ids_);
@@ -1957,7 +1970,7 @@ absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
 
 absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids) {
   RETURN_IF_ERROR(ctx.db.Transaction([&] { return InsertDirty(ctx, ids); }));
-  ctx.dirty.any = true;
+  NoteMutationRow(ctx);
   return absl::OkStatus();
 }
 
@@ -2022,6 +2035,16 @@ absl::StatusOr<DirtyFlags> CountDirty(Context &ctx) {
                     return absl::OkStatus();
                   }).status());
   return flags;
+}
+
+// Context::dirty's flags for the table as CountDirty found it, the rows'
+// age counting from now.
+void SetDirtyFlags(Context &ctx, const DirtyFlags &flags) {
+  const absl::Time now = ctx.clock->TimeNow();
+  ctx.dirty.any = flags.any;
+  ctx.dirty.atime = flags.atime;
+  ctx.dirty.any_since = flags.any ? now : absl::InfiniteFuture();
+  ctx.dirty.atime_since = flags.atime ? now : absl::InfiniteFuture();
 }
 
 }  // namespace
@@ -2124,12 +2147,9 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   // is not tracked per row across a clear: start over, which at worst
   // costs a phase 1 a kSync commit it did not need.
   ctx.dirty.durable.clear();
-  ctx.dirty.any = flags.any;
-  ctx.dirty.atime = flags.atime;
-  // The atime-only rows left are open files' (kept) or recorded since the
-  // snapshot: their age counts from now.
-  ctx.dirty.atime_since =
-      flags.atime ? ctx.clock->TimeNow() : absl::InfiniteFuture();
+  // The rows left are open files' (kept) or recorded since the snapshot:
+  // their age counts from now.
+  SetDirtyFlags(ctx, flags);
   if (cleared != nullptr) *cleared = removed;
   return absl::OkStatus();
 }
@@ -2180,10 +2200,8 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   // mutation's; an atime-only row waits for one: step 23.8); only its
   // ClearDirty, which recomputes the flags, takes them out.
   ASSIGN_OR_RETURN(const DirtyFlags flags, CountDirty(ctx));
-  ctx.dirty.any = flags.any;
-  ctx.dirty.atime = flags.atime;
-  ctx.dirty.atime_since =
-      flags.atime ? ctx.clock->TimeNow() : absl::InfiniteFuture();
+  // Their age counts from the start (formal/durability.tla's Restarted).
+  SetDirtyFlags(ctx, flags);
   return count;
 }
 

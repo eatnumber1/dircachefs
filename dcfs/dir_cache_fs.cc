@@ -1522,7 +1522,7 @@ bool DirCacheFS::SyncDue(absl::Time now) const {
   // kernel's dirtytime expiry, by which it writes access times back anyway:
   // before that a syncfs would force the write-back lazytime defers.
   return ctx_.dirty.any || (ctx_.dirty.atime && now - ctx_.dirty.atime_since >=
-                                                    ctx_.dirty.atime_expiry);
+                                                    ctx_.writeback.atime_expiry);
 }
 
 void DirCacheFS::MaybeSyncNow() {
