@@ -2287,15 +2287,22 @@ qemu_test(
 # part of dm-mod.
 qemu_test(
     name = "fault_selftest_test",
-    disks = [("vdb", "ext4", "64M")],
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "64M"),
+    ],
     guest_script = "guest/fault_selftest.sh",
     # ASan with RAM disks: peak 249 MiB on 2026-12-10; 512 could not unpack
     # the initramfs (boot floor about 469 MiB).
     asan_mem = 576,
     mem = 384,  # RAM disks (step 26.17): peak 176 MiB
     modules = ["dm_flakey"],
-    ram_disks = True,
     size = "small",
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 )
 
 # Step 11.1: I/O errors on the backing disk, through dm-flakey (guest/fault_lib.sh).
@@ -2602,9 +2609,13 @@ qemu_test_matrix(
     asan_mem = 704,  # ASan with RAM disks: peak 410 MiB (xfs; ext4 and btrfs not run)
     mem = 448,  # RAM disks (step 26.17): peak 191-248 MiB (xfs the most)
     modules = ["dm_flakey"],
-    ram_disks = True,
     size = "medium",  # about 40 s: more than the fast tier should carry
     other_size = "medium",  # 34 to 41 s four at a time (f304-sizing-2026-10-31.md)
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 )
 
 # Step 11.3: a failed backing operation (each failure mode of guest/fault_lib.sh
@@ -2648,8 +2659,8 @@ qemu_test_matrix(
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
             "window-data-fsync-fails": (
-                "may pass: the fsync needed no write-back read, so no " +
-                "failure was met"
+                "the fsync needs no write-back read: the write after the " +
+                "window works in place, which this target checks"
             ),
             "window-data-open": (
                 "may pass: succeeded without device I/O, so no failure was met"
@@ -2671,9 +2682,13 @@ qemu_test_matrix(
     asan_mem = 832,  # ASan with RAM disks: peak 423 (ext4) to 507 (xfs) MiB; btrfs not run
     mem = 576,  # RAM disks (step 26.17): peak 225-333 MiB (xfs the most)
     modules = ["dm_flakey"],
-    ram_disks = True,
     size = "medium",
     other_size = "medium",  # 42 to 46 s on each, so ext4 is not the odd one out
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
 )
 
 # Step 11.3: guest/fault_recover.sh on btrfs WITHOUT pinning the inodes of its
@@ -5534,7 +5549,7 @@ cc_test(
     timeout = "short",
     srcs = ["expected_skips_args_test.cc"],
     env = {
-        "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4"]["args"]).replace("$", "$$"),
+        "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4_uml"]["args"]).replace("$", "$$"),
         "ARGS_MEMORY": str(existing_rules()["memory_test_ext4"]["args"]).replace("$", "$$"),
         "ARGS_UML": str(existing_rules()["time_travel_disk_clock_test_uml"]["args"]).replace("$", "$$"),
         "ARGS_FIXTURE_CC": str(existing_rules()["expected_skips_fixture_cc_test"]["args"]).replace("$", "$$"),
@@ -5545,7 +5560,7 @@ cc_test(
         "CC_INITRAMFS_SRCS": str(existing_rules()["expected_skips_fixture_cc_test_initramfs"]["srcs"]),
         "SH_COMPAT": str(existing_rules()["expected_skips_fixture_test"]["target_compatible_with"]),
         "SH_UML_COMPAT": str(existing_rules()["expected_skips_fixture_test_uml"]["target_compatible_with"]),
-        "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs"]["args"]).replace("$", "$$"),
+        "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs_uml"]["args"]).replace("$", "$$"),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

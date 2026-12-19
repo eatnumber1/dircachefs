@@ -1021,7 +1021,12 @@ def qemu_test_matrix(
         read_attribution = False,
         expected_skips = {},
         expected_skips_by_fstype = {},
-        expected_skips_asan = {}):
+        expected_skips_asan = {},
+        time_travel = False,
+        time_travel_request_log = False,
+        uml = False,
+        uml_boots = 1,
+        uml_sanitizers = False):
     """Declares one qemu_test per backing filesystem in `fstypes`.
 
     Args:
@@ -1062,6 +1067,14 @@ def qemu_test_matrix(
             check is in this or in expected_skips, not both.
         fstypes: filesystems to generate variants for, in order; the first
             is what plain "<name>" aliases to.
+        time_travel: same as qemu_test. With "ext" the first disk of `disks`
+            is vdb, and each variant gets the raw 16M spare vda in front of
+            it (an ext guest's first disk is vda: qemu_test's own, in
+            "qemu_test: time_travel"), so the script's names are the same.
+        time_travel_request_log: same as qemu_test.
+        uml: same as qemu_test.
+        uml_boots: same as qemu_test.
+        uml_sanitizers: same as qemu_test.
     """
     refusal = qemu_test_matrix_refusal(name, disks, size, other_size, timeout)
     if refusal:
@@ -1084,6 +1097,8 @@ def qemu_test_matrix(
         if fstype == "ext4":
             first = tuple(disks[0])
         varied_disks = [first] + list(disks[1:])
+        if time_travel == "ext":
+            varied_disks = [("vda", "raw", "16M")] + varied_disks
         qemu_test(
             name = name + "_" + fstype,
             guest_script = guest_script,
@@ -1102,13 +1117,19 @@ def qemu_test_matrix(
             needs = needs,
             ram_disks = ram_disks,
             read_attribution = read_attribution and fstype == "ext4",
+            time_travel = time_travel,
+            time_travel_request_log = time_travel_request_log,
+            uml = uml,
+            uml_boots = uml_boots,
+            uml_sanitizers = uml_sanitizers,
             expected_skips_asan = expected_skips_asan,
             expected_skips = dict(
                 expected_skips,
                 **expected_skips_by_fstype.get(fstype, {})
             ),
         )
+    first_target = ":" + name + "_" + fstypes[0]
     native.alias(
         name = name,
-        actual = ":" + name + "_" + fstypes[0],
+        actual = first_target + ("_uml" if time_travel else ""),
     )

@@ -1222,6 +1222,28 @@ and the test passes.
 fail inside the down one and work after it: `window-works-before`,
 `window-fails-inside`, `window-works-after`).
 
+`fault_selftest_test`, `fault_freeze_test` and `fault_recover_test` (the
+three file systems each; not `fault_recover_btrfs_unpinned_test`, whose
+expected kernel failure UML does not carry) run on UML with
+`time_travel = "ext"` only, as `_uml` targets, since 2026-12-19: no QEMU
+run, so the QEMU kernel's own block layer under dm-flakey and `fsfreeze` is
+not exercised. The windows of dm-flakey and the probes' waits (`sleep_until`,
+`PROBE_WAIT`) are the guest's virtual time, which jumps when the guest is
+idle: the three tests took 10, 20 to 31 and 44 to 46 s of guest time on QEMU
+(about 10, 19 to 21 and 27 s of it idle, measured 2026-12-19) and take 1.4,
+6 to 7 and 10 to 32 s a boot now (btrfs 32 s: its mkfs and checks are CPU,
+not waits). They were `ram_disks` on QEMU; a time-travel guest serves its
+disks from the host's images (vda is a raw 16M spare, which
+`qemu_test_matrix` adds), as `DCFS_RAM_DISKS=0` did, which the script's
+verdicts never depended on. Two things followed from a clock that does not
+run while the guest works: on ext4 `fault_recover.sh` writes back (`sync`)
+what its priming dirtied before it injects the failure (the journal keeps a
+directory block dirty, and a dropped cache does not drop it, so a failure
+never met it), and `fault_freeze.sh`'s blocked probes are blocked while the
+guest is idle, which is when the clock moves. `fault_freeze_test` cannot
+produce a coverage report on either guest (the counter-underflow refusal of
+`cov-lcov.sh`, on QEMU too).
+
 Not covered: a failure that starts during a mutation (the freeze tests and
 the fault sweep of `//dcfs:dir_cache_fs_fault_sites_test` cover phases);
 `error-writes` as a window. After a failed write-back, the size dcfs

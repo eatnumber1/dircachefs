@@ -314,17 +314,11 @@
 //test/qemu:fault_cache_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_cache_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_cache_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_freeze_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_freeze_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_freeze_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_freeze_test_btrfs | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
-//test/qemu:fault_freeze_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_freeze_test_ext4 | module_loop | the modules bundle has loop
-//test/qemu:fault_freeze_test_ext4 | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
-//test/qemu:fault_freeze_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_freeze_test_xfs | module_loop | the modules bundle has loop
-//test/qemu:fault_freeze_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_freeze_test_xfs | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
+//test/qemu:fault_freeze_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_freeze_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_xfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_xfs_uml | module_xfs | the modules bundle has xfs
 //test/qemu:fault_lookup_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_lookup_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_lookup_test_btrfs | module_sd_mod | the modules bundle has sd_mod
@@ -360,23 +354,15 @@
 //test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_btrfs_unpinned_test | module_loop | the modules bundle has loop
 //test/qemu:fault_recover_btrfs_unpinned_test | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
-//test/qemu:fault_recover_test_btrfs | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_recover_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_recover_test_btrfs | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
-//test/qemu:fault_recover_test_ext4 | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_ext4 | module_loop | the modules bundle has loop
-//test/qemu:fault_recover_test_ext4 | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
-//test/qemu:fault_recover_test_xfs | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_xfs | module_loop | the modules bundle has loop
-//test/qemu:fault_recover_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_recover_test_xfs | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
-//test/qemu:fault_selftest_test | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_selftest_test | module_loop | the modules bundle has loop
-//test/qemu:fault_selftest_test | real_time | the fault window is given by uptime: sleep_until_uptime (guest/fault_selftest.sh)
+//test/qemu:fault_recover_test_btrfs_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
+//test/qemu:fault_recover_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_recover_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_ext4_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
+//test/qemu:fault_recover_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_xfs_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
+//test/qemu:fault_recover_test_xfs_uml | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_xfs_uml | module_xfs | the modules bundle has xfs
+//test/qemu:fault_selftest_test_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_shutdown_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_loop | the modules bundle has loop

@@ -858,8 +858,17 @@ void UmlVerdict::Feed(std::string_view line) {
       absl::StartsWith(line, "DCFS-INVARIANT-VIOLATION ")) {
     invariant_ = std::string(line);
   }
+  FeedCostLine(line);
   FeedCoverageLine(line);
   FeedSkipLine(line);
+}
+
+void UmlVerdict::FeedCostLine(std::string_view line) {
+  // run-qemu.sh judges the last `^COST ` line of the log.
+  std::string plain = PlainLine(line);
+  if (absl::StartsWith(plain, "COST ")) {
+    cost_no_disk_counts_ = absl::StrContains(plain, " reads=?");
+  }
 }
 
 void UmlVerdict::FeedSkipLine(std::string_view line) {
@@ -887,6 +896,11 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
   }
   if (!invariant_.empty()) {
     return absl::StrCat("dcfs invariant violated: ", invariant_);
+  }
+  // run-qemu.sh's COST_FAIL: after the invariant, before the exit line.
+  if (cost_no_disk_counts_) {
+    return "the COST line has no disk counts (reads=?) for a test that names "
+           "a disk: the counters found none (test/qemu/cost_report.cc)";
   }
   std::string ended = WaitStatusFailure(wait_status);
   if (!ended.empty()) return ended;

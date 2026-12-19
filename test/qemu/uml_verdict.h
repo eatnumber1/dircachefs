@@ -342,7 +342,8 @@ class UmlVerdict {
 
   // "" for a pass, else why not. The checks and their order are run-qemu.sh's
   // after the guest ends (lines 1272-1404): out of memory, the MEM line (or a
-  // failed unpack), a kernel failure, a violated invariant, then the last
+  // failed unpack), a kernel failure, a violated invariant, a COST line
+  // without disk counts (reads=?), then the last
   // DCFS-TEST-EXIT= line; a guest restart comes first, and how UML ended
   // (`wait_status`, from waitpid) before the exit line.
   std::string FailureReason(int wait_status) const;
@@ -365,6 +366,8 @@ class UmlVerdict {
   void FeedCutLine(std::string_view line);
   // The part of Feed that only Skips reads.
   void FeedSkipLine(std::string_view line);
+  // The part of Feed that only the COST check reads.
+  void FeedCostLine(std::string_view line);
   // The part of Feed that only LostProfile reads.
   void FeedCoverageLine(std::string_view line);
 
@@ -383,6 +386,8 @@ class UmlVerdict {
   bool saw_failed_ = false;
   int boots_ = 0;
   bool saw_mem_ = false;
+  // Whether the last COST line has no disk counts (" reads=?").
+  bool cost_no_disk_counts_ = false;
   bool initramfs_failed_ = false;
 };
 

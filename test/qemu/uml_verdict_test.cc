@@ -303,6 +303,46 @@ TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
   EXPECT_THAT(Reason(Passed(kViolation), kExitedThree), HasSubstr("invariant"));
 }
 
+// run-qemu.sh fails a run whose last COST line has no disk counts (`reads=?`:
+// the counters found none for a test that names a disk), after the invariant
+// check and before the exit line. The daemon's own `dcfs_reads=?` and the
+// VFS meter's `dcfs_vfs_reads=?` are no disk counts.
+constexpr std::string_view kCostNoDisk =
+    "COST cpu_us=7 reads=? writes=? sectors_read=? sectors_written=? "
+    "flushes=? dcfs_reads=? dcfs_writes=?\n";
+constexpr std::string_view kCostDisk =
+    "COST cpu_us=7 reads=3 writes=1 sectors_read=24 sectors_written=8 "
+    "flushes=0 dcfs_reads=? dcfs_writes=? dcfs_vfs_reads=?\n";
+
+TEST(UmlVerdictCostTest, ACostLineWithoutDiskCountsFails) {
+  EXPECT_THAT(Reason(Passed(kCostNoDisk)),
+              HasSubstr("the COST line has no disk counts (reads=?) for a "
+                        "test that names a disk: the counters found none "
+                        "(test/qemu/cost_report.cc)"));
+}
+
+TEST(UmlVerdictCostTest, ACostLineWithDiskCountsPasses) {
+  EXPECT_THAT(Reason(Passed(kCostDisk)), IsEmpty());
+}
+
+// The last COST line is the one judged (a second cost_report run prints it
+// again), and a console with none passes.
+TEST(UmlVerdictCostTest, OnlyTheLastCostLineIsJudged) {
+  EXPECT_THAT(Reason(Passed(absl::StrCat(kCostNoDisk, kCostDisk))), IsEmpty());
+  EXPECT_THAT(Reason(Passed(absl::StrCat(kCostDisk, kCostNoDisk))),
+              HasSubstr("no disk counts"));
+}
+
+TEST(UmlVerdictCostTest, AnInvariantViolationComesBeforeIt) {
+  EXPECT_THAT(Reason(Passed(absl::StrCat(kViolation, kCostNoDisk))),
+              HasSubstr("invariant"));
+}
+
+TEST(UmlVerdictCostTest, ItComesBeforeTheExitLine) {
+  EXPECT_THAT(Reason(Passed(kCostNoDisk), kExitedThree),
+              HasSubstr("no disk counts"));
+}
+
 // A shell-driven guest test (run-qemu.sh without --unit): guest/init prints
 // ALL-TESTS-PASSED or TEST-FAILED, and run-qemu.sh passes a log with the
 // first and without the second, after every check of the unit-test verdict.

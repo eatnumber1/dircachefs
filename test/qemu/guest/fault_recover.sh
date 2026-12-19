@@ -320,14 +320,11 @@ prep_tree() {
 # inject: the failure of MODE, from now on.
 inject() {
 	case "$MODE" in
-	error-reads) fault_mode "$FD_BACK" error-reads ;;
-	error-writes) fault_mode "$FD_BACK" error-writes ;;
-	error-io) fault_mode "$FD_BACK" error-io ;;
-	dead) fault_mode "$FD_BACK" dead ;;
 	window)
 		fault_window "$FD_BACK" "$WINDOW_UP" "$WINDOW_DOWN" &&
 			WINDOW_START=$FAULT_WINDOW_START
 		;;
+	*) fault_mode "$FD_BACK" "$MODE" ;;
 	esac
 }
 
@@ -422,6 +419,29 @@ run_mode() {
 	ino_sxp=$(stat -c %i "$SRC/$R/sx")
 	ino_lnp=$(stat -c %i "$SRC/$R/ln")
 	ino_wdp=$(stat -c %i "$SRC/$R/wd")
+	# ext4's first mode only: the priming's changes are not written back when
+	# the failure comes. A real clock passes the journal's 5 s commit interval
+	# in the script's own time, a time-travel clock does not (measured on UML:
+	# a sleep of 6 s here does what the sync does), and without either
+	# error-reads found the directories it must read cached: create, unlink and
+	# rename succeeded. Not xfs: a sync there (measured on UML, 2026-12-19)
+	# makes error-reads-data-open and window-data-open skip ("succeeded: it
+	# needed no device I/O") and lets window-recovered-by-itself run and pass
+	# where it skips. Not btrfs: a sync changed none of its skips. Not ext4's
+	# other modes: the window mode's needs are below.
+	[ "$FSTYPE$MODE" = ext4error-reads ] && sync
+	# ext4's window mode: the check that a write through dcfs works in place
+	# after the window, with no remount (window-recovered-by-itself,
+	# window-data-after-recovery), needs the written file's fsync not to fail
+	# in the window. On QEMU it did not (window-data-fsync-fails skips: the
+	# fsync worked). On UML it failed with EIO and then EUCLEAN, whether the
+	# sync above ran or not, and the test remounted instead. One block
+	# written and fsynced first makes the fsync work (measured), as on QEMU;
+	# why is not shown.
+	if [ "$FSTYPE$MODE" = ext4window ]; then
+		dd if=/dev/zero of="$SRC/bitmap$S" bs=4k count=1 conv=fsync ||
+			fail "$MODE-block-before-window" "the block was not written"
+	fi
 	if start_writer "$M/wd/data$S"; then
 		pass "$MODE-writer-open"
 	else
@@ -576,17 +596,12 @@ b$S"
 	# 5. the device recovers.
 	stop_writer
 	unpin_inodes
-	case "$MODE" in
-	window)
+	if [ "$MODE" = window ]; then
 		sleep_until "$(awk -v s="$WINDOW_START" -v u="$WINDOW_UP" -v d="$WINDOW_DOWN" 'BEGIN { print s + u + d + 0.5 }')"
-		# The table cycles: the next down interval must not meet the rest of
-		# the run.
-		fault_mode "$FD_BACK" healthy || fail "$MODE-heal" "fault_mode failed"
-		;;
-	*)
-		fault_mode "$FD_BACK" healthy || fail "$MODE-heal" "fault_mode failed"
-		;;
-	esac
+	fi
+	# The window's table cycles: the next down interval must not meet the rest
+	# of the run.
+	fault_mode "$FD_BACK" healthy || fail "$MODE-heal" "fault_mode failed"
 	if echo probe >"$SRC/probe$S" 2>/dev/null && sync; then
 		echo "fault_recover: $MODE: the backing filesystem works again with the device, no remount"
 		RECOVERED_IN_PLACE=1
@@ -631,6 +646,10 @@ b$S"
 	succeeds "$MODE-symlink-after-recovery" "ln -s target$S $M/sy/sym$S"
 	if data_write; then
 		pass "$MODE-data-after-recovery"
+	elif [ "$FSTYPE$MODE" = ext4window ]; then
+		# This target checks that the write works in place after the window.
+		fail "$MODE-data-after-recovery" \
+			"not in place: $(cat /tmp/writer.out /tmp/fsync.out)"
 	elif grep -q EUCLEAN /tmp/writer.out /tmp/fsync.out; then
 		# ext4 marks a block group whose bitmap it could not read as
 		# corrupt, in memory, and fails every allocation in it with

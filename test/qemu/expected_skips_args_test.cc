@@ -24,7 +24,7 @@ TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
   EXPECT_TRUE(absl::StrContains(
       ext4,
       "--expected-skips=?dead-setattr,?error-io-setattr,?error-reads-data-open,"
-      "?error-reads-setattr,?error-reads-setxattr,?window-data-fsync-fails,"
+      "?error-reads-setattr,?error-reads-setxattr,window-data-fsync-fails,"
       "?window-data-open,?window-setattr,?window-setxattr"))
       << ext4;
   EXPECT_FALSE(absl::StrContains(ext4, "window-recovered-by-itself")) << ext4;

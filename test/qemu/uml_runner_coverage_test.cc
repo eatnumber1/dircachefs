@@ -219,6 +219,21 @@ TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
       << unlisted.output;
 }
 
+// run-qemu.sh fails a run whose COST line names no disk counts (reads=?); so
+// does the runner, as for any boot of the run (UmlVerdictCostTest has the
+// cases).
+TEST_F(UmlRunnerCoverageTest, ACostLineWithoutDiskCountsFailsTheRun) {
+  SetConsole("COST cpu_us=7 reads=? writes=? sectors_read=? flushes=?\n");
+  Outcome outcome = Run(false);
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(
+      outcome.output,
+      "== RESULT: FAIL (the COST line has no disk counts (reads=?) for a "
+      "test that names a disk: the counters found none "
+      "(test/qemu/cost_report.cc)) =="))
+      << outcome.output;
+}
+
 // The coverage disk comes after the rootfs image too.
 TEST_F(UmlRunnerCoverageTest, TheCoverageDiskFollowsTheRootfs) {
   ASSERT_TRUE(WriteStringToFile(Path("rootfs"), "").ok());
