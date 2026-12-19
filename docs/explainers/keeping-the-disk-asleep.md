@@ -3,6 +3,14 @@
 Preserved from the HTML page "Keeping the Disk Asleep", published on
 claude.ai, as of 2026-12-02 (row F1345).
 
+Note, 2026-12-19: this is the page as of 2026-12-02, and the code has gone
+another way in one place. The "single alarm" under "When to save" is not
+what dcfs does: it has no timer, because libfuse's loop has no idle hook, so
+a sync point runs at the first request a `vm.dirty_writeback_centisecs`
+after the last one, and an idle daemon keeps its dirty set until its next
+request or shutdown (README, "Flags" and "Limitations", "Power loss re-reads
+recent changes"; `docs/design.md`, "Access times").
+
 What Russ has been working on
 
 A tiny timestamp on every file, a hard drive that should stay asleep, and

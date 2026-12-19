@@ -62,8 +62,8 @@ The process that produces the code stays as small as it can be. "The foremen
 are themselves relatively smart and relatively trustworthy" (2026-10-30), so
 they use judgment where a mechanism would only stand in for it. When the
 process fails, the first question is what to delete. A merge gate checks only
-the change being merged, or a condition the merging foreman can always satisfy
-at once; anything else is a report, not a gate.
+the change being merged, or a condition the session that merges can always
+satisfy at once; anything else is a report, not a gate.
 
 ## A strong product before more product
 

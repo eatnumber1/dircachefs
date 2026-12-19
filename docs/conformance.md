@@ -27,8 +27,11 @@ see "Step 5.2" below.)
 
 See `test/qemu/guest/pjdfstest.sh` for the mechanics and
 `third_party/pjdfstest/BUILD.pjdfstest` for how the (autoconf-less) binary
-is built. Serial log:
-`bazel-testlogs/test/qemu/pjdfstest_test/test.outputs/serial.log`.
+is built. Each target is a test_suite over four shards
+(`PJDFSTEST_SHARDS` in `test/qemu/BUILD.bazel`: `rename`, `rename2`, `chown`
+and `rest`, one guest each: `pjdfstest_<shard>_test_<fstype>`); a shard's
+serial log is the `test.outputs/serial.log` of that target in its
+`bazel-testlogs` directory.
 
 ### How it decides pass/fail
 
@@ -112,10 +115,11 @@ difference and not a detection artifact.)
 
 dcfs fails exactly the checks raw ext4 fails, all of them pjdfstest TODOs
 for documented Linux behavior (see "The 28 ext4 failures" below), and
-`pjdfstest.expected_failures` is empty. The guest script also lists the
-reverse set -- checks that fail directly on the backing filesystem but
-pass through dcfs (`note:` lines) -- since passing *more* than the backing
-filesystem is a divergence from it too, not better conformance.
+`pjdfstest.ext4.expected_failures` is empty (step 5.2 name). The guest
+script also lists the reverse set -- checks that fail directly on the
+backing filesystem but pass through dcfs (`note:` lines) -- since passing
+*more* than the backing filesystem is a divergence from it too, not better
+conformance.
 
 Timings (KVM, this host, `-smp 2 -m 1024`): dcfs run ~199s, ext4-direct run
 ~188s, ~400s total wall time for the whole `pjdfstest_test` target --
@@ -244,10 +248,11 @@ too.
 
 ## The 28 ext4 failures
 
-Recorded in `test/qemu/guest/pjdfstest.ext4_failures` for reference; not
-dcfs's concern (they reproduce identically with dcfs entirely out of the
-picture, and dcfs fails the identical set). All are pjdfstest `todo Linux`
-checks:
+Recorded in `test/qemu/guest/pjdfstest.ext4.backing_failures` (28
+entries, which the `pjdfstest_<shard>_native_test_ext4` guests check against
+a run with no dcfs); not dcfs's concern (they reproduce identically with
+dcfs entirely out of the picture, and dcfs fails the identical set). All
+are pjdfstest `todo Linux` checks:
 
 - `chown/00.t` 650-690 (8 checks): Linux does not clear setuid/setgid on
   a directory when an unprivileged owner chowns it.
@@ -297,12 +302,13 @@ Step 4.5 recorded 43 here: these 28 (measured on tmpfs, see above) plus
   `http_archive`, not a fork.** Kept as a single small unified diff
   (`third_party/pjdfstest/0001-linux-portability.patch`) rather than
   maintaining a full local copy of pjdfstest's `tests/` tree.
-- **The ext4-only baseline file is not read back at runtime.** Only
-  `pjdfstest.expected_failures` gates pass/fail; `pjdfstest.ext4_failures`
-  is written once here as a record for this document and is otherwise
-  inert, so a future kernel/ext4 version change can never cause a real
-  dcfs regression to be silently absorbed into a stale "that's just an
-  ext4 quirk" snapshot.
+- **The backing's failure list is checked, not trusted.** Since step 5.2 the
+  guest script reads `pjdfstest.<fstype>.backing_failures` to tell which of
+  dcfs's failures are its own, and the native targets (guests with no dcfs)
+  fail unless a run on the backing gives exactly that list, so a kernel or
+  file system drift cannot be absorbed silently into a stale "that's just
+  an ext4 quirk" snapshot. Only `pjdfstest.<fstype>.expected_failures`
+  (empty today) gates dcfs.
 
 ## Step 5.2: ext4, xfs and btrfs
 

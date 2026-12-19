@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml)
 [![Mutation testing](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
-![Kernel 6.9+](https://img.shields.io/badge/kernel-6.9%2B-informational)
+![Kernel 6.12+](https://img.shields.io/badge/kernel-6.12%2B-informational)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-informational)
 [![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-informational)](LICENSE)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/coverage.json)](#coverage)
@@ -78,12 +78,18 @@ The repository carries forward the history of a 2023 experiment called
   setuid or setgid file with file capabilities clears the bits where the
   backing filesystem keeps them, and nothing else changes
   (`docs/design.md`, "Caller credentials").
-- **Linux 6.9 or later** for `FS_IOC_GETFSUUID` (filesystem identity) and
-  FUSE passthrough (`CONFIG_FUSE_PASSTHROUGH`): both are in v6.9 and in no
-  earlier release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at
-  the Linux v6.8 and v6.9 tags). Planned for plan step 24.2 (Thursday
-  2026-10-22): the minimum rises to Linux 6.12 LTS, tested on our own 6.12
-  guest kernel (`third_party/linux/README.md`), beside the 6.18 one. dcfs
+- **Linux 6.12 or later** (russ, 2026-10-18: the minimum is 6.12 LTS). The
+  kernel facts dcfs needs, `FS_IOC_GETFSUUID` (filesystem identity) and FUSE
+  passthrough (`CONFIG_FUSE_PASSTHROUGH`), came in v6.9 and in no earlier
+  release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at the Linux
+  v6.8 and v6.9 tags). The tests run on our own builds of kernel.org's 6.12
+  and 6.18, and the newest stable release for the kernel facts
+  (`KERNELS` in `test/env/kernel.bzl`; `third_party/linux/README.md`); every
+  kernel between two tested ones is assumed to work (`docs/design.md`, "Test
+  against the minimum supported kernel"). dcfs does not compare the release
+  at start: a kernel without `FUSE_CAP_HANDLE_KILLPRIV_V2` is refused (see
+  "Limitations"), and `dcfs/kernel_release.h` reads the release only to
+  choose how a sync point treats a stopped ext4 or xfs. dcfs
   declares its backing's own stack depth to the kernel, worked out at
   startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,
   so overlayfs (Docker's overlay storage, for one) can use a directory of
@@ -161,7 +167,7 @@ packages on a CI runner, and `cpio` besides, which nothing uses any more
 ## Building
 
 After a fresh clone, run `bazel run //tools:install_hooks` to enable the
-commit-message checks in that checkout. Lane setup enables them automatically.
+commit-message checks in that checkout (`docs/contributing.md`, "Lanes").
 
 ```
 bazel build //...                 # everything, including the test binaries
@@ -1179,13 +1185,14 @@ tests) in `bazel-testlogs/<package>/<target>/test.outputs/serial.log`.
   `nfs_test` and `boot_test`.
   [`docs/design.md`](docs/design.md#test-strategy) says what each one
   proves.
-- **POSIX conformance**: `pjdfstest_test` runs all of pjdfstest (about 8800
-  checks, as root and as unprivileged users), once through dcfs and once
-  directly on the same ext4 filesystem, and fails on any dcfs-specific
-  failure. Today both runs fail the same 28 checks on ext4, 30 on xfs and 32 on
-btrfs, none of them dcfs-specific. See
-  `docs/conformance.md`. This test is slow: it runs as three guests per
-  filesystem (shards by test directory), each a few minutes.
+- **POSIX conformance**: `pjdfstest_test_<fstype>` runs all of pjdfstest
+  (about 8800 checks, as root and as unprivileged users) through dcfs, in four
+  shards of one guest each, and fails on any failure the backing filesystem
+  does not have too (`pjdfstest_<shard>_native_test_<fstype>` runs the suite
+  on the backing with no dcfs and checks its failures against a checked-in
+  list). Today the runs with and without dcfs fail the same 28 checks on ext4,
+  30 on xfs and 32 on btrfs, none of them dcfs-specific. See
+  `docs/conformance.md`. Each shard is a few minutes.
 
 Bugs get a regression test first: the test is shown to fail on the
 unfixed code, then the fix makes it pass.
@@ -1258,7 +1265,7 @@ the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `fast` | `bazel test --config=fast //...` (small tests) | |
+| `fast` | the small tests (`ci_test_driver --config=fast`) | |
 | `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `fast` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
@@ -1269,6 +1276,11 @@ the two sanitizer suites:
 | `asan` | `bazel test --config=asan` over every tier, in 3 shards | `fast` |
 | `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `fast` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
+| `osv` | the dependency scan ([OSV-Scanner](#dependency-vulnerability-scanning-osv-scanner)); also weekly | |
+| `lock-drift` | weekly and on demand: re-resolves `tools/embeddings/requirements.in` and fails if the committed lock file changes | |
+| `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
+| `xfstests-sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): the xfstests shards under ASan and UBSan on each backing file system | |
+| `badges` | main only: commits the README's badge JSON to the `badges` branch (`.github/ci/badges.sh`) | `coverage`, `reproducible`, `full`, `osv` |
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
 of `xfstests`, whose six shards per file system, 11 to 21 minutes each on the
@@ -1362,12 +1374,11 @@ than another shard; neither is done until a `cold` run measures the shards.
   `ci_test_driver` leaves those two out.
 - **Failures** upload every test's `test.log`, `test.xml` and `test.outputs/`
   (the guest's serial console) as the `test-logs-<job>` artifact.
-- **Kernel matrix: not yet.** Every test boots our own kernel
-  (`//test/env:kernel`, series 6.18, built from kernel.org's release by
-  `//third_party/linux`). Testing the
-  minimum supported kernel (6.9) too needs a second kernel (its options
-  newer than 6.9, `FUSE_IO_URING` is 6.14, must be absent) and a Bazel flag
-  choosing the kernel in the `qemu_test` macros: `third_party/linux/README.md`.
+- **Kernels.** Every test boots our own kernel (`//test/env:kernel`, series
+  6.18, built from kernel.org's release by `//third_party/linux`); the tests
+  that need the minimum supported kernel run on `//test/env:kernel_6_12`
+  (`test/env/BUILD.bazel`, `docs/design.md`, "Test against the minimum
+  supported kernel").
 - **Host tools.** `.github/ci/prepare.sh` installs the packages of
   [Host requirements](#host-requirements) explicitly and the pinned
   Bazelisk (sha256-checked).
@@ -2136,6 +2147,9 @@ recovery protocol, concurrency, and the test strategy.
 - [`docs/maintainability.md`](docs/maintainability.md): how style and code
   quality are enforced, and what is not yet.
 - [`docs/conformance.md`](docs/conformance.md): pjdfstest results.
+- [`docs/style.md`](docs/style.md): the code style, and
+  [`docs/coverage.md`](docs/coverage.md): the gaps in coverage that cannot be
+  covered, each with its reason.
 - [`docs/testing.md`](docs/testing.md): how dcfs's correctness is
   established (every test and verification regime, and what is not covered).
 - [`docs/explainers/keeping-the-disk-asleep.md`](docs/explainers/keeping-the-disk-asleep.md):

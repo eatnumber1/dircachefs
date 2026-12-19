@@ -23,7 +23,8 @@ All commands run as root (`sudo -i`).
    ```
 
    Expect `CONFIG_FUSE_PASSTHROUGH=y`. README "Requirements" says dcfs
-   needs Linux 6.9 or later for it and for `FS_IOC_GETFSUUID`. Not tested
+   needs Linux 6.12 or later (passthrough and `FS_IOC_GETFSUUID` came in
+   6.9). Not tested
    on Ubuntu's 7.0 kernel; the QEMU tests run dcfs's own guest kernels.
 2. The pool is mounted `relatime` (step 3 has the fstab line): russ
    uses access times to decide what moves to colder storage (2026-12-18).
@@ -350,11 +351,12 @@ the stalled process were waiting on, which no test has caught yet.
 ### The cache was poisoned
 
 If an fsync of the cache database fails (the cache disk's I/O error),
-dcfs fails the request with `EIO`, renames `dcfs.db` and its `-wal` and
-`-shm` to `*.poisoned` beside it for later inspection, and exits with
-status 32, logging where the files went. Its mount is then dead: follow
-"A dead daemon" above. The next start makes a fresh cache, which re-reads
-the pool (a cold cache, step 5). Check the cache disk first.
+dcfs fails the request with `EIO`, renames the cache database
+(`/var/lib/dcfs/btrfs.db`) and its `-wal` and `-shm` to `*.poisoned`
+beside it for later inspection, and exits with status 32, logging where
+the files went. Its mount is then dead: follow "A dead daemon" above. The
+next start makes a fresh cache, which re-reads the pool (a cold cache,
+step 5). Check the cache disk first.
 
 ### A start that refuses
 

@@ -25,11 +25,11 @@ that does it.
 
 ## 2. The main checkout
 
-Clone the repository to `~/Sources/dircachefs`. That path is the default of
-`DCFS_MAIN_REPO`, which the agent tools (`tools/agents/README.md`) read to find
-the main checkout; set the variable if you clone elsewhere. Lane checkouts are
-git-ignored (`/lanes/` in `.gitignore`), so `git clean -fdX` in the main
-checkout deletes them.
+Clone the repository to `~/Sources/dircachefs`. Nobody works in it: it is
+where lanes are cloned from and where main moves by a fast-forward
+(`AGENTS.md`, "How a change lands"). Lane checkouts are git-ignored
+(`/lanes/` in `.gitignore`), so `git clean -fdX` in the main checkout deletes
+them.
 
 ## 3. Lanes
 
@@ -47,31 +47,26 @@ Create a lane once, by hand, since no tool does:
 git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/lane-1
 cd ~/Sources/dircachefs/lanes/lane-1
 echo 'startup --max_idle_secs=10800' > user.bazelrc
+bazel run //tools:install_hooks
 ```
 
-then, for each step, from inside the lane, point it at main's tip on a new
-branch:
+`//tools:install_hooks` (`tools/install_hooks.cc`) enables the commit-message
+check in that checkout. Then, for each piece of work, from inside the lane,
+point it at main's tip on a new branch:
 
 ```
-bazel run //tools/agents:setup_lane -- --lane 1 --branch step-N.M
+git fetch -q ~/Sources/dircachefs main
+git switch -C my-branch FETCH_HEAD
 ```
-
-`tools/agents/setup_lane.py` fetches `main` from `DCFS_MAIN_REPO`, runs
-`git checkout -B BRANCH FETCH_HEAD`, and sets `core.hooksPath` to
-`tools/githooks` (the commit-message check). It refuses, and changes nothing,
-when the lane does not exist, has no `user.bazelrc`, has uncommitted or
-untracked files, or has something working in it (an agent the dashboard has
-recorded there, or a process whose working directory is inside the lane).
 
 ### Local files (git-ignored)
 
 - `user.bazelrc` at the root of each lane, read by `.bazelrc` through a
   `try-import` and gitignored. It holds your machine's Bazel limits (`--jobs`,
   `--local_resources`) and `startup --max_idle_secs=...`, which keeps a
-  lane's server warm between steps and lets it exit when idle.
-  `setup_lane.py` insists that it exists. The `echo` above writes the one line
-  `docs/rules/process/lane-clones.md` requires; add your own `--jobs` and
-  `--local_resources` limits to it.
+  lane's server warm between steps and lets it exit when idle. The `echo`
+  above writes the one line `docs/rules/process/lane-clones.md` requires;
+  add your own `--jobs` and `--local_resources` limits to it.
 - `AGENTS.local.md` and `CLAUDE.local.md` at the root (`/*.local.md` in
   `.gitignore`): your machine's rules for agents. `CLAUDE.local.md` is one
   line, `@AGENTS.local.md`, which makes Claude Code load the other file.
@@ -97,25 +92,19 @@ only: a `claude -p` run never shows it, and until you have accepted it
 The trust decision is yours. Nothing in this repository accepts it for you,
 and nothing here should be changed to get around the prompt.
 
-## 5. Optional agent backends
+## 5. Other agent backends
 
-The repository drives agents through `tools/agents/foreman.py` on three
-backends: the Claude Code CLI, OpenCode and agy (Antigravity). Only what the
-repository documents is repeated here; the details are in
-`tools/agents/README.md` ("foreman"):
-
-- OpenCode: the project's agents are the files under `.opencode/agents/` and
-  its permission allowlist is in `.opencode/opencode.jsonc`; your providers
-  and their credentials are OpenCode's own configuration
-  (`~/.config/opencode/opencode.json`), not part of the repository.
-- Claude Code: the project's rules are in `.claude/settings.json`, and the
-  agents and skills under `.claude/`.
-- agy: its transcripts are under `~/.gemini/antigravity-cli/brain`.
-- The model chain per role is read from `~/.config/dcfs/model_chains.toml`
-  (or `$DCFS_MODEL_CHAINS`), which is yours.
+The project's agents are the files under `.claude/agents/` (Claude Code;
+its permission rules are in `.claude/settings.json`) and
+`.opencode/agents/` (OpenCode; its permission allowlist is in
+`.opencode/opencode.jsonc`, and `OPENCODE.md` has its notes). Your providers
+and their credentials are your agent's own configuration, not part of the
+repository.
 
 ## 6. Before you change anything
 
-Read `AGENTS.md`, and the indexes it names for your kind of task. Run
-Bazel from inside your lane, never from the main checkout for a lane's work:
-a Bazel command started in the main checkout builds the main checkout.
+Read `AGENTS.md`, the process on one page, and `docs/rules/authors-guide.md`
+for the rules the code is held to. Run Bazel from inside your lane, never
+from the main checkout for a lane's work: a Bazel command started in the
+main checkout builds the main checkout. Agents start Bazel through
+`python3 -I tools/agents/bazel_gate.py bazel ...` (`tools/agents/README.md`).

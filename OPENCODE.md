@@ -1,25 +1,17 @@
 # OpenCode notes
 
-The orchestrator (the session the maintainer talks to, which dispatches
-and merges steps) reads `docs/plan/orchestrator.md` and the root
-`*.local.md` files at the start of every session. Workers and subagents
-read neither, except `AGENTS.local.md` (and `CLAUDE.local.md`, which only
-imports it): those hold the maintainer's machine rules and load for every
-agent.
+Workers and subagents read `AGENTS.md` and `AGENTS.local.md` (and
+`CLAUDE.local.md`, which only imports it): the latter holds the maintainer's
+machine rules and loads for every agent.
 
 OpenCode reads `AGENTS.md` itself; `CLAUDE.md` only imports it, so neither
 is listed in the project config's instructions. Missing local instruction
 files are skipped.
 
-The project config uses strict JSON (also valid JSONC) so
-`tools/agents/foreman_test.py` can check its external-tree permissions
-against foreman's generated config with the standard JSON parser. Those
-trees have edit-tool denials, with read access approved by russ on
-2026-10-25, and on 2026-11-14 for `~/.cache/dcfs-dashboard`; Bazel test-log
-symlinks
-resolve into its cache. Foreman disables project config, so it carries the
-same allowances explicitly. See `opencode_config()` for the permission and
-config documentation citations.
+The project config (`.opencode/opencode.jsonc`) uses strict JSON (also valid
+JSONC). Its external-directory trees have edit denials, with read access
+approved by russ on 2026-10-25, and on 2026-11-14 for
+`~/.cache/dcfs-dashboard`; Bazel test-log symlinks resolve into its cache.
 
 ## Shell access is not a read-only sandbox
 
