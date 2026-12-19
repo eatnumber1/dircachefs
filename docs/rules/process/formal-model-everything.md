@@ -17,8 +17,8 @@ index_with: protocol-change-updates-model
 dcfs protocol, the lanes, the caches, the foreman and the merge gate all go
 into the formal model in `formal/`, in the same change as the code or in an
 earlier model step of it. Every built model is cross-checked against the
-traces the real code emits in a test (the `MergeTrace` and
-`IdentTrace` pattern; `formal/README.md`, "Trace validation"): a model is
+traces the real code emits in a test (the `IdentTrace`
+pattern; `formal/README.md`, "Trace validation"): a model is
 covered by an existing trace spec only if it adds just properties or
 constants over a traced base with no new or changed actions; a model that
 adds or changes actions gets its own `*Trace.tla`.

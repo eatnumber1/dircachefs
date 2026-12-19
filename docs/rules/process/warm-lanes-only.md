@@ -13,8 +13,8 @@ index_order: 35
 index_text: Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
 ---
 
-Dispatch every job into one of the lanes (`~/Sources/dircachefs/lanes/lane-N`,
-set up with `tools/agents/setup_lane.py`; which lanes,
+Dispatch every job into one of the lanes
+(`~/Sources/dircachefs/lanes/lane-N`; which lanes,
 `numbered-trusted-lanes.md`), never a fresh clone per job (the orchestrator's
 ruling, 2026-10-24, narrowed to the trusted lanes 2026-11-06 by
 `numbered-trusted-lanes.md`; from the perf spike russ asked for,

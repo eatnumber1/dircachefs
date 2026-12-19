@@ -60,7 +60,7 @@ topic indexes below it are generated too, from the rule files' front matter, and
 hold the rules of `docs/design.md`, `docs/plan/process.md`,
 `docs/plan/orchestrator.md`, `docs/licenses.md` and `AGENTS.md`. For a section
 of Google's guides that a rule file links,
-`bazel run //tools:google_stubs -- <guide>#<anchor>` prints the pinned text.
+`bazel run //tools:google_section -- <guide>#<anchor>` prints the pinned text.
 
 | Your task | Read |
 |---|---|

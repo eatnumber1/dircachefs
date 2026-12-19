@@ -65,8 +65,7 @@ links go; the indexes list the rest.
     [never lower coverage](/docs/rules/style/never-lower-coverage.md),
     [coverage baseline](/docs/rules/process/coverage-baseline.md)
 11. Did `bazel test --config=fast //tools/...` pass on your diff, with
-    warnings as errors, and did `f-number allocate` issue the number of
-    each followups row you add?
+    warnings as errors?
     [warnings are errors](/docs/rules/style/warnings-are-errors.md)
 12. Does each commit subject start with the plan step, and does each body say
     why, show the failing-first run and carry the trailer naming the model
@@ -76,8 +75,8 @@ links go; the indexes list the rest.
     [trailer](/docs/rules/process/coauthor-trailer.md)
 13. Does your report say only what you observed, with the red run's output
     and any required mutation or coverage numbers saved where it quotes them,
-    give each design decision with its real alternative, show that it traced
-    each restriction it proposes to change, and carry the `Delegated:` line?
+    give each design decision with its real alternative, and show that it
+    traced each restriction it proposes to change?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
     [Chesterton's fence](/docs/rules/process/chesterton-fence.md)

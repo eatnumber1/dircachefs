@@ -37,12 +37,12 @@ answer", never a pass.
 
 `mechanized: none`: the rule's scope is every verdict, and a check covers one
 verdict each; only checks that exist today are listed under it. One exists: the
-evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`,
-used by `merge_lane`; `tools/agents/README.md`, "The pre-merge record"). It
+evidence check of the pre-merge record (`tools/agents/premerge.py`, `problem`;
+`tools/agents/README.md`, "The pre-merge record"). It
 refuses an empty listing, results that are not the listing (a cached result
 counts as a result: "Executed 0 out of 19 tests: 19 tests pass" is 19), a
 record without its completion marker, a record of another tree and a record it
-cannot read, each with its own test in `premerge_test` and `merge_lane_test`.
+cannot read, each with its own test in `premerge_test`.
 For a merge that changes C++ it also refuses the diff-coverage part of the
 record (`premerge.coverage_problem`): a missing, unfinished or unreadable part
 (`coverage_missing`), one taken on another tree (`coverage_stale`), one whose
@@ -53,9 +53,6 @@ error (`coverage_error`) and deferred coverage, which has no verifier yet
 (`coverage_deferred`). Its refusal message names this file and the shape. One
 more exists. The CI test driver (`//tools:ci_test_driver`) exits 1 when the
 listing of a shard fails or is empty, and never runs `bazel test` on it
-(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). And `merge_lane --check` and a merge
-refuse when they cannot compare their own `merge_lane.py` and `premerge.py` with
-main's (no `main` ref, no file there, a file they cannot read), each with its
-own test in `merge_lane_test` (`check_gate_source`). The planned check
-is F230 (test_first: zero selected targets is no answer). Each check's failure
-message names this file.
+(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). The
+planned check is F230 (test_first: zero selected targets is no answer). Each
+check's failure message names this file.

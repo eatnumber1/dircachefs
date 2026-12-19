@@ -282,15 +282,11 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
   `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
   `.bzl` files (the next bullet), its `README*.md` and `tlc_measured.tsv`
-  (TLC's run times), except the models of the agent machinery and the
-  tooling: a file whose name, with a leading `MC_`
+  (TLC's run times), except a file whose name, with a leading `MC_`
   or `MC` dropped and compared without case or underscores, starts with
-  `admission`, `allocator`, `combined`, `flightrecorder`, `foreman`, `gate`,
-  `premisegate`, `land`, `lanecontainment`, `livenessscan`, `maininbox` or
-  `merge` (so `ForemanTrace.tla`, `MC_merge_queue.cfg` and
-  `formal/known_bugs/combined_*` are excluded, and `MC_liveness.cfg`,
-  `MC_lifetime.cfg` and `Trace.tla` are members), and the trees
-  `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
+  `flightrecorder` (so `MC_flight_recorder.cfg` is excluded, and
+  `MC_liveness.cfg`, `MC_lifetime.cfg` and `Trace.tla` are members), and
+  the trees `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
   `formal/trace_tests/testdata/`;
 - in a `BUILD.bazel` or `.bzl` file under `test/qemu/`, `formal/` or
   `third_party/pynfs/`, a test target is a member when any one of its
@@ -342,12 +338,12 @@ and the weakening does not merge. Main sends the judgment and does not
 commit on lanes. Which judge a finding goes to, and that its record is
 there, is not yet checked: row F1247.
 
-The check is the `weakens` check of the history check
-(`tools/agents/README.md`, "History check"): main's copy of the gate runs
-`//tools:weakens_tool` from the gate checkout over `base..HEAD`.
+The check is `//tools:weakens_tool`, which the history gate
+(`//tools:history_gate`) runs over the range.
 
-- Only test files count (`test_first::IsTestFile`, `tools/test_first.h`):
-  the same files the test-first check treats as tests.
+- Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
+  (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
+  `testdata/` and `testonly/`, among others.
 - A deleted test case is a removed line declaring a gtest `TEST`, `TEST_F`,
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same

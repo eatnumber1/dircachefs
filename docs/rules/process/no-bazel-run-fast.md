@@ -16,6 +16,6 @@ index_text: Never `bazel run --config=fast` (a test-only config) and never `git 
 Never `bazel run --config=fast`: `fast` is defined only for `test`
 (`test:fast` in `.bazelrc`), so `bazel run` fails with an undefined config.
 To hand the flag to a tool, put it after `--`
-(`bazel run //tools:test_first_tool -- --bazel_flag=--config=fast`).
+(`bazel run //tools:some_tool -- --bazel_flag=--config=fast`).
 Source: plan step 25.67, which russ approved on 2026-10-20 ("Yes I agree.
 Also adopt the other ideas ..."); `tools/agents/bash_guard.py` enforces it.
