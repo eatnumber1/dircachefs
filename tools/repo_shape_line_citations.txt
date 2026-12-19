@@ -83,7 +83,6 @@ docs/plan/phases/23-semantics-gaps.md 8
 docs/plan/phases/25-style-convergence.md 22
 docs/plan/phases/26-bumpers.md 13
 docs/rules/design/_sections.md 1
-docs/rules/design/reuse-existing-paths.md 2
 docs/rules/style/_sections.md 2
 docs/rules/style/adl-hooks-hidden-friends.md 1
 docs/rules/style/bazel-comments.md 1
@@ -93,7 +92,6 @@ docs/rules/style/context-first.md 1
 docs/rules/style/fakes-not-mocks.md 1
 docs/rules/style/guest-script-line-protocol.md 2
 docs/rules/style/integer-types.md 1
-docs/rules/style/module-layout.md 1
 docs/rules/style/no-globals.md 1
 docs/rules/style/python-modules.md 1
 docs/rules/style/signature-says-can-fail.md 1
