@@ -1340,6 +1340,16 @@ std::string Suite(const std::vector<std::string> &tests,
                List("tags", tags)});
 }
 
+TEST(DiffTestGraphs, AnImplicitMemberGoneWithItsTestIsOnlyThatTestsFinding) {
+  // A suite with no `tests` that loses the test the package deleted, as the
+  // pynfs shards' suite did when they were renamed (no member the tip has).
+  std::vector<GraphFinding> findings =
+      DiffTestGraphs(Parsed({TestRule("//a:t"), Suite({}, {"//a:t"})}),
+                     Parsed({Suite({}, {})}));
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].label, "//a:t");
+}
+
 TEST(DiffTestGraphs, AMemberOutOfAnImplicitSuiteByAGainedTagIsTheTestsFinding) {
   // A suite with no `tests` holds a package's tests but the manual ones.
   std::vector<GraphFinding> findings = DiffTestGraphs(

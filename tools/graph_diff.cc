@@ -1074,8 +1074,9 @@ bool LeftOutByItsTag(const TestRecord &before, const std::string &member,
   if (before.explicit_members.contains(member) || was == base.tests.end()) {
     return false;
   }
-  std::vector<std::string> gained =
-      GainedTags(was->second, tip.tests.at(member));
+  auto now = tip.tests.find(member);
+  if (now == tip.tests.end()) return false;  // gone: that test's finding
+  std::vector<std::string> gained = GainedTags(was->second, now->second);
   return std::ranges::find(gained, "manual") != gained.end();
 }
 
