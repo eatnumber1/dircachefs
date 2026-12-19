@@ -2931,6 +2931,25 @@ absl::StatusOr<struct statx> RecordRelinked(
   return record.stx;
 }
 
+absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
+                                const FileDescriptor &fd,
+                                const DeviceId &device) {
+  BackingCall(ctx, "statx");
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  BackingCall(ctx, "ProbeObject");
+  ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(fd, "", device, stx));
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
+                                   record.backing_gen));
+    RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
+    // Dirty as RecordRelinked's row: a power loss that keeps this
+    // transaction and loses the link must not serve the row.
+    InodeId ids[] = {id};
+    return MarkDirty(ctx, ids);
+  });
+}
+
 absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
                                            const Mutation &mutation,
                                            InodeId src, InodeId newparent,

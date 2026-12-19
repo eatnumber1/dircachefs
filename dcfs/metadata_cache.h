@@ -248,7 +248,8 @@ struct SubvolumeRow {
 struct UpsertResult {
   InodeId id = 0;
   uint32_t fuse_gen = 0;
-  // True iff a new row (and so a new nodeid) was created.
+  // True iff this call inserted the row: under a new nodeid, or under the
+  // nodeid of a removed record that holds the object (row F1632).
   bool created = false;
 };
 
@@ -414,7 +415,10 @@ absl::StatusOr<FilesystemRow> GetFilesystem(Context &ctx,
 // recycled the inode number, possibly with the same or no generation -- is
 // invalidated, and a new row is
 // created with a fresh fuse_gen drawn from ctx.rng (uniformly random, never
-// 0). handle.device must already be
+// 0), unless a removed record holds the object (ctx.removed): then its
+// nodeid gets its row back, with its fuse_gen (row F1632), and the record's
+// nodeid is noted there (RemovedIdentities::NoteReinstated). handle.device
+// must already be
 // registered via AddFilesystem(). Not for the root; see UpsertRoot().
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          const struct statx &stx,

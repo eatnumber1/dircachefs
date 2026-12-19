@@ -1019,6 +1019,24 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     for (InodeId id : rows.stale) {
       RETURN_IF_ERROR(InvalidateInode(ctx, id));
     }
+    // Row F1632 (formal/ident.tla's Upsert, OneObjectOneNodeid): an object
+    // a removed record holds has a nodeid the kernel holds already, and no
+    // row (a LINK of it whose record failed after the linkat). Its row
+    // comes back under that nodeid and generation, as RecordRelinked's
+    // would have, and is new to the callers (born dirty under a marked
+    // parent, as any row inserted here: RecordChild). The record goes once
+    // the row is known to have committed (DirCacheFS::SettleReinstated).
+    if (ctx.removed != nullptr) {
+      if (std::optional<RemovedIdentities::Holder> holder =
+              ctx.removed->Holding(handle.device, ino)) {
+        RETURN_IF_ERROR(ReinstateInode(ctx, holder->id, holder->fuse_gen,
+                                       handle, stx, backing_gen));
+        ctx.removed->NoteReinstated(holder->id);
+        result = UpsertResult{
+            .id = holder->id, .fuse_gen = holder->fuse_gen, .created = true};
+        return absl::OkStatus();
+      }
+    }
     ASSIGN_OR_RETURN(result,
                      InsertNewRow(ctx, device, ino, backing_gen, handle, stx));
     return absl::OkStatus();

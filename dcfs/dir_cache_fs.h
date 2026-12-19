@@ -317,6 +317,14 @@ class DirCacheFS : private Bookkeeping {
   // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
   // holds it, which ends the session loop (main.cc).
   void FinishSyncPoint();
+  // At the end of every request (see fuse_ops.cc), and before an entry
+  // reply hands a nodeid out: lets go the removed record of each nodeid
+  // UpsertInode gave its row back to in this request (row F1632;
+  // RemovedIdentities::NoteReinstated), now that the row's transaction has
+  // committed or rolled back, read from the row: there, the record goes
+  // (as a recorded LINK's would: LinkRemoved); not there, it stays and
+  // answers for the nodeid. Nothing to do, and no query, if none was.
+  void SettleReinstated();
   // Whether a sync point's backing half has a reason to run now: a dirty
   // row past the kernel's expiry for its kind (see MaybeSyncNow).
   bool SyncDue(absl::Time now) const;
@@ -381,7 +389,7 @@ class DirCacheFS : private Bookkeeping {
   size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
   void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
   const void *OpenForWriteSet() const override { return &open_for_write_; }
-  bool IsRemoved(Ino id) const override { return removed_.contains(id); }
+  bool IsRemoved(Ino id) const override { return removed_.Contains(id); }
   size_t RemovedEntries() const override { return removed_.size(); }
   void ForEachRemoved(absl::FunctionRef<void(Ino)> each) const override;
   std::optional<Bookkeeping::SharedFile> SharedFileOf(Ino id) const override;
@@ -944,6 +952,16 @@ class DirCacheFS : private Bookkeeping {
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op);
 
+  // The last FORGET of `id` lets its removed record go, if it has one
+  // (Forget, ForgetMulti); a `named` one gives the nodeid its row back
+  // first (RecordNamedRemoved), so that an NFS handle of it still reaches
+  // the object, which has a name.
+  void ForgetRecord(InodeId id);
+  // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
+  // removed record goes as at its last one (ForgetRecord), in nodeid order
+  // (EraseInOrder's), before FinishRun's sync point makes a row it gives
+  // back, and its link, durable.
+  void ForgetEveryRecord();
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;
   // a link that succeeds (a closed, unnamed O_TMPFILE file) gives the
@@ -1177,11 +1195,47 @@ class DirCacheFS : private Bookkeeping {
   // its nodeid generation and identity, and nothing else: the record
   // caches no attribute or xattr (every read goes to `fd`), so a change
   // through `fd` leaves nothing stale and needs no unknown state (23.2).
+  //
+  // `named`: a LINK gave the object a name again but could not record it
+  // (LinkRemoved, RecordRelinked failing after the linkat; row F1632). The
+  // object then has a name and no row: a resolve of the name gives the
+  // nodeid its row back (UpsertInode, through ctx_.removed), and so does
+  // the record's last FORGET if none has (RecordNamedRemoved).
   struct Removed {
     CachedAttr row;
     FileDescriptor fd;
+    bool named = false;
   };
-  absl::flat_hash_map<InodeId, Removed> removed_;
+  // The records and the identities of the objects they hold
+  // (RemovedIdentities, ctx_.removed), changed only together, here: each
+  // record's object is a holder of the identities, each holder a record's.
+  class RemovedRecords {
+   public:
+    using Table = absl::flat_hash_map<InodeId, Removed>;
+    Table::const_iterator Find(InodeId id) const { return table_.find(id); }
+    Table::const_iterator begin() const { return table_.begin(); }
+    Table::const_iterator end() const { return table_.end(); }
+    bool Contains(InodeId id) const { return table_.contains(id); }
+    size_t size() const { return table_.size(); }
+    // Keeps `removed` as id's record, in place of any it had.
+    void Keep(InodeId id, Removed removed);
+    // A LINK named id's object again, unrecorded (see Removed::named).
+    void NoteNamed(InodeId id);
+    // Lets id's record go, if it has one: closes its descriptor.
+    void Erase(InodeId id);
+    // Lets every record go, closing their descriptors in nodeid order
+    // (EraseInOrder: a close may evict an unlinked file, which is I/O).
+    void EraseInOrder();
+    RemovedIdentities &identities() { return identities_; }
+
+   private:
+    Table table_;
+    RemovedIdentities identities_;
+  };
+  RemovedRecords removed_;
+  // ForgetRecord's for a `named` record: gives `id` its row back
+  // (RecordNamedRemoved) unless it has one; a failure is logged at ERROR.
+  void RecordNamedRow(InodeId id, const Removed &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).

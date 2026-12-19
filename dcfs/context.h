@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -163,6 +165,52 @@ struct MountpointNames {
   bool Covers(int64_t id) const { return ids.contains(id); }
 };
 
+// The backing objects DirCacheFS's removed records hold, by device and
+// inode number, for UpsertInode (row F1632): a resolve that finds one
+// gives its nodeid its row back instead of a second row and nodeid. Only
+// DirCacheFS::RemovedRecords adds and removes holders, with its records.
+// The number alone names the object: a record's O_PATH descriptor pins
+// the inode, and a filesystem reuses a number only once its inode is
+// freed; FindMatchingRows's generation, handle and birth time tell apart
+// objects that held one number at different times, which cannot happen
+// while the record lives (formal/ident.tla's HeldAt).
+class RemovedIdentities {
+ public:
+  // The nodeid a record answers for, and its FUSE generation.
+  struct Holder {
+    int64_t id = 0;
+    uint32_t fuse_gen = 0;
+  };
+
+  void Add(const DeviceId &device, uint64_t ino, Holder holder) {
+    holders_.insert_or_assign(std::pair(device, ino), holder);
+  }
+  void Remove(const DeviceId &device, uint64_t ino) {
+    holders_.erase(std::pair(device, ino));
+  }
+  // The record that holds the object numbered `ino` on `device`, if one
+  // does: one hash lookup, none of the database.
+  std::optional<Holder> Holding(const DeviceId &device, uint64_t ino) const {
+    auto it = holders_.find(std::pair(device, ino));
+    if (it == holders_.end()) return std::nullopt;
+    return it->second;
+  }
+  size_t size() const { return holders_.size(); }
+
+  // UpsertInode gave `id` its row back, inside a transaction that may
+  // still roll back: DirCacheFS::SettleReinstated reads whether the row
+  // is there, and lets the record go if it is.
+  void NoteReinstated(int64_t id) { reinstated_.push_back(id); }
+  std::vector<int64_t> TakeReinstated() {
+    return std::exchange(reinstated_, {});
+  }
+  bool AnyReinstated() const { return !reinstated_.empty(); }
+
+ private:
+  absl::flat_hash_map<std::pair<DeviceId, uint64_t>, Holder> holders_;
+  std::vector<int64_t> reinstated_;
+};
+
 // Everything a dcfs operation may touch, passed explicitly as the first
 // argument of every cache/backing-layer call instead of living in globals.
 // Keeping it explicit means there is exactly one place per thread (later:
@@ -213,6 +261,10 @@ struct Context {
   // so no xattr of such an inode is recorded (cache::FillXattr,
   // FillXattrs) until the open ends.
   const absl::flat_hash_set<int64_t> *adopted = nullptr;
+  // The objects DirCacheFS's removed records hold (RemovedIdentities),
+  // owned by DirCacheFS likewise; null means none. UpsertInode notes in it
+  // the nodeids it gives a row back to.
+  RemovedIdentities *removed = nullptr;
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;

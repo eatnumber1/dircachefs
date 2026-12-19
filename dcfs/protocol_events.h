@@ -521,12 +521,14 @@ class ProtocolEvents {
                                 uint64_t snapshot, bool recorded) {}
 
   // Inside a listing's or a resolve's transaction (RecordChild): the row of
-  // `child`, an entry of `dir`, was upserted (inserted iff `created`; then
+  // `child`, an entry of `dir`, was upserted (inserted iff `created`, which
+  // a removed record's nodeid given its row back is too, row F1632; then
   // born dirty if `dir` has a mutation's mark, step 23.11), its attributes
-  // recorded as current iff `filled` (the code's own decision: CanFill, and
-  // not open for writing). PopulateCommitted or ResolveCommitted follows
-  // once the transaction committed. Model: a whole getattr fill of `child`
-  // (and, for an inserted row, FLCommit's FillMarks).
+  // recorded as current iff `filled` (CanFill, and not open for writing).
+  // PopulateCommitted or ResolveCommitted follows once it committed.
+  // Model: a whole getattr fill of `child` (and, for an inserted row,
+  // FLCommit's FillMarks). No trace spec reads `created` as a new nodeid:
+  // the trace recorder ignores it; the born-dirty check wants the insert.
   virtual void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
                                 bool created) {}
 

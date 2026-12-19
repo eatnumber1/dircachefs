@@ -733,6 +733,17 @@ absl::StatusOr<struct statx> RecordRelinked(
     Context &ctx, const Mutation &mutation, InodeId id, uint32_t fuse_gen,
     const FileDescriptor &fd, InodeId newparent, std::string_view newname);
 
+// Row F1632: the last FORGET of a removed object that a LinkFd named again
+// but whose RecordRelinked failed (DirCacheFS::Removed::named). Its row
+// comes back with its nodeid `id` and FUSE generation `fuse_gen`
+// (ReinstateInode, from a statx and probe of the record's descriptor `fd`,
+// on `device`), dirty, in one transaction, as RecordRelinked's would have,
+// with no dentry (the name stays unknown, as the failed link left it), so
+// that an NFS handle of the nodeid still reaches the object.
+absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
+                                const FileDescriptor &fd,
+                                const DeviceId &device);
+
 // After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
 // (row F1513): the statx of `src` (its nlink just changed) and of
 // `newparent`, with the mutation in flight (ReadPhase3Attrs), and then, in

@@ -90,6 +90,10 @@ void Serve(fuse_req_t req, const ProtocolRequest &unnumbered, Handler handler) {
                          ? fs.ServeMountpoint(fr, request, *mountpoint,
                                               [&] { return handler(fs, fr); })
                          : handler(fs, fr));
+    // Before the next request can reach a nodeid the request gave its row
+    // back to without an entry reply (a listing's), or the invariant
+    // checks read it.
+    fs.SettleReinstated();
     LogRequest(fs, request, status, ctx.backing_calls - backing_before);
     fr.ReplyFailureAndLogIfNotOk(status);
     ctx.events->Replied(ctx, fr.replied() ? fr.errno_sent() : kNotReplied);

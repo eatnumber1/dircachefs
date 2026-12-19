@@ -284,14 +284,14 @@ it can be measured (`docs/style.md` 1.12).
     (fs/fuse/dir.c:fuse_dentry_revalidate (Linux v6.18.68)). dcfs drops what
     it changes from the kernel's caches before it replies ([the kernel's
     cache timeouts](/docs/design.md#the-kernels-cache-timeouts)), so apart
-    from a change made outside dcfs, which dcfs does not support, one case
-    alone changes that answer: a link of a removed file the kernel still
-    holds (an `O_TMPFILE` file) whose record failed (`DirCacheFS::LinkRemoved`)
-    leaves the object with no row, so a lookup of the name after the kernel
-    has dropped its dentry records the object again under a second nodeid
-    (row F1632). A zero entry timeout would only bring that lookup sooner;
-    anywhere else it costs a LOOKUP at every walk of the name and catches
-    nothing.
+    from a change made outside dcfs, which dcfs does not support, that
+    answer does not change. A link of a removed file the kernel still holds
+    (an `O_TMPFILE` file) whose record failed (`DirCacheFS::LinkRemoved`)
+    leaves the object with no row, but a lookup of the name after the kernel
+    has dropped its dentry finds the object its removed record holds and
+    gives the same nodeid its row back (row F1632; `UpsertInode`,
+    formal/ident.tla:OneObjectOneNodeid). A zero entry timeout costs a
+    LOOKUP at every walk of a name and catches nothing.
   - dcfs fails a request only where the backing failed it, where answering
     success would let the cache later serve something wrong, or where dcfs
     has no correct answer to give. A failed durable point is the second
