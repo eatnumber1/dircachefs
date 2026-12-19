@@ -3355,6 +3355,50 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# What a filesystem answers to FS_IOC_SHUTDOWN and what it is after one
+# (guest/kernel_facts_shutdown_test.cc; row F1442), on each filesystem.
+cc_library(
+    name = "kernel_facts_shutdown_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_shutdown_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:capabilities",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_shutdown_test_" + fstype,
+    size = "small",
+    srcs = [],
+    # vdc: the filesystem each test mounts, stops and unmounts; vdb holds
+    # TestTmp() and says which filesystem the variant is.
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    expected_skips = {} if fstype == "btrfs" else {
+        "StoppedFilesystemFactsTest.AStoppedBtrfsFailsSyncfsNotTheRootsFsync": "pinned for btrfs only; ext4's and xfs's are kernel_facts_test's",
+    },
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_shutdown_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # What a daemon under test did, by its counters file (guest/daemon_costs.h).
 cc_library(
     name = "daemon_costs",

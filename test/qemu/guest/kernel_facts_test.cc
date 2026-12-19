@@ -2625,6 +2625,52 @@ class RecordingFuseServer {
     return absl::StrFormat("IOCTL %#x", cmd);
   }
 
+  // "IOCTL FS_IOC_SHUTDOWN in 0 out 4 flag 2": the sizes the request frames
+  // and the flag read at its `arg` from the caller's memory, through
+  // /proc/<pid>/mem of the calling thread (header.pid), or the errno of that
+  // read. The server runs as root with every capability, as dcfs does.
+  static std::string ShutdownRecord(const fuse_in_header &header,
+                                    const fuse_ioctl_in &in) {
+    std::string flag;
+    absl::StatusOr<FileDescriptor> mem = BackingOpenat(
+        DirFd::Cwd(), absl::StrCat("/proc/", header.pid, "/mem"), O_RDONLY);
+    uint32_t value = 0;
+    absl::StatusOr<size_t> n = mem.ok()
+                                   ? BackingPread(*mem, &value, sizeof(value),
+                                                  static_cast<off_t>(in.arg))
+                                   : absl::StatusOr<size_t>(mem.status());
+    if (!n.ok()) {
+      flag = ErrnoToErrorName(StatusToErrno(n.status()));
+    } else if (*n != sizeof(value)) {
+      flag = absl::StrCat("short read of ", *n);
+    } else {
+      flag = absl::StrCat(value);
+    }
+    return absl::StrCat("IOCTL FS_IOC_SHUTDOWN in ", in.in_size, " out ",
+                        in.out_size, " flag ", flag);
+  }
+
+  // An IOCTL: FS_IOC_SHUTDOWN is recorded by ShutdownRecord and answered
+  // with success and no bytes, so nothing is copied to the caller
+  // (fs/fuse/ioctl.c:fuse_do_ioctl copies what the reply carries); any other
+  // is recorded by IoctlRecord and answered with success and out_size zero
+  // bytes for what the caller reads (no attribute set, for
+  // FS_IOC_FSGETXATTR): fs/fuse/ioctl.c:fuse_priv_ioctl takes a reply of
+  // exactly that size.
+  void AnswerIoctl(const fuse_in_header &header, std::span<const char> body) {
+    auto in = BodyAs<fuse_ioctl_in>(body);
+    fuse_ioctl_out out = {};
+    if (in.cmd == kFsIocShutdown) {
+      RecordChecked(header, ShutdownRecord(header, in));
+      Reply(header, &out, sizeof(out));
+      return;
+    }
+    RecordChecked(header, IoctlRecord(in.cmd));
+    std::string bytes(reinterpret_cast<const char *>(&out), sizeof(out));
+    bytes.append(in.out_size, '\0');
+    Reply(header, bytes.data(), bytes.size());
+  }
+
   // A GETXATTR: kServedXattrValue for either served name, FileCapability()
   // for security.capability while the file carries it (GiveCapability),
   // else ENODATA.
@@ -2798,18 +2844,9 @@ class RecordingFuseServer {
         ReplyError(header, kMknodAnswer);
         return;
       }
-      case FUSE_IOCTL: {
-        auto in = BodyAs<fuse_ioctl_in>(body);
-        RecordChecked(header, IoctlRecord(in.cmd));
-        // Success, with out_size zero bytes for what the caller reads (no
-        // attribute set, for FS_IOC_FSGETXATTR):
-        // fs/fuse/ioctl.c:fuse_priv_ioctl takes a reply of exactly that size.
-        fuse_ioctl_out out = {};
-        std::string bytes(reinterpret_cast<const char *>(&out), sizeof(out));
-        bytes.append(in.out_size, '\0');
-        Reply(header, bytes.data(), bytes.size());
+      case FUSE_IOCTL:
+        AnswerIoctl(header, body);
         return;
-      }
       case FUSE_OPEN: {
         fuse_open_out out = {};
         out.fh = 1;
@@ -3311,6 +3348,44 @@ TEST(FuseCheckedCapabilityFactsTest,
   EXPECT_THAT(server->TakeChecked("IOCTL"),
               ElementsAre("IOCTL FS_IOC_FSGETXATTR by 0",
                           "IOCTL FS_IOC_SETFLAGS by 0"));
+}
+
+// ---------------------------------------------------------------------------
+// FS_IOC_SHUTDOWN through FUSE (row F1442)
+//
+// The ioctl's number says _IOR (include/uapi/linux/fs.h, Linux v7.3-rc7), but
+// its argument is a flag the filesystem reads. FUSE frames a regular file's
+// ioctl as restricted (fs/fuse/ioctl.c:fuse_file_ioctl passes no
+// FUSE_IOCTL_UNRESTRICTED) and sizes its buffers by the number's direction
+// (fuse_do_ioctl: an _IOC_READ command has an out buffer only; Linux v6.12
+// and v7.3-rc7), so the server gets in_size 0, out_size 4 and the caller's
+// pointer, never the flag. The caller waits for the reply uninterruptibly
+// once the server has read the request (fs/fuse/dev.c:request_wait_answer),
+// so its memory is there to read: a server running as root reads the flag
+// through /proc/<pid>/mem of the calling thread, even of a caller of another
+// uid, whose setuid made it non-dumpable (dcfs's DirCacheFS::Ioctl does). A
+// reply that carries no bytes leaves the caller's u32 as it was, as the
+// native filesystems do.
+// ---------------------------------------------------------------------------
+
+TEST(FuseShutdownFactsTest, TheServerGetsOnlyThePointerAndReadsTheFlagThere) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_shutdown"),
+                                 ",allow_other"));
+  std::string file = server->File();
+  absl::StatusOr<std::string> result = InChild(
+      [&]() -> absl::StatusOr<std::string> {
+        ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDONLY));
+        uint32_t flag = kShutdownNologflush;
+        RETURN_IF_ERROR(BackingIoctl<kFsIocShutdown>(fd, &flag).status());
+        return absl::StrCat("flag after the call ", flag);
+      },
+      Bob());
+  EXPECT_THAT(result, IsOkAndHolds("flag after the call 2"));
+  EXPECT_THAT(server->TakeChecked("FS_IOC_SHUTDOWN"),
+              ElementsAre(absl::StrCat(
+                  "IOCTL FS_IOC_SHUTDOWN in 0 out 4 flag 2 by ", kBobUid)));
 }
 
 // ---------------------------------------------------------------------------

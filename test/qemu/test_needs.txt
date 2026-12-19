@@ -441,6 +441,12 @@
 //test/qemu:kernel_facts_held_fd_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_shutdown_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_shutdown_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_shutdown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_shutdown_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_shutdown_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_btrfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
