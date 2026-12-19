@@ -142,6 +142,17 @@ http_archive(
 
 
 
+# SnapRAID v15.2: the parity tool russ's file server runs, built from its
+# git tag as a test-only static binary for the guest (row F1613). The pin, the
+# config.h and the licence are third_party/snapraid/README.md.
+http_archive(
+    name = "snapraid",
+    build_file = "//third_party/snapraid:BUILD.snapraid",
+    integrity = "sha256-yYjlZN4WFjpIJg4hKABu5kp9SXiW+ZVoCFqLmxrcWqU=",
+    strip_prefix = "snapraid-47e439ddffa41d3f998174d7a5bc416a290ee3cc",
+    url = "https://github.com/amadvance/snapraid/archive/47e439ddffa41d3f998174d7a5bc416a290ee3cc.tar.gz",
+)
+
 # Phase 4, part c (third_party/debian/): the Debian NFS-test rootfs image,
 # replacing test/qemu/scripts/mkrootfs-debian.sh's mmdebstrap run.
 # rules_distroless's apt extension resolves and fetches a pinned package

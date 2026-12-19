@@ -1891,6 +1891,33 @@ qemu_cc_test(
     ],
 )
 
+# SnapRAID v15.2 (//third_party/snapraid) runs in the guest (row F1613): its
+# version line, and a sync of a btrfs data disk to a parity file with the
+# `snapshot` option. The base of the test that runs it over a pool dcfs serves;
+# `snapraid = True` is the one guest that has it.
+qemu_cc_test(
+    name = "snapraid_smoke_test",
+    size = "small",
+    srcs = ["guest/snapraid_smoke_test.cc"],
+    disks = [
+        ("vdb", "btrfs", "320M"),
+    ],
+    snapraid = True,
+    deps = [
+        ":guest",
+                "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The guest kernel's ring buffer as dmesg prints it (guest/kernel_log.h), for
 # kernel_oops and ArmCut.
 cc_library(

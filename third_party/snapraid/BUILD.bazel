@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# The package marker for //third_party/snapraid: MODULE.bazel's http_archive
+# names the overlay and the config.h as labels of this directory.
+exports_files([
+    "BUILD.snapraid",
+    "config.h",
+])

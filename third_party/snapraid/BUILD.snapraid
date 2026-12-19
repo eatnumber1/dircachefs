@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# BUILD file for @snapraid (see MODULE.bazel's http_archive and
+# third_party/snapraid/README.md): SnapRAID v15.2 as a statically linked,
+# test-only binary for the QEMU guest. Makefile.am's snapraid_SOURCES, built
+# with the repository's toolchain; config.h replaces what ./configure writes.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+genrule(
+    name = "config_h",
+    srcs = ["@dircachefs//third_party/snapraid:config.h"],
+    outs = ["config.h"],
+    cmd = "cp $< $@",
+)
+
+# The same sanitizer opt-out as cthon04's and xfstests' helpers: a separate
+# guest process, never linked into dcfs.
+_NO_SAN = select({
+    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "//conditions:default": [],
+})
+
+_STATIC = select({
+    "@dircachefs//test/qemu:asan_build": [],
+    "@dircachefs//test/qemu:ubsan_build": [],
+    "//conditions:default": ["fully_static_link"],
+})
+
+# Makefile.am lists 12 .c files as noinst_HEADERS: other sources #include
+# them, so they are textual headers here, not compiled twice.
+cc_library(
+    name = "snapraid_sources",
+    testonly = 1,
+    srcs = [
+        "cmdline/bw.c",
+        "cmdline/check.c",
+        "cmdline/device.c",
+        "cmdline/dry.c",
+        "cmdline/dup.c",
+        "cmdline/elem.c",
+        "cmdline/handle.c",
+        "cmdline/import.c",
+        "cmdline/io.c",
+        "cmdline/list.c",
+        "cmdline/locate.c",
+        "cmdline/main.c",
+        "cmdline/memory.c",
+        "cmdline/parity.c",
+        "cmdline/pool.c",
+        "cmdline/rehash.c",
+        "cmdline/scan.c",
+        "cmdline/scrub.c",
+        "cmdline/search.c",
+        "cmdline/selftest.c",
+        "cmdline/snapraid.c",
+        "cmdline/speed.c",
+        "cmdline/state.c",
+        "cmdline/status.c",
+        "cmdline/str.c",
+        "cmdline/stream.c",
+        "cmdline/support.c",
+        "cmdline/sync.c",
+        "cmdline/thermal.c",
+        "cmdline/touch.c",
+        "cmdline/unixapp.c",
+        "cmdline/util.c",
+        "os/unix.c",
+        "raid/avx2.c",
+        "raid/avx512.c",
+        "raid/check.c",
+        "raid/gfni.c",
+        "raid/helper.c",
+        "raid/int.c",
+        "raid/memory.c",
+        "raid/module.c",
+        "raid/neon.c",
+        "raid/neon32.c",
+        "raid/raid.c",
+        "raid/sse2.c",
+        "raid/ssse3.c",
+        "raid/tables.c",
+        "raid/test.c",
+        "tommyds/tommy.c",
+    ],
+    hdrs = [
+        "config.h",
+        "cmdline/app.h",
+        "cmdline/bw.h",
+        "cmdline/elem.h",
+        "cmdline/handle.h",
+        "cmdline/import.h",
+        "cmdline/io.h",
+        "cmdline/locate.h",
+        "cmdline/memory.h",
+        "cmdline/parity.h",
+        "cmdline/search.h",
+        "cmdline/snapraid.h",
+        "cmdline/state.h",
+        "cmdline/str.h",
+        "cmdline/stream.h",
+        "cmdline/support.h",
+        "cmdline/thermal.h",
+        "cmdline/util.h",
+        "os/os.h",
+        "os/portable.h",
+        "os/unix.h",
+        "raid/combo.h",
+        "raid/cpu.h",
+        "raid/gf.h",
+        "raid/helper.h",
+        "raid/internal.h",
+        "raid/memory.h",
+        "raid/raid.h",
+        "raid/test.h",
+        "tommyds/tommyarray.h",
+        "tommyds/tommyarrayblkof.h",
+        "tommyds/tommychain.h",
+        "tommyds/tommyhash.h",
+        "tommyds/tommyhashdyn.h",
+        "tommyds/tommylist.h",
+        "tommyds/tommytree.h",
+        "tommyds/tommytypes.h",
+    ],
+    textual_hdrs = [
+        "cmdline/murmur3.c",
+        "cmdline/murmur3test.c",
+        "cmdline/museair.c",
+        "cmdline/museairtest.c",
+        "cmdline/spooky2.c",
+        "cmdline/spooky2test.c",
+        "tommyds/tommyarray.c",
+        "tommyds/tommyarrayblkof.c",
+        "tommyds/tommyhash.c",
+        "tommyds/tommyhashdyn.c",
+        "tommyds/tommylist.c",
+        "tommyds/tommytree.c",
+    ],
+    copts = [
+        "-DHAVE_CONFIG_H",
+        "-fno-common",
+        # Third-party upstream code: not held to this project's -Werror.
+        "-w",
+    ] + _NO_SAN,
+    linkopts = [
+        "-lm",
+        "-pthread",
+    ],
+)
+
+cc_binary(
+    name = "snapraid",
+    testonly = 1,
+    features = _STATIC,
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [":snapraid_sources"],
+)

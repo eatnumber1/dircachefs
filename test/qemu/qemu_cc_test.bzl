@@ -109,6 +109,7 @@ def qemu_cc_test(
         dcfs = False,
         dmsetup = False,
         strace = False,
+        snapraid = False,
         cost_attribution = False,
         cov_objects = [],
         env = {},
@@ -173,6 +174,8 @@ def qemu_cc_test(
         strace: put /usr/bin/strace and glibc in the guest, at their Debian
             paths, for a test that traces the daemon (DcfsMount's run_under,
             test/qemu/guest/guest.h).
+        snapraid: put the statically linked SnapRAID v15.2 (@snapraid//:snapraid)
+            in the guest at /usr/bin/snapraid (F1613); no other guest has it.
         cost_attribution: exclude SQLite WAL-index writes from the final
             dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
             ordinary tests keep raw io.stat totals and never trace.
@@ -402,6 +405,12 @@ def qemu_cc_test(
         debian_pairs.append(
             "$(location //test/env:strace_root):debian-tool:usr/bin/strace",
         )
+    snapraid_data = []
+    if snapraid:
+        snapraid_data = ["@snapraid//:snapraid"]
+        data_pairs.append(
+            "../../usr/bin/snapraid:$(location @snapraid//:snapraid)",
+        )
     dcfs_label = []
     if dcfs:
         if type(dcfs) == "string":
@@ -432,7 +441,7 @@ def qemu_cc_test(
             "//test/qemu:kernel_oops",
             "//test/qemu:mem_sampler",
             ":" + bin_name,
-        ] + data + dcfs_label + attribution_data + debian_data,
+        ] + data + dcfs_label + attribution_data + debian_data + snapraid_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
