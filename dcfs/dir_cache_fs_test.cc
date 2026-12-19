@@ -2164,6 +2164,7 @@ class DirCacheFSTest : public ::testing::Test {
     in_flight_at_reply_ = ctx_.fills.inflight.size();
     replies_[hdr.unique] =
         Reply{.error = hdr.error, .payload = out.substr(sizeof(hdr))};
+    if (after_reply_) std::exchange(after_reply_, {})();
     if (int err = std::exchange(fail_next_reply_, 0); err != 0) {
       errno = err;
       return -1;
@@ -2183,6 +2184,9 @@ class DirCacheFSTest : public ::testing::Test {
   // fs/fuse/dev.c:fuse_dev_do_write, Linux v6.18). Capture still records
   // the reply.
   int fail_next_reply_ = 0;
+  // Run once a reply is written, inside the handler (Capture), for a fault
+  // that must strike after the request replied.
+  absl::AnyInvocable<void()> after_reply_;
 
  private:
   // Messages "the kernel" queued for the next read of the device
@@ -6131,6 +6135,229 @@ TEST_F(DirCacheFSTest, ALinkWhoseRelinkStatxFailsRepliesWithNoTimeout) {
   ASSERT_EQ(reply.error, 0) << "the link happened on the backing";
   EXPECT_EQ(entry.attr_valid, 0u);
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
+}
+
+// Row F1632: that link leaves the file no row and its new name unknown,
+// while the kernel holds the file's nodeid (through the tmpfile's
+// descriptor) after it dropped the name's dentry. A LOOKUP of the name
+// finds the object a removed record holds and gives the nodeid its row
+// back, with its generation: one backing file, one nodeid, never a second.
+TEST_F(DirCacheFSTest, ALookupAfterAnUnrecordedRelinkKeepsTheNodeid) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  StatxFailure() = EIO;
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(link.error, 0) << "the link happened on the backing";
+  ASSERT_EQ(linked.nodeid, static_cast<uint64_t>(tmp.id));
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  auto [lookup, entry] = Lookup(kRootInode, "t");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.nodeid, static_cast<uint64_t>(tmp.id)) << "its own nodeid";
+  EXPECT_EQ(entry.generation, linked.generation);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id))
+      << "the row answers for it again";
+  EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
+  EXPECT_EQ(attr.fuse_gen, linked.generation);
+}
+
+// The same LOOKUP when the transaction that gave the row back is rolled
+// back (here at the name's dentry, after the row's insert): the removed
+// record still answers for the nodeid, and the next LOOKUP gives the row
+// back.
+TEST_F(DirCacheFSTest, ARolledBackRowOfAnUnrecordedRelinkKeepsItsRecord) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  for (std::string_view op : {"INSERT", "UPDATE"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "CREATE TEMP TRIGGER no_present_", op, " BEFORE ", op,
+                    " ON dentries WHEN NEW.state = "
+                    "'present' BEGIN SELECT RAISE(ABORT, 'cache "
+                    "full'); END")),
+                IsOk());
+  }
+  EXPECT_NE(Lookup(kRootInode, "t").first.error, 0) << "nothing recorded";
+  for (std::string_view op : {"INSERT", "UPDATE"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("DROP TRIGGER no_present_", op)), IsOk());
+  }
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id))
+      << "the record answers for it";
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(Lookup(kRootInode, "t").second.nodeid,
+            static_cast<uint64_t>(tmp.id));
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+}
+
+// The same name put back by a READDIR, which replies no entry: the record
+// goes at the request's end (SettleReinstated), so that the last FORGET
+// finds no record to give a row and logs nothing.
+TEST_F(DirCacheFSTest, AReaddirAfterAnUnrecordedRelinkLetsTheRecordGo) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(link.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("t")));
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_EQ(attr.fuse_gen, linked.generation);
+  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_GT(held, 0u);
+  AllLogCapture log;
+  Forget(tmp.id, held);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "inode"), 0) << log.Dump();
+}
+
+// The lifetime steps of a nodeid, each with whether a removed record
+// answered for it after the step.
+class RecordedLifetimes : public ProtocolEvents {
+ public:
+  void LifetimeChanged(Context &, Ino id, LifetimeStep step, uint64_t,
+                       LifetimeFn after) override {
+    steps.emplace_back(id, step, after().removed);
+  }
+  std::vector<std::tuple<Ino, LifetimeStep, bool>> steps;
+};
+
+// The same name put back by a READDIRPLUS, whose entry hands the nodeid
+// out: its lookup step already has no removed record (the reply's
+// lifetime line says the row answers).
+TEST_F(DirCacheFSTest, AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  RecordedLifetimes recorded;
+  observers_->Add(&recorded);
+  EXPECT_THAT(List(kRootInode, /*plus=*/true), IsOkAndHolds(Contains("t")));
+  observers_->Remove(&recorded);
+  EXPECT_THAT(recorded.steps,
+              Contains(std::make_tuple(Ino{tmp.id}, LifetimeStep::kLookup,
+                                       /*removed=*/false)));
+  EXPECT_THAT(recorded.steps,
+              Not(Contains(std::make_tuple(Ino{tmp.id}, LifetimeStep::kLookup,
+                                           /*removed=*/true))));
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+}
+
+// The request-end read of the put-back row failing (a fault after the
+// READDIR replied: SQLite's progress handler interrupts the next
+// statement, which is that read): the error is logged and the record
+// stays, as nothing is known. The last FORGET then finds the row there
+// and needs none: no ERROR that the handles will get ESTALE.
+TEST_F(DirCacheFSTest,
+       AFailedSettleReadLeavesTheRecordAndTheForgetFindsTheRow) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(link.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  static bool interrupted = false;
+  interrupted = false;
+  after_reply_ = [] {
+    sqlite3_progress_handler(
+        HarnessDb(), 1,
+        [](void *) -> int { return std::exchange(interrupted, true) ? 0 : 1; },
+        nullptr);
+  };
+  AllLogCapture log;
+  EXPECT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("t")));
+  sqlite3_progress_handler(HarnessDb(), 0, nullptr, nullptr);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not read whether"), 1)
+      << log.Dump();
+  EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "nothing known";
+  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_GT(held, 0u);
+  Forget(tmp.id, held);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "ESTALE"), 0) << log.Dump();
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_EQ(attr.fuse_gen, linked.generation);
+}
+
+// Row F1632's other half: when no LOOKUP of the name came first, the last
+// FORGET of the nodeid gives it its row back, dirty, from the record's
+// descriptor, so that an NFS handle of it (nodeid and generation) still
+// reaches the file, which has a name; a LOOKUP of the name then finds the
+// row.
+TEST_F(DirCacheFSTest, TheLastForgetOfAnUnrecordedRelinkGivesItsRowBack) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(link.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_GT(held, 0u);
+  Forget(tmp.id, held);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
+  EXPECT_EQ(attr.fuse_gen, linked.generation);
+  EXPECT_THAT(Dirty(), Contains(tmp.id)) << "as RecordRelinked's row";
+  EXPECT_EQ(Lookup(kRootInode, "t").second.nodeid,
+            static_cast<uint64_t>(tmp.id));
+}
+
+// ... and so does DESTROY, at which the kernel lets go of every nodeid
+// with no FORGET: the row is there for the next run's NFS handles.
+TEST_F(DirCacheFSTest, DestroyAfterAnUnrecordedRelinkGivesItsRowBack) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(link.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
+  EXPECT_EQ(attr.fuse_gen, linked.generation);
+}
+
+// The same FORGET when the record's statx fails: the row cannot come back,
+// which is logged at ERROR, and the record goes (the kernel holds the
+// nodeid no more); a LOOKUP of the name then makes the file a new row.
+TEST_F(DirCacheFSTest, AnUnrecordedRelinkWhoseForgetCannotRecordIsLogged) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  uint64_t held = fs_->bookkeeping().Lookups(tmp.id).value_or(0);
+  ASSERT_GT(held, 0u);
+  AllLogCapture log;
+  StatxFailure() = EIO;
+  Forget(tmp.id, held);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not record"), 1)
+      << log.Dump();
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_NE(Lookup(kRootInode, "t").second.nodeid, 0u);
 }
 
 // The same link when the retired file's row holds no times (inserted from a
