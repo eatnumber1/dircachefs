@@ -2784,15 +2784,18 @@ TEST_F(DirCacheFSTest, ReleaseDuringASyncPointKeepsTheDirtyRow) {
 // The same event as seen by a fill: attributes read while the file was
 // open for writing (the kernel may write at any moment) must not be
 // recorded as current once the last RELEASE is past, since the RELEASE
-// recorded fresher ones.
+// read fresher ones (recorded current at the last FORGET).
 TEST_F(DirCacheFSTest, ReleaseEndsTheWritesForAFillThatBeganBefore) {
   WriteFile(Path("f"));
   Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
 
-  // A fill begins and reads f's attributes; then a write, and the RELEASE.
+  // A fill begins and reads f's attributes; then a write, the RELEASE and
+  // the last FORGET.
   const FillSnapshot snapshot = BeginFill(ctx_);
   ASSERT_OK_AND_ASSIGN(
       struct statx stale,
@@ -2800,6 +2803,7 @@ TEST_F(DirCacheFSTest, ReleaseEndsTheWritesForAFillThatBeganBefore) {
                    STATX_BASIC_STATS | STATX_BTIME));
   AppendToFile(Path("f"), "late");
   ASSERT_EQ(Release(f, fh).error, 0);
+  Forget(f, 1);
   ASSERT_OK_AND_ASSIGN(CachedAttr fresh, GetAttr(ctx_, f));
   ASSERT_TRUE(fresh.valid);
   ASSERT_EQ(fresh.st.st_size, 4);
@@ -3483,8 +3487,9 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
   ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, tmp.id));
-  EXPECT_TRUE(attr.valid);
-  EXPECT_EQ(attr.st.st_nlink, 1u);
+  // Kept unknown until the last FORGET, and read from the backing.
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(Getattr(tmp.id).second.nlink, 1u);
   EXPECT_EQ(InoOf(Path("d/named")), attr.backing_ino);
 }
 
@@ -3968,8 +3973,9 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_THAT(Dirty(), Contains(dst));  // The copy's phase 1.
   EXPECT_EQ(Release(dst, out_fh).error, 0);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, dst));
-  EXPECT_TRUE(attr.valid);
-  EXPECT_EQ(attr.st.st_size, 10);
+  // Kept unknown until the last FORGET, and read from the backing.
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(Getattr(dst).second.size, 10u);
 
   // A failure the backing filesystem reports is replied, and leaves the
   // attributes right: here a destination whose shared backing fd is
@@ -5028,16 +5034,55 @@ TEST_F(AtimeTest, OneStatxPerFlushReleaseAndHeldGetattr) {
   ASSERT_EQ(Getattr(f).first.error, 0);
   EXPECT_EQ(counter_.counts().backing_calls, 0) << "a GETATTR from the cache";
   EXPECT_EQ(counter_.counts().transactions, 0) << "a GETATTR from the cache";
-  // A written file, closed: dcfs keeps an O_PATH descriptor of it until its
-  // last FORGET, but no read can move its access time: from the cache too.
+  // A written file, closed: a mapping that outlived its open may still
+  // store to it until its last FORGET, so each attribute
+  // request reads the O_PATH descriptor dcfs keeps of it until then, and
+  // records nothing.
   Created w = Create(kRootInode, "w", O_WRONLY);
   ASSERT_EQ(w.reply.error, 0);
   EXPECT_EQ(Release(w.id, w.fh).error, 0);
   ASSERT_EQ(Getattr(w.id).first.error, 0);
   counter_.Reset();
   EXPECT_EQ(Getattr(w.id).first.error, 0);
-  EXPECT_EQ(counter_.counts().backing_calls, 0)
+  EXPECT_EQ(counter_.counts().backing_calls, 1)
       << "a GETATTR of a written, closed file";
+  EXPECT_EQ(counter_.counts().transactions, 0)
+      << "a GETATTR of a written, closed file";
+  // After its last FORGET (nothing stored since the release: one statx and
+  // a fill), from the cache.
+  Forget(w.id, 1);
+  counter_.Reset();
+  EXPECT_EQ(Getattr(w.id).first.error, 0);
+  EXPECT_EQ(counter_.counts().backing_calls, 0)
+      << "a GETATTR of a written file the kernel forgot";
+  EXPECT_EQ(counter_.counts().transactions, 0)
+      << "a GETATTR of a written file the kernel forgot";
+}
+
+// A read of a written file after its close, then its last FORGET with
+// nothing stored since: the row stays dirty (atime only) until a sync point
+// covers the access time the read gave, which the backing filesystem
+// writes back lazily.
+TEST_F(AtimeTest, AReadOfAWrittenFileStaysDirtyThroughItsLastForget) {
+  MakeOldFile();
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  OpenAndRelease(f, O_RDWR);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  absl::Time before = BackingAtime(Path("f"));
+  ReadBacking(Path("f"));
+  ASSERT_GT(BackingAtime(Path("f")), before);
+  ASSERT_EQ(Release(f, fh).error, 0);
+
+  Forget(f, 1);
+
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
 }
 
 // Any record of a held file's attributes may capture an access time the
@@ -7416,8 +7461,8 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   ASSERT_THAT(SyncBacking(ctx_), IsOk());  // A sync point: f is clean.
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f));
-  ASSERT_TRUE(before.valid);
-  ASSERT_EQ(before.st.st_size, 0);
+  // Kept unknown until the last FORGET.
+  ASSERT_FALSE(before.valid);
 
   // Trace validation (formal/README.md): the reconciliation is a file's
   // mutation and refresh, outside any request, which no directory's trace
@@ -7441,6 +7486,114 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   ASSERT_OK_AND_ASSIGN(CachedAttr later, GetAttr(ctx_, f));
   EXPECT_EQ(later.st.st_size, 6);
   EXPECT_THAT(Dirty(), Not(Contains(f)));
+}
+
+// A writable MAP_SHARED mapping outlives its open (formal/kcache.tla's
+// unknown_until_forget): the kernel may store to the
+// file with no request until its last FORGET. Until then each attribute
+// reply carries a zero timeout and reads the backing, and the row stays
+// unknown; a removed object, which has left written_, is replied with a
+// zero timeout too. The harness stands for the stores with writes to the
+// backing file; what a stat through the kernel shows is test/qemu/guest/
+// kernel_cache_test.cc's.
+TEST_F(DirCacheFSTest, AWrittenFilesAttributesAreAskedForUntilItsLastForget) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto timeout_of = [&](InodeId id) {
+    struct fuse_getattr_in in = {};
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(id), body);
+    struct fuse_attr_out out{};
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_GE(reply.payload.size(), sizeof(out));
+    if (reply.payload.size() >= sizeof(out)) {
+      std::memcpy(&out, reply.payload.data(), sizeof(out));
+    }
+    return std::make_tuple(out.attr_valid, out.attr_valid_nsec, out.attr.size);
+  };
+  uint64_t configured =
+      static_cast<uint64_t>(absl::ToInt64Seconds(options_.attr_timeout));
+  ASSERT_GT(configured, 0u);
+  EXPECT_EQ(timeout_of(f), std::make_tuple(configured, 0u, 0u));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+
+  EXPECT_EQ(timeout_of(f), std::make_tuple(0u, 0u, 0u));
+  AppendToFile(Path("f"), "stored");  // The mapping's store.
+  EXPECT_EQ(timeout_of(f), std::make_tuple(0u, 0u, 6u));
+  ASSERT_OK_AND_ASSIGN(CachedAttr unknown, GetAttr(ctx_, f));
+  EXPECT_FALSE(unknown.valid);
+
+  Forget(f, 1);
+  ASSERT_OK_AND_ASSIGN(CachedAttr current, GetAttr(ctx_, f));
+  EXPECT_TRUE(current.valid);
+  EXPECT_EQ(current.st.st_size, 6);
+  EXPECT_EQ(timeout_of(f), std::make_tuple(configured, 0u, 6u));
+
+  // Removed while open for writing, released with the kernel still holding
+  // it: a removed object, answered from its held descriptor.
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  auto [reopen, refh] = Open(f, O_RDWR);
+  ASSERT_EQ(reopen.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_EQ(Release(f, refh).error, 0);
+  ASSERT_TRUE(Book()->IsRemoved(f));
+  EXPECT_EQ(timeout_of(f), std::make_tuple(0u, 0u, 6u));
+}
+
+// A written file listed again after its close (here a readdirplus of its
+// directory, whose listing went incomplete): the listing's record of it
+// stays unknown too (Context::written), so a later store shows.
+TEST_F(DirCacheFSTest, AWrittenFileListedAfterItsCloseStaysUnknown) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(List(d, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "f")));
+  ASSERT_OK_AND_ASSIGN(CachedAttr listed, GetAttr(ctx_, f));
+  EXPECT_FALSE(listed.valid);
+
+  AppendToFile(Path("d/f"), "stored");  // The mapping's store.
+
+  EXPECT_EQ(Getattr(f).second.size, 6u);
+}
+
+// Past the held-descriptor cap a written file's attribute requests read
+// the backing by handle until its last FORGET, recording nothing: no
+// transaction each.
+TEST_F(DirCacheFSTest, PastTheCapAWrittenFilesGetattrRecordsNothing) {
+  WriteFile(Path("f"));
+  options_.max_held_fds = 0;
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  AppendToFile(Path("f"), "stored");
+  counter_.Reset();
+
+  auto [getattr, attr] = Getattr(f);
+
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(attr.size, 6u);
+  EXPECT_EQ(counter_.counts().transactions, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  EXPECT_FALSE(row.valid);
 }
 
 // Nothing changed since the last release: one statx, no mutation (the
@@ -16220,7 +16373,7 @@ struct SlopeBound {
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 64,
+     .steps_a = 57,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -16274,7 +16427,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "create-sub",
-     .steps_a = 65,
+     .steps_a = 58,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -16319,7 +16472,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "release",
-     .steps_a = 14,
+     .steps_a = 7,
      .steps_b = 0,
      .transaction_cases = "release-after-writing",
      .transactions_b = 0,
@@ -16328,7 +16481,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 2,
      .backing_b = 64},
     {.op = "release-sub",
-     .steps_a = 14,
+     .steps_a = 7,
      .steps_b = 0,
      .transaction_cases = "release-after-writing",
      .transactions_b = 0,
@@ -16433,7 +16586,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 6603 > 64 * n + 3");
+                          "create n=100: steps 5903 > 57 * n + 3");
   EXPECT_FALSE(within);
 }
 

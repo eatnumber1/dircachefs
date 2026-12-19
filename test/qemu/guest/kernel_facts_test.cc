@@ -6,7 +6,8 @@
 // journal aborted answers them and refuses, which requests a
 // FUSE file without passthrough sends for a sync write and with which flags,
 // which capability checks the kernel makes before it sends a FUSE request,
-// and how /proc marks a kernel thread, pinned.
+// how /proc marks a kernel thread, and when a mapping stamps the access
+// time, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -40,12 +41,14 @@
 #include <linux/nsfs.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
+#include <linux/stat.h>
 #include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
+#include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/socket.h>
@@ -67,6 +70,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <future>
 #include <memory>
 #include <optional>
@@ -130,6 +134,7 @@ using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Ne;
 using ::testing::Not;
 
 constexpr std::string_view kMnt = "/mnt";
@@ -898,6 +903,88 @@ TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
   EXPECT_THAT(backing, Contains("create oob_created"));
   EXPECT_THAT(backing, Contains("delete oob_created"));
   EXPECT_THAT(backing, Contains("create oob_marker"));
+}
+
+// ---------------------------------------------------------------------------
+// Access times and mappings
+//
+// dcfs keeps a written file's attributes unknown until its last FORGET, since
+// a MAP_SHARED mapping may outlive the open, and relies on the open-file rule
+// alone for the access time a mapping's reads give: a mapping stamps the
+// access time once, when it is made (while the file is open), and its page
+// faults never do. In Linux v6.12 and v7.3-rc7:
+//   mm/filemap.c:generic_file_mmap         file_accessed; the backing
+//                                          filesystems' own mmap hooks too
+//                                          (fs/ext4/file.c:ext4_file_mmap or
+//                                          ext4_file_mmap_prepare,
+//                                          fs/xfs/xfs_file.c, fs/btrfs/file.c)
+//   fs/backing-file.c:backing_file_mmap    a passthrough mmap is the backing
+//                                          file's own (vfs_mmap or call_mmap)
+//   mm/filemap.c:filemap_fault             no file_accessed or touch_atime;
+//                                          mm/memory.c calls neither
+// Every access is made visible: relatime stamps an access time more than a
+// day old (fs/inode.c:relatime_need_update), so the test ages it first, as
+// strictatime would stamp every access. Natively and through dcfs, where the
+// stamp lands on the backing file.
+// ---------------------------------------------------------------------------
+
+// Sets `path`'s access time far in the past (more than relatime's day), its
+// modification time left.
+absl::Status AgeAtime(const std::string &path) {
+  // chosen: 1970-01-12, older than any test run by far more than a day.
+  constexpr time_t kLongAgo = 1000000;
+  struct timespec times[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
+                              {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  return BackingUtimensat(DirFd::Cwd(), path, times, 0);
+}
+
+// `path`'s access time, in nanoseconds since the epoch.
+absl::StatusOr<int64_t> AtimeNanos(const std::string &path) {
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(DirFd::Cwd(), path, 0, STATX_ATIME));
+  constexpr int64_t kNanos = 1000000000;
+  return (stx.stx_atime.tv_sec * kNanos) + stx.stx_atime.tv_nsec;
+}
+
+TEST(MappingAtimeFactsTest, AMmapStampsTheAtimeAndAFaultAfterTheCloseDoesNot) {
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    SCOPED_TRACE(dir);
+    std::string file = Path(dir, "mapped_atime");
+    std::string backing = dir == kMnt ? Path(Src(), "mapped_atime") : file;
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor made, CreateSparse(file, 0, kPage));
+    }
+    ASSERT_THAT(AgeAtime(backing), IsOk());
+    ASSERT_OK_AND_ASSIGN(int64_t aged, AtimeNanos(backing));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(file, O_RDWR, 0));
+    ASSERT_OK_AND_ASSIGN(void *shared,
+                         syscalls::mmap(nullptr, kPage, PROT_READ | PROT_WRITE,
+                                        MAP_SHARED, fd, 0));
+    ASSERT_OK_AND_ASSIGN(void *priv, syscalls::mmap(nullptr, kPage, PROT_READ,
+                                                    MAP_PRIVATE, fd, 0));
+    EXPECT_THAT(AtimeNanos(backing), IsOkAndHolds(Ne(aged)))
+        << "the mmap stamps it";
+    ASSERT_THAT(fd.Close(), IsOk());
+    ASSERT_THAT(AgeAtime(backing), IsOk());
+    ASSERT_OK_AND_ASSIGN(aged, AtimeNanos(backing));
+
+    // Reads that fault the page in, through each mapping.
+    char read_shared = *static_cast<volatile char *>(shared);
+    char read_private = *static_cast<volatile char *>(priv);
+
+    EXPECT_EQ(read_shared, 0);
+    EXPECT_EQ(read_private, 0);
+    EXPECT_THAT(AtimeNanos(backing), IsOkAndHolds(aged));
+    ASSERT_THAT(syscalls::munmap(shared, kPage), IsOk());
+    ASSERT_THAT(syscalls::munmap(priv, kPage), IsOk());
+    // The control: a read(2) does stamp the aged access time.
+    ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                         syscalls::open(file, O_RDONLY, 0));
+    char c = 1;
+    ASSERT_THAT(BackingRead(reader, &c, 1), IsOkAndHolds(1));
+    EXPECT_THAT(AtimeNanos(backing), IsOkAndHolds(Ne(aged)))
+        << "a read(2) stamps it";
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,11 @@
 //    failed (create_error and create_eexist; error_paths: an EEXIST reply,
 //    and a drop of the parent's attributes);
 //  - a SETATTR whose size step succeeded and whose next step failed
-//    (setattr_error; error_paths: a drop of the file's attributes).
+//    (setattr_error; error_paths: a drop of the file's attributes);
+//  - a store through a mapping that outlived its open (map_store_after_close;
+//    unknown_until_forget: a written file's attributes stay unknown, and
+//    every reply of them carries a zero timeout, until the kernel's last
+//    FORGET of it).
 // The fourth gap, a GETATTR racing a change (getattr_race;
 // drop_after_change), needs a GETATTR the kernel sends while dcfs serves the
 // change, which a single serving thread never shows: dcfs/
@@ -149,6 +153,91 @@ TEST(KernelCacheTest, AStoreThroughAMappingShowsInTheNextStatx) {
   EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
   ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
+  EXPECT_THAT(served.mount->Unmount(), IsOk())
+      << served.mount->Log().value_or("");
+}
+
+// map_store_after_close: a passthrough mapping holds the backing file, not
+// dcfs's (fs/backing-file.c:backing_file_mmap's vma_set_file, Linux v7.3-rc7
+// and v6.12), so close(2) sends the last RELEASE while the mapping can still
+// store, and the stores send nothing. A stat between the close and the store
+// is what the kernel would serve afterwards, with the full timeout, unless
+// dcfs's reply kept it asking.
+TEST(KernelCacheTest, AStoreThroughAMappingAfterItsCloseShowsInTheNextStatx) {
+  ASSERT_OK_AND_ASSIGN(
+      Served served,
+      Serve("closed", [](const std::string &src) -> absl::Status {
+        RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
+        return MakeOld(absl::StrCat(src, "/f"));
+      }));
+  std::string file = absl::StrCat(served.mnt, "/f");
+  std::string backing = absl::StrCat(served.source, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+  constexpr size_t kLength = 4;
+  ASSERT_OK_AND_ASSIGN(void *map,
+                       syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, fd, 0));
+  ASSERT_THAT(fd.Close(), IsOk());
+  // The kernel caches f's attributes, after the last RELEASE.
+  ASSERT_OK_AND_ASSIGN(struct statx before,
+                       Statx(file, STATX_MTIME | STATX_CTIME));
+  ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
+  static_cast<char *>(map)[0] = 'D';
+  ASSERT_OK_AND_ASSIGN(struct statx stored,
+                       Statx(backing, STATX_MTIME | STATX_CTIME));
+  ASSERT_NE(stored.stx_mtime.tv_sec, kOldTime.tv_sec)
+      << "the store moved the backing's mtime";
+
+  ASSERT_OK_AND_ASSIGN(struct statx after,
+                       Statx(file, STATX_MTIME | STATX_CTIME));
+
+  EXPECT_EQ(after.stx_mtime.tv_sec, stored.stx_mtime.tv_sec);
+  EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
+  EXPECT_EQ(after.stx_ctime.tv_sec, stored.stx_ctime.tv_sec);
+  EXPECT_EQ(after.stx_ctime.tv_nsec, stored.stx_ctime.tv_nsec);
+  ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
+  EXPECT_THAT(served.mount->Unmount(), IsOk())
+      << served.mount->Log().value_or("");
+}
+
+// map_store_after_close's second form: the file opened again, here for
+// reading (a writable open drops the kernel's attributes, drop_at_open), with
+// the attributes the kernel cached after the first open's release, and a
+// store through the first open's mapping: an fstat of the second open is
+// served the old mtime unless dcfs's replies kept the kernel asking.
+TEST(KernelCacheTest, AStoreThroughAnOutlivedMappingShowsInALaterOpensFstat) {
+  ASSERT_OK_AND_ASSIGN(
+      Served served,
+      Serve("reopened", [](const std::string &src) -> absl::Status {
+        RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
+        return MakeOld(absl::StrCat(src, "/f"));
+      }));
+  std::string file = absl::StrCat(served.mnt, "/f");
+  std::string backing = absl::StrCat(served.source, "/f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+  constexpr size_t kLength = 4;
+  ASSERT_OK_AND_ASSIGN(void *map,
+                       syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, writer, 0));
+  ASSERT_THAT(writer.Close(), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_MTIME));
+  ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       BackingOpenat(DirFd::Cwd(), file, O_RDONLY));
+  static_cast<char *>(map)[0] = 'D';
+  ASSERT_OK_AND_ASSIGN(struct statx stored, Statx(backing, STATX_MTIME));
+  ASSERT_NE(stored.stx_mtime.tv_sec, kOldTime.tv_sec)
+      << "the store moved the backing's mtime";
+
+  ASSERT_OK_AND_ASSIGN(struct statx after,
+                       BackingStatx(reader, "", AT_EMPTY_PATH, STATX_MTIME));
+
+  EXPECT_EQ(after.stx_mtime.tv_sec, stored.stx_mtime.tv_sec);
+  EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
+  ASSERT_THAT(reader.Close(), IsOk());
+  ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
   EXPECT_THAT(served.mount->Unmount(), IsOk())
       << served.mount->Log().value_or("");
 }
