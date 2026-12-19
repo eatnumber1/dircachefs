@@ -20,6 +20,7 @@ bazel_dep(name = "google_benchmark", version = "1.9.5")
 # carries a Status across a process boundary). 36.2 (BCR, 2026-09-17) is the
 # newest release that was at least two weeks old on 2026-10-18.
 bazel_dep(name = "protobuf", version = "36.2")
+bazel_dep(name = "simdjson", version = "5.3.0")
 
 # pjdfstest (step 4.5): github.com/pjd/pjdfstest, pinned to the current
 # master commit as of 2026-09-27. See third_party/pjdfstest/BUILD.pjdfstest

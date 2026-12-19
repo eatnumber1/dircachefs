@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +17,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/container/inlined_vector.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -23,53 +27,157 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "google/protobuf/json/json.h"
-#include "google/protobuf/struct.pb.h"
+#include "simdjson.h"
 
 namespace dcfs {
 namespace {
-
-using ::google::protobuf::Struct;
-using ::google::protobuf::Value;
 
 constexpr std::string_view kRegenerate =
     "the graph is the output of `bazel query --noimplicit_deps "
     "--output=streamed_jsonproto \"filter('^//', deps(set(ROOTS)))\"`, "
     "one JSON object per line";
 
-// A field of an object; an absent one is the empty Value, whose accessors
-// give "", false, 0 and empty lists and objects.
-const Value &Field(const Struct &object, std::string_view name) {
-  auto field = object.fields().find(std::string(name));
-  return field == object.fields().end() ? Value::default_instance()
-                                        : field->second;
+// A JSON value of a line of the stream, read by simdjson's DOM parser (a line
+// went through protobuf's Struct before, which took 28 s of the 29 s it takes
+// to read this repository's graph: row F1616); empty where a field is absent.
+using Json = std::optional<simdjson::dom::element>;
+
+// The value if it is there and of `type`, else null.
+const simdjson::dom::element *As(const Json &json,
+                                 simdjson::dom::element_type type) {
+  if (!json.has_value() || json->type() != type) return nullptr;
+  return &*json;
+}
+
+bool IsObject(const Json &json) {
+  return As(json, simdjson::dom::element_type::OBJECT) != nullptr;
+}
+
+// A field of an object; an absent one is the empty Json, whose accessors give
+// "", false, 0 and empty lists.
+Json Field(const Json &object, std::string_view name) {
+  const simdjson::dom::element *members =
+      As(object, simdjson::dom::element_type::OBJECT);
+  simdjson::dom::element field;
+  if (members == nullptr ||
+      members->at_key(name).get(field) != simdjson::SUCCESS) {
+    return std::nullopt;
+  }
+  return field;
+}
+
+// The string of a value; "" if it is not one.
+std::string StringOf(const Json &json) {
+  std::string_view string;
+  const simdjson::dom::element *element =
+      As(json, simdjson::dom::element_type::STRING);
+  if (element != nullptr) static_cast<void>(element->get(string));
+  return std::string(string);
+}
+
+bool BoolOf(const Json &json) {
+  bool value = false;
+  const simdjson::dom::element *element =
+      As(json, simdjson::dom::element_type::BOOL);
+  if (element != nullptr) static_cast<void>(element->get(value));
+  return value;
+}
+
+// The elements of a list; none if it is not one.
+std::vector<Json> ListOf(const Json &json) {
+  std::vector<Json> elements;
+  simdjson::dom::array array;
+  const simdjson::dom::element *element =
+      As(json, simdjson::dom::element_type::ARRAY);
+  if (element == nullptr) return elements;
+  static_cast<void>(element->get(array));
+  for (simdjson::dom::element item : array) elements.emplace_back(item);
+  return elements;
 }
 
 // The string of a field; "" if it is absent or not a string.
-const std::string &StringField(const Struct &object, std::string_view name) {
-  return Field(object, name).string_value();
+std::string StringField(const Json &object, std::string_view name) {
+  return StringOf(Field(object, name));
 }
 
 // The strings of a list field; absent is empty, as Bazel prints an empty list.
-std::vector<std::string> StringsField(const Struct &object,
+std::vector<std::string> StringsField(const Json &object,
                                       std::string_view name) {
   std::vector<std::string> strings;
-  for (const Value &element : Field(object, name).list_value().values()) {
-    strings.push_back(element.string_value());
+  for (const Json &element : ListOf(Field(object, name))) {
+    strings.push_back(StringOf(element));
   }
   return strings;
 }
 
 // The pairs of a dict field (`{"key": K, "value": V}` objects).
-absl::btree_map<std::string, std::string> DictField(const Struct &object,
+absl::btree_map<std::string, std::string> DictField(const Json &object,
                                                     std::string_view name) {
   absl::btree_map<std::string, std::string> pairs;
-  for (const Value &element : Field(object, name).list_value().values()) {
-    const Struct &pair = element.struct_value();
+  for (const Json &pair : ListOf(Field(object, name))) {
     pairs[StringField(pair, "key")] = StringField(pair, "value");
   }
   return pairs;
 }
+
+// How deep a line may nest: the object is the first level.
+constexpr int kMaxDepth = 100;
+
+// The keys of an object that a check holds without allocating: most have
+// fewer.
+constexpr size_t kInlineKeys = 32;
+
+// Why a line is refused, if it is: what the tool does not read though simdjson
+// does (a library takes the last of two equal keys, or a float, or a depth of
+// a thousand). The refusals simdjson makes itself are those of the parse.
+// `depth` is the level of `value`.
+// NOLINTBEGIN(misc-no-recursion): a value holds values, to kMaxDepth.
+std::string_view WhyRefused(const simdjson::dom::element &value, int depth) {
+  using simdjson::dom::element_type;
+  switch (value.type()) {
+    case element_type::DOUBLE:
+    case element_type::UINT64:
+      return "a number that is not an integer of 32 bits";
+    case element_type::INT64: {
+      int64_t number = 0;
+      static_cast<void>(value.get(number));
+      if (number < std::numeric_limits<int>::min() ||
+          number > std::numeric_limits<int>::max()) {
+        return "a number that is not an integer of 32 bits";
+      }
+      return "";
+    }
+    case element_type::ARRAY:
+    case element_type::OBJECT:
+      break;
+    default:
+      return "";
+  }
+  if (depth > kMaxDepth) return "nested deeper than 100 levels";
+  simdjson::dom::array array;
+  if (value.get(array) == simdjson::SUCCESS) {
+    for (simdjson::dom::element element : array) {
+      std::string_view why = WhyRefused(element, depth + 1);
+      if (!why.empty()) return why;
+    }
+    return "";
+  }
+  simdjson::dom::object object;
+  static_cast<void>(value.get(object));
+  absl::InlinedVector<std::string_view, kInlineKeys> keys;
+  for (auto [key, element] : object) {
+    keys.push_back(key);
+    std::string_view why = WhyRefused(element, depth + 1);
+    if (!why.empty()) return why;
+  }
+  std::ranges::sort(keys);
+  if (std::ranges::adjacent_find(keys) != keys.end()) {
+    return "a duplicate key in an object";
+  }
+  return "";
+}
+
+// NOLINTEND(misc-no-recursion)
 
 bool IsTestClass(std::string_view rule_class) {
   return rule_class == "test_suite" || absl::EndsWith(rule_class, "_test");
@@ -98,22 +206,25 @@ absl::Status Refuse(size_t line_number, std::string_view why) {
 }
 
 // The scalar attributes of a test rule; false if `name` is not one.
-bool ReadScalar(const std::string &name, const Struct &attribute,
+bool ReadScalar(const std::string &name, const Json &attribute,
                 TestRecord &record) {
   if (name == "size") {
     record.size = StringField(attribute, "stringValue");
   } else if (name == "timeout") {
     record.timeout = StringField(attribute, "stringValue");
-    record.timeout_explicit =
-        Field(attribute, "explicitlySpecified").bool_value();
+    record.timeout_explicit = BoolOf(Field(attribute, "explicitlySpecified"));
   } else if (name == "flaky") {
-    record.flaky = Field(attribute, "booleanValue").bool_value();
+    record.flaky = BoolOf(Field(attribute, "booleanValue"));
   } else if (name == "local") {
-    record.local = Field(attribute, "booleanValue").bool_value();
+    record.local = BoolOf(Field(attribute, "booleanValue"));
   } else if (name == "shard_count") {
-    const Value &count = Field(attribute, "intValue");
-    if (count.kind_case() == Value::kNumberValue) {
-      record.shard_count = static_cast<int>(count.number_value());
+    Json count = Field(attribute, "intValue");
+    const simdjson::dom::element *element =
+        As(count, simdjson::dom::element_type::INT64);
+    int64_t number = 0;
+    if (element != nullptr) {
+      static_cast<void>(element->get(number));
+      record.shard_count = static_cast<int>(number);
     }
   } else {
     return false;
@@ -124,7 +235,7 @@ bool ReadScalar(const std::string &name, const Struct &attribute,
 constexpr std::string_view kDefaultCondition = "//conditions:default";
 
 // The strings of a branch's value: a list, or the one string of a STRING.
-std::vector<std::string> ValuesOf(const Struct &holder) {
+std::vector<std::string> ValuesOf(const Json &holder) {
   std::vector<std::string> values = StringsField(holder, "stringListValue");
   const std::string &single = StringField(holder, "stringValue");
   if (values.empty() && !single.empty()) values.push_back(single);
@@ -133,19 +244,16 @@ std::vector<std::string> ValuesOf(const Struct &holder) {
 
 // The branches of a list attribute: its select() read entry by entry when the
 // query kept the selects, else the one default branch.
-std::vector<Branch> BranchesOf(const Struct &attribute) {
+std::vector<Branch> BranchesOf(const Json &attribute) {
   std::vector<Branch> branches;
-  const Value &selector = Field(attribute, "selectorList");
-  if (selector.kind_case() == Value::kStructValue) {
+  const Json &selector = Field(attribute, "selectorList");
+  if (IsObject(selector)) {
     size_t element = 0;
-    for (const Value &part :
-         Field(selector.struct_value(), "elements").list_value().values()) {
-      for (const Value &entry :
-           Field(part.struct_value(), "entries").list_value().values()) {
-        branches.push_back(
-            {.element = element,
-             .condition = StringField(entry.struct_value(), "label"),
-             .values = ValuesOf(entry.struct_value())});
+    for (const Json &part : ListOf(Field(selector, "elements"))) {
+      for (const Json &entry : ListOf(Field(part, "entries"))) {
+        branches.push_back({.element = element,
+                            .condition = StringField(entry, "label"),
+                            .values = ValuesOf(entry)});
       }
       ++element;
     }
@@ -159,21 +267,19 @@ std::vector<Branch> BranchesOf(const Struct &attribute) {
 // The elements of a dict attribute: its select() read entry by entry when the
 // query kept the selects, else the one default dict. A plain dict among a
 // select()'s elements is the query's own entry for it.
-DictElements DictElementsOf(const Struct &attribute) {
+DictElements DictElementsOf(const Json &attribute) {
   DictElements elements;
-  const Value &selector = Field(attribute, "selectorList");
-  if (selector.kind_case() != Value::kStructValue) {
+  const Json &selector = Field(attribute, "selectorList");
+  if (!IsObject(selector)) {
     elements.push_back({{std::string(kDefaultCondition),
                          DictField(attribute, "stringDictValue")}});
     return elements;
   }
-  for (const Value &part :
-       Field(selector.struct_value(), "elements").list_value().values()) {
+  for (const Json &part : ListOf(Field(selector, "elements"))) {
     DictElement &element = elements.emplace_back();
-    for (const Value &entry :
-         Field(part.struct_value(), "entries").list_value().values()) {
-      element[StringField(entry.struct_value(), "label")] =
-          DictField(entry.struct_value(), "stringDictValue");
+    for (const Json &entry : ListOf(Field(part, "entries"))) {
+      element[StringField(entry, "label")] =
+          DictField(entry, "stringDictValue");
     }
   }
   return elements;
@@ -254,7 +360,7 @@ void InsertKeyed(const std::vector<Branch> &branches,
 // The list, dict and label attributes of a rule; `inputs` takes the labels
 // of data and srcs (and an alias's `actual`) with the condition they are
 // under.
-void ReadCollection(const std::string &name, const Struct &attribute,
+void ReadCollection(const std::string &name, const Json &attribute,
                     TestRecord &record, Inputs &inputs) {
   std::vector<Branch> branches = BranchesOf(attribute);
   if (name == "tests") {
@@ -325,12 +431,11 @@ absl::Status RefuseReached(std::string_view test, std::string_view label,
 // `selected`, for the tests that reach it to refuse. The name of an attribute
 // of a test that is a select() and is read whole is returned, for the caller
 // to refuse the graph with.
-std::string ReadAttributes(const Struct &rule, bool plain, TestRecord &record,
+std::string ReadAttributes(const Json &rule, bool plain, TestRecord &record,
                            Inputs &inputs, std::string &selected) {
-  for (const Value &element : Field(rule, "attribute").list_value().values()) {
-    const Struct &attribute = element.struct_value();
+  for (const Json &attribute : ListOf(Field(rule, "attribute"))) {
     const std::string &name = StringField(attribute, "name");
-    if (Field(attribute, "selectorList").kind_case() == Value::kStructValue) {
+    if (IsObject(Field(attribute, "selectorList"))) {
       if (plain && IsReadAsLabels(name)) selected = name;
       if (!plain && IsReadWhole(name)) return name;
     }
@@ -1096,10 +1201,11 @@ struct GraphBuilder {
   absl::flat_hash_map<std::string, Plain> plain;
   absl::btree_map<std::string, Inputs> test_inputs;
   bool any_rule = false;
+  simdjson::dom::parser parser;  // kept between lines, for its buffers
 };
 
 // Reads a test or a test_suite.
-absl::Status ReadTest(const Struct &rule, GraphBuilder &builder) {
+absl::Status ReadTest(const Json &rule, GraphBuilder &builder) {
   const std::string &name = StringField(rule, "name");
   TestRecord record = {.rule_class = StringField(rule, "ruleClass")};
   Inputs inputs;
@@ -1116,7 +1222,7 @@ absl::Status ReadTest(const Struct &rule, GraphBuilder &builder) {
 }
 
 // Reads a filegroup or an alias.
-void ReadPlain(const Struct &rule, GraphBuilder &builder) {
+void ReadPlain(const Json &rule, GraphBuilder &builder) {
   TestRecord unused;
   Inputs inputs;
   Plain &stands_for = builder.plain[StringField(rule, "name")];
@@ -1130,7 +1236,7 @@ void ReadPlain(const Struct &rule, GraphBuilder &builder) {
 }
 
 // Reads the rule of a line (an object), if it is one.
-absl::Status ReadRule(const Struct &rule, size_t line_number,
+absl::Status ReadRule(const Json &rule, size_t line_number,
                       GraphBuilder &builder) {
   const std::string &name = StringField(rule, "name");
   const std::string &rule_class = StringField(rule, "ruleClass");
@@ -1148,21 +1254,59 @@ absl::Status ReadRule(const Struct &rule, size_t line_number,
 // Reads one line of the stream.
 absl::Status ReadLine(std::string_view line, size_t line_number,
                       GraphBuilder &builder) {
-  Struct object;
-  if (!google::protobuf::json::JsonStringToMessage(line, &object).ok()) {
-    return Refuse(line_number, "not a JSON object");
+  // simdjson drops a leading byte-order mark; the tool refuses one.
+  if (absl::StartsWith(line, "\xEF\xBB\xBF")) {
+    return RefuseUnparsedLine(line_number, simdjson::TAPE_ERROR);
   }
-  const Value &rule = Field(object, "rule");
-  if (rule.kind_case() == Value::KIND_NOT_SET) {
+  simdjson::dom::element document;
+  simdjson::error_code error =
+      builder.parser.parse(line.data(), line.size()).get(document);
+  if (error != simdjson::SUCCESS ||
+      document.type() != simdjson::dom::element_type::OBJECT) {
+    return RefuseUnparsedLine(line_number, error);
+  }
+  std::string_view why = WhyRefused(document, 1);
+  if (!why.empty()) return Refuse(line_number, why);
+  Json rule = Field(document, "rule");
+  if (!rule.has_value()) {
     return absl::OkStatus();  // a source or a generated file
   }
-  if (rule.kind_case() != Value::kStructValue) {
+  if (!IsObject(rule)) {
     return Refuse(line_number, "its `rule` is not an object");
   }
-  return ReadRule(rule.struct_value(), line_number, builder);
+  return ReadRule(rule, line_number, builder);
 }
 
 }  // namespace
+
+absl::Status RefuseUnparsedLine(size_t line_number,
+                                simdjson::error_code error) {
+  switch (error) {
+    case simdjson::UTF8_ERROR:
+      return Refuse(line_number, "a string that is not valid UTF-8");
+    case simdjson::NUMBER_ERROR:
+    case simdjson::BIGINT_ERROR:
+      return Refuse(line_number, "a number that is not an integer of 32 bits");
+    case simdjson::DEPTH_ERROR:
+      return Refuse(line_number, "nested deeper than 100 levels");
+    case simdjson::SUCCESS:  // parsed, but not an object
+    case simdjson::EMPTY:
+    case simdjson::TAPE_ERROR:
+    case simdjson::STRING_ERROR:
+    case simdjson::T_ATOM_ERROR:
+    case simdjson::F_ATOM_ERROR:
+    case simdjson::N_ATOM_ERROR:
+    case simdjson::UNCLOSED_STRING:
+    case simdjson::UNESCAPED_CHARS:
+      return Refuse(line_number, "not a JSON object");
+    default:
+      return absl::InternalError(absl::StrCat(
+          "graph line ", line_number,
+          ": simdjson failed: ", simdjson::error_message(error),
+          "; fix: report this to the owner of tools/graph_diff.cc with "
+          "the line number; see docs/rules/process/test-weakening.md"));
+  }
+}
 
 absl::StatusOr<TestGraph> ParseTestGraph(std::string_view text) {
   GraphBuilder builder;

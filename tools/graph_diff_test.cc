@@ -3,8 +3,11 @@
 // graphs written as streamed_jsonproto in the test.
 #include "tools/graph_diff.h"
 
+#include <cstddef>
+#include <limits>
 #include <map>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -16,11 +19,13 @@
 #include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "simdjson.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::IsEmpty;
@@ -157,6 +162,12 @@ TestGraph Parsed(const std::vector<std::string> &lines) {
 constexpr int kThree = 3;
 constexpr int kFour = 4;
 
+// How deep a line may nest: the object is the first level.
+constexpr size_t kDepth = 100;
+
+// Deeper than the library itself reads.
+constexpr size_t kVeryDeep = 2000;
+
 constexpr char kRegenerate[] =
     "the graph is the output of `bazel query --noimplicit_deps "
     "--output=streamed_jsonproto \"filter('^//', deps(set(ROOTS)))\"`, one "
@@ -245,6 +256,167 @@ TEST(ParseTestGraph, RefusesALineThatIsNotAJsonObject) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        Eq(absl::StrCat("graph line 2: not a JSON object; ",
                                        kRegenerate))));
+}
+
+TEST(ParseTestGraph, ReadsTheEscapesOfAJsonString) {
+  // Every escape, and \u of one, two, three and four UTF-8 bytes (the last
+  // as a surrogate pair), in a label.
+  TestGraph graph = Parsed(
+      {TestRule(R"(//a:\"\\\/\b\f\n\r\t\u0041\u00e9\u20AC\ud83d\ude00\uFFFD)"),
+       // And the same as the bytes themselves.
+       TestRule("//b:\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\xEF\xBF\xBD")});
+  EXPECT_THAT(
+      graph.tests,
+      ElementsAre(
+          Pair("//a:\"\\/"
+               "\b\f\n\r\tA\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\xEF\xBF\xBD",
+               _),
+          Pair("//b:\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\xEF\xBF\xBD", _)));
+}
+
+TEST(ParseTestGraph, ReadsTheWholeOfJsonAroundARule) {
+  // Spaces between the tokens, and every kind of value in a field it ignores.
+  TestGraph graph = Parsed(
+      {R"( { "type" : "RULE" , "other" : [ true , false , null , 0 , -25 , )"
+       R"({ } , [ ] , "s" ] , "rule" : { "name" : "//a:t" , )"
+       R"("ruleClass" : "cc_test" , "attribute" : [ )"
+       R"({ "name" : "shard_count" , "intValue" : 4 } ] } } )"});
+  EXPECT_EQ(graph.tests.at("//a:t").shard_count, kFour);
+}
+
+TEST(RefuseUnparsedLine, SaysToReportWhatIsNotTheInputsFault) {
+  EXPECT_THAT(
+      RefuseUnparsedLine(7, simdjson::MEMALLOC),
+      StatusIs(absl::StatusCode::kInternal,
+               Eq("graph line 7: simdjson failed: MEMALLOC: Error allocating "
+                  "memory, we're most likely out of memory; fix: report this "
+                  "to the owner "
+                  "of tools/graph_diff.cc with the line number; see "
+                  "docs/rules/process/test-weakening.md")));
+  EXPECT_THAT(
+      RefuseUnparsedLine(8, simdjson::CAPACITY),
+      StatusIs(absl::StatusCode::kInternal,
+               Eq("graph line 8: simdjson failed: CAPACITY: This parser can't "
+                  "support "
+                  "a document that big; fix: report this to the owner of "
+                  "tools/graph_diff.cc with the line number; see "
+                  "docs/rules/process/test-weakening.md")));
+  EXPECT_THAT(RefuseUnparsedLine(10, simdjson::EMPTY),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       Eq(absl::StrCat("graph line 10: not a JSON object; ",
+                                       kRegenerate))));
+  EXPECT_THAT(RefuseUnparsedLine(9, simdjson::TAPE_ERROR),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       Eq(absl::StrCat("graph line 9: not a JSON object; ",
+                                       kRegenerate))));
+}
+
+TEST(ParseTestGraph, RefusesALineThatIsNotWhollyOneJsonObject) {
+  // Nesting of 100 levels, the object being the first, is read.
+  std::string deep = absl::StrCat(R"({"a":)", std::string(kDepth - 1, '['),
+                                  std::string(kDepth - 1, ']'), "}");
+  EXPECT_THAT(ParseTestGraph(deep),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       Eq(absl::StrCat("graph holds no rule; ", kRegenerate))));
+  for (const std::string &line :
+       std::vector<std::string>{"[1]",
+                                "1",
+                                R"({"a":1} x)",
+                                "{",
+                                R"({"a"})",
+                                R"({"a" 1})",
+                                R"({"a":})",
+                                R"({"a":)",
+                                R"({"a":1)",
+                                R"({"a":1,})",
+                                "{1:2}",
+                                R"({"a":tru})",
+                                R"({"a":nul})",
+                                R"({"a":fals})",
+                                R"({"a":x})",
+                                R"({"a":"abc})",
+                                R"({"a":"\q"})",
+                                R"({"a":"\)",
+                                R"({"a":"\u12"})",
+                                R"({"a":"\u12g4"})",
+                                R"({"a":"\udc00"})",
+                                R"({"a":"\ud800"})",
+                                R"({"a":"\ud800\u0041"})",
+                                R"({"a":"\ud800\u12g4"})",
+                                R"({"a":"\ud800\ue000"})",
+                                R"({"a":"\u12)",
+                                R"({"a)",
+                                R"({"a":[})",
+                                R"({"a":[1 2]})",
+                                "{\"a\":\"x\ty\"}",
+                                "\xEF\xBB\xBF{\"a\":1}"}) {
+    EXPECT_THAT(ParseTestGraph(Stream({TestRule("//a:t"), line})),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         Eq(absl::StrCat("graph line 2: not a JSON object; ",
+                                         kRegenerate))))
+        << line;
+  }
+}
+
+// The text of a refusal of a line with `why`.
+std::string RefusedLine(std::string_view why) {
+  return absl::StrCat("graph line 1: ", why, "; ", kRegenerate);
+}
+
+TEST(ParseTestGraph, RefusesWhatItDoesNotReadAsProtobufDidNot) {
+  std::string rule = R"({"rule":{"name":"//a:t","ruleClass":"cc_test")";
+  std::vector<std::pair<std::string, std::string>> cases = {
+      {R"({"a":1,"a":2})", "a duplicate key in an object"},
+      {R"({"a":{"b":1,"b":1}})", "a duplicate key in an object"},
+      {absl::StrCat(rule, R"(,"name":"//a:u"}})"),
+       "a duplicate key in an object"},
+      {"{\"a\":\"\xff\"}", "a string that is not valid UTF-8"},
+      {"{\"a\":\"\xC0\x80\"}", "a string that is not valid UTF-8"},
+      {"{\"a\":\"\xED\xA0\x80\"}", "a string that is not valid UTF-8"},
+      {"{\"a\":\"\xF4\x90\x80\x80\"}", "a string that is not valid UTF-8"},
+      {"{\"a\":\"\xE2\x82\"}", "a string that is not valid UTF-8"},
+      {"{\"a\":\"\xC3\x41\"}", "a string that is not valid UTF-8"},
+      {R"({"a":1.5})", "a number that is not an integer of 32 bits"},
+      {R"({"a":-})", "a number that is not an integer of 32 bits"},
+      {R"({"a":01})", "a number that is not an integer of 32 bits"},
+      {R"({"a":1.})", "a number that is not an integer of 32 bits"},
+      {R"({"a":1e})", "a number that is not an integer of 32 bits"},
+      {R"({"a":1e+})", "a number that is not an integer of 32 bits"},
+      {R"({"a":18446744073709551615})",
+       "a number that is not an integer of 32 bits"},
+      {R"({"a":99999999999999999999999})",
+       "a number that is not an integer of 32 bits"},
+      {absl::StrCat(R"({"a":)", std::string(kVeryDeep, '['),
+                    std::string(kVeryDeep, ']'), "}"),
+       "nested deeper than 100 levels"},
+      {R"({"a":1E5})", "a number that is not an integer of 32 bits"},
+      {R"({"a":2e0})", "a number that is not an integer of 32 bits"},
+      {R"({"a":99999999999})", "a number that is not an integer of 32 bits"},
+      {R"({"a":-2147483649})", "a number that is not an integer of 32 bits"},
+      {R"({"a":1e999999})", "a number that is not an integer of 32 bits"},
+      {absl::StrCat(R"({"a":)", std::string(kDepth, '['),
+                    std::string(kDepth, ']'), "}"),
+       "nested deeper than 100 levels"},
+  };
+  for (const auto &[line, why] : cases) {
+    EXPECT_THAT(
+        ParseTestGraph(line),
+        StatusIs(absl::StatusCode::kInvalidArgument, Eq(RefusedLine(why))))
+        << line;
+  }
+}
+
+TEST(ParseTestGraph, IgnoresAnAttributeThatIsNotAnObject) {
+  TestGraph graph = Parsed({Rule("//a:t", "cc_test", {"1", "\"x\"", "null"})});
+  EXPECT_THAT(graph.tests, ElementsAre(Pair("//a:t", _)));
+}
+
+TEST(ParseTestGraph, ReadsAnIntegerOf32BitsAtItsLimits) {
+  for (int count :
+       {std::numeric_limits<int>::min(), 0, std::numeric_limits<int>::max()}) {
+    TestGraph graph = Parsed({TestRule("//a:t", {Int("shard_count", count)})});
+    EXPECT_EQ(graph.tests.at("//a:t").shard_count, count);
+  }
 }
 
 TEST(ParseTestGraph, RefusesARuleThatIsNotAnObjectOrHasNoName) {

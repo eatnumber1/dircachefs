@@ -126,6 +126,7 @@ licence file was read there.
 | rules_license | 1.0.0 | Apache-2.0 | build rules (dependency of gloop) |
 | rules_python | 1.9.0 | Apache-2.0 | build rules and the Python toolchain |
 | rules_shell | 0.8.0 | Apache-2.0 | build rules |
+| simdjson | 5.3.0 | Apache-2.0 OR MIT at the user's choice (upstream README, "License": `LICENSE` is the Apache-2.0 text, `LICENSE-MIT` beside it; declared Apache-2.0 in `tools/licenses.json`); bundled: a string-view fallback (BSL-1.0), a number-serialization port (MIT or BSL-1.0), runtime-dispatch code from PyTorch (BSD-3-Clause), a Windows dirent header (MIT, tools only) | linked into `graph_diff_tool` (`tools/graph_diff.cc`) and the tests of the tool |
 | tar.bzl | 0.6.0 | Apache-2.0 | build rules |
 | toolchains_llvm | 1.11.1 | Apache-2.0 | build rules |
 | yq.bzl | 0.3.1 | Apache-2.0 | build rules |

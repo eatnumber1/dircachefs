@@ -60,6 +60,7 @@ module:liburing | liburing | linked | linked by dcfs
 module:numactl | numactl | linked | linked by dcfs
 module:protobuf | protobuf | linked | linked by the tools and their tests
 module:re2 | re2 | linked | linked by the C++ tools
+module:simdjson | simdjson | linked | linked by the tools (graph_diff reads the build graph with it)
 module:sqlite3 | sqlite | linked | linked by dcfs (the BCR amalgamation)
 module:zlib | zlib | linked | linked by the C++ tools and tests
 

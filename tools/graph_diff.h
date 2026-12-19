@@ -64,7 +64,9 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "simdjson.h"
 
 namespace dcfs {
 
@@ -116,6 +118,12 @@ struct TestRecord {
 struct TestGraph {
   absl::btree_map<std::string, TestRecord> tests;
 };
+
+// The refusal of a line simdjson did not read as an object, by `error`: bad
+// input (kInvalidArgument, saying to regenerate the graph) for the codes that
+// mean the line is not what it should be, an internal error (kInternal, saying
+// to report it) for any other, such as MEMALLOC or CAPACITY.
+absl::Status RefuseUnparsedLine(size_t line_number, simdjson::error_code error);
 
 // The tests of a graph read as streamed_jsonproto: one JSON object per line.
 // An error Status says which line is not one, or that the file holds no rule

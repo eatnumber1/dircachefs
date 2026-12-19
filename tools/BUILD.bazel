@@ -3563,12 +3563,12 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/container:inlined_vector",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@protobuf//:protobuf",
-        "@protobuf//src/google/protobuf/json",
+        "@simdjson",
     ],
 )
 
@@ -3585,6 +3585,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+        "@simdjson",
     ],
 )
 
@@ -3710,10 +3711,10 @@ genrule(
 cc_test(
     name = "graph_diff_graph_test",
     size = "small",
-    # It parses and compares the tree's whole test graph: 30 s alone,
-    # 59 s under load (measured 2026-12-19), so the short limit of 60 s
-    # failed it by load. The time is being cut (row F1616).
-    timeout = "moderate",
+    # It parses and compares the tree's whole test graph: 2.4 s alone, 4.5 s
+    # at most in 10 runs at once (measured 2026-12-19; it took 30 s alone and
+    # 59 s under load while protobuf's JSON reader read the graph, row F1616).
+    timeout = "short",
     srcs = ["graph_diff_graph_test.cc"],
     data = [":test_graph_jsonproto"],
     env = {"TEST_GRAPH_JSON": "$(rootpath :test_graph_jsonproto)"},
