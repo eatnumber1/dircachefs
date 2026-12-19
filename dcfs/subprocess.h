@@ -2,6 +2,8 @@
 #ifndef DCFS_SUBPROCESS_H_
 #define DCFS_SUBPROCESS_H_
 
+#include <sys/types.h>
+
 #include <optional>
 #include <span>
 #include <string>
@@ -27,6 +29,13 @@ enum class Capture {
 struct ProgramRun {
   int wait_status = 0;  // as wait(2) gives it; decode with WIF* and W*
   std::string output;   // what `capture` asked for
+};
+
+// The user a child becomes: its real, effective and saved user and group, and
+// no supplementary group.
+struct ChildCredentials {
+  uid_t uid;
+  gid_t gid;
 };
 
 // Where the child starts, beyond the caller's own state.
@@ -55,6 +64,19 @@ struct ProgramSetting {
   // exit_notify). The child starts with no signal blocked. Null: the signals
   // are the caller's own business. Why not a handler: row F1615.
   const FileDescriptor *forwarded_signals = nullptr;
+  // The user the child becomes just before it executes the program, which the
+  // caller must be privileged to allow: setgroups, setresgid and setresuid, in
+  // that order. If one fails the program does not run (exit 127).
+  std::optional<ChildCredentials> credentials;
+  // Whether the child is killed (SIGKILL) when the caller ends, however it
+  // ends, so that a caller that cannot clean up after itself leaves no
+  // program running. Set after `credentials` and, as to the process that
+  // called RunProgram, as its only thread: a change of credentials clears the
+  // setting (prctl(2), PR_SET_PDEATHSIG), and it is tied to the thread that
+  // forked. A caller that has gone before the child sets it is noticed
+  // (the parent is no longer the caller that called RunProgram): the program
+  // does not run (exit 127).
+  bool die_with_caller = false;
 };
 
 // Runs the program at `path` with `argv` (argv[0] is the name it sees for

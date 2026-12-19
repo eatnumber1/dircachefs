@@ -130,9 +130,11 @@ absl::Status capset(const CapabilitySets &sets);
 
 // prctl(2), one option per template argument: PR_CAPBSET_DROP
 // (PR_CAPBSET_DROP(2const)) takes capability `arg` out of the calling
-// thread's bounding set, so that no program it executes gets it.
+// thread's bounding set, so that no program it executes gets it;
+// PR_SET_PDEATHSIG (PR_SET_PDEATHSIG(2const)) sets the signal `arg` that the
+// calling process is sent when its parent thread ends (0: none).
 template <int kOption>
-  requires(kOption == PR_CAPBSET_DROP)
+  requires(kOption == PR_CAPBSET_DROP || kOption == PR_SET_PDEATHSIG)
 absl::Status prctl(int arg);
 
 // unshare(2).
@@ -175,9 +177,10 @@ absl::StatusOr<FileDescriptor> mkstemp(std::string &pattern);
 void sync();
 
 // nanosleep(2): sleeps for `duration` (EINTR is an error status, as for the
-// others), and getpid(2) and gettid(2) (never fail).
+// others), and getpid(2), getppid(2) and gettid(2) (never fail).
 absl::Status nanosleep(const struct timespec &duration);
 pid_t getpid();
+pid_t getppid();
 pid_t gettid();
 
 // fcntl(2), one command per template argument as prctl above, the commands

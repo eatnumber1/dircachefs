@@ -11,6 +11,7 @@
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 // WIFEXITED, WEXITSTATUS, WIFSIGNALED and WTERMSIG: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
@@ -18,14 +19,19 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -45,6 +51,7 @@ int __real_socketpair(int domain, int type, int protocol, int fds[2]);
 // then ask for.
 int __real_fork();
 int __real_dup2(int oldfd, int newfd);
+int __real_getppid();
 }
 
 namespace {
@@ -62,6 +69,8 @@ int g_socketpair_countdown = 0;
 // dup2 is called by the child only: the parent's copy of the error stays set
 // until the test clears it.
 int g_dup2_error = 0;
+// The parent the next calls of getppid answer with (0: the real call).
+int g_getppid_answer = 0;
 
 }  // namespace
 
@@ -148,6 +157,18 @@ int __wrap_dup2(int oldfd, int newfd) {
     return -1;
   }
   return __real_dup2(oldfd, newfd);
+}
+int __wrap_getppid() {
+  if (g_getppid_answer != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "getppid"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return g_getppid_answer;
+  }
+  return __real_getppid();
 }
 }
 
@@ -572,6 +593,146 @@ TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
   ExpectNoChildLeft();
+}
+
+// chosen: numbers of a user the guest has no passwd entry for, as CI's runner
+// user has none in a test's tree, and a group of another number.
+constexpr ChildCredentials kOtherUser = {.uid = 1001, .gid = 1002};
+
+// The user ChildCredentials names, as the program sees it: no passwd entry is
+// needed, and the groups the caller had are gone (the caller is root, and root
+// is in group 0).
+TEST(RunProgramTest, TheChildBecomesTheUserGivenWithNoOtherGroup) {
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh",
+                 std::vector<std::string>{"sh", "-c",
+                                          "echo $(id -u) $(id -g) $(id -G)"},
+                 Capture::kStdout, {.credentials = kOtherUser}));
+  EXPECT_EQ(run.output, "1001 1002 1002\n");
+}
+
+// A caller that may not change credentials gets a child that does not run:
+// here an ordinary user, in a child of the test, whose exit status is the
+// RunProgram's child's.
+TEST(RunProgramTest, ACredentialChangeThatIsRefusedExits127) {
+  // chosen: a status RunProgram never gives, for a middle process that did not
+  // get to run it.
+  constexpr int kNotRun = 125;
+  ASSERT_OK_AND_ASSIGN(pid_t middle, syscalls::fork());
+  if (middle == 0) {
+    int status = kNotRun;
+    constexpr uid_t kOrdinary = 1000;
+    if (syscalls::setresgid(kOrdinary, kOrdinary, kOrdinary).ok() &&
+        syscalls::setresuid(kOrdinary, kOrdinary, kOrdinary).ok()) {
+      absl::StatusOr<ProgramRun> run =
+          RunProgram("/bin/sh", std::vector<std::string>{"sh", "-c", "exit 0"},
+                     Capture::kNothing, {.credentials = kOtherUser});
+      if (run.ok() && WIFEXITED(run->wait_status)) {
+        status = WEXITSTATUS(run->wait_status);
+      }
+    }
+    syscalls::_exit(status);
+  }
+  int wait_status = 0;
+  ASSERT_THAT(syscalls::waitpid(middle, &wait_status, 0), IsOk());
+  ASSERT_TRUE(WIFEXITED(wait_status));
+  EXPECT_EQ(WEXITSTATUS(wait_status), 127);
+}
+
+// A fifo that anyone may open, made in /tmp.
+absl::StatusOr<std::string> MakeFifo(const std::string &name) {
+  // chosen: rw for everyone, for a child that is not the test's user.
+  constexpr mode_t kFifoMode = 0666;
+  std::string path = "/tmp/" + name;
+  syscalls::unlink(path).IgnoreError();
+  RETURN_IF_ERROR(BackingMknodat(DirFd::Cwd(), path, S_IFIFO | kFifoMode, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), path, kFifoMode, 0));
+  return path;
+}
+
+// The child of a caller that is gone before it asks to die with it does not
+// run: the parent it has is not the caller that called RunProgram.
+TEST(RunProgramTest, ADieWithCallerChildWhoseCallerHasGoneDoesNotRun) {
+  g_getppid_answer = 1;
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", std::vector<std::string>{"sh", "-c", "exit 0"},
+                 Capture::kNothing, {.die_with_caller = true}));
+  g_getppid_answer = 0;
+  ASSERT_TRUE(WIFEXITED(run.wait_status));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 127);
+}
+
+// What the die-with-caller test leaves in /tmp is removed.
+class DieWithCallerTest : public ::testing::Test {
+ protected:
+  void TearDown() override {
+    for (const std::string &path : {pid_fifo_, go_fifo_, survived_}) {
+      syscalls::unlink(path).IgnoreError();
+    }
+  }
+  std::string pid_fifo_ = "/tmp/die-with-caller-pid";
+  std::string go_fifo_ = "/tmp/die-with-caller-go";
+  std::string survived_ = "/tmp/die-with-caller-survived";
+};
+
+// The caller ends by SIGKILL, which no handler sees: the program it ran, as
+// another user, goes with it. The order of the credential change and the
+// request is what shows (the change clears it). The program tells its pid
+// through a fifo, then waits to be told to go on, and says it did in a file;
+// the test kills the caller, tells the program to go on, and waits for the
+// program's pidfd, which polls readable however it ended. A program that was
+// not killed goes on and leaves the file, so the test fails when it should. A
+// program that never runs (a refused change) ends the caller, whose pidfd the
+// test waits on beside the fifo: no wait is for what may not come.
+TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
+  ASSERT_THAT(MakeFifo("die-with-caller-pid"), IsOk());
+  ASSERT_THAT(MakeFifo("die-with-caller-go"), IsOk());
+  syscalls::unlink(survived_).IgnoreError();
+  // Read-write, so that opening it waits for no writer.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reading,
+                       BackingOpenat(DirFd::Cwd(), pid_fifo_, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(pid_t caller, syscalls::fork());
+  if (caller == 0) {
+    RunProgram(
+        "/bin/sh",
+        std::vector<std::string>{"sh", "-c",
+                                 "echo $$ > " + pid_fifo_ + "; read go < " +
+                                     go_fifo_ + "; echo yes > " + survived_},
+        Capture::kNothing, {.credentials = kOtherUser, .die_with_caller = true})
+        .IgnoreError();
+    syscalls::_exit(0);
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor caller_fd, syscalls::pidfd_open(caller));
+  std::array<syscalls::PollEntry, 2> told{
+      {{.fd = reading, .events = POLLIN}, {.fd = caller_fd, .events = POLLIN}}};
+  ASSERT_THAT(syscalls::poll(told, absl::InfiniteDuration()), IsOk());
+  ASSERT_NE(told[0].revents, 0) << "the caller ended before the program told";
+  // chosen: room for a pid and its newline.
+  constexpr size_t kPidBytes = 16;
+  std::array<char, kPidBytes> text = {};
+  ASSERT_OK_AND_ASSIGN(size_t read,
+                       BackingRead(reading, text.data(), text.size()));
+  pid_t program = std::stoi(std::string(text.data(), read));
+  ASSERT_THAT(syscalls::kill(caller, SIGKILL), IsOk());
+  int wait_status = 0;
+  ASSERT_THAT(syscalls::waitpid(caller, &wait_status, 0), IsOk());
+  // Read-write, so that opening it waits for no reader, and kept open while
+  // the program may read: what is written stays in the fifo.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor go,
+                       BackingOpenat(DirFd::Cwd(), go_fifo_, O_RDWR));
+  constexpr std::string_view kGo = "go\n";
+  ASSERT_THAT(BackingWrite(go, kGo.data(), kGo.size()), IsOk());
+  absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(program);
+  if (pidfd.ok()) {
+    std::array<syscalls::PollEntry, 1> entry{
+        {{.fd = *pidfd, .events = POLLIN}}};
+    ASSERT_THAT(syscalls::poll(entry, absl::InfiniteDuration()), IsOk());
+  } else {
+    EXPECT_EQ(StatusToErrno(pidfd.status()), ESRCH);
+  }
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), survived_).ok());
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {

@@ -195,6 +195,16 @@ absl::Status prctl<PR_CAPBSET_DROP>(int arg) {
   return absl::OkStatus();
 }
 
+template <>
+absl::Status prctl<PR_SET_PDEATHSIG>(int arg) {
+  if (::prctl(PR_SET_PDEATHSIG, static_cast<uint64_t>(arg), uint64_t{0},
+              uint64_t{0}, uint64_t{0}) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("prctl(PR_SET_PDEATHSIG, ", arg, ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status unshare(int flags) {
   if (::unshare(flags) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("unshare(", flags, ")"));
@@ -296,6 +306,7 @@ absl::Status nanosleep(const struct timespec &duration) {
 }
 
 pid_t getpid() { return ::getpid(); }
+pid_t getppid() { return ::getppid(); }
 
 pid_t gettid() { return ::gettid(); }
 

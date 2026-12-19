@@ -516,6 +516,7 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=socketpair",
       "-Wl,--wrap=fork",
       "-Wl,--wrap=dup2",
+      "-Wl,--wrap=getppid",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",

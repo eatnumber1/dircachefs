@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/subprocess.h"
 
+#include <linux/prctl.h>
 #include <sys/poll.h>
 #include <sys/signalfd.h>
+#include <sys/types.h>
 
 // setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C
 // header.
@@ -85,10 +87,34 @@ absl::Status SetEnvironment(const ProgramSetting &setting) {
   // NOLINTEND(concurrency-mt-unsafe)
 }
 
+// In the child: becomes the user of `setting`, if it has one, and asks to be
+// killed with the caller, if it does; in that order (the change of
+// credentials clears the request).
+absl::Status SetIdentity(const ProgramSetting &setting, pid_t caller) {
+  absl::Status changed = absl::OkStatus();
+  // Each step is made whatever the one before did: a refused change is the
+  // same refusal for all of them, and the child does not run (the first
+  // error is the one given).
+  if (setting.credentials.has_value()) {
+    auto [uid, gid] = *setting.credentials;
+    changed.Update(syscalls::setgroups({}));
+    changed.Update(syscalls::setresgid(gid, gid, gid));
+    changed.Update(syscalls::setresuid(uid, uid, uid));
+  }
+  if (setting.die_with_caller) {
+    changed.Update(syscalls::prctl<PR_SET_PDEATHSIG>(SIGKILL));
+    // A caller that ended before the request was made sent no signal.
+    if (syscalls::getppid() != caller) {
+      changed.Update(absl::FailedPreconditionError("the caller has ended"));
+    }
+  }
+  return changed;
+}
+
 // In the child, its output redirected: enters `setting`'s directory, adds its
 // environment and executes the program; exits 127 when one of them fails.
 [[noreturn]] void Exec(std::string_view path, std::span<const std::string> argv,
-                       const ProgramSetting &setting) {
+                       const ProgramSetting &setting, pid_t caller) {
   // The status subprocess.h gives a program that cannot be executed.
   constexpr int kNotExecuted = 127;
   if (!setting.directory.empty() && !syscalls::chdir(setting.directory).ok()) {
@@ -101,6 +127,7 @@ absl::Status SetEnvironment(const ProgramSetting &setting) {
     // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
     syscalls::pthread_sigmask(SIG_SETMASK, none).IgnoreError();
   }
+  if (!SetIdentity(setting, caller).ok()) syscalls::_exit(kNotExecuted);
   syscalls::execv(path, argv).IgnoreError();
   syscalls::_exit(kNotExecuted);
 }
@@ -296,6 +323,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
     ASSIGN_OR_RETURN(standard_input,
                      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   }
+  pid_t caller = syscalls::getpid();
   ASSIGN_OR_RETURN(auto child, syscalls::fork());
   if (child == 0) {
     // dup2 can fail even for open descriptors (EBUSY, racing an open of the
@@ -304,7 +332,7 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
         !RedirectInput(setting, standard_input.second).ok()) {
       syscalls::_exit(kNotRedirected);
     }
-    Exec(path, argv, setting);
+    Exec(path, argv, setting, caller);
   }
   ProgramRun run;
   standard_input.second.Close().IgnoreError();

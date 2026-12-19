@@ -29,6 +29,11 @@
 #include <sys/statfs.h>
 #include <sys/types.h>
 
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
+// to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -721,6 +726,28 @@ TEST(SyscallsCredentialsTest, PrctlAndUnshareRefuseWhatTheKernelDoes) {
   EXPECT_EQ(StatusToErrno(syscalls::prctl<PR_CAPBSET_DROP>(CAP_LAST_CAP + 1)),
             EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::unshare(CLONE_PARENT)), EINVAL);
+}
+
+// getppid is the process that forked this one: a child sees the test's pid.
+TEST(SyscallsCredentialsTest, GetppidIsTheParentsPid) {
+  pid_t parent = syscalls::getpid();
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) syscalls::_exit(syscalls::getppid() == parent ? 0 : 1);
+  int wait_status = 0;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOk());
+  EXPECT_TRUE(WIFEXITED(wait_status));
+  EXPECT_EQ(WEXITSTATUS(wait_status), 0);
+}
+
+// PR_SET_PDEATHSIG refuses what is no signal (valid_signal, in
+// kernel/sys.c:SYSCALL_DEFINE5(prctl)); a signal is set and cleared again
+// without effect on this process while its parent lives.
+TEST(SyscallsCredentialsTest, PrctlParentDeathSignalRefusesWhatIsNoSignal) {
+  // chosen: far above the highest signal (64).
+  constexpr int kNoSignal = 1000;
+  EXPECT_EQ(StatusToErrno(syscalls::prctl<PR_SET_PDEATHSIG>(kNoSignal)),
+            EINVAL);
+  EXPECT_THAT(syscalls::prctl<PR_SET_PDEATHSIG>(0), IsOk());
 }
 
 // The mount namespace a descriptor of /proc/thread-self/ns/mnt names: its
