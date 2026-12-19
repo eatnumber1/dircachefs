@@ -70,31 +70,33 @@ fi
 # processes share the profile's counters). A function that returns in both
 # processes makes llvm-cov derive a negative count; cov-lcov.sh must refuse
 # the report and name the line, not hand an artifact on to the gate (a count
-# of 4294967295 would pass for a taken branch).
-fork="$dir/fork"
-mkdir -p "$fork"
-LLVM_PROFILE_FILE="$fork/%m%c.profraw" "$fork_fixture" twice
-if cov_lcov "$profdata" "$llvm_cov" "$fork" "$fork/out.lcov" "$fork_fixture" 2>"$fork/err"; then
-	echo "FAIL: a report with a counter-underflow artifact was accepted" >&2
+# of 4294967295 would pass for a taken branch). `twice` is that shape; so is
+# `exec`, a fork inline whose child execs (testutil sync-point), though the
+# child never returns. The same jobs with the child's life apart from the
+# parent's, through dcfs::ForkSplit (`split`; returns in the child only) and
+# a function of its own (`execsplit`; testutil.c fork_exec), give reports
+# cov-lcov.sh accepts.
+fail() {
+	echo "FAIL: $1:" >&2
+	cat "$2" >&2
 	exit 1
-fi
-if ! grep -q "cov_fork_fixture.cc:" "$fork/err"; then
-	echo "FAIL: the error does not name the artifact's source line:" >&2
-	cat "$fork/err" >&2
-	exit 1
-fi
-
-# The same fork through dcfs::ForkSplit (which returns in the child only)
-# gives a report cov-lcov.sh accepts, and Parent() and Child() each ran once.
-split="$dir/split"
-mkdir -p "$split"
-LLVM_PROFILE_FILE="$split/%m%c.profraw" "$fork_fixture" split
-cov_lcov "$profdata" "$llvm_cov" "$split" "$split/out.lcov" "$fork_fixture"
+}
+fork_report() {
+	cov_lcov "$profdata" "$llvm_cov" "$dir/$1" "$dir/$1/out.lcov" \
+		"$fork_fixture" 2>"$dir/$1/err"
+}
+for mode in twice exec split execsplit; do
+	want=accepted
+	case $mode in twice | exec) want=refused-naming-the-line ;; esac
+	got=accepted
+	mkdir -p "$dir/$mode"
+	LLVM_PROFILE_FILE="$dir/$mode/%m%c.profraw" "$fork_fixture" "$mode"
+	fork_report "$mode" || got=refused
+	grep -q "cov_fork_fixture.cc:" "$dir/$mode/err" && got=$got-naming-the-line
+	[ "$got" = "$want" ] || fail "$mode was $got, not $want" "$dir/$mode/err"
+done
+# Parent() and Child() each ran once.
 for fn in Parent Child; do
-	hits=$(sed -n 's/^FNDA:\([0-9]*\),\(.*\)$/\1 \2/p' "$split/out.lcov" | awk -v f="$fn" 'index($2, f) { print $1; exit }')
-	if [ "${hits:-}" != 1 ]; then
-		echo "FAIL: $fn ran once but the lcov says ${hits:-nothing}:" >&2
-		cat "$split/out.lcov" >&2
-		exit 1
-	fi
+	hits=$(sed -n 's/^FNDA:\([0-9]*\),\(.*\)$/\1 \2/p' "$dir/split/out.lcov" | awk -v f="$fn" 'index($2, f) { print $1; exit }')
+	[ "${hits:-}" = 1 ] || fail "$fn: ${hits:-no} hits" "$dir/split/out.lcov"
 done

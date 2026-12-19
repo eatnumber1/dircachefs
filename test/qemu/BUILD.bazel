@@ -6400,6 +6400,7 @@ cc_binary(
     srcs = ["testdata/cov_fork_fixture.cc"],
     deps = [
         "//dcfs:fork_split",
+        "//dcfs:syscalls_process",
         "@absl//absl/status:statusor",
     ],
     copts = [

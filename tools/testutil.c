@@ -1299,6 +1299,24 @@ static int write_proc(const char *path, const char *text) {
   return n == (ssize_t)strlen(text) ? 0 : -1;
 }
 
+// fork(2) and, in the child, exec of argv: the child's pid in the parent, -1
+// if fork failed; a failed exec prints "ERR <errno name>" and exits 127. The
+// function boundary is the fix: a child that bumps counters of a function
+// whose parent side continues past the fork gives negative counts under
+// continuous-mode coverage (docs/coverage.md, "Known coverage artifacts").
+// The attribute only drops this function's own zero lines.
+__attribute__((no_profile_instrument_function)) static pid_t fork_exec(
+    char *const argv[]) {
+  pid_t pid = fork();
+
+  if (pid != 0) return pid;
+  execvp(argv[0], argv);
+  const char *name = strerrorname_np(errno);
+
+  dprintf(STDOUT_FILENO, "ERR %s\n", name ? name : "UNKNOWN");
+  _exit(127);
+}
+
 // sync-point with argv[2..] its <mountpoint> -- <cmd> [args...]: see the
 // header.
 static int cmd_sync_point(char *argv[]) {
@@ -1338,13 +1356,8 @@ static int cmd_sync_point(char *argv[]) {
     }
   }
   if (status == 0) {
-    pid_t pid = fork();
+    pid_t pid = fork_exec(&argv[4]);
 
-    if (pid == 0) {
-      execvp(argv[4], &argv[4]);
-      print_err(errno);
-      _exit(127);
-    }
     if (pid == -1 || waitpid(pid, &status, 0) == -1) {
       print_err(errno);
       status = 1;

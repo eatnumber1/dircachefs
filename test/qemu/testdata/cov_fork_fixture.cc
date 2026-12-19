@@ -9,9 +9,16 @@
 //   cov_fork_fixture split   the same job with dcfs::ForkSplit, which returns
 //                            in the child only: every count is right
 //
-// Both modes fork one child that exits 0 after `Child()` and a parent that
-// waits for it. The parent's work is `Parent()`, the child's `Child()`: each
-// runs once per fixture run, so the lcov must say 1 for each.
+//   cov_fork_fixture exec    a function that forks a child which execs (what
+//                            testutil sync-point did, inline): the child
+//                            never returns, yet the same artifact appears
+//   cov_fork_fixture execsplit  the same job through ForkExec(), whose child
+//                            runs in a function of its own: every count is
+//                            right (the boundary does it, not the attribute)
+//
+// The first two modes fork one child that exits 0 after `Child()` and a
+// parent that waits for it. The parent's work is `Parent()`, the child's
+// `Child()`: each runs once per fixture run, so the lcov must say 1 for each.
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -21,8 +28,12 @@
 
 #include "absl/status/statusor.h"
 #include "dcfs/fork_split.h"
+#include "dcfs/syscalls_process.h"
 
 namespace {
+
+constexpr int kExecFailed = 127;  // the shell's status for a failed exec
+constexpr int kSignalBase = 128;  // and for a death by signal
 
 struct Forked {
   std::optional<int> parent_status;
@@ -58,10 +69,55 @@ int Split() {
   return child.ok() ? *child : 1;
 }
 
+// The shape of testutil's sync-point: fork inline, the child execs.
+int Exec() {
+  int status = 0;
+  absl::StatusOr<pid_t> pid = dcfs::syscalls::fork();
+
+  if (pid.ok() && *pid == 0) {
+    (void)dcfs::syscalls::execv("/bin/true", {{"true"}});
+    dcfs::syscalls::_exit(kExecFailed);
+  }
+  if (!pid.ok() || !dcfs::syscalls::waitpid(*pid, &status, 0).ok()) {
+    status = 1;
+  } else {
+    status = WIFEXITED(status) ? WEXITSTATUS(status)
+                               : kSignalBase + WTERMSIG(status);
+  }
+  return status;
+}
+
+// The same job through ForkExec(), testutil's fork_exec(): the child's whole
+// life is here, not in the caller. The attribute only drops this function's
+// own zero lines; the function boundary is what keeps the counts right.
+__attribute__((no_profile_instrument_function)) absl::StatusOr<pid_t>
+ForkExec() {
+  absl::StatusOr<pid_t> pid = dcfs::syscalls::fork();
+
+  if (!pid.ok() || *pid != 0) return pid;
+  (void)dcfs::syscalls::execv("/bin/true", {{"true"}});
+  dcfs::syscalls::_exit(kExecFailed);
+}
+
+int ExecSplit() {
+  int status = 0;
+  absl::StatusOr<pid_t> pid = ForkExec();
+
+  if (!pid.ok() || !dcfs::syscalls::waitpid(*pid, &status, 0).ok()) {
+    status = 1;
+  } else {
+    status = WIFEXITED(status) ? WEXITSTATUS(status)
+                               : kSignalBase + WTERMSIG(status);
+  }
+  return status;
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
   if (argc == 2 && std::strcmp(argv[1], "twice") == 0) return Twice();
   if (argc == 2 && std::strcmp(argv[1], "split") == 0) return Split();
+  if (argc == 2 && std::strcmp(argv[1], "exec") == 0) return Exec();
+  if (argc == 2 && std::strcmp(argv[1], "execsplit") == 0) return ExecSplit();
   return 2;
 }

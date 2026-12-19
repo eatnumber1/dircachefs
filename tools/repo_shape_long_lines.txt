@@ -93,7 +93,7 @@ README.md 16
 test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
-test/qemu/coverage_pipeline_test.sh 3
+test/qemu/coverage_pipeline_test.sh 2
 test/qemu/guest/bench.sh 1
 test/qemu/guest/bench_smoke.sh 1
 test/qemu/guest/boot.sh 6

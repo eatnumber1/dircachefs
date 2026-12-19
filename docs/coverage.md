@@ -308,6 +308,21 @@ Numbers in the report that are not counts of what ran.
   returns (it execs or exits) but whose `fork()` wrapper does: it cannot go
   negative, and its parent-leg branch (`child == 0` false) reads 0 although it
   ran (an undercount of two branches).
+- **A fork whose child execs, inline** (found in the Mechanization pass of
+  2026-12-19: `bazel coverage` of `//test/qemu:fault_freeze_test` and its UML
+  targets, `tools/testutil.c` `sync-point`, line count 2^64-1 and two branch
+  counts 4294967295, 3 of 3 runs). The same artifact as the one above, with
+  a child that never returns: the child bumps the caller's counters in the
+  shared profile and execs, so the caller's continuation, derived as entry
+  minus the child's branch, goes negative. Fix: the function boundary: the
+  child's whole life is in a function that is not the one whose parent side
+  continues (`fork_exec` in `tools/testutil.c`; its
+  `no_profile_instrument_function` only keeps the child's zero lines out of
+  the report). `//test/qemu:coverage_pipeline_test` guards the shapes of its
+  fixture (the inline one refused, the separate function accepted), not
+  testutil.c; a caller of `testutil sync-point` under `bazel coverage` does
+  (e.g. `//test/qemu:fault_freeze_test`). The same inline shape remains in
+  `dcfs/umount_helper.cc` (RunUmount) and `dcfs/subprocess.cc` (RunProgram).
 - **Line and branch status that depends on scheduling** (FORGET vs
   BATCH_FORGET, the session loop's read-ahead and `-EINTR` paths, the daemon's
   shutdown path): not artifacts of the tooling but of the tests, listed in

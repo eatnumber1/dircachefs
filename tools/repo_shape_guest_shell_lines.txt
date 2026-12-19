@@ -13,7 +13,7 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/coverage_pipeline_test.sh 67
+test/qemu/coverage_pipeline_test.sh 66
 test/qemu/guest/atime.sh 145
 test/qemu/guest/bench.sh 37
 test/qemu/guest/bench_full.sh 2
