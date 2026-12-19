@@ -753,7 +753,6 @@ py_test(
         ":repo_shape_libraries.txt",
         ":repo_shape_models.txt",
         ":repo_shape_one_copy.txt",
-        ":repo_shape_recursive_globs.txt",
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
         "//:rule_files",
