@@ -3657,6 +3657,15 @@ absl::Status SyncBacking(Context &ctx) {
               &ProtocolEvents::SyncEnd);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
+    // A failed sync point returns before ClearDirty, which empties
+    // Context::dirty.durable; this empties it, before the frame's End,
+    // whatever the result, as the model's S2 does whichever steps failed
+    // (formal/dcfs_sync.tla, SyncKeepsDurable). Kept, the set would grow
+    // by every inode a phase 1 marks for as long as the backing cannot be
+    // synced (row F150); emptied, a phase 1 pays the WAL fsync it pays
+    // after any sync point. Dropping entries is safe: the set only lets a
+    // phase 1 skip that fsync (BeginMutation).
+    absl::Cleanup forget_durable = [&] { ctx.dirty.durable.clear(); };
     // Taken before the first syncfs: whatever is dirty now, is not mutated
     // again before ClearDirty and is not open for writing at either end is
     // covered by the syncfs calls below (see BeginSync).
