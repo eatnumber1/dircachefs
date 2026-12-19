@@ -316,6 +316,40 @@ df -h / || true
 """
 
 
+def gate_exec_problems(text):
+    """Steps that run ci_test_driver through the gate without exec: the
+    runner signals only a step's top process (actions/runner ProcessInvoker),
+    so without exec a cancelled job's test run goes on as an orphan; with it
+    the gate, then ci_test_driver (db7042c84), pass the signal on."""
+    out = []
+    for step in steps(text):
+        run = step["body"].split("run:", 1)[-1] if step["run"] else ""
+        if ("bazel run //tools:ci_test_driver" in run
+                and "exec python3 -I tools/agents/bazel_gate.py" not in run):
+            out.append(f"job {step['job']}, step {step['name']!r}: runs the "
+                       "gate without exec")
+    return out
+
+
+class GateExecTest(unittest.TestCase):
+    def test_every_test_driver_step_execs_the_gate(self):
+        for path in WORKFLOWS:
+            self.assertEqual(gate_exec_problems(read(path)), [], path)
+
+    def test_a_step_without_exec_is_rejected(self):
+        text = """\
+jobs:
+  fast:
+    steps:
+      - name: Test
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver
+"""
+        self.assertEqual(len(gate_exec_problems(text)), 1)
+        self.assertEqual(
+            gate_exec_problems(text.replace("run: python3", "run: exec python3")),
+            [])
+
+
 class RunnerSpaceTest(unittest.TestCase):
     def test_the_github_only_check_needs_the_if(self):
         self.assertTrue(rm_is_github_only(read(PREPARE[0])))

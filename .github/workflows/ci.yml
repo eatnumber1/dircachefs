@@ -248,7 +248,7 @@ jobs:
           path: ~/.cache/bazel-kernel-cache
           key: ${{ steps.kernels.outputs.cache-primary-key }}
       - name: Test
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=fast
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=fast
       - name: Report disk use after the test
         if: ${{ !cancelled() }}
         run: |
@@ -377,7 +377,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -908,7 +908,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         # The test's log is the only place TLC's summary is printed (a passing
@@ -1044,7 +1044,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.backing }})
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests-${{ matrix.backing }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1160,7 +1160,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1284,7 +1284,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1747,7 +1747,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1836,7 +1836,7 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }}, ${{ matrix.backing }})
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests-${{ matrix.backing }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
