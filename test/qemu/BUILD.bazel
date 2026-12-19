@@ -1746,6 +1746,7 @@ cc_library(
     hdrs = ["guest/mem_sampler.h"],
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
@@ -8450,11 +8451,36 @@ qemu_cc_test(
     ],
 )
 
-# The host's side of a hung guest's sysrq dump (run-qemu.sh, pressure_probe).
+cc_test(
+    name = "qemu_monitor_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["qemu_monitor_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":sysrq_dump",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The host's side of a hung guest's sysrq dump (run-qemu.sh, pressure_probe),
+# with QEMU's own view of its virtio-blk queues (qemu_monitor.h).
 cc_library(
     name = "sysrq_dump",
-    srcs = ["sysrq_dump.cc"],
-    hdrs = ["sysrq_dump.h"],
+    srcs = [
+        "qemu_monitor.cc",
+        "sysrq_dump.cc",
+    ],
+    hdrs = [
+        "qemu_monitor.h",
+        "sysrq_dump.h",
+    ],
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",

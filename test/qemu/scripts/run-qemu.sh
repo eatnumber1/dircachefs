@@ -749,8 +749,9 @@ make_image() {
 # one-CPU emulated guest sometimes stopped completing I/O, 36 of 241 runs of
 # cancel_inventory_test and none of 80 with two CPUs. TCG emits a LOCK ADD,
 # the guest's memory fence, as a plain add unless the machine has two CPUs
-# (QEMU 11.0.5), so the device and the driver each read the other's old
-# index and no notification is sent. guest/virtio_event_idx_test.cc reads
+# (QEMU 10.0.13, the pin), so the device and the driver each read the
+# other's old index and no notification is sent.
+# guest/virtio_event_idx_test.cc reads
 # what the guest negotiated; run_qemu_disks_test, that the word is here.
 VBLK=virtio-blk-device drive_args="-global virtio-device.event_idx=off"
 idx=0
@@ -1059,17 +1060,19 @@ echo "run-qemu.sh: qemu start $start" >>"$LOG"
 # boot and nothing in kill mode, where a watchdog of our own kills QEMU at the
 # time limit and says so (`timeout` would hide who killed QEMU in its own exit
 # status).
+# -chardev socket,fd=3 -mon: the HMP monitor pressure_probe --sysrq-at gives
+# QEMU as its descriptor 3, for QEMU's view of a hang (qemu_monitor.h); quiet
+# until asked.
 qemu_cmd() {
 	# shellcheck disable=SC2086 # drive_args is a deliberately unquoted list of flags, the others a word or nothing
 	$QEMU_TIMEOUT $QEMU_WRAP $QEMU_TASKSET "$QEMU_BIN" \
 		-M microvm,x-option-roms=off,pit=$LEGACY_TIMERS,pic=$LEGACY_TIMERS,rtc=on,isa-serial=on,acpi=off \
-		-bios "$QBOOT" \
-		-nodefaults -no-user-config -nographic -no-reboot \
+		-bios "$QBOOT" -nodefaults -no-user-config -nographic \
 		-chardev stdio,id=con,mux=on,signal=off -serial chardev:con \
+		-chardev socket,id=mon,fd=3 -mon chardev=mon -no-reboot \
 		-accel "$ACCEL" -cpu "$CPU" \
 		-m "$MEM" -smp "$SMP" \
-		-kernel "$KERNEL" \
-		-initrd "$INITRD" \
+		-kernel "$KERNEL" -initrd "$INITRD" \
 		-append "$append" \
 		$drive_args
 }
@@ -1088,7 +1091,8 @@ if [ -n "$KILL_ON" ]; then
 	QEMU_WRAP="$WORKDIR/exec-qemu.sh"
 	PIDFILE="$WORKDIR/qemu.pid"
 	export PIDFILE
-	printf '#!%s/sh\necho $$ >"$PIDFILE"\nexec "$@"\n' "$PATH" >"$QEMU_WRAP"
+	printf '#!%s/sh\necho $$ >"$PIDFILE"\n' "$PATH" >"$QEMU_WRAP"
+	printf 'exec %s --sysrq-at 0 "$@"\n' "$PRESSURE_PROBE" >>"$QEMU_WRAP"
 	chmod +x "$QEMU_WRAP"
 	QEMU_TIMEOUT=""
 	fifo="$WORKDIR/serial-$$.fifo"

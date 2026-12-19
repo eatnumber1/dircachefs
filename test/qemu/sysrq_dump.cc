@@ -11,6 +11,7 @@
 #include <array>
 #include <climits>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "re2/re2.h"
+#include "test/qemu/qemu_monitor.h"
 
 namespace dcfs {
 namespace {
@@ -150,10 +152,57 @@ void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
   }
 }
 
+// Gathers QEMU's own state (qemu_monitor.h) from the monitor on `monitor` in a
+// process of its own, as the monitor may answer late or never, and prints it
+// in one piece once `keys_done` (the watcher's end of a socket, closed when it
+// has the guest's last reply) is readable or QEMU has ended (`parent_gone`):
+// the console is the log's pipe too, and a block in it among the kernel's
+// bytes would hide a reply from the watcher. Its end is the command's.
+[[noreturn]] void PrintQemuState(const FileDescriptor &monitor,
+                                 const FileDescriptor &keys_done,
+                                 const FileDescriptor &parent_gone) {
+  std::string state;
+  absl::Status gathered = QueryQemuState(monitor, state);
+  if (!gathered.ok()) LOG(ERROR) << "sysrq: QEMU's state: " << gathered;
+  std::array<syscalls::PollEntry, 2> entries = {
+      syscalls::PollEntry{.fd = keys_done, .events = POLLIN},
+      syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
+  absl::StatusOr<int> ready = syscalls::poll(entries, absl::InfiniteDuration());
+  if (!ready.ok()) LOG(ERROR) << "sysrq: poll: " << ready.status();
+  static_cast<void>(std::fputs(state.c_str(), stdout));
+  static_cast<void>(std::fflush(stdout));
+  syscalls::_exit(0);
+}
+
+// Starts the printer of QEMU's state; the pair's first end is the watcher's
+// (closed to say the keys are done). Without one (a failure, logged) nothing
+// is printed.
+std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
+                                           const FileDescriptor &parent_gone) {
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> done =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  if (!done.ok()) {
+    LOG(ERROR) << "sysrq: socketpair: " << done.status();
+    return std::nullopt;
+  }
+  absl::StatusOr<pid_t> printer = syscalls::fork();
+  if (!printer.ok()) {
+    LOG(ERROR) << "sysrq: fork: " << printer.status();
+    return std::nullopt;
+  }
+  if (*printer == 0) {
+    done->first = FileDescriptor();
+    PrintQemuState(monitor, done->second, parent_gone);
+  }
+  return std::move(done->first);
+}
+
 // The watcher: after `wait`, unless `parent_gone` (a pidfd of the command)
-// says the command has ended, makes `timed_out` and sends the keys on `keys`;
-// ends with the command.
+// says the command has ended, makes `timed_out`, sends the keys on `keys` and
+// has QEMU's state (from the monitor on `monitor`) printed after the last
+// reply; ends with the command.
 [[noreturn]] void Watch(const FileDescriptor &keys,
+                        const FileDescriptor &monitor,
                         const FileDescriptor &parent_gone, absl::Duration wait,
                         std::string_view timed_out, std::string_view log) {
   auto events = syscalls::poll(
@@ -163,7 +212,10 @@ void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
     // no note of the limit there is no cut, so no keys.
     absl::Status marked = MarkTimedOut(timed_out, log);
     if (marked.ok()) {
+      std::optional<FileDescriptor> keys_done =
+          StartPrinter(monitor, parent_gone);
       SendKeys(keys, parent_gone, log);
+      keys_done.reset();
     } else {
       LOG(ERROR) << "sysrq: no limit noted, no keys: " << marked;
     }
@@ -284,6 +336,12 @@ int SysrqAt(absl::Duration limit, std::string_view timed_out,
     LOG(ERROR) << "sysrq: socketpair: " << pair.status();
     return kFailed;
   }
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> monitor =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  if (!monitor.ok()) {
+    LOG(ERROR) << "sysrq: socketpair: " << monitor.status();
+    return kFailed;
+  }
   if (SysrqWait(limit) != absl::InfiniteDuration()) {
     absl::StatusOr<pid_t> child = syscalls::fork();
     if (!child.ok()) {
@@ -293,10 +351,21 @@ int SysrqAt(absl::Duration limit, std::string_view timed_out,
     if (*child == 0) {
       // QEMU's end of the socket is not the watcher's.
       pair->second = FileDescriptor();
-      Watch(pair->first, *parent_gone, SysrqWait(limit), timed_out, log);
+      monitor->second = FileDescriptor();
+      Watch(pair->first, monitor->first, *parent_gone, SysrqWait(limit),
+            timed_out, log);
     }
   }
+  // The pidfd is not needed again, and closes before the dup2s: it may have
+  // the number of the descriptor 0 or kMonitorFd gets.
+  *parent_gone = FileDescriptor();
   if (absl::Status moved = syscalls::dup2(pair->second, STDIN_FILENO);
+      !moved.ok()) {
+    LOG(ERROR) << "sysrq: dup2: " << moved;
+    return kFailed;
+  }
+  // QEMU's monitor is the descriptor kMonitorFd.
+  if (absl::Status moved = syscalls::dup2(monitor->second, kMonitorFd);
       !moved.ok()) {
     LOG(ERROR) << "sysrq: dup2: " << moved;
     return kFailed;

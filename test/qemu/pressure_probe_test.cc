@@ -55,6 +55,15 @@ void MakeDirectory(const std::string &path) {
       << path;
 }
 
+// How the probe's streams are made, besides its standard error: `to_log`
+// appends its standard output to $LOG, as the console goes to the log in
+// run-qemu.sh (the Outcome has none then); `stdin_closed` has no standard
+// input at all.
+struct Streams {
+  bool to_log = false;
+  bool stdin_closed = false;
+};
+
 class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -86,10 +95,14 @@ class PressureProbeTest : public testing::Test {
   // Runs the probe with `args`; its standard error goes to a file because
   // RunProgram captures the standard output alone or both interleaved.
   Outcome Probe(const std::vector<std::string> &args,
-                const std::string &standard_input = "/dev/null") {
+                const std::string &standard_input = "/dev/null",
+                Streams streams = {}) {
     std::string err_path = work_ / "err";
+    std::string redirects = absl::StrCat(
+        R"(2>"$ERR")", streams.stdin_closed ? " <&-" : R"( <"$IN")",
+        streams.to_log ? R"( >>"$LOG")" : "");
     std::vector<std::string> argv = {
-        "sh", "-c", R"(exec "$0" "$@" 2>"$ERR" <"$IN")", probe_};
+        "sh", "-c", absl::StrCat(R"(exec "$0" "$@" )", redirects), probe_};
     argv.insert(argv.end(), args.begin(), args.end());
     std::vector<std::pair<std::string, std::string>> variables =
         env_.With("ERR", err_path).With("IN", standard_input).Entries();
@@ -612,6 +625,82 @@ TEST_F(SysrqAtTest, TheKeysComeAtTheCommandsInputEachAfterTheRepliesToTheLast) {
                 ReadFileToString((work_ / "early").string()).value_or("?")),
             "0");
   EXPECT_EQ(Noted(), "4");
+}
+
+// A fake QEMU monitor on the command's descriptor 3 (qemu_monitor.h): the
+// banner, then for each of the three commands asked of a guest with no
+// virtio-blk device the echo, a canned reply and the prompt.
+constexpr std::string_view kFakeMonitor = R"sh(
+printf "QEMU 10.0.13 monitor\r\n(qemu) " >&3
+for reply in "No VirtIO devices" "d0 (#block190)" "d0: wr_operations=7"; do
+  read -r cmd <&3
+  printf "%s\r\n%s\r\n(qemu) " "$cmd" "$reply" >&3
+done
+)sh";
+
+// At the limit QEMU's state is asked of the monitor on descriptor 3 (the
+// monitor run-qemu.sh gives QEMU) and printed, each line marked QEMU-STATE,
+// whatever the keys wait for.
+TEST_F(SysrqAtTest, QemusStateFromTheMonitorIsPrintedAtTheLimit) {
+  Outcome outcome =
+      Probe(SysrqAt("21", {"sh", "-c", std::string(kFakeMonitor)}));
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_THAT(outcome.out,
+              testing::HasSubstr("QEMU-STATE monitor: QEMU 10.0.13 monitor\n"
+                                 "QEMU-STATE no virtio-blk device\n"
+                                 "QEMU-STATE info block: d0 (#block190)\n"
+                                 "QEMU-STATE info blockstats: d0: "
+                                 "wr_operations=7\n"));
+}
+
+// QEMU's state is printed after the guest's last reply, not before: the
+// console and the printer share the log's stream, and QEMU's state may hold
+// text a reply is looked for by (here the monitor's `info blockstats` says
+// "sysrq: Loglevel set to 9"). A fake kernel that takes the first key and
+// never answers it: were the state printed at once, the watcher would find
+// that text in the log and send the second key, which the kernel sees within
+// its two seconds (the file's way to show a key does not come: kFakeKernel);
+// printed after the replies, no key follows.
+constexpr std::string_view kSilentKernelAndMonitor = R"sh(
+(
+  printf "QEMU 10.0.13 monitor\r\n(qemu) " >&3
+  for reply in "No VirtIO devices" "d0 (#block190)" \
+      "sysrq: Loglevel set to 9"; do
+    read -r cmd <&3
+    printf "%s\r\n%s\r\n(qemu) " "$cmd" "$reply" >&3
+  done
+) &
+monitor=$!
+head -c 3 >>"$KEYS"
+wait "$monitor"
+timeout 2 head -c 3 | wc -c >"$EARLY"
+)sh";
+
+TEST_F(SysrqAtTest, QemusStateIsNotPrintedWhereTheKeysLookForReplies) {
+  std::vector<std::string> args =
+      SysrqAt("21", {"sh", "-c", std::string(kSilentKernelAndMonitor)});
+  env_ = env_.With("KEYS", (work_ / "keys").string())
+             .With("EARLY", (work_ / "early").string());
+  Outcome outcome = Probe(args, "/dev/null", {.to_log = true});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
+            "\001b9");
+  EXPECT_EQ(absl::StripAsciiWhitespace(
+                ReadFileToString((work_ / "early").string()).value_or("?")),
+            "0");
+}
+
+// With no standard input the probe's pidfd is the descriptor 0, and the
+// socket the command is to read the keys on must still be its descriptor 0
+// once the pidfd is closed.
+TEST_F(SysrqAtTest, WithNoStandardInputTheCommandStillGetsTheKeys) {
+  std::vector<std::string> args =
+      SysrqAt("21", {"sh", "-c", R"(head -c 3 >"$KEYS"; exit 0)"});
+  env_ = env_.With("KEYS", (work_ / "keys").string());
+  Outcome outcome = Probe(args, "/dev/null", {.stdin_closed = true});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
+            "\001b9");
 }
 
 // Without the directory and the log (a manual run of the script) no file is
