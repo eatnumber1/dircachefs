@@ -14,6 +14,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -1369,6 +1370,24 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
       .status();
 }
 
+void DirCacheFS::DropKernelAttrs(std::span<const InodeId> ids,
+                                 std::string_view op) const {
+  for (InodeId id : ids) {
+    if (absl::Status dropped = ctx_.kernel_cache->DropAttributes(id);
+        !dropped.ok()) {
+      // A handler runs only after INIT, and an inode the kernel does not
+      // hold is no failure (SessionLoop::DropAttributes), so the one cause
+      // is a connection aborted (EINVAL), which fails every later request
+      // too; any failure is still an error dcfs produced, at ERROR, as a
+      // failed reply is (FuseRequest::ReplyFailureAndLogIfNotOk).
+      LOG(ERROR) << op << ": the drop of inode " << id
+                 << "'s cached attributes failed with " << dropped
+                 << "; the kernel may keep the old attributes unless the "
+                    "connection was aborted";
+    }
+  }
+}
+
 void DirCacheFS::EndWriting(InodeId id) {
   EndWrites(ctx_, id);
   open_for_write_.erase(id);
@@ -1619,16 +1638,32 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
       RecordNewChild(ctx_, mutation, parent, parent_attr.device, parent_fd,
                      name, open_for_write, &probed);
   mutation.End();
+  // The create changed `parent` (its modify fields, and its link count for
+  // a directory), which the kernel marks stale without moving its
+  // attr_version on a success, and not at all on an error reply
+  // (fs/fuse/dir.c: create_new_entry, fuse_create_open, fuse_dir_changed,
+  // Linux v7.3-rc7): dropped, after phase 3, success or not
+  // (formal/kcache.tla's drop_after_change and error_paths).
+  DropKernelAttrs(std::to_array({parent}), "create");
   if (!child.ok()) {
-    // The probe's own failure (ENOENT: the name is gone again; EIO: the
-    // backing filesystem fails) is replied as it is: EEXIST would not be
-    // true.
-    if (!probed) {
+    // A probe that found the name gone again (ENOENT, before any statx saw
+    // the object) is replied as it is: the kernel's negative entry is then
+    // right, and EEXIST would not be true.
+    if (!probed && GetErrnoFromStatus(child.status()).value_or(0) == ENOENT) {
       // An errno in it is the backing filesystem's (the probe), but not
       // recording a backing change that happened is dcfs's failure: marked,
       // so the handler logs it at ERROR.
       return MarkProducedByDcfs(absl::StatusBuilder(child.status())
                                 << "while probing the new child");
+    }
+    // Any other failure leaves an object the backing has: EEXIST, the one
+    // error reply on which the kernel drops its negative entry of the name
+    // (fs/fuse/dir.c: create_new_entry, fuse_atomic_open, Linux v7.3-rc7;
+    // formal/kcache.tla's create_error), so that its next lookup finds it.
+    if (!probed) {
+      return CreatedButNotCompleted(parent, name,
+                                    absl::StatusBuilder(child.status())
+                                        << "while probing the new child");
     }
     return CreatedButNotCompleted(parent, name, child.status());
   }
@@ -1761,21 +1796,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     to_set |= FUSE_SET_ATTR_KILL_PRIV;
   }
   if (auto it = removed_.find(id); it != removed_.end()) {
-    // A removed object (step 23.2): through the descriptor its record
-    // holds. No phase 1 or 3: nothing about it is cached, in the database
-    // or in the record (whose every read goes to the descriptor), so there
-    // is nothing to mark unknown or record, and a crash loses nothing that
-    // could be stale (the record is in memory only).
-    ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
-    RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, to_set,
-                                          before.attr.st, caller));
-    RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, to_set,
-                                         before.attr.st, caller));
-    BackingCall("SetAttrFd");
-    RETURN_IF_ERROR(SetAttrFd(caller, it->second.fd, *attr, to_set));
-    ASSIGN_OR_RETURN(ReplyAttr fresh, RequireAttrOrRemoved(id));
-    ASSIGN_OR_RETURN(struct stat st, StatOf(fresh));
-    return req.ReplyAttr(st, ReplyTimeoutFor(id, fresh));
+    return SetattrRemoved(req, id, it->second.fd, *attr, to_set, caller);
   }
 
   // Confirm this nodeid still has a row before changing anything (a
@@ -1835,27 +1856,81 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status set_status = SetAttr(ctx_, caller, id, *attr, to_set);
+  bool changed = false;
+  absl::Status set_status = SetAttr(ctx_, caller, id, *attr, to_set, &changed);
   // Model: AttrChangeSyscall.
   ctx_.events->MutationSyscall(ctx_, set_status);
   if (!set_status.ok()) {
     mutation.End();
-    // Best effort: refresh right away rather than leaving the row
-    // "unknown" until whatever the next access happens to be, but a
-    // failure here must never shadow `set_status`, which is what actually
-    // gets reported below.
-    // (A side-effect xattr stays unknown, for its next reader.)
     restore_stamp();
-    NoteBestEffort("refresh after a failed set", RefreshAttrs(ctx_, id));
-    return set_status;
+    return AfterFailedSet(id, std::move(set_status), changed);
   }
 
   // Phase 3, at most one transaction (row F1513; AttrChangePhase3), then
   // the reply; a failure is logged, never replied (audit-races F7).
   struct statx stx =
       AttrChangePhase3(mutation, id, OpenFdOf(id), read_back, "Setattr");
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(id, stx));
-  return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
+  return ReplyAfterSet(req, id, stx);
+}
+
+absl::Status DirCacheFS::ReplyAfterSet(FuseRequest &req, InodeId id,
+                                       const struct statx &stx) {
+  absl::StatusOr<fuse_entry_param> entry = EntryAfterPhase2(id, stx);
+  if (!entry.ok()) return DropAfterChange(id, "Setattr", entry.status());
+  return req.ReplyAttr(entry->attr, absl::Seconds(entry->attr_timeout));
+}
+
+absl::Status DirCacheFS::DropAfterChange(InodeId id, std::string_view op,
+                                         absl::Status status) const {
+  // The kernel keeps what it cached on an error reply but EINTR
+  // (fs/fuse/dir.c: fuse_do_setattr, fuse_link, Linux v7.3-rc7), so an
+  // error replied after the backing changed `id` drops it first
+  // (formal/kcache.tla's error_paths).
+  DropKernelAttrs(std::to_array({id}), op);
+  return status;
+}
+
+absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status,
+                                        bool changed) {
+  // Best effort: refresh right away rather than leaving the row "unknown"
+  // until whatever the next access happens to be, but a failure here must
+  // never shadow `set_status`, which is what actually gets reported.
+  // (A side-effect xattr stays unknown, for its next reader.)
+  NoteBestEffort("refresh after a failed set", RefreshAttrs(ctx_, id));
+  // A step changed the object before a later one failed: the kernel keeps
+  // what it cached on an error reply (fs/fuse/dir.c:fuse_do_setattr, Linux
+  // v7.3-rc7), so it is dropped, after the refresh (formal/kcache.tla's
+  // error_paths).
+  if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
+  return set_status;
+}
+
+absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
+                                        const FileDescriptor &fd,
+                                        const struct stat &attr, int to_set,
+                                        Credentials &caller) {
+  // No phase 1 or 3: nothing about a removed object is cached, in the
+  // database or in the record (whose every read goes to the descriptor), so
+  // there is nothing to mark unknown or record, and a crash loses nothing
+  // that could be stale (the record is in memory only).
+  ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
+  RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, to_set,
+                                        before.attr.st, caller));
+  RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, to_set,
+                                       before.attr.st, caller));
+  BackingCall("SetAttrFd");
+  bool changed = false;
+  if (absl::Status set = SetAttrFd(caller, fd, attr, to_set, &changed);
+      !set.ok()) {
+    // As AfterFailedSet's.
+    if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
+    return set;
+  }
+  absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(id);
+  absl::StatusOr<struct stat> st =
+      fresh.ok() ? StatOf(*fresh) : absl::StatusOr<struct stat>(fresh.status());
+  if (!st.ok()) return DropAfterChange(id, "Setattr", st.status());
+  return req.ReplyAttr(*st, ReplyTimeoutFor(id, *fresh));
 }
 
 absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
@@ -2288,6 +2363,11 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   if (recorded.ok()) SettleRemoval(removal);
   // The lifetime model's Remove and Settle (formal/lifetime.tla).
   NoteLifetime(child.id, LifetimeStep::kRemoved, was_held ? 1 : 0);
+  // The kernel marks the parent's modify fields stale without moving its
+  // attr_version (fs/fuse/dir.c: fuse_unlink, fuse_dir_changed, Linux
+  // v7.3-rc7): both dropped, after phase 3 (formal/kcache.tla's
+  // drop_after_change).
+  DropKernelAttrs(std::to_array({parent, child.id}), kOp);
   return req.ReplyErrno(0);
 }
 
@@ -2477,6 +2557,15 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
     // The lifetime model's Remove and Settle (formal/lifetime.tla).
     NoteLifetime(dst.id, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
   }
+  // The kernel marks the parents' and the moved objects' fields stale
+  // without moving their attr_version (fs/fuse/dir.c: fuse_rename_common,
+  // fuse_dir_changed, fuse_update_ctime, Linux v7.3-rc7): every inode the
+  // rename changed is dropped, after phase 3 (formal/kcache.tla's
+  // drop_after_change).
+  std::vector<InodeId> changed = {parent, src.id};
+  if (newparent != parent) changed.push_back(newparent);
+  if (dst_exists && !same_inode) changed.push_back(dst.id);
+  DropKernelAttrs(changed, kOp);
   return req.ReplyErrno(0);
 }
 
@@ -2557,6 +2646,8 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   absl::StatusOr<struct statx> relinked =
       RecordRelinked(ctx_, mutation, src, row.fuse_gen, fd, newparent, newname);
   mutation.End();
+  // As Link's.
+  DropKernelAttrs(std::to_array({newparent}), "Link");
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET).
   if (relinked.ok()) {
@@ -2569,22 +2660,39 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // statx time that is no time is replied as reported, with no timeout. A
   // row with no times (inserted from a statx whose times were not times)
   // has nothing to reply when RecordRelinked failed (its statx, its read of
-  // newparent's row, its probe or its transaction): for now that error is
-  // returned (not logged here; the caller replies it), never a stand-in
-  // time. That is interim: row F1358 replies the raw times, uncached
-  // (design.md, runtime invariant checks).
-  if (!relinked.ok() && !row.times.has_value()) return relinked.status();
+  // newparent's row, its probe or its transaction): for now the link is
+  // replied as not completed (LinkNotCompleted's EEXIST, with that error in
+  // its log line), never with a stand-in time. That is interim: row F1358
+  // replies the raw times, uncached (design.md, runtime invariant checks).
+  if (!relinked.ok() && !row.times.has_value()) {
+    return LinkNotCompleted(src, newparent, newname, relinked.status());
+  }
   LogPhase3Failure("Link", relinked.status());
   ReplyAttr adopted = relinked.ok() ? WithStatxLogged(src, row, *relinked)
                                     : ReplyAttr{.attr = row};
   fuse_entry_param entry{};
   entry.ino = static_cast<fuse_ino_t>(src);
   entry.generation = row.fuse_gen;
-  ASSIGN_OR_RETURN(entry.attr, StatOf(adopted));
+  absl::StatusOr<struct stat> st = StatOf(adopted);
+  if (!st.ok()) return LinkNotCompleted(src, newparent, newname, st.status());
+  entry.attr = *st;
   entry.attr_timeout =
       relinked.ok() ? absl::ToDoubleSeconds(ReplyTimeoutFor(src, adopted)) : 0;
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return ReplyEntry(req, entry);
+}
+
+absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
+                                          std::string_view newname,
+                                          const absl::Status &why) const {
+  // The link exists but no entry can be replied for it. An error reply
+  // leaves the kernel's cached attributes of src (its link count and ctime)
+  // and its negative entry of newname (fs/fuse/dir.c: fuse_link,
+  // create_new_entry, Linux v7.3-rc7), except that EEXIST drops the entry:
+  // so src's attributes are dropped and the reply is EEXIST, as a create's
+  // is (CreatedButNotCompleted; formal/kcache.tla's error_paths).
+  DropKernelAttrs(std::to_array({src}), "Link");
+  return CreatedButNotCompleted(newparent, newname, why);
 }
 
 absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
@@ -2644,15 +2752,25 @@ absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
   // never replied (audit-races F7), a phase 3 that fails whole included
   // (the reply is the linked file's entry: the model's CRecFailedReply),
   // save one interim exception (row F1358): when no read of src's
-  // attributes succeeds and its row has no times, EntryAfterPhase2 returns
-  // the read's error. An unnamed file (Tmpfile) has its first name now.
+  // attributes succeeds and its row has no times, EntryAfterPhase2 fails,
+  // and the link is replied as not completed (LinkNotCompleted). An unnamed
+  // file (Tmpfile) has its first name now.
   tmpfiles_.erase(src);
   LogPhase3Failure(
       "Link", RecordNewLink(ctx_, mutation, src, newparent, newname).status());
   mutation.End();
+  // The kernel marks newparent's modify fields stale without moving its
+  // attr_version (fs/fuse/dir.c: create_new_link, fuse_dir_changed, Linux
+  // v7.3-rc7): dropped, after phase 3 (formal/kcache.tla's
+  // drop_after_change). src's come in the reply, whose install moves its
+  // attr_version.
+  DropKernelAttrs(std::to_array({newparent}), "Link");
 
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(src));
-  return ReplyEntry(req, entry);
+  absl::StatusOr<fuse_entry_param> entry = EntryAfterPhase2(src);
+  if (!entry.ok()) {
+    return LinkNotCompleted(src, newparent, newname, entry.status());
+  }
+  return ReplyEntry(req, *entry);
 }
 
 absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
@@ -2880,6 +2998,15 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       }
       return status;
     }
+    // The kernel keeps the attributes it cached at a writable open
+    // (fs/fuse/file.c:fuse_open, Linux v7.3-rc7), and a writable MAP_SHARED
+    // mapping of the file then changes its modify fields with no request,
+    // marking only the access time (fs/fuse/passthrough.c:
+    // fuse_passthrough_mmap's fuse_file_accessed): dropped, after
+    // BeginWriting, so that every reply from here on carries the writer's
+    // zero timeout (formal/kcache.tla's drop_at_open;
+    // known_bugs/kcache_drop_before_change is a drop made before it).
+    DropKernelAttrs(std::to_array({id}), "Open");
   }
 
   if (backing_id > 0) fi.backing_id = backing_id;
@@ -3694,6 +3821,8 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
     }
     BackingCall("SetXattrFd");
     RETURN_IF_ERROR(SetXattrFd(caller, it->second.fd, name, value, flags));
+    // As below.
+    DropKernelAttrs(std::to_array({id}), "Setxattr");
     return req.ReplyErrno(0);
   }
   // Missing row -> ESTALE; see RequireAttr().
@@ -3745,6 +3874,11 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
     if (!stored->ok()) return absl::OkStatus();
     return RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
   });
+  // The kernel marks the ctime stale without moving the attr_version
+  // (fs/fuse/xattr.c:fuse_setxattr's fuse_update_ctime, Linux v7.3-rc7), and
+  // an ACL may change the mode: dropped, after phase 3 (formal/kcache.tla's
+  // drop_after_change).
+  DropKernelAttrs(std::to_array({id}), "Setxattr");
   return req.ReplyErrno(0);
 }
 
@@ -3965,6 +4099,8 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
     BackingCall("RemoveXattrFd");
     RETURN_IF_ERROR(RemoveXattrFd(caller, it->second.fd, name));
     NoteXattrRemoved(id, name);
+    // As Setxattr's.
+    DropKernelAttrs(std::to_array({id}), "Removexattr");
     return req.ReplyErrno(0);
   }
   // Missing row -> ESTALE; see RequireAttr().
@@ -4005,6 +4141,8 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
   AttrChangePhase3(mutation, id, std::nullopt, {}, "Removexattr", [&] {
     return RecordPhase3Xattr(ctx_, mutation, id, name, std::nullopt);
   });
+  // As Setxattr's.
+  DropKernelAttrs(std::to_array({id}), "Removexattr");
   return req.ReplyErrno(0);
 }
 
@@ -4480,19 +4618,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // after would show the ctime, and on xfs the setuid and setgid bits, from
   // before it. They are dropped before the reply, so that the caller's
   // ioctl(2) returns only once its next stat(2) asks dcfs (removed object
-  // or not: the kernel's inode is the same). A drop that fails leaves the
-  // set's success alone: the backing change happened.
-  if (absl::Status dropped = ctx_.kernel_cache->DropAttributes(ino);
-      !dropped.ok()) {
-    // The caller's open file pins the inode, and a handler runs only after
-    // INIT, so the one cause is a connection aborted (EINVAL), which fails
-    // every later request too; any failure is still an error dcfs produced,
-    // at ERROR, as a failed reply is (FuseRequest::ReplyFailureAndLogIfNotOk).
-    LOG(ERROR) << "Ioctl: the drop of inode " << ino
-               << "'s cached attributes failed with " << dropped
-               << "; the kernel may keep the old attributes unless the "
-                  "connection was aborted";
-  }
+  // or not: the kernel's inode is the same).
+  DropKernelAttrs(std::to_array({id}), "Ioctl");
   return req.ReplyIoctl(0, *out);
 }
 

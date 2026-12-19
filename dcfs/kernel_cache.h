@@ -2,13 +2,18 @@
 #ifndef DCFS_KERNEL_CACHE_H_
 #define DCFS_KERNEL_CACHE_H_
 
-// The kernel's FUSE caches, for the one change dcfs makes that the kernel
-// does not follow by itself: a file attribute set (FS_IOC_SETFLAGS,
+// The kernel's FUSE caches, for the changes dcfs makes that the kernel does
+// not follow by itself. A file attribute set (FS_IOC_SETFLAGS,
 // FS_IOC_FSSETXATTR) changes the inode's ctime, and on xfs may clear setuid
 // and setgid, yet neither fs/fuse/ioctl.c:fuse_fileattr_set nor
 // fs/file_attr.c:vfs_fileattr_set drops the FUSE inode's cached attributes
 // (Linux v7.3-rc7), so a stat(2) right after would show the ones from before
-// (docs/design.md, "copy_file_range, reflinks, ioctls and O_TMPFILE").
+// (docs/design.md, "copy_file_range, reflinks, ioctls and O_TMPFILE"). The
+// others are formal/kcache.tla's (DirCacheFS::DropKernelAttrs): a writable
+// open, after which a mapping's stores change the file with no request;
+// every change through dcfs, whose inodes the kernel marks without moving
+// their attr_version, so that a GETATTR answered before it would be
+// installed after it; and an error reply after a backing change.
 //
 // Production: SessionLoop (dcfs/session_loop.h), which owns the session
 // libfuse's notifications go through. Tests: a fake.

@@ -169,9 +169,13 @@ bool SessionLoop::Interrupted() {
 absl::Status SessionLoop::DropAttributes(uint64_t ino) {
   // A negative offset: the attributes alone (fuse_lowlevel.h).
   constexpr off_t kAttributesOnly = -1;
-  if (int err = fuse_lowlevel_notify_inval_inode(se_, ino, kAttributesOnly,
-                                                 /*len=*/0);
-      err != 0) {
+  int err = fuse_lowlevel_notify_inval_inode(se_, ino, kAttributesOnly,
+                                             /*len=*/0);
+  // ENOENT: the kernel holds no inode of `ino`, so it caches nothing of it
+  // (fs/fuse/inode.c:fuse_reverse_inval_inode's fuse_ilookup, Linux
+  // v7.3-rc7): an object a change replaced or removed that the kernel never
+  // looked up, or has forgotten. Nothing is left to drop.
+  if (err != 0 && err != -ENOENT) {
     return ErrnoToStatus(-err, "fuse_lowlevel_notify_inval_inode");
   }
   return absl::OkStatus();

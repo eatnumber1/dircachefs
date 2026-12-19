@@ -5,8 +5,6 @@
 # (run FallocateFd, WriteFile and CopyFileRangeFd as the caller), fixed with a test first.
 # Tests that take most of the limit or more are in xfstests.slow, tests that cannot run in
 # this guest in xfstests.excluded; the tests that are "not run" are in xfstests.xfs.notrun.
-generic/080 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
-generic/215 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
 generic/260 the test takes the filesystem's size from df for FSTYP=fuse (xfs_info for FSTYP=xfs): df shows xfs's own statfs, without its internal log, and xfs's FITRIM writes back the range clipped to the whole data device, log included, so the trim is longer than the size the test read; the backing answers, not dcfs
 generic/424 statx(2) does not report the append, immutable, nodump and compressed attributes that chattr set: FUSE has no way to carry them (README.md, limitations: remount,ro and statx attributes)
 generic/537 the test mounts the scratch filesystem with -o ro and -o ro,norecovery, options of the underlying mount, which dcfs refuses (README.md, limitations: native mount options are refused); its fstrim on the regular mount runs and succeeds

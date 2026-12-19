@@ -3729,14 +3729,19 @@ bool RunsAChown(int to_set) {
 }
 
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const struct stat &attr, int to_set) {
+                     const struct stat &attr, int to_set, bool *changed) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "SetAttrFd");
-  return SetAttrFd(caller, fd, attr, to_set);
+  return SetAttrFd(caller, fd, attr, to_set, changed);
 }
 
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const struct stat &attr, int to_set) {
+                       const struct stat &attr, int to_set, bool *changed) {
+  // Each step below is one backing call that changes the object or fails
+  // having changed nothing; a later one's failure comes after a change.
+  auto step_changed = [changed] {
+    if (changed != nullptr) *changed = true;
+  };
   // Every call below works on any descriptor, O_PATH or not: the reopens go
   // through /proc/self/fd, fchownat and the *OPath helpers take an empty
   // path.
@@ -3746,6 +3751,7 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
 
   if (to_set & FUSE_SET_ATTR_SIZE) {
     RETURN_IF_ERROR(ApplySize(caller, fd, type, attr.st_size));
+    step_changed();
   }
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
@@ -3759,6 +3765,7 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, [&] {
       return BackingFchownat(fd, "", uid, gid, AT_EMPTY_PATH);
     }));
+    step_changed();
   }
 
   // Setuid and setgid cleared where a write by the caller, without
@@ -3769,8 +3776,10 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
   if (to_set & FUSE_SET_ATTR_MODE) {
     RETURN_IF_ERROR(ApplyMode(fd, type, attr.st_mode));
+    step_changed();
   } else if ((to_set & FUSE_SET_ATTR_KILL_PRIV) != 0 && cleared != 0) {
     RETURN_IF_ERROR(ApplyMode(fd, type, mode & ~cleared));
+    step_changed();
   }
 
   if (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |

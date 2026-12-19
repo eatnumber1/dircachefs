@@ -2196,7 +2196,7 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   // A GETATTR's answer with the access time left out (a GETATTR may itself
-  // be what changes it: step 23.8's held fills), as text.
+  // be what changes it: the held fills), as text.
   static std::string AnswerButAtime(const Reply &reply) {
     struct fuse_attr_out out{};
     if (reply.error != 0 || reply.payload.size() < sizeof(out)) {
@@ -2215,7 +2215,7 @@ class DirCacheFSTest : public ::testing::Test {
   // order, each made before its request's reply and after the change it
   // covers: a GETATTR at the drop was answered as one is now, after the
   // request (the access time aside).
-  void ExpectDrops(std::vector<InodeId> ids) {
+  void ExpectDrops(const std::vector<InodeId> &ids) {
     std::vector<SeenDrop> drops = std::exchange(drop_watch_->drops, {});
     std::vector<InodeId> dropped;
     for (const SeenDrop &drop : drops) {
@@ -2226,6 +2226,32 @@ class DirCacheFSTest : public ::testing::Test {
                 AnswerButAtime(Getattr(drop.id).first));
     }
     EXPECT_THAT(dropped, ::testing::UnorderedElementsAreArray(ids));
+  }
+
+  // The inodes dropped since the last call, each drop expected before its
+  // request's reply, for a request whose reply is an error made after its
+  // change: what a GETATTR answers then is the error's cause, not checked.
+  std::vector<InodeId> TakeDropsBeforeReply() {
+    std::vector<InodeId> dropped;
+    for (const SeenDrop &drop : std::exchange(drop_watch_->drops, {})) {
+      EXPECT_FALSE(drop.after_reply) << "the drop of inode " << drop.id;
+      dropped.push_back(drop.id);
+    }
+    return dropped;
+  }
+
+  // Sets the access and modification times of the source's `rel` to one
+  // long past, on the backing, so that a change moves them whatever the
+  // clock's granularity: ExpectDrops then tells a GETATTR before the change
+  // from one after it by more than the ctime, which a coarse clock may
+  // leave in the setup's tick.
+  void MakeOld(std::string_view rel) {
+    // chosen: a time well before any test runs.
+    constexpr struct timespec kOld = {.tv_sec = 1000000, .tv_nsec = 0};
+    struct timespec times[2] = {kOld, kOld};
+    EXPECT_THAT(
+        BackingUtimensat(DirFd::Cwd(), Path(rel), times, AT_SYMLINK_NOFOLLOW),
+        IsOk());
   }
 
   // The pid requests come from, when not this process's (Send).
@@ -4520,6 +4546,7 @@ TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
 // release drop nothing.
 TEST_F(DirCacheFSTest, AWritableOpenDropsTheFilesCachedAttributes) {
   WriteFile(Path("f"));
+  MakeOld("f");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   WatchDrops();
@@ -4541,6 +4568,7 @@ TEST_F(DirCacheFSTest, AWritableOpenDropsTheFilesCachedAttributes) {
 // create whose backing syscall failed changed nothing and drops nothing.
 TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  MakeOld("d");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   WatchDrops();
@@ -4564,6 +4592,7 @@ TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
   WriteFile(Path("d/f"));
+  for (std::string_view rel : {"d", "d/e", "d/f"}) MakeOld(rel);
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
@@ -4584,7 +4613,10 @@ TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
   for (std::string_view name : {"a", "b", "x", "y"}) {
     WriteFile(Path(absl::StrCat("d/", name)));
+    MakeOld(absl::StrCat("d/", name));
   }
+  MakeOld("d");
+  MakeOld("e");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
@@ -4605,11 +4637,14 @@ TEST_F(DirCacheFSTest, ARenameDropsEveryInodeItChanged) {
   ExpectDrops({});
 }
 
-// A link drops the new parent's. (The linked object's attributes come in
-// the reply, whose install moves its attr_version.)
+// A link drops the new parent's, a link of a closed O_TMPFILE file
+// (LinkRemoved) too. (The linked object's attributes come in the reply,
+// whose install moves its attr_version.)
 TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
   WriteFile(Path("f"));
+  MakeOld("e");
+  MakeOld("");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -4618,6 +4653,12 @@ TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
   ExpectDrops({e});
   EXPECT_EQ(Link(f, e, "g").error, -EEXIST);
   ExpectDrops({});
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  ExpectDrops({});
+  ASSERT_EQ(Link(tmp.id, kRootInode, "t").error, 0);
+  ExpectDrops({kRootInode});
 }
 
 // A set or a removal of an extended attribute drops its object's (the
@@ -4625,6 +4666,8 @@ TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
 // object's too; one that fails drops nothing.
 TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
   WriteFile(Path("f"));
+  MakeOld("f");
+  MakeOld("");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   WatchDrops();
@@ -4634,25 +4677,27 @@ TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
   ExpectDrops({f});
   EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
   ExpectDrops({});
-  // Removed while open: answered through its descriptor.
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
+  // Removed while the kernel holds it: answered through its descriptor.
+  // The kernel's lookup: what it holds is a removed object after the
+  // unlink (HoldForRemoval).
+  ASSERT_NE(Lookup(kRootInode, "f").second.nodeid, 0u);
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   ExpectDrops({kRootInode, f});
   ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
   ExpectDrops({f});
   ASSERT_EQ(Removexattr(f, "user.k").error, 0);
   ExpectDrops({f});
-  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A SETATTR whose size change succeeded and whose next step failed drops
 // the file's (formal/kcache.tla's setattr_error: the kernel keeps what it
-// had on an error reply); one that changed nothing drops nothing. The
-// failure is a real one: a caller without CAP_CHOWN giving the file away.
+// had on an error reply), a removed file's too (SetattrRemoved); one that
+// changed nothing drops nothing. The failure is a real one: a caller
+// without CAP_CHOWN giving the file away.
 TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   WriteFile(Path("f"), "data");
   ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0666, 0), IsOk());
+  MakeOld("f");
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   WatchDrops();
@@ -4676,6 +4721,24 @@ TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   ExpectDrops({});
   EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
+  ExpectDrops({f});
+
+  // Removed while the kernel holds it: answered through its descriptor.
+  // `held` is the test's own, to give the size back behind dcfs's back.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
+  // The kernel's lookup: what it holds is a removed object after the
+  // unlink (HoldForRemoval).
+  ASSERT_NE(Lookup(kRootInode, "f").second.nodeid, 0u);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ExpectDrops({kRootInode, f});
+  ASSERT_THAT(BackingFtruncate(held, 4), IsOk());
+  OutOfBand(f);
+  EXPECT_EQ(give_away(FATTR_UID).error, -EPERM);
+  ExpectDrops({});
+  EXPECT_EQ(give_away(FATTR_SIZE | FATTR_UID).error, -EPERM);
+  ASSERT_OK_AND_ASSIGN(st, BackingFstat(held));
   ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
   ExpectDrops({f});
 }
@@ -5790,21 +5853,25 @@ TEST_F(DirCacheFSTest, ALinkWhoseRelinkStatxFailsRepliesWithNoTimeout) {
 
 // The same link when the retired file's row holds no times (inserted from a
 // statx whose time was no time, not filled since): there are no times to
-// reply, so the reply is the failed statx's error, never a stand-in time.
+// reply, so the link is replied as not completed (EEXIST, which drops the
+// kernel's negative entry of the name), never with a stand-in time, after a
+// drop of the file's and the parent's attributes, which the link changed.
 // Interim: row F1358 replies the raw times, uncached.
-TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesTheStatxError) {
+TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesEexist) {
   Start();
   NotATime().mtime = true;
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
   NotATime().mtime = false;
+  WatchDrops();
   StatxFailure() = EIO;
   auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")), IsOk())
       << "the link reached the backing";
-  EXPECT_EQ(reply.error, -EIO)
+  EXPECT_EQ(reply.error, -EEXIST)
       << "replied mtime " << entry.attr.mtime << "." << entry.attr.mtimensec;
+  EXPECT_THAT(TakeDropsBeforeReply(), UnorderedElementsAre(kRootInode, tmp.id));
 }
 
 // Whether the backing has an entry at `path`, by fstatat, not statx.
@@ -5837,6 +5904,38 @@ struct FailingStatxes {
 template <typename Done>
 FailingStatxes<Done> FailEveryStatxFrom(Done done, int let_through = 0) {
   return {.done = std::move(done), .let_through = let_through};
+}
+
+// A SETATTR of a removed object that changed it but whose reply cannot be
+// made (the read of its descriptor fails) replies the error after a drop
+// of its attributes: the kernel keeps them on an error reply.
+TEST_F(DirCacheFSTest, ASetattrOfARemovedFileWhoseReplyFailsDropsIt) {
+  WriteFile(Path("f"), "data");
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  // Removed while the kernel holds it (HoldForRemoval).
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  WatchDrops();
+  struct fuse_setattr_in in = {};
+  in.valid = FATTR_SIZE;
+  in.size = 1;
+  std::string body;
+  AppendBytes(body, in);
+  // Every statx fails once the truncate has reached the backing.
+  StatxHook() = FailEveryStatxFrom([&held] {
+    absl::StatusOr<struct stat> st = BackingFstat(held);
+    return st.ok() && st->st_size == 1;
+  });
+  Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
+  StatxHook() = {};
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(held));
+  ASSERT_EQ(st.st_size, 1) << "the truncate reached the backing";
+  EXPECT_EQ(reply.error, -EIO);
+  EXPECT_THAT(TakeDropsBeforeReply(), ElementsAre(f));
 }
 
 // A SETATTR whose phase-3 statx and refresh both fail still replies what
@@ -5916,6 +6015,7 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
   NotATime().mtime = false;
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
+  WatchDrops();
   std::string path = Path("f");
   StatxHook() = FailEveryStatxFrom([path] {
     absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
@@ -5932,11 +6032,18 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
   }
   EXPECT_EQ(reply.error, -EIO)
       << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
+  // The chmod happened: the kernel, which keeps its cache on an error reply
+  // (fs/fuse/dir.c:fuse_do_setattr, Linux v7.3-rc7), is told to drop it.
+  EXPECT_THAT(TakeDropsBeforeReply(), ElementsAre(f));
 }
 
-// LINK, as SETATTR above: the source's row holds no times, so the reply is
-// the refresh's error.
-TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesTheRefreshError) {
+// LINK, as SETATTR above: the source's row holds no times, so no entry can
+// be replied; the link happened, so it is replied as not completed
+// (EEXIST, which drops the kernel's negative entry of the new name), after
+// a drop of the source's attributes (its link count and ctime) and the
+// parent's (fs/fuse/dir.c:fuse_link keeps them on an error reply, Linux
+// v7.3-rc7).
+TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesEexistAndDropsIt) {
   WriteFile(Path("f"));
   Start();
   NotATime().mtime = true;
@@ -5944,6 +6051,7 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesTheRefreshError) {
   NotATime().mtime = false;
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
+  WatchDrops();
   std::string path = Path("g");
   StatxHook() = FailEveryStatxFrom([path] { return BackingHas(path); });
   Reply reply = Link(f, kRootInode, "g");
@@ -5954,8 +6062,9 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesTheRefreshError) {
   if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
     std::memcpy(&out, reply.payload.data(), sizeof(out));
   }
-  EXPECT_EQ(reply.error, -EIO)
+  EXPECT_EQ(reply.error, -EEXIST)
       << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
+  EXPECT_THAT(TakeDropsBeforeReply(), UnorderedElementsAre(kRootInode, f));
 }
 
 // A boundary root whose statx reports a time that is no time: the stub keeps

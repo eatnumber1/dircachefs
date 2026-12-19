@@ -851,7 +851,8 @@ absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const struct stat &attr, int to_set);
+                       const struct stat &attr, int to_set,
+                       bool *changed = nullptr);
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags);
@@ -976,8 +977,15 @@ absl::Status FinishRun(Context &ctx);
 // chown has CAP_FSETID exactly where `caller.cap_fsetid_wrt_inode` says the
 // caller holds it; the chmod runs as root (docs/design.md, "Caller
 // credentials", "Run as the caller" and "Stay root").
+//
+// The steps run in that order: size, owner, mode, times, each one backing
+// call that changes the object or fails having changed nothing. `changed`
+// (if given) is set once a step has changed it: a failure with it set is a
+// later step's, after the backing changed (DirCacheFS::Setattr drops the
+// kernel's attributes then: formal/kcache.tla's setattr_error).
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const struct stat &attr, int to_set);
+                     const struct stat &attr, int to_set,
+                     bool *changed = nullptr);
 
 // Whether a SETATTR's `to_set` asks for nothing but (perhaps) the ctime,
 // which cannot be set: what a chown(path, -1, -1) sends.

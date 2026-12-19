@@ -655,6 +655,44 @@ class DirCacheFS : private Bookkeeping {
   // last writable open.
   absl::Status BeginWriting(InodeId id);
 
+  // Drops the kernel's cached attributes of each of `ids`
+  // (Context::kernel_cache; formal/README.md, "The gaps, and the fixes").
+  // Callers keep the order formal/kcache.tla's getattr_race and
+  // known_bugs/kcache_drop_before_change rest on: after the change it covers
+  // (the backing call, its record, its writer state), so a GETATTR answered
+  // after the drop reads the changed object, and before the reply, so the
+  // caller's next stat asks dcfs; it matters once serving is concurrent
+  // (row F1552). A failed drop is logged at ERROR with `op`, never replied.
+  void DropKernelAttrs(std::span<const InodeId> ids, std::string_view op) const;
+
+  // `status`, an error replied after the backing changed `id`, once the
+  // kernel's cached attributes of `id` are dropped (DropKernelAttrs, `op`).
+  absl::Status DropAfterChange(InodeId id, std::string_view op,
+                               absl::Status status) const;
+
+  // A link of `src` as `newname` in `newparent` that happened but whose
+  // entry cannot be replied, for `why`: EEXIST, after a drop of src's
+  // attributes.
+  absl::Status LinkNotCompleted(InodeId src, InodeId newparent,
+                                std::string_view newname,
+                                const absl::Status &why) const;
+
+  // Setattr's reply after its backing call and phase 3 (`stx`, what phase 3
+  // read), or the error that keeps it from being made (DropAfterChange).
+  absl::Status ReplyAfterSet(FuseRequest &req, InodeId id,
+                             const struct statx &stx);
+
+  // Setattr's end after its backing call failed with `set_status`, which it
+  // returns, `changed` saying whether a step changed the object first.
+  absl::Status AfterFailedSet(InodeId id, absl::Status set_status,
+                              bool changed);
+
+  // Setattr of a removed object, `id`, through the descriptor
+  // its record holds, `fd`.
+  absl::Status SetattrRemoved(FuseRequest &req, InodeId id,
+                              const FileDescriptor &fd, const struct stat &attr,
+                              int to_set, Credentials &caller);
+
   // See design.md "mmap after close" (held-fd workaround).
   //
   // FORGET reconciliation (steps 23.1, 23.6). With passthrough, a shared

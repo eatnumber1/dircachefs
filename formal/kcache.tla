@@ -18,10 +18,13 @@
 (* (12.16a has only the reading pin). dcfs's own attribute records are in *)
 (* the state for the one place it fails (26.40b): DcfsRecordsCurrent.     *)
 (*                                                                         *)
-(* `Gaps` turns on the client behaviours that today's code does not       *)
-(* handle, one limitation each; `Fixes` turns on the changes proposed for *)
-(* them. The real configurations have both empty: they check the code as *)
-(* it is, without the behaviours it gets wrong.                           *)
+(* `Gaps` turns on client behaviours that need a drop of the kernel's     *)
+(* attributes from dcfs; `Fixes` turns on the drops dcfs makes for them   *)
+(* (built in kcache-drops: DirCacheFS::DropKernelAttrs). The real         *)
+(* configurations have every gap but 26.40b's, which no drop covers (a    *)
+(* limitation), and every fix: the code as it is. Each known_bugs/        *)
+(* variant named for a gap leaves its fix out: the code before            *)
+(* kcache-drops.                                                          *)
 (*                                                                         *)
 (* Timeouts: with `Expires` anything cached may expire at any step;      *)
 (* without it nothing does (an effectively infinite timeout, 26.40c).    *)
@@ -73,9 +76,9 @@ CONSTANTS
     Objs,         \* object identities
     MaxChanges,   \* bound on changes of the backing
     Expires,      \* TRUE: anything cached may expire (finite timeouts)
-    Gaps,         \* the client behaviours today's code gets wrong that the
+    Gaps,         \* the client behaviours needing a drop that the
                   \* configuration lets happen (GapKinds)
-    Fixes,        \* the proposed changes the configuration makes (FixKinds)
+    Fixes,        \* the drops the configuration's dcfs makes (FixKinds)
     BugNoSetflagsDrop,    \* FS_IOC_SETFLAGS replies without dropping the
                           \* kernel's attributes (before a104c9078)
     BugWriterAttrTimeout, \* a file open for writing is answered with the

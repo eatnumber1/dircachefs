@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE kcache_drop_before_change ----------------------
 (***************************************************************************)
-(* Not the proposed code: "drop_at_open"'s notify_inval_inode sent before *)
+(* Not the code: "drop_at_open"'s notify_inval_inode sent before         *)
 (* the open's change of dcfs's state (BeginWriting), with a GETATTR       *)
 (* answered between, which only a dcfs serving more than one request at a *)
 (* time could do (row F1552). The GETATTR is answered as for a file not   *)

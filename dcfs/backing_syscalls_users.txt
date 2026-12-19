@@ -137,6 +137,7 @@
 //test/qemu:mkinitramfs_tree_test
 //test/qemu:mem_sampler_test_bin
 //test/qemu:poison_cache_test_bin
+//test/qemu:kernel_cache_test_bin
 //test/qemu:fault_disk
 //test/qemu:kernel_facts_trim_label_lib
 //test/qemu:fault_lookup_test_btrfs_bin

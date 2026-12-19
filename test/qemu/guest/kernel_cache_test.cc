@@ -21,11 +21,11 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/stat.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 
 #include <cerrno>
-#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -36,11 +36,12 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 
@@ -54,6 +55,8 @@ namespace {
 using ::absl_testing::IsOk;
 
 constexpr std::string_view kHoldDir = "/tmp/hold";
+// chosen: the mode of a created test file.
+constexpr mode_t kFileMode = 0644;
 
 // chosen: a modification time well before the test runs, so that a change
 // now moves it whatever the clock's granularity.
@@ -97,14 +100,12 @@ absl::StatusOr<Served> Serve(
 
 // Sets `path`'s modification time to kOldTime, on the backing.
 absl::Status MakeOld(const std::string &path) {
-  const struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
-                                    kOldTime};
-  return syscalls::utimensat(DirFd::Cwd(), path, times, 0);
+  struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT}, kOldTime};
+  return BackingUtimensat(DirFd::Cwd(), path, times, 0);
 }
 
-absl::StatusOr<struct statx> Statx(const std::string &path,
-                                   unsigned int mask) {
-  return syscalls::statx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, mask);
+absl::StatusOr<struct statx> Statx(const std::string &path, unsigned int mask) {
+  return BackingStatx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, mask);
 }
 
 // Arms (or disarms) one of hold_hooks.cc's failures.
@@ -112,8 +113,7 @@ absl::Status Arm(std::string_view leaf) {
   return WriteFile(absl::StrCat(kHoldDir, "/", leaf));
 }
 absl::Status Disarm(std::string_view leaf) {
-  return syscalls::unlinkat(DirFd::Cwd(), absl::StrCat(kHoldDir, "/", leaf),
-                           0);
+  return BackingUnlinkat(DirFd::Cwd(), absl::StrCat(kHoldDir, "/", leaf), 0);
 }
 
 // map_store: the attributes the kernel cached before a writable open stay
@@ -127,12 +127,13 @@ TEST(KernelCacheTest, AStoreThroughAMappingShowsInTheNextStatx) {
         RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
         return MakeOld(absl::StrCat(src, "/f"));
       }));
-  const std::string file = absl::StrCat(served.mnt, "/f");
-  const std::string backing = absl::StrCat(served.source, "/f");
+  std::string file = absl::StrCat(served.mnt, "/f");
+  std::string backing = absl::StrCat(served.source, "/f");
   // The kernel caches f's attributes.
   ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_MTIME));
   ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(file, O_RDWR | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), file, O_RDWR));
   constexpr size_t kLength = 4;
   ASSERT_OK_AND_ASSIGN(void *map,
                        syscalls::mmap(nullptr, kLength, PROT_READ | PROT_WRITE,
@@ -164,8 +165,8 @@ TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
         RETURN_IF_ERROR(Mkdir(absl::StrCat(src, "/d")));
         return MakeOld(absl::StrCat(src, "/d"));
       }));
-  const std::string dir = absl::StrCat(served.mnt, "/d");
-  const std::string name = absl::StrCat(dir, "/new");
+  std::string dir = absl::StrCat(served.mnt, "/d");
+  std::string name = absl::StrCat(dir, "/new");
   // The kernel caches d's attributes and a negative entry of d/new.
   ASSERT_OK_AND_ASSIGN(struct statx before, Statx(dir, STATX_MTIME));
   ASSERT_EQ(before.stx_mtime.tv_sec, kOldTime.tv_sec);
@@ -173,7 +174,7 @@ TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
   ASSERT_THAT(Arm("fail_probe_new"), IsOk());
 
   absl::StatusOr<FileDescriptor> created =
-      syscalls::open(name, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+      BackingOpenat(DirFd::Cwd(), name, O_CREAT | O_WRONLY, kFileMode);
 
   ASSERT_THAT(Disarm("fail_probe_new"), IsOk());
   EXPECT_EQ(StatusToErrno(created.status()), EEXIST) << created.status();
@@ -200,9 +201,9 @@ TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
       Served served,
       Serve("setattr", [](const std::string &src) -> absl::Status {
         RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
-        return syscalls::chmod(absl::StrCat(src, "/f"), 04755);
+        return BackingFchmodat(DirFd::Cwd(), absl::StrCat(src, "/f"), 04755, 0);
       }));
-  const std::string file = absl::StrCat(served.mnt, "/f");
+  std::string file = absl::StrCat(served.mnt, "/f");
   // The kernel caches f's attributes.
   ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_SIZE));
   ASSERT_EQ(before.stx_size, 4u);
@@ -212,7 +213,7 @@ TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   without.effective.Remove(CAP_FSETID);
   ASSERT_THAT(syscalls::capset(without), IsOk());
 
-  absl::Status truncated = syscalls::truncate(file, 1);
+  absl::Status truncated = BackingTruncate(file, 1);
 
   ASSERT_THAT(syscalls::capset(caps), IsOk());
   ASSERT_THAT(Disarm("fail_fchmod"), IsOk());

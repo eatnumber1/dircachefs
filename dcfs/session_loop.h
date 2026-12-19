@@ -102,8 +102,9 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // fi->lock; no i_rwsem: fs/fuse/notify.c:fuse_notify_inval_inode,
   // fs/fuse/inode.c:fuse_reverse_inval_inode (Linux v7.3-rc7)), so it may be
   // sent from inside the handler of a request on `ino` (docs/design.md,
-  // "Ioctls"). Fails with libfuse's errno; from a request's handler on an
-  // open file, EINVAL from an aborted connection is the one cause.
+  // "Ioctls"). An inode the kernel does not hold has nothing cached to drop:
+  // OK. Fails with libfuse's errno; from a request's handler, EINVAL from an
+  // aborted connection is the one cause.
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:

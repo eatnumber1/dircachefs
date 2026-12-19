@@ -7041,10 +7041,10 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":guest",
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

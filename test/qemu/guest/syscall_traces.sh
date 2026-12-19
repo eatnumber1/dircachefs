@@ -27,8 +27,7 @@ LOG2=/tmp/dcfs-2.log
 # its cost counter writes the SQLite step and transaction counts the budgets
 # read (strace_lib.sh, counter_value) to $DCFS_COUNTERS_FILE, in the cache's
 # directory so that strace_reduce files its writes under "cache".
-DCFS_COUNTERS_FILE=/cache/counters-cold
-export DCFS_COUNTERS_FILE
+export DCFS_COUNTERS_FILE=/cache/counters-cold
 STRACE_COUNTERS=$DCFS_COUNTERS_FILE
 
 DAEMON_PID=""
@@ -309,9 +308,12 @@ strace_budget budget-write write
 # backing's (step 25.28b: a sync point with no syncfs), between the open's and
 # the release's reads; then the cache's durable point (an fsync of its WAL,
 # a "sync" in the budget), since the write's attributes were committed.
-# Unlike the write above, the write makes no security.capability read: the
-# kernel found nothing to remove at that write and keeps the inode S_NOSEC
-# (FUSE_CAP_HANDLE_KILLPRIV_V2, step 17.2e), so it asks no GETXATTR.
+# As in the write above, the write reads security.capability back (the
+# getxattr after the open's reads): the open drops the kernel's cached
+# attributes (DirCacheFS::DropKernelAttrs, formal/kcache.tla's drop_at_open),
+# and the install of the fresh ones clears the inode's S_NOSEC
+# (fs/fuse/inode.c:fuse_change_attributes_common, Linux v7.3-rc7), so the
+# write's file_remove_privs asks for it (FUSE_CAP_HANDLE_KILLPRIV_V2).
 strace_op fsync dd if=/dev/zero of="$MNT/wr" bs=4096 count=1 conv=notrunc,fsync
 strace_golden fsync fsync <<'EOT'
 open_by_handle_at(backing)
@@ -320,6 +322,7 @@ openat(procfd)
 ioctl(backing)
 close(backing)
 statx(backing)
+getxattr(procfd) !ENODATA
 statx(backing)
 fsync(backing)
 statx(backing)

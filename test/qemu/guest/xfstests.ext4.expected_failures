@@ -6,8 +6,6 @@
 # Tests that take most of the limit or more are in xfstests.slow, tests that cannot run in
 # this guest in xfstests.excluded; the tests that are "not run" are in xfstests.ext4.notrun.
 generic/020 the test sets as many attributes as FSTYP=fuse allows in a generic default and ext4 answers ENOSPC at the 111st (its xattr block is full): the backing answers, not dcfs; the test knows the limit only for FSTYP=ext4
-generic/080 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
-generic/215 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
 generic/260 for FSTYP=fuse _scratch_mkfs only empties the scratch directory, so the backing ext4 is not made new and still remembers the groups it trimmed before (EXT4_GROUP_INFO_WAS_TRIMMED; kernel_facts_trim_label_test ARepeatedTrimWritesBackWhatEachFilesystemCounts): the full trim after the "mkfs" discards 0 bytes where the test expects at least half the filesystem; the backing answers, not dcfs
 generic/424 statx(2) does not report the append, immutable, nodump and compressed attributes that chattr set: FUSE has no way to carry them (README.md, limitations: remount,ro and statx attributes)
 generic/537 the test mounts the scratch filesystem with -o ro and -o ro,norecovery, options of the underlying mount, which dcfs refuses (README.md, limitations: native mount options are refused); its fstrim on the regular mount runs and succeeds

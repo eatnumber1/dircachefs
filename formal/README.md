@@ -4840,17 +4840,18 @@ SibylFS's model, `third_party/sibylfs`, and no `Ideal.tla` yet). dcfs's
 records of files' attributes are in the state for the one place the
 assumption is known to fail (26.40b), and `DcfsRecordsCurrent` checks them.
 
-**What it says: effectively infinite timeouts are not safe yet.** Today's
-code is right only without six client behaviours, each a red
-configuration below; with a finite timeout each is stale until the timeout,
-with an infinite one until the inode is evicted. The proposed fixes close
-all but 26.40b's in the model (`MC_kcache_fixed.cfg`).
+**What it says: effectively infinite timeouts are not safe yet.** Six client
+behaviours need dcfs to drop the kernel's cached attributes; without the
+drop each is stale until the timeout, with an infinite one until the inode
+is evicted. dcfs makes the drops for five of them (kcache-drops:
+`DirCacheFS::DropKernelAttrs`), which the real configurations check; each
+is red without its drop (`known_bugs/`). The sixth, 26.40b's mapping that
+outlives its open, no drop covers: a limitation, red.
 
 ```sh
-bazel test //formal:kcache_test //formal:kcache_expiring_test \
-    //formal:kcache_fixed_test
-bazel test //formal:known_bug_kcache_setflags_no_drop_test  # and the other
-bazel test //formal:limitation_kcache_getattr_race_test  # and the others
+bazel test //formal:kcache_test //formal:kcache_expiring_test
+bazel test //formal:known_bug_kcache_getattr_race_test  # and the others
+bazel test //formal:limitation_kcache_map_store_after_close_test
 ```
 
 ### What is in it
@@ -4905,12 +4906,13 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | `DcfsRecordsCurrent` | invariant | dcfs's record of a named object's fields is unknown or current |
 | `TypeOK` | invariant | every variable has the expected shape |
 
-`Gaps` turns on the client behaviours above that today's code gets wrong,
-`Fixes` the proposed changes: `drop_at_open` (dcfs's `notify_inval_inode`
-of the file at a writable OPEN, before its reply), `drop_after_change` (of
-every inode a change through dcfs touched, before its reply), `error_paths`
-(after a backing change, an error reply drops it too, and a create replies
-EEXIST).
+`Gaps` turns on the client behaviours above that need a drop from dcfs,
+`Fixes` the drops dcfs makes for them: `drop_at_open` (dcfs's
+`notify_inval_inode` of the file at a writable OPEN, before its reply),
+`drop_after_change` (of every inode a change through dcfs touched, before
+its reply), `error_paths` (after a backing change, an error reply drops it
+too, and a create replies EEXIST). The real configurations have every gap
+but `map_store_after_close` and every fix.
 
 Abstractions, each in the module's header: one directory, no hard links
 (the link count is the kernel's own), objects never reused (`ident.tla`'s;
@@ -4924,14 +4926,47 @@ Not modelled: readdir, readdirplus, the lockless revalidation of an entry
 racing a rename, xattr values and ACLs, `RENAME_WHITEOUT`, out-of-band
 changes.
 
-### The gaps, and the proposed fixes
+### The gaps, and the fixes
 
-Each is red with today's code (`limitations/`, below), green in
-`MC_kcache_fixed.cfg` with the fix. Every fix is a `notify_inval_inode` with
-a negative offset, attributes only: it takes no inode lock
-(`inode.c:fuse_reverse_inval_inode`: `fc->killsb`, `fi->lock`), so it is
-safe inside any request, as `DirCacheFS::Ioctl`'s is today. None needs an
-entry invalidation, and none needs deferring past the reply.
+Each fix is built (kcache-drops), and each gap but the fourth is red
+without its fix (`known_bugs/`, below: the code before kcache-drops) and
+green in `MC_kcache.cfg` and `MC_kcache_expiring.cfg`. Every fix is a
+`notify_inval_inode` with a negative offset, attributes only
+(`DirCacheFS::DropKernelAttrs`, through `SessionLoop::DropAttributes`): it
+takes no inode lock (`inode.c:fuse_reverse_inval_inode`: `fc->killsb`,
+`fi->lock`), so it is safe inside any request, as `DirCacheFS::Ioctl`'s
+was before them. None needs an entry invalidation, and none needs
+deferring past the reply. One case the model leaves out: the kernel
+refuses the drop of an inode it does not hold (ENOENT, from
+`fuse_ilookup`), which has nothing cached; `SessionLoop::DropAttributes`
+takes that for done.
+
+Where dcfs drops, and its tests: `//dcfs:dir_cache_fs_test`'s
+`ExpectDrops` checks each drop's inodes and both ends of its order (a
+GETATTR answered at the drop is answered as one after the request, and
+the reply comes after the drop); `//test/qemu:kernel_cache_test` checks
+through a mount, on the kernel's own caches, what a stat shows after a
+store through a mapping, a create whose probe failed and a SETATTR that
+failed after its size step (the hold build's backing failures).
+
+| Fix | Where (`dcfs/dir_cache_fs.cc`) | Inodes |
+|---|---|---|
+| `drop_at_open` | `OpenInode`, each writable open, after `BeginWriting` | the file |
+| `drop_after_change` | `CreateChild` (mknod, mkdir, symlink, create), after phase 3 | the parent |
+| | `RemoveChild` (unlink, rmdir), after phase 3 and the removal's settling | the parent, the removed object |
+| | `Rename`, after phase 3 | both parents, the moved object, a replaced or exchanged one |
+| | `Link`, `LinkRemoved`, after phase 3 | the new parent (the linked object's attributes come in the reply, whose install moves its `attr_version`) |
+| | `Setxattr`, `Removexattr`, after phase 3 (or the removed object's backing call) | the object |
+| | `Ioctl`'s flag sets (before kcache-drops already) | the object |
+| `error_paths` | `CreateChild`, a create whose syscall succeeded and whose probe or record failed: EEXIST, but ENOENT where the probe found the name gone (the kernel's negative entry is then right); the parent dropped as above | the parent |
+| | `Setattr` and `SetattrRemoved`, a failure after a step changed the object (`SetAttrFd`'s `changed`), after the refresh; and an error replied after the whole set succeeded (`DropAfterChange`: no reply could be made) | the object |
+| | `Link`, `LinkRemoved`, a link that happened whose entry cannot be replied: EEXIST, which drops the kernel's negative entry of the name (`LinkNotCompleted`) | the linked object |
+
+The getattr race itself (a GETATTR answered before a change and installed
+after it) needs the kernel to send a GETATTR while dcfs serves the change,
+which a dcfs serving one request at a time never shows: it is pinned by
+`known_bugs/kcache_getattr_race` and `ExpectDrops`'s order check, not by a
+guest test.
 
 **Where the drop goes.** After the change it covers (the backing call,
 dcfs's record and its writer state: `BeginWriting`, phase 3) and before
@@ -4976,9 +5011,9 @@ concurrent, and no configuration can show it.
    take D's lock the kernel holds) and drops D's attributes; a setattr
    that changed something drops the file's.
 4. **A mapping that outlives its open** (`map_store_after_close`, 26.40b).
-   Red with every fix above: dcfs's record, current at the release, and
-   the kernel's fields from it go stale at the next store, also while the
-   file is open again. 26.40b's fix has to cover it.
+   Red with every fix above (`limitations/`): dcfs's record, current at
+   the release, and the kernel's fields from it go stale at the next store,
+   also while the file is open again. 26.40b's fix has to cover it.
 
 The model has no entry invalidation (`notify_inval_entry`,
 `notify_delete`): every name change goes through the kernel, which updates
@@ -4987,15 +5022,19 @@ is fixed by its reply.
 
 ### Configurations
 
-Distinct states from TLC's report (the runs of 2026-12-18, remote).
+Distinct states from TLC's report (the runs of 2026-12-19, remote).
 `MCkcache.tla` declares the names and the objects symmetric (D starts
 empty, so no element of either is special).
 
 | Configuration | Test | Checks | States | Depth |
 |---|---|---|---|---|
-| `MC_kcache.cfg` | `kcache_test` (default class, 3 min 24 s) | today's code without the gaps: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 817,632 | 30 |
-| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class) | the same with any timeout ending at any step, 2 objects, 3 changes | 283,685 | 22 |
-| `MC_kcache_fixed.cfg` | `kcache_fixed_test` (default class) | every proposed fix against every gap but 26.40b's, 2 objects, 3 changes, nothing expires | 323,587 | 25 |
+| `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 7 min 58 s in the default class) | the code as it is, every fix, against every gap but 26.40b's: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 5,321,323 | 31 |
+| `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 3 min 32 s) | the same with any timeout ending at any step, 2 objects, 3 changes | 2,019,969 | 26 |
+
+Before kcache-drops the two had no gaps and no fixes (817,632 and 283,685
+states), and `MC_kcache_fixed.cfg` checked the fixes against the gaps at 2
+objects and 3 changes (323,587); `MC_kcache.cfg` now holds those bounds and
+more, so it went.
 
 Why these bounds. Five changes over three objects did not finish in five
 minutes (over 1.1 million states and growing), so `MC_kcache.cfg` has
@@ -5003,15 +5042,15 @@ four: enough for three objects at once with one of them unnamed and held
 (create o1, open it, unlink it, create o2 at the name, create o3), but not
 for a rename after that (the review's example needs five). A third object
 needs four changes (two names: a third create needs an unlink first), so
-with three changes a third object adds nothing (283,685 states either
-way). Every red trace below uses one object and at most two changes
-(the longest, 8 states, `kcache_map_store_after_close` and
-`kcache_drop_before_change`), so the expiring and fixed configurations'
-three changes hold each trace with a change to spare, interleaved
-anywhere; behaviours that need a trace and two further changes are not
-covered there. No configuration, the fixed one included, checks a held
-unlinked third object together with an exchange or a replacing rename of
-two named objects (3 objects, 5 changes).
+with three changes a third object adds nothing (283,685 states either way,
+before kcache-drops). Every red trace below uses one object and at most two
+changes (the longest, 8 states, `kcache_map_store_after_close` and
+`kcache_drop_before_change`), so the expiring configuration's three
+changes hold each trace with a change to spare, interleaved anywhere;
+behaviours that need a trace and two further changes are not covered
+there. No configuration checks a held unlinked third object together with
+an exchange or a replacing rename of two named objects (3 objects, 5
+changes).
 
 ### Known bugs and limitations
 
@@ -5023,11 +5062,11 @@ class, a second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_setflags_no_drop` | no drop after a chattr (before a104c9078; the 2026-10-17 note's first gap) | 4: lookup, create, `SETFLAGS` |
 | `known_bugs/kcache_writer_attr_timeout` | a writer answered with the configured timeout (before audit-races F1b), with `drop_at_open` | 7: lookup, create, writable open (the drop), getattr (kept), mmap, a store |
 | `known_bugs/kcache_drop_before_change` | `drop_at_open`'s drop made before the open changes dcfs's state, a GETATTR answered between | 8: lookup, create, the early drop, getattr (full timeout: not yet open for writing), the writable open, mmap, a store |
-| `limitations/kcache_map_store_cached_attrs` | gap 1, a store | 6: lookup, create (fields cached), writable open, mmap (the access time alone), a store |
-| `limitations/kcache_getattr_race` | gap 2 | 5: lookup, GETATTR of D sent (old fields), create (D's modify fields marked), the install |
-| `limitations/kcache_create_error` | gap 3a | 3: lookup (negative), a create that fails after its syscall |
-| `limitations/kcache_create_eexist` | gap 3b | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
-| `limitations/kcache_setattr_error` | gap 3c | 4: lookup, create, a setattr that fails after changing the size |
+| `known_bugs/kcache_map_store_cached_attrs` | gap 1, every fix but `drop_at_open` (before kcache-drops) | 6: lookup, create (fields cached), writable open, mmap (the access time alone), a store |
+| `known_bugs/kcache_getattr_race` | gap 2, every fix but `drop_after_change` (before kcache-drops) | 5: lookup, GETATTR of D sent (old fields), create (D's modify fields marked), the install |
+| `known_bugs/kcache_create_error` | gap 3a, every fix but `error_paths` (before kcache-drops) | 3: lookup (negative), a create that fails after its syscall |
+| `known_bugs/kcache_create_eexist` | gap 3b, every fix but `error_paths` (before kcache-drops) | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
+| `known_bugs/kcache_setattr_error` | gap 3c, every fix but `error_paths` (before kcache-drops) | 4: lookup, create, a setattr that fails after changing the size |
 | `limitations/kcache_map_store_after_close` | gap 4, 26.40b, with every fix | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
 
 ## The foreman model
