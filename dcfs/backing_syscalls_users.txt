@@ -61,6 +61,8 @@
 //test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:guest_test_bin
+//test/qemu:handle_open_test_6_12_bin
+//test/qemu:handle_open_test_bin
 //test/qemu:host_mounts_kept_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_btrfs_dio_lib

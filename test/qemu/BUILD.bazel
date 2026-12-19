@@ -3440,6 +3440,43 @@ kernel_facts_test(
     ],
 )
 
+# open_by_handle_at through dcfs after a removal, a rename and an inode-number
+# reuse gives what it gives natively (guest/handle_open_test.cc; plan 12.20,
+# "Handle opens go by identity, not names"), on the default kernel and the
+# 6.12 minimum.
+[
+    qemu_cc_test(
+        name = name,
+        size = "small",
+        srcs = ["guest/handle_open_test.cc"],
+        # testutil: waitcount waits on the daemon's counters file.
+        data = ["//tools:testutil"],
+        dcfs = True,
+        disks = [("vdb", "ext4", "64M")],
+        kernel = kernel,
+        deps = [
+            ":daemon_costs",
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:status",
+            "//dcfs/testonly:files",
+            "//dcfs/testonly:process",
+            "@absl//absl/container:fixed_array",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, kernel in [
+        ("handle_open_test", "//test/env:kernel"),
+        ("handle_open_test_6_12", "//test/env:kernel_6_12"),
+    ]
+]
+
 # The kernel facts that the backing overloads without a Backing* twin rest on
 # (guest/kernel_facts_backing_calls_test.cc): O_PATH descriptors and the f*
 # calls, inotify's IN_ONLYDIR, open_tree's clone mount id, and the FUSE
