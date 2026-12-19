@@ -143,8 +143,11 @@ jobs:
     if: ${{ github.event_name != 'schedule' }}
     # Small tests: `bazel test --config=fast //...` (about a minute with KVM, once built).
     runs-on: ubuntu-24.04
-    # Limit = 2x the cold estimate (2026-10-07, measured here under load 18 on 4 cores: fetch of every repository with empty caches 24 min, our C++ build about 20 min, tests 3 min: about 50 min)
-    timeout-minutes: 120
+    # A limit only to end a hung job, never a verdict on a slow one (russ,
+    # 2026-12-18: "timers are only there to detect hangs"). A job that reaches
+    # it saves no cache, so the next run starts as cold (row F1615): run
+    # 50378524397 was cancelled at 120 min with 1280 of 1312 tests done.
+    timeout-minutes: 240
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
