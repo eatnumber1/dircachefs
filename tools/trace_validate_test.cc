@@ -340,6 +340,37 @@ TEST(TraceTallyTest, TheCoverageIsSummedOverTheTraces) {
                                         2 * kLaunchStates)));
 }
 
+// The coverage says which actions valid traces took (row F182): the steps
+// TLC matched in an invalid trace, or in the trace a fault build expects
+// rejected, are not counted.
+TEST(TraceTallyTest, OnlyValidTracesAddToTheCoverage) {
+  TraceTally tally = MakeTally("t@4", R"("ev":"b")");
+  TraceFile invalid = kTrace;
+  invalid.name = "t@3";
+  TraceFile rejected = kTrace;
+  rejected.name = "t@4";
+  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  tally.Add(invalid, 0, TlcOutput(2));
+  tally.Add(rejected, 0, TlcOutput(2));
+  EXPECT_THAT(tally.Summary(), HasSubstr(absl::StrFormat(
+                                   "  %-24s %d\n", "T_Launch", kLaunchStates)));
+}
+
+// TLC's -coverage 60 prints a coverage block every 60 minutes and one at
+// the end; each block counts from the start of the run, so a run over an
+// hour prints the counts twice. Only the last block of a trace is counted.
+TEST(TraceTallyTest, OnlyTheLastCoverageBlockOfATraceIsCounted) {
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0,
+            absl::StrCat("The coverage statistics at 2026-12-19 01:00:00\n"
+                         "<T_Launch line 96, col 1 to line 96, col 20 of "
+                         "module Trace>: 1:2\n"
+                         "The coverage statistics at 2026-12-19 01:30:00\n",
+                         TlcOutput(kValidDepth)));
+  EXPECT_THAT(tally.Summary(), HasSubstr(absl::StrFormat(
+                                   "  %-24s %d\n", "T_Launch", kLaunchStates)));
+}
+
 TEST(TraceTallyTest, ATraceThePrefixOfWhichIsExplainedIsInvalid) {
   TraceTally tally = MakeTally("", "");
   EXPECT_EQ(tally.Add(kTrace, 0, TlcOutput(2)),
