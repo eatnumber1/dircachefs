@@ -59,7 +59,9 @@ def _host_sh_test_impl(ctx):
     # The file that marks the tools' directory, as the test's cwd finds it.
     marker = ctx.attr._tools[DefaultInfo].files.to_list()[0]
     environment["DCFS_HOST_TOOLS"] = marker.short_path
-    runfiles = ctx.runfiles(files = ctx.files.data + ctx.files.srcs)
+    # The marker itself, which the tools' runfiles do not hold: the launcher
+    # resolves it when the directory it names is too deep for a #! line.
+    runfiles = ctx.runfiles(files = ctx.files.data + ctx.files.srcs + [marker])
     runfiles = runfiles.merge_all([
         ctx.attr._launcher[DefaultInfo].default_runfiles,
         ctx.attr._tools[DefaultInfo].default_runfiles,

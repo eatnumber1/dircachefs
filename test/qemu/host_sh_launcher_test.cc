@@ -91,8 +91,21 @@ TEST(HostShLauncher, RefusesWithoutAScript) {
 }
 
 TEST(HostShLauncher, ExitsNotFoundWhenTheToolsHaveNoShell) {
-  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, "/nonexistent/APPLETS");
+  absl::StatusOr<std::string> tools = ScriptNewDirectory("no_shell");
+  ASSERT_TRUE(tools.ok()) << tools.status();
+  ASSERT_TRUE(ScriptWriteFile(*tools + "/APPLETS", "sh\n").ok());
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, *tools + "/APPLETS");
   EXPECT_EQ(outcome.exit_code, kNotFound);
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
+}
+
+// DCFS_HOST_TOOLS names the file that marks the tools' directory: a test
+// whose runfiles lack it is refused, since the directory it names may then be
+// one the sandbox staged without it, under a path too deep to resolve.
+TEST(HostShLauncher, RefusesHostToolsThatNameNoFile) {
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, "/nonexistent/APPLETS");
+  EXPECT_EQ(outcome.exit_code, kRefused);
+  EXPECT_THAT(outcome.output, testing::HasSubstr("/nonexistent/APPLETS"));
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
 }
 
@@ -109,8 +122,15 @@ TEST(HostShLauncher, PathIsTheToolsDirectoryAlone) {
 // that line only up to 255 bytes: the launcher refuses a directory that would
 // make every fake fail to run, and this test's own path leaves room.
 TEST(HostShLauncher, TheShebangLineFitsTheKernelsLimit) {
-  std::string too_long = "/" + std::string(kShebangLimit, 'a') + "/APPLETS";
-  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, too_long);
+  // A real directory too deep for the line: no link leads to a shorter one.
+  absl::StatusOr<std::string> deep = ScriptNewDirectory("too_deep");
+  ASSERT_TRUE(deep.ok()) << deep.status();
+  while (deep->size() <= kShebangLimit) {
+    absl::StrAppend(&*deep, "/", std::string(kStagedPartLength, 'd'));
+    ASSERT_TRUE(syscalls::mkdir(*deep, 0755).ok()) << *deep;
+  }
+  ASSERT_TRUE(ScriptWriteFile(*deep + "/APPLETS", "sh\n").ok());
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, *deep + "/APPLETS");
   EXPECT_EQ(outcome.exit_code, kRefused);
   EXPECT_THAT(outcome.output, testing::HasSubstr("#!"));
   size_t line = std::string("#!").size() + ToolsDirectory().size() +

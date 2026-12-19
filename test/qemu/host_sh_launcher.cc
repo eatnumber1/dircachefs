@@ -5,6 +5,8 @@
 // machine's PATH back. Usage: host_sh_launcher SCRIPT [ARG...]. DCFS_HOST_TOOLS
 // names a file of that directory; without it the launcher exits 2. The
 // script's exit status is the launcher's, since sh replaces it.
+#include <sys/stat.h>
+
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -63,16 +65,11 @@ absl::StatusOr<std::vector<std::string>> Undeclared(
 
 // The directory of the real path of `tools`, the one the staged links name,
 // for when the staged directory is too long for a #! line: refused when it
-// holds anything host_tools did not declare, and when `tools` has no real
-// path (the refusal then names both).
-absl::StatusOr<std::string> RealDirectory(const std::string &tools,
-                                          const std::string &staged) {
+// holds anything host_tools did not declare.
+absl::StatusOr<std::string> RealDirectory(const std::string &tools) {
+  // main has stat'd `tools`, so it resolves; realpath fails only as stat would.
   absl::StatusOr<std::string> real = dcfs::syscalls::realpath(tools);
-  if (!real.ok()) {
-    return absl::FailedPreconditionError(absl::StrCat(
-        "the tools directory is too long for a #! line: ", staged,
-        "; and its real path is not known: ", real.status().ToString()));
-  }
+  if (!real.ok()) return real.status();
   std::string directory = real->substr(0, real->rfind('/'));
   absl::StatusOr<std::vector<std::string>> undeclared = Undeclared(directory);
   if (!undeclared.ok()) return undeclared.status();
@@ -106,6 +103,12 @@ int main(int argc, char **argv) {
     if (!here.ok()) return Fail(absl::StrCat(here.status()), kUsageExit);
     *tools = absl::StrCat(*here, "/", *tools);
   }
+  if (absl::StatusOr<struct stat> marker = dcfs::syscalls::stat(*tools);
+      !marker.ok()) {
+    return Fail(absl::StrCat("DCFS_HOST_TOOLS names no file (",
+                             marker.status().ToString(), "): ", *tools),
+                kUsageExit);
+  }
   std::string directory = tools->substr(0, tools->rfind('/'));
 
   // The line a script written for this sh begins with (its interpreter is
@@ -113,7 +116,7 @@ int main(int argc, char **argv) {
   // linux/binfmts.h) bytes. A sandbox stages the tools as links under its own,
   // longer directory; the directory the files are in is then the one used.
   if (directory.size() + kShebangOverhead > kShebangLimit) {
-    absl::StatusOr<std::string> real = RealDirectory(*tools, directory);
+    absl::StatusOr<std::string> real = RealDirectory(*tools);
     if (!real.ok()) return Fail(absl::StrCat(real.status()), kUsageExit);
     directory = *std::move(real);
   }
