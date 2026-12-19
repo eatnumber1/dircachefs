@@ -415,8 +415,9 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
     }
   }
 
-  // One daemon per cache database: the instance lock (dcfs/instance_lock.h),
-  // which the umount helper waits for.
+  // One daemon per cache database: the instance lock (dcfs/instance_lock.h).
+  // The umount helper waits for the daemon's lock file instead
+  // (dcfs/umount_helper.h).
   //
   // OpenHardenedCacheFile (see its own comment) both creates it 0600 (not
   // 0644: see the directory comment above) and refuses a hostile existing

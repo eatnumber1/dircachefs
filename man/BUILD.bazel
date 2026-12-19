@@ -95,8 +95,8 @@ py_test(
 )
 
 # Step 26.1: self-check of flags_consistency_test: runs the real
-# flags_consistency_test.py over canned main.cc/README pairs with a flag
-# missing on each side.
+# flags_consistency_test.py over canned main.cc/README/mount_dcfs.cc sets,
+# each missing what one of its checks asks for.
 py_test(
     name = "flags_consistency_test_self_check",
     size = "small",

@@ -188,8 +188,8 @@ std::span<const std::string_view> XattrsRemovedBySetattr(int to_set) {
 constexpr absl::Duration kKernelCacheTimeout = absl::InfiniteDuration();
 
 // How often the daemon as a whole may warn that it served something uncached:
-// "at most one such warning per minute for the whole daemon (one limit shared
-// by every case)" (docs/rules/design/error-worse-than-miss.md). A clock
+// "at most one such line per minute for the whole daemon", one limit shared
+// by every case (docs/rules/design/error-worse-than-miss.md). A clock
 // decides log volume here, never what is served (AGENTS.md, "What protects
 // the product", item 6).
 constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);

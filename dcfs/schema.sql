@@ -40,12 +40,11 @@
 --                     start (StartRun), so the next start can
 --                     tell a machine crash from a daemon crash in its log.
 --                     NULL until the first start.
---   sync_owed         1 when this cache replaced an older one that did not
---                     end cleanly, or held dirty rows (Migrate's fresh
---                     start): what that run changed may not be durable,
---                     and nothing now says what, so the start syncs the
---                     backing once before serving (Startup) and
---                     clears it. 0 otherwise.
+--   sync_owed         1 in every fresh cache (CreateSchema): the backing
+--                     may hold changes not yet durable that no dirty set
+--                     names, so the start syncs the backing once before
+--                     it caches anything (InitRoot's SyncIfOwed) and
+--                     clears it durably. 0 once paid.
 --   subvolume_rows_dropped  how many `subvolumes` rows have been deleted
 --                     (trigger subvolumes_dropped: a relisting, a cascade
 --                     from a parent's inode row, an invalidation). The
@@ -117,8 +116,8 @@ CREATE TABLE inodes (
   ctime_s INTEGER,
   ctime_ns INTEGER,
   -- Both NULL when the backing reported no birth time (unknown); both set
-  -- otherwise (schema v7; the checker rejects one only). A reported 0,0 is
-  -- stored NULL too until the writers bind only a reported value.
+  -- otherwise, a reported epoch (0, 0) included (KnownBtime); the checker
+  -- rejects one set without the other.
   btime_s INTEGER,
   btime_ns INTEGER,
   -- 1: every xattr name with no row in `xattrs` is known absent (the name

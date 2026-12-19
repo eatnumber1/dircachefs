@@ -2,9 +2,10 @@
 """Self-check of man/flags_consistency_test.py (step 26.1).
 
 Runs the real flags_consistency_test.py, as a subprocess with this
-interpreter, over canned main.cc / README pairs: a matching pair must pass, a
-flag only in main.cc and a flag only in the README must each fail with the
-gate's own message.
+interpreter, over canned main.cc / README / mount_dcfs.cc sets: a matching
+set must pass, as must a README flag main.cc does not define (a logging
+flag); a flag only in main.cc, a flag the wrapper cannot set and a wrapper
+option the README lacks must each fail with the gate's own message.
 
 usage: flags_consistency_test_self_check.py FLAGS_CONSISTENCY_TEST.PY
 """
@@ -67,13 +68,11 @@ class SelfCheck(unittest.TestCase):
                       "`dcfs.NAME` row to the Flags table in README.md",
                       result.stderr)
 
-    def test_flag_missing_from_main_cc_is_rejected(self):
-        result = run_gate(['source'], ['source', 'stale'])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'stale' : in README, not in main.cc; fix: delete its "
-                      "row from the Flags table in README.md, or define the "
-                      "flag in dcfs/main.cc",
-                      result.stderr)
+    def test_readme_flag_not_in_main_cc_passes(self):
+        # The README's Flags section also lists Abseil's logging flags,
+        # which main.cc does not define.
+        result = run_gate(['source'], ['source', 'v'])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_flag_the_wrapper_cannot_set_is_rejected(self):
         result = run_gate(['source', 'extra'], ['source', 'extra'],
