@@ -69,6 +69,9 @@ constexpr mode_t kModeBits = 07777;
 constexpr int kOctal = 8;
 // chosen: a page of events. inotify(7) needs room for one event only.
 constexpr size_t kEventBuffer = 4096;
+// chosen: room for the ten bytes of test-data's file and for one dirent.
+constexpr size_t kReadBytes = 16;
+constexpr size_t kDirentBytes = 1024;
 
 std::string Result(const absl::Status &status) {
   if (status.ok()) return "ok";
@@ -290,6 +293,65 @@ TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
     EXPECT_EQ(Result(fd->Close()), "ENOTCONN");
   }
   EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
+}
+
+// What a dead mount still answers (F1625): dcfs's timeouts never end, and the
+// abort invalidates nothing (fs/fuse/dev.c:fuse_abort_conn, fuse_chan_abort
+// at v7.3-rc7), so a cached name (fs/fuse/dir.c:fuse_dentry_revalidate), a
+// missing name (a nodeid 0 reply: fuse_lookup_name) and cached attributes
+// (fuse_update_get_attr) answer, and so does a passthrough read
+// (fs/fuse/passthrough.c:fuse_passthrough_read_iter). What needs a request
+// gets -ENOTCONN (fs/fuse/dev.c:fuse_get_req tests `connected`): a new name,
+// an open, a readdir and a statfs.
+TEST(DeadMountFactsTest, CachedNamesAndAttributesAnswerTheRestIsENOTCONN) {
+  std::string src = Path(TestTmp(), "cached_src");
+  std::string mnt = Path(TestTmp(), "cached_mnt");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_THAT(Mkdir(Path(src, "dir")), IsOk());
+  ASSERT_THAT(MakeFile(Path(src, "seen"), 0644), IsOk());
+  ASSERT_THAT(MakeFile(Path(src, "unseen"), 0644), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> daemon,
+      DcfsMount::Start(
+          {.source = src, .mountpoint = mnt, .cache_db = "/cache/cached.db"}));
+  ASSERT_OK_AND_ASSIGN(struct stat before,
+                       BackingFstatat(DirFd::Cwd(), Path(mnt, "seen")));
+  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "missing")).status()),
+            "ENOENT");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       syscalls::open(Path(mnt, "seen"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      BackingOpenat(DirFd::Cwd(), Path(mnt, "dir"), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(DirFd::Cwd(), mnt, O_PATH | O_DIRECTORY));
+  ASSERT_THAT(daemon->Kill(), IsOk());
+  EXPECT_THAT(daemon->Reap(), IsOk());
+
+  // Answered from the kernel's cache.
+  ASSERT_OK_AND_ASSIGN(struct stat after,
+                       BackingFstatat(DirFd::Cwd(), Path(mnt, "seen")));
+  EXPECT_EQ(after.st_ino, before.st_ino);
+  EXPECT_EQ(after.st_size, before.st_size);
+  EXPECT_EQ(after.st_mtim.tv_sec, before.st_mtim.tv_sec);
+  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "missing")).status()),
+            "ENOENT");
+  std::array<char, kReadBytes> data{};
+  EXPECT_THAT(BackingPread(reader, data.data(), data.size(), 0),
+              IsOkAndHolds(before.st_size));
+
+  // Needing the daemon.
+  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), Path(mnt, "unseen")).status()),
+            "ENOTCONN");
+  EXPECT_EQ(Result(syscalls::open(Path(mnt, "seen"), O_RDONLY).status()),
+            "ENOTCONN");
+  std::array<char, kDirentBytes> entries{};
+  EXPECT_EQ(
+      Result(BackingGetdents64(dir, entries.data(), entries.size()).status()),
+      "ENOTCONN");
+  EXPECT_EQ(Result(BackingFstatfs(root).status()), "ENOTCONN");
+  EXPECT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
 }
 
 // How the daemon of the dead mount left it: killed (the connection aborted,
