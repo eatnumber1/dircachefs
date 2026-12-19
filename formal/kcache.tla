@@ -574,10 +574,10 @@ Munmap(o) ==
             [mapped EXCEPT ![o] = NoMap], changes)
 
 \* The last RELEASE (at close(2), with a mapping too: the mapping holds the
-\* backing file, not the FUSE one): dcfs records the fields it reads as
-\* current (EndWriting, RecordWrittenAttrs), but with
-\* "unknown_until_forget" keeps them unknown (WriteAttrs: o is still in
-\* written_).
+\* backing file, not the FUSE one): without the fix dcfs records the
+\* fields it reads as current; with "unknown_until_forget" it only reads
+\* them for the last FORGET (EndWriting, ReadAttrsFromFd,
+\* WrittenFiles::NoteReleased) and they stay unknown.
 ReleaseW(o) ==
     /\ wOpen[o]
     /\ Step(bN, b, used,

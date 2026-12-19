@@ -253,8 +253,8 @@ OpenF(h, m) ==
     /\ UNCHANGED writeErr
 
 \* A RELEASE of handle h (DirCacheFS::Release). The last writable one is
-\* phase 3 of the writes (EndWriting, then RecordWrittenAttrs from the fd)
-\* and drops the write fd; the last one closes the shared fd, refreshing
+\* the end of the writes (EndWriting, then a read of the fd for the last
+\* FORGET: ReadAttrsFromFd) and drops the write fd; the last one closes the shared fd, refreshing
 \* unknown attributes from it first.
 ReleaseF(h) ==
     /\ hs[h].st = "open"

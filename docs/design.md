@@ -2811,8 +2811,10 @@ released (phase 3), however often they are read meanwhile:
 - the inode stays in the dirty set across sync points until the first
   sync point that begins after that last release.
 
-`Flush` and `Fsync` refresh the attributes from the descriptor; the last
-writable `Release` refreshes them and reads `security.capability` back. The
+`Flush` and `Fsync` record nothing: what they would record is stored
+unknown and read by nothing, since every reply reads the descriptor. The
+last writable `Release` reads the attributes from it, for the last
+`FORGET` to compare with, and reads `security.capability` back. The
 attributes stay unknown after it too, until the kernel's last `FORGET` of
 the file, since a `MAP_SHARED` mapping may outlive the open and store
 unseen (plan step 26.40b: see
@@ -2823,7 +2825,7 @@ and mtime marked current.
 The last writable `Release` first tells the fill guards the writes are over
 (`DirCacheFS::EndWriting`: `EndWrites` touches the inode, and it
 leaves `open_for_write` in the same synchronous step), and only then
-refreshes the attributes. A fill that read them while the file was open
+reads the attributes. A fill that read them while the file was open
 can then not record them over the release's fresher ones, and a sync point
 whose `syncfs` began before the last writes keeps the dirty row (see
 [Sync points](#sync-points)). A writable `Create` runs `BeginWriting` as

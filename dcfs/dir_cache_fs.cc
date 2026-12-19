@@ -3260,30 +3260,9 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
   ASSIGN_OR_RETURN(size_t n,
                    WriteFile(caller, fd.get(), buf, off, FileIoOf(fi.flags)));
 
-  // Phase 3: nothing yet -- Flush/Release/Fsync (below) pick up the fresh
-  // size/mtime/ctime, not every individual write.
+  // Phase 3: nothing here -- the attributes stay unknown until the last
+  // FORGET records them (ReconcileWritten), not every individual write.
   return req.ReplyWrite(n);
-}
-
-void DirCacheFS::RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
-                                    std::string_view op) {
-  // A removed object has no row to record into (see Setattr).
-  if (removed_.contains(id)) return;
-  absl::Status status = RefreshAttrsFromFd(ctx_, id, fd);
-  // NotFound: the row is gone (invalidated meanwhile); nothing to record.
-  if (status.ok() || absl::IsNotFound(status)) return;
-  // Never fatal to the op (see this method's declaration): the data is on
-  // the backing filesystem regardless, and "unknown" attributes simply
-  // repopulate on the next access. BeginWriting already marked them
-  // unknown; marking again only matters if the failure came after a
-  // partial write of the row, and is itself best effort.
-  LOG(ERROR) << op << ": could not refresh the attributes of inode " << id
-             << " from its open fd, leaving them unknown: " << status;
-  absl::Status marked = MarkAttrsUnknown(ctx_, id);
-  if (!marked.ok() && !absl::IsNotFound(marked)) {
-    LOG(ERROR) << op << ": could not mark the attributes of inode " << id
-               << " unknown either: " << marked;
-  }
 }
 
 void DirCacheFS::RecordHeldAttrs(InodeId id, const FileDescriptor &fd,
@@ -3351,23 +3330,14 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, fuse_ino_t ino,
     RET_CHECK(backing_it != backing_files_.end())
         << "Flush on inode " << id << " with no BackingFile";
     RecordHeldAttrs(id, backing_it->second.fd, "Flush");
-  } else {
-    // The passthrough (or declined Write()) writes this open may have made
-    // are invisible to the cache until now; record their effect on
-    // size/mtime/ctime/etc. right away. The attributes nevertheless stay
-    // marked unknown (see BeginWriting) until the last FORGET
-    // (MayStoreUnseen) -- this open's own Release() is still to come -- and
-    // meanwhile every attribute read is served by a statx of a descriptor
-    // dcfs holds (FreshAttr), so a stat() right after close() sees the
-    // writes.
-    // A failure is logged, not replied: Flush has no bookkeeping to skip,
-    // and failing close(2) over a cache refresh would be wrong.
-    InodeId id = it->second.ino;
-    auto backing_it = backing_files_.find(id);
-    RET_CHECK(backing_it != backing_files_.end())
-        << "Flush on inode " << id << " with no BackingFile";
-    RecordWrittenAttrs(id, backing_it->second.fd, "Flush");
   }
+  // A writable open's writes are not recorded here: its attributes stay
+  // unknown while the kernel may store to it unseen (MayStoreUnseen, from
+  // BeginWriting until the last FORGET), every attribute read meanwhile
+  // reads a descriptor dcfs holds (FreshAttr), and the last writable
+  // release reads them again for that FORGET (WrittenFiles::NoteReleased).
+  // A record here would store values marked unknown in the same
+  // transaction, read by nothing.
   return req.ReplyErrno(0);
 }
 
@@ -3556,11 +3526,7 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, fuse_ino_t ino, int datasync,
   RET_CHECK(backing_it != backing_files_.end())
       << "Fsync on inode " << id << " with no BackingFile";
   const FileDescriptor &fd = backing_it->second.fd;
-  if (it->second.writable) {
-    // As Flush(): pick up this open's writes before syncing them out. A
-    // failure is only logged, so it can never skip the sync itself.
-    RecordWrittenAttrs(id, fd, "Fsync");
-  }
+  // A writable open's attributes are not recorded, as in Flush().
   // Backing durability is the backing filesystem's own job; passing the
   // sync through is still correct (and cheap) regardless of `writable`.
   // An interruption point before the fsync (dcfs/interruption_point.h):

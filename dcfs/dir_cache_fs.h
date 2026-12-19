@@ -632,15 +632,6 @@ class DirCacheFS : private Bookkeeping {
   // it, recorded in the cache only (TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for writes to `id` by any descriptor, called by Flush and
-  // Fsync: RefreshAttrsFromFd through `fd`.
-  // A failure is logged at ERROR and the attributes are left (re-marked)
-  // unknown, never returned: none of those ops may skip its bookkeeping, or
-  // fail the caller's close(2)/fsync(2), over a cache refresh. `op` names
-  // the caller in the log line.
-  void RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
-                          std::string_view op);
-
   // Phase 3 for the side-effect xattrs `names` of a mutation of `id` (see
   // XattrsChangedBySetattr in dir_cache_fs.cc): RefreshXattr of
   // each, through `fd` if given. A failure is logged at ERROR and leaves

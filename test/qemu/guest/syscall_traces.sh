@@ -194,8 +194,6 @@ close(backing)
 statx(backing)
 statx(backing)
 statx(backing)
-statx(backing)
-statx(backing)
 getxattr(procfd) !ENODATA
 openat(procfd)
 close(backing)
@@ -283,8 +281,9 @@ strace_budget budget-rename rename
 # WRITE-THROUGH: dd opens for write, writes, closes. With passthrough the
 # writes bypass dcfs (no read/write line at all): the trace is the open
 # (the handle reopen O_RDWR, BeginWriting's reads) and the last writable
-# release (attributes refreshed, security.capability read back, the held
-# O_PATH descriptor taken), "Attributes while a file is open for writing".
+# release (attributes read for the FORGET, security.capability read back,
+# the held O_PATH descriptor taken; the flush records nothing),
+# "Attributes while a file is open for writing".
 strace_op write dd if=/dev/zero of="$MNT/wr" bs=4096 count=4 conv=notrunc
 strace_golden write write <<'EOT'
 open_by_handle_at(backing)
@@ -292,9 +291,7 @@ statx(backing)
 openat(procfd)
 ioctl(backing)
 close(backing)
-statx(backing)
 getxattr(procfd) !ENODATA
-statx(backing)
 statx(backing)
 getxattr(procfd) !ENODATA
 openat(procfd)
@@ -321,11 +318,8 @@ statx(backing)
 openat(procfd)
 ioctl(backing)
 close(backing)
-statx(backing)
 getxattr(procfd) !ENODATA
-statx(backing)
 fsync(backing)
-statx(backing)
 statx(backing)
 getxattr(procfd) !ENODATA
 close(backing)
