@@ -466,55 +466,54 @@ class KillOwnerTest(unittest.TestCase):
         write_proc(self.root, 340, "sleep", MAIN + "/docs", sid=340)
         self.allowed("kill 340", project=MAIN)
 
-    # F1108: a coordinator's runs belong to it in every lane. A foreman
-    # session puts its state file in DCFS_DISPATCHER_STATE of everything it
-    # starts (foreman_session.Turn), so the hook's own environment and the
-    # target's /proc/PID/environ name the same launcher.
-    STATE = "/home/russ/.cache/dcfs/foreman-5.session.json"
-    OTHER_STATE = "/home/russ/.cache/dcfs/foreman-9.session.json"
+    # F1108: a session's runs belong to it in every lane. A session's CLI
+    # sets CLAUDE_CODE_SESSION_ID, which everything it starts inherits (Brooks,
+    # 2026-11-19), so the hook's own environment and the target's
+    # /proc/PID/environ name the same launcher.
+    SESSION = "968b38c9-f102-4f46-9875-6beafd8dff8e"
+    OTHER_SESSION = "11111111-2222-3333-4444-555555555555"
 
-    def as_coordinator(self, state=STATE):
-        """The caller's hook runs in a turn of the coordinator `state`."""
+    def as_session(self, session=SESSION):
+        """The caller's hook runs in the session `session`."""
         write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
-                   sid=CALLER_CLI, environ={"DCFS_DISPATCHER_STATE": state})
+                   sid=CALLER_CLI,
+                   environ={"CLAUDE_CODE_SESSION_ID": session})
 
-    def test_a_run_the_coordinator_launched_into_another_lane_is_allowed(
-            self):
-        self.as_coordinator()
+    def test_a_run_the_session_launched_into_another_lane_is_allowed(self):
+        self.as_session()
         lane63 = MAIN + "/lanes/lane-63"
         write_proc(self.root, 400, "python3", lane63, ppid=FOREIGN_CLI,
-                   sid=400, cmdline="python3 -I tools/agents/foreman.py x",
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   sid=400, cmdline="python3 -I tools/agents/land.py x",
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         # The run's children inherit the launcher: its worker CLI and what
         # that started, whatever agent sits between.
         write_proc(self.root, 401, "claude", lane63, ppid=400, sid=401,
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         write_proc(self.root, 402, "bazel", lane63, ppid=401, sid=402,
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         for pid in (400, 401, 402):
             with self.subTest(pid=pid):
                 self.allowed("kill %d" % pid)
 
-    def test_a_detached_run_of_the_coordinator_is_allowed(self):
+    def test_a_detached_run_of_the_session_is_allowed(self):
         # Church, 2026-11-19: a land started with setsid is reparented to
         # init and sits in another lane.
-        self.as_coordinator()
+        self.as_session()
         write_proc(self.root, 410, "python3", MAIN + "/lanes/lane-63",
                    ppid=1, sid=410, cmdline="python3 -I tools/agents/land.py",
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         self.allowed("kill 410")
 
-    def test_another_coordinators_run_is_refused_naming_its_lane(self):
-        self.as_coordinator()
+    def test_another_sessions_run_is_refused_naming_its_lane(self):
+        self.as_session()
         write_proc(self.root, 420, "python3", MAIN + "/lanes/lane-64",
                    ppid=FOREIGN_CLI, sid=420,
-                   environ={"DCFS_DISPATCHER_STATE": self.OTHER_STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.OTHER_SESSION})
         (refusal,) = self.refused("kill 420")
         self.assertIn("lane-64", refusal.message)
 
-    def test_a_process_with_no_recorded_launcher_is_not_the_coordinators(
-            self):
-        self.as_coordinator()
+    def test_a_process_with_no_recorded_launcher_is_not_the_sessions(self):
+        self.as_session()
         write_proc(self.root, 430, "python3", MAIN + "/lanes/lane-64",
                    ppid=FOREIGN_CLI, sid=430, environ={"HOME": "/home/russ"})
         write_proc(self.root, 431, "python3", MAIN + "/lanes/lane-64",
@@ -527,9 +526,9 @@ class KillOwnerTest(unittest.TestCase):
         # tell whose process it is", for the unreadable cwd of an ancestor
         # (/proc/2219/cwd: Permission denied). The recorded launcher is the
         # answer, so no cwd is read.
-        self.as_coordinator()
+        self.as_session()
         write_proc(self.root, 450, "python3", None, ppid=451, sid=450,
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         write_proc(self.root, 451, "bash", None, ppid=1, sid=451)
         self.allowed("kill 450")
 
@@ -538,45 +537,19 @@ class KillOwnerTest(unittest.TestCase):
                    sid=CALLER_CLI, environ={"HOME": "/home/russ"})
         write_proc(self.root, 440, "python3", MAIN + "/lanes/lane-64",
                    ppid=FOREIGN_CLI, sid=440,
-                   environ={"DCFS_DISPATCHER_STATE": self.STATE})
+                   environ={"CLAUDE_CODE_SESSION_ID": self.SESSION})
         self.refused("kill 440")
 
-    SESSION = "968b38c9-f102-4f46-9875-6beafd8dff8e"
-    OTHER_SESSION = "11111111-2222-3333-4444-555555555555"
-
-    def as_interactive(self, session=SESSION):
-        """An interactive session sets no DCFS_DISPATCHER_STATE (Brooks,
-        2026-11-19): only its CLI's session id and a display name."""
+    def test_only_a_session_id_is_a_launcher(self):
+        # The caller and the target carry the same DCFS_DISPATCHER_STATE and
+        # no session id: that variable names no launcher, so the kill of a
+        # process in another lane is refused.
+        state = {"DCFS_DISPATCHER_STATE": "/state/of/one/dispatcher",
+                 "DCFS_DISPATCHER": "claude-code Dircachefs"}
         write_proc(self.root, CALLER_HOOK, "python3", LANE, ppid=CALLER_CLI,
-                   sid=CALLER_CLI, environ={
-                       "CLAUDE_CODE_SESSION_ID": session,
-                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
-
-    def test_an_interactive_coordinator_stops_its_own_run_in_another_lane(
-            self):
-        self.as_interactive()
-        write_proc(self.root, 460, "python3", MAIN + "/lanes/lane-16",
-                   ppid=FOREIGN_CLI, sid=460, environ={
-                       "CLAUDE_CODE_SESSION_ID": self.SESSION,
-                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
-        self.allowed("kill 460")
-
-    def test_an_interactive_coordinator_is_refused_another_sessions_run(
-            self):
-        self.as_interactive()
-        # The same display name is not the same session.
-        write_proc(self.root, 461, "python3", MAIN + "/lanes/lane-64",
-                   ppid=FOREIGN_CLI, sid=461, environ={
-                       "CLAUDE_CODE_SESSION_ID": self.OTHER_SESSION,
-                       "DCFS_DISPATCHER": "claude-code Dircachefs Brooks"})
-        (refusal,) = self.refused("kill 461")
-        self.assertIn("lane-64", refusal.message)
-
-    def test_a_session_id_never_matches_a_state_file_run(self):
-        self.as_interactive()
+                   sid=CALLER_CLI, environ=dict(state))
         write_proc(self.root, 462, "python3", MAIN + "/lanes/lane-64",
-                   ppid=FOREIGN_CLI, sid=462,
-                   environ={"DCFS_DISPATCHER_STATE": self.SESSION})
+                   ppid=FOREIGN_CLI, sid=462, environ=dict(state))
         self.refused("kill 462")
 
     def test_a_pid_that_does_not_exist_is_allowed(self):
@@ -818,13 +791,12 @@ class KillOwnerTest(unittest.TestCase):
     def test_a_worker_started_under_the_same_shell_is_not_the_callers(self):
         # Main's ruling of 2026-11-10 (F838): the caller is the nearest
         # agent CLI above the hook. The top of the session is russ's tmux
-        # pane, shared by Main and every worker a foreman started under it.
+        # pane, shared by Main and every worker started under it.
         lane9 = MAIN + "/lanes/lane-9"
         write_proc(self.root, 10, "tmux", "/", ppid=1, sid=10)
         write_proc(self.root, 11, "claude", LANE, ppid=10, sid=10)
         write_proc(self.root, 12, "python3", LANE, ppid=11, sid=10)
-        write_proc(self.root, 20, "python3", lane9, ppid=10, sid=10,
-                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 20, "python3", lane9, ppid=10, sid=10)
         write_proc(self.root, 21, "claude", lane9, ppid=20, sid=21)
         write_proc(self.root, 22, "bazel", lane9, ppid=21, sid=22)
         write_proc(self.root, 13, "sleep", "/tmp", ppid=11, sid=13)
@@ -834,10 +806,10 @@ class KillOwnerTest(unittest.TestCase):
         self.refused("kill 21")
         self.allowed("kill 13")
 
-    def test_the_worker_a_dispatcher_started_is_killable_not_its_subtree(
+    def test_the_worker_the_caller_started_is_killable_not_its_subtree(
             self):
         # F851 (Opus r5 finding 6 on F838): a process's owner is the nearest
-        # agent CLI above it. A dispatcher may stop the worker agent CLI it
+        # agent CLI above it. The caller may stop the worker agent CLI it
         # started (its owner is the caller) but not what runs inside the
         # worker (its owner is the worker), though all of it descends from
         # the caller.
@@ -850,15 +822,14 @@ class KillOwnerTest(unittest.TestCase):
         self.assertIn("lane-9", refusal.message)
         self.refused("kill 82")
 
-    def test_a_worker_started_through_foreman_is_killable_with_its_foreman(
+    def test_a_worker_started_through_a_script_is_killable_with_the_script(
             self):
-        # Opus r1 on F851: delegate-down starts the worker by foreman.py, so
-        # foreman is between the caller and the worker CLI. It is no agent
-        # CLI, so it is not the worker's owner: caller claude -> foreman ->
+        # Opus r1 on F851: a worker started by a script has the script
+        # between the caller and the worker CLI. The script is no agent
+        # CLI, so it is not the worker's owner: caller claude -> script ->
         # worker claude -> bazel.
         lane9 = MAIN + "/lanes/lane-9"
-        write_proc(self.root, 90, "python3", lane9, ppid=CALLER_CLI, sid=90,
-                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 90, "python3", lane9, ppid=CALLER_CLI, sid=90)
         write_proc(self.root, 91, "claude", lane9, ppid=90, sid=91)
         write_proc(self.root, 92, "bazel", lane9, ppid=91, sid=92)
         self.allowed("kill 90")
@@ -874,7 +845,7 @@ class KillOwnerTest(unittest.TestCase):
 
     def test_the_caller_itself_is_its_own_even_under_another_agent(self):
         # The owner rule is for what runs below the caller: the caller's own
-        # CLI is still the caller's when a dispatcher started it.
+        # CLI is still the caller's when another agent started it.
         write_proc(self.root, 85, "claude", MAIN, ppid=1, sid=85)
         write_proc(self.root, 86, "claude", MAIN + "/lanes/lane-9", ppid=85,
                    sid=86)
@@ -894,15 +865,14 @@ class KillOwnerTest(unittest.TestCase):
                 "/home/russ/.npm-packages/bin/opencode run --standalone",
                 "/home/russ/.npm-packages/lib/node_modules/@opencode/cli/bin/"
                 "opencode.exe serve --stdio --port 0",
-                "node /x/claude-code/cli.js", "agy -p hi",
-                "python3 -I tools/agents/foreman.py x"):
+                "node /x/claude-code/cli.js", "agy -p hi"):
             with self.subTest(text=text):
-                self.assertTrue(bash_guard.AGENT_PROCESS.search(text))
+                self.assertTrue(bash_guard.AGENT_CLI.search(text))
         for text in ("grep claude notes", "vim claudes.txt",
                      "python3 claude_test.py", "less /x/claude/versions/y",
                      "bash -c echo"):
             with self.subTest(text=text):
-                self.assertFalse(bash_guard.AGENT_PROCESS.search(text))
+                self.assertFalse(bash_guard.AGENT_CLI.search(text))
 
     def test_a_native_cli_under_the_same_shell_is_the_caller(self):
         # The same case as the tmux test, with the caller a native install.
@@ -930,8 +900,7 @@ class KillOwnerTest(unittest.TestCase):
         write_proc(self.root, 71, "python3", LANE, ppid=70, sid=70)
         write_proc(self.root, 72, "sleep", "/tmp", ppid=70, sid=72)
         write_proc(self.root, 73, "claude", lane9, ppid=70, sid=73)
-        write_proc(self.root, 74, "python3", lane9, ppid=70, sid=74,
-                   cmdline="python3 -I tools/agents/foreman.py x")
+        write_proc(self.root, 74, "python3", lane9, ppid=70, sid=74)
         write_proc(self.root, 75, "sleep", LANE, ppid=70, sid=75)
         self.procs = bash_guard.Procs(self.root, 71)
         (refusal,) = self.refused("kill 72")
@@ -1106,20 +1075,9 @@ class KillOrphanTest(unittest.TestCase):
         self.assertEqual(refusal.rule, KILL_OTHERS)
         self.assertIn("lane-11", refusal.message)
 
-    def test_a_run_below_a_live_foreman_is_not_an_orphan(self):
-        # Its session leader is gone, but a drainer of the lane is its parent.
-        write_proc(self.root, 540, "python3", self.lane11, ppid=1, sid=541,
-                   cmdline="python3 -I tools/agents/foreman_session.py x")
-        write_proc(self.root, 542, "loop.sh", self.lane11, ppid=540, sid=543)
-        (refusal,) = self.decide("kill 542")
-        self.assertEqual(refusal.rule, KILL_OTHERS)
-
     def test_an_agent_that_is_itself_the_live_owner_is_not_an_orphan(self):
         write_proc(self.root, 550, "claude", self.lane11, ppid=1, sid=550)
         self.assertEqual(len(self.decide("kill 550")), 1)
-        write_proc(self.root, 551, "python3", self.lane11, ppid=1, sid=551,
-                   cmdline="python3 -I tools/agents/foreman.py x")
-        self.assertEqual(len(self.decide("kill 551")), 1)
 
     def test_a_process_outside_every_lane_is_never_an_orphan(self):
         # A daemon reparented to init is not a run of ours.
@@ -1832,45 +1790,6 @@ class EntryPointTest(unittest.TestCase):
         self.assertNotIn("Traceback", done.stderr)
 
 
-class AgentCommandLineTest(unittest.TestCase):
-    """The command lines of the agents the guard anchors on (F852)."""
-
-    def test_a_foreman_run_is_seen_through_python_options(self):
-        for line in ("python3 -I tools/agents/foreman.py x",
-                     "python3 -X dev tools/agents/foreman.py x",
-                     "python3 -W ignore -I /r/tools/agents/foreman.py x",
-                     "python3 -X dev -I tools/agents/foreman_session.py",
-                     "python3 -IX dev tools/agents/foreman.py x",
-                     "python3 -sW ignore tools/agents/foreman.py x",
-                     "python3 -IXdev tools/agents/foreman.py x",
-                     "python3 -- tools/agents/foreman.py x",
-                     "python3 --check-hash-based-pycs always "
-                     "tools/agents/foreman.py x"):
-            with self.subTest(line=line):
-                self.assertTrue(bash_guard.AGENT_PROCESS.search(line))
-
-    def test_python_that_runs_code_or_stdin_is_no_foreman(self):
-        for line in ("python3 -X dev tools/other.py foreman.py",
-                     "python3 -c foreman.py", "python3 -Ic foreman.py",
-                     "python3 - tools/agents/foreman.py x",
-                     "python3 -I - foreman.py",
-                     "python3 -Ec foreman.py", "python3 -sc foreman.py",
-                     "python3 -Im foreman.py"):
-            with self.subTest(line=line):
-                self.assertFalse(bash_guard.AGENT_PROCESS.search(line))
-
-    def test_no_option_follows_the_double_dash(self):
-        # Python reads no option after --: it runs a script named -X.
-        self.assertFalse(bash_guard.AGENT_PROCESS.search(
-            "python3 -- -X dev foreman.py"))
-
-    def test_a_long_option_with_no_value_is_no_foreman(self):
-        # Python exits on such an option (--help, --version), so no
-        # script runs after it.
-        self.assertFalse(bash_guard.AGENT_PROCESS.search(
-            "python3 --OPTION foreman.py"))
-
-
 class RealProcTest(unittest.TestCase):
     """The process table as the kernel writes it, not as write_proc fakes it
     (F852): the fakes could drift from /proc/PID/stat and cwd."""
@@ -1886,7 +1805,7 @@ class RealProcTest(unittest.TestCase):
         # the fallback, and either way the table is the real one.
         procs = bash_guard.Procs("/proc")
         agents = [pid for pid in procs.ancestors(os.getpid())
-                  if bash_guard.AGENT_PROCESS.search(
+                  if bash_guard.AGENT_CLI.search(
                       procs.command_line(pid) or "")]
         session, top = procs.caller()
         if agents:

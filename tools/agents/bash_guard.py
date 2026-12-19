@@ -75,10 +75,9 @@ RULE_FILE = {
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
 }
 
-# What each rule asks of an agent, in one sentence. foreman.py puts them in
-# the instructions of every worker (BASH_RULES_INSTRUCTION), so a worker
-# learns the rules before bash_guard refuses a command, and a refusal ends
-# a claude run (F232); a rule with no summary fails bash_guard_test.
+# What each rule asks of an agent, in one sentence, so an agent can learn the
+# rules before bash_guard refuses a command, and a refusal ends a claude run
+# (F232); a rule with no summary fails bash_guard_test.
 RULE_SUMMARY = {
     "rule-no-pkill-self":
         "List processes with `ps -eo pid,args | grep '[x]yz'` (bracket the "
@@ -355,7 +354,7 @@ class Procs:
     process is the caller's when it is the nearest agent CLI above the hook
     or a descendant of it, or in a session that agent leads, and no other
     agent CLI sits between it and the caller (a process's owner is the
-    nearest agent CLI above it, F851: a dispatcher may stop the worker it
+    nearest agent CLI above it, F851: an agent may stop the worker it
     started, not what runs inside the worker). Anything else is another
     agent's or another user's.
     """
@@ -417,7 +416,7 @@ class Procs:
         """Returns (session or None, anchor): the caller is the nearest
         agent CLI above the hook (Main's ruling of 2026-11-10, F838: the
         session's top is russ's login or tmux shell, shared by every
-        interactive session and every worker a foreman started under it).
+        interactive session and every worker started under it).
         The session counts only when that agent leads it. With no agent
         above (the hook run by hand): the hook's parent when it leads no
         session, else no anchor at all, and never a session (F852)."""
@@ -427,7 +426,7 @@ class Procs:
                 raise ProcUnreadable("the hook's own /proc entry is gone")
             for ancestor in self.ancestors(self.pid):
                 text = self.command_line(ancestor)
-                if text is not None and AGENT_PROCESS.search(text):
+                if text is not None and AGENT_CLI.search(text):
                     above = self.stat(ancestor)
                     self._caller = (
                         ancestor if above and above[1] == ancestor else None,
@@ -450,8 +449,8 @@ class Procs:
 
     def owner_agent(self, pid):
         """The nearest agent CLI above pid, or None (pid's owner, F851): a
-        foreman or its drainer is no owner, the worker CLI it starts is the
-        dispatcher's."""
+        script between an agent and the worker CLI it starts is no owner:
+        the worker is the agent's."""
         for ancestor in self.ancestors(pid):
             text = self.command_line(ancestor)
             if text is not None and AGENT_CLI.search(text):
@@ -471,31 +470,24 @@ class Procs:
 
     def launcher(self, pid):
         """Returns who started pid, or None when that is not recorded or
-        the environment cannot be read (F1108). A foreman session puts its
-        state file in DCFS_DISPATCHER_STATE of everything it starts
-        (foreman_session.Turn): ("state", file). An interactive session
-        sets only its CLI's CLAUDE_CODE_SESSION_ID, which its runs inherit
-        (Brooks, 2026-11-19): ("session", id). DCFS_DISPATCHER is a display
-        name that can collide, so it is never the key."""
+        the environment cannot be read (F1108). A session's CLI sets
+        CLAUDE_CODE_SESSION_ID, which its runs inherit (Brooks,
+        2026-11-19): ("session", id). DCFS_DISPATCHER is a display name that
+        can collide, so it is never the key."""
         try:
             raw = self._read(pid, "environ", binary=True)
         except ProcUnreadable:
             return None
-        found = {}
+        name = b"CLAUDE_CODE_SESSION_ID="
         for entry in (raw or b"").split(b"\0"):
-            for kind, name in (("state", b"DCFS_DISPATCHER_STATE="),
-                               ("session", b"CLAUDE_CODE_SESSION_ID=")):
-                if entry.startswith(name) and len(entry) > len(name):
-                    found[kind] = entry[len(name):].decode("utf-8",
-                                                           "replace")
-        for kind in ("state", "session"):
-            if kind in found:
-                return (kind, found[kind])
+            if entry.startswith(name) and len(entry) > len(name):
+                return ("session",
+                        entry[len(name):].decode("utf-8", "replace"))
         return None
 
     def same_launcher(self, pid):
-        """Whether pid was started by the same foreman session as the
-        caller: a coordinator's runs, and their children, are its own in
+        """Whether pid was started by the same session as the
+        caller: a session's runs, and their children, are its own in
         every lane (F1108; the cwd of the process and of its ancestors is
         not read)."""
         mine = self.launcher(self.pid)
@@ -570,7 +562,7 @@ class Procs:
                 continue
             for other in (pid, *self.ancestors(pid)):
                 text = self.command_line(other)
-                if text is not None and AGENT_PROCESS.search(text):
+                if text is not None and AGENT_CLI.search(text):
                     return True
         return False
 
@@ -579,9 +571,9 @@ class Procs:
 
         A run of ours (the caller's user, a working directory in a lane)
         whose session leader is dead or that was reparented to init or a
-        subreaper, with no agent (Claude Code, OpenCode, agy, a foreman or
-        its drainer) alive as the process, an ancestor, in its session or
-        with that lane as its directory.
+        subreaper, with no agent (Claude Code, OpenCode, agy) alive as the
+        process, an ancestor, in its session or with that lane as its
+        directory.
         """
         entry = self.stat(pid)
         lane = LANE_IN_PATH.search(cwd + "/")
@@ -601,7 +593,7 @@ class Procs:
         for other in {pid, *self.ancestors(pid),
                       *self.session_members(session)}:
             text = self.command_line(other)
-            if text is not None and AGENT_PROCESS.search(text):
+            if text is not None and AGENT_CLI.search(text):
                 return None
         # Every Bash shell is its own session, so a backgrounded run outlives
         # its shell and is reparented: not abandoned while an agent lives in
@@ -637,23 +629,11 @@ class Procs:
 # Parents an orphan is reparented to, besides init (pid 1).
 SUBREAPERS = {"systemd", "init"}
 # The command line of an agent CLI (Claude Code, OpenCode, agy): the only
-# owner of a process; a foreman is not one.
+# owner of a process.
 AGENT_CLI = re.compile(
     r"^(\S*/)?(claude|opencode(\.exe)?|agy)( |$)|"  # argv[0]
     r"^\S*/claude/versions/[^ /]+( |$)|"  # a native install, by its path
     r"claude-code/cli\.js")
-# An agent CLI, a foreman or the drainer of a foreman session: the caller
-# anchor and the orphan checks.
-AGENT_PROCESS = re.compile(
-    AGENT_CLI.pattern + r"|"
-    # A short-option group as Python reads it: X and W take the rest of the
-    # group or the next word, and a group with c or m runs code, not a file.
-    # "--check-hash-based-pycs VALUE" is the one long Python option that
-    # takes a value; "-- " ends the options, so none may follow it.
-    r"^\S*python[0-9.]* (-(?:[^-\sXWcm]+(?:[XW](?: \S+|\S+))?|"
-    r"[XW](?: \S+|\S+)) "
-    r"|--check-hash-based-pycs \S+ )*(-- )?"
-    r"\S*foreman(_session)?\.py")
 LANE_IN_PATH = re.compile(r"/lanes/(lane-[0-9]+)(?:\.gate)?(?:/|$)")
 SIGNAL_WORD = re.compile(r"-([0-9]+|SIG[A-Z0-9+]+|[A-Z][A-Z0-9+]+)$")
 # pkill and killall options that do not change which processes match.
