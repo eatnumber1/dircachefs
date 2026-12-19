@@ -170,11 +170,15 @@ TEST_F(ShutdownThroughDcfsTest, AStopThroughDcfsActsAsOnTheBacking) {
     SCOPED_TRACE(c.name);
     std::string source = absl::StrCat(backing_, "/", c.name);
     ASSERT_THAT(Mkdir(source), IsOk());
+    // A file of the backing filesystem's own, not written in the run: the
+    // kernel caches its attributes once dcfs has answered for it.
+    ASSERT_THAT(WriteFile(absl::StrCat(source, "/before"), "old"), IsOk());
     ASSERT_NO_FATAL_FAILURE(StartDcfs(c.name, absl::StrCat(c.name, ".db")));
     // A create through dcfs that no sync point made durable: its rows are
     // dirty.
     ASSERT_THAT(WriteFile(Served("unsynced"), "data"), IsOk());
     ASSERT_THAT(Mkdir(Served("dir")), IsOk());
+    ASSERT_EQ(Result(syscalls::stat(Served("before")).status()), "ok");
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
         BackingOpenat(DirFd::Cwd(), mnt_, O_RDONLY | O_DIRECTORY));
@@ -190,10 +194,19 @@ TEST_F(ShutdownThroughDcfsTest, AStopThroughDcfsActsAsOnTheBacking) {
     ASSERT_EQ(Stop(root, c.flag), "ok") << release_;
     // The backing filesystem stopped: it refuses a create made on it.
     EXPECT_NE(Result(WriteFile(absl::StrCat(source, "/native"))), "ok");
-    // A create through dcfs reaches it, and fails; what dcfs had cached it
-    // still serves.
+    // A create through dcfs reaches it, and fails.
     EXPECT_NE(Result(WriteFile(Served("after"))), "ok");
-    EXPECT_EQ(Result(syscalls::stat(Served("unsynced")).status()), "ok");
+    // What the kernel caches it still answers (russ, 2026-12-19: "As
+    // today"): the attributes of `before`, which the run did not write, on
+    // every filesystem.
+    EXPECT_EQ(Result(syscalls::stat(Served("before")).status()), "ok");
+    // A file written in the run has no cached attributes in the kernel (a
+    // zero timeout until its FORGET), so its stat reaches dcfs and the
+    // backing filesystem, and the answer is the stopped filesystem's: xfs
+    // fails it, ext4 and btrfs answer
+    // (kernel_facts_shutdown_test.cc:AStatAfterAStopFailsOnlyOnXfs).
+    EXPECT_EQ(Result(syscalls::stat(Served("unsynced")).status()),
+              fs_type_ == XFS_SUPER_MAGIC ? "EIO" : "ok");
     root = FileDescriptor();
     // The clean shutdown's sync point fails over the stopped filesystem, so
     // the dirty set stays for the next start (dcfs/main.cc says so).
