@@ -874,6 +874,71 @@ cc_library(
     ],
 )
 
+# The FUSE wire format (fuse_wire.h): requests decoded and replies encoded,
+# with the kernel's protocol header of //third_party/linux_uapi. Pure: no
+# syscalls and no libfuse, so its tests are host tests.
+cc_library(
+    name = "fuse_wire",
+    hdrs = ["fuse_wire.h"],
+    srcs = ["fuse_wire.cc"],
+    deps = [
+      ":status",
+      ":linux_uapi_fuse",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "fuse_wire_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_wire_test.cc"],
+    deps = [
+      ":fuse_wire",
+      ":status",
+      ":linux_uapi_fuse",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# What dcfs answers a FUSE_INIT (fuse_init_policy.h), for fuse_wire to
+# encode.
+cc_library(
+    name = "fuse_init_policy",
+    hdrs = ["fuse_init_policy.h"],
+    srcs = ["fuse_init_policy.cc"],
+    deps = [
+      ":fuse_wire",
+      ":status",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "fuse_init_policy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_init_policy_test.cc"],
+    deps = [
+      ":fuse_init_policy",
+      ":fuse_wire",
+      ":linux_uapi_fuse",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
