@@ -27,8 +27,8 @@ namespace dcfs {
 // unknown birth time stored NULL; v8 `subvolumes` (nodeids derived, but a
 // placeholder's: cache_state.last_placeholder_id) in place of `stubs`, and
 // cache_state.sync_owed; v9 cache_state.subvolume_rows_dropped; v10
-// `held_mounts`.
-inline constexpr int kSchemaVersion = 10;
+// `held_mounts`; v11 dirty.seq.
+inline constexpr int kSchemaVersion = 11;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted

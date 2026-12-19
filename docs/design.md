@@ -1756,11 +1756,12 @@ the same argument. Two rules come with it, both found by the model
   nothing else needed; a narrower rule (mark only under a marked
   grandparent) costs an `openat` and a `statx` more, and waits for a
   measurement that shows the sync points matter.
-- Every insert into the dirty table counts in `Context::dirty.inserts`, so
-  that a sync point's fast path (`ClearDirty`, which deletes the whole
-  table when nothing moved since `BeginSync`) keeps a mark that a fill or
-  `RecordTmpfile` added after its snapshot without moving a fill guard
-  (the 12.12 audit's G15).
+- Every insert into the dirty table stamps its new row with the next value
+  of `Context::dirty.seq`, the table's clock, and a sync point's snapshot
+  (`BeginSync`) is that clock alone: `ClearDirty` deletes only rows stamped
+  at or before it, so it keeps a mark that a fill or `RecordTmpfile` added
+  after its snapshot without moving a fill guard (the 12.12 audit's G15),
+  and no sync point holds the dirty set in memory (row F150).
 
 **Kernel caches after dcfs's own mutations.** The kernel marks the
 parent's attributes and dentries stale for the operations it forwards
@@ -4849,7 +4850,7 @@ The INFO lines: the start line (source, cache database, mount point and
 options); the recovery summary (`recovery: the last run ended cleanly; 0
 dirty entries made unknown, 0 rows of unnamed or unlinked files
 forgotten`, then `recovery: probed 12 recovered rows, 3 gone, 0 could not
-be probed`); each periodic sync point (`sync point: cleared 14 of 16 dirty rows in
+be probed`); each periodic sync point (`sync point: cleared 14 dirty rows in
 3.2ms`; an fsync's is shown at `--v=1` only); the shutdown (`shutdown: clean (the dirty set is empty and the
 clean-shutdown flag is committed)`; one that could not be clean is a
 WARNING, `clean shutdown incomplete, the next start will recover the

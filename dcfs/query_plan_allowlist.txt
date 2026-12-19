@@ -26,8 +26,8 @@ SELECT inode FROM dirty WHERE atime_only = 0 ORDER BY inode
 SELECT inode FROM dirty ORDER BY inode
 | Scans table dirty to enumerate all dirty inodes.
 
-SELECT inode, atime_only FROM dirty ORDER BY inode
-| Scans table dirty to snapshot dirty set at BeginSync.
+DELETE FROM dirty WHERE seq <= ?
+| A sync point clears its snapshot's rows, most of table dirty, so it scans.
 
 SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), EXISTS (SELECT 1
 FROM dirty WHERE atime_only = 1)

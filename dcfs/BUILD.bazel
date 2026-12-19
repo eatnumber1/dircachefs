@@ -2725,7 +2725,6 @@ cc_library(
       ":status",
       ":subvolume",
       ":time_convert",
-      "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
       "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_set",

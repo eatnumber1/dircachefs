@@ -41,11 +41,15 @@ struct DirtyState {
   // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
   // conservative: a clean shutdown needs both false.
   bool atime = true;
-  // How many inserts into the dirty table were made (MarkAtimeDirty,
-  // and every mutation's mark: BeginMutation, MarkDirty): a sync point's
-  // ClearDirty takes its fast path only if none was made since its
-  // BeginSync (a cold open's or a fill's insert advances no fill guard).
-  uint64_t inserts = 0;
+  // The dirty table's clock (its `seq` column): the last value a row took.
+  // Advanced by every insert into the table (MarkAtimeDirty, and every
+  // mutation's mark: BeginMutation, MarkDirty), which stamps a new row with
+  // it, and by ClearDirty, which stamps the rows it keeps. A sync point's
+  // snapshot is its value at BeginSync: the rows with seq at most that
+  // were in the table then, as each later insert or keep takes a later
+  // value. Starts each run at the table's largest seq (RecoverDirty), so a
+  // row the last run left is never newer than a snapshot of this one.
+  uint64_t seq = 0;
   // When the oldest mutation's row (`any`) may have been added
   // (InfiniteFuture: none since a sync point or recovery left none): with
   // WritebackSettings::expiry, when they drive a sync point

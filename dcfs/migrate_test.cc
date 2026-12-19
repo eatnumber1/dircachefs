@@ -376,7 +376,7 @@ TEST_F(MigrateTest, EveryFreshDatabaseOwesASync) {
       db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                             kSchemaVersion - 1, ", clean_shutdown = 1")),
       IsOk());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode) VALUES (1)"), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, seq) VALUES (1, 1)"), IsOk());
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
 }
@@ -422,7 +422,7 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
       db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
                      "INSERT INTO directories (inode) VALUES (7); "
                      "INSERT INTO xattrs VALUES (7, x'6b', 'absent', NULL); "
-                     "INSERT INTO dirty (inode) VALUES (7); "
+                     "INSERT INTO dirty (inode, seq) VALUES (7, 1); "
                      "UPDATE cache_state SET clean_shutdown = 0;"),
       IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",

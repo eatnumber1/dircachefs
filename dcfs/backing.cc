@@ -3669,7 +3669,7 @@ absl::Status SyncBacking(Context &ctx) {
     // Taken before the first syncfs: whatever is dirty now, is not mutated
     // again before ClearDirty and is not open for writing at either end is
     // covered by the syncfs calls below (see BeginSync).
-    ASSIGN_OR_RETURN(SyncSnapshot synced, BeginSync(ctx));
+    SyncSnapshot synced = BeginSync(ctx);
     // Model: the sync request's first step (S1From), or StopSync.
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
@@ -3685,8 +3685,7 @@ absl::Status SyncBacking(Context &ctx) {
     RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
     // Model: SyncClearDirty, or StopClear.
     ctx.events->SyncCleared(ctx);
-    LOG(INFO) << "sync point: cleared " << cleared << " of "
-              << synced.dirty.size() << " dirty rows in "
+    LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
               << absl::FormatDuration(ctx.clock->TimeNow() - began);
     return absl::OkStatus();
   }());

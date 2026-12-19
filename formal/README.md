@@ -2237,9 +2237,15 @@ reports it).
 `RecoveryForgetsDirty` on `borndirty_recover_keeps_file`. Not modelled: the audit's G15
 (`RecordTmpfile`'s mark, and now a fill's born-dirty mark, against
 `ClearDirty`'s fast path; the model has no `O_TMPFILE` and only the per-row
-clear). The code closes it: every insert into the dirty table counts in
-`Context::dirty.inserts`, which the fast path compares
+clear). The code closes it: every insert into the dirty table stamps its
+row with the next value of `Context::dirty.seq`, and `ClearDirty` deletes
+only rows stamped at or before `BeginSync`'s value
 (`metadata_cache_test`'s `ClearDirtyKeepsARowMarkedAfterTheSnapshot`).
+That stamp is how the code holds the model's snapshot of the dirty set
+(`S1From`'s `ddirty` and `fdirty`: whether a row was there at that step)
+without reading it: a row's stamp is at most the snapshot's exactly when
+the row was in the table then, as every later insert, and every row a
+sync point keeps, takes a later value (row F150).
 
 **Configurations** (counts and times in
 [Configurations](#configurations)). Every one lets a phase 3 fail after

@@ -847,10 +847,10 @@ absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
                                           std::string_view name);
 
 // Adds `ids` to the dirty set at the default durability, inside the
-// caller's transaction if any, and counts the insert in
-// Context::dirty.inserts (ClearDirty's fast path: a row added after
-// BeginSync advances no fill guard). For phase 3 of a mutation that creates
-// a row (the new row is dirty too, and cannot exist in any state of the
+// caller's transaction if any, a new row stamped with the next value of
+// Context::dirty.seq (a sync point already running keeps it: a row added
+// after BeginSync advances no fill guard). For phase 3 of a mutation that
+// creates a row (the new row is dirty too, and cannot exist in any state of the
 // database where this insert does not), and for a fill that inserts a row
 // under a directory with a mutation's mark (step 23.11: born dirty, see
 // RecordChild). Does not add to ctx.dirty.durable: a caller that
@@ -871,7 +871,8 @@ absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids);
 // that could not record what it read (so that such a phase 3 does not
 // record attributes read before the reads the held fill saw); kNone for a
 // cold open, which records nothing (a sync point keeps an open file's row
-// anyway, and ClearDirty's fast path sees the insert: DirtyState::inserts).
+// anyway, and the insert stamps the row past any running snapshot:
+// DirtyState::seq).
 // Callers: a cold read-only open, every record of the attributes of an
 // inode open for reading (UpdateAttr, UpsertInode), and DirCacheFS's held
 // fills.
@@ -913,33 +914,37 @@ absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
 // held fill of its last release records the access time and touches it.
 //
 // BeginSync, just before the first syncfs: the fill guards' clock, the
-// dirty set as it is now, the inodes open for writing now
-// (ctx.open_for_write) and the inodes open at all now (ctx.open_files).
+// dirty table's clock (the rows in it now are those with seq at most this),
+// the inodes open for writing now (ctx.open_for_write) and the inodes open
+// at all now (ctx.open_files). Reads no row: its size is that of the open
+// files, whatever the dirty set's (docs/rules/design/bounded-memory.md).
 struct SyncSnapshot {
   FillSnapshot fills;
-  std::vector<InodeId> dirty;       // Sorted.
-  std::vector<InodeId> atime_only;  // Those of them atime_only; sorted.
-  uint64_t inserts = 0;             // Context::dirty.inserts then.
+  uint64_t seq = 0;  // Context::dirty.seq then.
   std::vector<InodeId> open_for_write;
   std::vector<InodeId> open_files;
 };
-absl::StatusOr<SyncSnapshot> BeginSync(Context &ctx);
+SyncSnapshot BeginSync(Context &ctx);
 
 // ClearDirty, once every syncfs succeeded: removes, in one transaction, each
-// row of `synced.dirty` unless its inode
+// row that was in the table at BeginSync (seq <= synced.seq) unless its
+// inode
 //  - is in `keep` (the inodes open now, which the kernel may still be
 //    changing, by writes or by reads' access times: see
 //    SyncBacking),
 //  - or was open for writing at BeginSync (synced.open_for_write: its last
 //    writes may have come after the syncfs began; with EndWrites this is a
 //    backstop, since a release after BeginSync also fails the next test),
-//  - or was open at all at BeginSync (synced.open_files: reads, step 23.8),
 //  - or a mutation of it began or ended since BeginSync or is in flight, or
 //    its writable open ended since, or its attributes were recorded since
 //    while it was open (MarkAtimeDirty) (!CanFill(ctx, synced.fills, id)).
-// Rows added after BeginSync (by a phase 1, by MarkDirty in a phase 3, by
-// MarkAtimeDirty) are never in `synced.dirty`, so they stay too. A kept
-// row keeps its reason. Recomputes Context::dirty.any and .atime.
+// A row of an inode open at all at BeginSync or now (synced.open_files,
+// ctx.open_files: reads, step 23.8) and not kept by those stays as
+// atime-only. Rows added after BeginSync (by a phase 1, by MarkDirty in a
+// phase 3, by MarkAtimeDirty) have a seq past synced.seq, so they stay
+// too. A kept row keeps its reason, and takes a new seq. Reads no row to
+// decide: the memory it holds is the open files' and the fill guards'.
+// Recomputes Context::dirty.any and .atime.
 // If `cleared` is not null, it receives the number of rows removed (for the
 // sync point's log line).
 absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,

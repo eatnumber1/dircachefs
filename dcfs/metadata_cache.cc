@@ -19,7 +19,6 @@
 #include <variant>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
@@ -1645,10 +1644,17 @@ void NoteMutationRow(Context &ctx) {
 }  // namespace
 
 absl::Status MarkAtimeDirty(Context &ctx, InodeId id, GuardTouch touch) {
-  // A mutation's row stays one (its reason is the stronger).
-  RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id).status());
+  // A mutation's row stays one (its reason is the stronger), and keeps its
+  // seq: it is still the row a running sync point's snapshot saw. A new
+  // row takes the next seq, past any running snapshot: with no guard touch
+  // (kNone, a cold open) and its inode closed again by the clear, that
+  // stamp alone keeps it from a sync point that began before it
+  // (ClearDirtyKeepsAnAtimeRowMarkedAfterTheSnapshot); the advance is also
+  // what MaybeSyncNow takes for a new row after a failed sync point.
+  RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,
+                          static_cast<int64_t>(++ctx.dirty.seq))
+                      .status());
   ctx.dirty.atime = true;
-  ++ctx.dirty.inserts;
   if (ctx.dirty.atime_since == absl::InfiniteFuture()) {
     ctx.dirty.atime_since = ctx.clock->TimeNow();
   }
@@ -1810,15 +1816,16 @@ absl::StatusOr<bool> FillSymlink(Context &ctx, FillSnapshot snapshot,
 namespace {
 
 absl::Status InsertDirty(Context &ctx, std::span<const InodeId> ids) {
+  // A new row is newer than any snapshot taken: a sync point running now
+  // keeps it (the 12.12 audit's G15: MarkDirty's insert, RecordTmpfile's or
+  // a fill's born-dirty row, advances no fill guard). A row already there
+  // keeps its seq, and a phase 1's fill guard keeps it from that sync
+  // point (CanFill). Advanced even if the transaction then rolls back: a
+  // value skipped is unused.
+  int64_t seq = static_cast<int64_t>(++ctx.dirty.seq);
   for (InodeId id : ids) {
-    RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id).status());
+    RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id, seq).status());
   }
-  // ClearDirty's fast path (the 12.12 audit's G15): a phase 1's insert
-  // advances the clock anyway (RegisterMutation), but MarkDirty's does not
-  // (RecordTmpfile's, a fill's born-dirty row), and a row added after
-  // BeginSync must stay. Counted even if the transaction then rolls back:
-  // a fast path missed is only slower.
-  ++ctx.dirty.inserts;
   return absl::OkStatus();
 }
 
@@ -1998,15 +2005,8 @@ absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
   return ids;
 }
 
-absl::StatusOr<SyncSnapshot> BeginSync(Context &ctx) {
-  SyncSnapshot snapshot{.fills = BeginFill(ctx)};
-  ASSIGN_OR_RETURN(Statement * rows, Query(ctx, kSqlSelectDirtySnapshot));
-  RETURN_IF_ERROR(rows->ForEachRow([&](Statement &row) {
-    const InodeId id = row.Column<int64_t>(0);
-    snapshot.dirty.push_back(id);
-    if (row.Column<int64_t>(1) != 0) snapshot.atime_only.push_back(id);
-    return absl::OkStatus();
-  }));
+SyncSnapshot BeginSync(Context &ctx) {
+  SyncSnapshot snapshot{.fills = BeginFill(ctx), .seq = ctx.dirty.seq};
   if (ctx.open_for_write != nullptr) {
     snapshot.open_for_write.assign(ctx.open_for_write->begin(),
                                    ctx.open_for_write->end());
@@ -2014,7 +2014,6 @@ absl::StatusOr<SyncSnapshot> BeginSync(Context &ctx) {
   if (ctx.open_files != nullptr) {
     snapshot.open_files.assign(ctx.open_files->begin(), ctx.open_files->end());
   }
-  snapshot.inserts = ctx.dirty.inserts;
   return snapshot;
 }
 
@@ -2052,106 +2051,79 @@ void SetDirtyFlags(Context &ctx, const DirtyFlags &flags) {
 
 absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
                         std::span<const InodeId> keep, int64_t *cleared) {
-  int64_t removed = 0;
-  absl::flat_hash_set<InodeId> kept(keep.begin(), keep.end());
-  // Open for writing when the syncfs began: the kernel may have written to
-  // it after that (and released it since, which EndWrites also records in
-  // the guards; this does not depend on it).
-  kept.insert(synced.open_for_write.begin(), synced.open_for_write.end());
+  // The rows BeginSync saw are those with seq <= synced.seq (Context::
+  // dirty.seq: every later insert, and every keep below, takes a later
+  // value), the snapshot formal/dcfs_sync.tla's S1From takes (ddirty,
+  // fdirty, a row's presence at that step). Of them, a row stays whole if
+  // its inode is in `keep`, was open for writing at BeginSync, or fails
+  // CanFill: a mutation of it began or ended since, or is in flight, or its
+  // writable open ended since (the model's SyncClearsD, SyncKeepsWriting).
+  // Those are known from memory without reading the table: CanFill fails
+  // for every inode if the snapshot is older than the guards' floor, else
+  // exactly for the ids in flight and those touched after the snapshot. In
+  // inode order: a hash set's order follows the address the binary was
+  // loaded at, and the cache database's writes must not.
+  absl::btree_set<InodeId> whole(keep.begin(), keep.end());
+  whole.insert(synced.open_for_write.begin(), synced.open_for_write.end());
+  bool guards_forgot = synced.fills.seq < ctx.fills.floor;
+  for (const auto &[id, count] : ctx.fills.inflight) whole.insert(id);
+  for (const auto &[id, at] : ctx.fills.touched) {
+    if (at > synced.fills.seq) whole.insert(id);
+  }
   // Open at all when it began, or now (step 23.8): the kernel may have read
   // it after the syncfs began, and the access time those reads gave is not
   // covered; its last release records it (a held fill, which touches it).
   // What the syncfs did cover is everything else the row stood for, so such
   // a row stays as atime-only (a mutation's row of a file held open would
   // otherwise drive every sync point until the release, each clearing
-  // nothing).
-  absl::flat_hash_set<InodeId> kept_open(synced.open_files.begin(),
-                                         synced.open_files.end());
+  // nothing): the model's SyncKeepsHeld.
+  absl::btree_set<InodeId> open(synced.open_files.begin(),
+                                synced.open_files.end());
   if (ctx.open_files != nullptr) {
-    kept_open.insert(ctx.open_files->begin(), ctx.open_files->end());
+    open.insert(ctx.open_files->begin(), ctx.open_files->end());
   }
-  // The fast path: if the clock has not moved since BeginSync and no
-  // mutation is in flight, then the per-row loop below would delete exactly
-  // the rows of the table that are not kept, and one bulk delete does it.
-  // Why that is exact:
-  //  - The table holds no row that is not in `synced.dirty`. Rows are
-  //    added only by a phase 1 (BeginMutation, whose RegisterMutation then
-  //    advances the clock with nothing in between), by MarkDirty (in a
-  //    phase 3, in RecordTmpfile, and in a fill that inserts a born-dirty
-  //    row, step 23.11) and by MarkAtimeDirty, and each insert counts
-  //    itself in Context::dirty.inserts (a cold open's and a fill's advance
-  //    no clock: the 12.12 audit's G15). Only
-  //    ClearDirty deletes rows (RecoverDirty keeps them, step 12.6b), and
-  //    another sync point's ClearDirty in between could only have removed
-  //    rows (then putting a kept one back below is merely conservative).
-  //  - CanFill(synced.fills, id) holds for every id: nothing was touched
-  //    after the snapshot (every touch advances the clock), the floor is at
-  //    most the clock (a prune sets it to a value of the clock, and also
-  //    advances it), and nothing is in flight.
-  // So the rows to delete are those not in `kept`. Compared with the
-  // per-row loop: one statement instead of one per row (each also a
-  // lookup in `kept`), and the case of every sync point under today's
-  // single thread, since nothing can run during one.
-  const bool nothing_moved = ctx.fills.seq == synced.fills.seq &&
-                             ctx.fills.inflight.empty() &&
-                             ctx.dirty.inserts == synced.inserts;
+  int64_t removed = 0;
   DirtyFlags flags;
+  // The stamp of the rows kept: the clock moves to it only once the clear
+  // committed. A clear that fails (the cache disk full) leaves the clock
+  // where it was, so it does not pass for a row added since the failed
+  // sync point began (DirCacheFS::MaybeSyncNow's failed_at_seq_: with no
+  // period and an expiry of zero, the next one waits for such a row).
+  uint64_t kept_at = ctx.dirty.seq + 1;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    removed = 0;
-    if (nothing_moved) {
-      RETURN_IF_ERROR(Execute(ctx, kSqlClearAllDirty).status());
-      removed = static_cast<int64_t>(synced.dirty.size());
-      // Put back the kept rows that were there (and only those: a kept
-      // inode that was not dirty must not become dirty), each with its
-      // reason (nothing moved: the snapshot's is the row's), or atime-only
-      // if only being open keeps it (see above).
-      // In inode order: a hash set's order follows the address the binary
-      // was loaded at, and the cache database's writes must not.
-      absl::btree_set<InodeId> put_back(kept.begin(), kept.end());
-      put_back.insert(kept_open.begin(), kept_open.end());
-      for (InodeId id : put_back) {
-        if (!absl::c_binary_search(synced.dirty, id)) {
-          continue;
-        }
-        const int64_t atime_only =
-            !kept.contains(id) || absl::c_binary_search(synced.atime_only, id)
-                ? 1
-                : 0;
-        RETURN_IF_ERROR(
-            Execute(ctx, kSqlInsertDirtyRow, id, atime_only).status());
-        --removed;
-      }
-    } else {
-      for (InodeId id : synced.dirty) {
-        if (kept.contains(id)) continue;
-        // A mutation of `id` in flight now, or one that began or ended
-        // since the snapshot, or the end of a writable open of it since,
-        // may have issued its backing syscall (or written) after the
-        // syncfs started: the syncfs does not cover it, so its row stays
-        // until a later sync point's does. (CanFill is exactly "no
-        // mutation of `id` began or ended since the snapshot, and none is
-        // in flight"; a snapshot older than the guards' floor keeps every
-        // row.)
-        if (!CanFill(ctx, synced.fills, id)) continue;
-        if (kept_open.contains(id)) {
-          RETURN_IF_ERROR(Execute(ctx, kSqlUpdateDirtyAtimeOnly, id).status());
-          continue;
-        }
-        RETURN_IF_ERROR(Execute(ctx, kSqlClearDirtyInode, id).status());
-        ++removed;
-      }
+    // The guards forgot what moved since the snapshot (a prune): no row is
+    // known to be covered, and every one stays.
+    if (guards_forgot) {
+      ASSIGN_OR_RETURN(flags, CountDirty(ctx));
+      return absl::OkStatus();
     }
+    // A kept row takes a value past the snapshot, so the delete below
+    // spares it; a row of a kept inode not in the snapshot (seq past it, or
+    // none: an inode that was not dirty) is left as it is.
+    int64_t stamp = static_cast<int64_t>(kept_at);
+    int64_t snapshot = static_cast<int64_t>(synced.seq);
+    for (InodeId id : whole) {
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlKeepDirtyRow, stamp, id, snapshot).status());
+    }
+    for (InodeId id : open) {
+      if (whole.contains(id)) continue;
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlKeepDirtyRowAtimeOnly, stamp, id, snapshot)
+              .status());
+    }
+    ASSIGN_OR_RETURN(removed, Execute(ctx, kSqlClearSyncedDirty, snapshot));
     ASSIGN_OR_RETURN(flags, CountDirty(ctx));
     return absl::OkStatus();
   }));
-  // This transaction only deleted rows (the fast path deletes and puts
-  // back kept rows in one transaction, which a crash keeps whole or not at
-  // all), so a kept row that was durable still is; but ctx.dirty.durable
-  // is not tracked per row across a clear: start over, which at worst
-  // costs a phase 1 a kSync commit it did not need.
+  ctx.dirty.seq = kept_at;
+  // This transaction only deleted rows and restamped kept ones (a crash
+  // keeps it whole or not at all), so a kept row that was durable still
+  // is; but ctx.dirty.durable is not tracked per row across a clear: start
+  // over, which at worst costs a phase 1 a kSync commit it did not need.
   ctx.dirty.durable.clear();
-  // The rows left are open files' (kept) or recorded since the snapshot:
-  // their age counts from now.
+  // The rows left are kept or recorded since the snapshot: their age counts
+  // from now.
   SetDirtyFlags(ctx, flags);
   if (cleared != nullptr) *cleared = removed;
   return absl::OkStatus();
@@ -2168,19 +2140,33 @@ absl::StatusOr<int64_t> ForgetUnnamedRows(Context &ctx) {
   return count;
 }
 
-absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlCountDirty));
+namespace {
+
+// The value of `sql`, an aggregate with no GROUP BY, which returns one row
+// on an empty table too.
+absl::StatusOr<int64_t> ReadAggregate(Context &ctx, std::string_view sql) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql));
   absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
   ASSIGN_OR_RETURN(bool has_row, stmt->Step());
-  // An aggregate with no GROUP BY returns one row, on an empty table too.
-  RET_CHECK(has_row) << "SELECT COUNT(*) FROM dirty returned no row";
+  RET_CHECK(has_row) << sql << " returned no row";
   return stmt->Column<int64_t>(0);
+}
+
+}  // namespace
+
+absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
+  return ReadAggregate(ctx, kSqlCountDirty);
 }
 
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   int64_t count = 0;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(count, CountDirtyRows(ctx));
+    // The table's clock goes on from the last run's largest seq, so that
+    // no row it left is newer than a snapshot of this run (Context::
+    // dirty.seq). Read here, at every start, before anything is marked.
+    ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
+    ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).

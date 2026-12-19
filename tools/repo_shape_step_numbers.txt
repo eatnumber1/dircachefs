@@ -28,7 +28,7 @@ dcfs/fsck.h 1
 dcfs/fsck_test.cc 1
 dcfs/fuse_request_channel_test.cc 1
 dcfs/main.cc 2
-dcfs/metadata_cache.cc 6
+dcfs/metadata_cache.cc 4
 dcfs/metadata_cache.h 9
 dcfs/metadata_cache_test.cc 5
 dcfs/migrate_test.cc 2

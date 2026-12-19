@@ -3343,7 +3343,7 @@ The INFO lines: the start line (source, cache database, mount point and
 options); the recovery summary (`recovery: the last run ended cleanly; 0
 dirty entries made unknown, 0 rows of unnamed or unlinked files
 forgotten`, then `recovery: probed 12 recovered rows, 3 gone, 0 could not
-be probed`); each periodic sync point (`sync point: cleared 14 of 16 dirty rows in
+be probed`); each periodic sync point (`sync point: cleared 14 dirty rows in
 3.2ms`; an fsync's is shown at `--v=1` only); the shutdown (`shutdown: clean (the dirty set is empty and the
 clean-shutdown flag is committed)`; one that could not be clean is a
 WARNING, `clean shutdown incomplete, the next start will recover the

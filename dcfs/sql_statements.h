@@ -351,11 +351,11 @@ inline constexpr std::string_view kSqlDeleteFilesystem =
     "DELETE FROM filesystems WHERE device_id = ?";
 
 inline constexpr std::string_view kSqlMarkAtimeDirty =
-    "INSERT INTO dirty (inode, atime_only) "
-    "VALUES (?, 1) ON CONFLICT (inode) DO NOTHING";
+    "INSERT INTO dirty (inode, atime_only, seq) "
+    "VALUES (?, 1, ?) ON CONFLICT (inode) DO NOTHING";
 
 inline constexpr std::string_view kSqlInsertDirty =
-    "INSERT INTO dirty (inode, atime_only) VALUES (?, 0) "
+    "INSERT INTO dirty (inode, atime_only, seq) VALUES (?, 0, ?) "
     "ON CONFLICT (inode) DO UPDATE SET atime_only = 0";
 
 inline constexpr std::string_view kSqlIsInodeDirty =
@@ -370,23 +370,21 @@ inline constexpr std::string_view kSqlSelectMutationDirtyInodes =
 inline constexpr std::string_view kSqlSelectInodeFromDirty =
     "SELECT inode FROM dirty ORDER BY inode";
 
-inline constexpr std::string_view kSqlSelectDirtySnapshot =
-    "SELECT inode, atime_only FROM dirty ORDER BY inode";
-
 inline constexpr std::string_view kSqlHasDirtyRows =
     "SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), "
     "EXISTS (SELECT 1 FROM dirty WHERE atime_only = 1)";
 
-inline constexpr std::string_view kSqlClearAllDirty = "DELETE FROM dirty";
+inline constexpr std::string_view kSqlKeepDirtyRow =
+    "UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?";
 
-inline constexpr std::string_view kSqlInsertDirtyRow =
-    "INSERT INTO dirty (inode, atime_only) VALUES (?, ?)";
+inline constexpr std::string_view kSqlKeepDirtyRowAtimeOnly =
+    "UPDATE dirty SET seq = ?, atime_only = 1 WHERE inode = ? AND seq <= ?";
 
-inline constexpr std::string_view kSqlUpdateDirtyAtimeOnly =
-    "UPDATE dirty SET atime_only = 1 WHERE inode = ?";
+inline constexpr std::string_view kSqlClearSyncedDirty =
+    "DELETE FROM dirty WHERE seq <= ?";
 
-inline constexpr std::string_view kSqlClearDirtyInode =
-    "DELETE FROM dirty WHERE inode = ?";
+inline constexpr std::string_view kSqlMaxDirtySeq =
+    "SELECT COALESCE(MAX(seq), 0) FROM dirty";
 
 inline constexpr std::string_view kSqlSweepUnlinkedInodes =
     "DELETE FROM inodes WHERE id != ? AND nlink = 0 "
@@ -570,12 +568,11 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlIsInodeMutationDirty,
     kSqlSelectMutationDirtyInodes,
     kSqlSelectInodeFromDirty,
-    kSqlSelectDirtySnapshot,
     kSqlHasDirtyRows,
-    kSqlClearAllDirty,
-    kSqlInsertDirtyRow,
-    kSqlUpdateDirtyAtimeOnly,
-    kSqlClearDirtyInode,
+    kSqlKeepDirtyRow,
+    kSqlKeepDirtyRowAtimeOnly,
+    kSqlClearSyncedDirty,
+    kSqlMaxDirtySeq,
     kSqlSweepUnlinkedInodes,
     kSqlCountDirty,
     kSqlRecoverResetDirectories,

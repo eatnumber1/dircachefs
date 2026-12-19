@@ -325,12 +325,10 @@ dcfs/metadata_cache.cc|BeginCreate|const_local_value|2
 dcfs/metadata_cache.cc|BeginLink|const_local_value|2
 dcfs/metadata_cache.cc|BeginRemove|const_local_value|2
 dcfs/metadata_cache.cc|BeginRename|const_local_value|2
-dcfs/metadata_cache.cc|BeginSync|const_local_value|1
 dcfs/metadata_cache.cc|BeginXattrChange|const_local_value|1
 dcfs/metadata_cache.cc|BindAttrs|const_local_value|1
 dcfs/metadata_cache.cc|ChildrenComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|ClearDirty|const_local_value|2
 dcfs/metadata_cache.cc|DecodeAttr|const_local_value|1
 dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/metadata_cache.cc|DecodeAttr|misc-use-internal-linkage|1

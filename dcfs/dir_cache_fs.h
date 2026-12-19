@@ -321,7 +321,7 @@ class DirCacheFS : private Bookkeeping {
   // row past the kernel's expiry for its kind (see MaybeSyncNow).
   bool SyncDue(absl::Time now) const;
   // MaybeSyncNow's WARNING for a sync point that failed at `now` with
-  // `failed`, before failed_at_inserts_ records it: how many dirty rows are
+  // `failed`, before failed_at_seq_ records it: how many dirty rows are
   // kept and how long since the last sync point that succeeded (or the
   // start). The first failure after a success, or of the run, is logged,
   // and one whose errno differs from the last line's; a later one at most
@@ -1145,11 +1145,11 @@ class DirCacheFS : private Bookkeeping {
   // without one would let commits older than one period wait
   // (formal/known_bugs/durability_sync_point_skips_checkpoint.tla).
   absl::Time last_sync_;
-  // The dirty table's insert count (Context::dirty.inserts) when the last
-  // sync point's failed syncfs began, nullopt if it did not fail: with no
+  // The dirty table's clock (Context::dirty.seq) when the last sync
+  // point's failed syncfs began, nullopt if it did not fail: with no
   // period and an expiry of zero, MaybeSyncNow runs none again until a row
   // is added.
-  std::optional<uint64_t> failed_at_inserts_;
+  std::optional<uint64_t> failed_at_seq_;
   // A sync point ran in this request, and its durable point is due after
   // the reply (FinishSyncPoint).
   bool durable_point_due_ = false;

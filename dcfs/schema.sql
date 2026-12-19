@@ -302,9 +302,18 @@ CREATE TABLE xattrs (
 -- (Context::dirty.any counts the other rows only): its syncfs would force
 -- the write-back the backing mount defers (lazytime: by a day). A mutation's
 -- phase 1 makes a row 0 whatever it was.
+--
+-- seq (row F150): the dirty table's clock (Context::dirty.seq) when the row
+-- was inserted, or when a sync point last kept it; an insert that finds the
+-- row leaves it. A sync point's snapshot is that clock at BeginSync, one
+-- number: the rows it saw are those with seq at most it, since every later
+-- insert or keep takes a later value. So no sync point holds the dirty set
+-- in memory (docs/rules/design/bounded-memory.md). No default: an insert
+-- that forgot it would be a row a sync point already running could clear.
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
-  atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1))
+  atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1)),
+  seq INTEGER NOT NULL
 ) STRICT;
 
 -- The dcfs mounts of this cache's runs that may still hold writable opens

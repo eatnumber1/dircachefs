@@ -331,8 +331,7 @@ class MetadataCacheTest : public ::testing::Test {
   // A whole sync point's worth of clearing, with nothing running between
   // its two halves (as SyncBacking minus the syncfs).
   absl::Status SyncClear(std::span<const InodeId> keep = {}) {
-    ASSIGN_OR_RETURN(SyncSnapshot synced, BeginSync(ctx_));
-    return ClearDirty(ctx_, synced, keep);
+    return ClearDirty(ctx_, BeginSync(ctx_), keep);
   }
 
   // Links names "e0" .. "e<count-1>" to `child` in `dir` with one SQL
@@ -2904,8 +2903,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatChangedDuringTheSync) {
   ASSERT_THAT(BeginAttrChange(ctx_, again), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, kept), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
-  EXPECT_THAT(synced.dirty, ElementsAre(done, across, ended, again, kept));
+  SyncSnapshot synced = BeginSync(ctx_);
   // While the syncfs runs: `ended`'s mutation ends (its syscall may have
   // come after the syncfs started), `again` is mutated again, `late` gets
   // a mutation that is still in flight, and `added` is made dirty by a
@@ -2919,7 +2917,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatChangedDuringTheSync) {
   const InodeId keep[] = {kept};
   int64_t cleared = -1;
   ASSERT_THAT(ClearDirty(ctx_, synced, keep, &cleared), IsOk());
-  EXPECT_EQ(cleared, 1) << "the slow path counts the rows it deleted";
+  EXPECT_EQ(cleared, 1) << "the rows it deleted";
   // Only `done` was covered by the syncfs.
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(across, ended, again,
                                                         late, added, kept)));
@@ -2958,7 +2956,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
   // no EndWrites) before ClearDirty.
   open_for_write.insert(f.id);
   ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());  // BeginWriting.
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
+  SyncSnapshot synced = BeginSync(ctx_);
   EXPECT_THAT(synced.open_for_write, ElementsAre(f.id));
   open_for_write.erase(f.id);
   ASSERT_THAT(ClearDirty(ctx_, synced, {}), IsOk());
@@ -2970,7 +2968,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
   // did not see g open.
   ASSERT_THAT(BeginAttrChange(ctx_, g.id), IsOk());
   const FillSnapshot fill = BeginFill(ctx_);
-  ASSERT_OK_AND_ASSIGN(synced, BeginSync(ctx_));
+  synced = BeginSync(ctx_);
   EXPECT_THAT(synced.open_for_write, ::testing::IsEmpty());
   EndWrites(ctx_, g.id);
   EXPECT_FALSE(CanFill(ctx_, fill, g.id));
@@ -2984,10 +2982,9 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatWasOpenForWritingDuringTheSync) {
 }
 
 // A sync point during which nothing moved (no mutation began or ended, no
-// writable open ended, nothing in flight): ClearDirty takes a fast path
-// (one bulk delete), which must clear exactly what the per-row rule would.
-// Kept: `keep`, and what was open for writing at BeginSync; not added:
-// a `keep` inode that was not dirty.
+// writable open ended, nothing in flight) clears exactly the rows not
+// kept. Kept: `keep`, and what was open for writing at BeginSync; not
+// added: a `keep` inode that was not dirty.
 TEST_F(MetadataCacheTest, ClearDirtyWhenNothingMovedIsExact) {
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
@@ -2999,7 +2996,7 @@ TEST_F(MetadataCacheTest, ClearDirtyWhenNothingMovedIsExact) {
   }
   absl::flat_hash_set<int64_t> open_for_write = {h.id};
   ctx_.open_for_write = &open_for_write;
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
+  SyncSnapshot synced = BeginSync(ctx_);
   open_for_write.clear();
   ctx_.open_for_write = nullptr;
   ASSERT_EQ(ctx_.fills.seq, synced.fills.seq);
@@ -3023,11 +3020,11 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsAMutationInFlightWhenNothingMoved) {
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());
   ASSERT_OK_AND_ASSIGN(Mutation in_flight, BeginAttrChange(ctx_, m.id));
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
+  SyncSnapshot synced = BeginSync(ctx_);
   ASSERT_EQ(ctx_.fills.seq, synced.fills.seq);
   int64_t cleared = -1;
   ASSERT_THAT(ClearDirty(ctx_, synced, {}, &cleared), IsOk());
-  EXPECT_EQ(cleared, 1) << "the fast path counts the rows it did not put back";
+  EXPECT_EQ(cleared, 1) << "the rows it deleted";
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(m.id)));
   in_flight.End();
   ASSERT_THAT(SyncClear(), IsOk());
@@ -3037,14 +3034,14 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsAMutationInFlightWhenNothingMoved) {
 // Step 23.11 (the 12.12 audit's G15): a row MarkDirty inserts during a
 // sync point with no mutation and no clock movement (RecordTmpfile's mark,
 // a fill's born-dirty row) was not in BeginSync's snapshot, so the per-row
-// rule keeps it; the fast path must too: every insert counts in
-// Context::dirty.inserts.
+// rule keeps it: every insert stamps its row past the snapshot
+// (Context::dirty.seq).
 TEST_F(MetadataCacheTest, ClearDirtyKeepsARowMarkedAfterTheSnapshot) {
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_OK_AND_ASSIGN(UpsertResult n, Make(31));
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());  // Ends at once.
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
+  SyncSnapshot synced = BeginSync(ctx_);
   const InodeId marked[] = {n.id};
   ASSERT_THAT(MarkDirty(ctx_, marked), IsOk());
   ASSERT_EQ(ctx_.fills.seq, synced.fills.seq);
@@ -3080,7 +3077,7 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsEverythingPastTheFloor) {
   ASSERT_OK_AND_ASSIGN(UpsertResult h, Make(32));
   ASSERT_THAT(SyncClear(), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());
-  ASSERT_OK_AND_ASSIGN(SyncSnapshot synced, BeginSync(ctx_));
+  SyncSnapshot synced = BeginSync(ctx_);
   const FillSnapshot before = BeginFill(ctx_);
 
   // During the syncfs: g's mutation fills `touched` to its bound, and h's

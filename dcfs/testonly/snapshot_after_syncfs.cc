@@ -10,7 +10,6 @@
 // validation must reject the trace.
 
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
@@ -20,15 +19,15 @@
 namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
-absl::StatusOr<SyncSnapshot> RealBeginSync(Context &ctx) asm(
+SyncSnapshot RealBeginSync(Context &ctx) asm(
     "__real__ZN4dcfs9BeginSyncERNS_7ContextE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) asm(
+SyncSnapshot WrapBeginSync(Context &ctx) asm(
     "__wrap__ZN4dcfs9BeginSyncERNS_7ContextE");
 // NOLINTEND(misc-use-internal-linkage)
-absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) {
+SyncSnapshot WrapBeginSync(Context &ctx) {
   // The syncfs calls, moved above the snapshot with their event. (The
   // calls SyncBacking still makes afterwards find nothing more to write.)
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls

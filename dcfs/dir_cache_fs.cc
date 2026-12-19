@@ -1678,13 +1678,13 @@ void DirCacheFS::MaybeSyncNow() {
   // at most once an expiry, so that a syncfs that failed, which leaves the
   // rows as old as they were, is not tried again at every request. With an
   // expiry of zero that spaces nothing: after a failure the next waits for
-  // a new dirty row (Context::dirty.inserts). Either way a clock decides
+  // a new dirty row (Context::dirty.seq). Either way a clock decides
   // only how often a failing backing is asked again, not what is durable.
   bool due = kernel.period > absl::ZeroDuration()
                  ? now - last_sync_ >= kernel.period
                  : SyncDue(now) && now - last_sync_ >= kernel.expiry &&
                        (kernel.expiry > absl::ZeroDuration() ||
-                        failed_at_inserts_ != ctx_.dirty.inserts);
+                        failed_at_seq_ != ctx_.dirty.seq);
   if (!due) return;
   last_sync_ = now;
   SweepPins();
@@ -1692,7 +1692,7 @@ void DirCacheFS::MaybeSyncNow() {
   // down.
   // Counted before the syncfs: a row added during it (a cold open's) is a
   // new one, which a failure must not hide.
-  uint64_t inserts_before = ctx_.dirty.inserts;
+  uint64_t seq_before = ctx_.dirty.seq;
   // Only a sync point that ran says whether syncing fails: one not due (a
   // raised vm.dirty_expire_centisecs, with a period) leaves the last
   // failure standing, so the next failure is still a repeat
@@ -1703,8 +1703,7 @@ void DirCacheFS::MaybeSyncNow() {
     // re-read after a crash.
     if (!synced.ok()) WarnFailedSync(now, synced);
     if (synced.ok()) last_good_sync_ = now;
-    failed_at_inserts_ =
-        synced.ok() ? std::nullopt : std::optional(inserts_before);
+    failed_at_seq_ = synced.ok() ? std::nullopt : std::optional(seq_before);
   }
   // The durable point comes after the backing half, so that it covers the
   // dirty set's clearing too, and after the request's reply
@@ -1713,13 +1712,12 @@ void DirCacheFS::MaybeSyncNow() {
 }
 
 void DirCacheFS::WarnFailedSync(absl::Time now, const absl::Status &failed) {
-  // failed_at_inserts_ still says whether the last sync point failed. A
+  // failed_at_seq_ still says whether the last sync point failed. A
   // failure of another errno than the last line's is a new cause (a write
   // error that then makes the filesystem go read-only: fault_shutdown_test's
   // read-only case), so it is logged too.
   int err = StatusToErrno(failed);
-  bool repeat =
-      failed_at_inserts_.has_value() && err == last_sync_warning_errno_;
+  bool repeat = failed_at_seq_.has_value() && err == last_sync_warning_errno_;
   if (repeat &&
       !MayLogAgain(now, kFailedSyncWarningInterval, last_sync_warning_)) {
     return;

@@ -338,8 +338,9 @@ TEST(CheckCacheDatabaseTest, ADatabaseADaemonHoldsIsReportedNotWaitedFor) {
 }
 
 TEST(CheckCacheDatabaseTest, ADirtyRowForAMissingInodeIsCorrupt) {
-  const std::string path = MakeCache(
-      "fsck_dirty_missing.db", "INSERT INTO dirty (inode) VALUES (9999);");
+  const std::string path =
+      MakeCache("fsck_dirty_missing.db",
+                "INSERT INTO dirty (inode, seq) VALUES (9999, 1);");
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
   EXPECT_THAT(Joined(report), HasSubstr("9999"));
@@ -352,7 +353,7 @@ TEST(CheckCacheDatabaseTest, ADirtyRowForAMissingInodeIsCorrupt) {
 TEST(CheckCacheDatabaseTest, CleanShutdownWithADirtySetIsInconsistent) {
   const std::string path =
       MakeCache("fsck_clean_dirty.db",
-                "INSERT INTO dirty (inode) VALUES (1);"
+                "INSERT INTO dirty (inode, seq) VALUES (1, 1);"
                 "UPDATE cache_state SET clean_shutdown = 1;");
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
@@ -367,7 +368,7 @@ TEST(CheckCacheDatabaseTest, CleanShutdownWithADirtySetIsInconsistent) {
 TEST(CheckCacheDatabaseTest, ACrashedRunsDirtySetIsRecoverable) {
   const std::string path =
       MakeCache("fsck_crashed.db",
-                "INSERT INTO dirty (inode) VALUES (1);"
+                "INSERT INTO dirty (inode, seq) VALUES (1, 1);"
                 "UPDATE cache_state SET clean_shutdown = 0;");
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckOk) << Joined(report);

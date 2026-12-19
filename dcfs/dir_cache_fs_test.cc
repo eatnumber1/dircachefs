@@ -6755,8 +6755,7 @@ TEST_F(ClockTest, ASyncPointIsLoggedAtInfoWithItsRows) {
   ASSERT_EQ(capture.Count(absl::LogSeverity::kInfo, "sync point"), 1)
       << capture.Dump();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
-                          "sync point: cleared "
-                          "1 of 1 dirty rows in "),
+                          "sync point: cleared 1 dirty rows in "),
             1)
       << capture.Dump();
   Tick();
@@ -7514,8 +7513,8 @@ TEST_F(ClockTest, ThePeriodicSyncPointFollowsAChangedPeriod) {
 }
 
 // Step 23.8 (review): a cold open during a sync point's syncfs adds a row
-// that moves no fill guard; ClearDirty's one-statement fast path must not
-// delete it (Context::dirty.inserts).
+// that moves no fill guard; ClearDirty must not delete it (its seq is past
+// BeginSync's: Context::dirty.seq).
 TEST_F(ClockTest, ASyncPointKeepsARowAddedDuringItsSyncfs) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
@@ -10966,8 +10965,7 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 0)"),
-              IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1)"), IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -10980,8 +10978,7 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 1)"),
-              IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 1, 1)"), IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -12532,8 +12529,7 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 0)"),
-              IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 0, 1)"), IsOk());
   {
     // The update, as the pages of the table are refused.
     PreadFailsFor() = {DbInode(), WalInode()};
@@ -12562,9 +12558,10 @@ TEST_F(DirCacheFSTest, ACheckerAttachedToAnotherConnectionStartsOver) {
   Context other_ctx{.db = other, .mounts = mounts_, .rng = bitgen_};
   checker_->BackingCall(other_ctx, "attach", absl::SourceLocation::current());
   ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
-  ASSERT_THAT(other.Exec("INSERT OR REPLACE INTO dirty (inode, atime_only) "
-                         "VALUES (1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      other.Exec("INSERT OR REPLACE INTO dirty (inode, atime_only, seq) "
+                 "VALUES (1, 0, 1)"),
+      IsOk());
   ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
   ASSERT_THAT(other.Exec("DELETE FROM dirty"), IsOk());
   other_ctx.dirty.any = false;
