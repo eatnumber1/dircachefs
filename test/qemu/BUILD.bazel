@@ -22,7 +22,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
-load(":kernel_facts.bzl", "kernel_facts_suites", "kernel_facts_test")
+load(":kernel_facts.bzl", "SERIES", "kernel_facts_suites", "kernel_facts_test")
 load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
@@ -3292,6 +3292,43 @@ kernel_facts_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# A held descriptor makes fstat and statx free of block I/O
+# (guest/kernel_facts_held_fd_test.cc), on each filesystem.
+cc_library(
+    name = "kernel_facts_held_fd_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_held_fd_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_held_fd_test_" + fstype,
+    # btrfs only where drop_caches evicts its metadata (not 6.12): elsewhere
+    # nothing is dropped and the held descriptor proves nothing.
+    kernels = ["6_18", "latest"] if fstype == "btrfs" else SERIES,
+    size = "small",
+    srcs = [],
+    disks = [("vdb", fstype, "320M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_held_fd_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
 
 # What a daemon under test did, by its counters file (guest/daemon_costs.h).
 cc_library(
