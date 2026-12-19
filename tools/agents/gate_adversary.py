@@ -2,11 +2,11 @@
 """Test helpers that attack a gate (plan step F797).
 
 A gate is a function that admits or refuses: it returns a truthy value to
-admit, a falsy one to refuse, or raises its own refusal type. The api-audit
-of the API credit gates found gates that failed open in three ways: a
-marker checked by its existence (a directory, a FIFO or a hard link passes),
-a constant checked only against None (a wrong type passes), and a refusal
-reason nobody handled (it fell through to an admission). A gate that
+admit, a falsy one to refuse, or raises its own refusal type. Gates fail
+open in three ways: a marker checked by its existence (a directory, a FIFO
+or a hard link passes), a constant checked only against None (a wrong type
+passes), and a refusal reason nobody handled (it fell through to an
+admission). The command guard is such a gate. A gate that
 crashes with any other exception fails open too, because a crashing
 PreToolUse hook lets the call through, so that counts as a failure here.
 

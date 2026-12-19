@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for gate_adversary.py: the harness must catch each way a gate fails
-open that the api-audit found (plan step F797). Each toy gate below is
-deliberately fail-open in one way, and the harness has to say so."""
+open (plan step F797). Each toy gate below is deliberately fail-open in one
+way, and the harness has to say so."""
 
 import datetime
 import os

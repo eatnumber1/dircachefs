@@ -33,8 +33,8 @@ namespace {
 // Status": 127 when a command is not found).
 constexpr int kCommandNotRun = 127;
 
-// A line of the driver's log that tools/agents/large_tier.py and the job logs
-// read as evidence keeps the name of the script this replaced.
+// A line of the driver's log that the job logs read as evidence keeps the
+// name of the script this replaced.
 constexpr std::string_view kLogPrefix = "test.sh: ";
 
 // The Bazel client: every one goes through the gate, which is always on.
@@ -336,9 +336,8 @@ std::optional<int> ChooseShard(const Options &options, std::string_view shard,
   }
   host.Err(absl::StrCat(kLogPrefix, "shard ", shard, " of sizes ",
                         options.sizes, ": ", dealt.size(), " test targets\n"));
-  // The evidence of a large-tier pass is this log (tools/agents/large_tier.py):
-  // Bazel's summary names neither the tests the run was to test nor their
-  // sizes.
+  // The evidence of a large-tier pass is this log: Bazel's summary names
+  // neither the tests the run was to test nor their sizes.
   std::set<std::string> kept(dealt.begin(), dealt.end());
   for (const SuiteTest &test : *listing) {
     if (kept.contains(test.label)) {

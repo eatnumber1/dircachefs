@@ -75,4 +75,4 @@ gap: dcfs_spinup | formal/spinup.tla adds the device's idle timeout, the kernel'
 # run-qemu.sh is the host side: its timeout (the QEMU run) and the kill -KILL of
 # a power cut.
 flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh, test/qemu/guest/flight_recorder.cc, test/qemu/flight_recorder_check.cc, test/qemu/flight_stream.cc | formal/flight_recorder.tla | -
-gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1 of the kernel tracing note builds the guest reader; its trace spec is S4/S5's, Main, 2026-11-18); checked by TLC against six known bugs, seven reach witnesses and six configurations until the trace spec
+gap: flight_recorder | formal/flight_recorder.tla has code (S1 of the kernel tracing note built the guest reader; the trace spec, S4/S5, is not written, Main, 2026-11-18); checked by TLC against six known bugs, seven reach witnesses and six configurations until the trace spec

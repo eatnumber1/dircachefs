@@ -47,8 +47,7 @@ constexpr char kUsage[] =
 
 // The value of `name` in this process's own environment, read from
 // /proc/self/environ rather than getenv, which the style checks refuse
-// (char_pointer_string and concurrency-mt-unsafe; the same reading as
-// tools/agents/lane_acceptance_main.cc).
+// (char_pointer_string and concurrency-mt-unsafe).
 absl::StatusOr<std::string> EnvValue(std::string_view name) {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
                    dcfs::syscalls::open("/proc/self/environ", O_RDONLY));

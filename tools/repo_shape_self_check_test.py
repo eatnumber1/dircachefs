@@ -1654,9 +1654,10 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_captured_output_is_data_and_is_not_read(self):
         self.assertEqual([], self.ascii_problems({
-            "tools/agents/testdata/foreman_usage_after.txt": "\u2014\n",
-            "tools/agents/testdata/guard_probe_agy_hook_badjson.jsonl":
-                "\u2014\n",
+            "docs/plan/notes/f983-release-completed-charges/captures/"
+            "f1103-usage-panel.txt": "\u2014\n",
+            "docs/plan/notes/f983-release-completed-charges/captures/"
+            "f1103-burst-probe.tsv": "\u2014\n",
             "docs/plan/notes/osv-scan-2026-10-07.txt": "\u2014\n",
             "docs/plan/notes/model-trial-2026-10-21/runs/T1a-x.txt":
                 "\u2014\n",
@@ -1664,9 +1665,9 @@ class CommentRulesTest(unittest.TestCase):
 
     def test_our_own_testdata_fixture_is_read(self):
         # Only the captured files are data; fixtures in testdata/ are ours.
-        for path in ("tools/agents/testdata/fixture.py",
-                     "tools/agents/testdata/fixture.md",
-                     "tools/agents/testdata/other.txt"):
+        for path in ("tools/testdata/fixture.py",
+                     "tools/testdata/fixture.md",
+                     "tools/testdata/other.txt"):
             with self.subTest(path=path):
                 self.assert_one_non_ascii_line(
                     self.ascii_problems({path: "\u2014\n"}), path)
