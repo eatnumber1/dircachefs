@@ -2982,7 +2982,14 @@ file", `formal/dcfs.tla`):
   request; `fuse_encode_fh`). A later mount may have the id again once
   the held one is gone; the row's generation tells its opens apart (one
   chance in 2^32 for another dcfs's FUSE handle, and adopting one only
-  keeps a row unknown for a while). Each
+  keeps a row unknown for a while). An inode whose row reads wrong
+  (content `GetAttr` rejects, a corrupt time) is adopted too, with an
+  `ERROR`: its generation cannot be compared, and the adoption's phase 1
+  is an `UPDATE` that never decodes it, so the start goes on, as it does
+  past such a row elsewhere (`ProbeRecoveredRows`). An error that also
+  fails that phase 1's write (a persistent I/O error of the cache disk)
+  fails the start, as any failed phase 1 of the adoption does: the open's
+  writes would be unseen otherwise. Each
   such inode with its row (and its generation) becomes a writable open of
   this run (`DirCacheFS::Adopt`): `BeginWriting`'s phase 1, in
   `open_for_write_`, so its attributes stay unknown and sync points keep

@@ -513,6 +513,50 @@ absl::Status DirCacheFS::DestroyPhase1(InodeId id) {
   return begun.status();
 }
 
+namespace {
+
+// Whether the writable open `holder` has of a dead dcfs mount is adopted:
+// whether this cache has its object's row, to keep unknown.
+bool AdoptsTheOpen(Context &ctx, const DeadHolder &holder) {
+  InodeId id = static_cast<InodeId>(holder.node.nodeid);
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
+  if (absl::IsNotFound(row.status())) {
+    LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
+              << " (process " << holder.pid << ", descriptor " << holder.fd
+              << ") has no row here; nothing cached to keep unknown";
+    return false;
+  }
+  // A row that cannot be read is not "no row": left unadopted, the open's
+  // writes would go on unseen, and a later fill would serve its size and
+  // times as current. So it is adopted, whatever its generation, which
+  // cannot be compared. A row that reads wrong (a corrupt time) leaves
+  // Adopt's phase 1, an UPDATE that never decodes it, to succeed; an error
+  // that also fails that write (a persistent I/O error of the cache disk)
+  // fails the start, as any failed phase 1 of Adopt does (docs/design.md,
+  // "Access times").
+  if (!row.ok()) {
+    LOG(ERROR) << "a dead dcfs mount's writable open of nodeid " << id
+               << " (process " << holder.pid << ", descriptor " << holder.fd
+               << ") is adopted though its row cannot be read: "
+               << row.status();
+    return true;
+  }
+  // A row of another object under the same nodeid (a cache rebuilt since)
+  // is not the one the open is on: its generation says.
+  if (row->fuse_gen != holder.node.generation) {
+    LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
+              << " (process " << holder.pid << ", descriptor " << holder.fd
+              << ") is on another object than this cache's row of it "
+                 "(generation "
+              << holder.node.generation << ", the row's " << row->fuse_gen
+              << "); nothing cached to keep unknown";
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
 absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
                                const ProcReader &proc) {
   if (mounts.empty()) return absl::OkStatus();
@@ -526,15 +570,7 @@ absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
   for (const DeadHolder &holder : holders) {
     InodeId id = static_cast<InodeId>(holder.node.nodeid);
     if (found.contains(id)) continue;
-    // A row of another object under the same nodeid (a cache rebuilt
-    // since) is not the one the open is on: its generation says.
-    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-    if (!row.ok() || row->fuse_gen != holder.node.generation) {
-      LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
-                << " (process " << holder.pid << ", descriptor " << holder.fd
-                << ") has no row here; nothing cached to keep unknown";
-      continue;
-    }
+    if (!AdoptsTheOpen(ctx_, holder)) continue;
     found.insert(id);
   }
   if (found.empty()) {
