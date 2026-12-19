@@ -187,6 +187,13 @@ std::span<const std::string_view> XattrsRemovedBySetattr(int to_set) {
 // sources.
 constexpr absl::Duration kKernelCacheTimeout = absl::InfiniteDuration();
 
+// How often the daemon as a whole may warn that it served something uncached:
+// "at most one such warning per minute for the whole daemon (one limit shared
+// by every case)" (docs/rules/design/error-worse-than-miss.md). A clock
+// decides log volume here, never what is served (AGENTS.md, "What protects
+// the product", item 6).
+constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
+
 // The symbolic name of `err` ("EBUSY"), for log lines.
 std::string ErrnoName(int err) {
   const char *name = strerrorname_np(err);
@@ -731,12 +738,34 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
   // Only an inode the kernel holds a lookup of is recorded: its last FORGET
   // erases the record. A reply that gives the kernel its first lookup comes
   // after this, so the first warning of an inode may be repeated once.
-  if (lookups_.contains(id) && !bad_time_warned_.insert(id).second) return;
+  if (bad_time_warned_.contains(id)) return;
+  // Recorded only once logged: an inode whose warning the daemon's limit held
+  // back is named at a later stat.
+  if (!MayWarnUncached()) return;
+  if (lookups_.contains(id)) bad_time_warned_.insert(id);
   LOG(WARNING) << "inode " << id
                << ": the backing reports a time that is no time (a "
                   "nanosecond field of a second or more): "
                << FormatRawTimes(*reply.raw_times)
                << "; caching nothing of it (a reply carries it as reported)";
+}
+
+bool DirCacheFS::MayWarnUncached() {
+  absl::Time now = ctx_.clock->TimeNow();
+  // A clock set back since the last warning (the real clock is the wall
+  // clock) allows one at once, rather than none until it catches up.
+  if (now >= last_uncached_warning_ &&
+      now - last_uncached_warning_ < kUncachedWarningInterval) {
+    return false;
+  }
+  last_uncached_warning_ = now;
+  return true;
+}
+
+void DirCacheFS::LogUncachedReply(std::string_view op,
+                                  const absl::Status &status) {
+  if (!IsPhase3Failure(status) || !MayWarnUncached()) return;
+  LogPhase3Failure(op, status);
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
@@ -1345,9 +1374,12 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
   // replies the raw times, uncached (design.md, runtime invariant checks).
   ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
   if (!probed.has_value() && !row.times.has_value()) return entry.status();
-  LogPhase3Failure("reply", entry.status());
+  // A time that is no time is warned about first: under the daemon's one
+  // limit (MayWarnUncached) the line that names the inode and its values
+  // goes before the cache's failure to record, which its own lines name.
   ReplyAttr reply = probed.has_value() ? WithStatxLogged(id, row, *probed)
                                        : ReplyAttr{.attr = row};
+  LogUncachedReply("reply", entry.status());
   fuse_entry_param fallback{};
   fallback.ino = static_cast<fuse_ino_t>(id);
   fallback.generation = reply.attr.fuse_gen;
@@ -2796,7 +2828,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   if (!relinked.ok() && !row.times.has_value()) {
     return LinkNotCompleted(src, newparent, newname, relinked.status());
   }
-  LogPhase3Failure("Link", relinked.status());
+  LogUncachedReply("Link", relinked.status());
   ReplyAttr adopted = relinked.ok() ? WithStatxLogged(src, row, *relinked)
                                     : ReplyAttr{.attr = row};
   fuse_entry_param entry{};

@@ -218,6 +218,9 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
 // kernel would keep its old dentries.
 void LogPhase3Failure(std::string_view op, const absl::Status &status);
 
+// Whether LogPhase3Failure logs `status`: a failure, but not NotFound.
+bool IsPhase3Failure(const absl::Status &status);
+
 // One step of a mutation's phase-3 transaction (inside it): a failure is
 // undone alone and logged (LogPhase3Failure), and OK returned. `step` must
 // be atomic: one statement, or one call whose writes run in a Transaction

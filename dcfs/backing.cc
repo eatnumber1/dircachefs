@@ -1446,9 +1446,13 @@ absl::Status RecordPhase3Attrs(Context &ctx, const Mutation &mutation,
   return absl::OkStatus();
 }
 
-void LogPhase3Failure(std::string_view op, const absl::Status &status) {
+bool IsPhase3Failure(const absl::Status &status) {
   // NotFound: the row is gone (invalidated meanwhile); nothing to record.
-  if (status.ok() || absl::IsNotFound(status)) return;
+  return !status.ok() && !absl::IsNotFound(status);
+}
+
+void LogPhase3Failure(std::string_view op, const absl::Status &status) {
+  if (!IsPhase3Failure(status)) return;
   LOG(ERROR) << op << ": the backing change happened, but recording it "
              << "in the cache failed; leaving it unknown: " << status;
 }

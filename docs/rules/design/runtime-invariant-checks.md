@@ -147,8 +147,13 @@ a time is not an error. dcfs logs a WARNING naming the inode, the fields and
 the raw values, once per lookup lifetime of the inode (so a backing that always
 reports one does not log on every stat; the last `FORGET` frees the record,
 and an inode the kernel holds no lookup of is not recorded, so a stat of it
-warns every time). It replies the statx to the request exactly as the backing
-reported it, so dcfs behaves like the backing. It caches nothing from that
+warns every time), and at most one a minute for the whole daemon, the limit
+that [an error is worse than a cache
+miss](/docs/rules/design/error-worse-than-miss.md) sets
+(`DirCacheFS::MayWarnUncached`; an inode's warning that limit held back is
+not recorded, so a later stat names it). It replies the statx to the request
+exactly as the backing reported it, so dcfs behaves like the backing. It
+caches nothing from that
 statx: the row keeps its identity and handle, its attributes go unknown, and
 nothing is clamped; a row that a statx would insert holds no times, NULL, and
 is unknown. And it gives the reply an attribute timeout of 0, so the kernel

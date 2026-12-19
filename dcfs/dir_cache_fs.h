@@ -563,8 +563,21 @@ class DirCacheFS : private Bookkeeping {
   // Warns when `reply` carries raw_times (a statx time that is no time),
   // naming the inode, the fields and the raw values: once per lookup
   // lifetime of the inode (bad_time_warned_), and at every stat of an inode
-  // the kernel holds no lookup of, which is not recorded.
+  // the kernel holds no lookup of, which is not recorded; and never more
+  // than the daemon's limit allows (MayWarnUncached).
   void LogBadTimes(InodeId id, const ReplyAttr &reply);
+
+  // LogPhase3Failure of `status`, for a reply made from what dcfs could not
+  // record (EntryAfterPhase2's fallback, a relink's), under the daemon's
+  // limit (MayWarnUncached): a failing cache logs no line per request. At
+  // ERROR, not WARNING: the cache failed (docs/rules/design/
+  // error-worse-than-miss.md).
+  void LogUncachedReply(std::string_view op, const absl::Status &status);
+
+  // Whether a warning that dcfs served something uncached may be logged now,
+  // by the one limit for the whole daemon (kUncachedWarningInterval, by
+  // Context::clock); true counts it as logged.
+  bool MayWarnUncached();
 
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
@@ -1220,6 +1233,9 @@ class DirCacheFS : private Bookkeeping {
   // records only an inode the kernel holds a lookup of, and its last FORGET
   // erases it, which bounds the set by the live inodes.
   absl::flat_hash_set<InodeId> bad_time_warned_;
+
+  // When MayWarnUncached last allowed a warning; none yet at first.
+  absl::Time last_uncached_warning_ = absl::InfinitePast();
 };
 
 }  // namespace dcfs
