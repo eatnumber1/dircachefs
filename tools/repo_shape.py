@@ -174,10 +174,10 @@ Each function takes the root of a source tree and returns a list of problems
 - approved_settings: every setting the shipped binaries can read (an
   ABSL_FLAG definition, a getenv or secure_getenv, a `dcfs.` mount option
   the option parser of dcfs/ takes) in the C and C++ sources
-  //dcfs:shipped_sources lists (the sources of //dcfs:main and
-  //dcfs:main_static and of everything they depend on, Abseil and libfuse
-  among them) has a row in tools/approved_settings.txt, and every row is a
-  setting still read (docs/rules/design/knobless.md). It needs the
+  //dcfs:shipped_sources lists (the sources of //dcfs:main and of
+  everything it depends on, Abseil and libfuse among them) has a row in
+  tools/approved_settings.txt, and every row is a setting still read
+  (docs/rules/design/knobless.md). It needs the
   manifest, so it is not in CHECKS: //tools:repo_shape_test runs it, and
   the command line with --shipped-sources;
 - fds_never_paths: a shipped source calls a wrapper of dcfs/syscalls.h or
@@ -3206,7 +3206,7 @@ def approved_settings(root, sources):
     option row is dcfs.fuse_opt itself), a file dcfs reads, a flag defined
     other than by ABSL_FLAG or as a FLAGS_ global, a name a
     wrapper's caller passes other than as a literal, and the C library
-    linked into //dcfs:main_static, which is not among the sources: glibc
+    linked into //dcfs:main, which is not among the sources: glibc
     reads GLIBC_TUNABLES, the MALLOC_ variables, TZ, LOCPATH, the LC_ and
     LD_ variables and others itself. A row listed twice is reported. A
     read of a computed name under dcfs/ is refused whatever the list says:

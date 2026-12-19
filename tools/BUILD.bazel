@@ -288,19 +288,18 @@ py_test(
 BANNED_SYMBOLS_COMPATIBLE = select({
     "//test/qemu:asan_build": ["@platforms//:incompatible"],
     "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
-    # An instrumented main_static is not the shipped binary, and the profile
+    # An instrumented main is not the shipped binary, and the profile
     # runtime may bring banned names of its own.
     "//test/qemu:coverage_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
 
-# Every compiled object linked into //dcfs:main_static, with its origin
+# Every compiled object linked into the shipped //dcfs:main, with its origin
 # (tools/first_party_objects.bzl), so a banned symbol is attributed to the
 # library or the first-party file that references it.
 linked_objects(
-    name = "main_static_objects",
-    testonly = True,
-    binaries = ["//dcfs:main_static"],
+    name = "main_objects",
+    binaries = ["//dcfs:main"],
 )
 
 # Known-bad input for the self-check: references realpath(3).
@@ -320,8 +319,8 @@ py_library(
     imports = ["."],
 )
 
-# The gate: fails when //dcfs:main_static, or a library it links, references
-# a symbol in banned_symbols.txt that no `allow` line covers. The
+# The gate: fails when the shipped //dcfs:main, or a library it links,
+# references a symbol in banned_symbols.txt that no `allow` line covers. The
 # pinned clang's llvm-nm (step 7.1), shipped as data.
 #
 # The allow lines in banned_symbols.txt describe the shipped binary in a
@@ -338,48 +337,19 @@ py_test(
         "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
         "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
         "deny_list=$(location banned_symbols.txt)",
-        "objects=$(location :main_static_objects)",
-        "binary=$(location //dcfs:main_static)",
+        "objects=$(location :main_objects)",
+        "binary=$(location //dcfs:main)",
     ],
     data = [
         "banned_symbols.txt",
-        ":main_static_objects",
-        "//dcfs:main_static",
+        ":main_objects",
+        "//dcfs:main",
         "@dcfs_llvm//:bin/llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
         "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [":banned_symbols_lib"],
-)
-
-# F1627: the shipped //dcfs:main links glibc dynamically and nothing else
-# dynamically, and its highest GLIBC_ symbol version is the floor the README
-# states (kGlibcFloor in shipped_glibc_test.cc). Read with the pinned
-# llvm-readelf.
-cc_test(
-    name = "shipped_glibc_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["shipped_glibc_test.cc"],
-    data = [
-        "//dcfs:main",
-        "@dcfs_llvm//:bin/llvm-readelf",
-        "@dcfs_llvm//:runtime_libs",
-    ],
-    env = {
-        "BINARY": "$(rootpath //dcfs:main)",
-        "READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":command_runner",
-        ":process_runner",
-        ":test_environment",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
 )
 
 # Self-check of the gate (26.1): the same checker and the real deny list over
@@ -569,6 +539,37 @@ py_test(
     ],
     deps = [":gpl_link_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# F1627: every shipped binary (SHIPPED_BINARIES) names libc.so.6 and only
+# glibc's libraries dynamically, and the shipped //dcfs:main's highest GLIBC_
+# symbol version is the floor the README states (kGlibcFloor in
+# shipped_glibc_test.cc). Read with the pinned llvm-readelf. Like
+# banned_symbols_test it is about the unsanitized shipped binaries, which a
+# sanitizer or coverage build is not.
+cc_test(
+    name = "shipped_glibc_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["shipped_glibc_test.cc"],
+    data = [
+        "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:runtime_libs",
+    ] + SHIPPED_BINARIES,
+    env = {
+        "BINARIES": " ".join(["$(rootpath %s)" % b for b in SHIPPED_BINARIES]),
+        "BINARY": "$(rootpath //dcfs:main)",
+        "READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+    },
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # ---- Step 26.7: who may depend on the backing-reaching syscalls ---------
@@ -1943,7 +1944,7 @@ host_sh_test(
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
-# builds //dcfs:main, //dcfs:main_static and //man:dcfs.8 in two output bases
+# builds the shipped //dcfs:main and //man:dcfs.8 in two output bases
 # and compares them with repro_compare.py. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet

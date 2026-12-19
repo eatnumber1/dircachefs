@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Golden of the external repositories in the shipped binaries (step 26.9).
 
-//dcfs:linked_deps (a genquery over deps(//dcfs:main) + deps(//dcfs:main_static),
+//dcfs:linked_deps (a genquery over deps(//dcfs:main),
 also what //tools/sbom:sbom_test reads) is reduced to canonical repository
 names, minus the repositories that contribute no code, and compared with
 dcfs/shipped_deps.txt, one name per line.

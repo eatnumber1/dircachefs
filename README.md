@@ -172,7 +172,7 @@ bazel build //dcfs:main           # the daemon
 
 The daemon is `bazel-bin/dcfs/main`: glibc linked dynamically, everything
 else (libc++, Abseil, SQLite, libfuse) static. It runs on a host with
-**Linux 6.12 or later** and **glibc 2.38 or later** (`GLIBC_FLOOR` in
+**Linux 6.12 or later** and **glibc 2.38 or later** (`kGlibcFloor` in
 `tools/shipped_glibc_test.cc`, which measures the binary's highest required
 `GLIBC_` symbol version and its dynamic dependencies: glibc's `libc.so.6`,
 `libm.so.6` and the loader, nothing else). A host with an older glibc, or
@@ -1206,16 +1206,15 @@ unfixed code, then the fix makes it pass.
 
 ### Reproducible build
 
-`bazel run //tools:reproducible_build` builds `//dcfs:main`,
-`//dcfs:main_static` and `//man:dcfs.8` from two copies of the repository at
-different paths, in two Bazel output bases (one with its own repository
-contents cache) and without a disk cache, and fails unless the outputs are
-byte-identical (it prints the strings that differ). CI runs it as the
-`reproducible` job. The binaries link a pinned glibc and Linux headers (the
-Debian sysroot of `@dcfs_llvm`, step 7.1b) and the compiler runs on pinned
-libraries; the host's glibc, which runs clang and lld, is what is left of the
-host, so the comparison should hold across hosts as well (only one host has
-been measured).
+`bazel run //tools:reproducible_build` builds the shipped `//dcfs:main` and
+`//man:dcfs.8` from two copies of the repository at different paths, in two
+Bazel output bases (one with its own repository contents cache) and without a
+disk cache, and fails unless the outputs are byte-identical (it prints the
+strings that differ). CI runs it as the `reproducible` job. The binary builds
+against a pinned glibc and Linux headers (the Debian sysroot of `@dcfs_llvm`,
+step 7.1b) and the compiler runs on pinned libraries; the host's glibc, which
+runs clang and lld, is what is left of the host, so the comparison should hold
+across hosts as well (only one host has been measured).
 They are identical with nothing special: the
 toolchain redacts `__DATE__`/`__TIME__`, compiles with paths relative to the
 execroot, and the man page carries no date.
@@ -1351,7 +1350,7 @@ than another shard; neither is done until a `cold` run measures the shards.
   the cold path. Measured on this 4-core machine at load 18 (2026-10-07):
   fetching every repository with empty caches took 24 minutes (2.4 GB
   downloaded, 13 GB extracted, the LLVM tarball being 1.9 GB of it), our C++
-  build about 20 minutes, a `//dcfs:main_static` build alone 6 to 10; the
+  build about 20 minutes, a `//dcfs:main` build alone 6 to 10; the
   limits in `ci.yml` are twice those estimates, with the estimate and its
   date beside each. `workflow_dispatch` has a `cold` input: with it every
   job restores and saves no cache, to run the cold path on purpose (the
@@ -1415,7 +1414,7 @@ Mondays, so new advisories reach unchanged pins) scans with the pinned
 **ship** gates the job; everything else is scanned for information.
 
 **Gated: the shipped dependencies**, the external repositories of the Bazel
-dependency graph of `//dcfs:main` and `//dcfs:main_static`
+dependency graph of `//dcfs:main`
 (`//dcfs:linked_deps`; `bazel test //tools/sbom:sbom_test` fails when a
 linked repository has no entry in `tools/sbom/pins.json` or a test-only one
 is linked): abseil-cpp, gloop (a dependency of abseil-cpp), SQLite, libfuse,
@@ -1424,14 +1423,10 @@ its release tag (`sbom.py verify-commits`, run by the job, checks the tag
 still points at that commit). The binaries also contain the pinned
 toolchain's static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's
 builtins from llvm-project 22.1.8), listed under `toolchain_runtime` in
-`pins.json`, and glibc, linked statically from the toolchain's Debian sysroot
-(`libc6-dev`, under `shipped_debs`): OSV matches it by Debian package, so the
-job also scans `shipped-debs.cdx.json`, and that scan gates too. The
-sysroot's glibc is Debian 13's (trixie, 2.41-12+deb13u6, step 7.1c); OSV holds
-24 records against it, none fixed in trixie (10 are fixed in Debian 14 only,
-14 in no release), and `osv-scanner.toml` ignores each with a reason and an
-expiry 90 days out (2027-01-06; 2027-03-10 for the three of 2026-12-10),
-so a new record fails the job. The job
+`pins.json`. glibc is not among them: the binary links the installing host's
+glibc dynamically (F1627), so it is a requirement on the host, not a shipped
+component, and no Debian package is in the shipped SBOM or scanned as shipped
+(the sysroot's packages only build and test dcfs). The job
 fails on any finding in the git-commit scan that `osv-scanner.toml` does not
 ignore; an ignore needs a reason and an expiry date, and an expired or
 unexplained ignore fails the job. A self-check step scans a deliberately old
@@ -1467,7 +1462,6 @@ libfuse 3.18.2, the pinned one, is not. What OSV holds per project:
 | gloop 20260708.rc1 | git commit | none (the repository is new; the scan matches when an advisory appears) |
 | liburing 2.14 | git commit | none for `axboe/liburing` |
 | numactl 2.0.19 | git commit | none for `numactl/numactl` |
-| glibc 2.41-12+deb13u6 (static, from the sysroot) | Debian package `glibc`, release trixie | the Debian tracker's advisories, fixed ones by the `+deb13uN` revision (24 today, all ignored with expiries) |
 
 Not covered, by construction: a vulnerability OSV does not hold with a `GIT`
 range (the scan reports what OSV holds; nothing is checked against NVD or
@@ -2179,6 +2173,6 @@ its own license, and two test files of ours are not PolyForm alone:
 `test/qemu/cost_bpf.h`, which it shares with its loader, is
 `MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0` (docs/licenses.md). dcfs links
 third-party libraries (Abseil, SQLite, libfuse, liburing, libnuma, the C++
-runtime and, in the fully static build, glibc), some of them LGPL-2.1; what
+runtime; glibc is the host's, linked dynamically), some of them LGPL-2.1; what
 each one is, under which licence, and what shipping a binary would oblige is
 in [`docs/licenses.md`](docs/licenses.md).

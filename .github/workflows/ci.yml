@@ -581,7 +581,7 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
   reproducible:
-    # Step 26.12: two builds of main_static and dcfs.8 from two copies of the
+    # Step 26.12: two builds of main (the shipped binary) and dcfs.8 from two copies of the
     # repository at different paths, in two output bases, with no disk cache,
     # must be byte-identical (tools/reproducible_build.sh). Two cold builds, so
     # only the repository cache helps.
@@ -1394,25 +1394,8 @@ jobs:
             --no-ignore
             -r
             osv/shipped-git
-      - name: Scan the shipped Debian packages (gates)
-        # glibc, linked statically from the toolchain's sysroot (Debian 13,
-        # trixie, 2.41-12+deb13u6 since step 7.1c): OSV matches Debian
-        # packages by name and version, not by commit. Trixie has no fix for
-        # the 24 records OSV holds against it today (none fixed in trixie, 10
-        # fixed only in forky, 14 fixed nowhere); osv-scanner.toml ignores each
-        # with a reason and a 90-day expiry, so a new record, or an expired
-        # ignore, fails the job (docs/plan/notes/osv-scan-2026-10-07.txt has
-        # the bookworm scan this replaced).
-        uses: google/osv-scanner-action/osv-scanner-action@a345acffa64b0eaede81a3d9aae6141214d9c8fc # v2.6.0
-        with:
-          scan-args: |-
-            scan
-            source
-            --config=osv-scanner.toml
-            -L
-            osv/shipped-debs.cdx.json
-      # Step 26.28: the same two scans once more as JSON, for the badge. The
-      # human-readable scans above are the gates; these never fail the job
+      # Step 26.28: the same scan once more as JSON, for the badge. The
+      # human-readable scan above is the gate; this never fails the job
       # (continue-on-error), and the badge step reports a missing file.
       - name: Scan the shipped dependencies as JSON (badge)
         id: json-git
@@ -1432,22 +1415,6 @@ jobs:
             --output-file
             osv/shipped-git.json
             osv/shipped-git
-      - name: Scan the shipped Debian packages as JSON (badge)
-        id: json-debs
-        continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@a345acffa64b0eaede81a3d9aae6141214d9c8fc # v2.6.0
-        with:
-          fail-on-vuln: false
-          scan-args: |-
-            scan
-            source
-            --config=osv-scanner.toml
-            --format
-            json
-            --output-file
-            osv/shipped-debs.json
-            -L
-            osv/shipped-debs.cdx.json
       - name: Badge (OSV, step 26.28)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() }}
@@ -1455,7 +1422,6 @@ jobs:
           mkdir -p badges
           python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- osv \
             --input "$PWD/osv/shipped-git.json" \
-            --input "$PWD/osv/shipped-debs.json" \
             --config "$PWD/osv-scanner.toml" \
             --out "$PWD/badges/osv.json"
       - name: Upload the OSV badge

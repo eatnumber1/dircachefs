@@ -67,7 +67,8 @@ build --linkopt -Wl,--fatal-warnings
 build --per_file_copt=liburing[+]/@-Wno-unused-parameter
 build --per_file_copt=google_benchmark[+]/@-Wno-thread-safety-analysis
 
-# Link statically everywhere: the daemon ships fully static in an initramfs.
+# Link statically everywhere (glibc stays dynamic in the shipped daemon, F1627;
+# the testonly main_static in the QEMU initramfs is fully static).
 # This also keeps Bazel from building a useless .so for every cc_binary's
 # first-party libraries under `//...`. The BCR libfuse shared library does not
 # link anyway (it never did, under ld.gold or lld 22): the overlay omits

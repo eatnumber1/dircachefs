@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The banned-symbols gate over //dcfs:main_static (plan step 26.8)."""
+"""The banned-symbols gate over the shipped //dcfs:main (plan step 26.8)."""
 
 import sys
 import unittest

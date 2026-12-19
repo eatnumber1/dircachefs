@@ -433,7 +433,7 @@ as for the rootfs, with `trixie_*_packages.lock` for the named packages'
 versions) fail when MODULE.bazel.lock and a lock differ.
 
 `tools/sbom` reads the union with `debs.lock` (`:sbom_debs`: 243 `.deb`s;
-the sysroot's libc6-dev is reported once, as shipped; the three
+the three
 sets hold 222, 116 of them also in the rootfs), so each is an SBOM entry
 under its source package. A package with no row in
 `tools/sbom/debian_sources.tsv` fails `//tools/sbom:sbom_test`. After a

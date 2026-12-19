@@ -1,4 +1,5 @@
-# External repositories linked into the shipped binary (//dcfs:main), canonical names, one per line. Compared by
+# External repositories linked into the shipped binary (//dcfs:main),
+# canonical names, one per line. Compared by
 # //tools:shipped_deps_test with //dcfs:linked_deps; a new dependency in the
 # shipped binary is a deliberate edit of this file (and of
 # tools/sbom/pins.json, which //tools/sbom:sbom_test checks).

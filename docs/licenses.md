@@ -17,8 +17,7 @@ own files' headers honest is `tools/repo_shape.py` (`spdx_licenses`, with
 How it was made: licences are read from the pinned archives in the Bazel
 output base (`$(bazel info output_base)/external/<repo>/`), from the
 dependency graph (`bazel mod graph`), from the link actions (`bazel aquery
-'mnemonic("CppLink", //dcfs:main) union mnemonic("CppLink",
-//dcfs:main_static)'`), from the
+'mnemonic("CppLink", //dcfs:main)'`), from the
 `copyright` files inside the pinned `.deb`s, from the kernel tree for the
 UAPI headers, and from upstream files at the pinned tag or commit for the
 LLVM runtimes and the CI actions. Where a licence could not be read from a
@@ -63,7 +62,8 @@ the wording quoted.
 
 `.bazelrc` sets `build --dynamic_mode=off`, so every library below is linked
 as objects into the executable. `bazel aquery` of the two `CppLink` actions
-shows, for both `//dcfs:main` and `//dcfs:main_static`:
+shows, for `//dcfs:main`, the one shipped binary (F1627), and for the
+`testonly` `//dcfs:main_static` that the QEMU initramfs uses:
 
 - Object files, not shared libraries: about 150 abseil `.pic.o`, the 17 or 18
   `libfuse+/_objs/libfuse/*.pic.o` (`lib/` and `lib/modules/iconv`, `subdir`;
@@ -78,12 +78,12 @@ shows, for both `//dcfs:main` and `//dcfs:main_static`:
   -lpthread -ldl`, no `-static`), so at run time it uses the host's glibc and
   none is in the file. `main_static` adds `-static` (the target has
   `features = ["fully_static_link"]`) and takes glibc 2.41's `libc.a` and crt
-  files from the Debian sysroot, so its file contains glibc. The README's
-  install line installs `main_static`.
+  files from the Debian sysroot, so its file contains glibc. It is `testonly`
+  and not shipped (F1627); the README's install line installs `main`.
 
-So a distributed `main_static` contains LGPL-2.1 code (libfuse, libnuma,
-glibc) in a static link; a distributed `main` contains LGPL-2.1 code (libfuse,
-libnuma) in a static link and uses the host's glibc dynamically.
+So `main_static`, which is not distributed, contains LGPL-2.1 code (libfuse,
+libnuma, glibc) in a static link; a distributed `main` contains LGPL-2.1 code
+(libfuse, libnuma) in a static link and uses the host's glibc dynamically.
 
 ## Inventory
 
@@ -97,7 +97,7 @@ libnuma) in a static link and uses the host's glibc dynamically.
 | libfuse | 3.18.2 | `lib/`, `include/`: LGPL-2.1 (`LGPL2.txt` is "Version 2.1"; headers say "GNU LGPLv2" with no "or later", so read as `LGPL-2.1-only`); `test/test_signals.c`: LGPL-2.0-only (its header says "GNU LGPLv2" with no "or later"); everything else GPL-2.0-only; `include/fuse_kernel.h`: `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause` | `external/libfuse+/LICENSE`: "All files in the include/ directory. All files in the lib/ directory ... may be used under the terms of the GNU Lesser General Public License, version 2.1 ... All other files may be used only under the terms of the GNU General Public License, version 2"; `lib/util.c` has no header of its own and falls under that rule | `lib/` only; `util/` (fusermount3, mount.fuse3: GPL) is not linked |
 | liburing | 2.14 | MIT or LGPL-2.1 (dual); the linked sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT` | `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT, see COPYING and LICENSE, except for a header coming from the kernel which is dual licensed GPL with a Linux-syscall-note exception and MIT"; `LICENSE` is the MIT text, "Copyright 2020 Jens Axboe" | five objects; dcfs elects MIT |
 | numactl (libnuma) | 2.0.19.bcr.1 | libnuma LGPL-2.1-only; the tools and demos GPL-2.0 | `external/numactl+/README.md`: "`numactl` and the demo programs are under the GNU General Public License, v.2. `libnuma` is under the GNU Lesser General Public License, v2.1"; `libnuma.c`: "... GNU Lesser General Public License as published by the Free Software Foundation; version 2.1." | six `libnuma` objects; no tool is linked |
-| glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | statically (`libc.a`) in `main_static` and five other fully static shipped binaries, tools and probes, which `tools/licenses_violations.txt` lists |
+| glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc, not in the file); statically (`libc.a`) only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |
 | LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; compiler-rt and libunwind also carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice) | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". **The release tarball carries no LICENSE.TXT** (searched the extracted tree); the text is only upstream | static archives in both binaries |
 | Linux UAPI headers (`linux-libc-dev` 6.12.107-1 of the sysroot) | 6.12.107 | `GPL-2.0 WITH Linux-syscall-note` | `sysroot/usr/include/linux/fs.h` line 1; its `copyright`: "Files: * ... License: GPL-2" | compile-time headers only; the syscall note exists for programs that include them |
 
@@ -466,8 +466,8 @@ one its binary packages ship, so no binary of the 105 is read apart.
 
 ## Obligations if a dcfs binary is shipped
 
-What each linked component asks for in a distributed `main_static` (and, where
-noted, `main`). This is a reading of the licence texts, not legal advice.
+What each linked component asks for in a distributed `main` (the one shipped
+binary, F1627). This is a reading of the licence texts, not legal advice.
 
 | Component | Obligation |
 |---|---|
@@ -475,8 +475,8 @@ noted, `main`). This is a reading of the licence texts, not legal advice.
 | LLVM runtimes (Apache-2.0 WITH LLVM-exception) | The exception lets the embedded portions be redistributed in object form without Apache sections 4(a), 4(b) and 4(d) (the licence copy, the change notice, the NOTICE carry); nothing is owed for a binary. Redistributing the source would need the licence text, which is not in the tarball and has to come from the upstream tag. |
 | SQLite (public domain) | None. |
 | liburing (MIT elected) | Keep the copyright and permission notice "in all copies or substantial portions of the Software": ship the MIT text with the binary. Electing MIT leaves LGPL-2.1 out of liburing. |
-| libfuse `lib/`, libnuma (LGPL-2.1) | Linked statically in `main` and `main_static`. LGPL-2.1 section 6 lets a combined work be distributed under terms of our choice provided recipients can modify the library and relink: ship the complete corresponding source of the work or the object files, with the licence text and a notice that the library is used. dcfs's own source is under PolyForm Noncommercial 1.0.0 and the build is a pinned Bazel build, so a recipient can rebuild with a modified libfuse through `--override_module=libfuse=<dir>`; that recipe has not been exercised. |
-| glibc (LGPL-2.1+, static in `main_static` and the other binaries `tools/licenses_violations.txt` lists) | The same section 6 terms for a static glibc: the heaviest obligation here. `main` avoids it (the host's glibc is used dynamically). Relinking against a modified glibc needs a rebuilt `libc6-dev` in `sysroot_debs`. |
+| libfuse `lib/`, libnuma (LGPL-2.1) | Linked statically in `main`. LGPL-2.1 section 6 lets a combined work be distributed under terms of our choice provided recipients can modify the library and relink: ship the complete corresponding source of the work or the object files, with the licence text and a notice that the library is used. dcfs's own source is under PolyForm Noncommercial 1.0.0 and the build is a pinned Bazel build, so a recipient can rebuild with a modified libfuse through `--override_module=libfuse=<dir>`; that recipe has not been exercised. |
+| glibc (LGPL-2.1+, dynamic) | Not in the binary: `main` links the installing host's glibc dynamically (F1627), and the host's package carries the glibc obligations. dcfs needs glibc 2.38 or later on the host (`kGlibcFloor` in `tools/shipped_glibc_test.cc`). The static glibc of the `testonly` builds is never distributed. |
 | Linux UAPI headers | None for the binary: the Linux-syscall-note exempts programs that use the headers. |
 | Everything in sections 2-5 | Not in the binary. Source or notice duties arise only if the tool, image or archive itself is redistributed (the cache question). |
 

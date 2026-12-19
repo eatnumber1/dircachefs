@@ -447,7 +447,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 [`tools/banned_symbols.txt`](../tools/banned_symbols.txt) is a deny list of
 **69 `ban` lines** and **81 `allow` lines**, each with the rule it enforces.
 `//tools:banned_symbols_test` (`small`) reads the linked, shipped binary
-(`//dcfs:main_static`), uses `nm` and `objdump` from the pinned LLVM, and
+(`//dcfs:main`), uses `nm` and `objdump` from the pinned LLVM, and
 fails if
 
 - an object linked into the binary references a banned symbol, unless an
@@ -483,9 +483,9 @@ rule behind them:
   functions they cover (`via`); a function of ours that references it is
   still a violation.
 
-The `allow` lines are the visible exceptions: 17 have the origin `<runtime>`
+The `allow` lines are the visible exceptions: 13 have the origin `<runtime>`
 (symbols that glibc or libc++ pulls in by itself, which no scanned object
-references), and the other 64 name the objects or functions that may reference
+references), and the other 68 name the objects or functions that may reference
 a symbol (for example, the `__assert_fail` that Abseil's headers put into
 every object). The self-check (`//tools:banned_symbols_self_check_test`)
 links a fixture (`tools/banned_symbols_fixture.cc`) that references five of
@@ -615,13 +615,13 @@ Short, because it is largely infrastructure.
   `toolchain_hermetic_test` and their self-checks verify there is no host
   compiler, libc or header in the build. The host still provides a glibc able
   to run clang, bash, and a few utilities (`docs/plan/README.md`, step 7.1b).
-- **Reproducible builds.** CI job `reproducible` builds `main_static` and the
+- **Reproducible builds.** CI job `reproducible` builds `main` and the
   man page twice, from two copies of the repository at different paths, in two
   output bases with no disk cache, and requires byte-identical results
   (`tools/reproducible_build.sh`, `tools/repro_compare.py`,
   `//tools:repro_compare_self_check_test`; step 26.12).
 - **What the daemon links is a golden.** `//dcfs:linked_deps` writes the
-  external repositories behind `//dcfs:main` and `//dcfs:main_static`;
+  external repositories behind `//dcfs:main`;
   `//tools:shipped_deps_test` compares them with `dcfs/shipped_deps.txt`, and
   `//tools/sbom:sbom_test` checks the SBOM against the same list. Adding a
   linked dependency is thus a reviewed edit.

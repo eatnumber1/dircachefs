@@ -7,9 +7,9 @@
 #
 #   bazel run //tools:reproducible_build [-- <bazel build flags>]
 #
-# The outputs are //dcfs:main, //dcfs:main_static (the SBOM calls them the
-# shipped binaries) and //man:dcfs.8. Since step 7.1b the binaries link a
-# pinned glibc and Linux headers (the Debian sysroot of @dcfs_llvm) and the
+# The outputs are //dcfs:main (the shipped binary, F1627) and //man:dcfs.8.
+# Since step 7.1b the binary builds against a pinned glibc and Linux headers
+# (the Debian sysroot of @dcfs_llvm) and the
 # compiler runs on pinned libraries; what is left of the host is its glibc,
 # which runs clang and lld (their ELF interpreter), so the comparison should
 # hold across hosts that run them alike (only the same host has been
@@ -45,8 +45,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-targets=(//dcfs:main //dcfs:main_static //man:dcfs.8)
-outputs=(dcfs/main dcfs/main_static man/dcfs.8)
+targets=(//dcfs:main //man:dcfs.8)
+outputs=(dcfs/main man/dcfs.8)
 
 for x in a b; do
 	[ -d "$tmp/out_$x" ] && continue

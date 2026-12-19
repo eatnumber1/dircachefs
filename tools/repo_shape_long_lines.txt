@@ -191,7 +191,7 @@ tools/noisy_report_test.py 1
 tools/repro_compare.py 4
 tools/repro_compare_self_check_test.py 1
 tools/reproducible_build.sh 1
-tools/sbom/sbom.py 2
+tools/sbom/sbom.py 1
 tools/sbom/sbom_test.py 6
 tools/style_checks.bzl 6
 tools/style_fix.py 2

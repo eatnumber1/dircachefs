@@ -1093,7 +1093,7 @@ instead of CPU time. Neither is built.
   host but glibc's runtime (`//tools:toolchain_hermetic_test` and its
   self-check).
 - **Reproducible builds.** `bazel run //tools:reproducible_build` (CI job
-  `reproducible`) builds `//dcfs:main`, `//dcfs:main_static` and the man page
+  `reproducible`) builds the shipped `//dcfs:main` and the man page
   from two copies of the repository in two output bases with no disk cache and
   fails unless the outputs are byte-identical. Only one host has been measured.
 - **Vulnerability scanning.** CI job `osv` (weekly, and on every push)

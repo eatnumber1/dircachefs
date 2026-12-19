@@ -47,6 +47,6 @@ can."
   command-line argument in the sources of the shipped binaries and of
   everything they depend on. It does not see a file dcfs reads, a libfuse
   option passed through `dcfs.fuse_opt`, the C library linked into
-  `main_static` (glibc reads GLIBC_TUNABLES, the MALLOC_ variables, TZ and
+  `main` (glibc reads GLIBC_TUNABLES, the MALLOC_ variables, TZ and
   others itself; its sources are not among those scanned) or a setting read
   any other way; the correctness review (`dcfs-reviewer`) does.

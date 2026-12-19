@@ -66,8 +66,8 @@ There is no package. dcfs is built from source with Bazel and copied into
 place by hand (README "Building"). On a build machine with the repository:
 
 ```bash
-bazel build //dcfs:main_static //man:dcfs.8
-sudo install -m 0755 bazel-bin/dcfs/main_static /usr/local/bin/dcfs
+bazel build //dcfs:main //man:dcfs.8
+sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse.dcfs
@@ -75,12 +75,14 @@ sudo ln -s /usr/local/bin/dcfs /sbin/fsck.dcfs
 sudo install -m 0644 bazel-bin/man/dcfs.8 /usr/local/share/man/man8/
 ```
 
-`main_static` is the one to carry to another machine. The links are the
+`main` is the one to carry to another machine: it links glibc dynamically,
+so the target needs glibc 2.38 or later and Linux 6.12 or later (README
+"Building"). The links are the
 names `mount`, systemd and `fsck` look for; `umount.fuse.dcfs` makes
 "unmounted" mean "the daemon has stopped". The README also lists an
 optional `/sbin/umount.fuse` link: skip it if the machine has its own.
 The Bazel build needs the host packages of README "Host requirements".
-Not tested as a sequence on Ubuntu 24.04. `TEST` runs the static build
+Not tested as a sequence on Ubuntu 24.04. `TEST` runs the test-only static build
 with these links in the guest image.
 
 Then make the cache directory on the OS disk:
@@ -413,7 +415,7 @@ unless it recurs; then find why the machine loses power.
 ## 9. Upgrades
 
 ```bash
-sudo install -m 0755 bazel-bin/dcfs/main_static /usr/local/bin/dcfs.new
+sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs.new
 sudo mv /usr/local/bin/dcfs.new /usr/local/bin/dcfs
 ```
 

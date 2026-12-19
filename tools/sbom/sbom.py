@@ -3,12 +3,10 @@
 
 OSV-Scanner does not read MODULE.bazel.lock, so the pins are written out as
 CycloneDX SBOMs: shipped.cdx.json (what the dcfs binaries link; gates the
-`osv` CI job), shipped-debs.cdx.json (the Debian packages in it, which OSV
-matches by package, not by commit) and testonly.cdx.json (everything else;
-informational).
+`osv` CI job) and testonly.cdx.json (everything else; informational).
 
 The shipped set is the external repositories of the Bazel dependency graph
-of //dcfs:main and //dcfs:main_static (//dcfs:linked_deps); each is a Bazel
+of //dcfs:main (//dcfs:linked_deps), the one binary that ships; each is a Bazel
 module whose resolved version (MODULE.bazel.lock) and upstream git commit
 are recorded in pins.json. OSV matches C/C++ projects by git commit only, and
 the CLI takes commits only from git roots, so `git-roots` writes a detached
@@ -246,8 +244,6 @@ def write_git_roots(sbom, out_dir):
     roots = []
     for c in sbom["components"]:
         props = {p["name"]: p["value"] for p in c.get("properties", [])}
-        if props.get("dcfs:purl-type") == "deb":
-            continue  # scanned from the SBOM itself (shipped-debs.cdx.json)
         commit = props.get("dcfs:commit")
         if not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise SbomError(f"{c['name']}: no dcfs:commit to write a git root for")
@@ -291,8 +287,7 @@ def verify_commits(shipped_pins, ls_remote=_git_ls_remote):
     return problems
 
 
-def deb_component(binary, source, full, source_version, distro,
-                  scope="testonly"):
+def deb_component(binary, source, full, source_version, distro):
     """The SBOM entry of a Debian package. OSV's Debian advisories are per
     source package, so the entry is the source package and its version (the
     tsv column already carries the source's own epoch, or the binary's when
@@ -304,8 +299,6 @@ def deb_component(binary, source, full, source_version, distro,
         {"name": "dcfs:osv-matchable", "value": "true"},
         {"name": "dcfs:purl-type", "value": "deb"},
     ]
-    if scope == "shipped":
-        props.append({"name": "dcfs:scope", "value": "shipped"})
     return {
         "type": "library",
         "name": source,
@@ -392,28 +385,13 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
     add("bazelisk", parse_bazelisk(prepare_sh), pins["script"]["bazelisk"]["purl"],
         "script:bazelisk", "tool", False)
 
+    # No Debian package is shipped (F1627): glibc, the one libc the binary
+    # uses, is the installing host's, linked dynamically, and the sysroot's
+    # libc6-dev only builds it. Every Debian package is test-only: the
+    # toolchain's sysroot and runtime libraries and the NFS rootfs.
     toolchain_debs = parse_debs(parse_toolchain_debs(module_text), sources_tsv)
-    # The Debian packages whose files are linked into the binaries (glibc's
-    # libc.a, in libc6-dev, is in main_static) are shipped; the rest of the
-    # toolchain's packages, and the NFS rootfs, are test-only.
-    shipped_debs = pins.get("shipped_debs", {})
-    for binary in sorted(shipped_debs):
-        if not any(d[0] == binary for d in toolchain_debs):
-            raise SbomError(
-                f"pins.json lists {binary} as a shipped Debian package but"
-                " the llvm_distribution call in MODULE.bazel has none; "
-                "fix: delete "
-                "it from shipped_debs in tools/sbom/pins.json; see "
-                "tools/sbom/README.md")
-    shipped_list = [d for d in toolchain_debs if d[0] in shipped_debs]
-    for deb in shipped_list:
-        shipped.append(deb_component(*deb, scope="shipped"))
-    # A package of a lock that is the same .deb as a shipped one (the trixie
-    # sets hold the sysroot's libc6-dev) is reported once, as shipped.
-    for deb in parse_debs(debs_lock, sources_tsv) + [
-            d for d in toolchain_debs if d[0] not in shipped_debs]:
-        if deb not in shipped_list:
-            comps.append(deb_component(*deb))
+    for deb in parse_debs(debs_lock, sources_tsv) + toolchain_debs:
+        comps.append(deb_component(*deb))
 
     # One entry per distinct (purl): binary packages of one source collapse.
     seen, unique = set(), []
@@ -474,7 +452,7 @@ def check_ignores(toml_text, today):
 def main(argv):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("generate", help="write shipped.cdx.json, shipped-debs.cdx.json and testonly.cdx.json")
+    g = sub.add_parser("generate", help="write shipped.cdx.json and testonly.cdx.json")
     g.add_argument("--module", default="MODULE.bazel")
     g.add_argument("--lock", default="MODULE.bazel.lock")
     g.add_argument("--graph", default=None,
@@ -503,10 +481,7 @@ def main(argv):
                          read(a.debian_sources), read(a.prepare_sh),
                          json.loads(read(a.pins)))
             os.makedirs(a.out_dir, exist_ok=True)
-            docs["shipped-debs"] = _doc("dcfs-shipped-debs", [
-                c for c in docs["shipped"]["components"]
-                if c["purl"].startswith("pkg:deb/")])
-            for kind in ("shipped", "testonly", "shipped-debs"):
+            for kind in ("shipped", "testonly"):
                 path = os.path.join(a.out_dir, kind + ".cdx.json")
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(docs[kind], f, indent=2, sort_keys=True)
