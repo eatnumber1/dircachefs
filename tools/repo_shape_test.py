@@ -55,6 +55,13 @@ class RepoShapeTest(unittest.TestCase):
             [], repo_shape.mechanized_labels(ROOT["root"], graph))
 
 
+    def test_no_library_source_defines_main_and_names_a_flag(self):
+        graph = repo_shape.query_graph(ROOT["test_graph"])
+        self.assertTrue(graph)
+        self.assertEqual([], repo_shape.library_defines_main(
+            ROOT["root"], graph))
+
+
 def main():
     rest = []
     for arg in sys.argv[1:]:

@@ -30,6 +30,7 @@
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
+| [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
 | [Python is frozen](/docs/rules/style/freeze-python.md) | `repo_shape:python_frozen` |

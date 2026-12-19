@@ -20,3 +20,7 @@ namespace {
 }
 
 }  // namespace
+
+// The fixture stands for the file of a shipped binary's main, the one file
+// that may define a flag (docs/rules/style/flags-in-main-only.md).
+int main() { return UnapprovedFixtureEnv() ? 1 : 0; }

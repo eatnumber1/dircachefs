@@ -15,7 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include "absl/flags/flag.h"
+#include "absl/flags/commandlineflag.h"
+#include "absl/flags/reflection.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -24,8 +25,6 @@
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-
-ABSL_FLAG(double, test_interval_sec, 5, "stands in for a dcfs flag");
 
 namespace dcfs {
 namespace {
@@ -401,7 +400,7 @@ TEST(ExitStatusTest, UsageAndPermissionRefusalsExitOne) {
   EXPECT_EQ(ExitStatusFor(ParseHelperArgs(Strings{"only-source"}).status()), 1);
   EXPECT_EQ(ExitStatusFor(SplitHelperOptions(Strings{"dcfs.bogus"}).status()),
             1);
-  EXPECT_EQ(ExitStatusFor(ApplyFlagOption("test_interval_sec", "soon")), 1);
+  EXPECT_EQ(ExitStatusFor(ApplyFlagOption("minloglevel", "soon")), 1);
 }
 
 // By origin, not by code: a failed start whose cause is an errno that maps to
@@ -533,15 +532,19 @@ TEST(MountHelperNameTest, BothNamesMountHasIt) {
   EXPECT_FALSE(IsMountHelperName(""));
 }
 
-// The flag options are Abseil flags of the binary (a stand-in is defined
-// here: the real ones are main.cc's).
+// The flag options are Abseil flags of the binary, found by name. The
+// stand-in is Abseil's own `minloglevel` flag: a test file defines no flag
+// (the real ones are main.cc's), and FlagSaver puts the value back.
 TEST(ApplyFlagOptionTest, SetsAKnownFlagAndRefusesABadValue) {
-  EXPECT_THAT(ApplyFlagOption("test_interval_sec", "7"), absl_testing::IsOk());
-  EXPECT_EQ(absl::GetFlag(FLAGS_test_interval_sec), 7);
-  EXPECT_THAT(ApplyFlagOption("test_interval_sec", "soon"),
+  absl::FlagSaver saver;
+  const absl::CommandLineFlag *flag = absl::FindCommandLineFlag("minloglevel");
+  ASSERT_NE(flag, nullptr);
+  EXPECT_THAT(ApplyFlagOption("minloglevel", "2"), absl_testing::IsOk());
+  EXPECT_EQ(flag->CurrentValue(), "2");
+  EXPECT_THAT(ApplyFlagOption("minloglevel", "soon"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.test_interval_sec=soon")));
-  EXPECT_EQ(absl::GetFlag(FLAGS_test_interval_sec), 7);
+                       HasSubstr("dcfs.minloglevel=soon")));
+  EXPECT_EQ(flag->CurrentValue(), "2");
 }
 
 TEST(ApplyFlagOptionTest, AnUnknownFlagIsAnInternalError) {

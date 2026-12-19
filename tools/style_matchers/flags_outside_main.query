@@ -1,0 +1,25 @@
+# docs/style.md 1.2 and docs/rules/style/flags-in-main-only.md (TotW #103, "Flags Are Globals";
+# russ, 2026-10-11): a flag is named only in the source file of a binary's
+# main. Reported: a variable of type absl::Flag<T> (what ABSL_FLAG defines
+# and ABSL_DECLARE_FLAG declares) or flags_internal::RetiredFlag<T> (what
+# ABSL_RETIRED_FLAG defines), a use of one (absl::GetFlag(FLAGS_x),
+# absl::SetFlag(&FLAGS_x, v)) and a call of absl::GetFlag or absl::SetFlag,
+# unless it is written in the main file of a translation unit that defines
+# a function named main, in that main file (a main of an included header
+# does not make the file a program's). A reference parameter of type
+# absl::Flag<T> names no flag: the call that reads it is the finding. So a
+# flag in a library file, in a header (the translation unit's main file is
+# never one), or in a file whose main is in another file is a finding, and so is any flag in a test's own source: its
+# main is gtest_main's. There is no allowlist.
+# What this does not see: a flag read by name (absl::FindCommandLineFlag),
+# a library that has a main and no flag (allowed by design, as gtest_main is;
+# repo_shape.py's library_defines_main refuses one that has a flag too),
+# a flag of Abseil's own that a library reads through a header of Abseil,
+# and a main reached through a macro. A source file that is not compiled
+# into any target is not seen at all.
+let isAFlag hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(matchesName("^::absl::([a-z_0-9]+::)*(Retired)?Flag$"))))))
+let inMainOfAMainTu allOf(isExpansionInMainFile(), hasAncestor(translationUnitDecl(hasDescendant(functionDecl(isMain(), isDefinition(), isExpansionInMainFile())))))
+match varDecl(isAFlag, unless(inMainOfAMainTu), ours).bind("flags_outside_main")
+match declRefExpr(to(varDecl(isAFlag)), unless(inMainOfAMainTu), ours).bind("flags_outside_main")
+match callExpr(callee(functionDecl(hasAnyName("::absl::GetFlag", "::absl::SetFlag"))), unless(inMainOfAMainTu), ours).bind("flags_outside_main")
+match callExpr(callee(unresolvedLookupExpr(hasAnyDeclaration(namedDecl(hasAnyName("::absl::GetFlag", "::absl::SetFlag"))))), unless(inMainOfAMainTu), ours).bind("flags_outside_main")

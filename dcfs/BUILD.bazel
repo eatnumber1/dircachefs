@@ -1687,7 +1687,9 @@ qemu_cc_test(
     deps = [
       ":mount_dcfs",
       ":status",
-      "@absl//absl/flags:flag",
+      "@absl//absl/flags:commandlineflag",
+      "@absl//absl/flags:reflection",
+      "@absl//absl/log:flags",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",

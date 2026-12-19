@@ -649,7 +649,7 @@ py_library(
 # Known-bad input of the approved_settings self-check: an Abseil flag and an
 # environment variable tools/approved_settings.txt does not list, collected
 # the way //dcfs:shipped_sources collects the shipped binaries' sources.
-cc_library(
+cc_binary(
     name = "approved_settings_fixture",
     testonly = True,
     srcs = ["approved_settings_fixture.cc"],

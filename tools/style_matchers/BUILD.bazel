@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:style_checks.bzl", "style_findings")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -36,7 +36,11 @@ cc_library(
             "testonly/*.cc",
             "testonly/*.h",
         ],
-        exclude = ["tidy_*.cc"],
+        exclude = [
+            "tidy_*.cc",
+            "flags_outside_main_good.cc",
+            "flags_outside_main_paths/dcfs/header_main.cc",
+        ],
     ),
     deps = [
         "@absl//absl/algorithm:container",
@@ -53,6 +57,29 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/time",
     ],
+)
+
+# The known-good input that is a program: its main file defines main and a flag
+# (flags_outside_main_good.cc). A cc_library with such a source is refused
+# (repo_shape's library_defines_main), so the program is a binary, which the
+# matchers read as they read the library.
+cc_binary(
+    name = "matcher_fixture_programs",
+    testonly = 1,
+    srcs = ["flags_outside_main_good.cc"],
+    deps = ["@absl//absl/flags:flag"],
+)
+
+# The known-bad input whose main is in a header, a binary of its own so that no
+# target links two mains; testonly/flags_outside_main_entry.h holds the main.
+cc_binary(
+    name = "matcher_fixture_header_main",
+    testonly = 1,
+    srcs = [
+        "flags_outside_main_paths/dcfs/header_main.cc",
+        "testonly/flags_outside_main_entry.h",
+    ],
+    deps = ["@absl//absl/flags:flag"],
 )
 
 # clang-tidy's known-bad and known-good input, for the configuration. The
@@ -72,7 +99,11 @@ cc_library(
 style_findings(
     name = "matcher_findings",
     testonly = True,
-    targets = [":matcher_fixtures"],
+    targets = [
+        ":matcher_fixture_header_main",
+        ":matcher_fixture_programs",
+        ":matcher_fixtures",
+    ],
     tidy = "no",
     visibility = ["//tools:__pkg__"],
 )

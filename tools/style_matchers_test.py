@@ -39,6 +39,18 @@ class StyleMatchersTest(unittest.TestCase):
         if problems:
             self.fail("\n" + "\n".join(problems))
 
+    def test_every_fixture_source_is_analysed(self):
+        """A good fixture only has to have no report, so a fixture that no
+        target compiles passes unseen: each fixture has an output."""
+        analysed = style_checks.analysed_files(ARGS["outputs"])
+        missing = sorted(
+            style_checks.normalize(path) for path in ARGS["sources"]
+            if style_checks.normalize(path) not in analysed)
+        self.assertEqual(
+            [], missing, "no clang-query output for these fixtures; fix: "
+            "make a target of tools/style_matchers/BUILD.bazel compile each "
+            "one, and list it in :matcher_findings")
+
     def test_the_door_matchers_read_the_door_layer_files(self):
         """The file regex of door_twin_call.query must match the real Backing*
         files, whatever directory prefix the compiler shows, and not a

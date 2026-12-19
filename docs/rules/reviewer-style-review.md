@@ -337,7 +337,6 @@ the guide. A rule a check enforces is in
 - [Function names](/docs/rules/style/function-names.md)
 - [Every pointer says whether it may be
   null](/docs/rules/style/pointer-nullability.md)
-- [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md)
 - [No function pointers for
   callables](/docs/rules/style/no-function-pointers.md)
 - [Abseil time types](/docs/rules/style/absl-time.md)

@@ -242,6 +242,9 @@ Each function takes the root of a source tree and returns a list of problems
   whether the check covers the whole rule, nor whether a matcher is report
   only. It reads //tools:test_graph, so it is not in CHECKS:
   //tools:repo_shape_test runs it, and the command line with --test-graph;
+- library_defines_main: no .cc source of a cc_library of that graph both
+  defines `main` and names a flag (docs/rules/style/flags-in-main-only.md); a
+  library with a main and no flag is allowed. Not in CHECKS, as the two above;
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check in
 `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
 any. Commit subjects are checked by tools/commit_subjects.cc, not here.
@@ -2640,6 +2643,47 @@ def style_findings_last(root, tracked=None, ours=style_checks.OURS):
     return problems
 
 
+FLAGS_RULE = "docs/rules/style/flags-in-main-only.md"
+MAIN_DEFINITION_RE = re.compile(r"(?m)^int\s+main\s*\([^;{]*\)\s*\{")
+FLAG_NAME_RE = re.compile(
+    r"\bABSL_(?:RETIRED_|DECLARE_)?FLAG\s*\(|\babsl::(?:Get|Set)Flag\b")
+
+
+def library_defines_main(root, graph):
+    """No .cc source of a cc_library of `graph` (//tools:test_graph, read by
+    query_graph) both defines `main` and names a flag
+    (docs/rules/style/flags-in-main-only.md): the flags matcher lets a flag
+    stand in the main file of a translation unit that defines main, so a
+    library source with both would be a way round it. A library with a main
+    and no flag is allowed by design (uml_runner_lib, which provides the
+    main of generated tests, as gtest_main does), and so is a cc_binary or a
+    cc_test with both. The sources are the ones Bazel resolved (glob(),
+    select and macros included), read as text: `main` is defined by a line
+    that begins `int main(` and ends its parameters in `{`; a flag is named
+    by ABSL_FLAG, ABSL_RETIRED_FLAG, ABSL_DECLARE_FLAG, absl::GetFlag or
+    absl::SetFlag, a comment too. Not seen: a library no test reaches, a
+    source of another repository or a generated one, a .cxx or .c++ file,
+    and a main written another way (`auto main() -> int`)."""
+    problems = []
+    for label, (rule_class, lists) in sorted(graph.items()):
+        if rule_class != "cc_library":
+            continue
+        for src in lists.get("srcs", []):
+            if not (src.startswith("//") and src.endswith((".cc", ".cpp"))):
+                continue
+            path = src[2:].replace(":", "/", 1).lstrip("/")
+            if not os.path.isfile(os.path.join(root, path)):
+                continue
+            text = read_bytes_text(root, path)
+            if MAIN_DEFINITION_RE.search(text) and FLAG_NAME_RE.search(text):
+                problems.append(problem(
+                    path, "defines main and names a flag, and is a source "
+                    "of the cc_library %s" % label,
+                    "make that target a cc_binary or a cc_test, or take the "
+                    "flag or main out of the file", FLAGS_RULE))
+    return problems
+
+
 # A review or a report describes one commit, so it keeps file:line
 # (docs/rules/style/cite-by-symbol.md item 3; Church, 2026-11-06).
 LINE_CITATION_EXEMPT = (
@@ -3632,7 +3676,8 @@ def repo_shape_check_names():
     read a Bazel output and so run apart from it."""
     return ({check.__name__ for check in CHECKS} |
             {approved_settings.__name__, host_tests_kernel_layer.__name__,
-             mechanized_labels.__name__, fds_never_paths.__name__})
+             mechanized_labels.__name__, fds_never_paths.__name__,
+             library_defines_main.__name__})
 
 
 def mechanized_label_problem(root, graph, label):
@@ -6092,6 +6137,7 @@ def main(argv):
         graph = query_graph(args.test_graph)
         problems += host_tests_kernel_layer(args.root, graph)
         problems += mechanized_labels(args.root, graph)
+        problems += library_defines_main(args.root, graph)
     for message in problems:
         print(message)
     return 1 if problems else 0

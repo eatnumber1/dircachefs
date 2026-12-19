@@ -3081,6 +3081,87 @@ class TestTierTest(unittest.TestCase):
         self.assertIn("see docs/rules/style/test-tiers.md", problems[0])
 
 
+class LibraryDefinesMainTest(unittest.TestCase):
+    """library_defines_main: a .cc source of a cc_library of the graph that
+    defines main and names a flag is refused; a library with a main and no
+    flag (the gtest_main pattern), and a cc_binary or cc_test with both, are
+    clean."""
+
+    MAIN = "int main(int argc, char **argv) { return argc; }\n"
+    FLAG = 'ABSL_FLAG(int, x, 0, "x");\n'
+
+    def problems(self, rule_class, files, srcs=None):
+        with tempfile.TemporaryDirectory() as root:
+            for path, text in files.items():
+                write(root, path, text)
+            write(root, "graph.xml", '<?xml version="1.1"?><query>%s'
+                  "</query>\n" % graph_rule(
+                      "//dcfs:a", rule_class,
+                      srcs=srcs or ["//dcfs:" + os.path.basename(path)
+                                    for path in sorted(files)]))
+            graph = repo_shape.query_graph(os.path.join(root, "graph.xml"))
+            return repo_shape.library_defines_main(root, graph)
+
+    def test_a_library_source_with_a_main_and_a_flag_is_refused(self):
+        self.assertEqual(
+            ["dcfs/a.cc: defines main and names a flag, and is a source of "
+             "the cc_library //dcfs:a; fix: make that target a cc_binary or "
+             "a cc_test, or take the flag or main out of the file; see "
+             "docs/rules/style/flags-in-main-only.md"],
+            self.problems("cc_library", {"dcfs/a.cc": self.MAIN + self.FLAG}))
+
+    def test_each_way_to_name_a_flag_counts(self):
+        for name in ('ABSL_FLAG(int, x, 0, "x");',
+                     'ABSL_RETIRED_FLAG(bool, x, false, "x");',
+                     "ABSL_DECLARE_FLAG(int, x);",
+                     "int v = absl::GetFlag(FLAGS_x);",
+                     "void f() { absl::SetFlag(&FLAGS_x, 1); }"):
+            with self.subTest(flag=name):
+                problems = self.problems(
+                    "cc_library", {"dcfs/a.cc": self.MAIN + name + "\n"})
+                self.assertEqual(1, len(problems), problems)
+
+    def test_a_cpp_source_and_a_source_of_the_root_package_count(self):
+        problems = self.problems(
+            "cc_library", {"dcfs/a.cpp": self.MAIN + self.FLAG})
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("dcfs/a.cpp: "), problems)
+        problems = self.problems(
+            "cc_library", {"r.cc": self.MAIN + self.FLAG}, srcs=["//:r.cc"])
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("r.cc: "), problems)
+
+    def test_a_source_of_another_extension_is_not_read(self):
+        self.assertEqual([], self.problems(
+            "cc_library", {"dcfs/a.h": self.MAIN + self.FLAG}))
+
+    def test_a_declaration_of_main_is_not_a_definition(self):
+        self.assertEqual([], self.problems(
+            "cc_library",
+            {"dcfs/a.cc": "int main(int argc, char **argv);\n" + self.FLAG}))
+
+    def test_a_flag_and_a_main_in_two_files_are_not_this_checks(self):
+        # The matcher refuses the flag: its translation unit has no main.
+        self.assertEqual([], self.problems(
+            "cc_library",
+            {"dcfs/a.cc": self.MAIN, "dcfs/b.cc": self.FLAG}))
+
+    def test_a_library_with_a_main_and_no_flag_is_clean(self):
+        self.assertEqual([], self.problems(
+            "cc_library", {"dcfs/a.cc": self.MAIN}))
+
+    def test_a_binary_or_test_with_a_main_and_a_flag_is_clean(self):
+        for rule_class in ("cc_binary", "cc_test"):
+            with self.subTest(rule_class=rule_class):
+                self.assertEqual([], self.problems(
+                    rule_class, {"dcfs/a.cc": self.MAIN + self.FLAG}))
+
+    def test_a_source_that_is_no_file_of_the_tree_is_skipped(self):
+        # A generated source, or one of another repository.
+        self.assertEqual([], self.problems(
+            "cc_library", {}, srcs=["//dcfs:generated.cc", "@x//:y.cc"]))
+
+
 class StyleFindingsLastTest(unittest.TestCase):
     """style_findings_last: style_findings_here() reads only the targets
     above it, so it is the last statement of a BUILD file that declares C++
@@ -3906,6 +3987,31 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         code, out = self.run_cli()
         self.assertEqual((0, ""), (code, out))
 
+
+    def run_with_graph(self, rules):
+        """The command line over this tree with `--test-graph` a graph of
+        `rules`."""
+        write(self.root, KERNEL_LIST, KERNEL_HEADER)
+        write(self.root, "graph.xml", '<?xml version="1.1"?><query>%s'
+              "</query>\n" % "".join(rules))
+        self.init_git()
+        done = subprocess.run(
+            [sys.executable, "-I", repo_shape.__file__, self.root,
+             "--test-graph", os.path.join(self.root, "graph.xml")],
+            capture_output=True, text=True, check=False)
+        return done.returncode, done.stdout
+
+    def test_the_graph_checks_run_from_the_command_line(self):
+        write(self.root, "dcfs/lib.cc",
+              'int main() { return 0; }\nABSL_FLAG(int, x, 0, "x");\n')
+        code, out = self.run_with_graph([
+            graph_rule("//dcfs:lib", "cc_library", srcs=["//dcfs:lib.cc"]),
+            graph_rule("//t:host_test", "cc_test", deps=["//t:lib"]),
+            graph_rule("//t:lib", "cc_library",
+                       implementation_deps=["@@libfuse+//:libfuse"])])
+        self.assertEqual(1, code, out)
+        self.assertIn("dcfs/lib.cc: defines main and names a flag", out)
+        self.assertIn("//t:host_test: is a host test and links", out)
 
     def test_a_good_tree_with_rule_files_exits_zero(self):
         add_rules(self.root)

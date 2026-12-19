@@ -132,6 +132,23 @@ Match #2:
              "tools/style_matchers/banned_std.query"],
             problems)
 
+    def test_a_flag_outside_main_finding_cites_its_rule_file(self):
+        query = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "flags_outside_main" binds here
+   14 |    absl::GetFlag(FLAGS_x);
+      |    ^~~~~~~~~~~~~~~~~~~~~~~
+"""
+        problems = self.verdict({"dcfs/a.cc"}, query=query)
+        self.assertEqual(
+            ["new: dcfs/a.cc|Backing::Open|flags_outside_main|1 (0 known) "
+             "-- fix it; do not add it to tools/style_checks_allow.txt; "
+             "fix: define and read flags only in the source file of a "
+             "program's main, and pass the value down as a parameter; see "
+             "docs/rules/style/flags-in-main-only.md"],
+            problems)
+
     THIN_QUERY = QUERY_A + """
 Match #2:
 

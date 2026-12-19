@@ -389,7 +389,6 @@ dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
 dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|const_local_value|1
 dcfs/mount_dcfs.cc|SplitHelperOptionsImpl|readability-function-cognitive-complexity|1
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
-dcfs/mount_dcfs_test.cc|ABSL_FLAG|misc-use-internal-linkage|2
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2

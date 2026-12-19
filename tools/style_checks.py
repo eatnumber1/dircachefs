@@ -82,6 +82,7 @@ MATCHER_RULES = (
     "dcfs_qualified_inside_dcfs",
     "door_twin_call",
     "exit_after_failed_restore",
+    "flags_outside_main",
     "friend_of_testonly",
     "function_names",
     "happy_path_nested",
@@ -276,6 +277,10 @@ def new_way_out(rule):
     change, and where the rule is written. A matcher's rule is read in its
     query file, whose header says what it reports; any other rule is a
     clang-tidy check, which .clang-tidy enables or denies."""
+    if rule == "flags_outside_main":
+        return ("; fix: define and read flags only in the source file of "
+                "a program's main, and pass the value down as a parameter; "
+                "see docs/rules/style/flags-in-main-only.md")
     if rule in MATCHER_RULES:
         return ("; fix: change the code so the rule does not report it; see "
                 "tools/style_matchers/%s.query" % rule)

@@ -1,7 +1,7 @@
 ---
 id: rule-flags-in-main-only
 kind: local
-mechanized: none
+mechanized: [//tools:style_checks_test, //tools:style_matchers_test, style_matcher:flags_outside_main, repo_shape:library_defines_main, //tools:repo_shape_test]
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -22,6 +22,17 @@ main.cc anyway. So this is overly broad."). `ABSL_FLAG` appears in
 code reads configuration through parameters and structs built in
 `main`, never `absl::GetFlag` in a library. The usage-config predicate
 that tells Abseil's `--help` which files hold flags names exactly the
-main file, not a directory. Mechanically: `repo_shape.py` refuses
-`ABSL_FLAG(` and `absl::GetFlag(` outside files named `main.cc` (or the
-binary's own `<name>.cc`), no allowlist (25.20).
+main file, not a directory. Mechanically: the matcher
+`tools/style_matchers/flags_outside_main.query` (run by
+`//tools:style_checks_test`, with fixtures in `//tools:style_matchers_test`)
+refuses a variable of type `absl::Flag<T>` (what `ABSL_FLAG` defines and
+`ABSL_DECLARE_FLAG` declares), a use of one and a call of `absl::GetFlag`
+or `absl::SetFlag`, unless it is written in the main file of a translation
+unit, and that file defines a function named `main`. A flag in a library,
+in a header, in a file whose `main` is in a header, or in a test's own
+source (its main is gtest_main's) is refused; no allowlist (25.20). So
+that a library cannot become a main file by gaining one, `repo_shape.py`
+(`library_defines_main`, over the graph of `//tools:test_graph`) refuses a
+`.cc` source of a `cc_library` that defines `main` and names a flag; a
+library with a `main` and no flag is allowed by design (the runner of
+generated tests, as `gtest_main` is).
