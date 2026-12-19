@@ -1,1 +1,1 @@
-F270	2026-10-29	Hopper (tooling)	none	test_first_tool: a slice whose test files are owned by a target added in an earlier commit of the same branch is rejected under main's graph	open
+F270	2026-10-29	Hopper (tooling)	none	test_first_tool: a slice whose test files are owned by a target added in an earlier commit of the same branch is rejected under main's graph	deleted (russ, 2026-12-19: "You can delete stale ones"; stale: deleted)
