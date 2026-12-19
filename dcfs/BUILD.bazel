@@ -1319,6 +1319,7 @@ cc_library(
     srcs = ["startup_channel.cc"],
     hdrs = ["startup_channel.h"],
     deps = [
+      ":exit_status",
       ":fork_split",
       ":mount_dcfs",
       ":status",

@@ -17,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fork_split.h"
 #include "dcfs/mount_dcfs.h"
@@ -102,19 +103,38 @@ namespace {
 // exit status (its message, if any, on stderr).
 int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
   absl::StatusOr<std::string> bytes = ReadReport(parent_end);
-  if (!bytes.ok()) bytes = std::string();
+  if (!bytes.ok()) {
+    // The wrapper installs no signal handler, so no EINTR, and it never
+    // sends, so no ECONNRESET (which the daemon's close sets only with data
+    // left in its own receive queue: Linux v7.3-rc7
+    // net/unix/af_unix.c:unix_release_sock): no cause is known. Whatever
+    // failed, the read is no report: the daemon may be serving, so it is
+    // neither said to have exited nor waited for.
+    LOG(ERROR) << "Could not read the startup report of dcfs (process " << child
+               << "): " << bytes.status();
+    return kMountExitFailure;
+  }
   StartupReport report = DecodeStartupReport(*bytes);
   for (const std::string &warning : report.warnings) LOG(WARNING) << warning;
   if (report.ready) return 0;
-  if (report.unreported) {
-    // Died without a word: say how.
-    int wait_status = 0;
-    if (syscalls::waitpid(child, &wait_status, 0).ok()) {
-      report.message = absl::StrCat(report.message, " (",
-                                    DescribeWaitStatus(wait_status), ")");
-    }
+  if (!report.unreported) {
+    LOG(ERROR) << report.message;
+    return report.exit_status;
   }
-  LOG(ERROR) << report.message;
+
+  // Died without a word: say how. ECHILD when whoever ran the wrapper
+  // ignores SIGCHLD: the ignore survives execve (Linux v7.3-rc7
+  // kernel/signal.c:flush_signal_handlers keeps SIG_IGN), and the daemon is
+  // then reaped as it exits (kernel/signal.c:do_notify_parent, autoreap).
+  int wait_status = 0;
+  absl::StatusOr<pid_t> waited = syscalls::waitpid(child, &wait_status, 0);
+  if (!waited.ok()) {
+    LOG(ERROR) << report.message << " (how is unknown: " << waited.status()
+               << ")";
+    return report.exit_status;
+  }
+  LOG(ERROR) << report.message << " (" << DescribeWaitStatus(wait_status)
+             << ")";
   return report.exit_status;
 }
 
