@@ -319,5 +319,21 @@ TEST(IsPynfsServerHelperReboot, LeavesTheRebootTestFlagToTheTests) {
   EXPECT_FALSE(IsPynfsServerHelperReboot({"reboot"}));
 }
 
+TEST(IsPynfsServerHelperWaitGraceEnd, RecognisesPynfsAskingForTheWait) {
+  EXPECT_TRUE(IsPynfsServerHelperWaitGraceEnd(
+      {std::string(kPynfsServerHelperArg), "wait-grace-end"}));
+}
+
+TEST(IsPynfsServerHelperWaitGraceEnd, IsNotTheReboot) {
+  EXPECT_FALSE(IsPynfsServerHelperWaitGraceEnd(
+      {std::string(kPynfsServerHelperArg), "reboot"}));
+  EXPECT_FALSE(IsPynfsServerHelperReboot(
+      {std::string(kPynfsServerHelperArg), "wait-grace-end"}));
+}
+
+TEST(IsPynfsServerHelperWaitGraceEnd, LeavesAWordOfTheTestsAlone) {
+  EXPECT_FALSE(IsPynfsServerHelperWaitGraceEnd({"wait-grace-end"}));
+}
+
 }  // namespace
 }  // namespace dcfs

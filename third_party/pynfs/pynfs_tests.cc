@@ -207,4 +207,9 @@ bool IsPynfsServerHelperReboot(const std::vector<std::string> &args) {
          args[1] == "reboot";
 }
 
+bool IsPynfsServerHelperWaitGraceEnd(const std::vector<std::string> &args) {
+  return args.size() == 2 && args[0] == kPynfsServerHelperArg &&
+         args[1] == "wait-grace-end";
+}
+
 }  // namespace dcfs

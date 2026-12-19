@@ -34,8 +34,3 @@ LOCK18 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVE
 LOCK19 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
 LOCK21 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
 LOCK22 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
-# REBT11's cause is not investigated. The runner starts knfsd with --grace-time
-# 10 --lease-time 30 (kNfsdArgs in pynfs_runner.cc), not the kernel's 90 s
-# each, and the test asserts NFS4ERR_GRACE twice during the grace period, so
-# the shortened grace may be the cause.
-REBT11 40 FAILURE FAILURE Second OPEN during grace period should return NFS4ERR_GRACE, instead got NFS4_OK | identical on both exports, cause not investigated

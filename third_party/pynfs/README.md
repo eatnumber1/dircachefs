@@ -181,9 +181,11 @@ a listed code. Each guest boots the pynfs image with a
 16 MiB raw spare disk at /dev/vda, a 256 MiB ext4 disk at /dev/vdb (the
 one backing) and the nfsd and nfsv4 modules, and runs the differential over its codes. It mounts the backing
 at /src and starts
-knfsd with --grace-time 10 --lease-time 30
---no-nfs-version 3 --nfs-version 4 (guest/nfs.sh's values, shortened from
-the kernel's 90 s grace) and rpc.nfsd's default eight threads. Phase A
+knfsd with --grace-time 90 --lease-time 90
+--no-nfs-version 3 --nfs-version 4 (guest/nfs.sh's values, the kernel's
+defaults: fs/nfsd/nfs4state.c nfsd4_init_leases_net, Linux v6.18; the guest's
+clock is virtual, so they cost no wall time) and rpc.nfsd's default eight
+threads. Phase A
 exports the plain backing (/src) as the v4 pseudo-root (rw,
 no_subtree_check, no_root_squash, insecure -- insecure
 because pynfs's own README requires the server to accept connections from
@@ -231,12 +233,32 @@ standard test suite.
 One wait sits between starting knfsd and the first phase: nfsd answers
 every state-changing operation NFS4ERR_GRACE for its grace period, and
 pynfs's client does not retry through it the way the kernel's does
-(guest/nfs.sh: "the first open of the run, and the first after the bounce,
-each waited 90 s"). The runner loopback-mounts the export once and creates
-and removes a directory through it -- the mount(2) and the create are the
-operations the kernel client retries until the server leaves grace, so
-this completes when the tests can run and not before; there is no timer of
-the runner's own.
+(guest/nfs.sh: the first open of the run, and the first after the bounce,
+each wait out the grace period). The runner loopback-mounts the export once
+and creates and removes a directory through it. The remove is the wait:
+nfsd4_remove returns nfserr_grace while opens_in_grace (fs/nfsd/nfs4proc.c,
+Linux v6.18), and the kernel client retries it until the server leaves
+grace; the mount and nfsd4_create have no grace check. The remove is the
+last step, and a failure of any step is an error, so the runner returns only
+after grace has ended, and there is no timer of the runner's own.
+
+The reboot tests wait the same way after a reboot. pynfs's own wait is a
+sleep of the lease plus 5 s (st_reboot.py, `_waitForReboot`), which it takes
+for the end of the grace period; with knfsd's grace and lease both 90 s that
+guess is short, because grace ends when the server's timer for it runs, not
+at the grace time. A probe on the guest's virtual clock saw the server's
+v4_end_grace turn Y 91.0 to 93.3 s after the restart returned, and in the
+run where the tests slept 95 s the next OPEN was still NFS4ERR_GRACE. So
+third_party/pynfs/0001-no-rpc-timeout.patch has each reboot wait that ends
+the grace period ask the serverhelper for "wait-grace-end" after its sleep,
+and the runner answers it with the same probe mount, create and remove. The
+waits that must stay inside grace (REBT3's and REBT11's halfway sleeps) and
+testEdge1's lease-expiry sleep are as pynfs has them. In the 4.0 file the
+changed waits are those of REBT1, REBT2, REBT3, REBT5, REBT6 (two), REBT8,
+REBT10 and REBT11 (every `env.sleep(..., "Waiting for grace period to end")`);
+REBT7 (testRootSquash) polls with 1 s sleeps until a create is not
+NFS4ERR_GRACE and is left as it is. In the 4.1 file only REBT1's is changed:
+the other REBT codes there are not run.
 
 The verdicts come from pynfs's own results file (--outfile, a pickle of its
 Test objects, read back with its own testmod; the XML file beside it carries
@@ -256,7 +278,7 @@ baseline.txt also carries a message the runner must find in the failing
 outcome of both exports, so a code that fails some other way than the line
 says fails the target; its comment gives the format.
 
-baseline.txt holds five entries, each an outcome pair identical on both
+baseline.txt holds four entries, each an outcome pair identical on both
 exports:
 
 - LOCK18, LOCK19, LOCK21 and LOCK22 (nfs4.0) currently test nothing: each
@@ -266,13 +288,14 @@ exports:
   behaviour: the runner counts them apart in its summary ("ran on nothing"),
   not as expected, and the follow-up row F1316 patches pynfs so they run and
   their lines go.
-- REBT11 (nfs4.0) fails identically on both exports (a plain OPEN during the
-  grace period returns NFS4_OK, not NFS4ERR_GRACE), and its cause is not
-  investigated. The runner starts knfsd with grace 10 and lease 30 (above),
-  not the kernel's 90 s each, which may be the cause.
 
-The guest run of the list compares 83 codes: 78 PASS or WARNING, 1 expected
-(REBT11), 4 that ran on nothing (LOCK18, LOCK19, LOCK21 and LOCK22) and 0
+REBT11 (nfs4.0) was an entry while the runner started knfsd with grace 10 and
+lease 30: its second OPEN, 17.5 s after the reboot, came after grace and was
+OK. At the kernel's 90 s it is inside grace and the test passes, so its line
+is gone.
+
+The guest run of the list compares 83 codes: 79 PASS or WARNING, 0 expected,
+4 that ran on nothing (LOCK18, LOCK19, LOCK21 and LOCK22) and 0
 FAIL.
 
 ## The map
@@ -425,14 +448,14 @@ Not covered by the RELEASE_LOCKOWNER group:
 | REBT1 | 40 | testRebootValid (st_reboot.py) | after the server restarts, the old clientid's CLAIM_PREVIOUS is STALE_CLIENTID and a new clientid's CLAIM_PREVIOUS reclaims |
 | REBT3 | 40 | testRebootWait | halfway through the grace period the old clientid's CLAIM_PREVIOUS is STALE_CLIENTID; after the grace period a new clientid's CLAIM_PREVIOUS is NO_GRACE |
 | REBT10 | 40 | testRebootMultiple | two server restarts in a row, each reclaim through a new clientid |
-| REBT11 | 40 | testGraceSeqid | fails identically on both exports, cause not investigated (the runner starts knfsd with grace 10 and lease 30, which may be it; baseline.txt); the test asserts: after one reclaim, a plain OPEN is GRACE twice during the grace period and OK after it; the client advances the open seqid on GRACE (nfs4lib.py: advance_seqid), so the later OPENs also expect the server to have counted it |
+| REBT11 | 40 | testGraceSeqid | passes at knfsd's default grace of 90 s (it failed identically on both exports at 10 s, where the second OPEN came after grace); the test asserts: after one reclaim, a plain OPEN is GRACE twice during the grace period and OK after it; the client advances the open seqid on GRACE (nfs4lib.py: advance_seqid), so the later OPENs also expect the server to have counted it |
 | REBT1 | 41 | testRebootValid (st_reboot.py) | after the server restarts, CREATE_SESSION with the old clientid is STALE_CLIENTID and a new client's CLAIM_PREVIOUS reclaims, then RECLAIM_COMPLETE |
 
 Not covered by the reboot and reclaim groups:
 
 - A "reboot" is a knfsd bounce (rpc.nfsd 0, then the restart with the same
   args), not a guest reboot, and the dcfs daemon is not restarted. The
-  runner's serverhelper serves no other request.
+  runner's serverhelper serves no other request than "wait-grace-end" (above).
 - Lock reclaim: no test in the pinned tree sends LOCK with reclaim set (every
   LOCK passes FALSE); the reclaim tests above reclaim opens only.
 - The nfs4.0 codes not listed: REBT2 (testManyClaims, five clientids), REBT5

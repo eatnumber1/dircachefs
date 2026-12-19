@@ -125,6 +125,11 @@ inline constexpr std::string_view kPynfsServerHelperArg =
 // reboot the server.
 bool IsPynfsServerHelperReboot(const std::vector<std::string> &args);
 
+// Whether they are pynfs asking it, as its serverhelper, to return once the
+// server's grace period is over (the request the patched st_reboot.py makes
+// after its own sleep).
+bool IsPynfsServerHelperWaitGraceEnd(const std::vector<std::string> &args);
+
 }  // namespace dcfs
 
 #endif  // DCFS_THIRD_PARTY_PYNFS_PYNFS_TESTS_H_

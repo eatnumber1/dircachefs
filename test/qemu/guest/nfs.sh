@@ -332,13 +332,14 @@ rpc.idmapd -f >/tmp/idmapd.log 2>&1 &
 IDMAPD_PID=$!
 sleep 1
 
-# NFSv4 grace and lease times (nfsd's defaults are 90 s each). A freshly
-# started nfsd answers NFS4ERR_GRACE to every OPEN for the grace period, so
-# the first open of the run, and the first after the bounce below, each waited
-# 90 s (103 s for the check; 180 of nfs_test's 218 s). 10 s of grace and 30 s of
-# lease keep the mechanism (the clients retry through the grace period, and
-# renew well inside the lease on loopback) without the wait.
-NFSD_TIMES="--grace-time 10 --lease-time 30"
+# NFSv4 grace and lease times: nfsd's defaults, 90 s each (fs/nfsd/nfs4state.c
+# nfsd4_init_leases_net, Linux v6.18), given explicitly so the guest and the
+# pynfs runner (third_party/pynfs/pynfs_runner.cc) say what they run. A
+# freshly started nfsd answers NFS4ERR_GRACE to every OPEN for the grace
+# period, so the first open of the run, and the first after the bounce below,
+# each wait it out (the clients retry through it). The guest's clock is
+# virtual (time_travel = "ext"), so the 90 s costs no wall time.
+NFSD_TIMES="--grace-time 90 --lease-time 90"
 
 # Client recovery tracking: nfsd needs somewhere to persist NFSv4
 # client-recovery state. The kernel build (third_party/linux) enables

@@ -80,7 +80,7 @@ TEST(PynfsShardsTest, EachGuestIsGivenItsShardsCodes) {
       absl::StrSplit(TestEnvironmentValue("PYNFS_SHARD_ARGS"), '\n');
   ASSERT_EQ(args.size(), shards.size());
   for (size_t i = 0; i < shards.size(); ++i) {
-    // The word ends at the quote that closes the --cmdline argument, which
+    // The word ends at the quote that closes the --append argument, which
     // qemu_test passes in single quotes.
     EXPECT_TRUE(absl::StrContains(
         args[i], absl::StrCat("'dcfs_pynfs_codes=", shards[i], "'")))

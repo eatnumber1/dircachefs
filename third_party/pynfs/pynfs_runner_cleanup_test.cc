@@ -480,7 +480,7 @@ std::string ReadBack(int fd) {
   return *text;
 }
 
-RunResult RunRunner(FakeGuest &fake) {
+RunResult RunRunner(FakeGuest &fake, std::vector<std::string> arguments = {}) {
   int saved_error = ::dup(STDERR_FILENO);
   int saved_output = ::dup(STDOUT_FILENO);
   CHECK_GE(saved_error, 0);
@@ -502,8 +502,10 @@ RunResult RunRunner(FakeGuest &fake) {
   };
   guest = &fake;
   char name[] = "pynfs_runner";
-  char *args[] = {name, nullptr};
-  int exit = __real_main(1, args);
+  std::vector<char *> args = {name};
+  for (std::string &argument : arguments) args.push_back(argument.data());
+  args.push_back(nullptr);
+  int exit = __real_main(static_cast<int>(args.size()) - 1, args.data());
   guest = nullptr;
   // The runner's stdio buffers belong to the captured descriptors.
   std::fflush(stdout);
@@ -549,11 +551,53 @@ INSTANTIATE_TEST_SUITE_P(
         "mkdir /var/lib/nfs/rpc_pipefs",
         "mount -t rpc_pipefs sunrpc /var/lib/nfs/rpc_pipefs", "fork#2",
         "fork#3",
-        "rpc.nfsd --grace-time 10 --lease-time 30 --no-nfs-version 3 "
+        "rpc.nfsd --grace-time 90 --lease-time 90 --no-nfs-version 3 "
         "--nfs-version 4",
         "fork#4", "testutil waitmount /mnt present 4", "generate", "vocabulary",
         "exportfs -f", "mkdir /nfs-probe/grace-wait",
         "rmdir /nfs-probe/grace-wait"));
+
+// pynfs's reboot tests call the runner as their serverhelper once the grace
+// period after a reboot ought to be over (pynfs_runner.cc).
+// It is the loopback mount and the create and remove through it, the wait
+// of the start of the run, and nothing else: no daemon is bounced, no
+// suite runs, and the probe's mount point is still there from the start.
+TEST(WaitGraceEnd, IsTheKernelClientsProbeAndNothingElse) {
+  FakeGuest fake;
+  RunResult result =
+      RunRunner(fake, {"--serverhelper-request", "wait-grace-end"});
+  EXPECT_EQ(result.exit, 0) << result.error;
+  EXPECT_THAT(fake.trace,
+              ::testing::ElementsAre(
+                  "mount -t nfs4 -o vers=4.0,nolock 127.0.0.1:/ /nfs-probe",
+                  "umount /nfs-probe"));
+  EXPECT_EQ(fake.calls["mkdir /nfs-probe/grace-wait"], 1);
+  EXPECT_EQ(fake.calls["rmdir /nfs-probe/grace-wait"], 1);
+  EXPECT_EQ(fake.calls["mkdir /nfs-probe"], 0);
+  EXPECT_THAT(fake.mounts, IsEmpty());
+}
+
+TEST(WaitGraceEnd, ReportsTheCreateThatTheServerRefused) {
+  FakeGuest fake;
+  fake.faults["mkdir /nfs-probe/grace-wait"] = EIO;
+  RunResult result =
+      RunRunner(fake, {"--serverhelper-request", "wait-grace-end"});
+  EXPECT_EQ(result.exit, 1);
+  EXPECT_THAT(result.error, HasSubstr("Input/output error"));
+  EXPECT_THAT(fake.mounts, IsEmpty());
+}
+
+TEST(WaitGraceEnd, FailsWhenTheServerRefusesTheRemove) {
+  // The remove is what a server in grace refuses (nfsd4_remove): the helper
+  // may not return success without it, and says what it was.
+  FakeGuest fake;
+  fake.faults["rmdir /nfs-probe/grace-wait"] = EIO;
+  RunResult result =
+      RunRunner(fake, {"--serverhelper-request", "wait-grace-end"});
+  EXPECT_EQ(result.exit, 1);
+  EXPECT_THAT(result.error, HasSubstr("the probe remove"));
+  EXPECT_THAT(fake.mounts, IsEmpty());
+}
 
 class ReleaseFailure : public ::testing::TestWithParam<std::string> {};
 

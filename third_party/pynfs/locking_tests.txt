@@ -198,4 +198,4 @@ REBT10
 # clientid.
 REBT11
 # testGraceSeqid (40): a plain OPEN is GRACE twice during grace and OK after it.
-# Fails identically on both exports, cause not investigated (baseline.txt).
+# Needs the kernel's 90 s grace: a short one ends before its second OPEN.

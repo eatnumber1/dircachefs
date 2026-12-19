@@ -23,6 +23,21 @@ its caller, and the polling thread does not put the descriptor of a
 pipe it closed after the record was queued on its write list (select
 would fail on it and end the thread).
 
+The reboot tests (st_reboot.py of both suites) wait out the grace
+period with a sleep of five seconds over the lease and take the end of
+the sleep for the end of grace. Grace ends when the server's timer for
+it runs, which is later than the grace time, so at the kernel's default
+of 90 s for both a sleep of 95 s came up short and the next OPEN got
+NFS4ERR_GRACE. After the sleep each of those waits now asks its
+serverhelper for "wait-grace-end", which returns when the server
+accepts a REMOVE again: the end of grace is the event, and the sleep
+stays as pynfs had it. pynfs dropped the helper's exit status
+(os.system's value was not returned); serverhelper now returns it, and
+a wait-grace-end that fails fails the test with a message naming the
+helper, so the 95 s guess is never what a test silently rests on. The
+waits that must stay inside grace (halfway through it) and testEdge1's
+lease-expiry sleep are not changed.
+
 diff -u a/nfs4.0/lib/rpc/rpc.py b/nfs4.0/lib/rpc/rpc.py
 --- a/nfs4.0/lib/rpc/rpc.py
 +++ b/nfs4.0/lib/rpc/rpc.py
@@ -130,3 +145,183 @@ diff -u a/rpc/rpc.py b/rpc/rpc.py
              t.start()
  
      def _event_rpc_record(self, record, pipe):
+diff -u a/nfs4.0/servertests/environment.py b/nfs4.0/servertests/environment.py
+--- a/nfs4.0/servertests/environment.py
++++ b/nfs4.0/servertests/environment.py
+@@ -222,12 +222,13 @@
+             print(args.decode("utf8") + " and hit ENTER when done")
+             sys.stdin.readline()
+             print("Continuing with test")
++            return 0
+         else:
+             cmd = os.fsencode(self.opts.serverhelper)
+             if self.opts.serverhelperarg:
+                 cmd += b' ' + os.fsencode(self.opts.serverhelperarg)
+             cmd += b' ' + args
+-            os.system(cmd);
++            return os.system(cmd)
+ 
+     def clean_sessions(self):
+         return
+diff -u a/nfs4.0/servertests/st_reboot.py b/nfs4.0/servertests/st_reboot.py
+--- a/nfs4.0/servertests/st_reboot.py
++++ b/nfs4.0/servertests/st_reboot.py
+@@ -20,6 +20,23 @@
+     newleasetime = c.getLeaseTime()
+     return 5 + max(oldleasetime, newleasetime)
+ 
++def _sleepThroughGrace(t, env, sleeptime):
++    """Wait for the grace period to end: sleep as pynfs does, then ask
++    the server's side to return once the server says grace is over.
++
++    The sleep is a guess of 5 s over the lease, and the grace period
++    does not end at a guessed time (the server ends it when its timer
++    for it runs, and that is later than the grace time).  The helper
++    request is the event: the helper returns when the server accepts
++    a state-changing operation again.
++    """
++    env.sleep(sleeptime, "Waiting for grace period to end")
++    status = env.serverhelper(b"wait-grace-end")
++    if status != 0:
++        # os.system's wait status; the helper has said why on its stderr.
++        t.fail("The serverhelper's wait-grace-end failed (status %s): "
++               "the server may still be in grace" % status)
++
+ #####################################################
+ 
+ def testRebootValid(t, env):
+@@ -42,7 +59,7 @@
+                        deleg_type=OPEN_DELEGATE_NONE)
+         check(res, msg="Reclaim using newly created clientid")
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ def testManyClaims(t, env):
+     """REBOOT test
+@@ -81,7 +98,7 @@
+             check(res, [NFS4ERR_NO_GRACE, NFS4ERR_RECLAIM_BAD],
+                       "Reclaim with bad clientid %s" % badid)
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ def testRebootWait(t, env):
+     """REBOOT with late CLAIM_PREVIOUS should return NFS4ERR_NO_GRACE
+@@ -101,7 +118,7 @@
+         check(res, NFS4ERR_STALE_CLIENTID, "Reclaim using old clientid")
+         c.init_connection()
+     finally:
+-        env.sleep(sleeptime/2 + 1, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime/2 + 1)
+     res = c.open_file(t.word(), fh, claim_type=CLAIM_PREVIOUS,
+                       deleg_type=OPEN_DELEGATE_NONE)
+     check(res, NFS4ERR_NO_GRACE, "Reclaim after grace period has expired")
+@@ -149,7 +166,7 @@
+         check(res1, [NFS4ERR_NO_GRACE, NFS4ERR_RECLAIM_BAD],
+               "Reclaim lock that has been interfered with")
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ def testEdge2(t, env):
+     """REBOOT with second edge condition from RFC 3530
+@@ -169,7 +186,7 @@
+     # Server reboots
+     sleeptime = _waitForReboot(c1, env)
+     # Let grace period expire
+-    env.sleep(sleeptime, "Waiting for grace period to end")
++    _sleepThroughGrace(t, env, sleeptime)
+     # Client 2: come in and grab lock
+     c2 = env.c2
+     c2.init_connection()
+@@ -195,7 +212,7 @@
+         check(res1, [NFS4ERR_NO_GRACE, NFS4ERR_RECLAIM_BAD],
+               "Reclaim lock that has been interfered with")
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ def testRootSquash(t, env):
+     """REBOOT root squash does not work after grace ends?
+@@ -263,7 +280,7 @@
+         if deleg_info.delegation_type != OPEN_DELEGATE_READ:
+             t.fail("Could not reclaim read delegation")
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+     
+ def testRebootMultiple(t, env):
+     """REBOOT multiple times with valid CLAIM_PREVIOUS
+@@ -287,7 +304,7 @@
+                        deleg_type=OPEN_DELEGATE_NONE)
+         check(res, msg="Reclaim using newly created clientid")
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ def testGraceSeqid(t, env):
+     """Make sure NFS4ERR_GRACE bumps seqid
+@@ -311,7 +328,7 @@
+         res = c.open_file(t.word())
+         check(res, NFS4ERR_GRACE, "Second OPEN during grace period")
+     finally:
+-        env.sleep(sleeptime/2 + 1, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime/2 + 1)
+     res = c.open_file(t.word())
+     check(res, NFS4_OK, "OPEN after grace period")
+      
+diff -u a/nfs4.1/server41tests/environment.py b/nfs4.1/server41tests/environment.py
+--- a/nfs4.1/server41tests/environment.py
++++ b/nfs4.1/server41tests/environment.py
+@@ -236,12 +236,13 @@
+             print(args.decode("utf8") + " and hit ENTER when done")
+             sys.stdin.readline()
+             print("Continuing with test")
++            return 0
+         else:
+             cmd = os.fsencode(self.opts.serverhelper)
+             if self.opts.serverhelperarg:
+                 cmd += b' ' + os.fsencode(self.opts.serverhelperarg)
+             cmd += b' ' + args
+-            os.system(cmd);
++            return os.system(cmd)
+ 
+     def new_verifier(self):
+         """Returns a never before used verifier"""
+diff -u a/nfs4.1/server41tests/st_reboot.py b/nfs4.1/server41tests/st_reboot.py
+--- a/nfs4.1/server41tests/st_reboot.py
++++ b/nfs4.1/server41tests/st_reboot.py
+@@ -48,6 +48,23 @@
+ 
+ #####################################################
+ 
++def _sleepThroughGrace(t, env, sleeptime):
++    """Wait for the grace period to end: sleep as pynfs does, then ask
++    the server's side to return once the server says grace is over.
++
++    The sleep is a guess of 5 s over the lease, and the grace period
++    does not end at a guessed time (the server ends it when its timer
++    for it runs, and that is later than the grace time).  The helper
++    request is the event: the helper returns when the server accepts
++    a state-changing operation again.
++    """
++    env.sleep(sleeptime, "Waiting for grace period to end")
++    status = env.serverhelper(b"wait-grace-end")
++    if status != 0:
++        # os.system's wait status; the helper has said why on its stderr.
++        t.fail("The serverhelper's wait-grace-end failed (status %s): "
++               "the server may still be in grace" % status)
++
+ def testRebootValid(t, env):
+     """REBOOT with valid CLAIM_PREVIOUS
+ 
+@@ -77,7 +94,7 @@
+         check(res, msg="Reclaim using newly created clientid")
+         reclaim_complete(sess)
+     finally:
+-        env.sleep(sleeptime, "Waiting for grace period to end")
++        _sleepThroughGrace(t, env, sleeptime)
+ 
+ class State(object):
+     def __init__(self, name, owner, c, sess, fh):

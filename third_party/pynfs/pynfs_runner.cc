@@ -52,11 +52,11 @@
 namespace dcfs {
 namespace {
 
-// The guest layout. vdb is the backing because //test/qemu:pynfs_test's
-// disks= names it so (the rootfs takes the next letter, vdc, and run-qemu.sh
+// The guest layout. vdb is the backing because the pynfs_N_test_uml targets'
+// disks= name it so (the rootfs takes the next letter, vdc, and uml_runner
 // formats both before the guest runs). The cache database lives on the
-// rootfs's own /cache: a directory of this run's throwaway copy of the
-// image (run-qemu.sh copies the image per run), never the backing itself.
+// rootfs's own /cache: a directory of this boot's throwaway copy of the
+// image (uml_runner copies the image per boot), never the backing itself.
 // The runner makes each of its directories with a plain mkdir: the copy is
 // fresh, and neither the image's packages, mkrootfs.py's FIXUPS nor
 // guest/init's install_dcfs_into make any of them.
@@ -87,15 +87,16 @@ constexpr char kProbeDir[] = "/nfs-probe/grace-wait";
 constexpr int kExitSetupFailed = 126;
 constexpr int kExitExecFailed = 127;
 
-// knfsd's grace and lease: guest/nfs.sh's values (the kernel's defaults are
-// 90 s each; 10/30 keep the mechanism without the wait, and every lease-
-// dependent pynfs test scales its waits off the lease_time the server
-// advertises, never off a constant). v3 is off: the map covers v4 only. No
+// knfsd's grace and lease: guest/nfs.sh's values, the kernel's defaults, 90 s
+// each (fs/nfsd/nfs4state.c: nfsd4_init_leases_net, Linux v6.18). The guests
+// run on a virtual clock, so waiting them out costs no wall time, and every
+// lease-dependent pynfs test scales its waits off the lease_time the server
+// advertises, never off a constant. v3 is off: the map covers v4 only. No
 // thread count: rpc.nfsd starts its default, "By default, eight threads are
 // started" (rpc.nfsd(8), nproc, of the pinned nfs-kernel-server
 // 1:2.6.2-4+deb12u1).
 constexpr std::string_view kNfsdArgs[] = {
-    "--grace-time",     "10", "--lease-time",  "30",
+    "--grace-time",     "90", "--lease-time",  "90",
     "--no-nfs-version", "3",  "--nfs-version", "4",
 };
 // guest/nfs.sh's export options, with insecure (pynfs's own README: the
@@ -541,7 +542,7 @@ absl::StatusOr<std::vector<SuiteRequest>> SplitRequest(
 // --- the backing, the daemon and knfsd -------------------------------------
 
 // Mounts the backing at kSrc and checks that kSrc is a mount of it:
-// run-qemu.sh made the backing (mke2fs on the image), and a mount of any
+// uml_runner made the backing (mke2fs on the image), and a mount of any
 // other device would serve the wrong filesystem.
 absl::Status MountBacking(const Tools &tools) {
   RETURN_IF_ERROR(syscalls::mkdir(kSrc, 0755));
@@ -696,17 +697,14 @@ absl::Status Unexport(const Tools &tools, std::string_view path) {
   return RunCommand({tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)});
 }
 
-// nfs.sh's grace wait, as an event: a fresh nfsd answers every state-
-// changing operation NFS4ERR_GRACE, and pynfs's client does not retry
-// through it the way the kernel's does. The kernel client does: this
-// loopback mount plus a create and a remove complete only once the server
-// has left grace (the mount alone is not the wait -- a GETATTR runs during
-// grace). The mount names "127.0.0.1:/", the pseudo-root itself, which is
-// what the fsid=0 export serves (nfs.sh's mounts name the exported path
-// because that export carries fsid=1, and nfsd then synthesizes the
-// pseudo-root one level up); README.md has the rest.
-absl::Status WaitOutGrace(const Tools &tools) {
-  RETURN_IF_ERROR(syscalls::mkdir(kProbe, 0755));
+// nfs.sh's grace wait, as an event: a loopback mount, a create and a remove
+// through the kernel client, which retries NFS4ERR_GRACE as pynfs's does not.
+// The remove is the wait: nfsd4_remove returns nfserr_grace while
+// opens_in_grace (fs/nfsd/nfs4proc.c, Linux v6.18); the mount and
+// nfsd4_create have no grace check. It is the last step and every step's
+// failure is an error, so a return means grace has ended. The mount names the
+// pseudo-root "127.0.0.1:/" (the fsid=0 export); README.md has the rest.
+absl::Status WaitOutGraceThroughProbe(const Tools &tools) {
   Log("waiting out the grace period (probe mount)");
   RETURN_IF_ERROR(RunCommand({tools.mount, "-t", "nfs4", "-o",
                               "vers=4.0,nolock", "127.0.0.1:/", kProbe}))
@@ -716,11 +714,18 @@ absl::Status WaitOutGrace(const Tools &tools) {
     if (!unmounted.ok()) Log(absl::StrCat("unmounting the probe: ", unmounted));
   };
   RETURN_IF_ERROR(syscalls::mkdir(kProbeDir, 0755))
-      << "the probe create; the server may still be in grace or refusing "
-         "writes";
-  RETURN_IF_ERROR(syscalls::rmdir(kProbeDir));
+      << "the probe create; the server refused it";
+  RETURN_IF_ERROR(syscalls::rmdir(kProbeDir))
+      << "the probe remove; the server may still be in grace";
   std::move(unmount).Cancel();
   return RunCommand({tools.umount, kProbe});
+}
+
+// The start of the run's wait: the probe's mount point is made once, and the
+// pynfs helper's own waits (below) reuse it.
+absl::Status WaitOutGrace(const Tools &tools) {
+  RETURN_IF_ERROR(syscalls::mkdir(kProbe, 0755));
+  return WaitOutGraceThroughProbe(tools);
 }
 
 // What one export gave: the outcomes of the suites that produced results,
@@ -819,7 +824,7 @@ struct Tally {
 };
 
 // One code's verdict, counted in `tally` and printed as the guest TEST and
-// TIME lines lib.sh's pass/fail print (run-qemu.sh's verdict comes from
+// TIME lines lib.sh's pass/fail print (uml_runner's verdict comes from
 // guest/init's final line; these are the per-check lines every other guest
 // script leaves in the serial log). The outcome classes are testmod's: PASS,
 // WARNING, UNSUPPORTED, FAILURE and OMIT.
@@ -1024,13 +1029,14 @@ absl::StatusOr<bool> RunDifferentialTest(const Tools &tools,
   return tally.failures == 0 && diff.plain.complete && diff.dcfs.complete;
 }
 
-// pynfs's --serverhelper mode: both st_reboot.py files exec the helper with
-// their request after --serverhelperarg's word, synchronously from their own
-// process, while this runner (the parent) waits on testserver.py. The only
-// request the two files make is "reboot": bounce knfsd the way guest/nfs.sh's
-// nfs-db-wipe check does -- rpc.nfsd 0, then the restart with the same args.
-// The export table and the other daemons survive; the fresh grace period is
-// what the reboot tests then run in.
+// pynfs's --serverhelper mode: the st_reboot.py files exec the helper with a
+// request after --serverhelperarg's word, synchronously, while this runner
+// waits on testserver.py. "reboot" bounces knfsd the way guest/nfs.sh's
+// nfs-db-wipe check does (rpc.nfsd 0, then the restart); the fresh grace
+// period is what the reboot tests run in. "wait-grace-end" (the pynfs patch)
+// returns once the server is out of grace: pynfs's own sleep of lease + 5 s
+// fell short of the 90 s grace, which ends when the server's timer runs
+// (README.md).
 absl::Status BounceKnfsd(const Tools &tools) {
   Log("serverhelper: rebooting the server (bouncing knfsd)");
   RETURN_IF_ERROR(RunCommand({tools.nfsd, "0"}));
@@ -1044,6 +1050,10 @@ absl::StatusOr<bool> Run(const std::vector<std::string> &args) {
   ASSIGN_OR_RETURN(Tools tools, ResolveTools());
   if (IsPynfsServerHelperReboot(args)) {
     RETURN_IF_ERROR(BounceKnfsd(tools));
+    return true;
+  }
+  if (IsPynfsServerHelperWaitGraceEnd(args)) {
+    RETURN_IF_ERROR(WaitOutGraceThroughProbe(tools));
     return true;
   }
   return RunDifferentialTest(tools, args);
