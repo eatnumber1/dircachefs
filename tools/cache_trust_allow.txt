@@ -28,7 +28,6 @@ module-file | //third_party/llvm:source_overlay_test | reads only that file | F1
 module-file | //tools/sbom:sbom_test | reads only that file | F1494
 module-file | //tools:repo_shape_self_check_test | reads MODULE.bazel and its lock as declared data, with the pins the one-copy check reads | F1494
 no-remote-exec | //test/qemu:run_qemu_verdict_cc_test | it sets run-qemu.sh's accelerator switches (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives | F317
-no-remote-exec | //test/qemu:stress_random_test_ext4 | timing: emulated on an executor it took 3468 s of its 3600 s limit, and the slower executors are about 1.9 times slower | F1510
 no-remote-exec | //tools/diff_coverage:no_input_dir_test | reads the tree by its real path (see its external line) | F318
 no-remote-exec | //tools:repo_shape_test | reads the tree by its real path (see its external line) | F996
 no-remote-exec | //tools:tree_files_test | reads the tree by its real path (see its external line) | F1494

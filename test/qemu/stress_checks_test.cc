@@ -41,16 +41,19 @@ using ::testing::HasSubstr;
 using ::testing::StartsWith;
 
 // Two trees made here differ in ctime (the time they were made), which no
-// test can set, so `stat` answers the format stress_digest asks for with the
+// test can set, so the `stat` stress_digest runs answers its format with the
 // mtime in both places; the fixtures set the mtimes. (A ctime difference is
 // found by the same line as an mtime one; the guest run compares real
-// ctimes.)
-constexpr char kStat[] = R"(
-stat() {
-  [ "$1 $2" = "-c %n mtime=%Y ctime=%Z" ] ||
-    { echo "stat: unexpected arguments: $*" >&2; return 1; }
-  busybox stat -c '%n mtime=%Y ctime=%Y' "$3"
-}
+// ctimes.) stress_digest runs stat through `xargs -0 -r`, and busybox's
+// xargs runs its own stat applet before any file on PATH, so the stub is
+// this xargs function, which hands the names to it.
+constexpr char kXargs[] = R"(
+if [ "$1 $2 $3" != "-0 -r stat" ]; then command xargs "$@"; return; fi
+shift 3
+[ "$1 $2" = "-c %n mtime=%Y ctime=%Z" ] ||
+  { echo "stat: unexpected arguments: $*" >&2; return 1; }
+command xargs -0 -r sh -c \
+  'for n; do busybox stat -c "%n mtime=%Y ctime=%Y" "$n"; done' sh
 )";
 
 // The tree every fixture starts from: a file, a directory with a file of mode
@@ -81,8 +84,9 @@ class StressChecksTest : public testing::Test {
                               "diff",   "find",     "grep",   "head",  "ln",
                               "md5sum", "mkdir",    "mkfifo", "rm",    "sed",
                               "seq",    "sh",       "sort",   "tail",  "touch",
-                              "tr",     "uniq",     "wc"}));
+                              "tr",     "uniq",     "wc",     "xargs"}));
     shell_ = std::make_unique<BusyboxShell>(std::move(shell));
+    shell_->AddFunction("xargs", kXargs);
     lib_sh_ = TestEnvironmentValue("LIB_SH");
     stress_lib_ = TestEnvironmentValue("STRESS_LIB");
     testutil_ = fs::absolute(TestEnvironmentValue("TESTUTIL")).string();
@@ -109,13 +113,13 @@ class StressChecksTest : public testing::Test {
     std::vector<std::string> args = {lib_sh_, stress_lib_};
     args.insert(args.end(), command.begin(), command.end());
     absl::StatusOr<std::string> out = shell_->Output(
-        absl::StrCat(kStat, R"(
+        R"(
 FAILED=0
 . "$1" >/dev/null 2>&1 || true
 . "$2"
 shift 2
 "$@" 2>&1 | grep "^TEST " || true
-)"),
+)",
         args, {{"TESTUTIL", testutil_}, {"TMPDIR", shell_->work()}});
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
@@ -163,6 +167,22 @@ shift 2
   std::string testutil_;
 };
 
+// The digest's stat is the stub's: a ctime in it is the file's mtime, so two
+// trees made a second apart still digest alike.
+TEST_F(StressChecksTest, TheDigestReadsTheStubbedCtime) {
+  Tree("a");
+  absl::StatusOr<std::string> out = shell_->Output(
+      R"(
+. "$1" >/dev/null 2>&1 || true
+. "$2"
+stress_digest "$3" | grep '^\./f '
+)",
+      {lib_sh_, stress_lib_, P("a")},
+      {{"TESTUTIL", testutil_}, {"TMPDIR", shell_->work()}});
+  ASSERT_THAT(out, absl_testing::IsOk());
+  EXPECT_THAT(*out, HasSubstr("./f mtime=1700000000 ctime=1700000000\n"));
+}
+
 TEST_F(StressChecksTest, IdenticalTreesPass) {
   Tree("a");
   Tree("b");
@@ -174,6 +194,20 @@ TEST_F(StressChecksTest, AFileDifferingInOneByteIsRejected) {
   ExpectTreeRejected(
       "bytes", "a file differing in one byte",
       absl::StrCat(R"(printf 'hellp\n' >"$dir/f")", kSameMtimes));
+}
+
+TEST_F(StressChecksTest, AFileWhoseNameHoldsANewlineIsCompared) {
+  // The walks that stat and checksum every name must take a name with a
+  // newline whole: split at the newline it names no file, and both trees
+  // would lose the file from the digest alike.
+  constexpr char kMake[] =
+      "name=$(printf 'two\\nlines')\nprintf '%s' \"$content\" >\"$dir/$name\"";
+  Tree("a", absl::StrCat("content=one\n", kMake, kSameMtimes));
+  Tree("b", absl::StrCat("content=two\n", kMake, kSameMtimes));
+  ExpectReject("same", "a differing file whose name holds a newline",
+               {"stress_same_tree", "same", P("a"), P("b")});
+  Tree("c", absl::StrCat("content=one\n", kMake, kSameMtimes));
+  ExpectPass("same", {"stress_same_tree", "same", P("a"), P("c")});
 }
 
 TEST_F(StressChecksTest, ADifferingModeIsRejected) {

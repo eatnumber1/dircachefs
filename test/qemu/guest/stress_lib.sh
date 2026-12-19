@@ -18,12 +18,14 @@
 # name's).
 stress_digest() {
 	"${TESTUTIL:-/bin/testutil}" names-dump "$1" meta
-	(cd "$1" && find . | sort | while IFS= read -r sd_f; do
-		stat -c '%n mtime=%Y ctime=%Z' "$sd_f"
-	done) || echo "stat walk failed: $?"
-	(cd "$1" && find . -type f | sort | while IFS= read -r sd_f; do
-		md5sum "$sd_f"
-	done) || echo "md5 walk failed: $?"
+	# One stat and one md5sum per batch of names, not per name: a fork and an
+	# exec cost several milliseconds in an emulated guest, and a run's tree
+	# has thousands of names. NUL separators take a name with a newline
+	# whole.
+	(cd "$1" && find . -print0 | sort -z |
+		xargs -0 -r stat -c '%n mtime=%Y ctime=%Z') || echo "stat walk failed: $?"
+	(cd "$1" && find . -type f -print0 | sort -z |
+		xargs -0 -r md5sum) || echo "md5 walk failed: $?"
 }
 
 # stress_same_tree NAME A B: the check NAME passes if the trees A (seen
@@ -31,16 +33,21 @@ stress_digest() {
 # (stress_digest), and fails, showing the first differences, if not. An empty
 # tree fails too: a run that made nothing proves nothing.
 stress_same_tree() {
-	sst_a=$(stress_digest "$2")
-	sst_b=$(stress_digest "$3")
+	# The two trees digest at once, on a vCPU each: reading a tree and
+	# hashing its files (488 MiB at the end of a random run, 24 s of an
+	# emulated guest's time) is nearly all of a comparison.
+	stress_digest "$2" >"${TMPDIR:-/tmp}/stress-a.txt" &
+	sst_pid=$!
+	stress_digest "$3" >"${TMPDIR:-/tmp}/stress-b.txt"
+	wait "$sst_pid"
+	sst_a=$(cat "${TMPDIR:-/tmp}/stress-a.txt")
+	sst_b=$(cat "${TMPDIR:-/tmp}/stress-b.txt")
 	if [ -z "$sst_a" ] || [ "$(printf '%s\n' "$sst_a" | wc -l)" -lt 3 ]; then
 		fail "$1" "$2 is empty: the run made nothing to compare"
 	elif [ "$sst_a" = "$sst_b" ]; then
 		pass "$1"
 	else
 		fail "$1" "$2 differs from $3 (first differences below)"
-		printf '%s\n' "$sst_a" >"${TMPDIR:-/tmp}/stress-a.txt"
-		printf '%s\n' "$sst_b" >"${TMPDIR:-/tmp}/stress-b.txt"
 		command diff "${TMPDIR:-/tmp}/stress-a.txt" "${TMPDIR:-/tmp}/stress-b.txt" | head -20
 	fi
 }
