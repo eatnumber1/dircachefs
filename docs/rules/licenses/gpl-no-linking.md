@@ -91,6 +91,19 @@ fully static builds (`//dcfs:main_static`, `//test/qemu:pressure_probe`, the
 use them, and they are not shipped. That check reads the BUILD text (a literal
 `cc_binary(` rule, as the shipped-binaries walk does), so a binary that gets
 its static link from a macro or a flag set elsewhere is not seen.
+**The start-up objects of a dynamic glibc program are outside the ruling.** A
+dynamic link still takes three files of glibc's `libc6-dev` from the sysroot
+statically: the start-up objects `Scrt1.o`, `crti.o` and `crtn.o`, which any
+dynamic glibc program contains. Asked on 2026-12-19 how they should be treated
+under the 2026-11-02 ruling, russ chose "Allowed as they are": they need no
+ledger row, and the allowance does not rest on a link exception.
+`//tools:sysroot_objects_test` shows that no sysroot object defining a global
+or weak symbol beyond those of `tools/sysroot_objects.txt` is linked into any
+shipped binary, so such a new object fails the build; an object with no global
+symbol (`crtn.o`) is not seen by it and rests on the linker trace of
+2026-12-19 (`bazel build //dcfs:main --linkopt=-Wl,--trace`). docs/licenses.md
+says what the files are.
+
 `//tools:shipped_glibc_test` reads the shipped `//dcfs:main` itself: its only
 dynamic dependencies are glibc's libraries, and its highest `GLIBC_` symbol
 version is the stated floor.

@@ -78,12 +78,20 @@ MAIN_DEPS = [
     "@libfuse//:libfuse",
 ]
 
+# :main (shipped) and :main_static (testonly, what the guests boot) take their
+# sources and dependencies from these two, so they are the same code and differ
+# only in link mode, unless a rule stops naming them (a diff shows that).
+MAIN_SRCS = ["main.cc"]
+
+# The production daemon's dependencies: MAIN_DEPS and the no-op observer.
+MAIN_PRODUCTION_DEPS = MAIN_DEPS + [":protocol_events_main"]
+
 cc_binary(
     name = "main",
-    srcs = ["main.cc"],
+    srcs = MAIN_SRCS,
     # //tools:shipped_glibc_test reads the shipped binary's dynamic dependencies.
     visibility = ["//tools:__pkg__"],
-    deps = MAIN_DEPS + [":protocol_events_main"],
+    deps = MAIN_PRODUCTION_DEPS,
 )
 
 # The protocol events (protocol_events.h): the interface every layer calls
@@ -3045,19 +3053,19 @@ wrapped_qemu_cc_test(
 cc_binary(
     name = "main_static",
     testonly = True,
-    srcs = ["main.cc"],
+    srcs = MAIN_SRCS,
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
-    # //tools:banned_symbols_test (step 26.8) scans this binary and its objects.
+    # Not what //tools:banned_symbols_test scans: that is the shipped :main.
     visibility = [
         "//test/qemu:__pkg__",
         "//tools:__pkg__",
     ],
-    deps = MAIN_DEPS + [":protocol_events_main"],
+    deps = MAIN_PRODUCTION_DEPS,
 )
 
 # The testonly recording build of :main_static, for trace validation

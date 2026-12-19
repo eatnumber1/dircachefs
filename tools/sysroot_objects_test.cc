@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The glibc code linked statically into a shipped binary is its startfiles
-// and nothing else (F1627): the global symbols that the sysroot's objects and
-// archives define (nm of the toolchain's sysroot/usr/lib/x86_64-linux-gnu)
-// and a shipped binary (BINARIES) defines are tools/sysroot_objects.txt
-// (EXPECTED), which docs/licenses.md accounts for. crtn.o defines no symbol
-// and is measured from the link (-Wl,--trace). __dso_handle is not counted:
-// LLVM's clang_rt.crtbegin.o supplies it.
+// No sysroot object that defines a global or weak symbol, beyond the startfile
+// symbols listed, is linked into a shipped binary (F1627): the global symbols
+// that the sysroot's objects and archives define (nm of the toolchain's
+// sysroot/usr/lib/x86_64-linux-gnu) and a shipped binary (BINARIES) defines
+// are tools/sysroot_objects.txt (EXPECTED), which docs/licenses.md accounts
+// for. It compares names, so an object with no global symbol (crtn.o) is not
+// seen: that rests on the linker trace of 2026-12-19 (`bazel build //dcfs:main
+// --linkopt=-Wl,--trace`). __dso_handle is not counted: LLVM's
+// clang_rt.crtbegin.o supplies it.
 #include <cstddef>
 #include <iterator>
 #include <set>

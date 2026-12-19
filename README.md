@@ -1423,10 +1423,16 @@ its release tag (`sbom.py verify-commits`, run by the job, checks the tag
 still points at that commit). The binaries also contain the pinned
 toolchain's static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's
 builtins from llvm-project 22.1.8), listed under `toolchain_runtime` in
-`pins.json`. glibc is not among them: the binary links the installing host's
-glibc dynamically (F1627), so it is a requirement on the host, not a shipped
-component, and no Debian package is in the shipped SBOM or scanned as shipped
-(the sysroot's packages only build and test dcfs). The job
+`pins.json`, and the glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that
+every dynamic link takes from the toolchain's Debian sysroot (`libc6-dev`,
+under `shipped_debs`, scoped to those files by `tools/sysroot_objects.txt`;
+the rest of glibc is the installing host's, linked dynamically, F1627). OSV
+matches that package by name, so the job also scans `shipped-debs.cdx.json`,
+and that scan gates too. The sysroot's glibc is Debian 13's (trixie,
+2.41-12+deb13u6); OSV holds records against it, none fixed in trixie, and
+`osv-scanner.toml` ignores each by id with one reason (it is about glibc code
+outside the startfiles; the config cannot scope an ignore to a file) and an
+expiry date, so a new record fails the job. The job
 fails on any finding in the git-commit scan that `osv-scanner.toml` does not
 ignore; an ignore needs a reason and an expiry date, and an expired or
 unexplained ignore fails the job. A self-check step scans a deliberately old
@@ -1462,6 +1468,7 @@ libfuse 3.18.2, the pinned one, is not. What OSV holds per project:
 | gloop 20260708.rc1 | git commit | none (the repository is new; the scan matches when an advisory appears) |
 | liburing 2.14 | git commit | none for `axboe/liburing` |
 | numactl 2.0.19 | git commit | none for `numactl/numactl` |
+| glibc 2.41-12+deb13u6 (the startfiles only, from the sysroot) | Debian package `glibc`, release trixie | the Debian tracker's advisories, fixed ones by the `+deb13uN` revision (all ignored by id with expiries, since none is about the startfiles) |
 
 Not covered, by construction: a vulnerability OSV does not hold with a `GIT`
 range (the scan reports what OSV holds; nothing is checked against NVD or

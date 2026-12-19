@@ -3,8 +3,8 @@
 # Prepares the `osv` job (plan step 5.3): checks osv-scanner.toml's ignores
 # (every one needs a reason and an expiry date that has not passed), checks
 # the pinned upstream tags against their commits (network), and writes to osv/:
-#   shipped.cdx.json   the SBOM of what the dcfs binary links (gates); no
-#                      Debian package is in it (glibc is the host's, F1627)
+#   shipped.cdx.json   the SBOM of what the dcfs binary links (gates)
+#   shipped-debs.cdx.json  its Debian package (glibc's startfiles), scanned by package (gates)
 #   testonly.cdx.json  the SBOM of everything else (informational)
 #   shipped-git/       one detached git root per shipped component, the form
 #                      in which osv-scanner takes commits (tools/sbom/README.md)

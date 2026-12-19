@@ -13,7 +13,139 @@
 # date in the past, so an ignore always comes back for review.
 #
 #
+# The shipped glibc (Debian 13, trixie, 2.41-12+deb13u6; step 7.1c): OSV holds
+# 25 records against the package (api.osv.dev, ecosystem Debian:13, package
+# glibc, queried 2026-10-08, 2026-12-10 and 2026-12-14), none of them fixed in
+# trixie. The shipped file holds only glibc's startfiles from it (Scrt1.o,
+# crti.o, crtn.o: tools/sysroot_objects.txt, F1627); everything else of glibc
+# is linked dynamically and is the installing host's. osv-scanner's config
+# ignores by record id only, with no scope of a file, so each of the 25 is
+# ignored with the one reason below until 2027-01-06 (the three found on
+# 2026-12-10 until 2027-03-10, the one of 2026-12-14 until 2027-03-14), when
+# it comes back for review: a record that names a startfile (csu/, crt) is
+# not covered by it and must not be ignored.
 
-# No ignore is accepted today. glibc was ignored here while the static builds
-# shipped; since F1627 it is the installing host's, linked dynamically, and no
-# Debian package is scanned (tools/sbom/README.md).
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2010-4756"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2018-20796"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2019-1010022"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2019-1010023"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2019-1010024"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2019-1010025"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2019-9192"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-18374"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-19499"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-19542"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-5435"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-6238"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-6368"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-6791"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-77117"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-80489"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-8674"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-86805"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-89092"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-95818"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-97399"
+ignoreUntil = 2027-01-06
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145112"
+ignoreUntil = 2027-03-10
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146837"
+ignoreUntil = 2027-03-10
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146838"
+ignoreUntil = 2027-03-10
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148716"
+ignoreUntil = 2027-03-14
+reason = "the record is about glibc code outside the startfiles: the shipped file holds only Scrt1.o, crti.o and crtn.o of this package (tools/sysroot_objects.txt) and links the rest of glibc dynamically, so the installing host's glibc, not this binary, carries it"

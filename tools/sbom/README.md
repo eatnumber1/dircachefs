@@ -60,12 +60,14 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 | `bazel_dep` in `MODULE.bazel` that is not shipped | the version named there | `pkg:github/...` or `pkg:generic/...` per `pins.json` |
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
 | `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
-| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). No Debian package is shipped (F1627): the binary links the installing host's glibc dynamically, which is a requirement on the host (glibc 2.38 or later), not a component, so the sysroot's glibc (`libc6-dev`) is test-only with the rest | `pkg:deb/debian/<source>@<version>?distro=<release>` |
+| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is in the shipped SBOM too, scoped (property `dcfs:scope-note`) to the startfiles `Scrt1.o`, `crti.o` and `crtn.o` that every dynamic link takes (F1627; `tools/sysroot_objects.txt`, checked by `//tools:sysroot_objects_test`): glibc's libraries are linked dynamically and are the installing host's (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
 | `tools/agents/bazel_gate.py` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
 bison, flex, m4, make, patch, perl and the dev libraries) are listed as
-test-only until the SBOM has a build-only class.
+test-only until the SBOM has a build-only class. A package that is in a lock
+and is also one of the sysroot's shipped `.deb`s (`shipped_debs` in
+`pins.json`, libc6-dev) is reported once, as shipped.
 
 Only the Debian entries are matched by OSV; the rest are carried so the SBOM
 is complete.
