@@ -397,7 +397,12 @@ def main(argv):
                         run, executable, bazel_args[:startup_end(bazel_args)],
                         spawn)
                     more = False
-            if script is not None:
+            if script is not None and status != 0:
+                # A failed build runs no program, so `building` stays set and
+                # every signal up to here is in `cancels`.
+                if cancels:
+                    return 128 + cancels[0]
+            elif script is not None:
                 # The order is the one `building` states: from the clear on,
                 # a signal waits in `pending` for the program.
                 child = None
@@ -405,8 +410,6 @@ def main(argv):
                 if cancels:
                     # Bash Exit Status: a signal N maps to 128+N, as below.
                     return 128 + cancels[0]
-            if script is not None and status == 0:
-                # A failed build runs no program.
                 with subprocess.Popen([script], close_fds=True) as process:
                     child = process
                     for signum in pending:
