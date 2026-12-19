@@ -975,6 +975,24 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
   ctx_.open_for_write = nullptr;
 }
 
+// A start goes on with the dirty table's clock from the largest seq the
+// last run left (RecoverDirty), so that a row that run stamped late is in
+// this run's first sync point's snapshot and goes with it; started at 0,
+// the clock would keep such a row past every sync point until it caught
+// up.
+TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  // chosen: a seq past any this test's few marks reach.
+  constexpr int64_t kLateSeq = 1000;
+  ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (",
+                                    file, ", ", kLateSeq, ")")),
+              IsOk());
+  ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+}
+
 // formal/ finding sync_during_mutation: a sync point that runs between a
 // mutation's phase 1 and its backing syscall must not drop the mutation's
 // dirty rows. The syncfs ran before the syscall, so it did not make the

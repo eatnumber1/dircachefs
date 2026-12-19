@@ -5463,6 +5463,44 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   EXPECT_EQ(attr.st.st_size, 5);
 }
 
+// A sync point reads none of the dirty set's rows before its syncfs
+// (docs/rules/design/bounded-memory.md): what it may clear afterwards is
+// told by one number (the dirty table's clock at BeginSync), so a backing
+// that cannot be synced, whose dirty set grows at every sync point, costs
+// each attempt the same (row F150). Two failing sync points with 100 and
+// with 1000 dirty rows make the same SQLite steps. The rows are marks
+// alone (MarkDirty: a row may outlive its inode), and the line the first
+// failure logs (with its count) comes before both, a minute apart.
+TEST_F(ClockTest, AFailedSyncPointCostsTheSameWhateverTheDirtySetsSize) {
+  Start();
+  // Ids no inode has: past any this test's few files get.
+  constexpr int64_t kFirst = int64_t{1} << 30;
+  constexpr int64_t kFew = 100;
+  constexpr int64_t kMany = 1000;
+  auto mark = [this](int64_t from, int64_t to) {
+    std::vector<InodeId> ids;
+    for (int64_t id = from; id < to; ++id) ids.push_back(id);
+    ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
+  };
+  mark(kFirst, kFirst + kFew);
+  StatvfsReadOnly() = true;
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  Tick();  // The first failure, logged.
+  ASSERT_THAT(Dirty(), testing::SizeIs(testing::Ge(kFew)));
+
+  auto failed_sync_steps = [this] {
+    clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+    counter_.Reset();
+    Tick();
+    return counter_.counts().steps;
+  };
+  int64_t with_few = failed_sync_steps();
+  mark(kFirst + kFew, kFirst + kMany);
+  int64_t with_many = failed_sync_steps();
+  StatvfsReadOnly() = false;
+  EXPECT_EQ(with_many, with_few);
+}
+
 // The periodic sync point that a mutation's dirty row drives also makes the
 // cache durable (its WAL fsynced), so the commits since the last durable
 // point stop depending on SQLite's autocheckpoint to become durable.
@@ -7324,6 +7362,30 @@ TEST_F(ClockTest, APeriodOfZeroDoesNotRepeatAFailedSyncAtEveryRequest) {
   Tick();
   EXPECT_EQ(syncs.count, 2) << "an expiry after it";
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
+}
+
+// A sync point whose clear fails (here a trigger, as a full cache disk
+// would) is a failed sync point like one whose syncfs fails: with no period
+// and an expiry of zero, the next request runs none until a row is added
+// (Context::dirty.seq), so it does not run a syncfs at every request. The
+// failed clear must leave the table's clock where it was.
+TEST_F(ClockTest, AFailedClearDoesNotRepeatTheSyncAtEveryRequest) {
+  ctx_.writeback = {.period = absl::ZeroDuration(),
+                    .expiry = absl::ZeroDuration()};
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_clear BEFORE DELETE ON dirty "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  SyncfsCount syncs;
+  observers_->Add(&syncs);
+  absl::Cleanup stop = [this, &syncs] { observers_->Remove(&syncs); };
+  Tick();
+  ASSERT_EQ(syncs.count, 1);
+  ASSERT_THAT(Dirty(), Contains(kRootInode)) << "the clear failed";
+  Tick();
+  EXPECT_EQ(syncs.count, 1) << "not again before a row is added";
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_clear"), IsOk());
 }
 
 // The expiry counts from the oldest row (Context::dirty.any_since): a row

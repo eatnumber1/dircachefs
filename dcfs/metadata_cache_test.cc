@@ -3052,6 +3052,22 @@ TEST_F(MetadataCacheTest, ClearDirtyKeepsARowMarkedAfterTheSnapshot) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(n.id)));
 }
 
+// The same for an atime-only row marked with no guard touch (a cold open's,
+// GuardTouch::kNone) of an inode not open at the clear: only its stamp
+// past the snapshot (Context::dirty.seq) tells ClearDirty it was not
+// there at BeginSync.
+TEST_F(MetadataCacheTest, ClearDirtyKeepsAnAtimeRowMarkedAfterTheSnapshot) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  ASSERT_OK_AND_ASSIGN(UpsertResult n, Make(31));
+  ASSERT_THAT(SyncClear(), IsOk());
+  ASSERT_THAT(BeginAttrChange(ctx_, f.id), IsOk());  // Ends at once.
+  SyncSnapshot synced = BeginSync(ctx_);
+  ASSERT_THAT(MarkAtimeDirty(ctx_, n.id, GuardTouch::kNone), IsOk());
+  ASSERT_TRUE(CanFill(ctx_, synced.fills, n.id));
+  ASSERT_THAT(ClearDirty(ctx_, synced, {}), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(n.id)));
+}
+
 // If the fill guards forgot which inodes were mutated since BeginSync
 // (FillGuards::touched was pruned, raising the floor past the snapshot),
 // a sync point cannot tell which rows its syncfs covers, and keeps them
