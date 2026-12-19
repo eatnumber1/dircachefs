@@ -13,7 +13,7 @@ union of `//test/qemu:mount_dcfs_test` (now its `_uml`
 target) and the two unit tests of the helper
 under `bazel coverage`).
 
-- **`dcfs/umount_helper.cc`, `HoldDaemonLock`'s blocking `flock(2)` failing
+- **`dcfs/umount_helper.cc`, `LockOldFile`'s blocking `flock(2)` failing
   with `EINTR`** (a shutdown signal while the daemon waits for an earlier
   daemon of its device number): it needs a signal to land while the process is
   blocked in `flock(2)`. A test can know the process has not yet reached the
@@ -22,21 +22,23 @@ under `bazel coverage`).
   wait on timers (`docs/style.md`, "No timers"). (The umount helper's own
   wait has no `EINTR` loop: it installs no handler, so the kernel restarts
   the call.)
-- **`HoldDaemonLock`, a `flock` failure other than `EWOULDBLOCK`, and an
-  `fstatat` failure other than `ENOENT` on the lock's path** (a lock the
-  kernel refuses, a path that changes under the daemon): the first needs
+- **`LockOldFile`, a `flock` failure other than `EWOULDBLOCK`, and
+  `NameStillNames`, an `fstatat` failure other than `ENOENT` on the lock's
+  path** (a lock the kernel refuses, a path that changes under the daemon):
+  the first needs
   `ENOLCK` or `EBADF` from a valid descriptor, the second a directory that is
   swapped for a file between the `openat` and the `fstatat`. Neither has a
   syscall fault fake in the tests (`--wrap` fakes exist for the backing
   syscalls, not for `flock`/`fstatat` of the helper's own files), and the swap
   has no event to key on. Both return the error with the path in it; nothing
   else runs after them.
-- **`UmountAndWait`, a `waitpid` failure other than `EINTR`**: the child is
-  ours and is never reaped by anything else, so `ECHILD` cannot happen; a
-  failure would be an invalid argument of our own call.
-- **A fork whose child never returns**: `UmountAndWait` forks `umount` and its
-  child execs or exits, so the profile artifact of `docs/coverage.md`'s "returns
-  twice" entry cannot occur; the parent-leg branch of `child == 0` may read 0
+- **`RunUmount`, a `waitpid` failure**: the child is ours and is never
+  reaped by anything else, so `ECHILD` cannot happen, and the helper installs
+  no handler, so there is no `EINTR`; a failure would be an invalid argument
+  of our own call.
+- **A fork whose child never returns**: `RunUmount` forks `umount` and its
+  child execs or exits, so the profile artifact of the "returns twice" entry
+  below cannot occur; the parent-leg branch of `child == 0` may read 0
   although it ran.
 
 ## The analysis of the tree
@@ -290,7 +292,7 @@ Numbers in the report that are not counts of what ran.
   parent's side, which exits, in the parent; `ForkDaemon` returns the daemon's
   reporter in the child only and the wrapper exits inside it. `ForkSplit` is not
   instrumented (it is the one function that returns twice). Guards:
-  `scripts/cov-lcov.sh` fails a test whose lcov has a count of 2^31 or more and
+  `test/qemu/scripts/cov-lcov.sh` fails a test whose lcov has a count of 2^31 or more and
   names the lines (so `bazel coverage` of the one test shows it, not only the
   combined report), and `//test/qemu:coverage_pipeline_test` runs a fixture that
   forks both ways (it must be refused when a function returns twice, and
