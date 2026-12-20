@@ -75,7 +75,11 @@ class IdleHelpersTest : public testing::Test {
         << "echo START\n"
         << commands << "\n";
     // The guest's tools only: the work directory is the whole PATH.
-    std::vector<std::string> argv = {"sh", (work_ / "run.sh").string()};
+    // Descriptors 7 and 8 are open, as a test runner may leave them: the run
+    // must not depend on which descriptors it starts with.
+    std::vector<std::string> argv = {
+        "sh", "-c", "exec 7>/dev/null 8>/dev/null; exec sh \"$0\"",
+        (work_ / "run.sh").string()};
     absl::StatusOr<dcfs::SpawnResult> result =
         dcfs::Spawn((work_ / "sh").string(), argv,
                     {.environment =
@@ -99,8 +103,9 @@ class IdleHelpersTest : public testing::Test {
 TEST_F(IdleHelpersTest, TheCountersFileIsNoDaemonDescriptor) {
   std::string counters = (work_ / "counters").string();
   EXPECT_EQ(Run(absl::StrCat("DCFS_COUNTERS_FILE=", counters,
-                             "; a=$(daemon_fd_count $$); exec 7>", counters,
-                             ".tmp 8>", counters,
+                             "; exec 7>&- 8>&-; a=$(daemon_fd_count $$);"
+                             " exec 7>",
+                             counters, ".tmp 8>", counters,
                              "; b=$(daemon_fd_count $$); echo $((b - a))")),
             "0\n");
 }
