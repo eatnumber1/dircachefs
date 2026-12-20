@@ -38,6 +38,11 @@ struct MemPeaks {
   // (exiting, or a zombie) is not among them: its pid may go to a process
   // next.
   std::set<std::string> kernel_threads;
+  // The dcfs daemons found so far, by pid, with the start time (field 22 of
+  // the process's stat) it had: a daemon is found by its /dev/fuse descriptor
+  // but counted to its end, since it closes the descriptor before it shuts
+  // down (dcfs/main.cc AbortConnection) and a pid may go to another process.
+  std::map<std::string, std::string> daemons;
 };
 
 // Takes one sample into `peaks`: `proc`/meminfo, `proc`/uptime and the status

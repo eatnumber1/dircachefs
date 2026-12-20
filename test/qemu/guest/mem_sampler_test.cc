@@ -126,6 +126,37 @@ class MemSamplerTest : public testing::Test {
     WriteText(proc_ + "/" + name, content);
   }
 
+  // The files of a process in /proc: its status (name and high-water mark;
+  // a kernel thread has no VmHWM, which `kib` 0 says), the stat that holds its
+  // start time, and its command line, `argv` (none: an empty one).
+  void Process(int pid, const std::string &name, int64_t kib,
+               const std::vector<std::string> &argv = {},
+               int start_time = kFirstStartTime) {
+    std::string dir = std::to_string(pid) + "/";
+    std::string status = "Name:\t" + name + "\nPid:\t" + std::to_string(pid);
+    status += kib == 0 ? "\nKthread:\t1\n"
+                       : "\nVmHWM:\t" + std::to_string(kib) + " kB\n";
+    Write(dir + "status", status);
+    // Fields 4 to 21 are made up; the 22nd is the start time.
+    std::string stat = std::to_string(pid) + " (" + name + ") S";
+    for (int field = kFirstFieldAfterState; field < kStartTimeField; ++field) {
+      stat += " 0";
+    }
+    Write(dir + "stat", stat + " " + std::to_string(start_time) + " 0\n");
+    std::string cmdline;
+    for (const std::string &arg : argv) cmdline += arg + '\0';
+    Write(dir + "cmdline", cmdline);
+  }
+
+  // Makes process `pid` hold `target` open, as one more descriptor of its.
+  void HoldsFile(int pid, const std::string &target) {
+    std::string fds = proc_ + "/" + std::to_string(pid) + "/fd";
+    MakeDirectory(fds);
+    ASSERT_TRUE(BackingSymlinkat(target, DirFd::Cwd(),
+                                 fds + "/" + std::to_string(next_fd_++))
+                    .ok());
+  }
+
   void ExpectsAnAnnouncedFirstLine(const std::vector<std::string> &flags);
 
   void Meminfo(const MemoryFigures &figures) {
@@ -139,6 +170,10 @@ class MemSamplerTest : public testing::Test {
   }
 
   std::string proc_;
+  static constexpr int kFirstStartTime = 100;
+  static constexpr int kFirstFieldAfterState = 4;
+  static constexpr int kStartTimeField = 22;
+  int next_fd_ = 3;  // the first after stdin, stdout and stderr
 };
 
 TEST_F(MemSamplerTest, KeepsEachExtremeOnItsOwn) {
@@ -163,20 +198,53 @@ TEST_F(MemSamplerTest, KeepsEachExtremeOnItsOwn) {
 
 TEST_F(MemSamplerTest, ReadsTheProcessesHighWaterMarks) {
   constexpr int64_t kBusyboxKib = 900;
-  constexpr int64_t kDcfsKib = 800;
+  constexpr int64_t kRawServerKib = 895;
+  constexpr int64_t kShellKib = 890;
+  constexpr int64_t kNamedDcfsKib = 880;
+  constexpr int64_t kLoaderKib = 850;
+  constexpr int64_t kHelperKib = 700;
+  constexpr int kBusyboxPid = 7;
+  constexpr int kNamedDcfsPid = 8;
+  constexpr int kLoaderPid = 9;
+  constexpr int kKernelThreadPid = 10;
+  constexpr int kRawServerPid = 11;
+  constexpr int kHelperPid = 12;
+  constexpr int kShellPid = 13;
+  constexpr int64_t kKernelKib = 0;  // a kernel thread has no VmHWM
   constexpr int64_t kNoRamdisks = 0;
   MemPeaks peaks;
   Write("uptime", "1.00 1.00\n");
   Meminfo(kIdleFigures);
-  Write("7/status", "Name:\tbusybox\nPid:\t7\nVmHWM:\t   900 kB\n");
-  Write("8/status", "Name:\tdcfs\nPid:\t8\nVmHWM:\t   500 kB\n");
-  Write("9/status", "Name:\tmount.dcfs\nPid:\t9\nVmHWM:\t   700 kB\n");
+  Process(kBusyboxPid, "busybox", kBusyboxKib, {"busybox"});
+  // A process named for dcfs that holds no FUSE connection is not the daemon.
+  Process(kNamedDcfsPid, "dcfs", kNamedDcfsKib, {"/usr/local/bin/dcfs"});
+  // A sanitizer build's daemon runs through the loader, and in a chroot (the
+  // xfstests guests') its /dev/fuse is /newroot/dev/fuse: the highest of the
+  // daemons here, so that only it can show the chroot's path counts.
+  Process(kLoaderPid, "ld-linux-x86-64", kLoaderKib,
+          {"/opt/dcfs-libs/ld-linux-x86-64.so.2", "--library-path",
+           "/opt/dcfs-libs", "/usr/local/bin/dcfs.real", "/src", "/mnt"});
+  HoldsFile(kLoaderPid, "/newroot/dev/fuse");
+  // A mount helper's daemon, among other descriptors.
+  Process(kHelperPid, "mount.fuse.dcfs", kHelperKib,
+          {"/sbin/mount.fuse.dcfs", "/dev/vdb", "/mnt"});
+  HoldsFile(kHelperPid, "/tmp/other");
+  HoldsFile(kHelperPid, "/dev/fuse");
+  // A test that serves FUSE itself (kernel_facts' raw_fuse.h) holds /dev/fuse
+  // and is not dcfs, though one of its arguments names it.
+  Process(kRawServerPid, "kernel_facts_fu", kRawServerKib,
+          {"/bin/kernel_facts_fuse_requests_test", "/usr/local/bin/dcfs"});
+  HoldsFile(kRawServerPid, "/dev/fuse");
+  // Another file under /dev, and one that only begins like the device's.
+  Process(kShellPid, "sh", kShellKib, {"dcfs"});
+  HoldsFile(kShellPid, "/dev/null");
+  HoldsFile(kShellPid, "/dev/fuse.log");
   // A kernel thread, as the kernel marks one.
-  Write("10/status", "Name:\tkworker/0:1\nPid:\t10\nKthread:\t1\n");
-  Write("11/status", "Name:\tdcfsnot\nPid:\t11\nVmHWM:\t   800 kB\n");
+  Process(kKernelThreadPid, "kworker/0:1", kKernelKib);
+  // This process's own entry.
   Write("self/status", "Name:\tignored\nPid:\t99\nVmHWM:\t 9999 kB\n");
   Sample(proc_, 0, &peaks);
-  EXPECT_EQ(peaks.dcfs_hwm, kDcfsKib);  // any name that begins dcfs, as before
+  EXPECT_EQ(peaks.dcfs_hwm, kLoaderKib);
   EXPECT_EQ(peaks.top_hwm, kBusyboxKib);
   EXPECT_EQ(peaks.top_name, "busybox:7");
   // A process that is gone at the next sample keeps its mark.
@@ -184,6 +252,44 @@ TEST_F(MemSamplerTest, ReadsTheProcessesHighWaterMarks) {
   Sample(proc_, kNoRamdisks, &peaks);
   EXPECT_EQ(peaks.top_name, "busybox:7");
   EXPECT_EQ(peaks.samples, kTwoSamples);
+}
+
+// dcfs closes its /dev/fuse descriptor (dup2 of /dev/null, AbortConnection)
+// before it shuts down, and the shutdown is where it may grow.
+TEST_F(MemSamplerTest, ADaemonIsCountedAfterItClosesItsFuseDescriptor) {
+  constexpr int kDaemonPid = 5;
+  constexpr int64_t kServingKib = 500;
+  constexpr int64_t kShuttingDownKib = 900;
+  MemPeaks peaks;
+  Write("uptime", "1.00 1.00\n");
+  Meminfo(kIdleFigures);
+  Process(kDaemonPid, "dcfs", kServingKib, {"dcfs", "/src", "/mnt"});
+  HoldsFile(kDaemonPid, "/dev/fuse");
+  Sample(proc_, 0, &peaks);
+  EXPECT_EQ(peaks.dcfs_hwm, kServingKib);
+  RemoveAll(proc_ + "/5/fd");
+  Process(kDaemonPid, "dcfs", kShuttingDownKib, {"dcfs", "/src", "/mnt"});
+  Sample(proc_, 0, &peaks);
+  EXPECT_EQ(peaks.dcfs_hwm, kShuttingDownKib);
+}
+
+// The daemon's pid goes to another process once it has exited.
+TEST_F(MemSamplerTest, ARecycledPidIsNotTheDaemon) {
+  constexpr int kPid = 5;
+  constexpr int64_t kDaemonKib = 500;
+  constexpr int64_t kOtherKib = 900;
+  constexpr int kLaterStartTime = 200;
+  MemPeaks peaks;
+  Write("uptime", "1.00 1.00\n");
+  Meminfo(kIdleFigures);
+  Process(kPid, "dcfs", kDaemonKib, {"dcfs"});
+  HoldsFile(kPid, "/dev/fuse");
+  Sample(proc_, 0, &peaks);
+  RemoveAll(proc_ + "/5/fd");
+  Process(kPid, "bigger", kOtherKib, {"bigger"}, kLaterStartTime);
+  Sample(proc_, 0, &peaks);
+  EXPECT_EQ(peaks.dcfs_hwm, kDaemonKib);
+  EXPECT_EQ(peaks.top_hwm, kOtherKib);
 }
 
 TEST_F(MemSamplerTest, AKernelThreadIsReadAgainOnlyEveryTenthSample) {
@@ -350,16 +456,6 @@ TEST_F(MemSamplerTest, SlowIsOneSampleASecond) {
   EXPECT_EQ(both.period, absl::Seconds(1));
   EXPECT_EQ(both.count, 2);
   ExpectsAnAnnouncedFirstLine({"--announce", "--slow"});
-}
-
-// T1: each of the two names counts by itself.
-TEST_F(MemSamplerTest, TheMountHelperCountsAsDcfs) {
-  constexpr int64_t kHelperKib = 700;
-  MemPeaks peaks;
-  Write("9/status", "Name:\tmount.dcfs\nPid:\t9\nVmHWM:\t   700 kB\n");
-  Write("7/status", "Name:\tbusybox\nPid:\t7\nVmHWM:\t   900 kB\n");
-  Sample(proc_, 0, &peaks);
-  EXPECT_EQ(peaks.dcfs_hwm, kHelperKib);
 }
 
 TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {

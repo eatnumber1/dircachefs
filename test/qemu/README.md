@@ -558,7 +558,7 @@ not be reclaimed. `peak_shmem` is tmpfs (`/tmp`, and the initramfs itself:
 about 46 MiB plain, 105 MiB under UBSan and 140 to 149 MiB under ASan, whose
 runtime libraries are copied in; 2026-10-17); `peak_ramdisks` is what the RAM disks' own tmpfs holds (0 without them)
 and `peak_shmem_other` is tmpfs without it, which is what the cap and the
-warning below are about. `dcfs_hwm` is the kernel's own `VmHWM` of the daemon. The same
+warning below are about. `dcfs_hwm` is the kernel's own `VmHWM` of dcfs's daemon: the process that holds `/dev/fuse` open and was started as `dcfs`, `dcfs.real`, `mount.dcfs` or `mount.fuse.dcfs` (under a sanitizer, through the loader), whatever its name; a test that serves FUSE itself is not counted, and a daemon is counted to its end, after it closes its descriptor. The same
 `run-qemu.sh` that reads the line prints a summary of it, warns when a guest
 came within 10% of running out (or 40% of `MemTotal` in tmpfs, which is
 capped at half of it), and refuses to pass a run that lacks the line.

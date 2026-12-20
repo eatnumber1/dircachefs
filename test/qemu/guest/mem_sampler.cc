@@ -3,6 +3,7 @@
 
 #include <bits/time.h>
 #include <fcntl.h>
+#include <linux/limits.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
@@ -15,6 +16,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -44,6 +46,11 @@ constexpr int64_t kBytesPerKib = 1024;
 constexpr mode_t kLineMode = 0644;
 // chosen: 4 KiB, one page on x86-64; the contents read do not depend on it.
 constexpr size_t kReadChunkBytes = 4096;
+// The end of the target of the fd of a FUSE connection.
+constexpr std::string_view kDevFuse = "/dev/fuse";
+// proc_pid_stat(5): field 22, the start time, is the 20th after the command
+// name (fields 3 to 22).
+constexpr size_t kStartTimeAfterName = 20;
 // chosen: 32 KiB of getdents64 records; the loop reads to the end, so any
 // size lists the same pids.
 constexpr size_t kDirentBytes = 32768;
@@ -109,27 +116,108 @@ int64_t Number(const std::map<std::string, std::string> &fields,
   return value;
 }
 
-// The names under `proc` that are all digits: the pids, in directory order.
-std::vector<std::string> Pids(std::string_view proc) {
-  std::vector<std::string> pids;
-  absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::Cwd(), proc, O_RDONLY | O_DIRECTORY);
-  if (!dir.ok()) return pids;
+// The names of the entries of the directory `dir`, in directory order, or why
+// it cannot be listed (a process that exited has no fd directory).
+absl::StatusOr<std::vector<std::string>> Entries(std::string_view dir) {
+  std::vector<std::string> names;
+  absl::StatusOr<FileDescriptor> fd =
+      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY);
+  if (!fd.ok()) return fd.status();
   std::vector<char> buf(kDirentBytes);
   while (true) {
-    absl::StatusOr<ssize_t> n = BackingGetdents64(*dir, buf.data(), buf.size());
-    if (!n.ok() || *n <= 0) break;
+    absl::StatusOr<ssize_t> n = BackingGetdents64(*fd, buf.data(), buf.size());
+    if (!n.ok()) return n.status();
+    if (*n == 0) break;
     for (ssize_t pos = 0; pos < *n;) {
       const auto *entry =
           reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
       pos += entry->d_reclen;
-      std::string name(entry->d_name);
-      if (AllDigits(name)) {
-        pids.push_back(name);
-      }
+      names.emplace_back(entry->d_name);
     }
   }
+  return names;
+}
+
+// The names under `proc` that are all digits: the pids, in directory order.
+std::vector<std::string> Pids(std::string_view proc) {
+  std::vector<std::string> pids;
+  for (std::string &name : Entries(proc).value_or(std::vector<std::string>())) {
+    if (AllDigits(name)) pids.push_back(std::move(name));
+  }
   return pids;
+}
+
+// The start time of the process `pid` (field 22 of its stat, in clock ticks
+// since boot; proc_pid_stat(5)): empty if it cannot be read. The command name
+// (field 2) may hold spaces and parentheses, so the fields are counted from
+// the last ')'.
+std::string StartTime(std::string_view proc, const std::string &pid) {
+  std::string stat = ReadFile(absl::StrCat(proc, "/", pid, "/stat"));
+  size_t close = stat.rfind(')');
+  if (close == std::string::npos) return "";
+  // Fields 3 and on follow the name, so field 22 is the 20th of them.
+  std::vector<std::string_view> fields =
+      absl::StrSplit(std::string_view(stat).substr(close + 1),
+                     absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  if (fields.size() < kStartTimeAfterName) return "";
+  return std::string(fields[kStartTimeAfterName - 1]);
+}
+
+// Whether `path` is one of the files dcfs's daemon is run from.
+bool IsDcfsProgram(std::string_view path) {
+  std::string_view last = path.substr(path.rfind('/') + 1);
+  return last == "dcfs" || last == "dcfs.real" || last == "mount.dcfs" ||
+         last == "mount.fuse.dcfs";
+}
+
+// Whether the process `pid` was started as dcfs: its argv[0] is one of dcfs's
+// programs, or is the dynamic loader (a sanitizer build runs through it,
+// guest/init) whose arguments name one. Test programs that serve FUSE
+// themselves (kernel_facts, raw_fuse.h) do not.
+bool RunsDcfs(std::string_view proc, const std::string &pid) {
+  std::string cmdline = ReadFile(absl::StrCat(proc, "/", pid, "/cmdline"));
+  std::vector<std::string_view> argv = absl::StrSplit(cmdline, '\0');
+  if (argv.empty()) return false;
+  if (IsDcfsProgram(argv[0])) return true;
+  std::string_view first = argv[0].substr(argv[0].rfind('/') + 1);
+  if (!absl::StartsWith(first, "ld-linux")) return false;
+  return absl::c_any_of(argv, IsDcfsProgram);
+}
+
+// Whether the process `pid` holds /dev/fuse open. The link is read from the
+// sampler's root, so a process in a chroot (the xfstests guests, in /newroot)
+// shows /newroot/dev/fuse. readlinkat(2) cuts a link that does not fit
+// without saying so; the kernel builds one in a PATH_MAX buffer
+// (fs/proc/base.c, do_proc_readlink), so a link that fills ours is cut off
+// and not taken.
+bool HoldsDevFuse(std::string_view proc, const std::string &pid) {
+  std::string fds = absl::StrCat(proc, "/", pid, "/fd");
+  std::vector<char> target(PATH_MAX);
+  for (const std::string &fd :
+       Entries(fds).value_or(std::vector<std::string>())) {
+    absl::StatusOr<size_t> n = BackingReadlinkat(
+        DirFd::Cwd(), absl::StrCat(fds, "/", fd), target.data(), target.size());
+    if (n.ok() && *n < target.size() &&
+        absl::EndsWith(std::string_view(target.data(), *n), kDevFuse)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether the process `pid` is a dcfs daemon, which `peaks` remembers: found
+// by what it runs and its /dev/fuse descriptor, then known by its pid and
+// start time for as long as it lives.
+bool IsDaemon(std::string_view proc, const std::string &pid,
+              MemPeaks *absl_nonnull peaks) {
+  auto known = peaks->daemons.find(pid);
+  if (known != peaks->daemons.end()) {
+    if (StartTime(proc, pid) == known->second) return true;
+    peaks->daemons.erase(known);  // the pid went to another process
+  }
+  if (!RunsDcfs(proc, pid) || !HoldsDevFuse(proc, pid)) return false;
+  peaks->daemons[pid] = StartTime(proc, pid);
+  return true;
 }
 
 // The memory figures and the uptime of one sample.
@@ -176,8 +264,7 @@ void ScanProcess(std::string_view proc, const std::string &pid, bool full,
     return;
   }
   int64_t hwm = Number(status, "VmHWM:");
-  if (absl::StartsWith(name->second, "dcfs") ||
-      absl::StartsWith(name->second, "mount.dcfs")) {
+  if (IsDaemon(proc, pid, peaks)) {
     peaks->dcfs_hwm = std::max(peaks->dcfs_hwm, hwm);
   }
   if (hwm > peaks->top_hwm) {

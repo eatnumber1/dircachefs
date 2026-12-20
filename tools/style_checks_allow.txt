@@ -612,7 +612,6 @@ test/qemu/flight_channel_check_test.cc|Check|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Run|status_dropped|1
 test/qemu/flight_check_binaries_test.cc|Run|status_dropped|1
 test/qemu/guest/dio_alignment_test.cc|StatxAlignment|status_dropped|1
-test/qemu/guest/mem_sampler.cc|Pids|status_dropped|1
 test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
 test/qemu/guest/mem_sampler.cc|ReadFile|status_dropped|1
 test/qemu/guest/rename_diff_test.cc|BindReadOnly|status_dropped|1

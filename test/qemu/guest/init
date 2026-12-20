@@ -169,8 +169,11 @@ export DM_DISABLE_UDEV=1
 #                the highest KiB in use on /ramdisks, the tmpfs of the RAM
 #                disks of a test with `ram_disks` (0 when it has none), and the
 #                highest Shmem less that: the tmpfs the 50% cap applies to
-#   dcfs_hwm     highest VmHWM of any process named dcfs* or mount.dcfs (the kernel's own
-#                peak, so exact), 0 when none ran
+#   dcfs_hwm     highest VmHWM of a dcfs daemon: a process started as dcfs,
+#                dcfs.real, mount.dcfs or mount.fuse.dcfs (a sanitizer build
+#                runs through the loader, and its comm is the loader's) that
+#                holds /dev/fuse open, counted until it exits (the kernel's
+#                own peak, so exact), 0 when none ran
 #   top          the process (name:pid) with the highest VmHWM, and that VmHWM
 #   samples      how many times the loop ran
 # mem_report appends two counters of the kernel's reclaim since the sampler
