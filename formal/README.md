@@ -4221,6 +4221,67 @@ bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoi
            //formal:limitation_durability_idle_test
 ```
 
+## Application sync calls
+
+`app_sync.tla` (row F1643) states the contract a program relies on when it
+asks for durability through a dcfs mount, as russ ruled it on 2026-12-19:
+once such a call returns success, the changes it covers are durable on the
+backing filesystem, so a power loss right after it loses none of them. The
+model has one action per kind of call with its return, the backing's page
+cache as the set of objects with a change not yet durable (`pending`: a
+write through dcfs reaches the backing before it returns, as dcfs never
+grants `FUSE_WRITEBACK_CACHE`), the kernel's own writeback, and a power
+loss, which records every kind whose promise covered a change it dropped
+(`broken`). A promise covers what was written before the call returned: a
+store through a writable shared mapping of a passthrough file, which holds
+the backing file and not the mount (`backing_file_mmap`,
+`fs/backing-file.c`), can still come after a read-only remount
+(`MappedWrite`), and leaves the object covered by no promise. Each property
+says that a kind's promise was never broken:
+
+| Kind | Property | How dcfs keeps it |
+|---|---|---|
+| `fsync`, `fdatasync` of a file or a directory | `FsyncKept` | passed through: the backing's fsync of the object, no more (`dcfs.tla`'s `FsyncOnly`; `no_stronger/` pins the "no more") |
+| `sync(2)` | `SyncKept` | a premise: the kernel syncs every superblock, the backing's included (`ksys_sync`, `iterate_supers`) |
+| unmount | `UnmountKept` | dcfs's last sync point (`FinishRun`), which `umount.fuse.dcfs` waits for; not after the cache's storage failed (below) |
+| `mount -o remount,ro` through `mount.fuse.dcfs` | `RemountKept` | the kernel's remount first (no writer of the mount left, none can start), then the daemon's sync point by `DCFS_IOC_SYNC`; a failed sync fails the remount, leaving the mount read-only over a read-only backing and as it was otherwise |
+| `DCFS_IOC_SYNC` | `IoctlKept` | a sync point now: `syncfs` of every backing filesystem, the dirty set cleared, the cache's durable point |
+| `syncfs(2)` of the mount | `SyncfsKept` | not kept: the kernel answers 0 without asking dcfs (`fuse_sync_fs`, no `fc->sync_fs` for a `/dev/fuse` server) |
+
+`MC_app_sync.cfg` checks the first five with the cache unable to fail
+(13,602 distinct states); `MC_app_sync_cache_fails.cfg` all but
+`UnmountKept` with it able to (57,784; 2026-12-20). The limitations, small
+tests that expect their property violated:
+
+| Configuration | Property | What it shows |
+|---|---|---|
+| `limitations/app_sync_syncfs.cfg` | `SyncfsKept` | a write, `syncfs` of the mount, a power loss |
+| `limitations/app_sync_direct_remount.cfg` | `RemountKept` | a read-only remount by `mount(2)` with no helper (a program's own call, `mount -i`): `fuse_reconfigure` syncs nothing below dcfs |
+| `limitations/app_sync_unmount_cache_failed.cfg` | `UnmountKept` | a write, the cache's storage fails (the run ends with no last sync point), the unmount of the dead mount returns OK, a power loss |
+| `limitations/app_sync_queued_writes.cfg` | `RemountKept` | Linux before 6.16 without passthrough (`QueuedWrites`): a shared mapping's WRITE waits in FUSE's background queue after its page writeback ended (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12; removed by 0c58a97f919c, v6.16), the remount's flip and sync, a power loss |
+
+Known bugs:
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `app_sync_remount_skips_sync` | the code before row F1643: the helper's read-only remount made only the kernel's remount (`BugRemountSkipsSync`) | `RemountKept` | a write, the remount, a power loss |
+| `app_sync_remount_syncs_before_flip` | not the code: the daemon's sync first, then the kernel's remount (`BugRemountSyncsBeforeFlip`) | `RemountKept` | the sync, a write, the remount, a power loss |
+
+The guest tests that link it to the code are `remount_ro_durable_test_*`
+(a power cut right after the remount, and after `DCFS_IOC_SYNC`, keeps
+what was written) and `kernel_facts_remount_test_*` (natively, the same
+remount of ext4, xfs and btrfs does).
+
+```sh
+bazel test //formal:app_sync_test //formal:app_sync_cache_fails_test \
+           //formal:known_bug_app_sync_remount_skips_sync_test \
+           //formal:known_bug_app_sync_remount_syncs_before_flip_test \
+           //formal:limitation_app_sync_syncfs_test \
+           //formal:limitation_app_sync_queued_writes_test \
+           //formal:limitation_app_sync_direct_remount_test \
+           //formal:limitation_app_sync_unmount_cache_failed_test
+```
+
 ## The cache filesystem's WAL
 
 `cachefs_wal.tla` makes `dcfs.tla`'s axiom about the cache database a

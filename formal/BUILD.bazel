@@ -1791,6 +1791,61 @@ tlc_test(
     ]
 ]
 
+# Application sync calls (app_sync.tla; README.md, "Application sync
+# calls", row F1643): once a call a program makes for durability returns OK,
+# a power loss loses nothing it covered. Each test takes seconds.
+[
+    tlc_test(
+        name = "%s_test" % config,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_%s.cfg" % config,
+        spec = "app_sync.tla",
+    )
+    for config in ["app_sync", "app_sync_cache_fails"]
+]
+
+# Its known bugs: the read-only remount with no sync (the code before row
+# F1643), and with the sync before the kernel's remount.
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant RemountKept is violated",
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["app_sync.tla"],
+    )
+    for bug in [
+        "app_sync_remount_skips_sync",
+        "app_sync_remount_syncs_before_flip",
+    ]
+]
+
+# What it leaves out: syncfs(2) of the mount, which the kernel does not send
+# to dcfs; a remount by mount(2) with no helper; the unmount of a run whose
+# cache failed; WRITEs left queued by Linux before 6.16 without passthrough.
+[
+    tlc_test(
+        name = "limitation_%s_test" % limitation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/%s.cfg" % limitation,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "app_sync.tla",
+    )
+    for limitation, invariant in [
+        ("app_sync_syncfs", "SyncfsKept"),
+        ("app_sync_direct_remount", "RemountKept"),
+        ("app_sync_unmount_cache_failed", "UnmountKept"),
+        ("app_sync_queued_writes", "RemountKept"),
+    ]
+]
+
 # The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
 # filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the
 # cache filesystem, against dcfs.tla's axiom dbOpts, per filesystem.
