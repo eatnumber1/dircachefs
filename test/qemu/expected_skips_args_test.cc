@@ -64,7 +64,7 @@ TEST(ExpectedSkipsArgsTest, AUmlTargetAlwaysPassesTheFlag) {
 }
 
 // The `--expected-skips=` arguments of `args`, in order: the ASan branch of the
-// select, then the default.
+// select, the MSan branch, then the default.
 std::vector<std::string> SkipsFlags(const std::string &args) {
   std::vector<std::string> flags;
   constexpr std::string_view flag = "\"--expected-skips=";
@@ -75,11 +75,13 @@ std::vector<std::string> SkipsFlags(const std::string &args) {
   return flags;
 }
 
-// A UML twin is held to its QEMU target's list, plain and under ASan.
+// A UML twin is held to its QEMU target's list, plain, under ASan and under
+// MSan (which has no names of its own here).
 void ExpectTwinHasTheSameSkips(const std::string &qemu,
                                const std::string &uml) {
   EXPECT_THAT(SkipsFlags(qemu),
               ElementsAre("\"--expected-skips=alpha,?beta,gamma\"",
+                          "\"--expected-skips=alpha,?beta\"",
                           "\"--expected-skips=alpha,?beta\""))
       << qemu;
   EXPECT_EQ(SkipsFlags(uml), SkipsFlags(qemu)) << uml;

@@ -247,3 +247,5 @@
 
 # benchmark driver
 //bench:bench_lib
+# the UML guest init reads /dev/urandom and umounts /proc (BackingOpenat, BackingRead, BackingUmount2): its own descriptors, not the backing filesystem's
+//test/qemu:uml_guest
