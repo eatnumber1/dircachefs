@@ -8011,6 +8011,82 @@ qemu_cc_test(
     for fstype in ["ext4", "xfs", "btrfs"]
 ]
 
+# guest/remount_ro_durable_test.cc (row F1643; formal/app_sync.tla): a
+# read-only remount of the dcfs mount through its helper, and DCFS_IOC_SYNC,
+# make what was written through dcfs durable on the backing filesystem, which
+# a power cut on its disk (a FaultDisk) right after shows; a failed sync fails
+# both. sdb is TEST_TMPDIR, sdc the backing filesystem, sdd the cache
+# database's (a FaultDisk too, whose failed writes fail a sync point).
+[
+    qemu_cc_test(
+        name = "remount_ro_durable_test_" + fstype,
+        size = "small",
+        srcs = ["guest/remount_ro_durable_test.cc"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:dcfs_ioctl",
+            "//dcfs:status",
+            "//dcfs:subprocess",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "//dcfs/testonly:process",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ["ext4", "xfs", "btrfs"]
+]
+
+# guest/kernel_facts_remount_test.cc (row F1643): natively, a read-only
+# remount of ext4, xfs and btrfs makes unsynced writes durable, and the power
+# cut its twin above uses loses them without it.
+[kernel_facts_test(
+    name = "kernel_facts_remount_test_" + fstype,
+    size = "small",
+    srcs = ["guest/kernel_facts_remount_test.cc"],
+    dmsetup = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", fstype, "320M"),
+    ],
+    local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+    modules = ["dm_flakey"],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":fault_disk",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to

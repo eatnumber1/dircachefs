@@ -145,6 +145,9 @@
 //test/qemu:cthon04_tlock1_ext4_nfs4_bin
 //test/qemu:mem_sampler_lib
 //test/qemu:mkinitramfs_tree_test
+//test/qemu:remount_ro_durable_test_btrfs_bin
+//test/qemu:remount_ro_durable_test_ext4_bin
+//test/qemu:remount_ro_durable_test_xfs_bin
 //test/qemu:mem_sampler_test_bin
 //test/qemu:poison_cache_test_bin
 //test/qemu:kernel_cache_test_bin

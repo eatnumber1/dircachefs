@@ -42,6 +42,11 @@ std::string Table(std::string_view device, uint64_t sectors,
     case FaultDisk::Mode::kErrorReads:
       return absl::StrCat("0 ", sectors, " flakey ", device,
                           " 0 0 1 1 error_reads");
+    // dm-flakey's error_writes (Documentation/admin-guide/device-mapper/
+    // dm-flakey.rst, Linux v7.3-rc7).
+    case FaultDisk::Mode::kErrorWrites:
+      return absl::StrCat("0 ", sectors, " flakey ", device,
+                          " 0 0 1 1 error_writes");
     case FaultDisk::Mode::kHealthy:
       break;
   }

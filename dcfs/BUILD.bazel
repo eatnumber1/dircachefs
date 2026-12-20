@@ -387,6 +387,13 @@ cc_library(
     visibility = ["//dcfs:__subpackages__", ":cost_attribution_fd_package"],
 )
 
+# The ioctls dcfs answers itself (dcfs_ioctl.h, a C header for programs).
+cc_library(
+    name = "dcfs_ioctl",
+    hdrs = ["dcfs_ioctl.h"],
+    visibility = ["//visibility:public"],
+)
+
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
 # backing fd, file handle or name are called only by :backing_syscalls (the
 # thin_syscall_twin check), so any target may depend on this one.
@@ -414,6 +421,7 @@ cc_library(
     ],
     deps = [
       ":capability_set",
+      ":dcfs_ioctl",
       ":escape",
       ":fd_raw",
       ":ret_check",

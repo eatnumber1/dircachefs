@@ -668,6 +668,28 @@ TEST_F(SyscallsTest, DupIsCloexecAndSameFile) {
   EXPECT_EQ(a->st_ino, b->st_ino);
 }
 
+// fspick and fsconfig refuse with the errno and name the call: a path that
+// is not there (ENOENT), a descriptor that is no filesystem context
+// (fsconfig's EINVAL: fs/fsopen.c, Linux v7.3-rc7).
+TEST(SyscallsMountApiTest, RefusalsCarryTheErrnoAndTheCall) {
+  absl::StatusOr<FileDescriptor> picked =
+      syscalls::fspick(DirFd::Cwd(), "/no/such/mount", 0);
+  EXPECT_EQ(StatusToErrno(picked.status()), ENOENT);
+  EXPECT_THAT(picked, absl_testing::StatusIs(::testing::_,
+                                             ::testing::HasSubstr("fspick")));
+  std::string path = "/tmp/dcfs_syscalls_test_fsconfig_XXXXXX";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  absl::Status keyless = syscalls::fsconfig(file, FSCONFIG_CMD_RECONFIGURE);
+  EXPECT_EQ(StatusToErrno(keyless), EINVAL);
+  EXPECT_THAT(keyless, absl_testing::StatusIs(
+                           ::testing::_, ::testing::HasSubstr("fsconfig")));
+  absl::Status keyed = syscalls::fsconfig(file, FSCONFIG_SET_FLAG, "rw");
+  EXPECT_EQ(StatusToErrno(keyed), EINVAL);
+  EXPECT_THAT(keyed,
+              absl_testing::StatusIs(::testing::_, ::testing::HasSubstr("rw")));
+}
+
 TEST(SyscallsCredentialsTest, SetfsuidSetsAndFsuidReadsBack) {
   ASSERT_EQ(syscalls::fsuid(), 0u);
   EXPECT_THAT(syscalls::setfsuid(1000), IsOk());

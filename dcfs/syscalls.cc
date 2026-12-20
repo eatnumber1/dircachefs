@@ -263,6 +263,28 @@ absl::Status mount_setattr(DirFd dirfd, std::string_view path,
   return absl::OkStatus();
 }
 
+absl::StatusOr<FileDescriptor> fspick(DirFd dirfd, std::string_view path,
+                                      unsigned int flags) {
+  int new_fd = ::fspick(FdAccess::Get(dirfd), std::string(path).c_str(),
+                        flags | FSPICK_CLOEXEC);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fspick(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path), ")"));
+  }
+  return FdAccess::Wrap(new_fd);
+}
+
+absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
+                      std::string_view key) {
+  if (::fsconfig(FdAccess::Get(fd), cmd, std::string(key).c_str(), nullptr,
+                 0) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("fsconfig(", FdAccess::Get(fd), ", ", cmd, ", ",
+                            EscapeBytes(key), ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
                         DirFd to_dirfd, std::string_view to_path,
                         unsigned int flags) {

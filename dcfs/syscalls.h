@@ -160,6 +160,18 @@ absl::StatusOr<FileDescriptor> open_tree(DirFd dirfd, std::string_view path,
 absl::Status mount_setattr(DirFd dirfd, std::string_view path,
                            unsigned int flags, const struct mount_attr &attr);
 
+// fspick(2): a filesystem context on the superblock of the mount at `path`
+// relative to `dirfd`, for fsconfig's FSCONFIG_CMD_RECONFIGURE.
+// FSPICK_CLOEXEC is unconditionally added.
+absl::StatusOr<FileDescriptor> fspick(DirFd dirfd, std::string_view path,
+                                      unsigned int flags);
+
+// fsconfig(2) of a command that takes a key and no value (FSCONFIG_SET_FLAG);
+// the keyless form (FSCONFIG_CMD_RECONFIGURE, FSCONFIG_CMD_CREATE) is below,
+// with fsopen.
+absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
+                      std::string_view key);
+
 // move_mount(2): moves the mount at `from_path` relative to `from_dirfd` (with
 // MOVE_MOUNT_F_EMPTY_PATH and an empty path, `from_dirfd`'s own, such as a
 // detached clone) onto `to_path` relative to `to_dirfd`.
