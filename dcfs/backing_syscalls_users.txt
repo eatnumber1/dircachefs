@@ -60,6 +60,7 @@
 //test/qemu:backing_probes
 //test/qemu:btrfs_root_item
 //test/qemu:guest
+//test/qemu:helper_mount_fuse_dcfs
 //test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:guest_test_bin

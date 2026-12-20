@@ -1602,10 +1602,12 @@ started by `start_daemon`, or that a guest
 under systemd runs, counts 0.
 
 xfstests puts its daemons in the same cgroup (`guest/xfstests.sh` makes
-`mount.fuse.dcfs` a script that joins it and then is dcfs under the name it was
-called by), so each test's results line has the daemon's CPU, exact, where the
-ticks of the live daemons that 17.3's first lines had lost a daemon that exited
-before the next reading; there is one mechanism for the CPU of dcfs.
+`mount.fuse.dcfs` a program, `guest/xfstests_mount_wrapper.cc`, that joins it,
+mounts the backing filesystem again (row F1442) and then is dcfs under the
+name it was called by), so each test's results line has the daemon's CPU,
+exact, where the ticks of the live daemons that 17.3's first lines had lost a
+daemon that exited before the next reading; there is one mechanism for the CPU
+of dcfs.
 
 There is no CPU budget file (`guest/cpu_budgets.txt` was deleted, russ,
 2026-12-15: "Delete it"; its numbers were 2-3 times loose at -O2 and every

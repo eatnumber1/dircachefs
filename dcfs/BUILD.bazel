@@ -2665,6 +2665,8 @@ wrapped_qemu_cc_test(
 
 cc_library(
     name = "mounts_below",
+    # //test/qemu: xfstests_mount_options reads mountinfo's source field.
+    visibility = ["//test/qemu:__pkg__"],
     srcs = ["mounts_below.cc"],
     hdrs = ["mounts_below.h"],
     deps = [

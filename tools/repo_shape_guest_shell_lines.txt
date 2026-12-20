@@ -93,7 +93,7 @@ test/qemu/guest/syscall_traces.sh 278
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525
-test/qemu/guest/xfstests.sh 338
+test/qemu/guest/xfstests.sh 336
 test/qemu/guest/xfstests_lib.sh 100
 test/qemu/guest_syntax_test.sh 16
 test/qemu/identity_oracle_test.sh 95

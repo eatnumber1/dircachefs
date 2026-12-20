@@ -215,21 +215,14 @@ export SCRATCH_DEV=$SCRATCH_DEV
 export SCRATCH_MNT=$SCRATCH_MNT
 EOC
 if [ "$NATIVE" != 1 ]; then
-	# The daemon of each mount joins the cgroup its CPU time is counted in
-	# (guest/cost_lib.sh), as start_daemon's do: mount(8) runs
-	# mount.fuse.dcfs, which this puts in the cgroup and then becomes what it
-	# was, dcfs under the name it was called by (what dcfs dispatches on). The
-	# daemon is a child of that process and stays in the cgroup; the CPU of a
-	# test is then the difference of two readings, and a daemon that exits
-	# between them (every unmount) still counts, which the ticks of the live
-	# daemons (the first results lines of 17.3) did not.
+	# mount(8) runs mount.fuse.dcfs: guest/xfstests_mount_wrapper.cc puts
+	# it, and so the daemon, in the cgroup its CPU time is counted in
+	# (guest/cost_lib.sh), mounts again the backing filesystem of the source
+	# (row F1442; DCFS_BACKINGS names them) and then becomes the real helper.
 	mv /sbin/mount.fuse.dcfs /sbin/mount.fuse.dcfs.real
-	cat >/sbin/mount.fuse.dcfs <<'EOW'
-#!/bin/bash
-echo $$ >"${COST_CGROUP:?}/cgroup.procs" && exec -a "$0" /sbin/mount.fuse.dcfs.real "$@"
-EOW
-	chmod +x /sbin/mount.fuse.dcfs
+	cp "$XF/src/mount_fuse_dcfs" /sbin/mount.fuse.dcfs
 fi
+export DCFS_BACKINGS="$BACKING_TEST=$RAW_TEST,$BACKING_SCRATCH=$RAW_SCRATCH"
 if [ "$NATIVE" = 1 ]; then
 	echo "export FSTYP=$FSTYPE" >>$XF/local.config
 	# The native file systems are made by xfstests (mkfs of $FSTYP).

@@ -259,11 +259,13 @@ MOUNT_WRAPPER = """#!/bin/sh
 # mount of this guest.
 # dcfs refuses the options of a native mount, since it makes none (step 15.11),
 # and the guest's native mount is the script's (guest/xfstests.sh): nosuid is
-# only the FUSE mount's (above) and goes no further, and the access time
-# options (generic/003 and 120 mount with them) are the backing file system's,
-# so this remounts it with them, or with relatime and diratime (what it was
-# made with) when the test gives none, before dcfs starts. `ro` is dcfs.ro,
-# dcfs's own way to mount read-only.
+# only the FUSE mount's (above) and goes no further, and the timestamp
+# options (generic/003 and 120 mount with access time ones, generic/622 with
+# lazytime) are the backing file system's, so this passes them, or relatime
+# and diratime (what it was made with) when the test gives none, to the
+# helper (guest/xfstests_mount_wrapper.cc), which
+# mounts the backing file system again with them before dcfs starts. `ro` is
+# dcfs.ro, dcfs's own way to mount read-only.
 type=""
 prev=""
 fuse_opts=",dcfs.fuse_opt=suid,dcfs.fuse_opt=dev"
@@ -272,8 +274,9 @@ dir=""
 remount=0
 atime=relatime
 diratime=diratime
+lazytime=""
 # Options of a native mount, which dcfs refuses: kept out of its command line.
-native_opts="nosuid|noatime|relatime|strictatime|nodiratime"
+native_opts="nosuid|noatime|relatime|strictatime|nodiratime|lazytime"
 for arg in "$@"; do
 	case "$prev" in
 	-t) type=$arg ;;
@@ -284,6 +287,7 @@ for arg in "$@"; do
 			case "$o" in
 			noatime | relatime | strictatime) atime=$o ;;
 			nodiratime) diratime=nodiratime ;;
+			lazytime) lazytime=,lazytime ;;
 			esac
 		done
 		;;
@@ -325,7 +329,7 @@ fuse | fuse.dcfs | dcfs)
 				set -- "$@" "$a"
 			fi
 		done
-		/bin/mount -o "remount,$atime,$diratime" "${dev%/fs}" || exit
+		export DCFS_XFSTESTS_TIMES="$atime,$diratime$lazytime"
 		# No retry and no wait for the previous daemon: umount(8) runs
 		# umount.fuse.dcfs (step 15.6b), which returns when the daemon has exited.
 		db=/cache/$(echo "${dev#/}" | tr / _).db

@@ -6545,6 +6545,66 @@ filegroup(
     ]),
 )
 
+# The xfstests guest's /sbin/mount.fuse.dcfs (guest/xfstests_mount_wrapper.cc):
+# the cost cgroup, the backing's remount (row F1442), then the real helper.
+# Named helper_* so that mkxfstests_rootfs.py stages it as a src/ helper
+# (xfstests/src/mount_fuse_dcfs), where guest/xfstests.sh takes it from.
+cc_binary(
+    name = "helper_mount_fuse_dcfs",
+    testonly = 1,
+    srcs = ["guest/xfstests_mount_wrapper.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":environment_of_this_process",
+        ":xfstests_mount_options",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the helper above reads of its arguments, its environment and
+# /proc/self/mountinfo, apart from the syscalls, for a host test.
+cc_library(
+    name = "xfstests_mount_options",
+    testonly = 1,
+    srcs = ["guest/xfstests_mount_options.cc"],
+    hdrs = ["guest/xfstests_mount_options.h"],
+    deps = [
+        "//dcfs:mount_dcfs",
+        "//dcfs:mounts_below",
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "xfstests_mount_options_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/xfstests_mount_options_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":xfstests_mount_options",
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The image is its contents plus --margin (mkxfstests_rootfs.py, image_bytes),
 # so a larger build of the helpers (the sanitizer builds') makes a larger image.
 # The margin is the room guest/init's install_dcfs_into writes into it: dcfs
@@ -6567,6 +6627,7 @@ genrule(
         "@xfstests//:helper_fssum",
         "@xfstests//:scripts",
         "@xfstests//:aio-stress",
+        ":helper_mount_fuse_dcfs",
     ] + [
         "@xfstests//:helper_" + name
         for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS
@@ -6588,6 +6649,7 @@ genrule(
               for name in XFSTESTS_AIO_DIO_REGRESS
           ]) + " " +
           "$(locations @xfstests//:helper_fssum) " +
+          "$(location :helper_mount_fuse_dcfs) " +
           " ".join(["$(locations @xfstests//:helper_%s)" % name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS]) +
           " --list $(locations :xfstests_lists)",
     tools = [
