@@ -8,11 +8,13 @@
 # other fault tests already cover is in test/qemu/README.md, "Fault
 # injection"; this script closes the rest of it.
 #
-# Five failure modes, each one run over the same operations:
+# Four failure modes, and a fifth on ext4, each one run over the same operations:
 #
 #   error-reads   every backing read fails (dm-flakey error_reads)
-#   window        the same, for a window of 8 s that ends by itself (dm-flakey
-#                 with an up and a down interval): nothing is switched back
+#   fsynced-then-error-reads
+#                 (ext4 only) a block written and fsynced first, no sync,
+#                 then error-reads: once the table is switched back, the
+#                 backing filesystem works with no remount
 #   error-writes  every backing write fails and the filesystem has shut down
 #                 or aborted (dm-flakey error_writes; a journal meets the
 #                 errors at its next commit: a change and a sync)
@@ -36,10 +38,9 @@
 #      name absent, the new mode valid), a failed listing must not be marked
 #      complete, and the daemon is alive (the checking build aborts on an
 #      invariant broken by an error path);
-#   5. the device recovers: the table back to healthy (the window ends by
-#      itself) and, if the backing filesystem stayed failed (ext4 read-only,
-#      xfs shut down, btrfs aborted), the daemon killed and the filesystem
-#      remounted;
+#   5. the device recovers: the table back to healthy and, if the backing
+#      filesystem stayed failed (ext4 read-only, xfs shut down, btrfs
+#      aborted), the daemon killed and the filesystem remounted;
 #   6. the same operations succeed, what dcfs serves equals the backing
 #      filesystem's, and the daemon is alive.
 #
@@ -64,9 +65,8 @@ export DCFS_COUNTERS_FILE=/tmp/counters
 # kernel warning, //test/qemu:fault_recover_btrfs_unpinned_test).
 PIN=1
 grep -q 'dcfs_pin=0' /proc/cmdline && PIN=0
-MODES="error-reads window error-writes error-io dead"
-# The window: up for UP seconds from the table switch, then down for DOWN.
-WINDOW_UP=6 WINDOW_DOWN=20
+MODES="error-reads error-writes error-io dead"
+FSYNCED=fsynced-then-error-reads
 
 cleanup() {
 	rc=$?
@@ -108,15 +108,6 @@ start() {
 # only while the daemon is idle: a reader can make the clean shutdown's
 # checkpoint see SQLITE_BUSY).
 sql() { "$TESTUTIL" sql "$DB" "$1" | tr '\n' ';'; }
-
-# now: the guest's uptime in seconds, two decimals.
-now() { cut -d' ' -f1 /proc/uptime; }
-
-# sleep_until T: sleeps until the uptime is T.
-sleep_until() {
-	su_left=$(awk -v t="$1" -v n="$(now)" 'BEGIN { d = t - n; if (d < 0) d = 0; print d }')
-	sleep "$su_left"
-}
 
 # quiet: the kernel's caches dropped without a sync (a sync would wait on, or
 # fail with, the failed disk) and the daemon past the FORGETs that sent, so
@@ -320,10 +311,7 @@ prep_tree() {
 # inject: the failure of MODE, from now on.
 inject() {
 	case "$MODE" in
-	window)
-		fault_window "$FD_BACK" "$WINDOW_UP" "$WINDOW_DOWN" &&
-			WINDOW_START=$FAULT_WINDOW_START
-		;;
+	fsynced-then-error-reads) fault_mode "$FD_BACK" error-reads ;;
 	*) fault_mode "$FD_BACK" "$MODE" ;;
 	esac
 }
@@ -425,22 +413,21 @@ run_mode() {
 	# a sleep of 6 s here does what the sync does), and without either
 	# error-reads found the directories it must read cached: create, unlink and
 	# rename succeeded. Not xfs: a sync there (measured on UML, 2026-12-19)
-	# makes error-reads-data-open and window-data-open skip ("succeeded: it
-	# needed no device I/O") and lets window-recovered-by-itself run and pass
-	# where it skips. Not btrfs: a sync changed none of its skips. Not ext4's
-	# other modes: the window mode's needs are below.
+	# makes error-reads-data-open skip ("succeeded: it needed no device I/O").
+	# Not btrfs: a sync changed none of its skips. Not ext4's other modes:
+	# the fsynced-then-error-reads mode's needs are below.
 	[ "$FSTYPE$MODE" = ext4error-reads ] && sync
-	# ext4's window mode: the check that a write through dcfs works in place
-	# after the window, with no remount (window-recovered-by-itself,
-	# window-data-after-recovery), needs the written file's fsync not to fail
-	# in the window. On QEMU it did not (window-data-fsync-fails skips: the
+	# ext4's fsynced-then-error-reads mode: the check that a write through
+	# dcfs works in place after the table is switched back, with no remount
+	# (recovered-without-remount, data-after-recovery), needs the written
+	# file's fsync not to fail. On QEMU it did not (data-fsync-fails skips: the
 	# fsync worked). On UML it failed with EIO and then EUCLEAN, whether the
 	# sync above ran or not, and the test remounted instead. One block
 	# written and fsynced first makes the fsync work (measured), as on QEMU;
 	# why is not shown.
-	if [ "$FSTYPE$MODE" = ext4window ]; then
+	if [ "$MODE" = fsynced-then-error-reads ]; then
 		dd if=/dev/zero of="$SRC/bitmap$S" bs=4k count=1 conv=fsync ||
-			fail "$MODE-block-before-window" "the block was not written"
+			fail "$MODE-block-before-failure" "the block was not written"
 	fi
 	if start_writer "$M/wd/data$S"; then
 		pass "$MODE-writer-open"
@@ -459,11 +446,6 @@ run_mode() {
 		fail "$MODE-inject" "the table switch failed"
 	fi
 	case "$MODE" in
-	window)
-		# The window opens WINDOW_UP s after the switch: wait for it, then
-		# drop the caches (no sync: writes work, but the point is reads).
-		sleep_until "$(awk -v s="$WINDOW_START" -v u="$WINDOW_UP" 'BEGIN { print s + u + 0.5 }')"
-		;;
 	error-writes | error-io | dead)
 		echo trigger >"$SRC/trigger$S" 2>/dev/null || true
 		sync
@@ -523,7 +505,7 @@ b$S"
 		;;
 	*)
 		case "$MODE" in
-		error-reads | window) skip "$MODE-data-fsync-fails" "the fsync worked: no write-back needed a read" ;;
+		error-reads | fsynced-then-error-reads) skip "$MODE-data-fsync-fails" "the fsync worked: no write-back needed a read" ;;
 		*) fail "$MODE-data-fsync-fails" "fsync of the written file returned '${out:-ok}' on a failed filesystem" ;;
 		esac
 		;;
@@ -532,7 +514,7 @@ b$S"
 	# A mode that fails reads must be met by at least one fill (the rest may be
 	# answered from caches).
 	case "$MODE" in
-	error-reads | window | error-io | dead)
+	error-reads | fsynced-then-error-reads | error-io | dead)
 		if [ "$FILL_ERRORS" -ge 1 ]; then
 			pass "$MODE-some-fill-fails"
 		else
@@ -540,13 +522,6 @@ b$S"
 		fi
 		;;
 	esac
-	if [ "$MODE" = window ]; then
-		if [ "$(awk -v n="$(now)" -v s="$WINDOW_START" -v u="$WINDOW_UP" -v d="$WINDOW_DOWN" 'BEGIN { print (n < s + u + d - 1) }')" = 1 ]; then
-			pass window-operations-inside-the-window
-		else
-			fail window-operations-inside-the-window "the down interval ended (uptime $(now), window $WINDOW_START + $WINDOW_UP + $WINDOW_DOWN) while the operations ran"
-		fi
-	fi
 	# 4. what the database says, while the daemon is idle.
 	# The RELEASEs of the handles the operations opened since the snapshot.
 	wait_ok waithandles $DCFS_COUNTERS_FILE /tmp/counters.before -- $DAEMON_PID
@@ -596,11 +571,6 @@ b$S"
 	# 5. the device recovers.
 	stop_writer
 	unpin_inodes
-	if [ "$MODE" = window ]; then
-		sleep_until "$(awk -v s="$WINDOW_START" -v u="$WINDOW_UP" -v d="$WINDOW_DOWN" 'BEGIN { print s + u + d + 0.5 }')"
-	fi
-	# The window's table cycles: the next down interval must not meet the rest
-	# of the run.
 	fault_mode "$FD_BACK" healthy || fail "$MODE-heal" "fault_mode failed"
 	if echo probe >"$SRC/probe$S" 2>/dev/null && sync; then
 		echo "fault_recover: $MODE: the backing filesystem works again with the device, no remount"
@@ -609,13 +579,11 @@ b$S"
 		echo "fault_recover: $MODE: the backing filesystem stays failed after the device recovered: remounting it"
 		remount_backing
 	fi
-	if [ "$MODE" = window ]; then
+	if [ "$MODE" = fsynced-then-error-reads ]; then
 		if [ "$RECOVERED_IN_PLACE" = 1 ]; then
-			pass window-recovered-by-itself
-		elif [ "$FSTYPE" = ext4 ]; then
-			fail window-recovered-by-itself "ext4 needed a remount after the window ended"
+			pass "$MODE-recovered-without-remount"
 		else
-			skip window-recovered-by-itself "$FSTYPE stays failed after a read error: it needs a remount"
+			fail "$MODE-recovered-without-remount" "ext4 needed a remount after the table was switched back"
 		fi
 	fi
 	# A write-back that failed lost the file's pages: the inode must still be
@@ -646,8 +614,8 @@ b$S"
 	succeeds "$MODE-symlink-after-recovery" "ln -s target$S $M/sy/sym$S"
 	if data_write; then
 		pass "$MODE-data-after-recovery"
-	elif [ "$FSTYPE$MODE" = ext4window ]; then
-		# This target checks that the write works in place after the window.
+	elif [ "$MODE" = fsynced-then-error-reads ]; then
+		# This target checks that the write works in place after the failure.
 		fail "$MODE-data-after-recovery" \
 			"not in place: $(cat /tmp/writer.out /tmp/fsync.out)"
 	elif grep -q EUCLEAN /tmp/writer.out /tmp/fsync.out; then
@@ -718,6 +686,9 @@ main() {
 	/bin/dcfs_bench mktree "$SRC/pad" 6000 0 >/dev/null 2>&1 || fail pad "could not make the padding tree"
 	# Every tree before the first mode: a name made behind dcfs's back after
 	# its parent was listed would be served as absent.
+	case $(backing_fstype "$SRC") in
+	ext4) MODES="error-reads $FSYNCED error-writes error-io dead" ;;
+	esac
 	n=0
 	for mode in $MODES; do
 		n=$((n + 1))

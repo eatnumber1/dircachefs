@@ -353,7 +353,6 @@
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_btrfs_unpinned_test | module_loop | the modules bundle has loop
-//test/qemu:fault_recover_btrfs_unpinned_test | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
 //test/qemu:fault_recover_test_btrfs_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey

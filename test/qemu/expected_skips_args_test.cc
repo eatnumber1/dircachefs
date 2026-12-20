@@ -24,17 +24,16 @@ TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
   EXPECT_TRUE(absl::StrContains(
       ext4,
       "--expected-skips=?dead-setattr,?error-io-setattr,?error-reads-data-open,"
-      "?error-reads-setattr,?error-reads-setxattr,window-data-fsync-fails,"
-      "?window-data-open,?window-setattr,?window-setxattr"))
+      "?error-reads-setattr,?error-reads-setxattr,"
+      "fsynced-then-error-reads-data-fsync-fails,"
+      "?fsynced-then-error-reads-data-open,?fsynced-then-error-reads-setattr,"
+      "?fsynced-then-error-reads-setxattr"))
       << ext4;
-  EXPECT_FALSE(absl::StrContains(ext4, "window-recovered-by-itself")) << ext4;
 }
 
 TEST(ExpectedSkipsArgsTest, AnotherFileSystemHasItsOwnNotThatOne) {
   std::string xfs = TestEnvironmentValue("ARGS_XFS");
-  EXPECT_TRUE(
-      absl::StrContains(xfs, "--expected-skips=window-recovered-by-itself\""))
-      << xfs;
+  EXPECT_TRUE(absl::StrContains(xfs, "--expected-skips=\"")) << xfs;
   EXPECT_FALSE(absl::StrContains(xfs, "dead-setattr")) << xfs;
 }
 

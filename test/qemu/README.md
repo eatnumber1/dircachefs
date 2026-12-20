@@ -1098,11 +1098,11 @@ syscall on a descriptor under the path given, three looks in a row: a
 
 | Test | What it injects | What must hold |
 |---|---|---|
-| `fault_selftest_test` | each mode on a plain filesystem, and a flakey window | the mode does what it says |
+| `fault_selftest_test` | each mode on a plain filesystem | the mode does what it says |
 | `fault_backing_test` | backing write errors until the journal aborts, then a create | the error goes back; the name is not served; the daemon lives; after a restart the dirty rows are recovered and the served tree matches the backing filesystem |
 | `fault_lookup_test` (C++, `guest/fault_lookup_test.cc`) | backing read errors during a cold lookup | the backing filesystem's own lookup fails (the lookup is cold); dcfs's replies EIO; nothing is recorded as present or absent (the lookup after healing answers the truth); the daemon lives |
 | `fault_cache_test` | cache-disk write errors during a create's phase 1; the cache filesystem aborted, then a periodic sync point | the mutation never reaches the backing filesystem; the dirty set survives the failed clearing; after a restart everything served matches the backing filesystem and mutations work |
-| `fault_recover_test` | each failure mode (backing reads, writes, both, no device, a flakey window) over every operation class (11.3) | the error goes back, the database never says the operation succeeded, after the recovery the same operations work and the served tree is the backing filesystem's |
+| `fault_recover_test` | each failure mode (backing reads, writes, both, no device) over every operation class (11.3) | the error goes back, the database never says the operation succeeded, after the recovery the same operations work and the served tree is the backing filesystem's |
 | `fault_power_test`, `fault_power_kill_test` | a power cut (drop-writes, or a real kill of QEMU) before a create, between phases 1 and 2, between 2 and 3 (backing durable), after the cache has what the backing filesystem lost ("cache ahead"), and inside a sync point | after a restart every entry served matches the backing filesystem (type, size, mode, listings), and the recovery names the dirty rows that survived; a comparison that never differs would pass everything, so the last check adds a name behind dcfs's back and requires the comparison to fail |
 
 Step 11.6 (`fault_freeze_test`, `guest/fault_freeze.sh`, medium on every
@@ -1132,7 +1132,7 @@ lets the device recover and runs the same operations again:
 | Failure mode | What is injected | The device recovers by |
 |---|---|---|
 | `error-reads` | dm-flakey `error_reads` | the table back to healthy; a remount if the filesystem stayed failed |
-| `window` | `fault_window`: dm-flakey up 6 s, then down 20 s (`error_reads`) | the window ending, then the table switched to healthy (the cycle would repeat); the run fails if the operations outlast the down interval (`window-operations-inside-the-window`) or if ext4 needed a remount (`window-recovered-by-itself`) |
+| `fsynced-then-error-reads` (ext4 only) | one block written and fsynced with no `sync`, then dm-flakey `error_reads` | the table switched to healthy; the run fails if ext4 needed a remount (`fsynced-then-error-reads-recovered-without-remount`) |
 | `error-writes` | `error_writes`, then a change and a `sync` so the journal meets it | healthy table, remount, restart |
 | `error-io` | both | the same |
 | `dead` | dm-error | the same |
@@ -1191,7 +1191,7 @@ journal may still work before the abort); after a read error on a block
 bitmap it refuses to allocate in that group with EUCLEAN until it is mounted
 again (`data-after-remount`). xfs and btrfs answer EIO to every change and
 stay failed once the device is back: every mode needs the remount, and only
-ext4's `error-reads` and `window` recover in place. A cold inode that xfs or
+ext4's `fsynced-then-error-reads` recovers in place. A cold inode that xfs or
 btrfs cannot read makes `open_by_handle_at` fail with ESTALE. dcfs used to
 forget the row and reply ESTALE (the first readdir) or ENOENT (a chmod, a stat
 or a setxattr of a name that exists); since step 11.3b it looks the name up
@@ -1218,18 +1218,14 @@ ESTALE and ENOENT replies and the warning on record, and
 `run_qemu_verdict_test` checks the tolerance. A fixed kernel logs no warning
 and the test passes.
 
-`fault_selftest_test` checks `fault_window` (reads work in the up interval,
-fail inside the down one and work after it: `window-works-before`,
-`window-fails-inside`, `window-works-after`).
-
 `fault_selftest_test`, `fault_freeze_test` and `fault_recover_test` (the
 three file systems each; not `fault_recover_btrfs_unpinned_test`, whose
 expected kernel failure UML does not carry) run on UML with
 `time_travel = "ext"` only, as `_uml` targets, since 2026-12-19: no QEMU
 run, so the QEMU kernel's own block layer under dm-flakey and `fsfreeze` is
-not exercised. The windows of dm-flakey and the probes' waits (`sleep_until`,
-`PROBE_WAIT`) are the guest's virtual time, which jumps when the guest is
-idle: the three tests took 10, 20 to 31 and 44 to 46 s of guest time on QEMU
+not exercised. The probes' waits (`PROBE_WAIT`) are the guest's virtual
+time, which jumps when the guest is idle: the three tests took 10, 20 to 31
+and 44 to 46 s of guest time on QEMU
 (about 10, 19 to 21 and 27 s of it idle, measured 2026-12-19) and take 1.4,
 6 to 7 and 10 to 32 s a boot now (btrfs 32 s: its mkfs and checks are CPU,
 not waits). They were `ram_disks` on QEMU; a time-travel guest serves its

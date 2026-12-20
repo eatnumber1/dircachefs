@@ -15,8 +15,8 @@ test/qemu/guest/fault_backing.sh 1 | settle after a sync so the backing journal 
 test/qemu/guest/fault_dcfs_lib.sh 1 | polls /proc/PID/status for the daemon to block in D state (no event for a blocked syscall)
 test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PROBE_WAIT tenths (a verdict on time: 26.36 audit); a process that holds an open file 0.2 s; a SIGTERM that must not take effect while a mutation is held
 test/qemu/guest/fault_power.sh 3 | `exec sleep 600` keeps the guest alive until the host cuts the power (the host's kill is the event); settles after a thaw (two sites: 23.11's held create and born-dirty create)
-test/qemu/guest/fault_recover.sh 3 | sleep_until for a timed fault window (11.3c replaces it); a `sleep 100000` that holds a directory busy; a settle
-test/qemu/guest/fault_selftest.sh 2 | a settle after a trigger, sleep_until_uptime for the fault window (11.3c)
+test/qemu/guest/fault_recover.sh 2 | a `sleep 100000` that holds a directory busy; a settle
+test/qemu/guest/fault_selftest.sh 1 | a settle after a trigger
 test/qemu/guest/fault_shutdown.sh 1 | a settle after the injected error
 test/qemu/guest/idle.sh 1 | polls a helper's READY line; the idle window itself
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)

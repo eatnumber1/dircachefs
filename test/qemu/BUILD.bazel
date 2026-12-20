@@ -2624,8 +2624,8 @@ qemu_test_matrix(
     uml_sanitizers = True,
 )
 
-# Step 11.3: a failed backing operation (each failure mode of guest/fault_lib.sh
-# and a flakey window that ends by itself, each over every operation class)
+# Step 11.3: a failed backing operation (each failure mode of
+# guest/fault_lib.sh, each over every operation class)
 # leaves the record unknown, returns the error, and after the device recovers the
 # same operations work and the served tree is the backing filesystem's.
 qemu_test_matrix(
@@ -2638,13 +2638,6 @@ qemu_test_matrix(
     expected_skips_by_fstype = {
         "btrfs": {
             "error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "window-recovered-by-itself": (
-                "xfs and btrfs stay failed after a read error and need a " +
-                "remount"
-            ),
-            "window-setattr": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
         },
@@ -2664,24 +2657,18 @@ qemu_test_matrix(
             "error-reads-setxattr": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
-            "window-data-fsync-fails": (
+            "fsynced-then-error-reads-data-fsync-fails": (
                 "the fsync needs no write-back read: the write after the " +
-                "window works in place, which this target checks"
+                "failure works in place, which this target checks"
             ),
-            "window-data-open": (
+            "fsynced-then-error-reads-data-open": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
-            "window-setattr": (
+            "fsynced-then-error-reads-setattr": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
-            "window-setxattr": (
+            "fsynced-then-error-reads-setxattr": (
                 "may pass: succeeded without device I/O, so no failure was met"
-            ),
-        },
-        "xfs": {
-            "window-recovered-by-itself": (
-                "xfs and btrfs stay failed after a read error and need a " +
-                "remount"
             ),
         },
     },
@@ -2710,12 +2697,6 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_recover.sh",
-    expected_skips = {
-        "window-recovered-by-itself": (
-            "xfs and btrfs stay failed after a read error and need a " +
-            "remount"
-        ),
-    },
     kernel_failure = "expected",
     asan_mem = 640,  # ASan with RAM disks: peak 381 MiB
     mem = 384,  # RAM disks (step 26.17): peak 225 MiB
