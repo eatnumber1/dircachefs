@@ -55,7 +55,7 @@ dcfs/device_id.cc | IoctlAllowingOPath | the rule's item 5: reopens a held O_PAT
 #
 # Helper processes of the same binary, which are not the daemon.
 dcfs/fsck.cc | CheckCacheDatabase | helper: fsck.dcfs opens and deletes the cache database by path
-dcfs/remount.cc | RemountDcfs | helper: mount -o remount runs mount.dcfs, which remounts MOUNTPOINT by path
+dcfs/remount.cc | RemountDcfs | helper: mount -o remount runs mount.dcfs, which remounts MOUNTPOINT by path and opens it for DCFS_IOC_SYNC
 dcfs/subprocess.cc | Exec | helper: fsck.dcfs's child changes directory before execve
 dcfs/umount_helper.cc | WhatToWaitFor | helper: the umount helper finds the FUSE connection to wait for under /sys/fs/fuse/connections
 dcfs/umount_helper.cc | LockFileToWaitFor | helper: the umount helper opens the lock file in /run/dcfs whose flock it waits for

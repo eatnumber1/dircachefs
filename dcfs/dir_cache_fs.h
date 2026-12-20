@@ -314,6 +314,16 @@ class DirCacheFS : private Bookkeeping {
   // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
   // holds it, which ends the session loop (main.cc).
   void FinishSyncPoint();
+  // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; formal/app_sync.tla's Ioctl, and the
+  // read-only remount's RemountSync): a sync point a program asks for, now
+  // and whatever is due: syncfs of every backing filesystem and the dirty
+  // set's clearing (SyncBacking), then the cache's durable point. OK only
+  // once both succeeded: then everything written through dcfs before the
+  // request is durable on the backing (and every cache commit so far in
+  // the cache). A failed durable point poisons the run, as
+  // FinishSyncPoint's does. Run between requests, as MaybeSyncNow is
+  // (fuse_ops.cc): it is no step of a request on a node.
+  absl::Status SyncNow();
   // At the end of every request (see fuse_ops.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
   // UpsertInode gave its row back to in this request (row F1632;

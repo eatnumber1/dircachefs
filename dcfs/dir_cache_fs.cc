@@ -1633,6 +1633,36 @@ void DirCacheFS::MaybeSyncNow() {
   durable_point_due_ = true;
 }
 
+absl::Status DirCacheFS::SyncNow() {
+  // Unconditional, unlike MaybeSyncNow's backing half: a change written
+  // through a passthrough file, or by a write the daemon served, may have no
+  // due row (or none at all, once its row was cleared while the file stayed
+  // open), and its pages are the backing's, which only a syncfs makes
+  // durable. The periodic clock (last_sync_) is left alone: this point
+  // answers a program, and the next periodic one comes when it would have.
+  absl::Time now = ctx_.clock->TimeNow();
+  uint64_t seq_before = ctx_.dirty.seq;
+  // Quiet as a periodic point is: its success at VLOG, its failure through
+  // WarnFailedSync (a line a minute while it fails the same way), so that a
+  // program that asks again and again does not flood the log. A success
+  // resets what the warning counts from, as a periodic point's does.
+  absl::Status synced = SyncBacking(ctx_, SyncPointLog::kVerbose);
+  if (!synced.ok()) {
+    WarnFailedSync(now, synced);
+    failed_at_seq_ = seq_before;
+    return synced;
+  }
+  last_good_sync_ = now;
+  failed_at_seq_ = std::nullopt;
+  // As FinishSyncPoint's: nothing repairs it, and the run ends.
+  absl::Status durable = MakeCacheDurable();
+  LOG_IF(ERROR, !durable.ok())
+      << "DCFS_IOC_SYNC: fsync of the cache's WAL failed; dcfs discards the "
+         "cache and stops: "
+      << durable;
+  return durable;
+}
+
 void DirCacheFS::WarnFailedSync(absl::Time now, const absl::Status &failed) {
   // failed_at_seq_ still says whether the last sync point failed. A
   // failure of another errno than the last line's is a new cause (a write

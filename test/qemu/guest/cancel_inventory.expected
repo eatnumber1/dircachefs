@@ -56,12 +56,12 @@ asan | start-clean | ms | 40
 asan | start-after-crash-500-dirty | ms | 90
 asan | disk0-read | requests | 1
 asan | disk0-read | bytes | 4096
-asan | disk1-read | requests | 1373
-asan | disk1-read | bytes | 28593152
+asan | disk1-read | requests | 1372
+asan | disk1-read | bytes | 28589056
 asan | disk2-read | requests | 3217
 asan | disk2-read | bytes | 13166592
-asan | disk1-write | requests | 801
-asan | disk1-write | bytes | 95072256
+asan | disk1-write | requests | 832
+asan | disk1-write | bytes | 95059968
 asan | disk1-flush | requests | 204
 asan | disk1-flush | bytes | 0
 asan | disk2-write | requests | 1879

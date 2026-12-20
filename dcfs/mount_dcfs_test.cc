@@ -9,6 +9,7 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 
 #include <cerrno>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -522,6 +523,47 @@ TEST(RemountFlagsTest, KeepsThePerMountFlagsAndTogglesReadOnly) {
 TEST(RemountFlagsTest, NotADcfsMountHasNoFlags) {
   EXPECT_EQ(RemountFlags(kMountinfo, "/plain", true), std::nullopt);
   EXPECT_EQ(RemountFlags(kMountinfo, "/nothing", true), std::nullopt);
+}
+
+// The superblock's state, not the mount's: a remount to read-only syncs
+// only a read-write superblock (RemountDcfs).
+TEST(SuperblockReadOnlyTest, ReadsTheSuperOptions) {
+  constexpr char kInfo[] =
+      "40 26 0:35 / /rw rw shared:9 - fuse.dcfs /dev/vdb rw,user_id=0\n"
+      "41 26 0:36 / /ro rw - fuse.dcfs /dev/vdc ro,user_id=0\n"
+      "42 26 0:37 / /bind ro - fuse.dcfs /dev/vdd rw\n"
+      "43 26 0:38 / /short rw - fuse.dcfs\n";
+  EXPECT_FALSE(SuperblockReadOnly(kInfo, "/rw"));
+  EXPECT_TRUE(SuperblockReadOnly(kInfo, "/ro"));
+  EXPECT_FALSE(SuperblockReadOnly(kInfo, "/bind"));
+  // No super options (no kernel's line), or no mount: read-write.
+  EXPECT_FALSE(SuperblockReadOnly(kInfo, "/short"));
+  EXPECT_FALSE(SuperblockReadOnly(kInfo, "/nothing"));
+}
+
+// What a failed read-only remount leaves: the mount read-only by its own
+// flag stays so (RemountDcfs).
+TEST(MountReadOnlyTest, ReadsThePerMountOptions) {
+  constexpr char kInfo[] =
+      "40 26 0:35 / /ro ro,nosuid,nodev,noatime - fuse.dcfs /dev/vdb rw\n"
+      "41 26 0:36 / /rw rw,nosuid - fuse.dcfs /dev/vdc ro\n";
+  EXPECT_TRUE(MountReadOnly(kInfo, "/ro"));
+  EXPECT_FALSE(MountReadOnly(kInfo, "/rw"));
+  EXPECT_FALSE(MountReadOnly(kInfo, "/nothing"));
+}
+
+// A remount keeps every per-mount flag it can name: nosymfollow and the
+// atime mode included, which a remount that names any atime flag would
+// otherwise reset to relatime (path_mount).
+TEST(RemountFlagsTest, KeepsNosymfollowAndTheAtimeMode) {
+  constexpr char kInfo[] =
+      "40 26 0:35 / /strict rw,nodiratime,nosymfollow - fuse.dcfs a rw\n"
+      "41 26 0:36 / /rel rw,relatime - fuse.dcfs b rw\n";
+  EXPECT_THAT(RemountFlags(kInfo, "/strict", true),
+              Optional(uint64_t{MS_REMOUNT | MS_NODIRATIME | MS_STRICTATIME |
+                                MS_NOSYMFOLLOW | MS_RDONLY}));
+  EXPECT_THAT(RemountFlags(kInfo, "/rel", false),
+              Optional(uint64_t{MS_REMOUNT | MS_RELATIME}));
 }
 
 TEST(MountHelperNameTest, BothNamesMountHasIt) {

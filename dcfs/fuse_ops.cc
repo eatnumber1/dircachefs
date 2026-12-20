@@ -16,6 +16,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "dcfs/context.h"
+#include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/protocol_events.h"
@@ -420,9 +421,36 @@ void Lseek(fuse_req_t req, fuse_ino_t ino, off_t off, int whence,
         });
 }
 
+// DCFS_IOC_SYNC, on any node and from a 32-bit caller too (it has no
+// argument): a sync point of its own, between requests as the periodic
+// one, which GetFS runs first, is (DirCacheFS::SyncNow). It is no step of a
+// request on a node, so it is no request frame of the protocol events,
+// whose sync point frame stands alone, and it touches no node of its own.
+void SyncIoctl(fuse_req_t req) {
+  FuseRequest fr(req);
+  DirCacheFS &fs = GetFS(req);
+  absl::Status synced = fs.SyncNow();
+  if (synced.ok()) {
+    absl::Status replied = fr.ReplyIoctl(0, "");
+    LOG_IF(ERROR, !replied.ok()) << "DCFS_IOC_SYNC: " << replied;
+  } else {
+    // The program asked and is told; the daemon carries on (unless the
+    // cache's durable point failed, which ends the run as any does).
+    // SyncNow logged the failure: a backing's through WarnFailedSync's
+    // limit, the cache's at ERROR.
+    absl::Status replied = fr.ReplyFailure(synced);
+    LOG_IF(ERROR, !replied.ok()) << "DCFS_IOC_SYNC: " << replied;
+  }
+  fs.FinishSyncPoint();
+}
+
 void Ioctl(fuse_req_t req, fuse_ino_t ino, unsigned int cmd, void *arg,
            fuse_file_info *fi, unsigned flags, const void *in_buf,
            size_t in_bufsz, size_t out_bufsz) {
+  if (cmd == kDcfsIocSync) {
+    SyncIoctl(req);
+    return;
+  }
   int ioctl_arg = 0;
   if (cmd == FS_IOC_SETFLAGS && in_bufsz >= sizeof(ioctl_arg)) {
     std::memcpy(&ioctl_arg, in_buf, sizeof(ioctl_arg));

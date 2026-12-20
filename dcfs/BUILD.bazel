@@ -1231,6 +1231,7 @@ cc_library(
     deps = [
       ":interrupts",
       ":protocol_events",
+      ":dcfs_ioctl",
       ":dir_cache_fs",
       ":fuse_request",
       ":escape",
@@ -1509,6 +1510,7 @@ cc_library(
     srcs = ["remount.cc"],
     hdrs = ["remount.h"],
     deps = [
+      ":dcfs_ioctl",
       ":escape",
       ":mount_dcfs",
       ":proc_file",
@@ -1516,6 +1518,7 @@ cc_library(
       ":syscalls",
       ":backing_syscalls",
       "@absl//absl/status",
+      "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
     ],
@@ -2020,6 +2023,7 @@ cc_library(
 DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:wrapper_calls",
     ":backing",
+    ":dcfs_ioctl",
     ":exit_status",
     ":clone_source",
     ":context",

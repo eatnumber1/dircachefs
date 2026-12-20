@@ -403,11 +403,42 @@ read-only, and `remount,rw` or a remount with neither makes it read-write
 again; of `ro`, `rw` and `dcfs.ro` the last one named wins. Through
 mount(8), which merges the matching fstab line after the options you gave,
 an fstab `dcfs.ro` therefore wins over `remount,rw` (it exits 0 and the mount
-stays read-only): use `remount,dcfs.ro=false` to make it writable. That is
-all a remount does: it never reaches the underlying filesystem and it does not
+stays read-only): use `remount,dcfs.ro=false` to make it writable. A
+remount never changes the underlying filesystem's options and does not
 restart or reconfigure the daemon, so it keeps the mount's `nosuid`,
 `nodev`, `noexec`, `noatime` and `nodiratime` as they are and ignores the
 rest.
+
+A remount that makes a read-write dcfs mount read-only also makes
+everything written through it durable on the backing filesystems, as a
+read-only remount of ext4, xfs or btrfs does for itself (row F1643): once the
+kernel has made the mount read-only, so that no file of it can be opened
+for writing, the helper asks the daemon for a sync point (`DCFS_IOC_SYNC`,
+below), which runs `syncfs` on every backing filesystem, clears the dirty
+set and makes the cache durable. What was written before the remount
+returned is then durable; a writable shared mapping whose descriptor was
+closed can still write afterwards, as it can after an unmount (see the
+shared writable `mmap` limitation). It costs what a sync point costs: it
+spins the backing disks up if anything is unwritten. If the sync point
+fails, the remount fails, exits non-zero with the reason, and nothing is
+known durable: over a read-only backing (`EROFS`: the administrator's
+remount of it, or an error) the mount is left read-only, as nothing could
+make it durable; on any other failure the helper puts the mount back as it
+was (the superblock read-write, the mount read-only by itself if it was),
+and if that fails too, it says which step failed and the mount stays
+read-only. When the failure was the cache's own disk, which ends dcfs's
+run, the helper says the daemon has ended: unmount the mount.
+Unlike a native btrfs, whose remount ignores a sync that fails
+(`btrfs_reconfigure`), dcfs fails the remount over btrfs too: the caller
+learns that what it relies on did not happen. A file open for writing makes
+the remount fail with `EBUSY` before anything is synced, as natively. A
+remount back to read-write, or one of a mount already read-only, syncs
+nothing. A dead mount (its daemon gone) cannot be made
+durable, so its read-only remount fails at once and changes nothing
+(`Transport endpoint is not connected`): unmount it instead. The sync needs
+the helper: a remount made by `mount(2)` itself (a program's own call, or
+`mount -i`) reaches no helper and syncs nothing below dcfs (see
+"Limitations").
 
 - Native options in a remount (`noatime`, `vers=4.2`, ...) are
   ignored with a WARNING that names them (`a remount of dcfs changes only the
@@ -430,6 +461,42 @@ administrator's own and can be remounted directly (`mount -o remount,ro
 /srv/media`): dcfs then sees the filesystem go read-only and its writes fail
 with `EROFS`. That needs a mount that is not over-mounted by dcfs itself, so
 that it stays reachable.
+
+### Making a dcfs mount durable
+
+`fsync` and `fdatasync` of a file or directory through dcfs are the backing
+filesystem's own, and `sync(2)` syncs the backing filesystems as it syncs
+every filesystem; unmounting dcfs syncs them too (its clean shutdown), and
+so does a read-only remount (above). `syncfs(2)` of a dcfs mount does not:
+the kernel does not pass it to dcfs (see "Limitations"). Until it does, a
+program that wants what `syncfs` of the backing would give makes the
+`DCFS_IOC_SYNC` ioctl on any file of the mount it can open, with no
+argument: `ioctl(fd, _IO(0xDC, 1))` in C (`<sys/ioctl.h>`), or
+`dcfs::kDcfsIocSync` from `dcfs/dcfs_ioctl.h` in C++:
+
+- dcfs runs a sync point at once: `syncfs` of every backing filesystem it
+  serves, then it clears its record of what changed since the last one and
+  makes its cache durable. The ioctl returns 0 only after all of that
+  succeeded: everything written through the mount before the call is then
+  durable on the backing filesystems.
+- Any caller may make it, as any may call `syncfs(2)` or `sync(2)`: it
+  makes durable what is already written and changes nothing a caller could
+  not change by unmounting, so dcfs asks for no privilege. What it costs is
+  the backing's I/O, which `sync(2)` already lets any user cause.
+- On failure it returns the first error: the backing's own (`EIO` from a
+  disk error), `EROFS` when a backing filesystem went read-only during the
+  run (its `syncfs` would make nothing durable), or `EIO` when the cache's
+  own disk failed (dcfs then discards its cache and stops, as after any such
+  failure). `ENOTTY` from a filesystem that is not dcfs, or from an older
+  dcfs.
+- The number is `_IO(0xDC, 1)`: the type byte 0xDC is registered by no
+  driver or filesystem of Linux, so it is none of the backing filesystem's
+  ioctls dcfs forwards.
+- dcfs serves one request at a time, so while it runs the sync point every
+  other request through the mount waits for it: a program that makes the
+  ioctl again and again stalls the mount for everyone (row F1643). A failed
+  sync point is logged as a periodic one is, at most once a minute while it
+  fails the same way.
 
 ### Logging
 
@@ -1912,7 +1979,20 @@ recovery protocol, concurrency, and the test strategy.
   namespace), nor when it is only a writable shared mapping whose
   descriptor was closed. While the file is still open for writing,
   attributes are current. Fixing this fully needs a kernel
-  change (docs/design.md, "mmap after close").
+  change (docs/design.md, "mmap after close"). Such a mapping can also
+  write after a read-only remount of dcfs (see "Remounting").
+- **On Linux before 6.16, without passthrough, a read-only remount or
+  `DCFS_IOC_SYNC` may miss a shared mapping's last writes.** There the
+  kernel ends a mapped page's writeback once it has queued the WRITE to
+  dcfs (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`,
+  v6.12; removed by 0c58a97f919c in v6.16), and the WRITEs of a mapping
+  unmapped just before may wait in FUSE's background queue while the
+  helper's request, sent in the foreground, is served first: dcfs then
+  writes them after its sync point, and the remount has already returned.
+  With passthrough (the default where the kernel allows it) the mapping
+  writes to the backing file directly and nothing waits. Closing it needs
+  the kernel (an fsync of each file waits for its WRITEs:
+  `fuse_sync_writes`); `formal/limitations/app_sync_queued_writes.cfg`.
 - **After a poisoned cache, a writer left on the dead mount is not taken
   in.** When dcfs discards its cache after a failed fsync of the WAL (see
   "What the log messages mean"), the record of its own mount, and of the
@@ -2035,22 +2115,27 @@ recovery protocol, concurrency, and the test strategy.
   `fsync`, and a directory's `fsync` alone may leave a new file's data
   behind; fsync both, as on any filesystem. `formal/no_stronger/` pins
   these.
-- **`syncfs(2)` of a dcfs mount, and the sync a read-only remount of it
-  makes, do not reach the backing filesystem.** The kernel sends
-  `FUSE_SYNCFS` to no `/dev/fuse` server (only to virtiofs servers, and
-  since Linux 6.18 to fuseblk ones), so `syncfs` on a file or directory of
-  the mount, and `mount -o remount,ro` of it, return having written back
-  only what the kernel holds dirty for dcfs's own inodes (with passthrough
-  none: file data is the backing file's page cache), and the backing
-  filesystem's changes are not made durable. `fsync` and `fdatasync` of a
-  file or a directory reach it (above), and so does `sync(2)`, which syncs
-  every mounted filesystem; an unmount of dcfs does too, unless the
-  cache's storage has failed, through dcfs's last sync point before its
-  daemon exits, which `umount` waits for. dcfs's own sync points are
-  unaffected. xfstests' generic/474 and 599 fail on the syncfs (row
-  F1643); the read-only remount's clause is from the source
-  (`fuse_reconfigure` runs `sync_filesystem`, whose `fuse_sync_fs` sends
-  nothing), with no test of its own.
+- **`syncfs(2)` of a dcfs mount, and a read-only remount made without the
+  helper, do not reach the backing filesystem.** The kernel sends a FUSE
+  server `FUSE_SYNCFS` only where `fc->sync_fs` is set (virtiofs, and
+  fuseblk from Linux 6.18), not for a `/dev/fuse` server like dcfs, and
+  answers 0 (`fs/fuse/inode.c:fuse_sync_fs`, Linux v7.3-rc7); its
+  read-only remount (`fuse_reconfigure`) ends at the same place. So
+  `syncfs` on a file or directory of the mount, and a read-only remount
+  made by `mount(2)` itself (a program's own call, or `mount -i`, which
+  runs no helper), return having written back only what the kernel holds
+  dirty for dcfs's own inodes (with passthrough none: file data is the
+  backing file's page cache), with nothing below dcfs synced (row F1643).
+  `mount -o remount,ro` through mount(8) runs `mount.fuse.dcfs`, which
+  syncs (see "Remounting"); `fsync`, `sync(2)`, an unmount (unless the
+  cache's own disk failed, which ends dcfs without its last sync point)
+  and `DCFS_IOC_SYNC` reach the backing too (see "Making a dcfs mount
+  durable"), and dcfs's own sync points are unaffected. xfstests'
+  generic/474 fails on the syncfs. Closing it needs the kernel:
+  `fc->sync_fs` set for a `/dev/fuse` mount of a privileged server (the
+  kernel withholds it because an untrusted server could stall `sync(2)`:
+  2d82ab251ef0, v5.14), which would carry both. The contract and these
+  exceptions are `formal/app_sync.tla`'s.
 - **xfs writes to the disk by itself for about a minute after the last
   write.** Not dcfs: after the last change to an xfs filesystem, its log
   worker writes two small log records (+4 block writes in all), one per

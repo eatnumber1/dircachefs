@@ -3682,7 +3682,7 @@ absl::Status SyncEveryBacking(Context &ctx) {
 
 }  // namespace
 
-absl::Status SyncBacking(Context &ctx) {
+absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   const absl::Time began = ctx.clock->TimeNow();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
@@ -3716,8 +3716,12 @@ absl::Status SyncBacking(Context &ctx) {
     RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
     // Model: SyncClearDirty, or StopClear.
     ctx.events->SyncCleared(ctx);
-    LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
-              << absl::FormatDuration(ctx.clock->TimeNow() - began);
+    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
+    // a VLOG as a const local (tools/style_checks_allow.txt).
+    if (log == SyncPointLog::kInfo || VLOG_IS_ON(1)) {
+      LOG(INFO) << "sync point: cleared " << cleared << " dirty rows in "
+                << absl::FormatDuration(ctx.clock->TimeNow() - began);
+    }
     return absl::OkStatus();
   }());
 }

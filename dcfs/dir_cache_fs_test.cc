@@ -134,6 +134,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
+#include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dead_holders.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
@@ -6072,6 +6073,74 @@ class ScopedVerbosity {
  private:
   int saved_;
 };
+
+// DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; row F1643): a sync point now, for any
+// caller and on any node, from a 32-bit caller too: the backing synced, the
+// dirty set cleared, the reply 0 only after.
+TEST_F(DirCacheFSTest, TheSyncIoctlIsASyncPointForAnyCaller) {
+  Start();
+  AllLogCapture log;
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_THAT(Dirty(), Not(IsEmpty()));
+  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR, kNoCapsUid,
+                  kNoCapsUid)
+                .error,
+            0);
+  EXPECT_THAT(Dirty(), IsEmpty());
+  ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
+  EXPECT_EQ(
+      Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR | FUSE_IOCTL_COMPAT)
+          .error,
+      0);
+  EXPECT_THAT(Dirty(), IsEmpty());
+  // Quiet at INFO: a program may ask any number of times. The line is
+  // there at --v=1.
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "sync point: cleared"), 0)
+      << log.Dump();
+  ScopedVerbosity verbose(1);
+  ASSERT_EQ(Mkdir(kRootInode, "f").first.error, 0);
+  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "sync point: cleared"), 1)
+      << log.Dump();
+}
+
+// The cache's durable point failing under the ioctl (the WAL's fsync: an
+// I/O error of the cache disk) is answered EIO and logged at once, as a
+// periodic one's is (FinishSyncPoint).
+TEST_F(DirCacheFSTest, TheSyncIoctlLogsAFailedDurablePoint) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  AllLogCapture log;
+  FsyncFailsFor() = WalInode();
+  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, -EIO);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kError, "fsync of the cache's WAL failed"),
+      1)
+      << log.Dump();
+}
+
+// A sync point that fails answers its errno, and keeps the dirty set: here
+// a backing that went read-only during the run (SyncfsMadeDurable). Its
+// warning is the periodic point's, once while it fails the same way.
+TEST_F(DirCacheFSTest, TheSyncIoctlAnswersAFailedSync) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  std::vector<InodeId> dirty = Dirty();
+  ASSERT_THAT(dirty, Not(IsEmpty()));
+  AllLogCapture log;
+  StatvfsReadOnly() = true;
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error,
+              -EROFS);
+  }
+  StatvfsReadOnly() = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      "periodic sync of the backing filesystems failed"),
+            1)
+      << log.Dump();
+  EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(dirty));
+}
 
 // A periodic sync point that fails says how many dirty rows it keeps and
 // how long the backing has gone without a sync point that succeeded, at

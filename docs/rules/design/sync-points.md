@@ -154,8 +154,10 @@ d3906d8f3cee in v6.18) and virtiofs
 (`fs/fuse/virtio_fs.c:virtio_fs_get_tree`), not on a `/dev/fuse` mount
 like dcfs's.)
 A caller's `syncfs(2)` of a dcfs mount therefore returns 0 and makes nothing
-on the backing durable, and so does a read-only remount of it (README.md,
-limitations; row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
+on the backing durable, and so would a read-only remount of it, but that the
+helper asks the daemon for a sync point after it (*A read-only remount
+syncs*, under the mount helper; README.md, limitations; row F1643):
+`sync_filesystem` (`fs/sync.c`, Linux v6.12 and
 v7.3-rc7), which `syncfs` runs and so does the remount
 (`fs/fuse/inode.c:fuse_reconfigure`; `fs/super.c:reconfigure_super` runs
 none itself, each filesystem's reconfigure does, as `__ext4_remount` and

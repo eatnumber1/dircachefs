@@ -5,6 +5,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <optional>
 #include <span>
@@ -102,6 +103,30 @@ std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
     }
   }
   return found;
+}
+
+// The per-mount flags a remount keeps, from a mountinfo line's mount options
+// (MS_REMOUNT resets what it is not given, path_mount in fs/namespace.c,
+// Linux v7.3-rc7): nosuid, nodev, noexec, nosymfollow, and the atime mode
+// (noatime, relatime or strictatime, and nodiratime), named always: a
+// remount keeps it by itself only when it names none of them.
+uint64_t KeptPerMountFlags(std::string_view options) {
+  static constexpr std::pair<std::string_view, uint64_t> kKept[] = {
+      {"nosuid", MS_NOSUID},           {"nodev", MS_NODEV},
+      {"noexec", MS_NOEXEC},           {"noatime", MS_NOATIME},
+      {"nodiratime", MS_NODIRATIME},   {"relatime", MS_RELATIME},
+      {"nosymfollow", MS_NOSYMFOLLOW},
+  };
+  uint64_t flags = 0;
+  for (std::string_view option : absl::StrSplit(options, ',')) {
+    for (const auto &[name, flag] : kKept) {
+      if (option == name) flags |= flag;
+    }
+  }
+  // Strict atime is shown as neither noatime nor relatime (show_mnt_opts,
+  // fs/proc_namespace.c, Linux v7.3-rc7).
+  if ((flags & (MS_NOATIME | MS_RELATIME)) == 0) flags |= MS_STRICTATIME;
+  return flags;
 }
 
 }  // namespace
@@ -522,16 +547,40 @@ std::optional<unsigned long> RemountFlags(std::string_view mountinfo,
   if (!line.has_value() || line->fields[line->dash + 1] != "fuse.dcfs") {
     return std::nullopt;
   }
-  unsigned long flags = MS_REMOUNT;
-  for (std::string_view option : absl::StrSplit(line->fields[5], ',')) {
-    if (option == "nosuid") flags |= MS_NOSUID;
-    if (option == "nodev") flags |= MS_NODEV;
-    if (option == "noexec") flags |= MS_NOEXEC;
-    if (option == "noatime") flags |= MS_NOATIME;
-    if (option == "nodiratime") flags |= MS_NODIRATIME;
-  }
+  // Mount options: the sixth field (proc_pid_mountinfo(5)).
+  constexpr size_t kMountOptionsField = 5;
+  unsigned long flags =
+      MS_REMOUNT | KeptPerMountFlags(line->fields[kMountOptionsField]);
   if (read_only) flags |= MS_RDONLY;
   return flags;
+}
+
+bool MountReadOnly(std::string_view mountinfo, std::string_view mountpoint) {
+  std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
+  // Mount options, the sixth field (proc_pid_mountinfo(5)), start with "ro"
+  // or "rw" (show_mountinfo's show_mnt_opts, fs/proc_namespace.c, Linux
+  // v7.3-rc7).
+  constexpr size_t kMountOptionsField = 5;
+  if (!line.has_value()) return false;
+  std::string_view options = line->fields[kMountOptionsField];
+  return options.substr(0, options.find(',')) == "ro";
+}
+
+bool SuperblockReadOnly(std::string_view mountinfo,
+                        std::string_view mountpoint) {
+  std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
+  // The super options are the third field after the separator, after the
+  // filesystem type and the source, and start with "ro" or "rw"
+  // (show_mountinfo, fs/proc_namespace.c, Linux v7.3-rc7, prints them for
+  // every mount). A line without them is no kernel's; taken as read-write,
+  // it only costs a remount its sync.
+  constexpr size_t kSuperOptionsAfterDash = 3;
+  if (!line.has_value() ||
+      line->fields.size() <= line->dash + kSuperOptionsAfterDash) {
+    return false;
+  }
+  std::string_view super = line->fields[line->dash + kSuperOptionsAfterDash];
+  return super.substr(0, super.find(',')) == "ro";
 }
 
 }  // namespace dcfs

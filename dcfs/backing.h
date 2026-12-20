@@ -934,8 +934,11 @@ absl::Status StartupPurge(Context &ctx);
 // (BeginSync/ClearDirty, EndWrites), whose backing syscall or
 // writes the syncfs may not cover. On a failure nothing is cleared (the dirty
 // entries only cost a larger re-read after a crash) and the error is returned.
-// Logs the sync point at INFO.
-absl::Status SyncBacking(Context &ctx);
+// Logs the sync point at INFO, or at VLOG(1) when `log` says so: a sync point
+// a program asks for (DCFS_IOC_SYNC) may come in any number, and the periodic
+// one's line would then flood the log.
+enum class SyncPointLog { kInfo, kVerbose };
+absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 
 // Startup, after Migrate() and before InitRoot()/StartupPurge(): if the
 // last run did not shut down cleanly (cache_state.clean_shutdown is 0), or

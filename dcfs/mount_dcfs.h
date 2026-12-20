@@ -227,6 +227,20 @@ std::optional<unsigned long> RemountFlags(std::string_view mountinfo,
                                           std::string_view mountpoint,
                                           bool read_only);
 
+// Whether the superblock of the topmost mount at `mountpoint` is read-only:
+// the first of its super options, mountinfo's last field, is "ro". false if
+// nothing is mounted there. A remount to read-only of a superblock that is
+// read-write is what syncs (RemountDcfs; the kernel's reconfigure_super
+// calls it remount_ro).
+bool SuperblockReadOnly(std::string_view mountinfo,
+                        std::string_view mountpoint);
+
+// Whether the topmost mount at `mountpoint` is read-only by its own flag:
+// its per-mount options, mountinfo's sixth field, start with "ro". false if
+// nothing is mounted there. What a failed read-only remount leaves set
+// (RemountDcfs).
+bool MountReadOnly(std::string_view mountinfo, std::string_view mountpoint);
+
 }  // namespace dcfs
 
 #endif  // DCFS_MOUNT_DCFS_H_

@@ -3178,18 +3178,97 @@ combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
 16 usage.
 
 **Remount** (decision 10). `mount -o remount` reaches the wrapper through
-`mount.fuse.dcfs` with `remount` among the options. It never touches the
-underlying filesystem, which the administrator owns. `RemountDcfs` finds
-the topmost mount at the mount point in `/proc/self/mountinfo`, requires its
-type to be `fuse.dcfs`, and calls `mount(2)` with `MS_REMOUNT`, the
-per-mount flags it already has (`MS_REMOUNT` resets what it is not given) and
-`MS_RDONLY` if the last of `ro`, `rw` and `dcfs.ro` asks for it, as the
-kernel applies them in order; with none of them it is read-write.
+`mount.fuse.dcfs` with `remount` among the options (mount(8) runs it for a
+`fuse.dcfs` mount: `mount_dcfs_systemd_test`'s `remount-dcfs-ro`). It never
+changes the underlying filesystem's options, which the administrator owns.
+`RemountDcfs` finds the topmost mount at the mount point in
+`/proc/self/mountinfo`, requires its type to be `fuse.dcfs`, and calls
+`mount(2)` with `MS_REMOUNT`, the per-mount flags it already has
+(`MS_REMOUNT` resets what it is not given) and `MS_RDONLY` if the last of
+`ro`, `rw` and `dcfs.ro` asks for it, as the kernel applies them in order;
+with none of them it is read-write.
 libmount merges the options of the fstab line into a remount, so native
 options turn up in it: they are ignored with a WARNING naming them, except
 `ro` and the ones that are mount(8)'s own (above). The other
 `dcfs.` options are validated and not applied: the running daemon's
 configuration is fixed at its start.
+
+*A read-only remount syncs* (row F1643; `formal/app_sync.tla`,
+`RemountKept`). The kernel's remount of a FUSE mount reaches nothing below
+it: `fuse_reconfigure`'s `sync_filesystem` ends at `fuse_sync_fs`, which
+sends `FUSE_SYNCFS` only where `fc->sync_fs` is set, never for a `/dev/fuse`
+server (`fs/fuse/inode.c`, Linux v7.3-rc7). Natively a read-only remount
+makes everything durable: ext4 (`__ext4_remount`) and xfs
+(`xfs_remount_ro`) call `sync_filesystem` and fail the remount if it fails;
+btrfs (`btrfs_reconfigure`) calls it and ignores its result
+(`kernel_facts_remount_test` pins the durability for all three). So when
+the remount makes a read-write superblock read-only (`SuperblockReadOnly`
+of the mountinfo line says it was read-write; anything else syncs nothing,
+as the kernel's `remount_ro`), `RemountDcfs` opens the mount's root, makes
+the kernel's remount, then asks the daemon for a sync point with
+`DCFS_IOC_SYNC` (`dcfs/dcfs_ioctl.h`) on that root. If the ioctl fails
+with `EROFS` (a read-only backing: `SyncfsMadeDurable`), nothing could be
+made durable by any remount, and the mount is left read-only, the safe
+state (russ, 2026-12-20); on any other failure it puts the mount back as it
+was: the superblock alone read-write again (`fspick`, `FSCONFIG_SET_FLAG`
+"rw", `FSCONFIG_CMD_RECONFIGURE`, which change no mount's flag), then, only
+if the mount was read-write by its own flag before (`MountReadOnly`), that
+flag cleared (`mount_setattr`); so no moment is more writable than before,
+and a failure of either step leaves the mount read-only indeed
+(`kernel_facts_remount_test` pins both calls). It then opens the root: a
+failed durable point of the cache ends the daemon's run, and the helper
+says so (`ENOTCONN`: unmount it). Either way it returns the sync's error,
+naming the step that failed (`RemountSyncFailed`). The flip itself passes
+every per-mount flag the mount has (`KeptPerMountFlags`: `nosymfollow` and
+the atime mode too, which a remount naming any atime flag would otherwise
+reset to relatime: `path_mount`). The order is the native one: the kernel's
+remount
+refuses with `EBUSY` while any file of the mount is open for writing and
+blocks every new writer of the mount (`sb_prepare_remount_readonly`), and
+dcfs grants no writeback caching, so everything written through the mount
+before it returned has reached the backing's page cache, and the sync
+after it covers it (`known_bugs/app_sync_remount_syncs_before_flip` is the
+other order, where a write between the sync and the flip is lost). What it
+does not stop is a writable shared mapping of a passthrough file whose
+descriptor was closed: it holds the backing file (`backing_file_mmap`,
+`fs/backing-file.c`), not the mount, and can store after the remount, as
+after an unmount ("mmap after close"; `app_sync.tla`'s `MappedWrite`, which
+`RemountKept` survives: the promise is for what was written before). On
+Linux before 6.16 without passthrough, a mapping's WRITEs can still be in
+FUSE's background queue after their page writeback ended
+(`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12;
+0c58a97f919c removed it in v6.16), and the helper's foreground request can
+be served first: the daemon writes them after its sync point
+(`limitations/app_sync_queued_writes.cfg`). Neither the helper nor the
+daemon can see that queue; the kernel's fix is the one already made.
+A failed sync fails the remount over btrfs too, a stated difference from
+native btrfs: the caller is told what it relies on did not happen. The
+cost: an `EBUSY` remount syncs nothing; a failed one leaves the mount
+read-only for the moment between the two remounts, where new writers get
+`EROFS`, as they do natively during the sync. A dead mount's remount fails
+at the open of its root (`ENOTCONN`) and changes nothing: a success would
+promise a durability no daemon is there to give. A remount by `mount(2)`
+without the helper syncs nothing (`limitations/app_sync_direct_remount.cfg`).
+
+*DCFS_IOC_SYNC* is the daemon's side, and a feature of its own: a program
+that needs what `syncfs(2)` of the backing gives, which `syncfs` of the
+dcfs mount does not (`limitations/app_sync_syncfs.cfg`), makes it on any
+file of the mount. `fuse_ops.cc` answers it before any other ioctl, on any
+node and from a 32-bit caller too (it has no argument), as a sync point of
+its own between requests, as the periodic one (`DirCacheFS::SyncNow`:
+`SyncBacking` whatever is due, then `MakeCacheDurable`), and replies 0
+only after both succeeded, or the first error. Its failure is reported as a
+periodic point's (`WarnFailedSync`, at most a line a minute while it fails
+the same way) and its success line is at `VLOG(1)`, so a program that asks
+in a loop does not flood the log; it does stall every other request while
+its `syncfs` runs (one request at a time), which only threading would end.
+It asks for no privilege:
+natively any user may `syncfs` a filesystem it has a file of, and `sync(2)`
+all of them; what an unprivileged caller gets is backing I/O it could
+already cause. Its type byte 0xDC is registered by nothing in Linux
+(`Documentation/userspace-api/ioctl/ioctl-number.rst`), so it is none of
+the ioctls dcfs forwards ('f', 'X', 0x94), and dcfs matches the whole
+number.
 
 ### Startup (the daemon)
 
