@@ -5471,7 +5471,10 @@ TEST_F(AtimeTest, AColdOpenOfUnknownAttributesKeepsNoCopy) {
 
 // A writable open that joins a read-only hold clears the copy: the writes
 // move the attributes, so the last release cannot be clean
-// (formal/dcfs_atime.tla, FOpenW).
+// (formal/dcfs_atime.tla, FOpenW). The cleared copy is what is asserted:
+// the reader's last release never reaches the compare here (the file is
+// in written_ until its last FORGET, which no FORGET can bring while an
+// open pins the inode), and a later cold open writes a copy of its own.
 TEST_F(AtimeTest, AWritableOpenJoiningAHoldClearsTheCopy) {
   MakeOldFile();
   Start();
@@ -5774,6 +5777,116 @@ TEST_F(AtimeTest, TheLastReleaseEndsTheHold) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
+// The last release of a hold that changed nothing (no read: its statx is
+// what the cold open copied) records the attributes current and the row
+// clean, with no dirty mark (formal/dcfs_atime.tla, ReleaseClean;
+// known_bugs/atime_release_always_clean marks every release).
+TEST_F(AtimeTest, ALastReleaseThatFindsTheCopyRecordsClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  OpenAndRelease(f, O_RDONLY);
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A SETATTR while the file is held moves its ctime, so the last release's
+// statx is not the copy: it marks the row (here after a sync point cleared
+// the SETATTR's own mark).
+TEST_F(AtimeTest, ALastReleaseAfterASetattrWhileHeldIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// A copy taken from a row that is current but dirty (an earlier release's
+// access time, not yet on disk) keeps that row dirty: the clean release
+// leaves the row as it was, its mark included. A crash and a power loss
+// that puts the access time back then find the row dirty, so the start
+// forgets it.
+TEST_F(AtimeTest, ACleanReleaseKeepsTheRowsOwnMark) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  absl::Time before = BackingAtime(Path("f"));
+  auto [read, read_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(read.error, 0);
+  ReadBacking(Path("f"));
+  ASSERT_GT(BackingAtime(Path("f")), before);
+  ASSERT_EQ(Release(f, read_fh).error, 0);
+  ASSERT_THAT(Dirty(), Contains(f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr recorded, GetAttr(ctx_, f));
+  ASSERT_TRUE(recorded.valid);
+  OpenAndRelease(f, O_RDONLY);  // Clean: nothing changed while held.
+  EXPECT_THAT(Dirty(), Contains(f));
+  // The power loss: the backing's lazy write-back of the access time lost.
+  struct timespec times[2] = {absl::ToTimespec(before),
+                              {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// A cold open whose fill ran beside a mutation (its phase 1, begun and
+// ended inside the open's statx) keeps no copy: the row is unknown, so
+// its held_inodes row has none, though the columns stay what they were.
+// The last release, nothing read, finds a statx equal to those columns
+// and is not clean all the same: no copy, nothing to compare (FindsTheCopy
+// asks for a valid one). A sync point clears the mutation's mark first.
+TEST_F(AtimeTest, ALastReleaseOfAHoldWithNoCopyIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  StatxHook() = [&] {
+    StatxHook() = {};
+    EXPECT_THAT(BeginAttrChange(ctx_, f), IsOk());  // Ends at once.
+  };
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(false));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// The same through a kept hold: a cold open takes a copy; its last
+// release's record fails (here the hold's end is refused), so the hold
+// goes on with the row unknown; the next cold open's HoldInode writes a
+// row with no copy (the attributes are unknown) whose columns are the
+// row's, equal to what its last release reads, nothing having been read:
+// that release is not clean, for want of a copy.
+TEST_F(AtimeTest, ALastReleaseAfterAKeptHoldIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [first, first_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(first.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_EQ(Release(f, first_fh).error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  ASSERT_TRUE(ctx_.open_files->contains(f)) << "the hold was kept";
+  auto [second, second_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(second.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(false));
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_EQ(Release(f, second_fh).error, 0);
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
 // A release that leaves another open of the file only drops its count: no
 // statx, no transaction, the hold and its row as they were
 // (formal/dcfs_atime.tla, FReleaseFrom).
@@ -6022,11 +6135,15 @@ TEST_F(AtimeTest, ALastReleaseBesideAMutationRecordsTheAttributesUnknown) {
   StatxHook() = [&] {
     StatxHook() = {};
     EXPECT_THAT(BeginAttrChange(ctx_, f), IsOk());  // Ends at once.
+    // A sync point clears the mutation's mark, so that the release's own
+    // is what is left: nothing read beside a mutation is clean.
+    EXPECT_THAT(SyncBacking(ctx_), IsOk());
   };
   EXPECT_EQ(Release(f, fh).error, 0);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
 }
 
 // A last release whose record fails (its transaction rolls back: here the
@@ -6918,6 +7035,30 @@ class AllLogCapture : public absl::LogSink {
   }
   std::vector<std::pair<absl::LogSeverity, std::string>> lines;
 };
+
+// A copy that cannot be read (a corrupt held_inodes row: here a
+// nanosecond count out of range) is no copy: the last release marks the
+// row, ends the hold, and says so at WARNING.
+TEST_F(AtimeTest, ALastReleaseWhoseCopyCannotBeReadIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE held_inodes SET atime_ns = "
+                                    "2000000000 WHERE inode = ",
+                                    f)),
+              IsOk());
+  AllLogCapture log;
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not read the copy"),
+            1)
+      << log.Dump();
+}
 
 // Sets the global verbosity (--v) for the test's scope.
 class ScopedVerbosity {
@@ -8957,7 +9098,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
 // times back anyway).
 TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   ctx_.writeback.atime_expiry = absl::Seconds(30);
-  WriteFile(Path("f"));
+  MakeOldFileAt(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   clock_.AdvanceTime(absl::Seconds(6));
@@ -8966,6 +9107,7 @@ TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   {
     auto [open, fh] = Open(f, O_RDONLY);
     ASSERT_EQ(open.error, 0);
+    ReadBacking(Path("f"));  // A read: the release's row is atime-only.
     ASSERT_EQ(Release(f, fh).error, 0);
   }
   ASSERT_THAT(Dirty(), Contains(f));
