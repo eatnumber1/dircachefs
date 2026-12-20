@@ -721,7 +721,8 @@ weight the review of risky code. The dead-code category (5) is why a
   agent commit, that the trailer is in the final trailer block, as
   `git interpret-trailers --parse` reads it.
 - **Never push** is an agent rule; the orchestrator merges into `main` by
-  fast-forward from a lane clone.
+  fast-forward from a lane clone, and only Main pushes `main` to `origin`,
+  by fast-forward (russ, 2026-12-20).
 - **The plan and the log are the design history.** `docs/plan/phases/` (one
   file per phase, with each step's text, rulings and "As built" notes),
   `docs/plan/log.md` (4,235 lines of dated entries, including merge records

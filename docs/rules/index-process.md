@@ -88,7 +88,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
   F1075). [process](/docs/rules/process/chesterton-fence.md)
 - Never push, open pull requests, publish or send anything outside the
-  repository (russ, 2026-10-05); confirm destructive actions first.
+  repository (russ, 2026-10-05), except Main's fast-forward push of main to
+  origin (russ, 2026-12-20); confirm destructive actions first.
   [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
 - Do not modify `~/Sources/linux`, `~/Sources/libfuse` or
