@@ -29,6 +29,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -262,6 +263,19 @@ TEST_F(StageMainTest, ATreeItCannotStageIsARefusalWithAFixAndExit127) {
               HasSubstr("; see tools/README.md, section \"stage\""));
 }
 
+// Whether a run ended before the launcher's main, for want of descriptors, in
+// a sanitizer build's runtime: the loader's own refusal, or the sanitizer's
+// failed CHECK of a pipe it opens at start-up.
+bool RuntimeRanOutOfDescriptors(const ProgramRun &run) {
+  if (!WIFEXITED(run.wait_status)) return false;
+  return (WEXITSTATUS(run.wait_status) == kNotRun &&
+          absl::StrContains(run.output,
+                            "error while loading shared libraries")) ||
+         (WEXITSTATUS(run.wait_status) != 0 &&
+          absl::StrContains(run.output, "Sanitizer: CHECK failed") &&
+          absl::StrContains(run.output, "pipe(fds)"));
+}
+
 // The launcher with so few descriptors that some file it opens cannot be (the
 // standard three, and one for each of the launcher's files that is open at
 // once; a profile of a coverage run holds one more): each refusal is the
@@ -277,7 +291,12 @@ TEST_F(StageMainTest, ALauncherThatCannotOpenAFileSaysSoAndExits127) {
     ASSERT_OK_AND_ASSIGN(ProgramRun run,
                          LaunchWithDescriptors(limit, {"./probe", report_}));
     ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
-    if (WEXITSTATUS(run.wait_status) == kNotRun) {
+    if (RuntimeRanOutOfDescriptors(run)) {
+      // A sanitizer build's runtime, before main: the dynamic loader loading
+      // the extra shared objects (exit 127, its own message), or the
+      // sanitizer's own start-up (a failed CHECK on pipe). That is no refusal
+      // of the launcher's, and not counted.
+    } else if (WEXITSTATUS(run.wait_status) == kNotRun) {
       ++refused;
       EXPECT_THAT(run.output, StartsWith("stage: ")) << limit;
     } else {
