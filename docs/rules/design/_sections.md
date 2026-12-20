@@ -1414,24 +1414,24 @@ it, and the writes after the reply would have no dirty row.
 (Step 23.8; the decision and the alternatives considered are in
 `docs/plan/notes/atime-alternatives-2026-10-08.md`.)
 
-**Regular files: from the held descriptor.** Reads go through
-passthrough, so dcfs never sees them, and the backing filesystem stamps the
-access time itself, by its mount's rule and the file's own flags
-(`FS_NOATIME_FL`; the kernel opens a passthrough open's backing file with
-the open's own flags, so `O_NOATIME` holds too). dcfs predicts nothing. While
-a file is open (dcfs holds the shared backing descriptor of its passthrough
-opens; the `O_PATH` one a written file keeps until its last `FORGET`, see
-below, is no reason: no read can move its access time), the file's
-attributes come from a `statx` of that descriptor, a *held fill* (`FillHeldAttrs`): at every `FLUSH`, at
-every `RELEASE`, and for every attribute reply while it is held (`GETATTR`,
-`LOOKUP`: `DirCacheFS::FreshAttr`), unless a writable open is outstanding
-(then the attributes are kept unknown as above, and served from the same
-descriptor). It costs one `statx` per `FLUSH`, per `RELEASE` and per held
-attribute reply, and no transaction when nothing changed since the last
-record (the common case: a stat of an open file nobody read since). A
-file written in this run is the same until its last `FORGET`: kept
-unknown, and read without a record. It is
-always current, and needs no disk access:
+**Regular files: unknown on read.** Reads go through passthrough, so dcfs
+never sees them, and the backing filesystem stamps the access time itself,
+by its mount's rule and the file's own flags (`FS_NOATIME_FL`; the kernel
+opens a passthrough open's backing file with the open's own flags, so
+`O_NOATIME` holds too). dcfs predicts nothing, and records nothing of a
+file's attributes while it holds the file (russ, 2026-12-19, row F1630:
+"Yes" to unknown on read; `formal/dcfs_atime.tla`, `formal/dcfs.tla`'s
+`HeldUnknown`). While a file is held (dcfs holds the shared backing
+descriptor of its passthrough opens, `Context::open_files`), its attributes
+are unknown, and every attribute reply (`GETATTR`, `LOOKUP`, the type check
+of an open: `DirCacheFS::FreshAttr`) is a `statx` of that descriptor,
+recorded nothing (`ReadAttrsFromFd`). A `FLUSH` records nothing. The last
+`RELEASE` records them (`FillReleasedAttrs`). A file written in this run is
+kept unknown until its last `FORGET` as well (see below), and read through
+the `O_PATH` descriptor it keeps until then. It costs one `statx` per
+attribute reply while held and one per last `RELEASE`, no transaction for
+a reply, and one write transaction per cold read-only open and per last
+`RELEASE`. The `statx` is always current, and needs no disk access:
 
 - an open file pins its dentry and inode (reference counts, not an LRU), so
   the inode cannot be evicted under memory pressure, and ext4, xfs and btrfs
@@ -1441,43 +1441,56 @@ always current, and needs no disk access:
   description (the read family, `mmap` at map time, `splice`, `sendfile`,
   `copy_file_range`, `execve`, nfsd, io_uring), so there is always a held
   descriptor to ask, and after the last `RELEASE` no read can come until the
-  next open: the release's held fill is the truth until then;
+  next open: the release's record is the truth until then;
 - FUSE passthrough reads and mmaps call `fuse_invalidate_atime`, so the
-  kernel drops its cached access time and the next `stat` reaches dcfs.
+  kernel drops its cached access time and the next `stat` reaches dcfs
+  (`test/qemu/guest/kernel_facts_fusectl_test.cc`, its
+  `fuse_invalidate_atime` case).
 
 The protocol around it, for the crash cases (the model's "Access times of a
 file", `formal/dcfs.tla`):
 
+- A cold read-only open, before the reply from which on the kernel may
+  read, makes the attributes unknown and writes the file's `held_inodes`
+  row, with a copy of the attributes if they were current, in one write
+  transaction at normal durability (`cache::HoldInode`;
+  `dcfs_atime.tla`'s `OpenMarkCode`). It marks nothing dirty and takes no
+  `statx` of its own. A writable open writes no such row (its mutation's
+  dirty row stands for the hold) and forgets the copy if the file is held
+  already (`cache::BeginWrites`; `FOpenW`); its last writer leaving while
+  a read-only open keeps the file held writes the row, with no copy
+  (`cache::MarkHeld`; `WriterLeavesMark`), and an open that joins a hold
+  with no row writes it. A removed object has no row, so its read-only
+  hold has none either; if it gets a name again (a link of an
+  `O_TMPFILE` file) while held, its row comes back with its hold's
+  (`cache::ReinstateInode`). The model's F has no names, so it has no
+  such step.
+- While the file is held, every record of its attributes, by a
+  population's probe or a mutation's phase 3, keeps them unknown
+  (`UpdateAttr`, `UpsertInode`, `WriteAttrs`: `MayStoreUnseen` covers
+  `Context::open_files`; `FAttrs`), and a sync point clears its dirty row
+  like any other: there is nothing current in it to be behind the backing.
 - The backing filesystem writes the access time back lazily, and only a
-  `syncfs` makes it durable. So every record of the attributes of a file
-  dcfs holds open (`Context::open_files`), by the held fill or by any other
-  path (a population's probe, a mutation's refresh: `UpdateAttr` and
-  `UpsertInode` call `MarkAtimeDirty`), marks its row dirty with the
-  reason `atime_only` and touches the inode's fill guard in the same
-  transaction. A power loss that keeps the record and loses the backing
-  filesystem's write-back then finds the row dirty, and recovery forgets
-  it: the cache is never ahead.
-- A cold read-only open marks the row dirty (`atime_only`, one write
-  transaction, no `fsync`, only if it is not dirty already: a read first)
-  before the reply, from which on the kernel may read; sync points keep
-  the row while the file is open (one whose `syncfs` covered everything
-  else the row stood for, a mutation of the open file, keeps it as
-  `atime_only`, so that it drives no further sync point)
-  ([Sync points](#sync-points)). A daemon crash while the file is open and
-  has been read, before any held fill, then finds the row dirty too, and the
-  restart reads the attributes again: never behind either. The residue: a
-  power loss that loses the open's commit (normal durability: the WAL may
-  not have reached the disk) while the backing filesystem's journal kept a
-  read's access time leaves the old access time, until the file is next
-  opened and closed (`formal/limitations/`, `atime_power_loss_while_open`;
-  README "Limitations"). A `fsync` per open would close it, at the cost of
-  a cache-disk flush per cold open.
-- A held fill whose guard fails (a mutation of the file began or ended
-  since its snapshot, or is in flight) records nothing and marks the
-  attributes unknown; it touches the inode even with a mutation in flight,
-  so that the mutation's phase 3 does not record attributes read before the
-  reads the fill saw. A failed `statx` likewise leaves them unknown and the
-  row dirty.
+  `syncfs` makes it durable. So the last `RELEASE`'s record (`HeldFill`),
+  in one transaction that also deletes the `held_inodes` row, records the
+  attributes its `statx` read (unknown if a mutation of the file began or
+  ended since its snapshot or is in flight, if a time is no time, or if
+  the file has no link left or was written in this run), marks the row
+  dirty with the reason `atime_only` (a mutation's row stays one) and
+  touches the inode's fill guard, so that a sync point that began before
+  keeps the row and a mutation in flight does not record attributes read
+  before these reads. A power loss that keeps the record and loses the
+  backing filesystem's write-back then finds the row dirty, and recovery
+  forgets it: the cache is never ahead. A failed `statx` ends the hold the
+  same way, with the attributes unknown. A release that leaves another
+  open only drops its count. The last writer's own release, when no
+  read-only open joined the hold (no `held_inodes` row), makes no such
+  record: its row is a mutation's, dirty since `BeginWriting` and kept by
+  every sync point while the file was open for writing
+  (`SyncKeepsWriting`), `EndWriting` has just touched the guard, the
+  attributes stay unknown until the last `FORGET`, and there is no row to
+  delete, so the record's transaction would change nothing
+  (`HeldFillMarkCode` on a row already a mutation's).
 - An `atime_only` row does not make a sync point run (see there) until it
   is older than the kernel's dirtytime expiry
   (`/proc/sys/vm/dirtytime_expire_seconds`, read at startup and on each
@@ -1490,9 +1503,10 @@ file", `formal/dcfs.tla`):
   read-mostly workload thus costs, after a crash, one `statx` per file read
   since the last sync point, when it is next looked at.
 - At `DESTROY` with files still open (a `SIGTERM`, a lazy unmount), the
-  kernel sends no more requests: dcfs makes a last held fill of each file
-  open only for reading, and for each file open for writing makes the
-  phase 1 of a write (`DestroyPhase1`: its `security.capability` unknown
+  kernel sends no more requests: each such file's attributes stay unknown
+  and it keeps its `held_inodes` row (one open for writing gets one, with
+  no copy), for the next start; for each file open for writing dcfs makes
+  the phase 1 of a write (`DestroyPhase1`: its `security.capability` unknown
   unless held absent; its attributes are unknown already, as
   `BeginWriting`'s phase 1 left them) and ends its writes (`EndWriting`).
   It stops counting them as open, so that the shutdown's sync point clears
@@ -1510,10 +1524,26 @@ file", `formal/dcfs.tla`):
   filesystem remove it alone; a setuid bit a caller without
   `CAP_FSETID` must clear is a `SETATTR` the dead mount refuses, so that
   write fails with `ENOTCONN` (`kernel_facts_dead_mount_test`,
-  `DeadMountFactsTest`). So a read the kernel still makes after that is
-  not seen, as a write through a mapping after the unmount is not: after
-  the restart dcfs may serve that file's access time from before it, until
-  its next open and close.
+  `DeadMountFactsTest`). A read the kernel still makes after that moves the
+  access time on the backing alone; the attributes being unknown, the next
+  start reads them afresh when asked.
+- Every start ends the holds the last run left (a crash, or a stop with
+  files still open), in its recovery transaction (`cache::RecoverDirty`'s
+  `EndLeftHolds`): each such file's attributes unknown, its row dirty,
+  atime only, and its `held_inodes` row gone. That is the conservative
+  form of the model's late close (`dcfs_steps.tla`, `LateClose`): always
+  dirty, never the clean compare, which the next step of row F1630
+  refines. A refresh after the start may record an access time the
+  backing has not written back; the row being dirty, a power loss before
+  the next sync point makes the next start forget it
+  (`AtimeTest.AHoldACrashEndedLeavesTheFileDirtyAtTheStart`). A file a
+  dead connection still holds is covered as on main before: the row is
+  dirty until the first sync point of the new run.
+- A last release whose record does not commit (the cache disk failing)
+  does not end the hold: the file stays in `Context::open_files`, so no
+  record makes its attributes current until a later last release
+  records, and its `held_inodes` row, which the rollback kept, ends at
+  the next start.
 - Writes go on too, and the next start takes them in (F1555;
   `dcfs/dead_holders.h`; `dcfs_steps.tla`'s `Adopt` and `DeadWrite`,
   `MC_cap_dead.cfg`). A run records its mount (its mount id, from

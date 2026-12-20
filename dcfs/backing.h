@@ -140,6 +140,15 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
 // and STATX_BTIME). Does not update the cache.
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 
+// Whether the kernel may change `id` with no request, the one statement of
+// it: dcfs holds it open (Context::open_files: unknown on read,
+// formal/dcfs.tla's HeldUnknown); a writable open of it was outstanding
+// this run and its last FORGET has not come (Context::written: a mapping
+// may store); or it got its row back as a removed object in this request
+// (RemovedIdentities::Reinstated). Every record keeps its attributes
+// unknown, and DirCacheFS::FreshAttr reads them, recording nothing.
+bool MayStoreUnseen(const Context &ctx, InodeId id);
+
 // Refreshes `id`'s cached attributes from the backing filesystem (StatNode
 // followed by UpdateAttr). Called when CachedAttr.valid is false.
 // If the kernel may store to `id` unseen (ctx.open_for_write, ctx.written),
@@ -233,33 +242,35 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
                         absl::FunctionRef<absl::Status()> step);
 
 // `id`'s attributes from `fd`, a descriptor dcfs holds on an inode the
-// kernel may store to unseen (the shared backing descriptor of one open, or
-// a written file's held O_PATH one), recording nothing: its row is unknown
-// from the writable open's phase 1 until its last FORGET
-// (DirCacheFS::BeginWriting, ReconcileWritten), so a record would store
-// values marked unknown that nothing reads as current (formal/
-// dcfs_atime.tla, "Writable opens": WritingFill). The inode is pinned, so
+// kernel may change unseen (the shared backing descriptor of its opens,
+// through which it may read or write, or a written file's held O_PATH
+// one), recording nothing: its row is unknown from the cold open
+// (cache::HoldInode) or the writable open's phase 1 until its last release
+// or last FORGET (DirCacheFS::Release, ReconcileWritten), so a record
+// would store values marked unknown that nothing reads as current
+// (formal/dcfs_atime.tla: HeldRead, WritingFill). The inode is pinned, so
 // the statx needs no disk access.
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd);
 
-// Step 23.8, a held fill: `id`'s attributes from `fd`, a descriptor dcfs
-// holds for it (a passthrough open's shared backing fd, or a written file's
-// O_PATH one), at FLUSH, at RELEASE and for an attribute request while it
-// is held. The inode is pinned, so the statx needs no disk access; it sees
-// every read the kernel made through passthrough, the access time those
-// gave included. If the row already holds exactly that, nothing is written.
-// Otherwise, in one transaction: the attributes (as WriteAttrs: kept unknown
-// while MayStoreUnseen) if CanFill holds for the snapshot taken before
-// the statx, else the attributes marked unknown; and the row dirty, atime
-// only (MarkAtimeDirty: the backing filesystem writes the access time
-// back lazily, so only a later sync point's syncfs makes it durable, and
-// recovery forgets it after a crash before then). A failed statx also marks
-// the attributes unknown and the row dirty, then returns the error.
-// `fetched`, if given, receives the statx. No row (a removed object, or one
-// invalidated meanwhile): nothing recorded.
-absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
-                           struct statx *fetched = nullptr);
+// The last release's record (formal/dcfs_atime.tla, HeldFill): `id`'s
+// attributes from `fd`, the descriptor of its opens, which no kernel file
+// holds any more, so the statx sees every read and write the kernel made
+// through passthrough. The caller has ended the hold (Context::open_files
+// no longer has `id`). In one transaction: the attributes (as WriteAttrs:
+// kept unknown while MayStoreUnseen, or with no link left) if CanFill
+// holds for the snapshot taken before the statx, else the attributes
+// marked unknown; the row dirty, atime only, with a guard touch
+// (MarkAtimeDirty: the backing filesystem writes the access time back
+// lazily, so only a later sync point's syncfs makes it durable); and the
+// held_inodes row deleted (cache::EndHold). A failed statx records the
+// attributes unknown in that transaction (`fetched` says so). An error is a
+// record that did not commit: the hold did not end. `fetched`, if given,
+// receives the statx. No row (a removed object, or one invalidated
+// meanwhile): nothing recorded.
+absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
+                               const FileDescriptor &fd,
+                               struct statx *fetched = nullptr);
 
 // How ReadFile and WriteFile move the bytes. kBuffered loops over short
 // transfers until all are moved (or, for a read, EOF). kDirect, for an

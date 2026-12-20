@@ -332,6 +332,10 @@ class DirCacheFS : private Bookkeeping {
   // (as a recorded LINK's would: LinkRemoved); not there, it stays and
   // answers for the nodeid. Nothing to do, and no query, if none was.
   void SettleReinstated();
+  // At every request's end, after SettleReinstated: ReconcileHold of each
+  // hold whose held_inodes row could not be written (unmarked_holds_).
+  // Nothing to do, and no query, if none is.
+  void ReconcileUnmarked();
   // Whether a sync point's backing half has a reason to run now: a dirty
   // row past the kernel's expiry for its kind (see MaybeSyncNow).
   bool SyncDue(absl::Time now) const;
@@ -562,7 +566,7 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, const struct statx &fetched = {},
       absl::optional_ref<const struct statx> probed = std::nullopt);
 
-  // Whether the kernel may store to `id` with no request: a writable open
+  // Whether the kernel may write to `id` with no request: a writable open
   // of it is outstanding (open_for_write_), or one was during this run and
   // its last FORGET has not come (written_), so a MAP_SHARED mapping that
   // outlived the open may still store (formal/kcache.tla's
@@ -570,15 +574,16 @@ class DirCacheFS : private Bookkeeping {
   // the mapping: mmap and munmap of a passthrough file send nothing, and
   // the mapping holds dcfs's dentry, so the last FORGET is the first event
   // after which none can be left. Context::written is the same set for the
-  // backing layer, which keeps such a file's attributes unknown.
-  bool MayStoreUnseen(InodeId id) const;
-  // The descriptor to read `id`'s attributes from while MayStoreUnseen
-  // holds: the shared one while it is open, else the O_PATH one written_
-  // holds from its last close. None otherwise, or past the cap (FreshAttr
-  // then refreshes by handle, which records them unknown).
+  // backing layer. (Whether its attributes stay unknown is the cache's
+  // MayStoreUnseen, which also covers a hold: unknown on read.)
+  bool KernelMayWrite(InodeId id) const;
+  // The descriptor to read `id`'s attributes from while the cache's
+  // MayStoreUnseen holds: the shared one while it is open, else the O_PATH
+  // one written_ holds from its last close. None otherwise, or past the
+  // cap (FreshAttr then stats it by handle, recording nothing).
   absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id) const;
 
-  // The attribute timeout to reply for `id`: 0 while MayStoreUnseen holds
+  // The attribute timeout to reply for `id`: 0 while KernelMayWrite holds
   // or it is a removed object (removed_), else kKernelCacheTimeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
 
@@ -640,15 +645,11 @@ class DirCacheFS : private Bookkeeping {
 
   // `current` (id's row, or a removed object's statx) if valid, else
   // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,
-  // whether or not the cache recorded it (see CanFill). Step 23.8:
-  // while dcfs holds a descriptor for `id` (OpenFdOf: an open file; a
-  // written file's O_PATH descriptor is no reason, as no read can move its
-  // access time) and no writable open is outstanding, an attribute reply
-  // (`reply`: GETATTR, LOOKUP, READDIRPLUS entries...) is always a held
-  // fill of it (FillHeldAttrs), answered from its statx: the
-  // kernel's reads since the last record moved the access time. While a
-  // writable open is outstanding, unknown attributes are read through the
-  // shared descriptor and not recorded (ReadAttrsFromFd).
+  // whether or not the cache recorded it (see CanFill). While dcfs holds
+  // `id` open (its row is unknown then: unknown on read, HeldUnknown), or
+  // the kernel may store to it unseen (MayStoreUnseen), the attributes are
+  // read through a descriptor dcfs holds (UnseenFdOf) and not recorded
+  // (ReadAttrsFromFd; formal/dcfs_atime.tla, HeldRead).
   // `interruption_point`, if any, is the interruption point
   // (CheckInterrupted, dcfs/interruption_point.h) before either's backing
   // reads, for a request whose refresh is its own work (GETATTR, OPENDIR, a
@@ -657,15 +658,8 @@ class DirCacheFS : private Bookkeeping {
   // syscall: EntryAfterPhase2) or whose model request has replied before it
   // (a LOOKUP's reply entry).
   absl::StatusOr<ReplyAttr> FreshAttr(
-      InodeId id, ReplyAttr current, bool reply = false,
+      InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
-
-  // Step 23.8: a held fill of `id` through `fd` at a FLUSH or RELEASE (`op`,
-  // for the log), whose failure is logged, never replied: the close must
-  // not fail over it. Into `fetched`, if given, the statx (its stx_mask is
-  // 0 if there was none). No-op for a removed object.
-  void RecordHeldAttrs(InodeId id, const FileDescriptor &fd,
-                       std::string_view op, struct statx *fetched = nullptr);
 
   // Step 23.8: directory or symlink `id` was read from the cache (READDIR,
   // READDIRPLUS, READLINK): the access time a backing read would have given
@@ -774,6 +768,19 @@ class DirCacheFS : private Bookkeeping {
   // gets ENOTCONN): the capability unknown unless held absent, and the
   // attributes unknown (they are already). The mutation ends at once.
   absl::Status DestroyPhase1(InodeId id);
+  // DESTROY with files still open for writing: each gets its held_inodes
+  // row if it has none, with no copy (formal/dcfs_atime.tla,
+  // WriterLeavesMarkCode). A failure is logged; the attributes stay
+  // unknown either way.
+  void KeepHolds();
+  // Makes `id`'s held_inodes row what its holds want (the rule is at the
+  // definition): writes it, with no copy, or deletes it, or nothing.
+  // Idempotent; called where the holds of `id` change. Keeps
+  // unmarked_holds_: in it while a hold for reading's row could not be
+  // written.
+  absl::Status ReconcileHold(InodeId id);
+  // ReconcileHold's rule, applied.
+  absl::Status ReconcileHoldRow(InodeId id);
 
   // F1555, F1596: the adopted inodes a scan is to look at again, because
   // their backing file was closed since the last scan began: `ids`, or
@@ -1141,6 +1148,10 @@ class DirCacheFS : private Bookkeeping {
   // (step 23.8); ctx_.open_files points here (see
   // Context::open_files).
   absl::flat_hash_set<int64_t> open_files_held_;
+  // The holds whose held_inodes row ReconcileHold wanted and could not
+  // write; ctx_.unmarked_holds points here (see Context::unmarked_holds).
+  // Each is reconciled again at every request's end (ReconcileUnmarked).
+  absl::flat_hash_set<int64_t> unmarked_holds_;
   // F1555: the inodes with adopted writable opens of a dead mount (Adopt),
   // which ctx_.adopted points to, each with its inotify watch (-1 for none:
   // its watch could not be added, or went with its inode); the watches'

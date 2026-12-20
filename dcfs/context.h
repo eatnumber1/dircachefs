@@ -256,10 +256,17 @@ struct Context {
   // open, read-only or not: DirCacheFS::backing_files_), owned by DirCacheFS
   // likewise; null means none. The kernel may read such a file at any
   // moment, and the backing filesystem then changes its access time in
-  // memory and writes it back lazily, so (step 23.8) any record of its
-  // attributes marks its row dirty, atime only (MarkAtimeDirty), and
-  // a sync point keeps its dirty row (SyncBacking).
+  // memory and writes it back lazily, so its attributes are unknown on
+  // read (russ, 2026-12-19, row F1630): every record of them keeps them
+  // unknown (WriteAttrs, UpdateAttr, UpsertInode), until the last release
+  // takes the inode out of here and records them (FillReleasedAttrs).
   const absl::flat_hash_set<int64_t> *open_files = nullptr;
+  // The held inode ids whose held_inodes row could not be written when the
+  // last writer left (DirCacheFS::ReconcileHold), owned by DirCacheFS
+  // likewise; null means none. Their dirty rows outlive a sync point
+  // (SyncBacking keeps them, as open_for_write's), so that a hold is never
+  // without either, until a later reconcile writes the row.
+  const absl::flat_hash_set<int64_t> *unmarked_holds = nullptr;
   // The inode ids with a writable open that a dead dcfs mount of an earlier
   // run holds, which this run adopted (DirCacheFS::Adopt; F1555), owned by
   // DirCacheFS likewise; null means none. Such an open's write removes

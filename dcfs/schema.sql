@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v10 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v12 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -314,6 +314,49 @@ CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1)),
   seq INTEGER NOT NULL
+) STRICT;
+
+-- The regular files dcfs holds a backing descriptor for (a passthrough
+-- open), whose attributes are unknown on read (russ, 2026-12-19, row
+-- F1630; formal/dcfs_atime.tla's fHeldMark and fKnown): the kernel may
+-- read such a file at any moment, which moves its access time on the
+-- backing filesystem alone, so nothing records its attributes current
+-- while it is held, and its last release records what a statx reads then
+-- (DirCacheFS::Release). A cold read-only open writes the row, in the
+-- transaction that makes the attributes unknown (cache::HoldInode); a
+-- writer's open writes none (its mutation's dirty row covers it), but its
+-- last release while a read-only open keeps the file held does
+-- (cache::MarkHeld), and the last release deletes it in the transaction
+-- that records (FillReleasedAttrs, dcfs/backing.h). A row the last run left
+-- (a crash, a stop with the file open) names a file whose last release it
+-- never recorded: the start marks the file dirty and ends the hold
+-- (cache::RecoverDirty).
+--   copied   1: the attribute columns are a copy of the inode's attributes
+--            as they were, current, at the cold open, which the last
+--            release compares its statx with: unchanged, the record is
+--            clean. 0: no copy (they were unknown, or a writable open
+--            came since, whose writes move them); the columns mean
+--            nothing then.
+--   the attribute columns: as inodes', the copy's.
+CREATE TABLE held_inodes (
+  inode INTEGER PRIMARY KEY REFERENCES inodes (id) ON DELETE CASCADE,
+  copied INTEGER NOT NULL CHECK (copied IN (0, 1)),
+  mode INTEGER,
+  nlink INTEGER,
+  uid INTEGER,
+  gid INTEGER,
+  rdev INTEGER,
+  size INTEGER,
+  blocks INTEGER,
+  blksize INTEGER,
+  atime_s INTEGER,
+  atime_ns INTEGER,
+  mtime_s INTEGER,
+  mtime_ns INTEGER,
+  ctime_s INTEGER,
+  ctime_ns INTEGER,
+  btime_s INTEGER,
+  btime_ns INTEGER
 ) STRICT;
 
 -- The dcfs mounts of this cache's runs that may still hold writable opens

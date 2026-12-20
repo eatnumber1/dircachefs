@@ -2163,14 +2163,15 @@ wrapped_qemu_cc_test(
     name = "dir_cache_fs_test",
     wrappers = "suite",
     size = "small",
-    # Under ASan it peaks at 687 MiB in use (MEM peak_used=703940 KiB of
-    # total=1251628 at -m 1280, 2026-10-08, with step 26.2's invariant
-    # checker, whose death tests keep a forked child resident beside the
-    # parent; 612 MiB before it, 383 without the 1000-entry ReaddirWorkTest,
-    # whose allocation churn fills ASan's 256 MiB quarantine): with the
-    # kernel's 18.5 MiB, 706 + 50% rounds up to 1088 (test/qemu/README.md,
-    # "Guest memory").
-    asan_mem = 1088,
+    # Under ASan it peaks at 1041 MiB in use (MEM peak_used=1066008 KiB of
+    # total=1069936 at -m 1088, 2026-12-20, with row F1630's held-file
+    # tests; main at 38277a0ff peaked at 994908 KiB, and one run of this
+    # tree at that size ran out of memory; 687 MiB on 2026-10-08, the
+    # invariant checker's death tests keeping a forked child beside the
+    # parent and the 1000-entry ReaddirWorkTest filling ASan's 256 MiB
+    # quarantine): with the kernel's 18.5 MiB, 1060 + 50% rounds up to
+    # 1600 (test/qemu/README.md, "Guest memory").
+    asan_mem = 1600,
     srcs = ["dir_cache_fs_test.cc"],
     # The fault and crash sweeps, the interrupt sweep, the slope and
     # transaction-count tests and the failed restore have targets of their

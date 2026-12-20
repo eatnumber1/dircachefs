@@ -50,7 +50,7 @@ max | disk2-flush | requests | 80
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in every build.
-cost | daemon | backing_calls | 31014
+cost | daemon | backing_calls | 31013
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 9
 cost | daemon | requests_CREATE | 504
@@ -67,5 +67,5 @@ cost | daemon | requests_RELEASE | 505
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 459016
+cost | daemon | steps | 460031
 cost | daemon | transactions | 3060

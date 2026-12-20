@@ -528,16 +528,32 @@ absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
 // Marks `id`'s cached attributes as not current. NotFound if no row.
 absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 
+// Unknown on read (row F1630; schema.sql's held_inodes). HoldInode, a cold
+// read-only open's, in one transaction: `id`'s held_inodes row, with a
+// copy of its attributes if they are current (never a statx: on a cold
+// cache one would make the last release clean where the model marks it),
+// and its attributes unknown (formal/dcfs_atime.tla, OpenMarkCode).
+// HoldInode replaces a row left before; nothing if `id` has no inodes row.
+// MarkHeld: the row with no copy (WriterLeavesMarkCode), unless `id` has
+// one (its copy stays) or has no inodes row (nothing to hold a row for).
+// IsHeld: whether `id` has its held_inodes row.
+absl::Status HoldInode(Context &ctx, InodeId id);
+absl::Status MarkHeld(Context &ctx, InodeId id);
+absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id);
+
+// Ends `id`'s hold: deletes its held_inodes row, if any (EndHeld). In the
+// caller's transaction, the one that records the last release.
+absl::Status EndHold(Context &ctx, InodeId id);
+
 // Replaces `id`'s cached attributes with `stx` and marks them current. A
 // birth time `stx` does not report keeps the row's known one (the keep rule
 // in kAttrAssignments); a reported one, the epoch included, overwrites.
 // A time that is no time leaves them unknown. NotFound if no row. Every record
 // of attributes (this, UpsertInode's, UpsertRoot's) keeps a directory's or
 // symlink's cached atime when it is later than `stx`'s (step 23.8: the stamp
-// TouchAtime makes, which the backing filesystem never gets), and marks the row
-// of an inode open for reading (Context::open_files, not open for writing)
-// dirty, atime only (MarkAtimeDirty): what it records may carry an access time
-// the backing filesystem has not written back yet.
+// TouchAtime makes, which the backing filesystem never gets). Its callers
+// keep the attributes of a held file unknown (WriteAttrs, the populate's
+// fills: MayStoreUnseen in backing.cc).
 absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx);
 
 // For an explicit access time set on a directory or symlink (a SETATTR's
@@ -835,11 +851,17 @@ struct SideEffectXattrs {
 // does (row F1513, review F3: a drop in phase 3 rolls back with it).
 absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
                                        const SideEffectXattrs &xattrs = {});
-// Setattr, a writable open (DirCacheFS::BeginWriting), fallback Write,
-// Fallocate and CopyFileRange of `id`: marks its attributes unknown, and
-// its side-effect `xattrs` as SideEffectXattrs says. Dirty: id.
+// Setattr, fallback Write, Fallocate and CopyFileRange of `id`: marks its
+// attributes unknown, and its side-effect `xattrs` as SideEffectXattrs
+// says. Dirty: id.
 absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
                                          const SideEffectXattrs &xattrs = {});
+// A writable open of `id` (DirCacheFS::BeginWriting): BeginAttrChange, and
+// in the same phase 1 the copy in its held_inodes row, if any, forgotten
+// (formal/dcfs_atime.tla, FOpenW): the writes move the attributes, so the
+// last release must not find them unchanged. Dirty: id.
+absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
+                                     const SideEffectXattrs &xattrs);
 // The FORGET reconciliation of written files (DirCacheFS::ReconcileWritten)
 // of several inodes at once: marks the attributes of each of `ids` unknown,
 // in one phase 1, skipping any whose row is gone (no failure for it).
@@ -869,22 +891,13 @@ absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids);
 // changes on its own reads and writes back lazily: schema.sql), unless it is
 // there already (a mutation's stays one), at the default durability, inside
 // the caller's transaction if any. Context::dirty.atime becomes true, .any
-// does not: such a row does not make a sync point run. Then, as `touch`
-// says, advances the fill guards for `id`, so that a sync point that began
-// before this record keeps the row (ClearDirty): kUnlessInFlight for a
-// record of attributes (unless a mutation of `id` is in flight, whose end
-// does it and whose phase 3 must still Own `id`); kAlways for a held fill
-// that could not record what it read (so that such a phase 3 does not
-// record attributes read before the reads the held fill saw); kNone for a
-// cold open, which records nothing (a sync point keeps an open file's row
-// anyway, and the insert stamps the row past any running snapshot:
-// DirtyState::seq).
-// Callers: a cold read-only open, every record of the attributes of an
-// inode open for reading (UpdateAttr, UpsertInode), and DirCacheFS's held
-// fills.
-enum class GuardTouch { kNone, kUnlessInFlight, kAlways };
-absl::Status MarkAtimeDirty(Context &ctx, InodeId id,
-                            GuardTouch touch = GuardTouch::kUnlessInFlight);
+// does not: such a row does not make a sync point run. Then advances the
+// fill guards for `id`, so that a sync point that began before this record
+// keeps the row (ClearDirty), and so that a mutation in flight does not
+// record in its phase 3 attributes read before the reads this record
+// stands for (formal/dcfs_atime.tla, HeldFillMarkCode: fm.seq advances).
+// The caller: the last release's record (FillReleasedAttrs), unless clean.
+absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
 
 // Whether `id` is in the dirty set (either reason).
 absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
@@ -914,42 +927,39 @@ absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
 // writable release (EndWrites), so an inode open for writing at any moment
 // between the start of the syncfs and the clear keeps its row too.
 //
-// So too for the reads the kernel makes through any open (step 23.8): the
-// backing filesystem changes the access time for them in memory, so an
-// inode open at all at BeginSync or at the clear keeps its row too; the
-// held fill of its last release records the access time and touches it.
+// Not so for the reads the kernel makes through a read-only open (step
+// 23.8): the backing filesystem changes the access time for them in
+// memory, but a held file's attributes are unknown until its last
+// release, whose record marks the row dirty again and touches it unless
+// nothing changed (formal/dcfs_atime.tla, HeldFill).
 //
 // BeginSync, just before the first syncfs: the fill guards' clock, the
-// dirty table's clock (the rows in it now are those with seq at most this),
-// the inodes open for writing now (ctx.open_for_write) and the inodes open
-// at all now (ctx.open_files). Reads no row: its size is that of the open
-// files, whatever the dirty set's (docs/rules/design/bounded-memory.md).
+// dirty table's clock (the rows in it now are those with seq at most this)
+// and the inodes open for writing now (ctx.open_for_write). Reads no row:
+// its size is that of the open files, whatever the dirty set's
+// (docs/rules/design/bounded-memory.md).
 struct SyncSnapshot {
   FillSnapshot fills;
   uint64_t seq = 0;  // Context::dirty.seq then.
   std::vector<InodeId> open_for_write;
-  std::vector<InodeId> open_files;
 };
 SyncSnapshot BeginSync(Context &ctx);
 
 // ClearDirty, once every syncfs succeeded: removes, in one transaction, each
 // row that was in the table at BeginSync (seq <= synced.seq) unless its
 // inode
-//  - is in `keep` (the inodes open now, which the kernel may still be
-//    changing, by writes or by reads' access times: see
-//    SyncBacking),
+//  - is in `keep` (the inodes open for writing now, which the kernel may
+//    still be changing: see SyncBacking),
 //  - or was open for writing at BeginSync (synced.open_for_write: its last
 //    writes may have come after the syncfs began; with EndWrites this is a
 //    backstop, since a release after BeginSync also fails the next test),
 //  - or a mutation of it began or ended since BeginSync or is in flight, or
-//    its writable open ended since, or its attributes were recorded since
-//    while it was open (MarkAtimeDirty) (!CanFill(ctx, synced.fills, id)).
-// A row of an inode open at all at BeginSync or now (synced.open_files,
-// ctx.open_files: reads, step 23.8) and not kept by those stays as
-// atime-only. Rows added after BeginSync (by a phase 1, by MarkDirty in a
-// phase 3, by MarkAtimeDirty) have a seq past synced.seq, so they stay
-// too. A kept row keeps its reason, and takes a new seq. Reads no row to
-// decide: the memory it holds is the open files' and the fill guards'.
+//    its writable open ended since, or a last release recorded it since,
+//    not clean (MarkAtimeDirty) (!CanFill(ctx, synced.fills, id)).
+// Rows added after BeginSync (by a phase 1, by MarkDirty in a phase 3, by
+// MarkAtimeDirty) have a seq past synced.seq, so they stay too. A kept row
+// keeps its reason, and takes a new seq. Reads no row to decide: the
+// memory it holds is the open files' and the fill guards'.
 // Recomputes Context::dirty.any and .atime.
 // If `cleared` is not null, it receives the number of rows removed (for the
 // sync point's log line).

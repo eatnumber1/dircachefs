@@ -377,8 +377,38 @@ inline constexpr std::string_view kSqlHasDirtyRows =
 inline constexpr std::string_view kSqlKeepDirtyRow =
     "UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?";
 
-inline constexpr std::string_view kSqlKeepDirtyRowAtimeOnly =
-    "UPDATE dirty SET seq = ?, atime_only = 1 WHERE inode = ? AND seq <= ?";
+// schema.sql's held_inodes. cache::HoldInode: the row, with a copy of the
+// inode's attributes if they are current (copied = attrs_valid).
+inline constexpr auto kSqlHoldInodeText =
+    FixedString("INSERT OR REPLACE INTO held_inodes (inode, copied, ") +
+    kAttrColumns + FixedString(") SELECT id, attrs_valid, ") + kAttrColumns +
+    FixedString(" FROM inodes WHERE id = ?");
+inline constexpr std::string_view kSqlHoldInode = kSqlHoldInodeText;
+
+// cache::MarkHeld: the row, with no copy, unless there is one (whose copy,
+// if any, stays), for an inode with a row.
+inline constexpr std::string_view kSqlMarkHeld =
+    "INSERT INTO held_inodes (inode, copied) "
+    "SELECT id, 0 FROM inodes WHERE id = ? ON CONFLICT (inode) DO NOTHING";
+
+inline constexpr std::string_view kSqlIsHeld =
+    "SELECT 1 FROM held_inodes WHERE inode = ?";
+
+inline constexpr std::string_view kSqlForgetHeldCopy =
+    "UPDATE held_inodes SET copied = 0 WHERE inode = ?";
+
+inline constexpr std::string_view kSqlEndHold =
+    "DELETE FROM held_inodes WHERE inode = ?";
+
+// The start's ending of the holds the last run left (RecoverDirty's
+// EndLeftHolds): every held inode's row dirty (atime only; a mutation's
+// stays one), then every hold ended.
+inline constexpr std::string_view kSqlLeftHoldsDirty =
+    "INSERT INTO dirty (inode, atime_only, seq) "
+    "SELECT inode, 1, ? FROM held_inodes WHERE true "
+    "ON CONFLICT (inode) DO NOTHING";
+
+inline constexpr std::string_view kSqlLeftHoldsEnd = "DELETE FROM held_inodes";
 
 inline constexpr std::string_view kSqlClearSyncedDirty =
     "DELETE FROM dirty WHERE seq <= ?";
@@ -570,7 +600,13 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSelectInodeFromDirty,
     kSqlHasDirtyRows,
     kSqlKeepDirtyRow,
-    kSqlKeepDirtyRowAtimeOnly,
+    kSqlHoldInode,
+    kSqlMarkHeld,
+    kSqlIsHeld,
+    kSqlForgetHeldCopy,
+    kSqlEndHold,
+    kSqlLeftHoldsDirty,
+    kSqlLeftHoldsEnd,
     kSqlClearSyncedDirty,
     kSqlMaxDirtySeq,
     kSqlSweepUnlinkedInodes,

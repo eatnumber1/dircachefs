@@ -65,15 +65,13 @@ the attributes the release recorded and lose the writes. The snapshot of
 the writable opens is a backstop: the guard event alone covers a release
 after the snapshot.
 
-Reads count the same way (step 23.8): the backing filesystem stamps a
-read's access time in memory and writes it back lazily, and dcfs records it
-only at the next held fill ([Access times](#access-times)). So a row also
-stays if its inode was open at all at the snapshot
-(`SyncSnapshot::open_files`) or at the clear (`Context::open_files`), and
-every record of an open file's attributes touches the inode
-(`MarkAtimeDirty`), so that a row recorded after the snapshot stays
-too. A file's row is therefore dirty from its cold open until the first
-sync point after its last release.
+Reads need no such rule (step 23.8; unknown on read, row F1630): the
+backing filesystem stamps a read's access time in memory and writes it
+back lazily, but a held file's attributes are unknown until its last
+release, so a sync point clears its row like any other, and that release's
+record marks the row dirty again and touches the inode (`MarkAtimeDirty`),
+so that a sync point whose snapshot came before it keeps the row
+([Access times](#access-times)).
 
 When nothing moved during the sync point (the guards' clock is where the
 snapshot left it and no mutation is in flight, which is every sync point

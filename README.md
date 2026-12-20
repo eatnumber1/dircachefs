@@ -985,8 +985,8 @@ unmounts itself: the mount stays, dead
 dcfs ends its FUSE connection before its last work, so requests to the
 dead mount fail at once instead of waiting. A file still open for
 writing, or for reading, does not keep the shutdown from being clean: dcfs
-records the access time of a file open for reading, and leaves the
-attributes of a file open for writing unknown. A program can go on writing
+leaves the attributes of every file still open unknown, and the next start
+reads them afresh. A program can go on writing
 through such an open on the dead mount (the writes need no daemon); the
 next start finds those opens in `/proc` and treats them as its own until
 their last close, so what it serves of those files is what the backing
@@ -2179,9 +2179,10 @@ recovery protocol, concurrency, and the test strategy.
   file's access time is the backing filesystem's: reads go through
   passthrough and the backing filesystem stamps them by its mount's rule
   (relatime, strictatime, noatime) and the file's own flags (`chattr +A`,
-  `O_NOATIME`), and while dcfs has the file open it reads that back from
-  the open descriptor (at each close, and for a stat while the file is
-  open), so a stat shows exactly what the backing filesystem has. A
+  `O_NOATIME`), and while dcfs has the file open it caches none of the
+  file's attributes: a stat reads them from the open descriptor, and the
+  last close records them, so a stat shows exactly what the backing
+  filesystem has. A
   directory's listing and a symlink's target are served from the cache and
   never read on the backing filesystem, so dcfs stamps the access time the
   backing mount's rule gives in its own database, never on the backing
@@ -2191,13 +2192,9 @@ recovery protocol, concurrency, and the test strategy.
   file was open and had been read, dcfs may serve the access time from
   before those reads until the file is next opened and closed (the open's
   record of it may not have reached the cache's disk, as with the handles
-  recorded since the database's last durable commit). Reads the kernel
-  still makes through a file that was open when dcfs stopped (passthrough
-  reads go on without the daemon) are not seen: after a clean shutdown and
-  restart dcfs may serve that file's access time from before them, until
-  it is next opened and closed. `st_blocks` can lag behind delayed
-  allocation until the file's attributes are next refreshed (not while the
-  file is open).
+  recorded since the database's last durable commit). `st_blocks` can lag
+  behind delayed allocation until the file's attributes are next refreshed
+  (not while the file is open).
 - **Under atime or relatime, a read can spin the backing disk up later.**
   A read of a file stamps its access time on the backing filesystem even
   when the kernel serves it from its page cache and the disk stays asleep

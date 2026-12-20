@@ -77,6 +77,21 @@
 //       a sync point keeps it), and is in DirCacheFS::written_ (its last
 //       FORGET reconciles it) unless it is a removed object; a BackingFile
 //       with writable opens is open for writing; refs >= writable_refs.
+//   held-unknown  an inode dcfs holds open (Context::open_files) has its
+//       attributes unknown (formal/dcfs.tla, HeldUnknown: unknown on read).
+//   held-row  a held_inodes row exists only for an inode this run's opens
+//       hold (after DESTROY, rows are the next start's), and every inode
+//       held, not open for writing, that has an inodes row has its
+//       held_inodes row; one open for writing may have one or not (its
+//       mutation's row stands for it until the last writer leaves).
+//       Checked at every full check, and at a request's end when it changed
+//       a held_inodes row or the holds: one read of the small table.
+//   known-copy-only-when-held  a copy of an inode's attributes exists only
+//       in a row with its held mark (its held_inodes row, the schema's only
+//       place for one: formal/dcfs.tla, KnownCopyOnlyWhenHeld), that row
+//       only for an inode with a row (the foreign key's cascade; this finds
+//       it turned off), and never while the inode is open for writing (a
+//       writable open forgets the copy: formal/dcfs_atime.tla, FOpenW).
 //   lookup-count  DirCacheFS::lookups_ holds only positive counts, and a
 //       FORGET never drops more lookups than were counted (checked when it
 //       arrives: Forgetting).
@@ -290,6 +305,21 @@ class InvariantChecker final : public ProtocolEvents {
   // checks see it: not if the open is older than the run (see
   // RunStarted).
   bool OpenForWrite(const Context &ctx, InodeId id) const;
+  // Whether dcfs holds `id` open (Context::open_files), as the checks see
+  // it: not if the open is older than the run.
+  bool Held(const Context &ctx, InodeId id) const;
+  // known-copy-only-when-held, for `id`'s held_inodes row, if it has one.
+  absl::Status CheckHeldRow(Context &ctx, InodeId id) const;
+  // The ids held by this run's opens (Held), in order.
+  std::vector<InodeId> Holds(const Context &ctx) const;
+  // Whether Holds, which of them are open for writing, or which have no
+  // open left in `fs` (none known with no `fs`), changed since last
+  // checked; updates last_holds_, last_writing_ and last_unopened_.
+  bool HoldsChanged(const Context &ctx, const Bookkeeping *fs);
+  // held-row, given every held_inodes row's inode (`rows`, in order); after
+  // DESTROY (`destroyed`), rows without a hold are the next start's.
+  absl::Status CheckHolds(Context &ctx, const Bookkeeping *fs,
+                          std::span<const InodeId> rows, bool destroyed);
   // Drops from stale_opens_ what is no longer open (for writing, or at
   // all: Context::open_files).
   void ForgetReleasedStaleOpens(const Context &ctx);
@@ -352,6 +382,13 @@ class InvariantChecker final : public ProtocolEvents {
   absl::flat_hash_set<int64_t> xattrs_;
   absl::flat_hash_set<int64_t> directories_;
   absl::flat_hash_set<int64_t> symlinks_;
+  // held_inodes rows, by rowid (its inode).
+  absl::flat_hash_set<int64_t> held_;
+  // The holds (Holds), those of them open for writing, and those with no
+  // open left, as the last held-row check saw them.
+  std::vector<InodeId> last_holds_;
+  std::vector<InodeId> last_writing_;
+  std::vector<InodeId> last_unopened_;
   // dirty-set: the dirty table as the checker last saw it, each row's
   // atime_only by rowid (its inode), and how many rows have atime_only 0 and
   // 1. Read whole once (ReadDirtyRows: at the first request's end and at

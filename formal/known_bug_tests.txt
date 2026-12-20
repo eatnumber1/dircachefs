@@ -31,7 +31,6 @@ unmapped: adopted_phase3_cap_recorded
 unmapped: adopted_populate_cap_recorded
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip
-unmapped: atime_fill_while_held
 unmapped: atime_held_fill_no_touch
 unmapped: atime_matrix_direct_without_onoatime
 unmapped: atime_matrix_ignores_noatime
@@ -41,7 +40,6 @@ unmapped: atime_matrix_sync_clears_held_mark
 unmapped: atime_matrix_sync_drops_pending
 unmapped: atime_matrix_sync_not_durable
 unmapped: atime_matrix_sync_not_durable_backward
-unmapped: atime_open_keeps_attrs
 unmapped: atime_release_always_clean
 unmapped: attr_change_end_skipped
 unmapped: bad_time_recorded
@@ -93,8 +91,6 @@ unmapped: flight_recorder_missing_count_is_zero
 unmapped: flight_recorder_reboot_without_wait
 unmapped: fset_while_writing_records_current
 unmapped: fsync_skips_durable_point
-unmapped: held_mark_cold_unknown_unmarked
-unmapped: held_mark_writer_leaves_unmarked
 unmapped: ident_btime_overwrite
 unmapped: ident_btime_unmasked_kept
 unmapped: ident_btime_unmasked_match
@@ -190,8 +186,6 @@ unmapped: reboot_kept_past_start
 unmapped: recover_clears_dirty_first
 unmapped: recovery_clears_dirty
 unmapped: recovery_skips_late_close
-unmapped: relink_held_mark_unheld
-unmapped: relink_held_unmarked
 unmapped: rename_cross_fast_path
 unmapped: rename_drops_dst_early
 unmapped: rename_e_not_dirty
@@ -259,3 +253,9 @@ kcache_relink_reinstated_by_readdirplus | //dcfs:dir_cache_fs_test DirCacheFSTes
 kcache_relink_unlink_drops_written | //dcfs:dir_cache_fs_test DirCacheFSTest.ALinkRetriedToAnotherNameAfterEexistMakesASecondName
 relink_destroy_reinstated_current | //dcfs:dir_cache_fs_test DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRowBack
 lifetime_relink_untracked | //dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkedObjectsLastForgetRecordsIt
+atime_open_keeps_attrs | //dcfs:dir_cache_fs_test AtimeTest.AColdReadOnlyOpenMakesTheAttributesUnknownAndCopiesThem
+atime_fill_while_held | //dcfs:dir_cache_fs_test AtimeTest.AFillWhileHeldRecordsNothingCurrent
+held_mark_cold_unknown_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AColdOpenOfUnknownAttributesKeepsNoCopy
+held_mark_writer_leaves_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AWriterLeavingWhileAReaderHoldsWritesTheHeldRow
+relink_held_unmarked | //dcfs:dir_cache_fs_test AtimeTest.ARemovedFileHeldForReadingThatIsLinkedGetsItsHold
+relink_held_mark_unheld | //dcfs:dir_cache_fs_test AtimeTest.ARelinkedHeldFileEndsItsHoldAtItsLastRelease

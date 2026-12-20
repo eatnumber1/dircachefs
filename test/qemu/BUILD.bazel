@@ -5167,8 +5167,8 @@ qemu_test(
 )
 
 # Step 23.8: access times are the backing filesystem's own (from dcfs's held
-# descriptor at FLUSH, RELEASE and a stat while open: no read, a read, a
-# held reader, chattr +A, O_NOATIME, mmap, lsattr's private open), and
+# descriptor for a stat while open, recorded at the last RELEASE: no read, a
+# read, a held reader, chattr +A, O_NOATIME, mmap, lsattr's private open), and
 # directories' and symlinks' are stamped in the cache only and survive a
 # restart -- see guest/atime.sh. (The power cut: fault_power's atime.)
 qemu_test_matrix(

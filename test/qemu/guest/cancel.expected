@@ -44,5 +44,5 @@ max | disk2-flush | requests | 53
 cost | daemon | backing_calls | 7
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
-cost | daemon | steps | 54
+cost | daemon | steps | 56
 cost | daemon | transactions | 7

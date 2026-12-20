@@ -186,10 +186,6 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   return stmt.Bind(first + kNumAttrColumns - 1, std::nullopt);
 }
 
-// Defined with the fill guards below: the atime-only dirty mark of a record
-// of the attributes of an inode open for reading (Context::open_files).
-absl::Status MarkIfOpen(Context &ctx, InodeId id);
-
 absl::Status BindHandle(Statement &stmt, int first, const FileHandle &handle) {
   RETURN_IF_ERROR(stmt.Bind(first, handle.handle_type));
   return stmt.Bind(first + 1, std::span<const uint8_t>(handle.bytes));
@@ -940,15 +936,13 @@ absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
                      ctx.db.Prepared(kSqlUpdateMatchingHandle));
     RETURN_IF_ERROR(BindHandle(*update, 1, handle));
     RETURN_IF_ERROR(update->Bind(3, id));
-    RETURN_IF_ERROR(update->ExecuteOnce());
-    return MarkIfOpen(ctx, id);
+    return update->ExecuteOnce();
   }
   ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateMatchingRow));
   RETURN_IF_ERROR(BindHandle(*update, 1, handle));
   RETURN_IF_ERROR(BindAttrs(*update, 3, stx));
   RETURN_IF_ERROR(update->Bind(3 + kNumAttrColumns, id));
-  RETURN_IF_ERROR(update->ExecuteOnce());
-  return MarkIfOpen(ctx, id);
+  return update->ExecuteOnce();
 }
 
 // No existing row matched: insert a fresh one with a new random fuse_gen.
@@ -993,7 +987,16 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   // created object's is (formal/dcfs.tla's "frelink").
   RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
   InodeId ids[] = {id};
-  return MarkDirty(ctx, ids);
+  RETURN_IF_ERROR(MarkDirty(ctx, ids));
+  // Its hold's row, if a read-only open holds it and no writer does
+  // (formal/dcfs.tla's RelinkHeldMark: a removed object's hold had none,
+  // it having no row; a writer's hold is its mutation's row): the rule is
+  // DirCacheFS::ReconcileHold's.
+  bool held = ctx.open_files != nullptr && ctx.open_files->contains(id);
+  bool writing =
+      ctx.open_for_write != nullptr && ctx.open_for_write->contains(id);
+  if (!held || writing) return absl::OkStatus();
+  return MarkHeld(ctx, id);
 }
 
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
@@ -1315,15 +1318,14 @@ absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx) {
   return ctx.db.Transaction([&]() -> absl::Status {
     if (!StatxTimesAreTimes(stx)) {
       // Nothing of it is taken: the row keeps its attributes, unknown.
-      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-      return MarkIfOpen(ctx, id);
+      return MarkAttrsUnknown(ctx, id);
     }
     ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
     RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
     RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
     RETURN_IF_ERROR(update->ExecuteOnce());
     if (ctx.db.Changes() == 0) return NoInode(id);
-    return MarkIfOpen(ctx, id);
+    return absl::OkStatus();
   });
 }
 
@@ -1670,14 +1672,12 @@ void NoteMutationRow(Context &ctx) {
 
 }  // namespace
 
-absl::Status MarkAtimeDirty(Context &ctx, InodeId id, GuardTouch touch) {
+absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
   // A mutation's row stays one (its reason is the stronger), and keeps its
-  // seq: it is still the row a running sync point's snapshot saw. A new
-  // row takes the next seq, past any running snapshot: with no guard touch
-  // (kNone, a cold open) and its inode closed again by the clear, that
-  // stamp alone keeps it from a sync point that began before it
-  // (ClearDirtyKeepsAnAtimeRowMarkedAfterTheSnapshot); the advance is also
-  // what MaybeSyncNow takes for a new row after a failed sync point.
+  // seq: it is still the row a running sync point's snapshot saw, which the
+  // touch below keeps from that sync point. A new row takes the next seq,
+  // past any running snapshot; the advance is also what MaybeSyncNow takes
+  // for a new row after a failed sync point.
   RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,
                           static_cast<int64_t>(++ctx.dirty.seq))
                       .status());
@@ -1687,32 +1687,34 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id, GuardTouch touch) {
   }
   // A sync point whose BeginSync came before this record keeps the row
   // (ClearDirty: CanFill fails): the access time recorded may come from a
-  // read after its syncfs began. A mutation of `id` in flight touches it at
-  // its end anyway, and its phase 3 must still see that it Owns `id`,
-  // unless the caller is a held fill that could not record (see the
-  // declaration).
-  if (touch == GuardTouch::kAlways || (touch == GuardTouch::kUnlessInFlight &&
-                                       !ctx.fills.inflight.contains(id))) {
-    Touch(ctx.fills, id);
-  }
+  // read after its syncfs began. With a mutation of `id` in flight too: its
+  // phase 3 must not record attributes read before the reads seen here.
+  Touch(ctx.fills, id);
   return absl::OkStatus();
 }
 
-namespace {
-
-absl::Status MarkIfOpen(Context &ctx, InodeId id) {
-  if (ctx.open_files == nullptr || !ctx.open_files->contains(id)) {
-    return absl::OkStatus();
-  }
-  // A file open for writing is dirty since its phase 1, its attributes are
-  // kept unknown, and its last release ends its writes (EndWrites).
-  if (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) {
-    return absl::OkStatus();
-  }
-  return MarkAtimeDirty(ctx, id);
+absl::Status HoldInode(Context &ctx, InodeId id) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    // The copy first, of the attributes as they are.
+    ASSIGN_OR_RETURN(int64_t changed, Execute(ctx, kSqlHoldInode, id));
+    if (changed == 0) return absl::OkStatus();
+    return MarkAttrsUnknown(ctx, id);
+  });
 }
 
-}  // namespace
+absl::Status MarkHeld(Context &ctx, InodeId id) {
+  return ctx.db.Transaction(
+      [&] { return Execute(ctx, kSqlMarkHeld, id).status(); });
+}
+
+absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsHeld, id));
+  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+}
+
+absl::Status EndHold(Context &ctx, InodeId id) {
+  return Execute(ctx, kSqlEndHold, id).status();
+}
 
 FillSnapshot BeginFill(const Context &ctx) { return {.seq = ctx.fills.seq}; }
 
@@ -1968,6 +1970,16 @@ absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
   });
 }
 
+absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
+                                     const SideEffectXattrs &xattrs) {
+  InodeId ids[] = {id};
+  return BeginMutation(ctx, ids, [&]() -> absl::Status {
+    RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    return Execute(ctx, kSqlForgetHeldCopy, id).status();
+  });
+}
+
 absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
                                        const SideEffectXattrs &xattrs) {
   InodeId ids[] = {id};
@@ -2038,9 +2050,6 @@ SyncSnapshot BeginSync(Context &ctx) {
     snapshot.open_for_write.assign(ctx.open_for_write->begin(),
                                    ctx.open_for_write->end());
   }
-  if (ctx.open_files != nullptr) {
-    snapshot.open_files.assign(ctx.open_files->begin(), ctx.open_files->end());
-  }
   return snapshot;
 }
 
@@ -2097,18 +2106,10 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
   for (const auto &[id, at] : ctx.fills.touched) {
     if (at > synced.fills.seq) whole.insert(id);
   }
-  // Open at all when it began, or now (step 23.8): the kernel may have read
-  // it after the syncfs began, and the access time those reads gave is not
-  // covered; its last release records it (a held fill, which touches it).
-  // What the syncfs did cover is everything else the row stood for, so such
-  // a row stays as atime-only (a mutation's row of a file held open would
-  // otherwise drive every sync point until the release, each clearing
-  // nothing): the model's SyncKeepsHeld.
-  absl::btree_set<InodeId> open(synced.open_files.begin(),
-                                synced.open_files.end());
-  if (ctx.open_files != nullptr) {
-    open.insert(ctx.open_files->begin(), ctx.open_files->end());
-  }
+  // A file held only for reading needs nothing here: its attributes are
+  // unknown while it is held (HeldUnknown), and its last release marks the
+  // row again, touching it, unless its statx finds what the cold open
+  // copied (formal/dcfs_sync.tla: a sync point clears a held file's row).
   int64_t removed = 0;
   DirtyFlags flags;
   // The stamp of the rows kept: the clock moves to it only once the clear
@@ -2132,12 +2133,6 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
     for (InodeId id : whole) {
       RETURN_IF_ERROR(
           Execute(ctx, kSqlKeepDirtyRow, stamp, id, snapshot).status());
-    }
-    for (InodeId id : open) {
-      if (whole.contains(id)) continue;
-      RETURN_IF_ERROR(
-          Execute(ctx, kSqlKeepDirtyRowAtimeOnly, stamp, id, snapshot)
-              .status());
     }
     ASSIGN_OR_RETURN(removed, Execute(ctx, kSqlClearSyncedDirty, snapshot));
     ASSIGN_OR_RETURN(flags, CountDirty(ctx));
@@ -2185,6 +2180,26 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
   return ReadAggregate(ctx, kSqlCountDirty);
 }
 
+namespace {
+
+// Inside RecoverDirty's transaction, at every start: each hold the last
+// run left (a crash, a stop with the file still open) ends with the file's
+// row dirty, atime only: the conservative form of formal/dcfs_steps.tla's
+// LateClose (design.md, "Access times";
+// AtimeTest.AHoldACrashEndedLeavesTheFileDirtyAtTheStart). Its attributes
+// are unknown already: every commit that writes a held_inodes row makes
+// them unknown or finds them so (HoldInode, MarkHeld's callers), and none
+// makes them current while the row stands. No guard touch: nothing of
+// this run is in flight yet.
+absl::Status EndLeftHolds(Context &ctx) {
+  RETURN_IF_ERROR(
+      Execute(ctx, kSqlLeftHoldsDirty, static_cast<int64_t>(++ctx.dirty.seq))
+          .status());
+  return Execute(ctx, kSqlLeftHoldsEnd).status();
+}
+
+}  // namespace
+
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   int64_t count = 0;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -2194,6 +2209,7 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
     // dirty.seq). Read here, at every start, before anything is marked.
     ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
     ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
+    RETURN_IF_ERROR(EndLeftHolds(ctx));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).

@@ -570,17 +570,16 @@ bool Adopted(const Context &ctx, InodeId id) {
   return ctx.adopted != nullptr && ctx.adopted->contains(id);
 }
 
-// Whether the kernel may change `id` with no request: a writable dcfs open
-// of it is outstanding (Context::open_for_write), or one was during this
-// run and its last FORGET has not come, so a MAP_SHARED mapping may still
-// store to it (Context::written), or it is a removed object that got its
-// row back in this request (a written file: ReinstateInode), before the
-// settle puts it in written (RemovedIdentities::Reinstated).
+}  // namespace
+
 bool MayStoreUnseen(const Context &ctx, InodeId id) {
-  return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
+  return (ctx.open_files != nullptr && ctx.open_files->contains(id)) ||
+         (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
          (ctx.written != nullptr && ctx.written->Contains(id)) ||
          (ctx.removed != nullptr && ctx.removed->Reinstated(id));
 }
+
+namespace {
 
 // Records `stx` as `id`'s attributes -- current, unless the kernel may
 // store to `id` unseen (MayStoreUnseen: then stored but still marked
@@ -1493,41 +1492,14 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
   }());
 }
 
-namespace {
-
-// A held fill whose statx failed: what the reads since the last
-// record gave is unknown now, so the attributes are marked unknown and the
-// row stays dirty (atime only) until a sync point, as RefreshAttrsFromFd's
-// failed statx leaves it.
-absl::Status HeldAttrsUnreadable(Context &ctx, InodeId id) {
-  return ctx.db.Transaction([&]() -> absl::Status {
-    absl::Status unknown = MarkAttrsUnknown(ctx, id);
-    if (absl::IsNotFound(unknown)) return absl::OkStatus();
-    RETURN_IF_ERROR(unknown);
-    return MarkAtimeDirty(ctx, id, GuardTouch::kAlways);
-  });
-}
-
-// Whether a held fill of `row` against the statx it just read would record
-// nothing: the row's attributes are current, the kernel may not store to
-// the inode unseen (MayStoreUnseen) and it is not unlinked, and the statx
-// agrees. A statx time that is no time never agrees (SameAttrs): recording
-// it leaves the row unknown.
-bool HeldAttrsUnchanged(const CachedAttr &row, bool may_store_unseen,
-                        const struct statx &stx) {
-  if (!row.valid || may_store_unseen || stx.stx_nlink == 0) return false;
-  return SameAttrs(row, stx);
-}
-
-}  // namespace
-
-absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
-                           struct statx *fetched) {
+absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
+                               const FileDescriptor &fd,
+                               struct statx *fetched) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const FillSnapshot snapshot = BeginFill(ctx);
+    FillSnapshot snapshot = BeginFill(ctx);
     // A statx of a descriptor dcfs holds: the inode is pinned in memory, so
     // the filesystem answers it without a disk access. The checks' hook
     // runs (no transaction may be open across it), but it is not noted as
@@ -1537,51 +1509,39 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
     absl::StatusOr<struct statx> stx =
         BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
-    if (!stx.ok()) {
-      RETURN_IF_ERROR(HeldAttrsUnreadable(ctx, id));
-      return stx.status();
+    if (stx.ok()) {
+      // Model: the last release's statx (FR_stat).
+      ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
+      if (fetched != nullptr) *fetched = *stx;
     }
-    // Model: the held fill's statx (FR_stat, FG_stat).
-    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
-    if (fetched != nullptr) *fetched = *stx;
-    // Nothing changed since the last record (the common case: a stat of an
-    // open file nobody read since, lsattr's private open): no transaction.
-    // The row's dirty mark, if it needs one, was made with that record.
-    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
-    if (absl::IsNotFound(row.status())) {
+    // No row (invalidated meanwhile): nothing to record, and no dirty row
+    // for an inode that has none (the held_inodes row went with it).
+    if (absl::Status row = GetAttr(ctx, id).status(); !row.ok()) {
+      if (!absl::IsNotFound(row)) return row;
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
-    RETURN_IF_ERROR(row.status());
-    if (HeldAttrsUnchanged(*row, MayStoreUnseen(ctx, id), *stx)) {
-      ctx.events->AttrsFilled(ctx, id, false);
-      return absl::OkStatus();
+    // Decided with no syscall before the transaction, so as in it. A
+    // mutation of `id` began or ended since the snapshot, or is in flight:
+    // what was read may predate it, and the attributes stay unknown, as the
+    // hold kept them.
+    bool fill = stx.ok() && CanFill(ctx, snapshot, id);
+    bool recorded = fill && StatxTimesAreTimes(*stx) &&
+                    !MayStoreUnseen(ctx, id) && stx->stx_nlink > 0;
+    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
+    // a VLOG as a const local (tools/style_checks_allow.txt).
+    if (stx.ok() && !fill && VLOG_IS_ON(1)) {
+      LOG(INFO) << "inode " << id
+                << ": not caching attributes read at its last release "
+                   "concurrently with a mutation of it";
     }
-    bool recorded = false;
-    absl::Status committed = ctx.db.Transaction([&]() -> absl::Status {
-      if (CanFill(ctx, snapshot, id)) {
-        recorded = StatxTimesAreTimes(*stx);
-        RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
-        return MarkAtimeDirty(ctx, id);
-      }
-      // A mutation of `id` began or ended since the snapshot, or is in
-      // flight: what was read may predate it, and its own record may
-      // predate the reads seen here. Neither is recorded as current.
-      VLOG(1) << "inode " << id
-              << ": not caching attributes read through a held descriptor "
-                 "concurrently with a mutation of it";
-      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-      return MarkAtimeDirty(ctx, id, GuardTouch::kAlways);
-    });
-    if (!committed.ok()) {
-      // Rolled back: the row would stay valid with the access time from
-      // before the reads just seen. Unknown instead (best effort: the
-      // record's own failure is what is returned); the row is dirty since
-      // the cold open, which is what makes a crash forget it anyway.
-      MarkAttrsUnknown(ctx, id).IgnoreError();
-      return committed;
-    }
-    // Model: the held fill's commit (FR_fill, FG_fill).
+    // Model: HeldFillMark, the hold's end and its record in one step.
+    RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+      if (fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
+      return EndHold(ctx, id);
+    }));
+    // Model: the last release's commit (FR_fill).
     ctx.events->AttrsFilled(ctx, id, recorded);
     return absl::OkStatus();
   }());
@@ -3705,11 +3665,15 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     ctx.events->SyncfsStarting(ctx);
     RETURN_IF_ERROR(SyncEveryBacking(ctx));
     ctx.events->SyncfsDone(ctx);
-    // Open for writing now. (Open at all now, step 23.8: ClearDirty reads
-    // Context::open_files itself, keeping such rows as atime-only.)
+    // Open for writing now, or held with no held_inodes row
+    // (Context::unmarked_holds).
     std::vector<InodeId> keep;
     if (ctx.open_for_write != nullptr) {
       keep.assign(ctx.open_for_write->begin(), ctx.open_for_write->end());
+    }
+    if (ctx.unmarked_holds != nullptr) {
+      keep.insert(keep.end(), ctx.unmarked_holds->begin(),
+                  ctx.unmarked_holds->end());
     }
     int64_t cleared = 0;
     RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));

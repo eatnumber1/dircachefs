@@ -44,7 +44,7 @@ open-for-reading 1 1
 open-for-writing 1 1
 read 0 0
 write 1 1
-flush-after-reading 1 1
+flush-after-reading 0 0
 flush-after-writing 0 0
 release-after-reading 1 1
 release-after-writing 1 1

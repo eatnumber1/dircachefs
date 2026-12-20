@@ -16,6 +16,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
@@ -84,7 +85,9 @@ constexpr std::string_view kTriState = "tri-state";
 constexpr std::string_view kIdentity = "identity";
 constexpr std::string_view kDirtySet = "dirty-set";
 constexpr std::string_view kWritableOpen = "writable-open";
-constexpr std::string_view kOpenFile = "open-file";
+constexpr std::string_view kHeldUnknown = "held-unknown";
+constexpr std::string_view kKnownCopyOnlyWhenHeld = "known-copy-only-when-held";
+constexpr std::string_view kHeldRow = "held-row";
 constexpr std::string_view kLookupCount = "lookup-count";
 constexpr std::string_view kHeldFds = "held-fds";
 constexpr std::string_view kRemovedRecord = "removed-record";
@@ -193,6 +196,31 @@ absl::StatusOr<bool> HasDirtyRow(Context &ctx, InodeId id) {
     return absl::OkStatus();
   }));
   return found;
+}
+
+// Whether `id` has an inodes row.
+absl::StatusOr<bool> HasInodeRow(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(kCheckerSql +
+                      FixedString("SELECT 1 FROM inodes WHERE id = ?")));
+  RETURN_IF_ERROR(stmt->Bind(1, id));
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  return stmt->Step();
+}
+
+// Every held_inodes row's inode, in order.
+absl::StatusOr<std::vector<InodeId>> ReadHeldRows(Context &ctx) {
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode FROM "
+                                                "held_inodes ORDER BY inode")));
+  std::vector<InodeId> rows;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+    rows.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return rows;
 }
 
 // Whether `id` has a mutation's dirty row (not atime-only).
@@ -378,6 +406,9 @@ void InvariantChecker::OnUpdate(void *self, int op, const char *db,
     checker->directories_.insert(rowid);
   } else if (name == "symlinks") {
     checker->symlinks_.insert(rowid);
+  } else if (name == "held_inodes") {
+    // Its rowid is its inode (INTEGER PRIMARY KEY).
+    checker->held_.insert(rowid);
   }
 }
 
@@ -665,6 +696,11 @@ bool InvariantChecker::OpenForWrite(const Context &ctx, InodeId id) const {
          !stale_opens_.contains(id);
 }
 
+bool InvariantChecker::Held(const Context &ctx, InodeId id) const {
+  return ctx.open_files != nullptr && ctx.open_files->contains(id) &&
+         !stale_opens_.contains(id);
+}
+
 void InvariantChecker::ForgetReleasedStaleOpens(const Context &ctx) {
   absl::erase_if(stale_opens_, [&](InodeId id) {
     return (ctx.open_for_write == nullptr ||
@@ -732,18 +768,25 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
   absl::flat_hash_set<int64_t> xattrs = std::exchange(xattrs_, {});
   absl::flat_hash_set<int64_t> directories = std::exchange(directories_, {});
   absl::flat_hash_set<int64_t> symlinks = std::exchange(symlinks_, {});
+  absl::flat_hash_set<int64_t> held = std::exchange(held_, {});
   RETURN_IF_ERROR(SeeDirtyChanges(ctx, dirty));
 
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
+  for (int64_t id : SortedKeys(held)) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
+  // held-row, when the request changed a held_inodes row or the holds.
+  if (!held.empty() || HoldsChanged(ctx, fs)) {
+    ASSIGN_OR_RETURN(std::vector<InodeId> rows, ReadHeldRows(ctx));
+    RETURN_IF_ERROR(CheckHolds(ctx, fs, rows, /*destroyed=*/false));
+  }
 
   // The inodes to look at: those the request named, and every inode whose
   // rows (its own, a dentry in it or naming it, its xattrs, directory,
-  // symlink or dirty rows) it changed.
+  // symlink, dirty or held_inodes rows) it changed.
   absl::flat_hash_set<InodeId> interest;
   for (InodeId id : ids) interest.insert(id);
-  for (const auto *rows : {&inodes, &dirty, &directories, &symlinks}) {
+  for (const auto *rows : {&inodes, &dirty, &directories, &symlinks, &held}) {
     for (int64_t id : *rows) interest.insert(id);
   }
   for (int64_t rowid : SortedKeys(dentries)) {
@@ -788,10 +831,17 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   xattrs_.clear();
   directories_.clear();
   symlinks_.clear();
+  held_.clear();
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
   RETURN_IF_ERROR(ReadDirtyRows(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
+  // Every held_inodes row, in inode order, and the holds.
+  {
+    ASSIGN_OR_RETURN(std::vector<InodeId> held, ReadHeldRows(ctx));
+    for (InodeId id : held) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
+    RETURN_IF_ERROR(CheckHolds(ctx, fs, held, destroyed));
+  }
 
   // Every inode row's own columns.
   {
@@ -873,9 +923,7 @@ absl::Status InvariantChecker::CheckInode(Context &ctx, const Bookkeeping *fs,
   // (the update hook saw it, or the full check reads it); what else needs
   // the row is being open for writing.
   bool exists = false;
-  const bool open = ctx.open_files != nullptr && ctx.open_files->contains(id) &&
-                    !stale_opens_.contains(id);
-  if (row_changed || OpenForWrite(ctx, id) || open) {
+  if (row_changed || OpenForWrite(ctx, id) || Held(ctx, id)) {
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
         ctx.db.Prepared(
@@ -898,17 +946,6 @@ absl::Status InvariantChecker::CheckInode(Context &ctx, const Bookkeeping *fs,
     if (!dirty) {
       return Violation(kWritableOpen, "inode ", id,
                        " is open for writing but has no dirty row");
-    }
-  }
-  // open-file (step 23.8): the kernel may read an open file at any moment,
-  // which moves its access time on the backing filesystem only; its row is
-  // dirty from its cold open (or creation) until a sync point after its
-  // last release.
-  if (exists && !removed && open) {
-    ASSIGN_OR_RETURN(bool dirty, HasDirtyRow(ctx, id));
-    if (!dirty) {
-      return Violation(kOpenFile, "inode ", id,
-                       " has an open backing file but no dirty row");
     }
   }
   if (ctx.dirty.durable.contains(id)) {
@@ -958,7 +995,112 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
                      " is open for writing but its attributes are recorded "
                      "as current");
   }
+  // held-unknown (formal/dcfs.tla, HeldUnknown): the kernel may read a held
+  // file at any moment, which moves its access time on the backing
+  // filesystem alone, so its attributes are unknown from its cold open to
+  // its last release.
+  if (valid && !removed && Held(ctx, id)) {
+    return Violation(kHeldUnknown, "inode ", id,
+                     " is held but its attributes are recorded as current");
+  }
   return absl::OkStatus();
+}
+
+std::vector<InodeId> InvariantChecker::Holds(const Context &ctx) const {
+  std::vector<InodeId> holds;
+  if (ctx.open_files == nullptr) return holds;
+  for (InodeId id : SortedKeys(*ctx.open_files)) {
+    if (Held(ctx, id)) holds.push_back(id);
+  }
+  return holds;
+}
+
+bool InvariantChecker::HoldsChanged(const Context &ctx, const Bookkeeping *fs) {
+  std::vector<InodeId> holds = Holds(ctx);
+  // Which of them are open for writing (a writer's leaving changes what
+  // the hold wants: WriterLeavesMarkCode), and which have no open left (a
+  // last release whose record failed; an open joining it changes what it
+  // wants), with no change of the holds.
+  std::vector<InodeId> writing;
+  std::vector<InodeId> unopened;
+  for (InodeId id : holds) {
+    if (OpenForWrite(ctx, id)) writing.push_back(id);
+    if (fs != nullptr && !fs->SharedFileOf(id).has_value()) {
+      unopened.push_back(id);
+    }
+  }
+  if (holds == last_holds_ && writing == last_writing_ &&
+      unopened == last_unopened_) {
+    return false;
+  }
+  last_holds_ = std::move(holds);
+  last_writing_ = std::move(writing);
+  last_unopened_ = std::move(unopened);
+  return true;
+}
+
+absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
+                                          std::span<const InodeId> rows,
+                                          bool destroyed) {
+  HoldsChanged(ctx, fs);
+  // In inode order over both: the smallest id at fault is the one named.
+  absl::btree_set<InodeId> ids(rows.begin(), rows.end());
+  ids.insert(last_holds_.begin(), last_holds_.end());
+  for (InodeId id : ids) {
+    bool row = absl::c_binary_search(rows, id);
+    bool held = absl::c_binary_search(last_holds_, id);
+    // A held_inodes row stands for a hold of this run; DESTROY ends the
+    // run's holds and leaves their rows for the next start (EndLeftHolds).
+    if (row && !held && !destroyed) {
+      return Violation(kHeldRow, "held_inodes row of inode ", id,
+                       ", which no open of this run holds");
+    }
+    // A hold has its row unless by design it has none: its inode has no
+    // inodes row (removed, or invalidated meanwhile); it is open for
+    // writing (WriterLeavesMarkCode); or no open is left, a last release
+    // whose record (or end of the hold) failed keeping it with whatever row
+    // it had: HeldMarkExact's exemption while fm.held # fm.opens. At a
+    // request boundary that is the only release "in flight": a RELEASE
+    // reads and records before its reply.
+    if (held && !row && !OpenForWrite(ctx, id) &&
+        !absl::c_binary_search(last_unopened_, id)) {
+      ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
+      if (has_inode) {
+        return Violation(kHeldRow, "inode ", id,
+                         " is held for reading but has no held_inodes row");
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status InvariantChecker::CheckHeldRow(Context &ctx, InodeId id) const {
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(kCheckerSql +
+                      FixedString("SELECT h.copied, i.id IS NULL "
+                                  "FROM held_inodes AS h LEFT JOIN inodes AS "
+                                  "i ON i.id = h.inode WHERE h.inode = ?")));
+  RETURN_IF_ERROR(stmt->Bind(1, id));
+  return stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+    // known-copy-only-when-held (formal/dcfs.tla, KnownCopyOnlyWhenHeld): a
+    // copy of F's attributes exists only in a row with F's held mark (the
+    // schema keeps it nowhere else), that row only for an inode with a row
+    // (the foreign key's cascade: this catches a cascade turned off), and
+    // never while F is open for writing (formal/dcfs_atime.tla, FOpenW and
+    // WriterLeavesMarkCode: a writer's last release is never clean; this
+    // catches a writable open that does not forget the copy).
+    if (row.Column<bool>(1)) {
+      return Violation(kKnownCopyOnlyWhenHeld, "held_inodes row of inode ", id,
+                       ", which has no row");
+    }
+    if (row.Column<bool>(0) && OpenForWrite(ctx, id)) {
+      return Violation(kKnownCopyOnlyWhenHeld, "inode ", id,
+                       " is open for writing but its held_inodes row keeps "
+                       "a copy of its attributes");
+    }
+    return absl::OkStatus();
+  });
 }
 
 absl::Status InvariantChecker::CheckDentry(

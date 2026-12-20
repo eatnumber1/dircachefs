@@ -99,11 +99,16 @@ fsync sql_txns 7
 # the backing fsync alone.
 # 8 before: the open's two GETATTRs ask, as in fsync above, each a statx of
 # the O_PATH descriptor held since the write's close.
+# Row F1630 (unknown on read): every cold read-only open commits its hold
+# (the held_inodes row and the attributes unknown, cache::HoldInode) and the
+# last release commits its record (FillReleasedAttrs), so the FSYNC between
+# them finds a commit since the last durable point and makes it durable: a
+# WAL fsync (sync 1 before), and the two transactions (0 and 7 before).
 fsync-clean backing 10
 fsync-clean procfd 1
-fsync-clean sync 1
-fsync-clean sql_stmts 7
-fsync-clean sql_txns 0
+fsync-clean sync 2
+fsync-clean sql_stmts 25
+fsync-clean sql_txns 2
 
 chmod backing 19
 chmod procfd 5

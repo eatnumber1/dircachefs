@@ -78,8 +78,11 @@ The checking build (`//dcfs:main_static_checked`, linking
   0 (`identity`); an inode in `Context::dirty.durable` has
   its dirty row, `dirty.any` false means no row that is not `atime_only`
   and `dirty.atime` false no `atime_only` row (`dirty-set`); an inode with
-  an open backing file has its dirty row unless it is a removed object
-  (`open-file`, step 23.8);
+  an open backing file has its attributes unknown unless it is a removed
+  object (`held-unknown`, `formal/dcfs.tla`'s `HeldUnknown`); a copy of
+  attributes is only in a `held_inodes` row, of an inode with a row and
+  not open for writing (`known-copy-only-when-held`,
+  `KnownCopyOnlyWhenHeld`);
   an inode open for writing has its attributes unknown, its dirty row, and
   a `written_` entry unless it is a removed object, and a `BackingFile`
   with writable opens is open for writing (`writable-open`); lookup counts

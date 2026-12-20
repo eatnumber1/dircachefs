@@ -95,6 +95,7 @@ void Serve(fuse_req_t req, const ProtocolRequest &unnumbered, Handler handler) {
     // back to without an entry reply (a listing's), or the invariant
     // checks read it.
     fs.SettleReinstated();
+    fs.ReconcileUnmarked();
     LogRequest(fs, request, status, ctx.backing_calls - backing_before);
     fr.ReplyFailureAndLogIfNotOk(status);
     ctx.events->Replied(ctx, fr.replied() ? fr.errno_sent() : kNotReplied);
