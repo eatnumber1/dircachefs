@@ -8135,6 +8135,32 @@ qemu_cc_test(
     ],
 )
 
+# Whether an ELF64 file has a PT_INTERP header (chrooted_daemon_test).
+cc_library(
+    name = "elf_interpreter",
+    testonly = 1,
+    srcs = ["guest/elf_interpreter.cc"],
+    hdrs = ["guest/elf_interpreter.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "elf_interpreter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/elf_interpreter_test.cc"],
+    deps = [
+        ":elf_interpreter",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # dcfs started chrooted at a directory that is no mount's root serves its
 # SOURCE (CloneSource makes its clone from the real root).
 qemu_cc_test(
@@ -8144,7 +8170,15 @@ qemu_cc_test(
     dcfs = True,
     # Room for a copy of the daemon's binary in the chroot.
     disks = [("vdb", "ext4", "320M")],
+    # What dcfs/BUILD.bazel's :main_static is linked as in this build (its
+    # select, here): the test asserts that the binary it reads is.
+    local_defines = select({
+        ":asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        ":ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "//conditions:default": [],
+    }),
     deps = [
+        ":elf_interpreter",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

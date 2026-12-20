@@ -338,9 +338,10 @@ strace_budget_compare() {
 # TEST CHECK PASS/FAIL. The budgets file is $STRACE_BUDGETS.
 strace_budget() {
   echo "  counts $2: $(tr '\n' ' ' <"$STRACE_DIR/$2.counts")"
-  if sb_out=$(strace_budget_compare "$STRACE_BUDGETS" "$STRACE_DIR/$2.counts" "$2"); then
-    pass "$1"
-  else
-    fail "$1" "$sb_out"
-  fi
+  # The daemon's request counters that moved since strace_op's .before
+  # reading name the requests a count rose by.
+  echo "  requests $2: $(command diff "$STRACE_DIR/$2.before" \
+    "$STRACE_COUNTERS" | grep -o 'request[.][A-Z_]*' | tr '\n' ' ')"
+  sb_out=$(strace_budget_compare "$STRACE_BUDGETS" \
+    "$STRACE_DIR/$2.counts" "$2") && pass "$1" || fail "$1" "$sb_out"
 }

@@ -696,7 +696,9 @@ void BindAndSync(const Layout &l) {
   ASSERT_THAT(Bind(l), IsOk());
   ASSERT_OK_AND_ASSIGN(Costs made,
                        CostsOf(l, [&] { return ChangeNatively(l); }));
-  EXPECT_THAT(made, IsEmpty()) << "SnapRAID's syncs reached dcfs";
+  // Not the kernel's FORGETs: they come when they come (WithoutForgets).
+  EXPECT_THAT(WithoutForgets(made), IsEmpty())
+      << "SnapRAID's syncs reached dcfs";
   ASSERT_NO_FATAL_FAILURE(ExpectNativeThroughTheBinds(l));
   // The walk first: its control needs `d` not yet listed in a cold pass.
   ASSERT_NO_FATAL_FAILURE(ExpectRestStaysCached(l));

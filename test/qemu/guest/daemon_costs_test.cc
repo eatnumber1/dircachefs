@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -29,6 +30,9 @@ using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
 
@@ -65,6 +69,22 @@ TEST(DaemonCostsTest, WaitForReleasesFailsWhenTheDaemonEnds) {
                AllOf(HasSubstr(absl::StrCat("-- ", pid)),
                      HasSubstr("exited with status 1"))));
   EXPECT_THAT(mount->Crash(), IsOk());
+}
+
+// A window that holds only the kernel's FORGETs holds no request anyone made;
+// what else it holds, requests and backing calls, stays.
+TEST(DaemonCostsTest, WithoutForgetsLeavesEveryOtherCost) {
+  constexpr uint64_t kForgets = 2;
+  constexpr uint64_t kLookups = 3;
+  constexpr uint64_t kCalls = 4;
+  Costs window = {{"request.FORGET", kForgets},
+                  {"request.BATCH_FORGET", 1},
+                  {"request.LOOKUP", kLookups},
+                  {std::string(kBackingCalls), kCalls}};
+  EXPECT_THAT(WithoutForgets(window),
+              UnorderedElementsAre(Pair("request.LOOKUP", kLookups),
+                                   Pair(kBackingCalls, kCalls)));
+  EXPECT_THAT(WithoutForgets({{"request.BATCH_FORGET", 1}}), IsEmpty());
 }
 
 }  // namespace

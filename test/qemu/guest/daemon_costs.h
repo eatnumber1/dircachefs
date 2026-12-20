@@ -54,6 +54,13 @@ inline constexpr std::string_view kBackingCalls = "backing_calls";
 absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
                               absl::FunctionRef<absl::Status()> fn);
 
+// `costs` without the FORGETs and BATCH_FORGETs ("request.FORGET",
+// "request.BATCH_FORGET"): the kernel letting go of nodeids, which the FUSE
+// interface cannot order against a barrier (guest.cc, DropCachesQuiesced), so
+// one may fall in any window. The one rule for judging whether a window's
+// costs include a request someone made.
+Costs WithoutForgets(Costs costs);
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_DAEMON_COSTS_H_

@@ -38,8 +38,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
@@ -384,12 +382,8 @@ class SnapraidLayoutTest : public testing::Test {
   // own calls on the backing (the sync point's, which flushes what the files
   // made through dcfs left dirty) come when they come, so they are not read.
   static bool RequestsIn(const Costs &costs) {
-    return absl::c_any_of(costs, [](const auto &cost) {
-      // A FORGET (or BATCH_FORGET) is the kernel letting go of a nodeid under
-      // memory pressure, whenever it reclaims; a raw run names nothing in the
-      // dcfs mount, so it does not send one.
-      return cost.first != kBackingCalls &&
-             !absl::StrContains(absl::AsciiStrToLower(cost.first), "forget");
+    return absl::c_any_of(WithoutForgets(costs), [](const auto &cost) {
+      return cost.first != kBackingCalls;
     });
   }
 

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -92,6 +94,13 @@ Costs Delta(const Costs &from, const Costs &to) {
 }
 
 }  // namespace
+
+Costs WithoutForgets(Costs costs) {
+  std::erase_if(costs, [](const auto &cost) {
+    return absl::StrContains(absl::AsciiStrToLower(cost.first), "forget");
+  });
+  return costs;
+}
 
 absl::Status WaitForReleases(const DaemonCounters &daemon) {
   // An empty "before": every handle since the daemon started.
