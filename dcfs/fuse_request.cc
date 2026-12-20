@@ -145,14 +145,9 @@ absl::Status FuseRequest::ReplyAttr(const struct stat &attr,
 }
 
 absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  // fuse_reply_readlink() wants a NUL-terminated C string; `target` is not
-  // guaranteed to be one.
-  std::string target_str(target);
-  absl::Status st = ReplyOutcomeToStatus(
-      -fuse_reply_readlink(*req_, target_str.c_str()), "fuse_reply_readlink");
-  req_ = std::nullopt;
-  return st;
+  // The body is the target's bytes, without a NUL, as fuse_reply_readlink
+  // sent them (a symlink's target has no NUL inside).
+  return SendBody(target, "fuse_reply_buf (readlink)");
 }
 
 namespace {
@@ -201,22 +196,14 @@ absl::Status FuseRequest::ReplyWrite(size_t count) {
 }
 
 absl::Status FuseRequest::ReplyLseek(off_t offset) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_lseek(*req_, offset),
-                                         "fuse_reply_lseek");
-  req_ = std::nullopt;
-  return st;
+  return SendBody(EncodeLseek(offset), "fuse_reply_buf (lseek)");
 }
 
 absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // A negative result is the caller's errno, as ReplyErrno's (errno_sent).
   if (result < 0) errno_sent_ = -result;
-  absl::Status st = ReplyOutcomeToStatus(
-      -fuse_reply_ioctl(*req_, result, buf.data(), buf.size()),
-      "fuse_reply_ioctl");
-  req_ = std::nullopt;
-  return st;
+  return SendBody(EncodeIoctl(result, buf), "fuse_reply_buf (ioctl)");
 }
 
 absl::Status FuseRequest::PassthroughClose(int backing_id) {
@@ -418,6 +405,12 @@ absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
 absl::Status FuseRequest::ReplyErrno(int errnum) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   errno_sent_ = errnum;
+  // 0 is no error: it is the success of every op with no body (unlink, rmdir,
+  // rename, setxattr, flush, release, fsync, access, ...), sent as a reply
+  // with an empty body, never as an error reply (fuse_wire's
+  // ReplyError::FromErrno refuses 0), and the same bytes as
+  // fuse_reply_err(req, 0) (fuse_wire_golden_test's "empty_by_buffer").
+  if (errnum == 0) return SendBody({}, "fuse_reply_buf (success)");
   absl::Status st =
       ReplyOutcomeToStatus(-fuse_reply_err(*req_, errnum), "fuse_reply_err");
   req_ = std::nullopt;
@@ -452,19 +445,14 @@ void FuseRequest::ReplyFailureAndLogIfNotOk(const absl::Status &status) {
 }
 
 absl::Status FuseRequest::ReplyBuf(std::string_view buf) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(
-      -fuse_reply_buf(*req_, buf.data(), buf.size()), "fuse_reply_buf");
-  req_ = std::nullopt;
-  return st;
+  return SendBody(buf, "fuse_reply_buf");
 }
 
 absl::Status FuseRequest::ReplyXattrSize(size_t size) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st =
-      ReplyOutcomeToStatus(-fuse_reply_xattr(*req_, size), "fuse_reply_xattr");
-  req_ = std::nullopt;
-  return st;
+  // fuse_getxattr_out.size is 32 bits, as fuse_reply_xattr's is: an xattr's
+  // size is at most 64 KiB (XATTR_SIZE_MAX).
+  return SendBody(EncodeXattrSize(static_cast<uint32_t>(size)),
+                  "fuse_reply_buf (xattr size)");
 }
 
 absl::Status FuseRequest::ReplyDirs(std::span<FuseDirEntry> entries,
@@ -484,11 +472,7 @@ absl::Status FuseRequest::ReplyDirsPlus(std::span<FuseDirEntryPlus> entries,
 }
 
 absl::Status FuseRequest::ReplyStatfs(const struct statvfs &stbuf) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_statfs(*req_, &stbuf),
-                                         "fuse_reply_statfs");
-  req_ = std::nullopt;
-  return st;
+  return SendBody(EncodeStatfs(stbuf), "fuse_reply_buf (statfs)");
 }
 
 void FuseRequest::ReplyNone() {

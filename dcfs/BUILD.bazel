@@ -1165,6 +1165,7 @@ wrapped_qemu_cc_test(
       "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":fuse_request",
+      ":fuse_wire",
       ":status",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:log_entry",

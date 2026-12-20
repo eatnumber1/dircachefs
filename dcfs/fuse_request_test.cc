@@ -6,7 +6,9 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/base/log_severity.h"
@@ -15,6 +17,7 @@
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "fuse_lowlevel.h"
@@ -196,18 +199,43 @@ std::vector<std::string> &BufReplies() {
   return replies;
 }
 
+constexpr uint64_t kHandle = 7;
+constexpr int32_t kBackingId = 3;
+
 // An open reply is fuse_open_out (fh, open_flags, backing_id) sent as one
 // body of fuse_reply_buf, with FOPEN_PASSTHROUGH for a backing id.
 TEST(FuseRequestTest, ReplyOpenSendsItsBodyThroughFuseReplyBuf) {
   BufReplies().clear();
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
   fuse_file_info fi = {};
-  fi.fh = 7;
-  fi.backing_id = 3;
+  fi.fh = kHandle;
+  fi.backing_id = kBackingId;
   ASSERT_TRUE(req.ReplyOpen(fi).ok());
-  ASSERT_EQ(BufReplies().size(), 1u);
-  EXPECT_EQ(BufReplies()[0].size(), 16u);
+  OpenReply open{.fh = kHandle, .backing_id = kBackingId};
+  WireBytes<kFuseOpenOutSize> expected = EncodeOpen(open);
+  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(std::string(std::string_view(
+                                expected.data(), expected.size()))));
   EXPECT_TRUE(req.replied());
+}
+
+// Errno 0 is a success with no body (UNLINK, FLUSH, RELEASE, ...), never an
+// error reply; any other errno is an error reply with no body.
+TEST(FuseRequestTest, ReplyErrnoZeroIsAnEmptySuccessNotAnError) {
+  BufReplies().clear();
+  ErrnoReplies().clear();
+  {
+    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    ASSERT_TRUE(req.ReplyErrno(0).ok());
+    EXPECT_EQ(req.errno_sent(), 0);
+  }
+  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(""));
+  EXPECT_TRUE(ErrnoReplies().empty());
+  {
+    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    ASSERT_TRUE(req.ReplyErrno(ENOENT).ok());
+  }
+  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(""));
+  EXPECT_THAT(ErrnoReplies(), ::testing::ElementsAre(ENOENT));
 }
 
 // OpenReply carries a handle and a backing id and no other open flag; a
@@ -229,15 +257,17 @@ TEST(FuseRequestTest, ReplyOpenRefusesAnOpenFlagItDoesNotCarry) {
 }  // namespace
 }  // namespace dcfs
 
-extern "C" int __wrap_fuse_reply_buf(fuse_req_t, const char *buf,
-                                     size_t size) {
+// `buf` is const void *, not libfuse's const char *: the linker matches the
+// symbol alone.
+extern "C" int __wrap_fuse_reply_buf(fuse_req_t, const void *buf, size_t size) {
   [[gnu::section("dcfs_wrappers"),
     gnu::used]] static constinit dcfs::WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
           "fuse_reply_buf"){dcfs::WrapperScope::kScenario, ""};
   calls.Fired();
-  dcfs::BufReplies().emplace_back(buf == nullptr ? "" : buf, size);
+  dcfs::BufReplies().emplace_back(
+      buf == nullptr ? "" : static_cast<const char *>(buf), size);
   return 0;
 }
 

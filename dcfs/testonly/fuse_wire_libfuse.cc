@@ -195,40 +195,39 @@ struct fuse_file_info ToFileInfo(const OpenCase &open) {
   return fi;
 }
 
-// The reply of `input` as dcfs's FuseRequest sends it through libfuse.
+// libfuse's own reply for `input`, the bytes the golden file records and
+// that //dcfs:fuse_wire must equal.
 void ReplyWithLibfuse(fuse_req_t req, const ReplyInput &input) {
-  std::visit(absl::Overload{
-                 [&](const EntryCase &c) {
-                   struct fuse_entry_param param = ToEntryParam(c);
-                   fuse_reply_entry(req, &param);
-                 },
-                 [&](const AttrCase &c) {
-                   fuse_reply_attr(req, &c.attr,
-                                   absl::ToDoubleSeconds(c.timeout));
-                 },
-                 [&](const OpenCase &c) {
-                   struct fuse_file_info fi = ToFileInfo(c);
-                   fuse_reply_open(req, &fi);
-                 },
-                 [&](const CreateCase &c) {
-                   struct fuse_entry_param param = ToEntryParam(c.entry);
-                   struct fuse_file_info fi = ToFileInfo(c.open);
-                   fuse_reply_create(req, &param, &fi);
-                 },
-                 [&](const WrittenCase &c) { fuse_reply_write(req, c.size); },
-                 [&](const CopiedCase &c) { fuse_reply_write(req, c.bytes); },
-                 [&](const LseekCase &c) { fuse_reply_lseek(req, c.offset); },
-                 [&](const XattrSizeCase &c) { fuse_reply_xattr(req, c.size); },
-                 [&](const StatfsCase &c) { fuse_reply_statfs(req, &c.stats); },
-                 [&](const IoctlCase &c) {
-                   fuse_reply_ioctl(req, c.result, c.out.data(), c.out.size());
-                 },
-                 [&](const ErrorCase &c) { fuse_reply_err(req, c.errnum); },
-                 [&](const EmptyCase &) { fuse_reply_err(req, 0); },
-                 [&](const EmptyBufferCase &) {
-                   fuse_reply_buf(req, nullptr, 0);
-                 }},
-             input);
+  std::visit(
+      absl::Overload{
+          [&](const EntryCase &c) {
+            struct fuse_entry_param param = ToEntryParam(c);
+            fuse_reply_entry(req, &param);
+          },
+          [&](const AttrCase &c) {
+            fuse_reply_attr(req, &c.attr, absl::ToDoubleSeconds(c.timeout));
+          },
+          [&](const OpenCase &c) {
+            struct fuse_file_info fi = ToFileInfo(c);
+            fuse_reply_open(req, &fi);
+          },
+          [&](const CreateCase &c) {
+            struct fuse_entry_param param = ToEntryParam(c.entry);
+            struct fuse_file_info fi = ToFileInfo(c.open);
+            fuse_reply_create(req, &param, &fi);
+          },
+          [&](const WrittenCase &c) { fuse_reply_write(req, c.size); },
+          [&](const CopiedCase &c) { fuse_reply_write(req, c.bytes); },
+          [&](const LseekCase &c) { fuse_reply_lseek(req, c.offset); },
+          [&](const XattrSizeCase &c) { fuse_reply_xattr(req, c.size); },
+          [&](const StatfsCase &c) { fuse_reply_statfs(req, &c.stats); },
+          [&](const IoctlCase &c) {
+            fuse_reply_ioctl(req, c.result, c.out.data(), c.out.size());
+          },
+          [&](const ErrorCase &c) { fuse_reply_err(req, c.errnum); },
+          [&](const EmptyCase &) { fuse_reply_err(req, 0); },
+          [&](const EmptyBufferCase &) { fuse_reply_buf(req, nullptr, 0); }},
+      input);
 }
 
 // The request a reply case answers: a copy's reply depends on which copy

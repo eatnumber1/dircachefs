@@ -32,7 +32,7 @@ asan | disk1-read | requests | 86
 asan | disk1-read | bytes | 5188608
 asan | disk2-read | requests | 1786
 asan | disk2-read | bytes | 7305216
-asan | disk1-write | requests | 74
+asan | disk1-write | requests | 76
 asan | disk1-write | bytes | 10317824
 asan | disk1-flush | requests | 33
 asan | disk1-flush | bytes | 0
