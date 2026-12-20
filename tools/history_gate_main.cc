@@ -230,9 +230,10 @@ constexpr auto kPerBuilds =
 constexpr auto kHostSanitizers =
     std::to_array<PerBuild>({{.name = "asan", .flag = "--config=asan"},
                              {.name = "ubsan", .flag = "--config=ubsan"}});
-// The packages of the host tests. A guest test is the guest tier's (CI's
-// sanitizer jobs and the daily run), and none of these packages names one the
-// stage tells apart from the rest: what Bazel runs there it runs here.
+// The packages of the host tests: the tests of //dcfs, //tools and //bench,
+// including the unit tests those packages run in a guest (no one tag marks
+// them, and the cost shown to russ was measured with them); the e2e guest
+// tests of //test/qemu are CI's and the daily run's.
 constexpr auto kHostPackages = std::to_array<std::string_view>(
     {"//dcfs/...", "//tools/...", "//bench/..."});
 // The queries of the stage: every source file of expected numbers, and (per
