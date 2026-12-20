@@ -4627,8 +4627,13 @@ TEST_F(HostSanitizersTest,
 // builds, at BASE and at TIP) and the stage lists them again: a listing that
 // fails in any of these places is no verdict.
 TEST_F(HostSanitizersTest, AListingThatFailsAtTipInTheRunSetStageIsNoVerdict) {
-  Expect(2, "cannot list the tests at ", {base_, "HEAD"},
-         {{"FAKE_HOSTSAN_LIST_AFTER", "2"}});
+  Result run = Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+                      {{"FAKE_HOSTSAN_LIST_AFTER", "2"}});
+  // The third listing, TIP's under asan, in the run-set stage: it ends the
+  // gate before the stage that times the run set is done.
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot list the tests at ",
+                                              Short(), "-hostsan-asan")));
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: time: run set")));
 }
 
 TEST_F(HostSanitizersTest, AListingThatFailsInTheStageItselfIsNoVerdict) {

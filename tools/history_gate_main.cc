@@ -592,8 +592,10 @@ class Gate {
   bool HostSanitizers();
   bool RunHostSanitizer(const PerBuild &build);
   bool RunHostSanitizerTests(const PerBuild &build);
-  std::vector<std::string> HostArguments(const PerBuild &build,
-                                         bool filtered) const;
+  std::vector<std::string> HostFlags(const PerBuild &build) const;
+  std::vector<std::string> HostArguments(
+      const PerBuild &build, bool filtered,
+      const std::vector<std::string> &targets) const;
   bool ListHost(const PerBuild &build, const std::string &commit, bool filtered,
                 absl::btree_set<std::string> *tests);
 
@@ -653,7 +655,9 @@ class Gate {
   bool ReadRoots(const std::string &commit);
   bool SplitRun() const;
   bool ListRun(const std::string &commit, absl::btree_set<std::string> *run);
-  using HostSets = std::map<std::string, absl::btree_set<std::string>>;
+  // One set per build of kHostSanitizers, in its order.
+  using HostSets =
+      std::array<absl::btree_set<std::string>, kHostSanitizers.size()>;
   bool ListHosts(const std::string &commit, HostSets *sets);
   void JudgeLost(
       const absl::btree_set<std::string> &base,
@@ -2340,16 +2344,22 @@ bool Gate::RefuseHostSanitizer(const PerBuild &build, int code,
   return true;
 }
 
-// The arguments of the listing and of the run of the host tests under `build`
-// when the targets are the packages (the listing's): the same flags either
-// way. The outputs of a remote run stay on BuildBuddy: the run names every
-// test, and Bazel would download each one's top-level outputs.
-std::vector<std::string> Gate::HostArguments(const PerBuild &build,
-                                             bool filtered) const {
-  std::vector<std::string> patterns(kHostPackages.begin(), kHostPackages.end());
+// The flags of the host tests under `build`, for the listing, the run and the
+// build alike. The outputs of a remote run stay on BuildBuddy: the run names
+// every test, and Bazel would download each one's top-level outputs.
+std::vector<std::string> Gate::HostFlags(const PerBuild &build) const {
   std::vector<std::string> flags = {std::string(build.flag)};
   if (!local_) flags.emplace_back("--remote_download_outputs=minimal");
-  return BazelTestArguments("per-build", filtered, patterns, flags);
+  return flags;
+}
+
+// The arguments of `bazel test` of `targets` under `build`: the listing's
+// (the host packages) and the run's (the tests the listing found) differ in
+// nothing else.
+std::vector<std::string> Gate::HostArguments(
+    const PerBuild &build, bool filtered,
+    const std::vector<std::string> &targets) const {
+  return BazelTestArguments("per-build", filtered, targets, HostFlags(build));
 }
 
 // The tests Bazel runs under `build` in the host packages at the checkout
@@ -2357,8 +2367,9 @@ std::vector<std::string> Gate::HostArguments(const PerBuild &build,
 // leave in, or with `filtered` false all it configures and does not skip.
 bool Gate::ListHost(const PerBuild &build, const std::string &commit,
                     bool filtered, absl::btree_set<std::string> *tests) {
+  std::vector<std::string> patterns(kHostPackages.begin(), kHostPackages.end());
   return ListTests(
-      HostArguments(build, filtered),
+      HostArguments(build, filtered, patterns),
       absl::StrCat(commit, "-hostsan-", build.name, filtered ? "" : "-all"),
       tests, filtered);
 }
@@ -2393,9 +2404,7 @@ bool Gate::RunHostSanitizerTests(const PerBuild &build) {
   std::string output;
   int code = 0;
   std::vector<std::string> targets(tests.begin(), tests.end());
-  std::vector<std::string> flags = {std::string(build.flag)};
-  if (!local_) flags.emplace_back("--remote_download_outputs=minimal");
-  if (!RunBazelWatched(BazelTestArguments("per-build", true, targets, flags),
+  if (!RunBazelWatched(HostArguments(build, true, targets),
                        absl::StrCat("the host tests under ", name,
                                     " gave no verdict at ", Short(tip_)),
                        &output, &code)) {
@@ -2428,12 +2437,9 @@ bool Gate::BuildUnderSanitizer(const PerBuild &build) {
       "build",
       "--keep_going",
       "--ui_event_filters=+info,+error,+warning"};
-  for (std::string &flag :
-       AfterFlags("whole", false, {std::string(build.flag)})) {
+  for (std::string &flag : AfterFlags("whole", false, HostFlags(build))) {
     argv.push_back(std::move(flag));
   }
-  // Nothing of the tree is read here: the outputs stay on BuildBuddy.
-  if (!local_) argv.emplace_back("--remote_download_outputs=minimal");
   argv.insert(argv.end(), {"--", "//..."});
   std::string output;
   int code = 0;
@@ -2677,10 +2683,12 @@ bool Gate::ListRun(const std::string &commit,
 // stage that runs them lists them): the tests of the gate's run that only a
 // sanitizer build can lose (an incompatibility under asan, say).
 bool Gate::ListHosts(const std::string &commit, HostSets *sets) {
-  return absl::c_all_of(kHostSanitizers, [&](const PerBuild &build) {
-    return ListHost(build, Short(commit), true,
-                    &(*sets)[std::string(build.name)]);
-  });
+  for (size_t at = 0; at < kHostSanitizers.size(); ++at) {
+    if (!ListHost(kHostSanitizers[at], Short(commit), true, &(*sets)[at])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // Refuses, in refusals_, the tests of `base` that `tip` lacks, unless a
@@ -2748,10 +2756,9 @@ bool Gate::RunSetStage() {
   JudgeLost(base_tests, tip_tests, weakens, "");
   // The host tests under each sanitizer: one that a sanitizer build alone
   // stops running (made incompatible with it) is as lost as one deleted.
-  for (const PerBuild &build : kHostSanitizers) {
-    std::string name(build.name);
-    JudgeLost(base_host[name], tip_host[name], weakens,
-              absl::StrCat("under ", name));
+  for (size_t at = 0; at < kHostSanitizers.size(); ++at) {
+    JudgeLost(base_host[at], tip_host[at], weakens,
+              absl::StrCat("under ", kHostSanitizers[at].name));
   }
   return true;
 }
