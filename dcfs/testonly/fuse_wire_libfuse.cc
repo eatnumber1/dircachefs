@@ -224,7 +224,10 @@ void ReplyWithLibfuse(fuse_req_t req, const ReplyInput &input) {
                    fuse_reply_ioctl(req, c.result, c.out.data(), c.out.size());
                  },
                  [&](const ErrorCase &c) { fuse_reply_err(req, c.errnum); },
-                 [&](const EmptyCase &) { fuse_reply_err(req, 0); }},
+                 [&](const EmptyCase &) { fuse_reply_err(req, 0); },
+                 [&](const EmptyBufferCase &) {
+                   fuse_reply_buf(req, nullptr, 0);
+                 }},
              input);
 }
 

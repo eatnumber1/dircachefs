@@ -86,11 +86,16 @@ struct ErrorCase {
 // A success with no body (RELEASE, FLUSH, FSYNC and the like): libfuse's
 // fuse_reply_err(req, 0).
 struct EmptyCase {};
+// The same reply, sent as dcfs's FuseRequest sends it once the body is
+// fuse_wire's: libfuse's fuse_reply_buf(req, nullptr, 0), which is the same
+// bytes in the same single-element writev as fuse_reply_err(req, 0)
+// (lib/fuse_lowlevel.c:send_reply, libfuse 3.18.2).
+struct EmptyBufferCase {};
 
 using ReplyInput =
     std::variant<EntryCase, AttrCase, OpenCase, CreateCase, WrittenCase,
                  CopiedCase, LseekCase, XattrSizeCase, StatfsCase, IoctlCase,
-                 ErrorCase, EmptyCase>;
+                 ErrorCase, EmptyCase, EmptyBufferCase>;
 
 struct ReplyCase {
   std::string name;

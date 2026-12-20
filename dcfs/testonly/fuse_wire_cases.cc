@@ -159,7 +159,8 @@ std::string EncodeReplyCase(const ReplyInput &input) {
                                     EncodeErrorReply(kGoldenUnique, *error)))
                               : error.status().ToString();
           },
-          [](const EmptyCase &) { return Reply(""); }},
+          [](const EmptyCase &) { return Reply(""); },
+          [](const EmptyBufferCase &) { return Reply(""); }},
       input);
 }
 
@@ -238,11 +239,13 @@ std::vector<ReplyCase> ReplyCases() {
       {.name = "ioctl_output",
        .input = IoctlCase{.result = 0, .out = "output"}},
       {.name = "ioctl_negative_result", .input = IoctlCase{.result = -ENOTTY}},
+      {.name = "ioctl_zero_without_output", .input = IoctlCase{}},
       {.name = "error_enoent", .input = ErrorCase{.errnum = ENOENT}},
       {.name = "error_negative_errno", .input = ErrorCase{.errnum = -EIO}},
       {.name = "error_beyond_the_kernels",
        .input = ErrorCase{.errnum = kBeyondTheKernelsErrors}},
       {.name = "empty", .input = EmptyCase{}},
+      {.name = "empty_by_buffer", .input = EmptyBufferCase{}},
   };
 }
 
