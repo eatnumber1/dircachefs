@@ -31,7 +31,12 @@ What is here:
   result of an `aread` or `awrite` as `(res=N)` in its brackets, as the
   io_uring operations do (a failed libaio operation has a negative `res` and
   a `res2` of 0, so the number it printed read as success;
-  `guest/stress_lib.sh` takes the errno from `res`).
+  `guest/stress_lib.sh` takes the errno from `res`); and generic/417 waits
+  for `src/multi_open_unlink` to say (its new `-r`: "ready" on stdout, read
+  through a FIFO) that all its files are created and unlinked before it shuts
+  the filesystem down, not a fixed three seconds, which a slow run outlasted:
+  the shutdown then caught a file created and not yet unlinked, real on the
+  backing, which the next round found ("already exists").
 
 - `BUILD.xfstests`: the Bazel overlay for `@xfstests`. The autoconf build is
   not used; `config.h` is written by hand for Linux and glibc. `ltp/fsstress.c`

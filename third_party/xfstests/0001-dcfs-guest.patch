@@ -61,3 +61,81 @@ diff -u -r a/ltp/fsstress.c b/ltp/fsstress.c
   aio_out:
  	if (buf)
  		free(buf);
+diff -u -r a/src/multi_open_unlink.c b/src/multi_open_unlink.c
+--- a/src/multi_open_unlink.c
++++ b/src/multi_open_unlink.c
+@@ -28,7 +28,7 @@
+ void
+ usage(char *prog)
+ {
+-	fprintf(stderr, "Usage: %s [-e num-eas] [-f path_prefix] [-F] [-n num_files] [-s sleep_time] [-S] [-v ea-valuesize] \n", prog);
++	fprintf(stderr, "Usage: %s [-e num-eas] [-f path_prefix] [-F] [-n num_files] [-r] [-s sleep_time] [-S] [-v ea-valuesize] \n", prog);
+ 	exit(1);
+ }
+ 
+@@ -46,8 +46,9 @@
+ 	int i,j,c;
+ 	int fsync_files = 0;
+ 	int sync_fs = 0;
++	int report_ready = 0;
+ 
+-	while ((c = getopt(argc, argv, "e:f:Fn:s:Sv:")) != EOF) {
++	while ((c = getopt(argc, argv, "e:f:Fn:rs:Sv:")) != EOF) {
+ 		switch (c) {
+ 			case 'e':   /* create eas */
+ 				num_eas = atoi(optarg);
+@@ -61,6 +62,9 @@
+ 			case 'n':   /* number of files */
+ 				num_files = atoi(optarg);
+ 				break;
++			case 'r':   /* dcfs: say "ready" when every file is unlinked */
++				report_ready = 1;
++				break;
+ 			case 's':   /* sleep time */
+ 				sleep_time = atoi(optarg);
+ 				break;
+@@ -133,6 +137,17 @@
+ 		}
+ 	}
+ 
++	/*
++	 * dcfs: the event generic/417 waits for before it shuts the
++	 * filesystem down, in place of a fixed three seconds that a slow run
++	 * outlasts, leaving a file created and not yet unlinked for the next
++	 * round to find.
++	 */
++	if (report_ready) {
++		printf("ready\n");
++		fflush(stdout);
++	}
++
+ 	sleep(sleep_time);
+ 
+ 	return 0;
+diff -u -r a/tests/generic/417 b/tests/generic/417
+--- a/tests/generic/417
++++ b/tests/generic/417
+@@ -32,12 +32,19 @@
+ 	delay=100
+ 
+ 	echo "open and unlink $num_files files with EAs"
++	# dcfs: wait until every file is created and unlinked (the program's
++	# "ready" on a FIFO, or the FIFO's end if it fails first), not three
++	# seconds: a slower run left a file created and not yet unlinked at the
++	# shutdown, which the next round found ("already exists").
++	mkfifo $tmp.ready
+ 	$here/src/multi_open_unlink -f $SCRATCH_MNT/test_file \
+-		-n $num_files -s $delay -e $num_eas -v $ea_val_size &
++		-n $num_files -s $delay -e $num_eas -v $ea_val_size -r \
++		> $tmp.ready &
+ 	pid=$!
+-
+-	# time to create and unlink all the files
+-	sleep 3
++	exec 9< $tmp.ready
++	read -r -u 9 ready
++	exec 9<&-
++	rm -f $tmp.ready
+ 
+ 	echo "godown"
+ 	_scratch_shutdown -v -f >> $seqres.full
