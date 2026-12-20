@@ -54,6 +54,15 @@ std::vector<std::string> FirstErrors(std::string_view output, size_t limit);
 // `//tools/a:b/c.cc`; the root package is "").
 std::string SourceLabel(std::string_view package, std::string_view path);
 
+// The builds that the rows of `text`, a file of expected numbers
+// (`<build> | <step> | <metric> | <value>`, `#` comments), are for: each
+// once, in the order its first row appears.
+std::vector<std::string> ExpectedBuilds(std::string_view text);
+
+// The path from the root of the tree of the file that the label
+// `//PACKAGE:NAME` names (`PACKAGE/NAME`).
+std::string LabelFile(std::string_view label);
+
 // The test roots of `text`, the contents of tools/test_roots.bzl, as Bazel
 // targets (`//PACKAGE:every_test`): the strings of TEST_ROOT_PACKAGES.
 std::vector<std::string> ReadRoots(std::string_view text);

@@ -169,6 +169,26 @@ std::string SourceLabel(std::string_view package, std::string_view path) {
   return absl::StrCat("//", package, ":", path);
 }
 
+std::vector<std::string> ExpectedBuilds(std::string_view text) {
+  std::vector<std::string> builds;
+  for (std::string_view line : Lines(text)) {
+    if (line.empty() || line.front() == '#') continue;
+    size_t bar = line.find('|');
+    if (bar == std::string_view::npos) continue;
+    std::string build(absl::StripAsciiWhitespace(line.substr(0, bar)));
+    if (!build.empty() && !absl::c_linear_search(builds, build)) {
+      builds.push_back(std::move(build));
+    }
+  }
+  return builds;
+}
+
+std::string LabelFile(std::string_view label) {
+  absl::ConsumePrefix(&label, "//");
+  return absl::StrJoin(
+      absl::StrSplit(label, absl::MaxSplits(':', 1), absl::SkipEmpty()), "/");
+}
+
 std::vector<std::string> ReadRoots(std::string_view text) {
   std::vector<std::string> roots;
   bool inside = false;
