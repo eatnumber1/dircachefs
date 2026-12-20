@@ -1453,7 +1453,11 @@ cc_test(
     name = "history_gate_test",
     size = "small",
     # A hang guard: the shell test it replaced took 15 s alone, killed at the
-    # short limit's 60 s on a loaded machine (2026-12-12).
+    # short limit's 60 s on a loaded machine (2026-12-12). Its cases are
+    # independent (each makes its own directory under its shard's
+    # TEST_TMPDIR), so gtest's sharding splits them: the serial run took 450 s
+    # under asan (2026-12-20).
+    shard_count = 8,
     timeout = "moderate",
     srcs = ["history_gate_test.cc"],
     data = [
