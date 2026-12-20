@@ -397,13 +397,19 @@ RecoverMore(d) == d
 \* possible after a crash"). A held_inodes row of F (fHeldMark) is a hold
 \* whose last release never came. Once every open of the crashed run has
 \* ended (no dead connection: at the start, or at DeadGone), dcfs delivers
-\* that close itself: a statx of F by handle (the backing as it is now:
-\* after a daemon crash still with its unwritten access times, after a
-\* power loss what it kept) and the last release's record (dcfs_atime.tla:
-\* CloseRow, CloseClean): clean if it is what the open found current or
-\* the machine has rebooted since (a power loss: `reboot`, in the code the
-\* boot id), else with the row dirty, atime only. A row dirty for a
-\* mutation is the recovery's own (RecoverDirty leaves it unknown, a sync
+\* that close itself. After a daemon crash (the same boot): a statx of F
+\* by handle (the backing as it is now, still with its unwritten access
+\* times) and the last release's record (dcfs_atime.tla: CloseRow,
+\* CloseClean): clean if it is what the open found current, else with the
+\* row dirty, atime only. After a power loss (the machine has rebooted
+\* since: `reboot`, in the code the boot id) no statx: the hold ends and
+\* F's attributes stay unknown, the row as dirty as it was. Nothing of
+\* the crashed run is in memory any more, so the statx would be a disk
+\* read per held file at the start, for attributes nobody asked for; and
+\* every access time the backing has is durable, so the row needs no mark:
+\* F's first fill records what the backing durably has (its first read
+\* comes after a cold open, which writes the held row first). A row dirty
+\* for a mutation is the recovery's own (RecoverDirty leaves it unknown, a sync
 \* point clears it; a writer's hold keeps it so through a stop,
 \* StopClear), and an F with no link left has nothing to record (its
 \* statx by handle fails); the late close only ends their hold.
@@ -412,9 +418,10 @@ RecoverMore(d) == d
 LateCloseCode(d) ==
     IF ~dbCur.fRow \/ ~dbCur.fHeldMark THEN d
     ELSE IF dbCur.fDirty = "mut" \/ ~bCur.fn THEN EndHeld(d)
-    \* After a power loss the backing's state is all on its disk, so what
-    \* the statx reads is durable: clean, whatever the copy says.
-    ELSE IF fm.reboot \/ CloseClean(dbCur, bCur.f)
+    \* After a power loss: no statx, the attributes unknown, no mark.
+    ELSE IF fm.reboot
+    THEN EndHeld([d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fattrBad = FALSE])
+    ELSE IF CloseClean(dbCur, bCur.f)
     THEN CloseRow(d, bCur.f, TRUE, TRUE)
     \* A mark after a clean shutdown (a hold a dead mount kept through it)
     \* is a dirty row: the database stops saying clean in the same commit.

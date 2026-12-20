@@ -397,8 +397,13 @@ on the detail:
   the late close; with no dead connection it delivers the late close at
   the start (`LateClose`). `DeadConnUnknown` checks that no row of F is
   current while a dead mount holds F. A late close after a power loss
-  records clean whatever it reads (`reboot`): the backing's state is then
-  all on its disk. A writer's hold needs no durable flag of its own: it is
+  (`reboot`) reads nothing: the hold ends and F's attributes stay
+  unknown, the row no dirtier than it was, since every access time the
+  backing has is then on its disk and F's first fill records it (a statx
+  per held file at the start would be a disk read nobody asked for). On
+  the same boot it reads and compares as the last release would; the
+  shortcut there is `known_bugs/recovery_skips_late_close` (`CrashSafe`).
+  A writer's hold needs no durable flag of its own: it is
   a `held_inodes` row with a mutation's row. Until the start,
   `DirtyBeforeChange`, `ClearOnlyAfterSync` and `ClearedMeansSynced` leave
   F's clauses out (`DeadUnadopted`), and `DeadRowUnknown` says why that
@@ -1168,7 +1173,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_recovery.cfg` | `recovery_test` (medium) | 1 name, 1 slot, 2 mutations, 2 crashes (one can come during the recovery of a dirty database: steps 12.6, 12.6b), all request kinds, all invariants and properties | 42,479 | ~12 s |
 | `MC_stop.cfg` | `stop_test` (medium) | F1442: as `MC_recovery`, with 2 crashes, `StopFlags <- AllStopFlags` (a stop, the daemon serving over it, its failed clean shutdown, the remount, the next start); plus `StopSafe` and `NoClearWhileStopped`. Every remount reaches only states a power loss also reaches (TLC's coverage: 0 new of 1,160 at 2026-12-19): a stop adds no outcome to the next start while its sync points fail | 65,329 | ~6 s |
 | `MC_stop_ext4.cfg` | `stop_ext4_test` (medium) | F1442: `MC_stop.cfg` with `Reorder = "ext4"` | 77,402 | ~15 s |
-| `MC_stop_atime.cfg` | `stop_atime_test` | stop, F open | 161,740 | ~13 s |
+| `MC_stop_atime.cfg` | `stop_atime_test` | stop, F open | 161,722 (2026-12-20, the late close after a power loss reading nothing; 161,740 before) | ~11 s |
 | `MC_liveness.cfg` | `liveness_test` (medium) | as small with 1 slot, no VIEW; plus `RecoveryTerminates`. It checks the invariants, the three effect-point properties and `RecoveryTerminates` (TLC reads both of its `PROPERTIES` sections), but not `ReplyObservable`: the reply ghost is off (`RecordReply <- ForgetReply`), since without a VIEW the idle slot's last reply tripled the states (338,790) | 244,552 | ~2 min |
 | `MC_large.cfg` | `large_test` (large) | 3 mutations, 2 crashes; `ReplyObservable` | 10,239,570 | ~20 min unloaded (CI 634 s on 2026-10-08 before step 12.6b's daemon crash; 27 min alone at load 11 without `ReplyObservable`, 64 min with it at load 9-12, 2026-10-08) |
 | `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 5,135,486 (8,224,822 while phase 1 retried) | 24 min at load 20-40 (2026-10-25); ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |

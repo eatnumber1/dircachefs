@@ -11,7 +11,10 @@
 (* backing filesystem's memory, the daemon dies, the start leaves F        *)
 (* unknown and clean, a getattr's refresh records the unwritten access     *)
 (* time clean; a power loss now may take the backing back to before the    *)
-(* read while the cache keeps it (cache ahead).                            *)
+(* read while the cache keeps it (cache ahead). After a power loss the     *)
+(* code does just this (LateCloseCode's reboot branch: every access time   *)
+(* is durable then), so the variant differs from the code on the same boot *)
+(* only: it is why a daemon crash's late close may not take the shortcut.  *)
 (***************************************************************************)
 EXTENDS MC
 

@@ -176,21 +176,27 @@ HeldUnknown == fm.held > 0 \/ fm.dheld => ~dbCur.fValid
 \* known_bugs/late_close_before_gone breaks it.
 DeadConnUnknown == mode = "up" /\ fm.dlive > 0 => ~dbCur.fValid
 
-\* The start's late close (dcfs_steps.tla, LateClose) records what the last
-\* release would have (dcfs_atime.tla, HeldFill) with a statx of the
-\* backing as the start finds it: F's attributes current, its held_inodes
-\* row gone, and the row clean only if it was and the statx is what the
-\* cold open found current or the machine rebooted since (a power loss:
-\* the backing's state is then all durable). (For a row a mutation left
-\* dirty, a writer's among them, or an F with no link, it only ends the
-\* hold: RecoverDirty's.)
+\* The start's late close (dcfs_steps.tla, LateClose) on the same boot (a
+\* daemon crash) records what the last release would have (dcfs_atime.tla,
+\* HeldFill) with a statx of the backing as the start finds it: F's
+\* attributes current, its held_inodes row gone, and the row clean only if
+\* it was and the statx is what the cold open found current. After a power
+\* loss (`reboot`) it records nothing: the held_inodes row gone, F's
+\* attributes unknown, the row no dirtier than it was (every access time
+\* the backing has is durable then; CrashSafe and CleanNotBehind check
+\* what follows). (For a row a mutation left dirty, a writer's among them,
+\* or an F with no link, it only ends the hold: RecoverDirty's.)
 LateCloseIsAClose ==
     [][/\ mode = "recover" /\ mode' = "start"
        /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fDirty # "mut" /\ bCur.fn
        /\ ~DeadOpen
-       => /\ ~dbCur'.fHeldMark /\ dbCur'.fValid /\ dbCur'.fAttr = bCur.f
-          /\ (dbCur'.fDirty = "no") =
-                 (dbCur.fDirty = "no" /\ (fm.reboot \/ bCur.f \in dbCur.fKnown))]_vars
+       => /\ ~dbCur'.fHeldMark
+          /\ IF fm.reboot
+             THEN /\ ~dbCur'.fValid
+                  /\ dbCur'.fDirty \in {"no", dbCur.fDirty}
+             ELSE /\ dbCur'.fValid /\ dbCur'.fAttr = bCur.f
+                  /\ (dbCur'.fDirty = "no") =
+                         (dbCur.fDirty = "no" /\ bCur.f \in dbCur.fKnown)]_vars
 
 \* The premise of MC.tla's view folds of fKnown (CrashImage, OptImage,
 \* DownImage): a copy of F's attributes exists only in F's held_inodes
