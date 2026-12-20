@@ -5,8 +5,8 @@
 # Reads go through passthrough, so dcfs never sees them; the backing
 # filesystem stamps the file's atime by its mount's rule (relatime here) and
 # its own flags. While dcfs holds a backing descriptor for a file it serves
-# the file's attributes from a statx of that descriptor (at FLUSH, at
-# RELEASE, and for a stat while the file is open), so after any kind of read
+# the file's attributes from a statx of that descriptor (for a stat while
+# the file is open; its last RELEASE records them), so after any kind of read
 # a stat through dcfs reports exactly what the backing filesystem has, and an
 # open that reads nothing changes nothing. Directories and symlinks are read
 # from the cache, never from the backing filesystem: dcfs stamps the atime the

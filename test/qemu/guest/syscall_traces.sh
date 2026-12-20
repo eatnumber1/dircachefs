@@ -330,9 +330,10 @@ close(backing)
 EOT
 strace_budget budget-fsync fsync
 
-# FSYNC of a read-only open with nothing committed since the last durable
-# point: the backing fsync alone (no WAL fsync). The untraced one before it
-# makes durable what the dd's release committed after its FSYNC.
+# FSYNC of a read-only open: the backing fsync, and the WAL fsync of what
+# its cold open committed (the hold: unknown on read, row F1630). The
+# untraced one before it makes durable what the dd's release committed after
+# its FSYNC.
 "$TESTUTIL" fsync "$MNT/wr" || fail fsync-clean-setup "fsync of $MNT/wr failed"
 strace_op fsync-clean "$TESTUTIL" fsync "$MNT/wr"
 strace_budget budget-fsync-clean fsync-clean
@@ -373,11 +374,11 @@ strace_budget budget-chmod chmod
 
 # READ (step 23.8): cat opens, reads and closes. The open reopens the file by
 # handle (open_by_handle_at O_RDWR, the identity check: statx, generation)
-# and marks its row dirty for the access time (a cache write, no backing
-# call); the read goes through passthrough (no line); the FLUSH and the
-# RELEASE each read the attributes through the held descriptor (statx), the
-# access time the read gave included ("Access times"); the release closes
-# the descriptor.
+# and holds it, its attributes unknown (a cache write, no backing call); the
+# read goes through passthrough (no line); the FLUSH records nothing; the
+# last RELEASE reads the attributes through the held descriptor (statx), the
+# access time the read gave included ("Access times"), and closes the
+# descriptor.
 strace_op read cat "$MNT/known"
 strace_golden read read <<'EOT'
 open_by_handle_at(backing)
@@ -386,16 +387,15 @@ openat(procfd)
 ioctl(backing)
 close(backing)
 statx(backing)
-statx(backing)
 close(backing)
 EOT
 strace_budget budget-read read
 
 # A stat while the file is open, after a read through it (which drops the
 # kernel's cached access time): answered by a statx of the held descriptor,
-# then the FLUSH's and the RELEASE's. (testutil, not a shell: each close of
-# a dup of the descriptor is a FLUSH, each with its statx.) A cold open
-# too, of another file than read's.
+# then the last RELEASE's. (testutil, not a shell: each close of a dup of
+# the descriptor is a FLUSH, which records nothing.) A cold open too, of
+# another file than read's.
 strace_op held-stat "$TESTUTIL" heldstat "$MNT/chm"
 strace_golden held-stat held-stat <<'EOT'
 open_by_handle_at(backing)
@@ -403,7 +403,6 @@ statx(backing)
 openat(procfd)
 ioctl(backing)
 close(backing)
-statx(backing)
 statx(backing)
 statx(backing)
 close(backing)

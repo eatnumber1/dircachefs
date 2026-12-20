@@ -2,10 +2,9 @@
 // DESTROY with files open (DirCacheFS::Destroy). A SIGTERM ends the
 // daemon's loop while a reader and a writer still hold files open: the kernel
 // sends no RELEASE, so DESTROY finds the files in the daemon's open files. It
-// takes its last look at the one open for reading (a held fill through the
-// descriptor the daemon holds), ends the writes of the one open for writing
-// (its attributes stay unknown), and the shutdown is still recorded clean. A
-// close just before an unmount cannot make this happen on every run (its
+// keeps the attributes of both unknown, ends the writes of the one open for
+// writing, and the shutdown is still recorded clean. A close just before an
+// unmount cannot make this happen on every run (its
 // RELEASE may or may not be read before the connection is aborted:
 // fs/fuse/file.c fuse_file_put, fs/fuse/inode.c fuse_conn_destroy, Linux v6.12
 // and v6.18), so the files stay open here.
@@ -212,9 +211,9 @@ TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
 }
 
 // A read through a file still open at DESTROY moved the backing file's
-// access time; DESTROY's last look at the file (its held fill) records it,
-// so the clean start that follows serves it, not the one from before the
-// read.
+// access time; DESTROY leaves the held file's attributes unknown, so the
+// clean start that follows reads and serves it, not the one from before
+// the read.
 TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   std::string src = absl::StrCat(TestTmp(), "/destroy_read_src");
   std::string mnt = "/mnt";
