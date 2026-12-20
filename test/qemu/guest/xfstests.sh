@@ -335,11 +335,15 @@ run_batch() {
 	: >/tmp/check.out
 	rm -f /tmp/check.fifo
 	mkfifo /tmp/check.fifo
+	# check runs in an IPC namespace of its own: generic/478 picks its
+	# semaphore's key with an unanchored `ipcs -s | grep`, which also
+	# matches the row of syslogd's semaphore (key 0x414e4547, a fixed key in
+	# the guest's namespace), and its helper then gets two words for one.
 	# The subshell says when check is done: a daemon that check started keeps
 	# the pipe's write end open (it inherited it), so its end of file would
 	# not come.
 	{
-		bash ./check "$@" 2>&1 </dev/null
+		src/nsexec -i -z bash ./check "$@" 2>&1 </dev/null
 		echo "xfstests-check-done $?"
 	} >/tmp/check.fifo &
 	rb_pid=$!
