@@ -12,6 +12,9 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
+// include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 #include <sys/poll.h>
 #include <sys/stat.h>
@@ -35,14 +38,17 @@
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -826,6 +832,98 @@ TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
   ASSERT_THAT(device.Close(), IsOk());
   ASSERT_THAT(epoll.Close(), IsOk());
   ASSERT_THAT(polled.Close(), IsOk());
+  EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// The SigBlk mask of a /proc status file (proc(5): bit N-1 for signal N), and
+// the thread's name from its comm file.
+absl::StatusOr<uint64_t> BlockedMask(std::string_view status) {
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
+    if (absl::ConsumePrefix(&line, "SigBlk:")) {
+      uint64_t mask = 0;
+      if (!absl::SimpleHexAtoi(absl::StripAsciiWhitespace(line), &mask)) {
+        return absl::InternalError(absl::StrCat("SigBlk: ", line));
+      }
+      return mask;
+    }
+  }
+  return absl::NotFoundError("no SigBlk line");
+}
+
+// F1642: a signal libfuse's handlers end the session on (SIGHUP, SIGINT,
+// SIGTERM) is read from the loop's signalfd only if no thread of the daemon
+// can take it instead: the thread that serves blocks them for the loop
+// (SessionLoop::Run), and every thread made after them starts with them
+// blocked (syscalls::pthread_create). A thread that did not block them could
+// take the signal through libfuse's handler and the loop would never learn of
+// it. Lists every task of the running daemon with its name, and requires
+// `tasks` of them.
+void ExpectTheTasksBlockTheSignals(pid_t pid, size_t tasks) {
+  constexpr uint64_t kBits = (uint64_t{1} << (SIGHUP - 1)) |
+                             (uint64_t{1} << (SIGINT - 1)) |
+                             (uint64_t{1} << (SIGTERM - 1));
+  std::string task_dir = absl::StrCat("/proc/", pid, "/task");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> tids, ListDirectory(task_dir));
+  EXPECT_EQ(tids.size(), tasks);
+  std::string listing;
+  for (const std::string &tid : tids) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string status,
+        ReadFileToString(absl::StrCat(task_dir, "/", tid, "/status")));
+    ASSERT_OK_AND_ASSIGN(std::string comm, ReadFileToString(absl::StrCat(
+                                               task_dir, "/", tid, "/comm")));
+    ASSERT_OK_AND_ASSIGN(uint64_t blocked, BlockedMask(status));
+    absl::StrAppend(&listing, "tid ", tid, " comm ",
+                    absl::StripAsciiWhitespace(comm), " SigBlk ",
+                    absl::Hex(blocked), "\n");
+    EXPECT_EQ(blocked & kBits, kBits)
+        << "thread " << tid << " can take a termination signal";
+  }
+  LOG(INFO) << "the daemon's tasks:\n" << listing;
+}
+
+// A daemon with nothing to adopt has the serving thread only.
+TEST(DestroyWithOpenFileTest, TheServingThreadOfADaemonBlocksTheSignals) {
+  std::string src = absl::StrCat(TestTmp(), "/signal_mask_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  MountSpec spec = {
+      .source = src, .mountpoint = "/mnt", .cache_db = "/cache/mask.db"};
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
+  ExpectTheTasksBlockTheSignals(pid, 1);
+  EXPECT_THAT(daemon->Unmount(), IsOk());
+}
+
+// A daemon that adopted a dead mount's writable open has the scan thread
+// (DeadHolderScan) too, from its start to its end, while the loop waits.
+TEST(DestroyWithOpenFileTest, TheScanThreadOfAnAdoptingDaemonBlocksTheSignals) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  std::string src = absl::StrCat(TestTmp(), "/signal_mask_adopt_src");
+  std::string mnt = "/mnt";
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(src, "/w"), "ab"), IsOk());
+  MountSpec spec = {.source = src,
+                    .mountpoint = mnt,
+                    .cache_db = "/cache/mask_adopt.db",
+                    .flags = {"stderrthreshold=0"}};
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       syscalls::open(absl::StrCat(mnt, "/w"), O_WRONLY));
+  ASSERT_OK_AND_ASSIGN(pid_t first, daemon->Running());
+  ASSERT_THAT(syscalls::kill(first, SIGTERM), IsOk());
+  ASSERT_THAT(daemon->Reap(), IsOk());
+  ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
+  ASSERT_TRUE(absl::StrContains(log, "adopted the writable opens of 1 inode"))
+      << log;
+  ASSERT_OK_AND_ASSIGN(pid_t pid, again->Running());
+  ExpectTheTasksBlockTheSignals(pid, 2);
+  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 

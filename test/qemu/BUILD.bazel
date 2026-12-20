@@ -8035,6 +8035,7 @@ qemu_cc_test(
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
+        "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

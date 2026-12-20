@@ -680,6 +680,11 @@ qemu_cc_test(
     size = "small",
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # name_to_handle_at/FS_IOC_GETVERSION/xattrs need a real filesystem
+    expected_skips_asan = {
+        "SyscallsThreadTest.JoinOfTheCallingThreadIsDeadlock": (
+            "ASan: its pthread_join aborts on a self-join before glibc answers"
+        ),
+    },
     deps = SYSCALLS_TEST_DEPS,
 )
 
@@ -772,6 +777,11 @@ qemu_cc_test(
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],
     env = {"DCFS_FORCE_TCG": "1"},
+    expected_skips_asan = {
+        "SyscallsThreadTest.JoinOfTheCallingThreadIsDeadlock": (
+            "ASan: its pthread_join aborts on a self-join before glibc answers"
+        ),
+    },
     deps = SYSCALLS_TEST_DEPS + ["//test/qemu:tcg_boot_lib"],
 )
 
