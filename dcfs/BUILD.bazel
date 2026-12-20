@@ -1327,12 +1327,6 @@ qemu_cc_test(
         ("vdb", "ext4", "32M"),
         ("vdc", "btrfs", "320M"),
     ],
-    expected_skips = {
-        "DeviceIdTest.GetDeviceIdZfsIsUnimplemented": (
-            "DEAD (skips everywhere, passes nowhere): needs a ZFS " +
-            "path in DCFS_TEST_ZFS_PATH, which no guest sets"
-        ),
-    },
     deps = [
       ":device_id",
       ":status",

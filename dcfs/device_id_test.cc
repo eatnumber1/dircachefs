@@ -225,17 +225,5 @@ TEST(DeviceIdTest, GetSubvolumeInfoOffBtrfsIsEnotty) {
   EXPECT_EQ(StatusToErrno(GetSubvolumeInfo(fd).status()), ENOTTY);
 }
 
-// Asserts the *current* pre-FS_IOC_GETFSUUID-support OpenZFS behavior.
-// Flip this to a success assertion once OpenZFS ships FS_IOC_GETFSUUID.
-TEST(DeviceIdTest, GetDeviceIdZfsIsUnimplemented) {
-  const char *zfs_path = std::getenv("DCFS_TEST_ZFS_PATH");
-  if (zfs_path == nullptr) {
-    GTEST_SKIP() << "DCFS_TEST_ZFS_PATH not set";
-  }
-
-  absl::StatusOr<DeviceId> id = GetDeviceIdForPath(zfs_path);
-  EXPECT_THAT(id, StatusIs(absl::StatusCode::kUnimplemented, HasSubstr("zfs")));
-}
-
 }  // namespace
 }  // namespace dcfs

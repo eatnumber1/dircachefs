@@ -5369,8 +5369,8 @@ None of this is built.
   the inode; see [mmap after close](#mmap-after-close-held-fd-workaround)).
 - **A notifier thread** for kernel cache invalidation, if out-of-band
   detection ever needs to reach the kernel.
-- **ZFS**, once OpenZFS ships `FS_IOC_GETFSUUID`. A test gated on
-  `DCFS_TEST_ZFS_PATH` documents today's `ENOTTY` and is meant to flip.
+- **ZFS**, once OpenZFS ships `FS_IOC_GETFSUUID`. No test covers it: no guest
+  has ZFS.
 
 ## The protocol model
 
