@@ -341,6 +341,15 @@ there, is not yet checked: row F1247.
 The check is `//tools:weakens_tool`, which the history gate
 (`//tools:history_gate`) runs over the range.
 
+**A test that stops running.** The gate's run-set stage (`RunSetStage`,
+`tools/history_gate_main.cc`, row F1603) lists the tests its AFTER would run
+at BASE and at TIP, and refuses a range in which a test listed at BASE is not
+listed at TIP (deleted, renamed, made incompatible, tagged or filtered out)
+unless a `Weakens:` line of a commit of the range names its full label:
+`Weakens: //pkg:name: what stopped running and what runs instead`. A test
+that no longer runs is weakened as much as one that asserts less, and this
+check is what holds it; the text check above does not see it.
+
 - Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
   (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
   `testdata/` and `testonly/`, among others.
