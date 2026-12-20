@@ -12017,6 +12017,36 @@ TEST_F(DirCacheFSTest, InvariantChecksReportAsAStatus) {
   EXPECT_THAT(checker_->CheckAll(ctx_, &book), IsOk());
 }
 
+// The checker names the same violation in every build: where a walk stops
+// at the first violation, that is the smallest id, not the first one the
+// hash table yields (which follows the binary's layout).
+TEST_F(DirCacheFSTest, InvariantCheckerNamesTheSmallestInFlightId) {
+  Start();
+  // kCount ids with no dirty row, inserted in a scrambled order: kStep is
+  // coprime to kCount, so the ids are a permutation of kFirst..kFirst+63.
+  constexpr int64_t kFirst = 1000;
+  constexpr int64_t kCount = 64;
+  constexpr int64_t kStep = 37;
+  for (int64_t i = 0; i < kCount; ++i) {
+    ctx_.fills.inflight[kFirst + ((i * kStep) % kCount)] = 1;
+  }
+  EXPECT_THAT(checker_->CheckBackingCall(ctx_),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StartsWith("dirty-set: inode 1000 ")));
+  ctx_.fills.inflight.clear();
+}
+
+TEST_F(DirCacheFSTest, InvariantCheckerNamesTheSmallestLookuplessNodeid) {
+  Start();
+  FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  constexpr Ino kFirst = 1000;
+  constexpr Ino kEnd = kFirst + 64;
+  for (Ino id = kFirst; id < kEnd; ++id) book.lookups[id] = 0;
+  EXPECT_THAT(checker_->CheckAll(ctx_, &book),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StartsWith("lookup-count: nodeid 1000 ")));
+}
+
 // A sync point's one-statement clear, DELETE FROM dirty with no WHERE
 // (SQLite's truncate optimisation, which its update hook does not see),
 // dropping the row of an inode open for writing that the request does not
