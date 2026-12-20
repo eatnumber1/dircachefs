@@ -4623,6 +4623,33 @@ TEST_F(HostSanitizersTest,
   EXPECT_THAT(run.out, HasSubstr("the host tests under asan are none at "));
 }
 
+// The run-set stage lists each sanitizer's host tests four times (both
+// builds, at BASE and at TIP) and the stage lists them again: a listing that
+// fails in any of these places is no verdict.
+TEST_F(HostSanitizersTest, AListingThatFailsAtTipInTheRunSetStageIsNoVerdict) {
+  Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+         {{"FAKE_HOSTSAN_LIST_AFTER", "2"}});
+}
+
+TEST_F(HostSanitizersTest, AListingThatFailsInTheStageItselfIsNoVerdict) {
+  Result run = Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+                      {{"FAKE_HOSTSAN_LIST_AFTER", "4"}});
+  EXPECT_THAT(run.out, HasSubstr("-hostsan-asan"));
+}
+
+TEST_F(HostSanitizersTest, ListingWithoutTheFilterThatFailsIsNoVerdict) {
+  MakeDeferredBase();
+  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
+  ForgetLogs();
+  Result run =
+      Gate({deferred_base_, "HEAD"},
+           {{"FAKE_HOSTSAN_SET", absl::StrCat(kTestA, " SMALL no-remote-exec;",
+                                              kTestB, " SMALL no-remote-exec")},
+            {"FAKE_HOSTSAN_LIST_AFTER", "5"}});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("-hostsan-asan-all"));
+}
+
 // A remote run leaves the outputs of the tests it names on BuildBuddy, in the
 // listing and in the run; a run here has them already.
 TEST_F(HostSanitizersTest, ARemoteRunDownloadsNoOutputsAndALocalRunKeepsThem) {
@@ -4695,6 +4722,15 @@ TEST_F(HostSanitizerBuildsTest, ATreeThatDoesNotBuildUnderAsanIsRefused) {
               HasSubstr("\nbuild --keep_going --ui_event_filters=+info,+error,"
                         "+warning --config=remote --config=ubsan"));
   EXPECT_THAT(Log(), Not(HasSubstr("every_test")));
+}
+
+TEST_F(HostSanitizerBuildsTest, ARefusalWithNoLinkSaysNoneInParentheses) {
+  Result run =
+      Expect(1, "", {base_, "HEAD"}, {{"FAKE_HOSTSAN_BUILD_FAIL", "asan"}});
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("does not build under asan at ", Short(),
+                                     ": //x:lib; fix: run "
+                                     "`bazel build --config=asan")));
 }
 
 TEST_F(HostSanitizerBuildsTest, ATreeThatDoesNotBuildUnderUbsanIsRefused) {
