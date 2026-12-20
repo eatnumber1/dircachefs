@@ -1,0 +1,251 @@
+# The known bugs of the TLA+ model and the code tests that would fail if the
+# code made the same mistake. A known bug is a configuration the model must
+# reject (formal/BUILD.bazel: each //formal:known_bug_NAME_test, NAME being
+# the bug's name here). //tools:known_bug_tests_test judges this file; the
+# reasons it refuses are in tools/known_bug_tests.h.
+#
+# One row for each known bug, one of:
+#   NAME | //pkg:test_target [Suite.Case] [| //pkg:other_test [Suite.Case]]
+#     the tests that fail if the code made the mistake: a test target, and
+#     for a gtest binary the case (TEST, TEST_F or TEST_P of its sources); a
+#     guest test is named without a case; a row may name several tests.
+#     A target with gtest cases is named with a case, not alone; a test
+#     tagged manual is refused (the gate never runs it).
+#   NAME | limitation: Fnnnn
+#     the code has the mistake and says so: Fnnnn is the open follow-up
+#     row (docs/plan/followups/Fnnnn.tsv) that records it.
+#   unmapped: NAME
+#     the interim: nobody has yet said which test fails. These rows only
+#     shrink: replace one with a real row as the tests of its bug land.
+#     A new bug gets a real row from the change that adds it.
+#
+# A bug with no code counterpart is a line of
+# formal/known_bug_model_only.txt, not a row here.
+#
+# A row that maps a bug to a test and a case (not a row of the table):
+#   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
+#
+# shrink-only: bars:1 prefix=unmapped:
+unmapped: adopted_cap_recorded
+unmapped: adopted_phase3_cap_recorded
+unmapped: adopted_populate_cap_recorded
+unmapped: app_sync_remount_skips_sync
+unmapped: app_sync_remount_syncs_before_flip
+unmapped: atime_fill_while_held
+unmapped: atime_held_fill_no_touch
+unmapped: atime_matrix_direct_without_onoatime
+unmapped: atime_matrix_ignores_noatime
+unmapped: atime_matrix_ignores_noatime_flag
+unmapped: atime_matrix_pending_without_row
+unmapped: atime_matrix_sync_clears_held_mark
+unmapped: atime_matrix_sync_drops_pending
+unmapped: atime_matrix_sync_not_durable
+unmapped: atime_matrix_sync_not_durable_backward
+unmapped: atime_open_keeps_attrs
+unmapped: atime_release_always_clean
+unmapped: attr_change_end_skipped
+unmapped: bad_time_recorded
+unmapped: bad_time_recorded_file
+unmapped: borndirty_fill_rule_a
+unmapped: borndirty_fill_rule_a_failed_phase3
+unmapped: borndirty_fill_rule_b
+unmapped: borndirty_fill_rule_b_failed_phase3
+unmapped: borndirty_fill_unmarked
+unmapped: borndirty_fill_unmarked_after_crash
+unmapped: borndirty_fill_unmarked_after_failed_phase3
+unmapped: borndirty_not_born_here
+unmapped: borndirty_parent_not_durable
+unmapped: borndirty_recover_keeps_file
+unmapped: borndirty_sync_keeps_durable
+unmapped: borndirty_trusts_any_row
+unmapped: borndirty_two_commits
+unmapped: cachefs_wal_ckpt_no_db_sync
+unmapped: cachefs_wal_ckpt_no_wal_sync
+unmapped: cachefs_wal_header_not_synced
+unmapped: cachefs_wal_no_chain
+unmapped: cachefs_wal_no_ckpt_at_open
+unmapped: cachefs_wal_no_wal_sync
+unmapped: cachefs_wal_restart_keeps_salt
+unmapped: cap_kept_present_over_truncate
+unmapped: crash_f1_phase1_not_durable
+unmapped: crash_f3_create_keeps_parent_attrs
+unmapped: dead_open_unmarked
+unmapped: durability_checkpoint_error_ignored
+unmapped: durability_commit_error_forgotten
+unmapped: durability_discard_skips_sync
+unmapped: durability_durable_point_error_forgotten
+unmapped: durability_fill_before_owed_sync
+unmapped: durability_fsync_skips_durable_point
+unmapped: durability_never_checkpoint
+unmapped: durability_poisoned_run_goes_on
+unmapped: durability_sync_before_expiry
+unmapped: durability_sync_point_skips_checkpoint
+unmapped: durability_zero_period_every_request
+unmapped: effect_after_syscall
+unmapped: effect_before_syscall
+unmapped: fgetattr_while_writing_records_current
+unmapped: file_setattr_end_skipped
+unmapped: flight_recorder_complete_with_loss
+unmapped: flight_recorder_empty_is_complete
+unmapped: flight_recorder_ignore_setup
+unmapped: flight_recorder_in_guest_dump
+unmapped: flight_recorder_missing_count_is_zero
+unmapped: flight_recorder_reboot_without_wait
+unmapped: fset_while_writing_records_current
+unmapped: fsync_skips_durable_point
+unmapped: held_mark_cold_unknown_unmarked
+unmapped: held_mark_writer_leaves_unmarked
+unmapped: ident_btime_overwrite
+unmapped: ident_btime_unmasked_kept
+unmapped: ident_btime_unmasked_match
+unmapped: ident_btime_unmasked_verify
+unmapped: ident_btime_zero_unknown
+unmapped: ident_clone_window
+unmapped: ident_decode_crosses_subvols
+unmapped: ident_decode_outside_source
+unmapped: ident_decode_own_subvolume
+unmapped: ident_files_subvols_wrap
+unmapped: ident_generation_from_counter
+unmapped: ident_net_forget_on_error
+unmapped: ident_net_no_source_check
+unmapped: ident_net_unconfirmed_estale
+unmapped: ident_placeholder_fixed_generation
+unmapped: ident_probe_by_name_gen_first
+unmapped: ident_probe_by_name_handle_first
+unmapped: ident_record_child_raw
+unmapped: ident_recursive_clone
+unmapped: ident_refresh_overwrite
+unmapped: ident_refresh_root_overwrite
+unmapped: ident_refresh_root_unmasked
+unmapped: ident_refresh_unmasked
+unmapped: ident_reinstate_unmasked
+unmapped: ident_relink_unrecorded_evict_drops
+unmapped: ident_relink_unrecorded_new_row
+unmapped: ident_requests_in_private_ns
+unmapped: ident_root_no_btime
+unmapped: ident_root_overwrite
+unmapped: ident_root_unmasked
+unmapped: ident_rowid_from_max
+unmapped: ident_shared_propagation
+unmapped: ident_skip_identity_statx
+unmapped: ident_source_not_held
+unmapped: ident_subvol_no_tree_limit
+unmapped: ident_subvol_otransid_rollback
+unmapped: ident_subvol_shared_nodeid
+unmapped: ident_trace_zero_unknown
+unmapped: ident_tree_limit_at_subbase
+unmapped: ident_unknown_as_zero
+unmapped: instance_dead_mount_removes_files
+unmapped: instance_exit_holding_instance_lock
+unmapped: instance_helper_opens_after_unmount
+unmapped: instance_kill_limit
+unmapped: instance_no_lock_file_guard
+unmapped: instance_no_recheck
+unmapped: instance_prepare_after_mount
+unmapped: instance_release_lock_file_in_user_code
+unmapped: instance_release_old_early
+unmapped: instance_rename_replaces
+unmapped: interrupt_after_syscall
+unmapped: interrupt_after_syscall_reduced
+unmapped: interrupt_ignored
+unmapped: interrupt_leaks_guard
+unmapped: interrupt_not_replied
+unmapped: interrupt_undo
+unmapped: interruption_point_removed_create
+unmapped: interruption_point_removed_create_reduced
+unmapped: interruption_point_removed_unlink
+unmapped: interruption_point_removed_unlink_reduced
+unmapped: kcache_create_eexist
+unmapped: kcache_create_error
+unmapped: kcache_drop_before_change
+unmapped: kcache_getattr_race
+unmapped: kcache_map_store_after_close
+unmapped: kcache_map_store_cached_attrs
+unmapped: kcache_setattr_error
+unmapped: kcache_setflags_no_drop
+unmapped: kcache_writer_attr_timeout
+unmapped: late_close_always_clean
+unmapped: late_close_before_gone
+unmapped: lifetime_crash_before_settle
+unmapped: lifetime_destroy_with_open_files
+unmapped: lifetime_forget_multi_counted_as_one
+unmapped: lifetime_nonfinal_forget_drops_held
+unmapped: lifetime_nonfinal_forget_drops_rec
+unmapped: lifetime_probe_list_in_memory
+unmapped: lifetime_stub_nodeid_reused
+unmapped: lifetime_tmpfile_row_survives_crash
+unmapped: lifetime_writable_open_unclean
+unmapped: linkcreate_failed_phase3_eexist
+unmapped: phase1_reads_every_guard_event
+unmapped: phase1_reads_every_guard_event_eagain
+unmapped: phase3_attrs_seq_only
+unmapped: phase3_attrs_unowned
+unmapped: phase3_e_attrs_seq_only
+unmapped: phase3_e_attrs_unowned
+unmapped: phase3_f_attrs_seq_only
+unmapped: phase3_f_attrs_unowned
+unmapped: probe_error_as_absent
+unmapped: readdirplus_unlocked
+unmapped: reboot_kept_past_start
+unmapped: recover_clears_dirty_first
+unmapped: recovery_clears_dirty
+unmapped: recovery_skips_late_close
+unmapped: rename_cross_fast_path
+unmapped: rename_drops_dst_early
+unmapped: rename_e_not_dirty
+unmapped: rename_end_keeps_e
+unmapped: rename_end_releases_e
+unmapped: rename_keeps_e_attrs
+unmapped: rename_keeps_src_known
+unmapped: rename_no_retry_progress
+unmapped: rename_phase1_not_durable
+unmapped: rename_phase3_before_syscall
+unmapped: rename_recover_keeps_e
+unmapped: rename_reply_eagain
+unmapped: rename_reply_ok_after_failure
+unmapped: rename_stale_source
+unmapped: rename_stale_source_nolock_small
+unmapped: rename_stale_source_observed
+unmapped: rename_stale_source_rename_nolock
+unmapped: rename_sync_clears_dirty
+unmapped: rename_sync_clears_e
+unmapped: rename_whiteout_records_absent
+unmapped: reply_after_failed_syscall
+unmapped: reply_unknown_as_negative
+unmapped: reval_casefold_passed_through
+unmapped: reval_no_recheck
+unmapped: reval_no_write_fd
+unmapped: reval_recheck_if_changed
+unmapped: reval_write_fd_last_writer
+unmapped: reval_write_fd_never_dropped
+unmapped: spinup_getattr_reads_backing
+unmapped: spinup_readdir_repopulates
+unmapped: spinup_recover_forgets_clean
+unmapped: spinup_sync_without_due
+unmapped: stop_clears_writer_row
+unmapped: stopped_sync_clears
+unmapped: subvol_pins_attrs_from_row
+unmapped: subvol_pins_lists_below
+unmapped: subvol_pins_mountpoint_pinned
+unmapped: subvol_pins_mountpoint_served
+unmapped: subvol_pins_no_forget_below
+unmapped: subvol_pins_no_liveness_check
+unmapped: subvol_pins_no_sweep
+unmapped: subvol_pins_pin_dropped_at_forget
+unmapped: subvol_pins_pin_without_row
+unmapped: sync_aged_clears_young
+unmapped: sync_born_row_on_file_fsync
+unmapped: sync_born_row_on_file_fsync_dir_failed
+unmapped: sync_by_file_fsync
+unmapped: sync_clears_before_return
+unmapped: sync_clears_dead_held
+unmapped: sync_clears_without_step
+unmapped: sync_during_mutation
+unmapped: sync_file_row_on_dir_fsync
+unmapped: sync_mark_no_allowance
+unmapped: sync_straddles_attach
+unmapped: sync_written_bit_slow_path
+unmapped: sync_written_row_on_commit
+unmapped: tristate_f1_unguarded_fills
+unmapped: tristate_f4_restore_complete
+unmapped: unlink_reply_eagain

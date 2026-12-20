@@ -1,0 +1,9 @@
+# The known bugs of the model that have no code counterpart, one line each:
+#   NAME | WHY
+# for example, `NAME | abstracts the kernel`. The bug is a mistake of the
+# model's abstraction that the code cannot make; WHY says so. A bug is in
+# this file, or in formal/known_bug_tests.txt (mapped to tests, a limitation
+# or unmapped), not both (//tools:known_bug_tests_test judges the two). A
+# line here only shrinks, so that each new claim carries a `Grows:` trailer
+# that a reader judges: do not move a bug here to make the check pass.
+# shrink-only: lines

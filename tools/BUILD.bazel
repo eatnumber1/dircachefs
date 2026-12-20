@@ -3211,6 +3211,73 @@ cc_test(
     ],
 )
 
+# What known_bug_tests_test judges: the table of the known bugs of the model
+# and the code tests that fail if the code made the same mistake
+# (formal/known_bug_tests.txt), against the tests of //tools:test_graph.
+cc_library(
+    name = "known_bug_tests",
+    testonly = True,
+    srcs = ["known_bug_tests.cc"],
+    hdrs = ["known_bug_tests.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":refusal",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+    ],
+)
+
+# The known bugs of the model: the //formal:known_bug_*_test of its TLC runs.
+genquery(
+    name = "known_bugs",
+    expression = "filter('^//formal:known_bug_', tests(//formal:tlc_runs))",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = ["//formal:tlc_runs"],
+)
+
+# Every known bug of the model has a row in formal/known_bug_tests.txt: the
+# code tests that fail if the code made the same mistake, a reason there is
+# none, or `not yet mapped` (rows that only shrink). A named test is a test
+# target, and a named case is a case of its sources; a limitation names an
+# open follow-up row.
+cc_test(
+    name = "known_bug_tests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["known_bug_tests_test.cc"],
+    data = [
+        ":all_cpp_files",
+        ":known_bugs",
+        ":test_graph",
+        "//docs/plan/followups:rows",
+        "//formal:known_bug_model_only.txt",
+        "//formal:known_bug_tests.txt",
+    ],
+    env = {
+        "KNOWN_BUGS": "$(rootpath :known_bugs)",
+        "KNOWN_BUG_MODEL_ONLY": "$(rootpath //formal:known_bug_model_only.txt)",
+        "KNOWN_BUG_TESTS": "$(rootpath //formal:known_bug_tests.txt)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":grows",
+        "//dcfs/testonly:files",
+        ":guest_test_graph",
+        ":known_bug_tests",
+        ":refusal",
+        ":refusal_testonly",
+        ":test_environment",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A variable of a test's own environment (tools/environment.h under it).
 cc_library(
     name = "test_environment",
@@ -4293,6 +4360,7 @@ TREE_CHECKS = [
     "//tools:guest_limits_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
+    "//tools:known_bug_tests_test",
     "//tools:manual_tests_accounted_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",

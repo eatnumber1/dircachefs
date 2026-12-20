@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The table formal/known_bug_tests.txt: for each known bug of the TLA+ model
+// (a `known_bug_*_test` of //formal:tlc_runs, a mistake the model must
+// catch), the code tests that would fail if the code made the same mistake,
+// or the reason there are none. The logic only, for
+// //tools:known_bug_tests_test.
+#ifndef TOOLS_KNOWN_BUG_TESTS_H_
+#define TOOLS_KNOWN_BUG_TESTS_H_
+
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/functional/function_ref.h"
+#include "tools/guest_test_graph.h"
+#include "tools/refusal.h"
+
+namespace dcfs {
+
+// The file the refusals cite and the test reads.
+inline constexpr std::string_view kKnownBugTestsFile =
+    "formal/known_bug_tests.txt";
+
+// The marker the table's header carries, so that the grows tool keeps the
+// `not yet mapped:` rows from growing.
+inline constexpr std::string_view kKnownBugUnmappedPrefix = "unmapped:";
+
+// The name of a known bug from the label of its model test:
+// //formal:known_bug_NAME_test is NAME; empty for any other label.
+std::string KnownBugName(std::string_view label);
+
+// The state of a follow-up row: the sixth field of its file
+// (docs/plan/followups/README.md). The states in use, open and closed, are
+// listed where FollowupStateOf reads them. A row with no state is kNoState
+// and any other is kUnknown: a limitation names a row that says whether it
+// is open, so neither is guessed.
+enum class FollowupRow { kNoState, kUnknown, kClosed, kOpen };
+
+struct FollowupState {
+  FollowupRow row;
+  std::string status;  // the sixth field, stripped
+};
+
+FollowupState FollowupStateOf(std::string_view row_text);
+
+// The known bugs declared as tests of //formal or its subpackages
+// (`//formal...:known_bug_*`, rules of kind `*_test`) in the graph, by name
+// (KnownBugName; the whole label if it is not //formal:known_bug_NAME_test).
+std::set<std::string> DeclaredKnownBugs(
+    const std::map<std::string, GuestRule> &rules);
+
+// One refusal for each way the table, the known bugs and the tests
+// disagree; empty when they agree.
+//   table: the text of formal/known_bug_tests.txt.
+//   model_only: the text of formal/known_bug_model_only.txt, the bugs that
+//     have no code counterpart (`NAME | WHY`, a list that only shrinks).
+//   bugs: the names of the known bugs (KnownBugName).
+//   rules: the tests of the tree (//tools:test_graph).
+//   source_text: the text of a source file by its label, if there is one.
+//   row_text: the text of the file of the follow-up row `Fnnnn`, if it has
+//     one.
+std::vector<Refusal> KnownBugTestsProblems(
+    std::string_view table, std::string_view model_only,
+    const std::set<std::string> &bugs,
+    const std::map<std::string, GuestRule> &rules,
+    absl::FunctionRef<std::optional<std::string>(const std::string &)>
+        source_text,
+    absl::FunctionRef<std::optional<std::string>(const std::string &)>
+        row_text);
+
+// One refusal for each known bug that is declared as a test under //formal
+// (the labels `//formal...known_bug_...`) but is not one of `listed`, the
+// bugs of //formal:tlc_runs: the table would never ask for its row.
+std::vector<Refusal> UnlistedKnownBugProblems(
+    const std::set<std::string> &declared, const std::set<std::string> &listed);
+
+// The gtest cases (`Suite.Case`) that the text of a source file defines with
+// TEST, TEST_F or TEST_P.
+std::set<std::string> GtestCases(std::string_view source);
+
+}  // namespace dcfs
+
+#endif  // TOOLS_KNOWN_BUG_TESTS_H_

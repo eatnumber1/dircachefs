@@ -2574,6 +2574,16 @@ IDENT_LIMITATIONS = {
     for limitation, violation in IDENT_LIMITATIONS.items()
 ]
 
+# The known bugs and the code tests that fail if the code made the same
+# mistake, for //tools:known_bug_tests_test.
+exports_files(
+    [
+        "known_bug_model_only.txt",
+        "known_bug_tests.txt",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
 # Trace validation (README.md, "Trace validation"): the spec, its
 # configuration and the script the tla_trace_test targets run (in //dcfs and
 # //test/qemu, next to the guests that record the traces).
