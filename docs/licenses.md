@@ -36,10 +36,10 @@ the wording quoted.
   tool), and 5 **unverified** because they are resolved but never fetched
   (boringssl, jq.bzl, libpfm, stardoc, tcmalloc). 19 are build-only, 2 are
   test or benchmark only, 5 are not fetched.
-- **18 other pinned downloads and tools:** 7 build tools (LLVM release,
+- **19 other pinned downloads and tools:** 7 build tools (LLVM release,
   the toolchain's runtime `.deb`s, Python, bazel_lib's tool binaries, uv,
-  pandoc, Google's style guides) and 11 test or developer tools and images
-  (JDK for TLC, act, cthon04, pjdfstest, pynfs, xfstests, SibylFS's
+  pandoc, Google's style guides) and 12 test or developer tools and images
+  (JDK for TLC, act, cthon04, pjdfstest, pynfs, xfstests, xfsprogs, SibylFS's
   checker, test suite and model source, the two TLA+ jars, the Debian cloud
   image).
 - **The package sets for the test guests:** 137 Debian trixie `.deb`s (all
@@ -181,6 +181,7 @@ licence file was read there.
 | SibylFS test suite (`sibylfs_test_suite` at 14f8150: 21,070 scripts, a tarball) | 14f81504ca | **no licence stated** anywhere in the repository or the archive (README.md and `test-suite/` only; GitHub's licence API answers 404; no file contains "copyright" or "licen[cs]e"): all rights reserved by default. The scripts come from the generator `tgen` of `sibylfs_src` (ISC) and from hand-written scripts of the same authors, which nothing says | `third_party/sibylfs/README.md` | test input run in the guests, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use of the unlicensed suite is fine and that caches are not redistribution |
 | SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for `formal/Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
 | xfstests (`ltp/fsstress.c`, `ltp/fsx.c`, `src/log-writes`, helpers, the `check` scripts) | v2026.05.17 | GPL-2.0 (`LICENSES/GPL-2.0`; `check` is SPDX `GPL-2.0`, `common/rc` is `GPL-2.0+`, `ltp/fsstress.c` is `GPL-2.0`). **`ltp/fsx.c` states no licence** (header: "Copyright (C) 1991, NeXT Computer, Inc. All Rights Reserverd ... Rewritten 8/98 by Conrad Minshall ... Small changes to work under Linux -- davej."), and 42 C and header files of `src/`, `ltp/` and `lib/` carry no SPDX line (not all are built here) | `external/+http_archive+xfstests/` | test programs and scripts in the guests; never distributed |
+| xfsprogs (`libhandle/handle.c` and `jdm.c`, with the headers `include/{handle,jdm,parent,linux,xfs,xfs_fs_compat,platform_defs}.h` and `libxfs/xfs_fs.h`, `libxfs/xfs_types.h`) | 6.13.0 (the Debian `.orig` tarball of `xfsprogs_6.13.0-2`, the guest's own xfsprogs) | LGPL-2.1 (`LICENSES/LGPL-2.1`; "SPDX-License-Identifier: LGPL-2.1" in `handle.c`, `jdm.c` and every header named here, read on 2026-12-19) except `libxfs/xfs_types.h`, SPDX `GPL-2.0` (type definitions and macros only) | `external/+http_archive+xfsprogs/` | libhandle alone, linked statically into the testonly `src/t_immutable` of xfstests; the program runs in a guest and is never distributed |
 | TLA+ tools (`tla2tools.jar`) | 1.7.4 | MIT (`License.txt`: "Copyright (c) 2019 Microsoft Research ... The MIT License (MIT)"); `META-INF/LICENSE.txt` is EPL-2.0 (for bundled parts); the jar also bundles `javax.mail`/`com.sun.mail` and `javax.activation` classes whose licences are **unverified** | inside the jar | model checker only |
 | TLA+ CommunityModules (`CommunityModules-deps.jar`) | 202610040242 | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"); the `-deps` jar bundles Apache Commons, JGraphT, JUNGrapht, Gson and SLF4J classes whose licences are **unverified** (no per-library licence file in the jar) | inside the jar | trace validation only |
 | The kernel's FUSE protocol header (`linux_uapi_fuse_h`: `include/uapi/linux/fuse.h` of Linux v7.3, protocol 7.46) | v7.3 | `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause`; dcfs elects BSD-2-Clause, as for libfuse's copy of it (`fuse_kernel.h`, section 1) | line 1 of the file: `SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`; `third_party/linux_uapi/README.md` | compile-time header of `//dcfs:fuse_wire` (structs and constants, no functions); declared `BSD-2-Clause` in `tools/licenses.json`. Nothing shipped includes it yet: it reaches `//dcfs:main` when dcfs answers FUSE requests itself (row F440) |
@@ -380,16 +381,16 @@ libicu72 72.1-3+deb12u1, libxml2 2.9.14+dfsg-1.3~deb12u6, liblzma5
 Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
 `trixie_guest`, `trixie_xfstests`; nothing uses them until S5 and S7). Their
 `.deb`s are the closure Bazel fetches for each set, listed in
-`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 172, 236
-distinct, and `trixie_xfstests_build.lock`, 17; 120 are also in the NFS rootfs's
-`debs.lock`, so 116 are new to this file, from 81 source packages). All 236
+`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 172, 237
+distinct, and `trixie_xfstests_build.lock`, 19; 120 are also in the NFS rootfs's
+`debs.lock`, so 117 are new to this file, from 81 source packages). All 236
 are in the SBOM
 (`tools/sbom`). Read on 2026-12-15, not from the output base: from each
 source package's `debian/copyright` at the pinned version (81 files, 77 from
 `metadata.ftp-master.debian.org/changelogs`; brltty, libxcrypt, linux and
 patch from the pinned `.deb` itself, its sha256 checked against the lock,
 since the archive keeps no copy of that version). A source's file is the
-one its binary packages ship, so no binary of the 116 is read apart.
+one its binary packages ship, so no binary of the 117 is read apart.
   The 13 `.deb`s that `trixie_xfstests` gained on 2026-12-19 (acct, dbench,
   duperemove, fsverity and libfsverity0, libpopt0, sysvinit-utils, quota,
   libldap2, libnl-genl-3-200, libsasl2-2, libsasl2-modules-db, libwrap0) add
@@ -448,20 +449,21 @@ one its binary packages ship, so no binary of the 116 is read apart.
   kernel they build is GPL-2.0-only with the syscall note and is not
   redistributed.
 - **`trixie_xfstests_build` (2026-12-19: the libraries that link two xfstests
-  programs):** libacl1-dev, libattr1-dev, libgdbm-dev and libgdbm-compat-dev,
-  with the 17 `.deb`s of their closure
-  (`third_party/debian/trixie_xfstests_build.lock`; the four -dev packages are
+  programs):** libacl1-dev, libattr1-dev, libgdbm-dev, libgdbm-compat-dev and
+  uuid-dev, with the 19 `.deb`s of their closure
+  (`third_party/debian/trixie_xfstests_build.lock`; the five -dev packages are
   the only ones in no other lock; the rest are the C library's headers and the
-  shared libraries the -dev packages name). Their source packages (acl
-  GPL-2+ with LGPL-2.1+ libraries, attr GPL-2+ with LGPL-2+ libraries, gdbm
-  GPL-3+, glibc, libxcrypt, linux, rpcsvc-proto: BSD-3-clause with permissive
-  and GPL-3+-with-autoconf-exception build files) are in the audit above or,
-  for rpcsvc-proto, read from its ftp-master `debian/copyright` on 2026-12-19.
-  Only the static libraries libacl.a, libattr.a, libgdbm.a and
-  libgdbm_compat.a and their headers are used: they are linked into two
-  test-only programs that run in a guest and are never shipped, and into no
-  image. Linking LGPL and GPL-3+ code statically into a program that is
-  distributed would oblige its recipient; these programs are not.
+  shared libraries the -dev packages name). Their source packages (acl GPL-2+
+  with LGPL-2.1+ libraries, attr GPL-2+ with LGPL-2+ libraries, gdbm GPL-3+,
+  util-linux, glibc, libxcrypt, linux, rpcsvc-proto: BSD-3-clause with
+  permissive and GPL-3+-with-autoconf-exception build files) are in the audit
+  above or, for rpcsvc-proto, read from its ftp-master `debian/copyright` on
+  2026-12-19. Only the static libraries libacl.a, libattr.a, libgdbm.a and
+  libgdbm_compat.a and the headers (uuid.h among them) are used: they are
+  linked into two test-only programs that run in a guest and are never
+  shipped, and into no image. Linking LGPL and GPL-3+ code statically into a
+  program that is distributed would oblige its recipient; these programs are
+  not.
 - **`trixie_python` (F1541: the kernel build's python3):** its 25 `.deb`s
   (`third_party/debian/trixie_python.lock`) are all in the NFS rootfs's
   `debs.lock` at the same versions, so every source package of it (python3.13,

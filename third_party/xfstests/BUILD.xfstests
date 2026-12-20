@@ -205,15 +205,10 @@ _HELPER_COPTS = {
     "preallo_rw_pattern_writer": ["-include", "stdio.h"],
 }
 
-# The helpers that link the static libraries of the Debian -dev packages
-# (//third_party/xfstests:dev_files): dbtest, gdbm's ndbm, and t_immutable,
-# libacl, with the stand-in for its libhandle calls.
+# dbtest links the static gdbm of the Debian -dev packages
+# (//third_party/xfstests:dev_files).
 _HELPER_DEV_DEPS = {
     "dbtest": ["@dircachefs//third_party/xfstests:gdbm_compat_static"],
-    "t_immutable": [
-        "@dircachefs//third_party/xfstests:acl_static",
-        "@dircachefs//third_party/xfstests:jdm_stub",
-    ],
 }
 
 # The helpers that need libaio or liburing (feature asks both what the kernel
@@ -239,7 +234,30 @@ _HELPER_ASYNC_DEPS = {
         ":libtest",
         "@dircachefs//third_party/xfstests:xfs_shim",
     ] + _HELPER_ASYNC_DEPS.get(name, []) + _HELPER_DEV_DEPS.get(name, []),
-) for name in XFSTESTS_HELPERS]
+) for name in XFSTESTS_HELPERS if name != "t_immutable"]
+
+# t_immutable is built against xfsprogs' own headers and libhandle
+# (@xfsprogs), not the shim: on an XFS file system it opens files by handle.
+# libacl is the Debian -dev package's static library.
+cc_binary(
+    name = "helper_t_immutable",
+    testonly = 1,
+    srcs = ["src/t_immutable.c"],
+    copts = _COMMON_COPTS + _NO_SAN,
+    features = _STATIC,
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@dircachefs//third_party/xfstests:acl_static",
+        "@xfsprogs//:libhandle",
+    ] + select({
+        # What xfs_shim links under asan for every other helper: the leak
+        # check at exit dies in a program that holds the fshandle of
+        # jdm_getfshandle (third_party/xfstests/BUILD.bazel, no_leak_check).
+        "@dircachefs//test/qemu:asan_build": ["@dircachefs//third_party/xfstests:no_leak_check"],
+        "//conditions:default": [],
+    }),
+)
 
 # src/aio-dio-regress/ and ltp/aio-stress: the asynchronous I/O tests and
 # their programs, which need libaio.

@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# BUILD file for @xfsprogs (see MODULE.bazel's http_archive and
+# third_party/xfsprogs/README.md): libhandle alone, the two files of
+# libhandle/ (LGPL-2.1, "SPDX-License-Identifier: LGPL-2.1" in each), built
+# statically for the testonly src/t_immutable of xfstests. Nothing else of
+# xfsprogs is built.
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# The headers libhandle's sources and t_immutable include as <xfs/...>, in the
+# layout xfsprogs installs them in (xfslibs-dev): include/ and, for the two
+# that live in libxfs/, xfs_fs.h and xfs_types.h.
+_INCLUDE = [
+    "handle.h",
+    "jdm.h",
+    "linux.h",
+    "parent.h",
+    "xfs.h",
+    "xfs_fs_compat.h",
+]
+
+_LIBXFS = [
+    "xfs_fs.h",
+    "xfs_types.h",
+]
+
+genrule(
+    name = "staged_headers",
+    testonly = 1,
+    srcs = ["include/" + h for h in _INCLUDE] +
+           ["libxfs/" + h for h in _LIBXFS] +
+           ["include/platform_defs.h"],
+    outs = ["staged/xfs/" + h for h in _INCLUDE + _LIBXFS] +
+           ["private/platform_defs.h", "private/urcu.h"],
+    cmd = "mkdir -p $(@D)/staged/xfs $(@D)/private; " +
+          "".join(["cp $(location include/%s) $(@D)/staged/xfs/%s; " % (h, h) for h in _INCLUDE]) +
+          "".join(["cp $(location libxfs/%s) $(@D)/staged/xfs/%s; " % (h, h) for h in _LIBXFS]) +
+          "cp $(location include/platform_defs.h) $(@D)/private/platform_defs.h; " +
+          # platform_defs.h includes liburcu's header for libxfs; libhandle
+          # uses nothing of it.
+          "echo '/* libhandle uses nothing of liburcu */' > $(@D)/private/urcu.h",
+)
+
+cc_library(
+    name = "xfs_headers",
+    testonly = 1,
+    hdrs = ["staged/xfs/" + h for h in _INCLUDE + _LIBXFS],
+    includes = ["staged"],
+    visibility = ["//visibility:public"],
+    deps = ["@dircachefs//third_party/xfstests:uuid_headers"],
+)
+
+cc_library(
+    name = "libhandle",
+    testonly = 1,
+    srcs = [
+        "libhandle/handle.c",
+        "libhandle/jdm.c",
+        "private/platform_defs.h",
+        "private/urcu.h",
+    ],
+    # Third-party upstream code: not held to this project's -Werror.
+    copts = [
+        "-D_GNU_SOURCE",
+        "-w",
+    ] + select({
+        # Like every xfstests helper (BUILD.xfstests, _NO_SAN): a guest
+        # program, never linked into dcfs; upstream's handle structs are packed.
+        "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
+        "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+        "//conditions:default": [],
+    }),
+    includes = [
+        "private",
+        "staged/xfs",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [":xfs_headers"],
+)

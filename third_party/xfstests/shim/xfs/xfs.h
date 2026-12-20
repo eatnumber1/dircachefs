@@ -113,9 +113,9 @@ struct dioattr {
 #define XFS_IOC_RESVSP64 _IOW('X', 42, struct xfs_flock64)
 #define XFS_IOC_RESVSP _IOW('X', 40, struct xfs_flock64)
 #define XFS_IOC_UNRESVSP64 _IOW('X', 43, struct xfs_flock64)
-/* src/godown's and src/t_open_tmpfiles's (row F1442): FS_IOC_SHUTDOWN under its XFS name, and its
- * flags (include/uapi/linux/fs.h, FS_SHUTDOWN_FLAGS_*, Linux v7.3-rc7;
- * fs/xfs/libxfs/xfs_fs.h names them XFS_FSOP_GOING_FLAGS_*). */
+/* src/godown's and src/t_open_tmpfiles's (row F1442): FS_IOC_SHUTDOWN under its
+ * XFS name, and its flags (include/uapi/linux/fs.h, FS_SHUTDOWN_FLAGS_*, Linux
+ * v7.3-rc7; fs/xfs/libxfs/xfs_fs.h names them XFS_FSOP_GOING_FLAGS_*). */
 #define XFS_IOC_GOINGDOWN _IOR('X', 125, uint32_t)
 #define XFS_FSOP_GOING_FLAGS_DEFAULT 0x0
 #define XFS_FSOP_GOING_FLAGS_LOGFLUSH 0x1

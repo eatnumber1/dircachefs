@@ -15,8 +15,6 @@ cc_library(
     name = "xfs_shim",
     testonly = 1,
     hdrs = [
-        "shim/xfs/handle.h",
-        "shim/xfs/jdm.h",
         "shim/xfs/xfs.h",
         "shim/xfs/xqm.h",
     ],
@@ -40,18 +38,9 @@ cc_library(
     testonly = 1,
     srcs = ["no_leak_check.c"],
     alwayslink = True,
-)
-
-
-# The libhandle calls of src/t_immutable.c, which a FUSE file system never
-# reaches (shim/xfs/handle.h).
-cc_library(
-    name = "jdm_stub",
-    testonly = 1,
-    srcs = ["shim/jdm_stub.c"],
     visibility = ["//visibility:public"],
-    deps = [":xfs_shim"],
 )
+
 
 # The static libraries and headers of t_immutable (libacl, libattr) and of
 # dbtest (gdbm's ndbm), taken from the Debian -dev packages of
@@ -66,6 +55,7 @@ _DEV_INCLUDES = [
     "gdbm-ndbm.h",
     "ndbm.h",
     "sys/acl.h",
+    "uuid/uuid.h",
 ]
 
 _DEV_LIBS = [
@@ -86,6 +76,15 @@ genrule(
               h.rpartition("/")[0] or ".", h, h) for h in _DEV_INCLUDES]) +
           "mkdir -p $(@D)/dev/lib; " +
           "".join(["cp $$T/usr/lib/x86_64-linux-gnu/%s $(@D)/dev/lib/%s; " % (l, l) for l in _DEV_LIBS]),
+)
+
+# <uuid/uuid.h>, which xfsprogs' <xfs/linux.h> includes (libhandle's headers).
+cc_library(
+    name = "uuid_headers",
+    testonly = 1,
+    hdrs = ["dev/include/uuid/uuid.h"],
+    includes = ["dev/include"],
+    visibility = ["//visibility:public"],
 )
 
 [cc_import(

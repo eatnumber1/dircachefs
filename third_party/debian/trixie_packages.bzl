@@ -403,4 +403,5 @@ TRIXIE_XFSTESTS_BUILD = [
     "libattr1-dev",
     "libgdbm-compat-dev",
     "libgdbm-dev",
+    "uuid-dev",
 ]

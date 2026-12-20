@@ -70,7 +70,7 @@ const std::set<std::string> &NotNeededIn(const std::string &set) {
       {"trixie_xfstests_build",
        {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
         "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
-        "libgcc-s1", "linux-libc-dev", "rpcsvc-proto"}}};
+        "libgcc-s1", "linux-libc-dev", "rpcsvc-proto", "libuuid1"}}};
   static const std::set<std::string> kNone;
   auto found = kNotNeededIn.find(set);
   return found == kNotNeededIn.end() ? kNone : found->second;
@@ -96,9 +96,8 @@ std::set<std::string> QuotedNames(std::string_view text, size_t from) {
 Lists ListsIn(std::string_view text, std::string_view before,
               std::string_view after) {
   Lists lists;
-  for (std::string_view name :
-       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests",
-        "trixie_xfstests_build"}) {
+  for (std::string_view name : {"trixie_host", "trixie_guest", "trixie_python",
+                                "trixie_xfstests", "trixie_xfstests_build"}) {
     std::string marker = absl::StrCat(before, name, after);
     size_t at = text.find(marker);
     if (at == std::string_view::npos) continue;

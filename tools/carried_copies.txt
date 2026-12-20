@@ -25,9 +25,6 @@ test/qemu/cost_bpf.c | ours | - | - | -
 test/qemu/dynamic_fixture.c | ours | - | - | -
 third_party/snapraid/config.h | ours | - | - | -
 third_party/xfstests/no_leak_check.c | ours | - | - | -
-third_party/xfstests/shim/jdm_stub.c | ours | - | - | -
-third_party/xfstests/shim/xfs/handle.h | ours | - | - | -
-third_party/xfstests/shim/xfs/jdm.h | ours | - | - | -
 third_party/xfstests/shim/xfs/xfs.h | ours | - | - | -
 third_party/xfstests/shim/xfs/xqm.h | ours | - | - | -
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -

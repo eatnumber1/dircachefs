@@ -114,6 +114,7 @@ libudev1	systemd	257.13-1~deb13u1	257.13-1~deb13u1	trixie
 libunwind8	libunwind	1.8.1-0.1	1.8.1-0.1	trixie
 liburcu8t64	liburcu	0.15.2-2	0.15.2-2	trixie
 libuuid1	util-linux	2.41.5-0+deb13u1	2.41.5-0+deb13u1	trixie
+uuid-dev	util-linux	2.41.5-0+deb13u1	2.41.5-0+deb13u1	trixie
 libwrap0	tcp-wrappers	7.6.q-36	7.6.q-36	trixie
 libxml2	libxml2	2.12.7+dfsg+really2.9.14-2.1+deb13u3	2.12.7+dfsg+really2.9.14-2.1+deb13u3	trixie
 libxtables12	iptables	1.8.11-2	1.8.11-2	trixie

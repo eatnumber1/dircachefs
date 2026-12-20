@@ -422,7 +422,7 @@ in the test's `NotNeeded()`. rules_distroless's `:flat` of a set holds
 everything a listed package depends on (python3 included), so trees are made
 from the listed packages' `:data` alone.
 
-- `trixie_xfstests_build` (4): `libacl1-dev`, `libattr1-dev`, `libgdbm-dev`
+- `trixie_xfstests_build` (5): `libacl1-dev`, `libattr1-dev`, `uuid-dev`, `libgdbm-dev`
   and `libgdbm-compat-dev`: the static libraries and headers that link two
   xfstests programs (`//third_party/xfstests:dev_files`). `:trixie_xfstests_build_tree`
   is an input of those builds only; no image has it.
@@ -430,7 +430,7 @@ from the listed packages' `:data` alone.
 ### Locks and the SBOM
 
 `trixie_host.lock` (174 `.deb`s), `trixie_guest.lock` (64) and
-`trixie_xfstests.lock` (172) and `trixie_xfstests_build.lock` (17) list, as `debs.lock` does for the NFS rootfs,
+`trixie_xfstests.lock` (172) and `trixie_xfstests_build.lock` (19) list, as `debs.lock` does for the NFS rootfs,
 every `.deb` Bazel fetches for the set: the listed packages and everything
 `depends_on` reaches, python3 included (`scripts/lock_debs.sh
 MODULE.bazel.lock <set>`). `version_check_trixie_*_test` (`version_check.sh`,

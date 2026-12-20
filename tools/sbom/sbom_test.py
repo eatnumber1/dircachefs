@@ -96,6 +96,18 @@ class RealPins(unittest.TestCase):
         self.assertIn("pkg:github/nektos/act@0.2.89", purls)
         self.assertIn("pkg:github/tlaplus/tlaplus@1.7.4", purls)
 
+    def test_the_xfsprogs_archive_is_the_version_of_the_guests_xfsprogs(self):
+        # libhandle is built from the xfsprogs tarball of MODULE.bazel into
+        # t_immutable, which runs next to the guest's Debian xfsprogs: a
+        # snapshot bump that moves one must move the other.
+        archive = [c["version"] for c in components()
+                   if c["purl"].startswith("pkg:generic/xfsprogs@")]
+        self.assertEqual(1, len(archive), archive)
+        rows = [line.split("\t") for line in read("sources").splitlines()
+                if line.startswith("xfsprogs\t")]
+        self.assertEqual(1, len(rows), rows)
+        self.assertEqual(rows[0][3].split("-")[0], archive[0])
+
     def test_every_entry_says_whether_osv_can_match_it(self):
         for c in build()["testonly"]["components"]:
             props = {p["name"]: p["value"] for p in c["properties"] if p["name"] != "dcfs:pin"}

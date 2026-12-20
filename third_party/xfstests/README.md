@@ -41,14 +41,14 @@ What is here:
 - `shim/xfs/xfs.h` and `shim/xfs/xqm.h` (`//third_party/xfstests:xfs_shim`):
   our own stand-ins for xfsprogs' `<xfs/xfs.h>`, which `fsstress.c` and
   `fsx.c` need for the XFS ioctl structures, `xfsctl()` and `getopt_long`, and
-  `<xfs/xqm.h>`, which `src/feature.c` takes the quota flags from, and
-  `<xfs/handle.h>` and `<xfs/jdm.h>` with `jdm_stub.c`: the two libhandle
-  calls of `src/t_immutable.c`, which only an XFS file system reaches.
+  `<xfs/xqm.h>`, which `src/feature.c` takes the quota flags from.
 - `//third_party/xfstests:dev_files`: the static libraries (libacl, libattr,
   gdbm and its ndbm compatibility library) and headers that link
   `src/t_immutable` and `src/dbtest`, taken from the Debian -dev packages of
   the `trixie_xfstests_build` set (`third_party/debian`). The set has a tree
-  of its own, so none of it is in the guest image.
+  of its own, so none of it is in the guest image. `src/t_immutable` is built
+  against xfsprogs' own headers and libhandle, built from the pinned source
+  (`third_party/xfsprogs`), not the shim.
 
 ## The runtime (step 17.1)
 
