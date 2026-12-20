@@ -725,6 +725,43 @@ covering the code not yet converted.
    `Backing*` functions, `backing_syscalls_users` and its test, the rule
    texts of section 5, and `docs/style.md` 1.6b and 1.8.
 
+Done early (2026-12-20, branch `process-local-calls`): slice 6's
+"`clone_source`'s namespace files". `CloneSource`'s calls on the process's
+own mount namespace and `/proc` (the opens of `/proc/thread-self/ns/mnt`,
+`/`, `.` and `/proc/thread-self/fd`, the `readlinkat` of the fd link, the
+`MS_REC | MS_PRIVATE` mount of `/`, and the setns, chroot and fchdir back)
+are thin calls in `dcfs/clone_namespace.{h,cc}` (`InPrivateMountNamespace`),
+which `dcfs/clone_source.cc` calls with a body that holds the six calls that
+reach SOURCE and its clone as `Backing*`. Only the number of a descriptor
+crosses into the new file, as the name `body` gives to `read_link`.
+`thin_syscall_twin.query` exempts `dcfs/clone_namespace.cc` by file; that
+exemption is deleted when slice 3 types `CloneSource` (the file then has no
+twin to be exempt from, and the exemption is for the check's name test, not
+for the type). The red test was
+`CloneSourceTest.TheBackingSeesOnlySourceAndItsClone`; `clone_source_test`'s
+wraps of `BackingOpenat`, `BackingReadlinkat` and
+`BackingMount` became wraps of the thin `openat`, `readlinkat` and `mount`
+(the Backing ones of `BackingOpenat` and `BackingMount` now only record), and
+each is still hit by its fault-table rows. Slice 3 still has `CloneSource`'s
+parameter and result, `main.cc`'s SOURCE open and `HeldSourceMount`.
+
+Not backing, found by a sweep of shipped `Backing*` calls on 2026-12-20, in
+addition to section 1.1's table (each is slice 6's): `dcfs/fusectl.cc`
+(`BackingFstatat` of a connection's number in the daemon's own fusectl
+mount, new since this note was written), `dcfs/main.cc` (the cache files,
+`/dev/null`, the mountpoint), `dcfs/testonly/checking_observers.cc`
+(`/dev/console`), `bench/process.cc` (`/proc/sys/vm/drop_caches`) and
+`bench/dm_delay.cc` (`/dev/mapper`); `dcfs/device_id.cc` reaches the
+backing (a reopen through its `/proc` link) and stays.
+
+Also not backing, for slice 6's tests and tools group, as of the F1638
+range: `test/qemu/uml_guest.cc` (`//test/qemu:uml_guest`) calls
+`BackingOpenat` and `BackingRead` on `/dev/urandom` and `BackingUmount2`
+on the guest's own `/proc`. They are `Backing*` only because
+`thin_syscall_twin` forbids the thin calls (its golden's comment says
+so); they become thin `syscalls::` calls on a plain `FileDescriptor`,
+with the rest of that group.
+
 A slice that only changes types changes no behaviour, and its proof is
 that it compiles: the slice-1 assertions keep a raw call from
 compiling. Slices 3, 5 and 6 move calls into or out of the hooks, which

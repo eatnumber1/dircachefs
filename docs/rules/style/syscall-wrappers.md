@@ -53,8 +53,9 @@ enforces, in the build graph, that every backing-reaching syscall is made in
 `backing.cc` and its lower layers, which keeps the fault sweep and the trace
 recorder complete, since both hook `backing.cc`; `syscalls.h` is the thin
 layer, in which the calls that take a backing fd, file handle or name are
-reached only through their `Backing*` twins (the `thin_syscall_twin` check,
-1.6b);
+reached only through their `Backing*` twins (the `thin_syscall_twin` check;
+a call on the process's own namespace or `/proc` is thin, in a file the
+check exempts by name);
 `syscalls_process.h` exists so that `bench/` and the tools get wrappers
 without dcfs's libraries; and `syscalls_flock.h` is its own target so that
 `//tools:flock_users_test`'s golden list keeps every flock in production

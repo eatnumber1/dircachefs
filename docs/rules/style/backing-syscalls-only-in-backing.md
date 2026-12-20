@@ -19,9 +19,20 @@ the idle guarantees are reasoned about, and in the lower layers it is
 built from and that only it calls: `file_handle.cc` (`name_to_handle_at`,
 `statx`, `openat`, `open_by_handle_at`) and `device_id.cc` (`fstatfs`,
 `ioctl`); plus startup in `main.cc` (`openat` of `--source`, `fstat`).
-Process-local syscalls (resource limits, credentials, `/proc` reads, the
-cache database file, mount tables) may call the `syscalls::` wrappers
-directly from any file; `syscalls.h`'s by-path `open`, `mkdir`, `unlink`,
+What decides is what a call reaches, not its name: a call on a backing
+descriptor, file handle or name is a `Backing*` call, and a call on the
+process's own things (resource limits, credentials, `/proc`, its own mount
+namespace and the mount table, the cache database file, dcfs's own
+mounts) is a thin `syscalls::` call, which may be made from any file.
+That is the rule the descriptor type of
+`docs/plan/notes/backing-descriptor-type-2026-12-17.md` makes the compiler's
+(a `BackingFd` is accepted only by the backing overloads); until its slice 6
+the name check below covers the code not yet converted, and a file whose
+calls are all process-local is exempt from it by file, named in
+`tools/style_matchers/thin_syscall_twin.query` with its reason
+(`dcfs/clone_namespace.cc`: CloneSource's mount-namespace calls, which no
+backing descriptor enters). There is no helper that is an exception:
+`syscalls.h`'s by-path `open`, `mkdir`, `unlink`,
 `stat`, `symlink` and `readlink` are for dcfs's own files off the backing
 filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
 directory) and never take a backing name. The split is enforced by the
@@ -33,7 +44,8 @@ golden and a check: the backing functions are
 the former with `dcfs/backing_syscalls_users.txt` (a new dependent is a
 reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
 The thin functions that have a `Backing*` twin are called by nothing but
-their twins, which the `thin_syscall_twin` check enforces (1.6b), so the
+their twins, except in the files the query exempts and the sites of
+`tools/thin_syscall_twin_sites.txt` (the `thin_syscall_twin` check), so the
 list stays the set of targets that reach the backing filesystem. That is
 why the `Backing*` functions are a library of their own (section 1.5):
 the split makes the invariant a property of the build graph, which keeps

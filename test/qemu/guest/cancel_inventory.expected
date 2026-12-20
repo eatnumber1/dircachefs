@@ -60,7 +60,7 @@ asan | disk1-read | requests | 1308
 asan | disk1-read | bytes | 28683264
 asan | disk2-read | requests | 3218
 asan | disk2-read | bytes | 13170688
-asan | disk1-write | requests | 838
+asan | disk1-write | requests | 839
 asan | disk1-write | bytes | 95121408
 asan | disk1-flush | requests | 202
 asan | disk1-flush | bytes | 0
@@ -91,7 +91,7 @@ ubsan | disk1-read | requests | 1389
 ubsan | disk1-read | bytes | 28564480
 ubsan | disk2-read | requests | 3217
 ubsan | disk2-read | bytes | 13166592
-ubsan | disk1-write | requests | 857
+ubsan | disk1-write | requests | 856
 ubsan | disk1-write | bytes | 95023104
 ubsan | disk1-flush | requests | 202
 ubsan | disk1-flush | bytes | 0

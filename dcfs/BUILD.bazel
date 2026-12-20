@@ -2683,6 +2683,39 @@ wrapped_qemu_cc_test(
     ],
 )
 
+# The private mount namespace CloneSource works in (clone_namespace.h): the
+# process's own namespace and /proc, no backing descriptor.
+cc_library(
+    name = "clone_namespace",
+    visibility = ["//dcfs/testonly:__pkg__"],
+    srcs = ["clone_namespace.cc"],
+    hdrs = ["clone_namespace.h"],
+    deps = [
+      ":syscalls",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+qemu_cc_test(
+    name = "clone_namespace_test",
+    size = "small",
+    srcs = ["clone_namespace_test.cc"],
+    deps = [
+      ":clone_namespace",
+      ":status",
+      ":syscalls",
+      ":syscalls_process",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The clone of SOURCE's mount that dcfs reads the backing tree through
 # (clone_source.h): main's, and the unit tests' that read the source as main
 # does (dir_cache_fs_test).
@@ -2693,6 +2726,7 @@ cc_library(
     hdrs = ["clone_source.h"],
     deps = [
       ":backing_syscalls",
+      ":clone_namespace",
       ":status",
       ":syscalls",
       "@absl//absl/status",
@@ -2703,7 +2737,9 @@ cc_library(
 )
 
 # CloneSource when each of its calls fails, failed on demand by
-# their mangled names.
+# their mangled names: the opens, the link read and the remount at the thin
+# calls (the namespace's own and the backing's alike), the rest at the
+# Backing* names; BackingOpenat and BackingMount are also recorded.
 wrapped_qemu_cc_test(
     name = "clone_source_test",
     wrappers = "suite",
@@ -2720,10 +2756,14 @@ wrapped_qemu_cc_test(
       "traitsIcEEEE",
       "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
       "_11char_traitsIcEEEEj",
-      "_ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
-      "NS1_11char_traitsIcEEEEPcm",
+      "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
+      "11char_traitsIcEEEEij",
+      "_ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
+      "NS2_11char_traitsIcEEEEPcm",
       "_ZN4dcfs12BackingMountEPKcNSt3__117basic_string_viewIcNS2_11char_" +
       "traitsIcEEEES1_mPKv",
+      "_ZN4dcfs8syscalls5mountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
+      "traitsIcEEEES2_mPKv",
       "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [

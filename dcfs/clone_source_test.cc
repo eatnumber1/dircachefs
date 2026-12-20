@@ -83,17 +83,41 @@ WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
     "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
-  if (g_recording) g_backing_opens.emplace_back(path);
-  if (FailsNow("openat")) {
+  if (g_recording) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
             "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_vi"
             "ewIcNS1_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
     calls.Fired();
-    return Injected("openat");
+    g_backing_opens.emplace_back(path);
   }
   return RealOpenat(dirfd, path, flags, mode);
+}
+
+// The thin openat, which BackingOpenat and the namespace's own opens both
+// reach: every open of CloneSource fails here, in the order it makes them.
+absl::StatusOr<FileDescriptor>
+RealThinOpenat(DirFd, std::string_view, int, mode_t) asm(
+    "__real__ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor>
+WrapThinOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
+    "__wrap__ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor> WrapThinOpenat(DirFd dirfd,
+                                              std::string_view path, int flags,
+                                              mode_t mode) {
+  if (FailsNow("openat")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_vi"
+            "ewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("openat");
+  }
+  return RealThinOpenat(dirfd, path, flags, mode);
 }
 
 absl::StatusOr<struct stat> RealFstat(const FileDescriptor &) asm(
@@ -202,25 +226,25 @@ absl::StatusOr<FileDescriptor> WrapOpenTree(DirFd dirfd, std::string_view path,
   return RealOpenTree(dirfd, path, flags);
 }
 
-// BackingReadlinkat and BackingMount take char pointers;
+// The thin readlinkat and mount take char pointers;
 // their wrappers are declared with void pointers, which the ABI passes alike,
 // since no char * is written here (docs/style.md 1.2).
 absl::StatusOr<size_t>
 RealReadlinkat(DirFd, std::string_view, void *, size_t) asm(
-    "__real__ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_"
-    "string_viewIcNS1_11char_traitsIcEEEEPcm");
+    "__real__ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_"
+    "string_viewIcNS2_11char_traitsIcEEEEPcm");
 absl::StatusOr<size_t>
 WrapReadlinkat(DirFd dirfd, std::string_view path, void *buf, size_t size) asm(
-    "__wrap__ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_"
-    "string_viewIcNS1_11char_traitsIcEEEEPcm");
+    "__wrap__ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_"
+    "string_viewIcNS2_11char_traitsIcEEEEPcm");
 absl::StatusOr<size_t> WrapReadlinkat(DirFd dirfd, std::string_view path,
                                       void *buf, size_t size) {
   if (FailsNow("readlinkat")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_stri"
-            "ng_viewIcNS1_11char_traitsIcEEEEPcm"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_stri"
+            "ng_viewIcNS2_11char_traitsIcEEEEPcm"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("readlinkat");
   }
@@ -237,17 +261,39 @@ WrapMount(const void *source, std::string_view target, const void *fstype, uint6
     "viewIcNS2_11char_traitsIcEEEES1_mPKv");
 absl::Status WrapMount(const void *source, std::string_view target,
                        const void *fstype, uint64_t flags, const void *data) {
+  // Fired by any call, the test's own mount of /proc included.
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs12BackingMountEPKcNSt3__117basic_string_viewIcNS2_"
+          "11char_traitsIcEEEES1_mPKv"){WrapperScope::kScenario, ""};
+  calls.Fired();
   if (g_recording) ++g_backing_mounts;
+  return RealMount(source, target, fstype, flags, data);
+}
+
+// The thin mount, which the remount of "/" reaches and BackingMount does.
+absl::Status
+RealThinMount(const void *, std::string_view, const void *, uint64_t, const void *) asm(
+    "__real__ZN4dcfs8syscalls5mountEPKcNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEES2_mPKv");
+absl::Status
+WrapThinMount(const void *source, std::string_view target, const void *fstype, uint64_t flags, const void *data) asm(
+    "__wrap__ZN4dcfs8syscalls5mountEPKcNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEES2_mPKv");
+absl::Status WrapThinMount(const void *source, std::string_view target,
+                           const void *fstype, uint64_t flags,
+                           const void *data) {
   if (FailsNow("mount")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12BackingMountEPKcNSt3__117basic_string_viewIcNS2_"
-            "11char_traitsIcEEEES1_mPKv"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs8syscalls5mountEPKcNSt3__117basic_string_viewIcNS3_"
+            "11char_traitsIcEEEES2_mPKv"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("mount");
   }
-  return RealMount(source, target, fstype, flags, data);
+  return RealThinMount(source, target, fstype, flags, data);
 }
 
 absl::StatusOr<struct statvfs> RealFstatvfs(const FileDescriptor &) asm(
