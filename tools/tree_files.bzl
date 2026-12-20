@@ -54,6 +54,7 @@ TREE_PACKAGES = [
     "third_party/tlaplus",
     "third_party/toolchains_llvm",
     "third_party/xfstests",
+    "third_party/xfsprogs",
     "tools",
     "tools/agents",
     "tools/badges",

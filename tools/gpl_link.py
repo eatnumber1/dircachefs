@@ -36,6 +36,9 @@ import re
 # them fine.
 # LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
 # LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
+# LGPL-2.0-or-later is libattr's static library, linked only into the
+# testonly xfstests helper t_immutable (docs/licenses.md): linkable like
+# LGPL-2.0-only, of which it grants every later version too.
 ALLOWED = frozenset((
     "PolyForm-Noncommercial-1.0.0",
     "MIT",
@@ -46,6 +49,7 @@ ALLOWED = frozenset((
     # blessing is public domain, as docs/licenses.md reads SQLite.
     "blessing",
     "LGPL-2.0-only",
+    "LGPL-2.0-or-later",
     "LGPL-2.1-only",
     "LGPL-2.1-or-later",
 ))
