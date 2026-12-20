@@ -19,6 +19,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -668,6 +669,209 @@ TEST(FuseWireDecodeTest, ANarrowCopyIsClampedAndAWideOneIsNot) {
   CopyFileRangeRequest wide = DecodeAs<CopyFileRangeRequest>(wide_message);
   EXPECT_EQ(wide.length, kLarge);
   EXPECT_EQ(wide.width, CopyWidth::kWide);
+}
+
+// ---- Refusals, opcode by opcode ----
+
+// The protocol minor dcfs requires is 41 (Linux 6.12), and from there on the
+// kernel sends every opcode header at its full size: its size cuts by minor
+// are all below it (fs/fuse/dev.c:fuse_prepare_request's `minor < 4`, `< 9`
+// and `< 12`, fs/fuse/file.c:fuse_write_args_fill's `< 9`, fs/fuse/dev.c:
+// fuse_read_forget's `< 16`, Linux v7.3-rc7 and v6.12). The one short form
+// left is SETXATTR's, which depends on the flag FUSE_SETXATTR_EXT that dcfs
+// never grants (fs/fuse/xattr.c:fuse_setxattr), so the decoder takes no
+// other.
+
+// An opcode whose arguments are one struct and nothing else.
+struct Fixed {
+  Fixed(uint32_t opcode_in, std::string args_in)
+      : opcode(opcode_in), args(std::move(args_in)) {}
+  uint32_t opcode;
+  std::string args;
+};
+
+std::vector<Fixed> FixedRequests() {
+  return {
+      {FUSE_FORGET, Raw(fuse_forget_in{})},
+      {FUSE_INTERRUPT, Raw(fuse_interrupt_in{})},
+      {FUSE_GETATTR, Raw(fuse_getattr_in{})},
+      {FUSE_SETATTR, Raw(fuse_setattr_in{})},
+      {FUSE_ACCESS, Raw(fuse_access_in{})},
+      {FUSE_OPEN, Raw(fuse_open_in{})},
+      {FUSE_OPENDIR, Raw(fuse_open_in{})},
+      {FUSE_READ, Raw(fuse_read_in{})},
+      {FUSE_READDIR, Raw(fuse_read_in{})},
+      {FUSE_READDIRPLUS, Raw(fuse_read_in{})},
+      {FUSE_WRITE, Raw(fuse_write_in{})},
+      {FUSE_RELEASE, Raw(fuse_release_in{})},
+      {FUSE_RELEASEDIR, Raw(fuse_release_in{})},
+      {FUSE_FSYNC, Raw(fuse_fsync_in{})},
+      {FUSE_FSYNCDIR, Raw(fuse_fsync_in{})},
+      {FUSE_FLUSH, Raw(fuse_flush_in{})},
+      {FUSE_IOCTL, Raw(fuse_ioctl_in{})},
+      {FUSE_FALLOCATE, Raw(fuse_fallocate_in{})},
+      {FUSE_LSEEK, Raw(fuse_lseek_in{})},
+      {FUSE_COPY_FILE_RANGE, Raw(fuse_copy_file_range_in{})},
+      {FUSE_COPY_FILE_RANGE_64, Raw(fuse_copy_file_range_in{})},
+      {FUSE_LISTXATTR, Raw(fuse_getxattr_in{})},
+      {FUSE_BATCH_FORGET, Raw(fuse_batch_forget_in{})},
+  };
+}
+
+TEST(FuseWireDecodeTest, EveryFixedRequestIsAcceptedWhole) {
+  for (const Fixed &request : FixedRequests()) {
+    SCOPED_TRACE(request.opcode);
+    std::string message = Message(request.opcode, request.args);
+    absl::StatusOr<DecodedRequest> decoded = Decode(message);
+    EXPECT_THAT(decoded, IsOk());
+    if (decoded.ok()) {
+      EXPECT_FALSE(std::holds_alternative<UnsupportedRequest>(decoded->body));
+    }
+  }
+}
+
+TEST(FuseWireDecodeTest, EveryOpcodeHeaderCutShortOrGrownIsRefused) {
+  for (const Fixed &request : FixedRequests()) {
+    SCOPED_TRACE(request.opcode);
+    ExpectRefused(Message(request.opcode,
+                          request.args.substr(0, request.args.size() - 1)));
+    ExpectRefused(Message(request.opcode, request.args + "x"));
+    ExpectRefused(Message(request.opcode, ""));
+  }
+}
+
+// An opcode whose arguments are an opcode header (maybe empty), then `names`
+// names.
+struct Named {
+  Named(uint32_t opcode_in, std::string header_in, int names_in)
+      : opcode(opcode_in), header(std::move(header_in)), names(names_in) {}
+  uint32_t opcode;
+  std::string header;
+  int names;
+};
+
+std::vector<Named> NamedRequests() {
+  return {
+      {FUSE_LOOKUP, "", 1},
+      {FUSE_UNLINK, "", 1},
+      {FUSE_RMDIR, "", 1},
+      {FUSE_REMOVEXATTR, "", 1},
+      {FUSE_SYMLINK, "", 2},
+      {FUSE_MKNOD, Raw(fuse_mknod_in{}), 1},
+      {FUSE_MKDIR, Raw(fuse_mkdir_in{}), 1},
+      {FUSE_RENAME, Raw(fuse_rename_in{}), 2},
+      {FUSE_RENAME2, Raw(fuse_rename2_in{}), 2},
+      {FUSE_LINK, Raw(fuse_link_in{}), 1},
+      {FUSE_CREATE, Raw(fuse_create_in{}), 1},
+      {FUSE_TMPFILE, Raw(fuse_create_in{}), 1},
+      {FUSE_GETXATTR, Raw(fuse_getxattr_in{}), 1},
+  };
+}
+
+std::string Names(int count) {
+  std::string names;
+  for (int i = 0; i < count; ++i) names += Name("n");
+  return names;
+}
+
+TEST(FuseWireDecodeTest, EveryNamedRequestTakesExactlyItsNames) {
+  for (const Named &request : NamedRequests()) {
+    SCOPED_TRACE(request.opcode);
+    std::string whole = request.header + Names(request.names);
+    std::string whole_message = Message(request.opcode, whole);
+    EXPECT_THAT(Decode(whole_message), IsOk());
+    // One name too many, one too few, and the last without its NUL.
+    ExpectRefused(Message(request.opcode, whole + Name("n")));
+    ExpectRefused(
+        Message(request.opcode, request.header + Names(request.names - 1)));
+    ExpectRefused(Message(request.opcode, whole.substr(0, whole.size() - 1)));
+    // The opcode header cut short, with no name after it.
+    if (!request.header.empty()) {
+      ExpectRefused(Message(
+          request.opcode, request.header.substr(0, request.header.size() - 1)));
+    }
+  }
+}
+
+TEST(FuseWireDecodeTest, ABatchForgetOfNoForgetsIsEmpty) {
+  fuse_batch_forget_in batch = {.count = 0};
+  std::string message = Message(FUSE_BATCH_FORGET, Raw(batch));
+  EXPECT_TRUE(DecodeAs<BatchForgetRequest>(message).forgets.empty());
+}
+
+TEST(FuseWireDecodeTest, ALengthThatOverrunsTheMessageIsRefused) {
+  fuse_forget_one one = {.nodeid = kNode, .nlookup = kNlookup};
+  fuse_batch_forget_in batch = {.count = std::numeric_limits<uint32_t>::max()};
+  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one)));
+  ExpectRefused(Message(FUSE_BATCH_FORGET, Raw(batch)));
+  // A half forget at the end of the array.
+  batch.count = 1;
+  ExpectRefused(
+      Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one) + std::string(1, 'x')));
+
+  fuse_write_in write = {.size = std::numeric_limits<uint32_t>::max()};
+  ExpectRefused(Message(FUSE_WRITE, Raw(write) + std::string(kData)));
+  fuse_ioctl_in ioctl = {.in_size = std::numeric_limits<uint32_t>::max()};
+  ExpectRefused(Message(FUSE_IOCTL, Raw(ioctl) + std::string(kData)));
+  fuse_setxattr_in setxattr = {.size = std::numeric_limits<uint32_t>::max()};
+  std::string header = Raw(setxattr).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE);
+  ExpectRefused(
+      Message(FUSE_SETXATTR, header + Name("user.v") + std::string(kData)));
+}
+
+TEST(FuseWireDecodeTest, AnIoctlWithNoInputHasNoData) {
+  fuse_ioctl_in ioctl = {.fh = kFh,
+                         .flags = 0,
+                         .cmd = kIoctlCmd,
+                         .arg = kIoctlArg,
+                         .in_size = 0,
+                         .out_size = kIoctlOutSize};
+  std::string message = Message(FUSE_IOCTL, Raw(ioctl));
+  FuseIoctlRequest request = DecodeAs<FuseIoctlRequest>(message);
+  EXPECT_EQ(request.cmd, kIoctlCmd);
+  EXPECT_TRUE(request.in.empty());
+  EXPECT_EQ(request.out_size, kIoctlOutSize);
+  // Data the header does not announce.
+  ExpectRefused(Message(FUSE_IOCTL, Raw(ioctl) + std::string(kData)));
+}
+
+TEST(FuseWireDecodeTest, ASetxattrWithNoValueHasNoData) {
+  fuse_setxattr_in in = {.size = 0, .flags = kXattrFlags};
+  std::string header = Raw(in).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE);
+  std::string message = Message(FUSE_SETXATTR, header + Name("user.e"));
+  SetxattrRequest request = DecodeAs<SetxattrRequest>(message);
+  EXPECT_EQ(request.name, "user.e");
+  EXPECT_TRUE(request.value.empty());
+}
+
+// The kernel sends the longer fuse_setxattr_in only where the INIT reply
+// granted FUSE_SETXATTR_EXT, which dcfs never does; if one came, its
+// setxattr_flags and padding would sit where the name starts, and the sizes
+// would not add up.
+TEST(FuseWireDecodeTest, TheGrantedLongSetxattrHeaderIsRefused) {
+  fuse_setxattr_in in = {.size = static_cast<uint32_t>(kData.size()),
+                         .flags = kXattrFlags,
+                         .setxattr_flags = 1};
+  ExpectRefused(
+      Message(FUSE_SETXATTR, Raw(in) + Name("user.v") + std::string(kData)));
+  // And a header cut short of even the short form.
+  ExpectRefused(Message(FUSE_SETXATTR,
+                        Raw(in).substr(0, FUSE_COMPAT_SETXATTR_IN_SIZE - 1)));
+}
+
+TEST(FuseWireDecodeTest, ANegativeCopyOrSeekOffsetIsNegative) {
+  fuse_lseek_in lseek = {.fh = kFh,
+                         .offset = static_cast<uint64_t>(int64_t{-1}),
+                         .whence = kWhence};
+  std::string lseek_message = Message(FUSE_LSEEK, Raw(lseek));
+  EXPECT_EQ(DecodeAs<LseekRequest>(lseek_message).offset, -1);
+  fuse_copy_file_range_in copy = {.off_in = static_cast<uint64_t>(int64_t{-1}),
+                                  .off_out = static_cast<uint64_t>(int64_t{-2}),
+                                  .len = 1};
+  std::string copy_message = Message(FUSE_COPY_FILE_RANGE, Raw(copy));
+  CopyFileRangeRequest request = DecodeAs<CopyFileRangeRequest>(copy_message);
+  EXPECT_EQ(request.off_in, -1);
+  EXPECT_EQ(request.off_out, -2);
 }
 
 // ---- Timeouts and errors ----
