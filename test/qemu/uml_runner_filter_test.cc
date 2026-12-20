@@ -86,6 +86,8 @@ class UmlRunnerFilterTest : public testing::Test {
     if (!filter.empty()) {
       environment.emplace_back("TESTBRIDGE_TEST_ONLY", std::string(filter));
     }
+    environment.insert(environment.end(), extra_environment_.begin(),
+                       extra_environment_.end());
     absl::StatusOr<SpawnResult> result =
         Spawn(runner, argv, {.environment = environment});
     if (!result.ok()) {
@@ -109,6 +111,8 @@ class UmlRunnerFilterTest : public testing::Test {
   }
 
   std::string work_;
+  // More variables for the runner, which a test sets before Run.
+  std::vector<std::pair<std::string, std::string>> extra_environment_;
 };
 
 TEST_F(UmlRunnerFilterTest, ATestFilterIsOnTheGuestsKernelLine) {
@@ -138,6 +142,49 @@ TEST_F(UmlRunnerFilterTest, ATestFilterTheKernelLineCannotCarryIsRefused) {
   EXPECT_TRUE(absl::StrContains(outcome.output, "--test_filter"))
       << outcome.output;
   EXPECT_EQ(KernelArguments(), "") << "the kernel was started";
+}
+
+// A guest that found its own deadlock (guest/deadlock.h) ends before its MEM
+// and exit lines: the verdict says what the deadlock is, and the test that
+// meant to deadlock (DCFS_EXPECT_DEADLOCK) passes on it, and on nothing else.
+constexpr std::string_view kDeadlockSerial =
+    "UML-GUEST-INIT\n"
+    "DCFS-DEADLOCK: every task of the test waits with no timeout and nothing "
+    "is in flight\n"
+    "DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll with timeout -1\n"
+    "TEST-FAILED\n";
+
+TEST_F(UmlRunnerFilterTest, ADeadlockTheGuestFoundFailsTheRunWithItsWords) {
+  ASSERT_TRUE(WriteStringToFile(Path("serial"), kDeadlockSerial).ok());
+  Outcome outcome = Run("");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(
+      outcome.output,
+      "== RESULT: FAIL (deadlock: every task of the test waits with no "
+      "timeout and nothing is in flight (no disk request, no FUSE request, "
+      "no timer), so nothing can wake one: mount.dcfs (pid 88, poll with "
+      "timeout -1); a test that has to wait for ever on purpose ends by an "
+      "event of its own, not by being left waiting) =="))
+      << outcome.output;
+}
+
+TEST_F(UmlRunnerFilterTest, ADeadlockTheTestMeantPasses) {
+  ASSERT_TRUE(WriteStringToFile(Path("serial"), kDeadlockSerial).ok());
+  extra_environment_.emplace_back("DCFS_EXPECT_DEADLOCK", "1");
+  Outcome outcome = Run("");
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(outcome.output, "== RESULT: PASS =="))
+      << outcome.output;
+  EXPECT_TRUE(absl::StrContains(outcome.output,
+                                "the deadlock was expected: the test passes "
+                                "(DCFS_EXPECT_DEADLOCK)"))
+      << outcome.output;
+}
+
+TEST_F(UmlRunnerFilterTest, AnyOtherFailureIsNotMeant) {
+  ASSERT_TRUE(WriteStringToFile(Path("serial"), "UML-GUEST-INIT\n").ok());
+  extra_environment_.emplace_back("DCFS_EXPECT_DEADLOCK", "1");
+  EXPECT_EQ(Run("").exit_code, 1);
 }
 
 }  // namespace

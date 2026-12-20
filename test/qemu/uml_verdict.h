@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
 
@@ -366,6 +367,11 @@ class UmlVerdict {
   // them over all the boots.
   const SkipReport &Skips() const { return skips_; }
 
+  // The deadlock the guest found (guest/deadlock.h): the tasks of the lines
+  // after its header, empty for none. FailureReason says it before anything
+  // else but a restart or the memory.
+  const std::vector<DeadlockedTask> &Deadlock() const { return deadlock_; }
+
   // The first "LLVM Profile Error" line, "" for none: a coverage profile the
   // guest could not write (its root tmpfs full), which fails a coverage run.
   const std::string &LostProfile() const { return lost_profile_; }
@@ -406,6 +412,8 @@ class UmlVerdict {
   void FeedRunLine(std::string_view line);
   // The part of Feed that only Skips reads.
   void FeedSkipLine(std::string_view line);
+  // The part of Feed that only Deadlock reads.
+  void FeedDeadlockLine(std::string_view line);
   // The part of Feed that only the COST check reads.
   void FeedCostLine(std::string_view line);
   // The part of Feed that only LostProfile reads.
@@ -420,6 +428,8 @@ class UmlVerdict {
   std::string memory_gap_;
   std::string first_gtest_failure_;
   bool armed_ = false;
+  std::vector<DeadlockedTask> deadlock_;
+  bool in_deadlock_ = false;
   std::vector<std::string> time_log_;
   SkipReport skips_;
   bool saw_run_ = false;

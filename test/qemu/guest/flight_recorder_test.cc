@@ -12,18 +12,25 @@
 #include <fcntl.h>
 #include <sched.h>
 
+#include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/deadlock.h"
+#include "test/qemu/guest/mem_sampler.h"
 #include "test/qemu/guest/tracefs.h"
 
 namespace dcfs {
@@ -53,6 +60,21 @@ TEST(FlightRecorderTest, MarkersOfEveryCpuAreWrittenWhileTheRecorderRuns) {
   for (int cpu = 0; cpu < kFlightMarkerCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu), IsOk());
   }
+}
+
+// The detector knows the daemon by the pid and the start time its file holds
+// (guest/deadlock.h): the real daemon's pair proves it.
+TEST(FlightRecorderTest, TheDaemonRecordsItsPidAndStartTime) {
+  absl::StatusOr<std::string> text = ReadFileToString(kFlightRecorderPidFile);
+  ASSERT_THAT(text, IsOk());
+  std::vector<std::string_view> words =
+      absl::StrSplit(*text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  ASSERT_EQ(words.size(), 2u) << *text;
+  int64_t pid = 0;
+  ASSERT_TRUE(absl::SimpleAtoi(words[0], &pid));
+  EXPECT_EQ(StartTime("/proc", words[0]), words[1]);
+  constexpr int64_t kNotTheDaemon = 1;
+  EXPECT_THAT(HarnessTgids(kNotTheDaemon), ::testing::Contains(pid));
 }
 
 }  // namespace

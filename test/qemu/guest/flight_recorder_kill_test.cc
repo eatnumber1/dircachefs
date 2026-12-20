@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 
 #include <cstdio>
+#include <ctime>
 #include <string>
 
 #include "absl/status/status.h"
@@ -33,6 +34,10 @@
 
 namespace dcfs {
 namespace {
+
+// How long the test waits for the host's kill (a bound on nothing: it ends
+// the wait that would otherwise be an untimed one).
+constexpr time_t kWaitForTheKillSeconds = 600;
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
@@ -99,10 +104,13 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   }
   ASSERT_GT(absl::PrintF("%s\n", kFlightKillMarker), 0);
   ASSERT_EQ(std::fflush(stdout), 0);
-  // The host kills QEMU now; a pause that returns would be a pass.
-  while (true) {
-    syscalls::pause().IgnoreError();
-  }
+  // The host kills QEMU now. The wait has a timeout: the host is a waker the
+  // guest's deadlock detector (guest/deadlock.h) cannot see, so a wait with
+  // none would be called a deadlock two looks later, before a slow host's
+  // kill. A sleep that ends is no pass: the test fails then.
+  syscalls::nanosleep({.tv_sec = kWaitForTheKillSeconds, .tv_nsec = 0})
+      .IgnoreError();
+  FAIL() << "QEMU was not killed";
 }
 
 }  // namespace

@@ -147,22 +147,6 @@ std::vector<std::string> Pids(std::string_view proc) {
   return pids;
 }
 
-// The start time of the process `pid` (field 22 of its stat, in clock ticks
-// since boot; proc_pid_stat(5)): empty if it cannot be read. The command name
-// (field 2) may hold spaces and parentheses, so the fields are counted from
-// the last ')'.
-std::string StartTime(std::string_view proc, const std::string &pid) {
-  std::string stat = ReadFile(absl::StrCat(proc, "/", pid, "/stat"));
-  size_t close = stat.rfind(')');
-  if (close == std::string::npos) return "";
-  // Fields 3 and on follow the name, so field 22 is the 20th of them.
-  std::vector<std::string_view> fields =
-      absl::StrSplit(std::string_view(stat).substr(close + 1),
-                     absl::ByAsciiWhitespace(), absl::SkipEmpty());
-  if (fields.size() < kStartTimeAfterName) return "";
-  return std::string(fields[kStartTimeAfterName - 1]);
-}
-
 // Whether `path` is one of the files dcfs's daemon is run from.
 bool IsDcfsProgram(std::string_view path) {
   std::string_view last = path.substr(path.rfind('/') + 1);
@@ -284,6 +268,22 @@ bool WriteFully(const FileDescriptor &fd, std::string_view data) {
 }
 
 }  // namespace
+
+// The start time of the process `pid` (field 22 of its stat, in clock ticks
+// since boot; proc_pid_stat(5)): empty if it cannot be read. The command name
+// (field 2) may hold spaces and parentheses, so the fields are counted from
+// the last ')'.
+std::string StartTime(std::string_view proc, std::string_view pid) {
+  std::string stat = ReadFile(absl::StrCat(proc, "/", pid, "/stat"));
+  size_t close = stat.rfind(')');
+  if (close == std::string::npos) return "";
+  // Fields 3 and on follow the name, so field 22 is the 20th of them.
+  std::vector<std::string_view> fields =
+      absl::StrSplit(std::string_view(stat).substr(close + 1),
+                     absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  if (fields.size() < kStartTimeAfterName) return "";
+  return std::string(fields[kStartTimeAfterName - 1]);
+}
 
 void Sample(std::string_view proc, int64_t ramdisks_kib,
             MemPeaks *absl_nonnull peaks) {
@@ -457,6 +457,7 @@ SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {
   }
   if (args.size() > 1 + flags.count && args[1 + flags.count] == "--slow") {
     flags.period = kSlowPeriod;
+    flags.slow = true;
     ++flags.count;
   }
   return flags;

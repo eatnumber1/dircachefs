@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,8 +36,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
@@ -50,6 +49,7 @@
 #include "dcfs/testonly/files.h"
 #include "test/qemu/guest/flight_channel_sender.h"
 #include "test/qemu/guest/flight_reader.h"
+#include "test/qemu/guest/mem_sampler.h"
 #include "test/qemu/guest/tracefs.h"
 #include "tools/testutil.h"
 
@@ -162,8 +162,11 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
     pipes.push_back(std::move(pipe));
   }
 
+  // The pid and the start time: the deadlock detector knows the daemon by the
+  // pair (guest/deadlock.h, HarnessTgids), as the file outlives it.
   RETURN_IF_ERROR(WriteNewFile(kFlightRecorderPidFile,
-                               absl::StrCat(syscalls::getpid(), "\n")));
+                               absl::StrCat(syscalls::getpid(), "\n",
+                                            StartTime("/proc", "self"), "\n")));
   RETURN_IF_ERROR(ready.Close());
 
   FlightDrainStats stats;
@@ -259,14 +262,15 @@ absl::Status StopRecorder() {
   if (!text.ok()) {
     return absl::IsNotFound(text.status()) ? absl::OkStatus() : text.status();
   }
-  int pid = 0;
-  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(*text), &pid)) {
+  std::optional<int> recorded = RecordedPid(*text);
+  if (!recorded.has_value()) {
     return absl::InvalidArgumentError(
         absl::StrCat(kFlightRecorderPidFile, " holds \"", *text, "\""));
   }
   // The pidfd polls readable once the process has exited (pidfd_open(2)), and
   // a process that is gone before the open (it failed after its setup) has
   // nothing to wait for.
+  int pid = *recorded;
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(pid);
   if (!pidfd.ok()) {
     return StatusToErrno(pidfd.status()) == ESRCH ? absl::OkStatus()
@@ -284,8 +288,8 @@ absl::Status FlushRecorder() {
   if (!text.ok()) {
     return absl::IsNotFound(text.status()) ? absl::OkStatus() : text.status();
   }
-  int pid = 0;
-  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(*text), &pid)) {
+  std::optional<int> recorded = RecordedPid(*text);
+  if (!recorded.has_value()) {
     return absl::InvalidArgumentError(
         absl::StrCat(kFlightRecorderPidFile, " holds \"", *text, "\""));
   }
@@ -295,6 +299,7 @@ absl::Status FlushRecorder() {
   sigaddset(&answer, SIGUSR2);
   RETURN_IF_ERROR(syscalls::pthread_sigmask(SIG_BLOCK, answer));
   ASSIGN_OR_RETURN(FileDescriptor reply, syscalls::signalfd(answer));
+  int pid = *recorded;
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(pid);
   if (!pidfd.ok()) {
     return StatusToErrno(pidfd.status()) == ESRCH ? absl::OkStatus()

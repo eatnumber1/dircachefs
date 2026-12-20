@@ -62,6 +62,7 @@ void Sample(std::string_view proc, int64_t ramdisks_kib,
 // faster sampler would keep ticking. `count` is how many there were.
 struct SamplerFlags {
   bool announce = false;
+  bool slow = false;  // --slow
   absl::Duration period;
   int count = 0;
 };
@@ -89,6 +90,12 @@ struct Activity {
 
 // The counts under `proc` now; a file that cannot be read counts nothing.
 Activity ReadActivity(std::string_view proc);
+
+// The start time of the process `pid` (field 22 of its stat, clock ticks since
+// boot; proc_pid_stat(5)), "" if unreadable: a pid and a start time name one
+// process for the whole boot. The fields are counted from the last ')', as
+// the command name may hold spaces and parentheses.
+std::string StartTime(std::string_view proc, std::string_view pid);
 
 // The ACTIVITY line, with its newline: at `up` (as /proc/uptime has it) what
 // the guest did since `before`. A device that went away meanwhile (a loop

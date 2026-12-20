@@ -88,5 +88,5 @@ coverage | disk2-write | requests | 1361
 coverage | disk2-write | bytes | 200531968
 coverage | disk2-flush | requests | 53
 coverage | disk2-flush | bytes | 0
-coverage | clock-at-end | ns | 1700000008592046523
+coverage | clock-at-end | ns | 1700000008593095099
 coverage | rng-at-end | hash | 4364862600064332011

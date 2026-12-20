@@ -384,6 +384,34 @@ TEST(UmlVerdictOrderTest, OutOfMemoryComesBeforeAMissingMemLine) {
       HasSubstr("out of memory"));
 }
 
+// The guest that found its own deadlock (guest/deadlock.h) ends itself before
+// its MEM line and exit line: its words are the reason, whole.
+TEST(UmlVerdictTest, ADeadlockTheGuestFoundIsTheReason) {
+  constexpr std::string_view kDeadlock =
+      "UML-GUEST-INIT\n"
+      "DCFS-DEADLOCK: every task of the test waits with no timeout and "
+      "nothing is in flight\n"
+      "DCFS-DEADLOCK-TASK pid=72 name=sh waits=rt_sigsuspend\n"
+      "DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll with timeout -1\n"
+      "TEST-FAILED\n"
+      "DCFS-DEADLOCK-STACK pid=88 name=mount.dcfs\n";
+  EXPECT_EQ(Reason(kDeadlock),
+            "deadlock: every task of the test waits with no timeout and "
+            "nothing is in flight (no disk request, no FUSE request, no "
+            "timer), so nothing can wake one: sh (pid 72, rt_sigsuspend), "
+            "mount.dcfs (pid 88, poll with timeout -1); a test that has to "
+            "wait for ever on purpose ends by an event of its own, not by "
+            "being left waiting");
+  EXPECT_EQ(Reason(kDeadlock, kExitedZero, true, UmlMode::kShell),
+            Reason(kDeadlock));
+  // A header with no task line is no verdict.
+  EXPECT_THAT(Reason(absl::StrCat("UML-GUEST-INIT\n",
+                                  "DCFS-DEADLOCK: every task of the test "
+                                  "waits with no timeout and nothing is in "
+                                  "flight\nTEST-FAILED\n")),
+              HasSubstr("no MEM line"));
+}
+
 TEST(UmlVerdictOrderTest, AMissingMemLineComesBeforeAKernelFailure) {
   EXPECT_THAT(Reason(absl::StrCat("UML-GUEST-INIT\n", kKernelBug,
                                   "DCFS-TEST-EXIT=1\n")),

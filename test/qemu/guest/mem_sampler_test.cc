@@ -450,9 +450,12 @@ TEST_F(MemSamplerTest, SlowIsOneSampleASecond) {
             absl::Milliseconds(100));
   EXPECT_EQ(ParseFlags({"mem_sampler", "--slow", "OUT", "0"}).period,
             absl::Seconds(1));
+  EXPECT_FALSE(ParseFlags({"mem_sampler", "OUT", "0"}).slow);
+  EXPECT_TRUE(ParseFlags({"mem_sampler", "--slow", "OUT", "0"}).slow);
   SamplerFlags both =
       ParseFlags({"mem_sampler", "--announce", "--slow", "OUT", "0"});
   EXPECT_TRUE(both.announce);
+  EXPECT_TRUE(both.slow);
   EXPECT_EQ(both.period, absl::Seconds(1));
   EXPECT_EQ(both.count, 2);
   ExpectsAnAnnouncedFirstLine({"--announce", "--slow"});

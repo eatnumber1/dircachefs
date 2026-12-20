@@ -81,7 +81,9 @@ void NoteHang(std::string_view timed_out);
 // task's. Returns the lines of the part cut off that run-qemu.sh must still
 // see (a lost coverage profile, "LLVM Profile Error"), to put back at the end.
 // Nothing is cut, and nothing returned, for a run with no such note (kill
-// mode's watchdog, a run that did not time out) or a log shorter than it.
+// mode's watchdog, a run that did not time out) or a log shorter than it, but
+// for a log with a guest's deadlock verdict (deadlock_verdict.h): that is cut
+// after TEST-FAILED, where the guest's own dump of the tasks begins.
 absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
     std::string_view timed_out, std::string_view log);
 

@@ -47,6 +47,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
@@ -119,6 +120,8 @@ std::string ErrnoText(int code) {
 }
 
 struct Options {
+  // DCFS_EXPECT_DEADLOCK: the test deadlocks on purpose (guest/deadlock.h).
+  bool expect_deadlock = false;
   std::string mke2fs, mke2fs_conf, mkfs_xfs, mkfs_btrfs;
   // A comma-joined list of words (xfs_mkfs_options.bzl), which the guest gets
   // as dcfs_xfs_mkfs= of its command line.
@@ -1067,6 +1070,20 @@ std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
                          : problem;
 }
 
+// The end of a run whose boot failed with `reason`: the verdict, and the exit
+// status. The deadlock the test meant (DCFS_EXPECT_DEADLOCK) is no failure: the
+// guest found it, as run-qemu.sh's verdict does, and the run passes.
+int EndOfFailedBoot(const Options &options, const std::string &reason) {
+  if (options.expect_deadlock && absl::StartsWith(reason, "deadlock: ")) {
+    std::printf(
+        "uml_runner: the deadlock was expected: the test passes "
+        "(DCFS_EXPECT_DEADLOCK)\n== RESULT: PASS ==\n");
+    return 0;
+  }
+  std::printf("== RESULT: FAIL (%s) ==\n", reason.c_str());
+  return 1;
+}
+
 // Boots the guest `options.boot_count` times and prints the verdict; the
 // process's exit status. One boot runs in `work`; several each in a directory
 // of their own under it, so that no boot sees another's disk or sockets. The
@@ -1092,10 +1109,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
                 cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
                 &time_logs.back(), &requests.back(), &cut, &skips);
     if (!reason.has_value()) return 2;
-    if (!reason->empty()) {
-      std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
-      return 1;
-    }
+    if (!reason->empty()) return EndOfFailedBoot(options, *reason);
     cuts.push_back(cut);
     cut_directory = directory;
   }
@@ -1166,6 +1180,7 @@ int main(int argc, char **argv, char **envp) {
   }
   options.filter_word = *filter_word;
   if (!SetLimit(&options, get("TEST_TIMEOUT").value_or(""))) return 2;
+  options.expect_deadlock = get("DCFS_EXPECT_DEADLOCK").has_value();
   options.coverage_dir = get("COVERAGE_DIR").value_or("");
   options.coverage_name = get("TEST_TARGET").value_or("test");
 

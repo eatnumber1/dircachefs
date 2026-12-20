@@ -413,11 +413,13 @@ qemu_cc_test(
     ],
 )
 
-# A guest that hangs on purpose, with a short limit: the run passes if the
-# limit killed it and the log has the kernel's dump of its tasks, which
+# A guest that hangs on purpose, with a timer and a short limit: the run passes
+# if the limit killed it and the log has the kernel's dump of its tasks, which
 # run-qemu.sh has the real guest kernel print through the console's BREAK and
 # sysrq keys (sysrq_dump.h) before the kill, and uml_runner through the UML
-# guest's management console (uml_mconsole.h).
+# guest's management console (uml_mconsole.h). It waits in a timed poll, so
+# that the guest's deadlock detector leaves it to the limit
+# (deadlock_hang_test is the one with no timer).
 qemu_cc_test(
     name = "sysrq_hang_test",
     size = "small",
@@ -446,13 +448,15 @@ qemu_cc_test(
     ],
 )
 
-# The same guest in time-travel=ext mode, where the guest may be waiting for
-# the time-travel controller when the dump is asked for (cancel_test_uml and
-# cancel_inventory_test_uml run so).
+# A guest of the same kind in time-travel=ext mode (it pauses: a timed wait
+# jumps on the virtual clock, and the deadlock detector does not look at such
+# a guest), where the guest may be waiting for the time-travel controller when
+# the dump is asked for (cancel_test_uml and cancel_inventory_test_uml run
+# so).
 qemu_cc_test(
     name = "sysrq_hang_ext_test",
     size = "small",
-    srcs = ["sysrq_hang_guest.cc"],
+    srcs = ["sysrq_hang_ext_guest.cc"],
     env = {"TIMEOUT": "60"},
     expect_hang = True,
     time_travel = "ext",
@@ -1527,7 +1531,22 @@ cc_library(
     name = "flight_recorder_names",
     testonly = 1,
     hdrs = ["guest/flight_recorder.h"],
-    deps = ["@absl//absl/strings:str_format"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "flight_recorder_names_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flight_recorder_names_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":flight_recorder_names",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # What an ftrace filter of the recorder admits, to test the filter's text.
@@ -1812,14 +1831,24 @@ cc_binary(
 
 # The guest's memory sampler (guest/init): what one sample keeps and the MEM
 # line, apart from the program so that a host test can give it a made-up
-# /proc.
+# /proc. With the guest's deadlock detector (guest/deadlock.h, row F1646): the
+# decision over a snapshot of /proc and /sys.
 cc_library(
     name = "mem_sampler_lib",
     testonly = 1,
-    srcs = ["guest/mem_sampler.cc"],
-    hdrs = ["guest/mem_sampler.h"],
+    srcs = [
+        "guest/deadlock.cc",
+        "guest/mem_sampler.cc",
+    ],
+    hdrs = [
+        "guest/deadlock.h",
+        "guest/mem_sampler.h",
+    ],
     deps = [
+        ":deadlock_verdict",
+        ":flight_recorder_names",
         "//dcfs:backing_syscalls",
+        "//dcfs:fusectl",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:nullability",
@@ -1844,6 +1873,80 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the runners make of the guest's deadlock lines (deadlock_verdict.h).
+cc_library(
+    name = "deadlock_verdict",
+    srcs = ["deadlock_verdict.cc"],
+    hdrs = ["deadlock_verdict.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "deadlock_verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["deadlock_verdict_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":deadlock_verdict",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Row F1646: a guest that deadlocks on purpose, in QEMU and UML: the runner
+# passes it when the guest's detector found the deadlock (expect_deadlock).
+qemu_cc_test(
+    name = "deadlock_hang_test",
+    size = "small",
+    srcs = ["guest/deadlock_hang_test.cc"],
+    expect_deadlock = True,
+    uml = True,
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The decision over the real state of a guest kernel, with a control; the real
+# sampler runs beside it and must not end the guest.
+qemu_cc_test(
+    name = "deadlock_state_test",
+    size = "small",
+    srcs = ["guest/deadlock_state_test.cc"],
+    uml = True,
+    deps = [
+        ":mem_sampler_lib",
+        "//dcfs:fusectl",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "deadlock_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/deadlock_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":mem_sampler_lib",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        ":test_environment_value",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -1909,6 +2012,12 @@ cc_binary(
     linkopts = ["-Wl,--strip-all"],
     deps = [
         ":mem_sampler_lib",
+        "//dcfs:fusectl",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
     ],
@@ -1963,6 +2072,7 @@ cc_binary(
         ":flight_channel_sender",
         ":flight_reader",
         ":flight_recorder_names",
+        ":mem_sampler_lib",
         ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -2049,6 +2159,7 @@ qemu_cc_test(
     flight_check = ":flight_recorder_markers_check",
     deps = [
         ":flight_recorder_names",
+        ":mem_sampler_lib",
         ":tracefs",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls_process",
@@ -2056,6 +2167,7 @@ qemu_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
@@ -8967,6 +9079,7 @@ cc_library(
         "sysrq_dump.h",
     ],
     deps = [
+        ":deadlock_verdict",
         "//dcfs:backing_syscalls",
         "//dcfs:proc_file",
         "//dcfs:syscalls",
@@ -8999,10 +9112,12 @@ cc_binary(
     testonly = True,
     srcs = ["pressure_probe.cc"],
     deps = [
+        ":deadlock_verdict",
         ":environment",
         ":gtest_filter_word",
         ":skip_check",
         ":sysrq_dump",
+        "//dcfs:proc_file",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
         "@absl//absl/algorithm:container",
@@ -9393,6 +9508,7 @@ cc_library(
     visibility = ["//tools:__pkg__"],
     deps = [
         ":cut_boot",
+        ":deadlock_verdict",
         ":skip_check",
         ":uml_boot_marker",
         ":uml_start",

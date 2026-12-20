@@ -348,6 +348,41 @@ TEST_F(PressureRunTest, ARunWithoutAnActivityLineReportsNone) {
             "0.0 s (0% of the wall))\n");
 }
 
+// run-qemu.sh's plain FAIL for a log with the guest's deadlock verdict says
+// what the deadlock is (deadlock_verdict.h); any other FAIL keeps its words.
+TEST_F(PressureRunTest, AFailThatIsADeadlockSaysSoWithTheTasks) {
+  std::string log = Write(
+      "DCFS-DEADLOCK: every task of the test waits with no timeout and "
+      "nothing is in flight\n"
+      "DCFS-DEADLOCK-TASK pid=72 name=sh waits=rt_sigsuspend\n"
+      "DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll with timeout "
+      "-1\nTEST-FAILED\n",
+      "log");
+  env_ = env_.With("LOG", log);
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_EQ(
+      Probe({"--verdict", state_, absl::StrCat("FAIL (see ", log, ")")}).out,
+      absl::StrCat(
+          "FAIL (deadlock: every task of the test waits with no timeout and "
+          "nothing is in flight (no disk request, no FUSE request, no "
+          "timer), so nothing can wake one: sh (pid 72, rt_sigsuspend), "
+          "mount.dcfs (pid 88, poll with timeout -1); a test that has to "
+          "wait for ever on purpose ends by an event of its own, not by "
+          "being left waiting; see ",
+          log, ")\n"));
+  EXPECT_EQ(Probe({"--verdict", state_, "FAIL (the COST line)"}).out,
+            "FAIL (the COST line)\n");
+}
+
+TEST_F(PressureRunTest, AFailOfALogWithoutADeadlockKeepsItsWords) {
+  std::string log = Write("TEST-FAILED\n", "log");
+  env_ = env_.With("LOG", log);
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_EQ(
+      Probe({"--verdict", state_, absl::StrCat("FAIL (see ", log, ")")}).out,
+      absl::StrCat("FAIL (see ", log, ")\n"));
+}
+
 TEST_F(PressureRunTest, WithoutAnEndAVerdictIsTheTextAlone) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
   EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out, "FAIL (x)\n");
@@ -935,6 +970,41 @@ TEST_F(CutLogTest, ALogShorterThanTheLimitIsNotCut) {
   EXPECT_EQ(Cut("a\n", kFarPast), "a\n");
 }
 
+// The guest that found its own deadlock (guest/deadlock.h) prints its verdict
+// lines, TEST-FAILED and then the kernel's dump of the tasks: the dump is cut
+// from the log as a hung guest's is, without any note of a limit.
+constexpr std::string_view kDeadlockLog =
+    "boot\n"
+    "DCFS-DEADLOCK: every task of the test waits with no timeout and nothing "
+    "is in flight\n"
+    "DCFS-DEADLOCK-TASK pid=72 name=sh waits=rt_sigsuspend\n"
+    "DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll with timeout -1\n"
+    "TEST-FAILED\n"
+    "sysrq: Show Blocked State\n"
+    "task:sh state:S\n";
+
+TEST_F(CutLogTest, ADeadlockVerdictKeepsItsLinesAndCutsTheDump) {
+  EXPECT_EQ(Cut(kDeadlockLog, std::nullopt),
+            "boot\n"
+            "DCFS-DEADLOCK: every task of the test waits with no timeout and "
+            "nothing is in flight\n"
+            "DCFS-DEADLOCK-TASK pid=72 name=sh waits=rt_sigsuspend\n"
+            "DCFS-DEADLOCK-TASK pid=88 name=mount.dcfs waits=poll with "
+            "timeout -1\n"
+            "TEST-FAILED\n");
+  EXPECT_TRUE(Dumped());
+}
+
+// A header with no TEST-FAILED line after its tasks is not the guest's verdict
+// (the guest died between the two): nothing is cut.
+TEST_F(CutLogTest, ADeadlockHeaderWithoutItsEndIsNotCut) {
+  constexpr std::string_view kLog =
+      "DCFS-DEADLOCK: every task of the test waits with no timeout and "
+      "nothing is in flight\n"
+      "DCFS-DEADLOCK-TASK pid=72 name=sh waits=pause\nsysrq: x\n";
+  EXPECT_EQ(Cut(kLog, std::nullopt), kLog);
+}
+
 // A profile the guest could not write after the limit still fails a run that
 // passed: its line is put back where the shell looks for it.
 TEST_F(CutLogTest, ALostCoverageProfileAfterTheLimitIsKept) {
@@ -1009,6 +1079,25 @@ TEST_F(FailedStatusTest, AHangThatIsNotTheTestsFails) {
 // A word of a kernel failure inside another is no kernel failure.
 TEST_F(FailedStatusTest, AWordInsideAnotherIsNoKernelFailure) {
   EXPECT_EQ(Status(absl::StrCat(kRan, "NOBUG: x\n"), true, true, true), "0\n");
+}
+
+// A test that deadlocks on purpose (DCFS_EXPECT_DEADLOCK) passes when the
+// guest said it found the deadlock, and only then.
+TEST_F(FailedStatusTest, ADeadlockTheTestMeantPasses) {
+  env_ = env_.With("DCFS_EXPECT_DEADLOCK", "1");
+  std::string state = (work_ / "pressure").string();
+  EXPECT_EQ(Probe({"--failed-status", state}, Write(kDeadlockLog, "log")).out,
+            "0\n");
+  EXPECT_EQ(
+      Probe({"--failed-status", state}, Write("TEST-FAILED\n", "log")).out,
+      "1\n");
+}
+
+TEST_F(FailedStatusTest, ADeadlockNotMeantFails) {
+  EXPECT_EQ(Probe({"--failed-status", (work_ / "pressure").string()},
+                  Write(kDeadlockLog, "log"))
+                .out,
+            "1\n");
 }
 
 }  // namespace

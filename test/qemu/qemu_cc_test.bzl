@@ -117,6 +117,7 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         expect_hang = False,
+        expect_deadlock = False,
         cpus = 1,
         block_size = None,
         needs = [],
@@ -212,6 +213,10 @@ def qemu_cc_test(
             guest's management console, uml_mconsole.h). Refused with kill_on,
             and with a TIMEOUT of 20 s or less (expect_hang_refusal): such a
             boot has no dump.
+        expect_deadlock: the guest deadlocks on purpose (DCFS_EXPECT_DEADLOCK):
+            the run passes if the guest's detector (guest/deadlock.h) found the
+            deadlock and said so before the guest ended, in the QEMU target
+            (pressure_probe --failed-status) and in the UML one (uml_runner).
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
@@ -545,6 +550,7 @@ def qemu_cc_test(
         if refusal:
             fail(refusal)
     hang_env = {"DCFS_EXPECT_HANG": "1"} if expect_hang else {}
+    deadlock_env = {"DCFS_EXPECT_DEADLOCK": "1"} if expect_deadlock else {}
     rootfs_data = []
     rootfs_args = []
     if rootfs:
@@ -574,7 +580,7 @@ def qemu_cc_test(
             env = dict(
                 env,
                 DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
-                **dict(block_env, **hang_env)
+                **dict(block_env, **dict(hang_env, **deadlock_env))
             ),
             size = size,
             timeout = guest_timeout(name),
@@ -620,4 +626,5 @@ def qemu_cc_test(
             expected_skips_asan = expected_skips_asan,
             expect_hang = expect_hang,
             limit = env.get("TIMEOUT") if expect_hang else None,
+            env = deadlock_env,
         )

@@ -6,9 +6,12 @@
 
 #include <sys/types.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 
 namespace dcfs {
@@ -60,6 +63,17 @@ inline std::string FlightSchedSwitchFilter(pid_t self) {
       "prev_comm == \"%s\" || (prev_pid != %d && next_pid != %d && "
       "prev_comm != \"khvcd\" && next_comm != \"khvcd\")",
       kFlightHungComm, self, self);
+}
+
+// The pid in the text of kFlightRecorderPidFile: its first line, "PID\nSTART\n"
+// (the start time is the second, guest/deadlock.h's HarnessTgids reads it) or
+// an older "PID\n"; nullopt for anything else.
+inline std::optional<int> RecordedPid(std::string_view text) {
+  int pid = 0;
+  std::string_view line =
+      absl::StripAsciiWhitespace(text.substr(0, text.find('\n')));
+  if (!absl::SimpleAtoi(line, &pid)) return std::nullopt;
+  return pid;
 }
 
 }  // namespace dcfs

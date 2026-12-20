@@ -544,6 +544,89 @@ A guest that the limit killed before it printed a test's failure has the
 verdict `== RESULT: HANG-SUSPECTED (guest limit N s; ...) ==` and not
 `FAIL`. The exit status is still 1.
 
+## Deadlock detector
+
+A guest that every task of the test has stopped in a wait with no timeout,
+with nothing in flight, can never go on: that state is stable, so the guest
+says so and the run fails at once, not after the hour of the limit (row
+F1646; russ, 2026-12-19: "I still prefer a deadlock detector"). The memory
+sampler of the guest (`guest/mem_sampler_main.cc`, started by `guest/init`)
+looks every five seconds of the guest's uptime, and `guest/deadlock.h` has the
+decision and, in its header comment, every condition: each task of the test
+asleep in a named wait with no timeout (poll, ppoll, select, epoll_wait,
+wait4, waitid, pause, rt_sigsuspend, futex wait; by system call number and
+arguments, from `/proc/PID/syscall`), no signal that could wake one, no block
+request, FUSE request or TCP queue in flight, no timer armed in
+`/proc/timer_list` but housekeeping, and the same state at two looks with no
+task having run.
+What it cannot read, parse or classify is doubt, and doubt says nothing: the
+limit and its dump stay behind it. fusectl, where the FUSE requests are
+counted, is mounted by the first look that finds every condition before it
+met, as dcfs does (row F1630): detached, in no mount table, so that no test
+sees a second fusectl (`mount_dcfs.sh` relies on its own being the only one).
+A mount in a namespace of the sampler's own kept the test's filesystems busy
+for as long as the sampler lived (EBUSY at `fault_ace_fs_test_btrfs`'s
+remount). `/sys/fs/fuse/connections` is an empty sysfs directory until
+something mounts fusectl on it, which is not read as "no request waiting":
+only a mount of fusectl's type is. The sampler cannot read dcfs's detached
+mount and makes its own. The interval of five seconds between looks decides only
+efficiency provided every waker is visible inside the guest: a waker outside
+it, the host that kills QEMU or cuts its power, is not, so a guest test that
+waits for the host waits with a timeout (`flight_channel_kill_test`,
+`flight_recorder_kill_test`, `fault_power.sh`'s `exec sleep 600`).
+
+An armed timer that is not on the short list of housekeeping timers of
+`guest/deadlock.cc` (the tick, the deadline server, a sleeper's wake-up) is
+doubt, as are dirty or writeback pages and a task in another network
+namespace than pid 1's (the TCP queues read are one namespace's).
+
+The timer wheel (jiffies) is not in `/proc/timer_list` and is not read:
+nothing readable shows it. What a task of the test waits on there is a system
+call that the list refuses (a timeout of poll, select, a socket, a sleep),
+and the wheel timers of kernel code (TCP, delayed work, dm-delay) wake a task
+of the test only through a request, a socket or dirty pages, which the
+snapshot counts. That last step is argued, not proven for every user of the
+wheel (kernel/time/timer.c runs it in 6.12 and 6.18; the kernel sources are
+not in this tree, so the users were not enumerated): an unproven gap, not
+doubt. Known limit:
+a request queued in the elevator or on a plug list above the driver is not in
+the block devices' count; the dirty-page condition covers the writes that
+come from the page cache, not a direct write held there.
+
+Who is "the test": every task that is not a kernel thread, but pid 1 (which
+must be waiting for a child), the sampler and the flight recorder's daemon,
+by tgid (the sampler's own, the daemon's from `/run/flight_recorder.pid`),
+never by name: a task named `mem_sampler` that is not the sampler is the
+test's. A task named `flight_recorder` that is not the daemon is a helper
+(`stop`, `drain`, `flush`, `waitexit`) polling for the daemon, which drains
+the console port for the host, so it is doubt; so is a task in wait4 whose
+children are all the harness's. An orphan init adopted, such as a
+daemonised mount.dcfs, is the test's. **A time-travel guest is not looked at,
+temporary until the time-travel rows are re-measured (row F1646)** (UML
+`time-travel=ext`, the sampler's `--slow`): the exact I/O its tests assert
+(`cancel_test`, `cancel_inventory_test`) moved by a few requests under asan
+with the looks alone, and the looks wait for one re-measurement of those rows
+after the UML clock and the daemon's binary-dependent value change.
+**The systemd guest is not armed**: its pid 1 is systemd, which waits with
+timers and never waits for a child with no timeout, so the first condition is
+never met there; no test that runs `systemd_image` is judged by it.
+
+When it holds the guest prints `DCFS-DEADLOCK: ...`, a `DCFS-DEADLOCK-TASK`
+line for each task, `TEST-FAILED`, then the kernel's dump of the tasks
+(sysrq-t; each task's `/proc/PID/stack` where there is no sysrq), and ends as
+`guest/init` does. `run-qemu.sh` and `uml_runner` fail the run with the reason
+`deadlock: ...` (every task of the test waits with no timeout and nothing is
+in flight), naming the tasks (`deadlock_verdict.h` has the words), and cut
+the dump from the log as a hung guest's is cut at its limit. A test that has
+to wait for ever on purpose ends by an event of its own, not by being left
+waiting. `expect_deadlock = True` (`qemu_cc_test`; `deadlock_hang_test`) passes
+a test that deadlocks on purpose, in QEMU and in UML.
+
+What it does not catch stays with the limit: a loop with a timer (the
+`sysrq_hang_test` guest waits in one), a request in flight that never
+completes, a task in D state, a guest kernel that is wedged, and any wait the
+list does not name (a read of a socket or a pipe).
+
 ## Guest memory
 
 Every guest prints one line just before its verdict, from a sampler that

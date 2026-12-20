@@ -34,6 +34,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "re2/re2.h"
+#include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/qemu_monitor.h"
 
 namespace dcfs {
@@ -322,20 +323,38 @@ void NoteHang(std::string_view timed_out) {
   Note(absl::StrCat(timed_out, ".hung"), "1").IgnoreError();
 }
 
-absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
-    std::string_view timed_out, std::string_view log) {
+namespace {
+
+// Where to cut `text`, the log: after the last whole line within the limit,
+// if `timed_out`.at notes that the limit passed (a line the limit falls in
+// came after it); else after the verdict lines of a guest that found its own
+// deadlock (deadlock_verdict.h); nullopt for no cut.
+absl::StatusOr<std::optional<size_t>> CutOffset(
+    std::string_view timed_out, const absl::StatusOr<std::string> &text) {
   std::optional<std::string> at = NoteAt(absl::StrCat(timed_out, ".at"));
   size_t limit = 0;
-  if (!at.has_value() || !absl::SimpleAtoi(*at, &limit)) {
-    return std::vector<std::string>();
+  if (at.has_value() && absl::SimpleAtoi(*at, &limit)) {
+    if (!text.ok()) return text.status();
+    if (text->size() <= limit) return std::nullopt;
+    size_t last_newline =
+        limit == 0 ? std::string::npos : text->rfind('\n', limit - 1);
+    return last_newline == std::string::npos ? 0 : last_newline + 1;
   }
+  std::optional<size_t> keep =
+      text.ok() ? DeadlockKeepBytes(*text) : std::nullopt;
+  if (keep.has_value() && *keep >= text->size()) return std::nullopt;
+  return keep;
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
+    std::string_view timed_out, std::string_view log) {
   absl::StatusOr<std::string> text = ReadProcFile(log);
-  if (!text.ok()) return text.status();
-  if (text->size() <= limit) return std::vector<std::string>();
-  // Whole lines only: a line the limit falls in came after it.
-  size_t last_newline =
-      limit == 0 ? std::string::npos : text->rfind('\n', limit - 1);
-  size_t cut = last_newline == std::string::npos ? 0 : last_newline + 1;
+  absl::StatusOr<std::optional<size_t>> offset = CutOffset(timed_out, text);
+  if (!offset.ok()) return offset.status();
+  if (!offset->has_value()) return std::vector<std::string>();
+  size_t cut = **offset;
   Tail tail = ScanTail(std::string_view(*text).substr(cut));
   if (tail.dumped) {
     absl::Status noted = Note(absl::StrCat(timed_out, ".dump"), "1");

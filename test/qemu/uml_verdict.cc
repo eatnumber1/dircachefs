@@ -34,6 +34,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "test/qemu/cut_boot.h"
+#include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
 #include "test/qemu/uml_start.h"
@@ -840,6 +841,7 @@ void UmlVerdict::FeedRunLine(std::string_view line) {
 void UmlVerdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
   if (line == kUmlBootMarker) ++boots_;
+  FeedDeadlockLine(line);
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
   if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
   if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
@@ -867,6 +869,22 @@ void UmlVerdict::Feed(std::string_view line) {
   FeedCostLine(line);
   FeedCoverageLine(line);
   FeedSkipLine(line);
+}
+
+void UmlVerdict::FeedDeadlockLine(std::string_view line) {
+  // The guest's own verdict of a deadlock: its header, then a line for each
+  // task (deadlock_verdict.h).
+  if (line == kDeadlockHeader) {
+    in_deadlock_ = deadlock_.empty();
+    return;
+  }
+  if (!in_deadlock_) return;
+  std::optional<DeadlockedTask> task = ParseDeadlockTask(line);
+  if (task.has_value()) {
+    deadlock_.push_back(*task);
+  } else {
+    in_deadlock_ = false;
+  }
 }
 
 void UmlVerdict::FeedCostLine(std::string_view line) {
@@ -958,6 +976,9 @@ std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
 std::string UmlVerdict::FailureReason(int wait_status) const {
   std::string start = StartFailureReason();
   if (!start.empty()) return start;
+  // The guest ends itself at a deadlock, before its MEM line: its verdict is
+  // the reason, not that missing line.
+  if (!deadlock_.empty()) return DeadlockVerdictText(deadlock_);
   if (initramfs_failed_ || !saw_mem_) {
     return "no MEM line in the console (guest/init's memory sampler)";
   }

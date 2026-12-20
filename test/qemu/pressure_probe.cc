@@ -42,7 +42,9 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/syscalls.h"
+#include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/gtest_filter_word.h"
 #include "test/qemu/skip_check.h"
@@ -353,8 +355,24 @@ int BootLine(std::string_view line) {
   return 0;
 }
 
+// run-qemu.sh's plain "FAIL (see LOG)" for a log in which the guest found its
+// own deadlock says so, with the tasks and what to do (deadlock_verdict.h); any
+// other failure keeps its words.
+std::string WithDeadlock(const Environment &env, std::string text) {
+  std::optional<std::string> log = env.Get("LOG");
+  if (!log.has_value() || text != absl::StrCat("FAIL (see ", *log, ")")) {
+    return text;
+  }
+  std::optional<std::vector<dcfs::DeadlockedTask>> tasks =
+      dcfs::DeadlockInLog(dcfs::ReadProcFile(*log).value_or(""));
+  if (!tasks.has_value()) return text;
+  return absl::StrCat("FAIL (", dcfs::DeadlockVerdictText(*tasks), "; see ",
+                      *log, ")");
+}
+
 int Verdict(const Environment &env, const std::string &state,
             std::string text) {
+  text = WithDeadlock(env, std::move(text));
   std::vector<std::string> notes = Lines(state + ".notes");
   std::string_view body = text;
   bool not_passed = absl::StartsWith(body, "FAIL") ||
@@ -774,7 +792,8 @@ std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
 
 // --failed-status STATE: the exit status of a run that did not pass, from the
 // log on standard input: 1, or 0 if DCFS_EXPECT_HANG is set and the run hung
-// as meant (HungAsExpected); --sysrq-at LIMIT COMMAND...: COMMAND, with the
+// as meant (HungAsExpected), or DCFS_EXPECT_DEADLOCK is set and the guest found
+// a deadlock; --sysrq-at LIMIT COMMAND...: COMMAND, with the
 // guest's sysrq dump sent to it before the end of LIMIT seconds (see
 // sysrq_dump.h; the files are $WORKDIR/timed-out and $LOG, which run-qemu.sh
 // exports, and none are made without them); nothing if `mode` is neither or
@@ -797,6 +816,15 @@ std::optional<int> RunSysrqMode(const Environment &env, std::string_view mode,
       absl::FPrintF(stderr,
                     "run-qemu.sh: the hang was expected: the test "
                     "passes (DCFS_EXPECT_HANG)\n");
+    }
+    // A test that deadlocks on purpose (DCFS_EXPECT_DEADLOCK) passes when the
+    // guest found the deadlock: its verdict lines are in the log.
+    if (env.Get("DCFS_EXPECT_DEADLOCK").has_value() &&
+        dcfs::DeadlockInLog(log).has_value()) {
+      expected = true;
+      absl::FPrintF(stderr,
+                    "run-qemu.sh: the deadlock was expected: the test "
+                    "passes (DCFS_EXPECT_DEADLOCK)\n");
     }
     absl::PrintF("%d\n", expected ? 0 : 1);
     return 0;
