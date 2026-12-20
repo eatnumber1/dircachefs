@@ -274,5 +274,35 @@ TEST(StartupWindowTest, TheHelperAfterTheLockFileIsInPlaceWaitsForItsMaker) {
   EXPECT_THAT(LockDirNames(), IsEmpty());
 }
 
+// A start that cannot mount its own fusectl (hold_hooks.cc's fail_fsopen:
+// fsopen fails with EPERM, as without CAP_SYS_ADMIN) refuses to start
+// (russ, 2026-12-19, row F1630: "We should fail to start if fusectl is not
+// mounted"): the wrapper exits non-zero naming the call and its errno, and
+// nothing is mounted or left in /run/dcfs.
+TEST(StartupWindowTest, AStartThatCannotMountFusectlRefusesAndLeavesNothing) {
+  std::string hold_dir = "/tmp/no_fusectl";
+  ASSERT_THAT(Mkdir(hold_dir), IsOk());
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
+  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  std::string fail = absl::StrCat(hold_dir, "/fail_fsopen");
+  ASSERT_THAT(WriteFile(fail), IsOk());
+  std::string src = absl::StrCat(TestTmp(), "/no_fusectl_src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadMountinfo());
+
+  std::vector<std::string> argv = {"mount.dcfs", "-o",
+                                   "dcfs.cache_db=/cache/no_fusectl.db", src,
+                                   std::string(kMnt)};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  EXPECT_NE(run.wait_status, 0) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("fsopen(fusectl)")) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("EPERM")) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("mounts fusectl for itself")) << run.output;
+  EXPECT_THAT(ReadMountinfo(), absl_testing::IsOkAndHolds(before));
+  EXPECT_THAT(LockDirNames(), IsEmpty());
+  EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), fail, 0), IsOk());
+}
+
 }  // namespace
 }  // namespace dcfs

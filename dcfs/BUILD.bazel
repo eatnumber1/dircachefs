@@ -3371,6 +3371,9 @@ cc_binary(
         "-Wl,--wrap=_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS1_11char_traitsIcEEEEij",
         "-Wl,--wrap=_ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj",
+        # syscalls::fsopen, likewise (startup_window_test's refused start).
+        "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_" +
+        "11char_traitsIcEEEEj",
     ],
     linkstatic = True,
     visibility = [

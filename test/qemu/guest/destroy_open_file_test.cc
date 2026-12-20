@@ -140,14 +140,15 @@ std::string Capability(std::string_view path) {
   return "cap";
 }
 
-// fusectl at /sys/fs/fuse/connections, where the start looks for a dead
-// mount's open files (main.cc, LiveHeldMounts); guest/init does not mount
-// it, as a machine without systemd may not.
+// fusectl at /sys/fs/fuse/connections, the administrator's; guest/init
+// does not mount it, as a machine without systemd may not. dcfs's start
+// does not read it: it mounts fusectl for itself (dcfs/fusectl.h).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
+
 // fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.18).
 constexpr int64_t kFusectlSuperMagic = 0x65735543;
 
-absl::StatusOr<bool> FusectlMounted() {
+absl::StatusOr<bool> FusectlMountedAtSys() {
   absl::StatusOr<FileDescriptor> dir =
       BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
   if (!dir.ok() && StatusToErrno(dir.status()) == ENOENT) return false;
@@ -156,14 +157,14 @@ absl::StatusOr<bool> FusectlMounted() {
   return fs.f_type == kFusectlSuperMagic;
 }
 
-absl::Status MountFusectl() {
-  ASSIGN_OR_RETURN(bool mounted, FusectlMounted());
+absl::Status MountFusectlAtSys() {
+  ASSIGN_OR_RETURN(bool mounted, FusectlMountedAtSys());
   if (mounted) return absl::OkStatus();
   return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
 }
 
-absl::Status UnmountFusectl() {
-  ASSIGN_OR_RETURN(bool mounted, FusectlMounted());
+absl::Status UnmountFusectlAtSys() {
+  ASSIGN_OR_RETURN(bool mounted, FusectlMountedAtSys());
   if (!mounted) return absl::OkStatus();
   return BackingUmount2(kFusectl, 0);
 }
@@ -281,7 +282,7 @@ absl::Status WaitForAdoptedEnds(const std::string &counters,
 enum class Stop { kDestroy, kCrash };
 
 void ExpectTheDeadWriterAdopted(Stop stop) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   std::string tag = stop == Stop::kDestroy ? "destroy" : "crash";
   std::string src = absl::StrCat(TestTmp(), "/adopt_src_", tag);
   std::string mnt = "/mnt";
@@ -363,7 +364,7 @@ TEST(DeadWriterTest, IsAdoptedAfterACrash) {
 // through the dead mount removes the capability on the backing alone, the
 // next getxattr says it is gone.
 TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/adopt_cap_src");
   std::string mnt = "/mnt";
   std::string cache = "/cache/adopt_cap.db";
@@ -400,11 +401,28 @@ TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// Without fusectl (row F1561: "If fusectl is not mounted, skip the scan and
-// document the risk", "And log") the start does not look for a dead mount's
-// writers: it says so in a WARNING, adopts nothing, and serves.
-TEST(DeadWriterTest, WithoutFusectlTheStartSkipsTheLookAndSaysSo) {
-  ASSERT_THAT(UnmountFusectl(), IsOk());
+// The fusectl descriptors process `pid` holds: those of its open files whose
+// filesystem is fusectl, by descriptor number.
+absl::StatusOr<std::vector<std::string>> FusectlDescriptors(pid_t pid) {
+  std::string fds = absl::StrCat("/proc/", pid, "/fd");
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
+  std::vector<std::string> fusectl;
+  for (const std::string &name : names) {
+    absl::StatusOr<struct statfs> fs =
+        syscalls::statfs(absl::StrCat(fds, "/", name));
+    if (fs.ok() && fs->f_type == kFusectlSuperMagic) fusectl.push_back(name);
+  }
+  return fusectl;
+}
+
+// dcfs mounts fusectl for itself, detached (row F1630: russ, 2026-12-19,
+// "We should fail to start if fusectl is not mounted", answered by a
+// private mount of its own; superseding row F1561's skip): with nothing
+// mounted at /sys/fs/fuse/connections the start still finds the dead
+// mount's writer and adopts it; the daemon holds its fusectl mount, which
+// is in no mount table.
+TEST(DeadWriterTest, WithoutFusectlAtSysTheStartStillAdopts) {
+  ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/no_fusectl_src");
   std::string mnt = "/mnt";
   ASSERT_THAT(Mkdir(src), IsOk());
@@ -424,14 +442,15 @@ TEST(DeadWriterTest, WithoutFusectlTheStartSkipsTheLookAndSaysSo) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        DcfsMount::Start(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
-  EXPECT_TRUE(absl::StrContains(
-      log,
-      "fusectl is not mounted at /sys/fs/fuse/connections: the look for "
-      "writers left open on a dead dcfs mount of an earlier run is skipped"))
+  EXPECT_TRUE(absl::StrContains(log, "adopted the writable opens of 1 inode"))
       << log;
-  EXPECT_FALSE(absl::StrContains(log, "looking for the writable opens")) << log;
-  EXPECT_FALSE(absl::StrContains(log, "adopted the writable opens")) << log;
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(mnt, "/w")), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t pid, again->Running());
+  EXPECT_THAT(FusectlDescriptors(pid), IsOkAndHolds(::testing::SizeIs(1)));
+  ASSERT_OK_AND_ASSIGN(
+      std::string mountinfo,
+      ReadFileToString(absl::StrCat("/proc/", pid, "/mountinfo")));
+  EXPECT_FALSE(absl::StrContains(mountinfo, " - fusectl ")) << mountinfo;
+  ASSERT_THAT(FusectlMountedAtSys(), IsOkAndHolds(false));
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -533,7 +552,7 @@ MountSpec AdoptSpec(std::string_view tag) {
 // a mutation's), so its lookup records its row again (RecordChild), but
 // not its capability while a dead mount's writer of it is adopted.
 TEST(DeadWriterTest, ALookupAfterACrashDoesNotRecordTheCapability) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d1_lookup");
   std::string c = absl::StrCat(spec.source, "/c");
   ASSERT_THAT(Mkdir(spec.source), IsOk());
@@ -555,7 +574,7 @@ TEST(DeadWriterTest, ALookupAfterACrashDoesNotRecordTheCapability) {
 // D1, phase 3: a setxattr of the capability through dcfs does not record
 // it while a dead mount's writer of the file is adopted.
 TEST(DeadWriterTest, ASetxattrDoesNotRecordTheCapability) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d1_setxattr");
   std::string c = absl::StrCat(spec.source, "/c");
   ASSERT_THAT(Mkdir(spec.source), IsOk());
@@ -578,7 +597,7 @@ TEST(DeadWriterTest, ASetxattrDoesNotRecordTheCapability) {
 // write through the dead mount after the release has ended is what a stat
 // sees.
 TEST(DeadWriterTest, AnOwnReleaseKeepsTheAdoptedWritesGoing) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d5a");
   std::string counters = "/tmp/d5a-counters";
   std::string w = absl::StrCat(spec.source, "/w");
@@ -615,7 +634,7 @@ absl::Status SetAppendOnly(const std::string &path, bool on) {
 // (BackingFile::write_fd), which goes when its last writable open is
 // released, while a reader keeps the shared backing file.
 TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d4");
   std::string counters = "/tmp/d4-counters";
   std::string w = absl::StrCat(spec.source, "/w");
@@ -647,11 +666,11 @@ TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
 
 // D3: a file this run wrote and released while it was adopted, stopped with
 // the dead mount's writer still open: the stop keeps its attributes unknown
-// (the reconciliation comes while it is still open for writing), so a start
-// that does not look for the writer (no fusectl) serves what the backing
-// filesystem holds after the dead mount's write.
+// (the reconciliation comes while it is still open for writing). The writer
+// writes once more and closes, so its dead connection is gone and the next
+// start adopts nothing: what it serves is what the stop left, which must be
+// what the backing filesystem holds after the dead mount's write.
 TEST(DeadWriterTest, TheStopKeepsAnAdoptedFilesAttributesUnknown) {
-  ASSERT_THAT(MountFusectl(), IsOk());
   MountSpec spec = AdoptSpec("d3");
   std::string counters = "/tmp/d3-counters";
   std::string w = absl::StrCat(spec.source, "/w");
@@ -672,20 +691,22 @@ TEST(DeadWriterTest, TheStopKeepsAnAdoptedFilesAttributesUnknown) {
     ASSERT_THAT(again->Unmount(), IsOk());
   }
   ASSERT_THAT(BackingPwrite(writer, "def", 3, 3), IsOkAndHolds(3));
-  ASSERT_THAT(UnmountFusectl(), IsOk());
+  // The dead mount's last hold: its connection goes with it
+  // (kernel_facts_fusectl_test).
+  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> third,
                        DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
+  EXPECT_FALSE(absl::StrContains(log, "adopted the writable opens")) << log;
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), served));
   EXPECT_EQ(st.st_size, 6);
-  ASSERT_THAT(MountFusectl(), IsOk());
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(third->Unmount(), IsOk());
 }
 
 // D5 (c): an adopted writer still open at a clean stop keeps the held mount,
 // so the next start adopts it again.
 TEST(DeadWriterTest, AnAdoptionStillOpenAtTheStopIsAdoptedAgain) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d5c");
   ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/w"), "ab"), IsOk());
@@ -705,7 +726,7 @@ TEST(DeadWriterTest, AnAdoptionStillOpenAtTheStopIsAdoptedAgain) {
 // D5 (e): a crash, a start that adopts, a writer of another file left by
 // a second crash: the third start finds both dead mounts' writers.
 TEST(DeadWriterTest, TwoCrashesLeaveTwoHeldMountsBothLookedAt) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("d5e");
   ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/a"), "a"), IsOk());
@@ -768,7 +789,7 @@ constexpr size_t kDcfsMaxWrite = size_t{256} * 4096;
 // the add waits; the open's end, which a rescan that read the epoll's
 // fdinfo could not reach, comes before the test answers (F1596).
 TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
-  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_THAT(MountFusectlAtSys(), IsOk());
   MountSpec spec = AdoptSpec("epoll");
   ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/w"), "ab"), IsOk());

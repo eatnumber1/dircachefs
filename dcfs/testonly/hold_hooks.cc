@@ -23,6 +23,10 @@
 // O_PATH open of the name `name` (a create's probe of the object it made,
 // RecordNewChild's); while `$DCFS_HOLD_DIR/fail_fchmod` exists, every fchmod
 // (a SETATTR's mode step, after its size step: SetAttrFd).
+//
+// While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
+// EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
+// own fusectl mount (dcfs/fusectl.h) fails (startup_window_test).
 
 #include <fcntl.h>
 #include <sys/types.h>
@@ -79,8 +83,17 @@ RealOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
 absl::Status RealFchmod(const FileDescriptor &fd, mode_t mode) asm(
     "__real__ZN4dcfs13BackingFchmodERKNS_14FileDescriptorEj");
 
+absl::StatusOr<FileDescriptor>
+RealFsopen(std::string_view fsname, unsigned int flags) asm(
+    "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
+    "traitsIcEEEEj");
+
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
+absl::StatusOr<FileDescriptor>
+WrapFsopen(std::string_view fsname, unsigned int flags) asm(
+    "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
+    "traitsIcEEEEj");
 absl::StatusOr<FileDescriptor>
 WrapOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
     "__wrap__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
@@ -189,6 +202,15 @@ absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd,
     return ErrnoToStatus(EIO, "hold_hooks: fail_probe");
   }
   return RealOpenat(dirfd, pathname, flags, mode);
+}
+
+absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
+                                          unsigned int flags) {
+  if (ArmedFailure("fail_fsopen")) {
+    return ErrnoToStatus(
+        EPERM, absl::StrCat("fsopen(", fsname, ") (hold_hooks: fail_fsopen)"));
+  }
+  return RealFsopen(fsname, flags);
 }
 
 absl::Status WrapFchmod(const FileDescriptor &fd, mode_t mode) {
