@@ -409,6 +409,14 @@ class RunnerSpaceTest(unittest.TestCase):
         # `act` and developer machines are not the hosted runner.
         self.assertTrue(rm_is_github_only(text))
 
+    def test_external_repos_are_not_links_into_an_unsaved_contents_cache(self):
+        # With a repo contents cache, external/<repo> is a symlink into it,
+        # and the LLVM save tars the link (354 bytes in run 50621104275).
+        # An empty value disables the cache. Text-level: CI cannot run here.
+        values = re.findall(r"--repo_contents_cache=(\S*?)\"",
+                            read(PREPARE[0]))
+        self.assertEqual([""], values)
+
     def test_without_kvm_every_class_keeps_the_old_ceiling(self):
         # The classes of test/qemu/guest_limits.bzl are KVM's; what TCG takes
         # is unmeasured, so a guest test keeps the 7200 s it had before them.

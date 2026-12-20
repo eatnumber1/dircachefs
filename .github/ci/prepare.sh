@@ -133,12 +133,14 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
 	echo "build --disk_cache=$HOME/.cache/bazel-disk-cache"
 	echo "build --repository_cache=$HOME/.cache/bazel-repo-cache"
 	# Bazel 9 keeps the extracted repositories (the "repo contents cache")
-	# under the repository cache by default: 37 GB locally, about 12 GB of it
-	# the unpacked LLVM. Put it beside the repository cache, not in it, so
-	# that the saved cache (the downloaded archives, a few GB) stays inside
-	# GitHub's 10 GB quota. Only http_archive repositories land in it; the
-	# extracted @dcfs_llvm is cached by ci.yml (section 4 below).
-	echo "build --repo_contents_cache=$HOME/.cache/bazel-repo-contents"
+	# under the repository cache by default ({--repository_cache}/contents,
+	# bazel.build/versions/9.2.0/reference/command-line-reference), 37 GB
+	# locally, about 12 GB of it the unpacked LLVM. Turn it off (an empty
+	# value disables it): with it on, external/<repo> is a symlink into it,
+	# and the LLVM save in ci.yml tarred the link, not the tree (354 bytes
+	# in run 50621104275). With it off, external/ holds real directories,
+	# which ci.yml saves (section 4 below).
+	echo "build --repo_contents_cache="
 	# The disk cache's limit: one restore holds the archive and the extracted
 	# tree on the 14 GB runner at once (2 x 8.30 GB failed in run
 	# 40418654162, 2 x 7.15 GB passed; both figures are the compressed
