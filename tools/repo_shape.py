@@ -4299,7 +4299,8 @@ def xfstests_slow_shards(root):
 
 # The timeout classes of Bazel 9 and the limit the guest has under each
 # (scripts/run-qemu.sh: the limit less the smaller of 60 s and a quarter of
-# it); a `_uml` test has Bazel's whole limit, uml_runner having none.
+# it); a `_uml` test has the same share: uml_runner takes its limit from
+# the same rule (test/qemu/sysrq_dump.h, GuestLimitSeconds).
 GUEST_LIMIT_BUILDS = ("plain", "asan", "ubsan", "coverage")
 BAZEL_CLASS_SECONDS = {"short": 60, "moderate": 300, "long": 900,
                        "eternal": 3600}
@@ -4366,16 +4367,15 @@ def guest_limit_table(root):
                 "moderate, long and eternal" % (label, name),
                 "set one of the four classes", rule))
             continue
-        if not label.endswith("_uml"):
-            limit -= min(60, limit // 4)
+        limit -= min(60, limit // 4)
         if 2 * float(longest) > limit:
             problems.append(problem(
                 bzl, "%s has the class %s, whose guest limit %d s is under "
                 "twice its longest run, %s s" % (label, name, limit, longest),
                 "raise the class to the smallest whose guest limit is at "
                 "least twice the longest run (short 45 s, moderate 240 s, "
-                "long 840 s, eternal 3540 s; a _uml test has Bazel's whole "
-                "limit), with the new observation", rule))
+                "long 840 s, eternal 3540 s; a _uml test has the same), with "
+                "the new observation", rule))
     return problems
 
 

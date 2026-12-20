@@ -383,12 +383,19 @@ class GuestLimitsTest(unittest.TestCase):
         self.assertIn("//a:slow_test", found[0])
         self.assertIn("30", found[0])
 
-    def test_a_uml_test_has_bazels_whole_limit(self):
-        # 2 x 50 s is 100 s: short's 60 s is under it; moderate's 300 s not.
+    def test_a_uml_test_has_the_guests_share_as_any_test(self):
+        # uml_runner takes its limit from sysrq_dump.h (GuestLimitSeconds):
+        # moderate's 240 s, not Bazel's 300 s. 2 x 50 s is 100 s: moderate
+        # has it, short's 45 s not; 2 x 130 s is 260 s: under Bazel's 300 s
+        # and over the share.
         row = limits_row("//a:t_uml", "moderate", 50.0, "asan")
         self.assertEqual([], self.problems(limits=[row]))
         found = self.problems(limits=[row.replace("moderate", "short")])
         self.assertEqual(1, len(found), found)
+        found = self.problems(
+            limits=[limits_row("//a:t_uml", "moderate", 130.0, "asan")])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("240", found[0])
 
     def test_a_build_that_is_none_of_the_four_is_reported(self):
         found = self.problems(
