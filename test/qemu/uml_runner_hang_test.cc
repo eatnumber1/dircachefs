@@ -7,6 +7,7 @@
 // the limit, and the runner waits for the end line, not for a time.
 #include <sys/wait.h>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -132,6 +133,12 @@ TEST_F(UmlRunnerHangTest, AGuestThatHangsIsDumpedAndFailsAtItsLimit) {
                               "10 s)")))
       << outcome.output;
   EXPECT_THAT(outcome.output, Not(HasSubstr("== RESULT: PASS")));
+  // The verdict is said before the dump is asked for, so before its lines.
+  std::size_t said = outcome.output.find("HANG-SUSPECTED: the guest passed");
+  std::size_t dumped = outcome.output.find("sysrq: Show State");
+  ASSERT_NE(said, std::string::npos) << outcome.output;
+  ASSERT_NE(dumped, std::string::npos) << outcome.output;
+  EXPECT_LT(said, dumped) << outcome.output;
 }
 
 // A hang expected, as meant, passes: the dump is whole.
@@ -140,6 +147,9 @@ TEST_F(UmlRunnerHangTest, AHangExpectedAndDumpedPasses) {
       Run({"--limit", std::string(kExpectHangLimit), "--expect-hang"});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
   EXPECT_THAT(outcome.output, HasSubstr("== RESULT: PASS =="));
+  // A meant hang is not said to be suspected.
+  EXPECT_THAT(outcome.output, AllOf(HasSubstr("reached its limit as expected"),
+                                    Not(HasSubstr("HANG-SUSPECTED"))));
 }
 
 // A guest that ends before its limit is judged as ever, with no dump asked
@@ -172,6 +182,17 @@ TEST_F(UmlRunnerHangTest, AGuestThatNeverAnswersTheDumpIsStillHangSuspected) {
                     HasSubstr("== RESULT: FAIL (HANG-SUSPECTED (guest limit "
                               "10 s")))
       << outcome.output;
+}
+
+// A hang expected whose dump never comes fails: the dump cut short is its
+// verdict, bounded by Bazel's limit (TEST_TIMEOUT=60: 10 s).
+TEST_F(UmlRunnerHangTest, AHangExpectedWhoseDumpIsCutShortFails) {
+  Outcome outcome = Run(
+      {"--limit", std::string(kExpectHangLimit), "--expect-hang"},
+      /*finishes=*/false, {{"FAKE_UML_SILENT", "1"}, {"TEST_TIMEOUT", "60"}});
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, AllOf(HasSubstr("the dump lacks"),
+                                    Not(HasSubstr("== RESULT: PASS"))));
 }
 
 // With no --limit the guest's limit is Bazel's TEST_TIMEOUT less its margin:

@@ -56,9 +56,10 @@ int64_t GuestLimitSeconds(std::string_view test_timeout);
 
 // How long a guest past its limit is read for its dump, in seconds: the margin
 // between the limit (GuestLimitSeconds) and Bazel's (`test_timeout`) less a
-// few seconds, so that the run ends its own way before Bazel stops it. That
-// clock decides how much of the dump is kept, never the verdict, which is the
-// limit's.
+// few seconds, so that the run ends its own way before Bazel stops it. For a
+// guest not meant to hang that clock decides how much of the dump is kept,
+// never the verdict, which is the limit's; for one meant to hang
+// (--expect-hang) a dump cut short is a verdict, as it fails the hang.
 int64_t DumpReadSeconds(std::string_view test_timeout);
 
 // A boot of this many seconds or less has no dump before its end (SysrqWait),

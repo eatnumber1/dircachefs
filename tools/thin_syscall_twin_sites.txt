@@ -23,7 +23,7 @@ test/qemu/uml_mconsole_test.cc|TEST|thin_syscall_twin|1
 test/qemu/fake_uml_console.cc|Say|thin_syscall_twin|1
 test/qemu/fake_uml_console.cc|Serve|thin_syscall_twin|1
 # uml_console reads the guest's console pipe and echoes it.
-test/qemu/uml_console.cc|Announce|thin_syscall_twin|1
+test/qemu/uml_console.cc|UmlAnnounce|thin_syscall_twin|1
 test/qemu/uml_console.cc|CopyChunk|thin_syscall_twin|2
 # The QEMU boot init runs these on the guest's own devices and pseudo-
 # filesystems, not on a backing filesystem; row F1543 decides each.

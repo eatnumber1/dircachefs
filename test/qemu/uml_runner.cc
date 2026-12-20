@@ -979,7 +979,8 @@ std::optional<std::string> RunBoot(
                                                 : dcfs::UmlMode::kShell);
   dcfs::UmlLimitWatch watch = {.directory = directory,
                                .limit_at = options.limit_at,
-                               .dump_wait = options.dump_wait};
+                               .dump_wait = options.dump_wait,
+                               .expected = options.expect_hang};
   int status = BootAndStream(command, environment, &verdict, &watch, directory);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();
@@ -997,9 +998,13 @@ std::optional<std::string> RunBoot(
   // A host that cut the power as scheduled left the images of `directory` as
   // the cut kept them, for the next boot.
   *cut = dcfs::UmlHostCut(host_status);
-  return WithCoverage(
-      options, directory, guest_disks->coverage, boot, verdict,
-      BootFailureReason(options, verdict, watch, status, host_status));
+  std::string reason =
+      BootFailureReason(options, verdict, watch, status, host_status);
+  // A guest killed at its limit has no coverage worth collecting, and the
+  // collection could outlast the margin the verdict has before Bazel's limit.
+  if (watch.expired) return reason;
+  return WithCoverage(options, directory, guest_disks->coverage, boot, verdict,
+                      reason);
 }
 
 // What fails a run of boots that each passed (`cuts` and `time_logs` per
@@ -1113,10 +1118,9 @@ bool SetLimit(Options *options, std::string_view test_timeout) {
   if (!refusal.empty()) return Fail(refusal);
   options->limit = absl::Seconds(seconds);
   options->dump_wait = absl::Seconds(dcfs::DumpReadSeconds(test_timeout));
-  std::printf(
-      "uml_runner: guest limit %d s (TEST_TIMEOUT '%s', --limit '%s')\n",
-      static_cast<int>(seconds), std::string(test_timeout).c_str(),
-      options->limit_text.c_str());
+  dcfs::UmlAnnounce(absl::StrCat("uml_runner: guest limit ", seconds,
+                                 " s (TEST_TIMEOUT '", test_timeout,
+                                 "', --limit '", options->limit_text, "')\n"));
   absl::StatusOr<timespec> now = dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
   if (!now.ok()) return Fail(now.status().ToString());
   absl::Duration start = absl::DurationFromTimespec(*now);

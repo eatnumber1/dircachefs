@@ -55,14 +55,6 @@ absl::Duration UntilDeadline(const UmlLimitWatch &watch) {
   return std::max(deadline - *now, absl::ZeroDuration());
 }
 
-// Says `text` at once, in the order the console's own lines are written:
-// the console is copied with write(2), and stdio would put this after them,
-// or lose it if the runner is stopped.
-void Announce(std::string_view text) {
-  BorrowedFd out(STDOUT_FILENO);
-  syscalls::write(out.get(), text.data(), text.size()).IgnoreError();
-}
-
 enum class Wait { kReadable, kTimeout, kFailed };
 
 // Waits until the console has something to read or `timeout` passes.
@@ -83,15 +75,17 @@ bool OnLimit(UmlLimitWatch *watch, std::string *pending, UmlVerdict *verdict) {
   if (!pending->empty()) verdict->Feed(*pending);
   pending->clear();
   // The verdict is fixed here, before anything that may take long.
-  Announce(
-      "\numl_runner: HANG-SUSPECTED: the guest passed its limit; "
-      "asking it for its tasks\n");
+  UmlAnnounce(watch->expected
+                  ? "\numl_runner: the guest reached its limit as expected; "
+                    "asking it for its tasks\n"
+                  : "\numl_runner: HANG-SUSPECTED: the guest passed its "
+                    "limit; asking it for its tasks\n");
   std::optional<absl::Duration> now = MonotonicNow();
   if (now.has_value()) watch->dump_end_at = *now + watch->dump_wait;
   absl::Status sent = SendUmlDump(watch->directory);
   if (!sent.ok()) {
     watch->send_error = absl::StrCat("no dump: ", sent.ToString());
-    Announce(absl::StrCat("uml_runner: ", watch->send_error, "\n"));
+    UmlAnnounce(absl::StrCat("uml_runner: ", watch->send_error, "\n"));
   }
   return sent.ok();
 }
@@ -142,7 +136,7 @@ Step OneStep(const FileDescriptor &console, std::string *pending,
   absl::Duration until = UntilDeadline(*watch);
   if (until == absl::ZeroDuration()) {
     if (watch->expired) {
-      Announce("uml_runner: the dump was cut short; the verdict stands\n");
+      UmlAnnounce("uml_runner: the dump was cut short; the verdict stands\n");
       return Step::kStop;
     }
     return OnLimit(watch, pending, verdict) ? Step::kGo : Step::kStop;
@@ -154,6 +148,11 @@ Step OneStep(const FileDescriptor &console, std::string *pending,
 }
 
 }  // namespace
+
+void UmlAnnounce(std::string_view text) {
+  BorrowedFd out(STDOUT_FILENO);
+  syscalls::write(out.get(), text.data(), text.size()).IgnoreError();
+}
 
 void StreamUmlConsole(const FileDescriptor &console, UmlVerdict *verdict,
                       UmlLimitWatch *watch,

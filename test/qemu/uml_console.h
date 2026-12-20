@@ -10,6 +10,7 @@
 // never sees: a guest that ends before its limit never has sysrq output in its
 // dmesg, and is judged exactly as a guest with no limit is.
 #include <string>
+#include <string_view>
 
 #include "absl/functional/function_ref.h"
 #include "absl/time/time.h"
@@ -27,14 +28,22 @@ namespace dcfs {
 struct UmlLimitWatch {
   std::string directory;
   absl::Duration limit_at = absl::InfiniteDuration();
-  // How long the console is read for the dump once the limit has passed; it
-  // decides how much of the dump is kept, not the verdict.
+  // How long the console is read for the dump once the limit has passed. For a
+  // guest not meant to hang it decides how much of the dump is kept, not the
+  // verdict; for one meant to hang (`expected`) a dump cut short is a verdict
+  // (a hang as meant fails with it), bounded by Bazel's own limit.
   absl::Duration dump_wait = absl::ZeroDuration();
   absl::Duration dump_end_at = absl::InfiniteDuration();
   bool expired = false;
+  // --expect-hang: the limit is reached as meant, not suspected.
+  bool expected = false;
   UmlHangDump dump;
   std::string send_error;
 };
+
+// Says `text` at once through write(2), in the order of the console's own
+// lines (stdio would put it after them, or lose it if the runner is stopped).
+void UmlAnnounce(std::string_view text);
 
 // Copies the console `console` to standard output as it comes and feeds its
 // lines to `verdict`, until the console ends or the guest restarts itself (its
