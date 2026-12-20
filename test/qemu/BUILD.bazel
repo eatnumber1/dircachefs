@@ -8372,9 +8372,10 @@ qemu_cc_test(
 )
 
 # DESTROY with files open: a SIGTERM while a reader and a writer hold files
-# leaves the kernel no RELEASE to send, so DirCacheFS::Destroy takes its last
-# look at the read file (its access time), ends the written one's writes, and
-# the shutdown is recorded clean. A close before an unmount would make that a
+# leaves the kernel no RELEASE to send, so DirCacheFS::Destroy keeps both
+# files unknown and the written one's row, and the shutdown is not clean; the
+# files a dead mount keeps open stay unknown at the next start until its FUSE
+# connection goes (row F1630). A close before an unmount would make that a
 # race (guest/destroy_open_file_test.cc says why), so the files stay open.
 qemu_cc_test(
     name = "destroy_open_file_test",
@@ -8388,6 +8389,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
         "//dcfs:fusectl",
         "//dcfs:status",
         "//dcfs:syscalls",
@@ -8395,9 +8397,7 @@ qemu_cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
-        "//dcfs/testonly:syscalls_extra",
         "@absl//absl/cleanup",
-        "@absl//absl/container:fixed_array",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -8405,7 +8405,6 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
-        "@libfuse//:libfuse",
     ],
 )
 

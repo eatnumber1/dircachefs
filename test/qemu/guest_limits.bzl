@@ -53,7 +53,6 @@ GUEST_LIMITS = {
     "//dcfs:cache_fs_regime_test": ("short", 31, 4.1, 8.5, "2026-12-19", "coverage"),
     "//dcfs:clone_namespace_test": ("short", 8, 3.85, 5.5, "2026-12-20", "plain"),
     "//dcfs:clone_source_test": ("short", 59, 6.4, 14.2, "2026-12-19", "plain"),
-    "//dcfs:dead_holders_test": ("short", 31, 4.3, 13.1, "2026-12-19", "plain"),
     "//dcfs:device_id_fault_test": ("short", 102, 4.45, 14.8, "2026-12-19", "plain"),
     "//dcfs:device_id_test": ("moderate", 100, 4.6, 32.4, "2026-12-19", "plain"),
     "//dcfs:dir_cache_fs_crash_during_recovery_test": ("moderate", 159, 6.3, 41.2, "2026-12-19", "plain"),

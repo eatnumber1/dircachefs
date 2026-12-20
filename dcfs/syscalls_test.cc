@@ -16,7 +16,6 @@
 #include <linux/nsfs.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
-#include <pthread.h>
 #include <sched.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
@@ -28,12 +27,6 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
-
-// include-cleaner attributes sigset_t to this header, not <signal.h>.
-#include <bits/types/sigset_t.h>
-// include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
-#include <signal.h>
 
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
@@ -56,16 +49,10 @@
 #include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
-#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
-#include "absl/strings/numbers.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -1279,81 +1266,6 @@ TEST_F(SyscallsTest, EventfdCountsWritesAndAReadTakesThem) {
   EXPECT_THAT(syscalls::eventfd_read(fd), IsOkAndHolds(3u));
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_read(fd).status()), EAGAIN);
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_write(fd, UINT64_MAX)), EINVAL);
-}
-
-// The blocked-signal mask of the calling thread, from the SigBlk line of
-// /proc/thread-self/status (proc(5): a hexadecimal mask, bit N-1 for
-// signal N).
-absl::StatusOr<uint64_t> BlockedSignals() {
-  ASSIGN_OR_RETURN(std::string status,
-                   ReadFileToString("/proc/thread-self/status"));
-  for (std::string_view line : absl::StrSplit(status, '\n')) {
-    if (absl::ConsumePrefix(&line, "SigBlk:")) {
-      uint64_t mask = 0;
-      if (!absl::SimpleHexAtoi(absl::StripAsciiWhitespace(line), &mask)) {
-        return absl::InternalError(absl::StrCat("SigBlk: ", line));
-      }
-      return mask;
-    }
-  }
-  return absl::NotFoundError("no SigBlk line");
-}
-
-// The thread runs its body with every signal blocked from its start, and is
-// joined. What the thread's own first act reads: every signal that can be
-// blocked is (SIGKILL and SIGSTOP cannot be, signal(7)). Fails in an
-// AddressSanitizer build if the thread depends on the attribute's mask
-// alone: its pthread_create starts the thread with no signal blocked.
-TEST(SyscallsThreadTest, PthreadCreateBlocksEverySignalAtStart) {
-  std::promise<absl::StatusOr<uint64_t>> seen;
-  absl::AnyInvocable<void()> body = [&seen] {
-    seen.set_value(BlockedSignals());
-  };
-  ASSERT_OK_AND_ASSIGN(auto thread, syscalls::pthread_create(body));
-  ASSERT_THAT(syscalls::pthread_join(thread), IsOk());
-  absl::StatusOr<uint64_t> blocked = seen.get_future().get();
-  ASSERT_THAT(blocked, IsOk());
-  // The standard signals; 32 and 33 are glibc's own (signal(7)).
-  constexpr int kLastStandardSignal = 31;
-  for (int sig = 1; sig <= kLastStandardSignal; ++sig) {
-    if (sig == SIGKILL || sig == SIGSTOP) continue;
-    EXPECT_NE(*blocked & (uint64_t{1} << (sig - 1)), 0u) << "signal " << sig;
-  }
-}
-
-// The creator's mask is what it was before the call, whatever it was:
-// signals it had blocked stay blocked, and the ones it had not stay
-// unblocked.
-TEST(SyscallsThreadTest, PthreadCreateRestoresTheCreatorsMask) {
-  for (int blocked_sig : {0, SIGUSR1, SIGUSR2}) {
-    sigset_t extra;
-    sigemptyset(&extra);
-    if (blocked_sig != 0) sigaddset(&extra, blocked_sig);
-    ASSERT_OK_AND_ASSIGN(sigset_t original,
-                         syscalls::pthread_sigmask_old(SIG_BLOCK, extra));
-    absl::Cleanup restore = [&original] {
-      EXPECT_THAT(syscalls::pthread_sigmask(SIG_SETMASK, original), IsOk());
-    };
-    ASSERT_OK_AND_ASSIGN(uint64_t before, BlockedSignals());
-    absl::AnyInvocable<void()> body = [] {};
-    ASSERT_OK_AND_ASSIGN(auto thread, syscalls::pthread_create(body));
-    ASSERT_OK_AND_ASSIGN(uint64_t after, BlockedSignals());
-    ASSERT_THAT(syscalls::pthread_join(thread), IsOk());
-    EXPECT_EQ(after, before) << "with " << blocked_sig << " blocked";
-  }
-}
-
-// A join of the calling thread fails with glibc's EDEADLK, which the wrapper
-// reports as the error (pthread_join(3)). Nothing of dcfs relies on the
-// number (DeadHolderScan's destructor ignores a failed join); the case pins
-// the wrapper's error path.
-TEST(SyscallsThreadTest, JoinOfTheCallingThreadIsDeadlock) {
-#if __has_feature(address_sanitizer)
-  GTEST_SKIP() << "asan's pthread_join interceptor aborts on a self-join "
-                  "before glibc can answer";
-#else
-  EXPECT_EQ(StatusToErrno(syscalls::pthread_join(::pthread_self())), EDEADLK);
-#endif
 }
 
 }  // namespace

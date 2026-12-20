@@ -394,13 +394,14 @@ served_equals_backing term-frozen-served
 
 # With a mutation held: SIGTERM waits behind it (the daemon is inside the
 # syscall), and after the thaw the mutation completes and the daemon exits,
-# having recorded what the backing filesystem holds.
+# having recorded what the backing filesystem holds. The signal is read at
+# the loop's next poll, after the CREATE's reply, and the loop then reads no
+# request (docs/design.md, "Shutdown"): the file's RELEASE is never served,
+# so DESTROY always finds the CREATE's open, a writer left.
 quiet
 fd_freeze back || fail term-held-freeze "FIFREEZE failed"
 PROBE_WAIT=10
 probe term-held-create touch "$MNT/d2/held"
-held_pid=$PROBE_PID
-held_log=$LOG
 kill -TERM "$DAEMON_PID"
 sleep 2
 if kill -0 "$DAEMON_PID" 2>/dev/null; then
@@ -408,7 +409,7 @@ if kill -0 "$DAEMON_PID" 2>/dev/null; then
 else
 	fail term-waits-behind-the-held-mutation "the daemon exited with a mutation held in its syscall"
 fi
-thaw_and_wait term-held-create "$held_pid"
+thaw_and_wait term-held-create "$PROBE_PID"
 if wait_exit "$DAEMON_PID"; then
 	pass term-held-exits-after-thaw
 else
@@ -420,14 +421,6 @@ DAEMON_PID=""
 # dcfs never unmounts itself: its mount, dead, is unmounted here.
 umount "$MNT" 2>/dev/null || true
 MOUNTED=0
-# The shutdown is clean, whether or not the created file's writable open was
-# still outstanding when the loop ended (its RELEASE and the signal race):
-# DirCacheFS::Destroy ends the writes of a file still open (F1555).
-if ! grep -q "clean shutdown incomplete" "$held_log"; then
-	pass term-held-shutdown-clean
-else
-	fail term-held-shutdown-clean "$(grep 'clean shutdown incomplete' "$held_log")"
-fi
 if [ -e "$SRC/d2/held" ]; then
 	pass term-held-mutation-reached-backing
 else
@@ -436,6 +429,19 @@ fi
 if start; then pass term-held-restart; else
 	fail term-held-restart "daemon did not mount within 10s"
 	exit "$FAILED"
+fi
+# The created file is a writer left at DESTROY: the stop keeps its
+# mutation's row beside its held_inodes row (formal/dcfs_steps.tla,
+# StopKeepsF; known_bugs/stop_clears_writer_row), so the shutdown is not
+# clean, and the next start recovers that one row (its parent's, not held,
+# the stop's sync point cleared). Its stop is the only one of the test's
+# runs not recorded clean, and the line names the open file.
+if [ "$(cat $LOGS | grep -c 'clean shutdown incomplete')" = 1 ] &&
+	grep -q -F 'Dirty cache entries remain (a file is still open);' $LOGS &&
+	grep -q 'did not shut down cleanly.*recovered 1 dirty cache' "$LOG"; then
+	pass term-held-shutdown-keeps-the-writer
+else
+	fail term-held-shutdown-keeps-the-writer "$(grep -h incomplete $LOGS)"
 fi
 if [ -e "$MNT/d2/held" ]; then
 	pass term-held-name-served

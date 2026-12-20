@@ -79,7 +79,6 @@
 #include <deque>
 #include <functional>
 #include <iostream>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -100,7 +99,6 @@
 #include "absl/base/log_severity.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
-#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
@@ -124,7 +122,6 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
@@ -135,10 +132,11 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
-#include "dcfs/dead_holders.h"
+#include "dcfs/device_id.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
@@ -157,7 +155,6 @@
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
-#include "dcfs/testonly/fake_proc.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
@@ -229,6 +226,13 @@ absl::AnyInvocable<void()> &NameToHandleHook() {
 // (ENOSYS: a kernel without CONFIG_CROSS_MEMORY_ATTACH; EPERM: a security
 // module refusing dcfs's ptrace access).
 int &ProcessVmReadvErrno() {
+  static int err = 0;
+  return err;
+}
+
+// While nonzero, every inotify_init1(2) fails with this errno (EMFILE: the
+// per-user instance limit, fs.inotify.max_user_instances, reached).
+int &InotifyInitErrno() {
   static int err = 0;
   return err;
 }
@@ -825,6 +829,21 @@ ssize_t __wrap_process_vm_readv(pid_t pid, const struct iovec *local,
   return __real_process_vm_readv(pid, local, liovcnt, remote, riovcnt, flags);
 }
 
+int __real_inotify_init1(int flags);
+int __wrap_inotify_init1(int flags) {
+  if (dcfs::InotifyInitErrno() != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "inotify_init1"){dcfs::WrapperScope::kSuite, ""};
+    calls.Fired();
+    errno = dcfs::InotifyInitErrno();
+    return -1;
+  }
+  return __real_inotify_init1(flags);
+}
+
 // Not a backstop: SQLite reads its files inside transactions. pread64:
 // pread under _FILE_OFFSET_BITS=64.
 ssize_t __real_pread64(int fd, void *buf, size_t count, off_t offset);
@@ -1192,89 +1211,6 @@ struct Reply {
   std::string payload;
 };
 
-// F1596: a /proc whose scans the test holds, for the helper thread's
-// scans (DeadHolderScan). A scan reads the FakeProc set when it began (at
-// its first read, Pids), whatever Set says while it runs, and that first
-// read returns only while the gate is open. Read from the scan's thread; a
-// first read on the thread that closed the gate would wait for itself, so
-// it fails at once instead (FAILED_PRECONDITION) and is recorded
-// (OnHoldersThread).
-class GatedProc final : public ProcReader {
- public:
-  // The /proc of the scans that begin from now on.
-  void Set(FakeProc proc) {
-    absl::MutexLock lock(mu_);
-    next_ = std::move(proc);
-  }
-  // Closes and opens the gate.
-  void Hold() {
-    absl::MutexLock lock(mu_);
-    open_ = false;
-    holder_ = std::this_thread::get_id();
-  }
-  void Open() {
-    absl::MutexLock lock(mu_);
-    open_ = true;
-    changed_.SignalAll();
-  }
-  // How many scans have begun.
-  int Begun() {
-    absl::MutexLock lock(mu_);
-    return begun_;
-  }
-  // Whether a scan began on the thread that closed the gate.
-  bool OnHoldersThread() {
-    absl::MutexLock lock(mu_);
-    return on_holders_thread_;
-  }
-  // Waits until `n` scans have begun.
-  void AwaitBegun(int n) {
-    absl::MutexLock lock(mu_);
-    while (begun_ < n) changed_.Wait(&mu_);
-  }
-
-  absl::StatusOr<std::vector<pid_t>> Pids() const override {
-    absl::MutexLock lock(mu_);
-    read_ = next_;
-    ++begun_;
-    changed_.SignalAll();
-    if (!open_ && std::this_thread::get_id() == holder_) {
-      on_holders_thread_ = true;
-      return absl::FailedPreconditionError(
-          "a scan on the thread that holds the gate");
-    }
-    while (!open_) changed_.Wait(&mu_);
-    return read_.Pids();
-  }
-  absl::StatusOr<std::vector<int>> Fds(pid_t pid) const override {
-    absl::MutexLock lock(mu_);
-    return read_.Fds(pid);
-  }
-  absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const override {
-    absl::MutexLock lock(mu_);
-    return read_.FdLink(pid, fd);
-  }
-  absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override {
-    absl::MutexLock lock(mu_);
-    return read_.FdInfoText(pid, fd);
-  }
-  absl::StatusOr<std::pair<int, std::string>> Handle(pid_t pid,
-                                                     int fd) const override {
-    absl::MutexLock lock(mu_);
-    return read_.Handle(pid, fd);
-  }
-
- private:
-  mutable absl::Mutex mu_;
-  mutable absl::CondVar changed_;
-  FakeProc next_ ABSL_GUARDED_BY(mu_);
-  mutable FakeProc read_ ABSL_GUARDED_BY(mu_);
-  mutable int begun_ ABSL_GUARDED_BY(mu_) = 0;
-  bool open_ ABSL_GUARDED_BY(mu_) = true;
-  std::thread::id holder_ ABSL_GUARDED_BY(mu_);
-  mutable bool on_holders_thread_ ABSL_GUARDED_BY(mu_) = false;
-};
-
 // A period no test lasts (DirCacheFSTest).
 constexpr int64_t kNoPeriodHours = 24;
 constexpr absl::Duration kNoPeriodInATest = absl::Hours(kNoPeriodHours);
@@ -1321,12 +1257,17 @@ class DirCacheFSTest : public ::testing::Test {
   // Starts the filesystem over the source tree built so far: a fresh
   // cache (a database file beside the source tree, in WAL mode as main.cc
   // has it), a DirCacheFS, and a libfuse session that has seen FUSE_INIT.
-  void Start() {
-    ASSERT_NO_FATAL_FAILURE(OpenCache());
-    ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
-    ASSERT_THAT(Migrate(db_, root), IsOk());
-    ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
+  // With `after_startup`, the cache is open and started already (a start
+  // after a stop: Startup ran), and only the DirCacheFS and its session are
+  // made.
+  void Start(bool after_startup = false) {
+    if (!after_startup) {
+      ASSERT_NO_FATAL_FAILURE(OpenCache());
+      ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
+      ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
+      ASSERT_THAT(Migrate(db_, root), IsOk());
+      ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
+    }
 
     fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
     ops_ = MakeFuseOps();
@@ -1432,15 +1373,19 @@ class DirCacheFSTest : public ::testing::Test {
   // recorder, if one is on, records the new one too.
   // `then`, if given, runs in the new process after its Startup, with its
   // Context (its first requests' cache calls).
+  // With `dead_connection_lives`, the start finds a FUSE connection of an
+  // earlier run alive (main.cc's LiveDeadConnections).
   absl::Status Restart(
       std::string_view boot_id,
-      absl::FunctionRef<void(Context &)> then = [](Context &) {}) {
+      absl::FunctionRef<void(Context &)> then = [](Context &) {},
+      bool dead_connection_lives = false) {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
-    absl::Status started = Startup(ctx, std::move(source), boot_id);
+    absl::Status started =
+        Startup(ctx, std::move(source), boot_id, dead_connection_lives);
     if (started.ok()) then(ctx);
     // From here on ctx_ is the dead process's memory, which no longer
     // describes the database the new process recovered (its durable set,
@@ -2276,10 +2221,6 @@ class DirCacheFSTest : public ::testing::Test {
       .max_held_fds = 64,
       .mount_options = BuildMountOptions({}).value().options,
       .proc_dir = ProcDir::Open().value()};
-  // The /proc a test's DirCacheFS::Adopt scans: it outlives fs_.
-  FakeProc dead_proc_;
-  // Or this one, whose scans the test holds (F1596): it outlives fs_ too.
-  GatedProc gated_proc_;
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
   const Bookkeeping *Book() const {
@@ -5938,6 +5879,35 @@ TEST_F(AtimeTest, DestroyWritesTheHeldRowOfAFileOpenForWriting) {
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
 
+// The writer's held_inodes row at DESTROY is as durable as its mutation's
+// row (DestroyWriting): no WAL fsync of its own while that row is known
+// durable (Context::dirty.durable) ...
+TEST_F(AtimeTest, DestroyWritesAWritersHeldRowAsDurableAsItsMark) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_THAT(ctx_.dirty.durable, Contains(f));
+  counter_.Reset();
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  EXPECT_EQ(counter_.counts().durable_transactions, 0);
+}
+
+// ... and one once a sync point has forgotten that (it empties the set).
+TEST_F(AtimeTest, DestroyWritesAWritersHeldRowDurablyAfterASyncPoint) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(ctx_.dirty.durable, Not(Contains(f)));
+  counter_.Reset();
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  EXPECT_EQ(counter_.counts().durable_transactions, 1);
+}
+
 // A file's own noatime flag (chattr +A): its reads leave the atime, and so
 // does dcfs.
 TEST_F(AtimeTest, NoatimeFlagIsRespected) {
@@ -6434,6 +6404,478 @@ TEST_F(AtimeTest, TheStartEndsTheHoldsAStopLeft) {
   ASSERT_THAT(HeldRow(f), IsHeldRow(false));
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// Collects every log line, VLOG lines included, with its severity while it
+// lives (the lines a daemon would write to stderr at --stderrthreshold=0
+// --v=N).
+class AllLogCapture : public absl::LogSink {
+ public:
+  AllLogCapture() { absl::AddLogSink(this); }
+  AllLogCapture(const AllLogCapture &) = delete;
+  AllLogCapture &operator=(const AllLogCapture &) = delete;
+  AllLogCapture(AllLogCapture &&) = delete;
+  AllLogCapture &operator=(AllLogCapture &&) = delete;
+  ~AllLogCapture() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    lines.emplace_back(entry.log_severity(), std::string(entry.text_message()));
+  }
+  // How many lines at `min` or above contain `text` (all if empty).
+  int Count(absl::LogSeverity min, std::string_view text = "") const {
+    return static_cast<int>(absl::c_count_if(lines, [&](const auto &line) {
+      return line.first >= min && absl::StrContains(line.second, text);
+    }));
+  }
+  std::string Dump() const {
+    std::string out;
+    for (const auto &line : lines) {
+      absl::StrAppend(&out, absl::LogSeverityName(line.first), " ", line.second,
+                      "\n");
+    }
+    return out;
+  }
+  std::vector<std::pair<absl::LogSeverity, std::string>> lines;
+};
+
+// Option 1 (row F1630; formal/dcfs_steps.tla): FUSE connections of earlier
+// runs that outlive them. A directory of the test's own stands for dcfs's
+// fusectl mount: a connection lives while its entry, named by its number,
+// is there (ConnectionLives reads either the same way).
+class DeadConnectionTest : public AtimeTest {
+ protected:
+  // chosen: two connection numbers.
+  static constexpr uint32_t kConnection = 7;
+  static constexpr uint32_t kOtherConnection = 8;
+
+  void SetUp() override {
+    AtimeTest::SetUp();
+    // Beside the source tree, outside it.
+    connections_path_ = absl::StrCat(source_, "-connections");
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), connections_path_, 0700), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        connections_,
+        BackingOpenat(DirFd::Cwd(), connections_path_, O_RDONLY | O_DIRECTORY));
+  }
+
+  void TearDown() override {
+    AtimeTest::TearDown();
+    if (!connections_path_.empty()) RemoveAll(connections_path_);
+  }
+
+  // A connection numbered `number` that lives until EndConnection, as the
+  // start looks at it.
+  absl::StatusOr<DeadConnection> MakeConnection(uint32_t number) {
+    RETURN_IF_ERROR(BackingMkdirat(connections_, absl::StrCat(number), 0700));
+    std::optional<DeadConnection> seen = LookAtConnection(connections_, number);
+    if (!seen.has_value()) return absl::InternalError("no connection");
+    return *seen;
+  }
+  void EndConnection(uint32_t number) {
+    ASSERT_THAT(
+        BackingUnlinkat(connections_, absl::StrCat(number), AT_REMOVEDIR),
+        IsOk());
+  }
+
+  // The daemon stopped (its DESTROY: the files still open stay on the dead
+  // mount; FinishRun, clean or not) and started again over the same cache,
+  // as main.cc starts it: Startup, told whether a connection lives, a new
+  // DirCacheFS and session, and the connections handed to it.
+  void StopAndStart(std::string_view boot_id,
+                    std::vector<DeadConnection> connections) {
+    fuse_session_destroy(se_);
+    se_ = nullptr;
+    FinishRun(ctx_).IgnoreError();  // Not clean with writers left.
+    fs_.reset();
+    // A new process's MountFds is empty (Startup registers the source).
+    ASSERT_OK_AND_ASSIGN(DeviceId device, GetSourceDeviceId(db_));
+    ctx_.mounts.Erase(device);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+    ASSERT_THAT(Startup(ctx_, std::move(source), boot_id,
+                        /*dead_connection_lives=*/!connections.empty()),
+                IsOk());
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+    if (!connections.empty()) {
+      fs_->KeepForDeadConnections(std::move(connections), connections_);
+    }
+  }
+
+  // The file "f" (made by the caller) held for reading at a stop, and a
+  // start that finds kConnection alive: f is kept for it.
+  absl::StatusOr<InodeId> KeepAHeldFile() {
+    Start();
+    ASSIGN_OR_RETURN(InodeId f, Id("f"));
+    if (Open(f, O_RDONLY).first.error != 0) {
+      return absl::InternalError("the open failed");
+    }
+    ASSIGN_OR_RETURN(DeadConnection conn, MakeConnection(kConnection));
+    StopAndStart("boot", {conn});
+    return f;
+  }
+
+  std::string connections_path_;
+  FileDescriptor connections_;
+};
+
+// A connection of an earlier run lives at the start: a file held when that
+// run ended may be read or written through the dead mount at any moment,
+// so the start makes its row a mutation's, keeps its held_inodes row with
+// no copy, forgets its xattrs, and keeps it (formal/dcfs_steps.tla,
+// DeadOpenRow; known_bugs/dead_open_unmarked).
+TEST_F(DeadConnectionTest, TheStartMarksAFileOpenWhenTheRunEnded) {
+  MakeOldFile();
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Getxattr(f, "user.k").error, 0);
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  StopAndStart("boot", {conn});
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
+}
+
+// After a crash with a file open for writing (its mutation's row and no
+// held_inodes row) and a connection alive, the start gives the file a
+// held_inodes row too, so a later clear of its row leaves the next start
+// the same knowledge; a directory's mutation row gets none (only a file
+// is opened through passthrough).
+TEST_F(DeadConnectionTest, TheStartHoldsAWritersFile) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_EQ(Create(kRootInode, "n", O_RDWR).reply.error, 0);
+  ASSERT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  ASSERT_THAT(Dirty(), Contains(kRootInode));
+  ASSERT_THAT(Restart(
+                  "boot",
+                  [&](Context &ctx) {
+                    EXPECT_THAT(ctx.dead_held, Contains(f));
+                    EXPECT_THAT(ctx.dead_held, Not(Contains(kRootInode)));
+                  },
+                  /*dead_connection_lives=*/true),
+              IsOk());
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HeldRow(kRootInode), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A kept file's attributes are read from the backing at each GETATTR and
+// never recorded, with a zero attribute timeout, as a written file's
+// (formal/dcfs.tla, DeadConnUnknown): the dead mount's reads move its
+// access time with no request.
+TEST_F(DeadConnectionTest, AKeptFileIsReadAndNotRecorded) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ReadBacking(Path("f"));
+  struct fuse_getattr_in in = {};
+  std::string body;
+  AppendBytes(body, in);
+  Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(f), body);
+  ASSERT_EQ(reply.error, 0);
+  struct fuse_attr_out out{};
+  ASSERT_GE(reply.payload.size(), sizeof(out));
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(out.attr.atime)) +
+                absl::Nanoseconds(out.attr.atimensec),
+            BackingAtime(Path("f")));
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// No sync point clears a kept file's row: the dead mount may write after
+// any syncfs (formal/dcfs_sync.tla, SyncKeepsWriting;
+// known_bugs/sync_clears_dead_held).
+TEST_F(DeadConnectionTest, ASyncPointKeepsAKeptFilesRow) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// No xattr of a kept file is recorded: a write through the dead mount
+// removes security.capability on the backing alone (formal/dcfs_atime.tla,
+// CapFillable).
+TEST_F(DeadConnectionTest, AKeptFilesXattrIsNotRecorded) {
+  MakeOldFile();
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  EXPECT_EQ(Getxattr(f, "user.k").error, 0);
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"), IsOkAndHolds(std::nullopt));
+}
+
+// This run's last release of a kept file records it unknown and marked,
+// and keeps its held_inodes row, which the connection's late close needs
+// (formal/dcfs_atime.tla, HeldFillMark's LastHold;
+// known_bugs/stop_clears_writer_row's shape).
+TEST_F(DeadConnectionTest, AReleaseOfAKeptFileKeepsItsHeldRow) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// While the connection lives, a check lets nothing go
+// (known_bugs/late_close_before_gone).
+TEST_F(DeadConnectionTest, NothingIsClosedWhileTheConnectionLives) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+}
+
+// Once the connection's directory is gone, the next check delivers the late
+// close (DeadGone), once: the row is a mutation's (DeadOpenRow), so the
+// close only ends the hold, and the next sync point clears the row.
+TEST_F(DeadConnectionTest, TheLateCloseComesWhenTheConnectionGoes) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  EndConnection(kConnection);
+  {
+    // Once: the check after it tracks nothing.
+    AllLogCapture log;
+    fs_->CheckDeadConnections();
+    fs_->CheckDeadConnections();
+    EXPECT_EQ(log.Count(absl::LogSeverity::kInfo,
+                        "every dead connection of this cache is gone"),
+              1)
+        << log.Dump();
+  }
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+}
+
+// A late close at the going that cannot commit (its end of the hold
+// refused) keeps the file kept, unknown, and is made again at each
+// wake-up, its failure logged once: no held_inodes row outlives its
+// keeping.
+TEST_F(DeadConnectionTest, AFailedLateCloseAtTheGoingIsMadeAgain) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  EndConnection(kConnection);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  {
+    AllLogCapture log;
+    fs_->CheckDeadConnections();
+    fs_->CheckDeadConnections();
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                        absl::StrCat("the late close of inode ", f)),
+              1)
+        << log.Dump();
+  }
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// Which connection held which file is not recorded, so the kept files wait
+// for the last connection to go: a conservative stand-in for the model's
+// single file's dead opens (DeadConnectionMayLive).
+TEST_F(DeadConnectionTest, NothingIsClosedUntilTheLastConnectionGoes) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(DeadConnection first, MakeConnection(kConnection));
+  ASSERT_OK_AND_ASSIGN(DeadConnection second, MakeConnection(kOtherConnection));
+  StopAndStart("boot", {first, second});
+  EndConnection(kConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, ElementsAre(f));
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EndConnection(kOtherConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A dead connection whose number this run's own mount got has gone (a
+// live superblock never shares a number): the next check closes the kept
+// file, and the held_mounts row of that number, this run's own now, stays.
+TEST_F(DeadConnectionTest, ThisRunsOwnNumberEndsTheDeadConnection) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  fs_->NoteOwnConnection(kConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(ElementsAre(kConnection)));
+}
+
+// A gone connection whose held_mounts row cannot be deleted (the delete
+// refused) is said so at WARNING, and its row stays for the next start to
+// look at; the kept files are closed all the same.
+TEST_F(DeadConnectionTest, AGoneConnectionWhoseRowStaysStillCloses) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  EndConnection(kConnection);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_forget BEFORE DELETE ON "
+                       "held_mounts BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  AllLogCapture log;
+  fs_->CheckDeadConnections();
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning,
+                absl::StrCat("could not forget FUSE connection ", kConnection)),
+      1)
+      << log.Dump();
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(ElementsAre(kConnection)));
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A start that keeps no file tracks no connection: no file of the cache
+// is open on a dead mount it can see, so their rows go at once, with no
+// watch and no look at a later wake-up. A program's mapping alone keeps
+// no held_inodes row, so this misses it (the known gap of row F3014).
+TEST_F(DeadConnectionTest, AStartThatKeepsNoFileTracksNoConnection) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  StopAndStart("boot", {conn});
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
+  EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
+  EndConnection(kConnection);
+  AllLogCapture log;
+  fs_->CheckDeadConnections();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "is gone"), 0) << log.Dump();
+}
+
+// After a reboot no connection of an earlier boot lives: a live number is
+// another mount's. The start drops every held_mounts row, keeps nothing
+// and closes what the last run held as a power loss leaves it.
+TEST_F(DeadConnectionTest, AStartAfterARebootTracksNoConnection) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  StopAndStart("boot", {});  // Records the boot id.
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
+  ASSERT_THAT(AddHeldMount(db_, kOtherConnection), IsOk());
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  StopAndStart("rebooted", {conn});
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
+}
+
+// A start that cannot watch its fusectl mount (inotify_init1's EMFILE: the
+// per-user instance limit) says so and looks at each wake-up all the same.
+TEST_F(DeadConnectionTest, AStartThatCannotWatchStillLooks) {
+  MakeOldFile();
+  InotifyInitErrno() = EMFILE;
+  absl::Cleanup no_failure = [] { InotifyInitErrno() = 0; };
+  AllLogCapture log;
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      "cannot watch dcfs's fusectl mount"),
+            1)
+      << log.Dump();
+  EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
+  EndConnection(kConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A file this run holds when the connection goes is no longer kept, but
+// its held_inodes row is now its own hold's, beside the mutation's row the
+// start gave it (DeadOpenRow, which only a sync point clears): its last
+// release records and ends it.
+TEST_F(DeadConnectionTest, AFileThisRunHoldsAtTheGoingEndsAtItsRelease) {
+  MakeOldFile();
+  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EndConnection(kConnection);
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(ctx_.dead_held, IsEmpty());
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
+}
+
+// A stop with a writer left keeps the file's mutation row beside its
+// held_inodes row (formal/dcfs_steps.tla, StopClear's StopKeepsF): the
+// dead mount may still write, so the stop is not clean
+// (known_bugs/stop_clears_writer_row).
+TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+}
+
+// So does one whose writer's held_inodes row DESTROY could not write (its
+// insert refused): the mutation row is then all that says the file may
+// change, so the stop keeps it and is not clean.
+TEST_F(DeadConnectionTest, TheStopKeepsAWritersRowWhoseHoldFailed) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+}
+
+// So does a stop with a reader left whose file a mutation marked
+// (StopKeepsF asks for a held_inodes row and a mutation's row, whoever
+// holds the file).
+TEST_F(DeadConnectionTest, TheStopKeepsAMarkedReadersRow) {
+  MakeOldFile();
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Chmod(f, 0600).error, 0);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
 }
 
 // A CREATE for reading holds the new file as a cold read-only open does:
@@ -7223,37 +7665,6 @@ TEST_F(ClockTest, ThePeriodicDurablePointComesAfterTheReply) {
   EXPECT_THAT(order.order, ElementsAre("syncfs", "reply", "durable"));
   observers_->Remove(&order);
 }
-
-// Collects every log line, VLOG lines included, with its severity while it
-// lives (the lines a daemon would write to stderr at --stderrthreshold=0
-// --v=N).
-class AllLogCapture : public absl::LogSink {
- public:
-  AllLogCapture() { absl::AddLogSink(this); }
-  AllLogCapture(const AllLogCapture &) = delete;
-  AllLogCapture &operator=(const AllLogCapture &) = delete;
-  AllLogCapture(AllLogCapture &&) = delete;
-  AllLogCapture &operator=(AllLogCapture &&) = delete;
-  ~AllLogCapture() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    lines.emplace_back(entry.log_severity(), std::string(entry.text_message()));
-  }
-  // How many lines at `min` or above contain `text` (all if empty).
-  int Count(absl::LogSeverity min, std::string_view text = "") const {
-    return static_cast<int>(absl::c_count_if(lines, [&](const auto &line) {
-      return line.first >= min && absl::StrContains(line.second, text);
-    }));
-  }
-  std::string Dump() const {
-    std::string out;
-    for (const auto &line : lines) {
-      absl::StrAppend(&out, absl::LogSeverityName(line.first), " ", line.second,
-                      "\n");
-    }
-    return out;
-  }
-  std::vector<std::pair<absl::LogSeverity, std::string>> lines;
-};
 
 // A copy that cannot be read (a corrupt held_inodes row: here a
 // nanosecond count out of range) is no copy: the last release marks the
@@ -12712,6 +13123,10 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   ASSERT_EQ(attr.st.st_nlink, 0u);
+  // The unlink's mutation row made durable and cleared first: the stop
+  // keeps a held file's mutation row (StopKeepsF), and this stop is to be
+  // clean.
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
@@ -14059,365 +14474,7 @@ TEST_F(DirCacheFSTest, DestroyWithAFileStillOpenForWriting) {
   EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 0u);
 }
 
-// F1555 review D2: with no DESTROY (a signal before the INIT was answered),
-// a writable open still outstanding is a writer left: main.cc keeps the
-// held mounts for the next start.
-TEST_F(DirCacheFSTest, AWritableOpenWithoutADestroyIsAWriterLeft) {
-  WriteFile(Path("f"));
-  Start();
-  EXPECT_FALSE(fs_->WritersLeft());
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  ASSERT_EQ(Open(static_cast<InodeId>(entry.nodeid), O_WRONLY).first.error, 0);
-  EXPECT_TRUE(fs_->WritersLeft());
-}
-
-// A writable open of an adopted file whose phase 1 the cache database
-// refuses: undoing it leaves the dead mount's writes going (DirCacheFS::Open
-// as Release does), so a writer is left and the attributes stay unknown.
-TEST_F(DirCacheFSTest, AFailedWritableOpenKeepsTheAdoptedWritesGoing) {
-  // chosen: a dead mount, and a process of it holding descriptor 3.
-  constexpr uint64_t kDeadMount = 30;
-  constexpr pid_t kHolder = 10;
-  constexpr int kFd = 3;
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
-  dead_proc_.procs[kHolder][kFd] =
-      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
-  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
-              IsOk());
-  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
-  // BeginWriting is the only writer of an unknown xattr row here.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
-                       "xattrs WHEN NEW.state = 'unknown' "
-                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
-              IsOk());
-  EXPECT_NE(Open(f, O_WRONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
-  EXPECT_TRUE(fs_->WritersLeft());
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
-  EXPECT_FALSE(after.valid);
-}
-
-// A dead mount's writable open whose row reads wrong (here a corrupt time,
-// which GetAttr rejects) is not "no row": its writes go on unseen, so a
-// start that left it unadopted would later fill and serve its size and
-// times as current. The open is adopted, with an ERROR, and the start goes
-// on (phase 1 is an UPDATE that never decodes the row; an error that also
-// failed it, a persistent I/O error of the cache disk, would fail the start
-// as any failed phase 1 does). The object cannot be opened by its row
-// either, so no watch is set (a WARNING): the row stays unknown until the
-// run stops or a scan finds every close (DirCacheFS::Adopt).
-// DirCacheFS has no accessor for the watch, so the WARNING is what shows.
-TEST_F(DirCacheFSTest, AnAdoptionWhoseRowCannotBeReadIsAdoptedAnyway) {
-  // chosen: a dead mount, and a process of it holding descriptor 3.
-  constexpr uint64_t kDeadMount = 30;
-  constexpr pid_t kHolder = 10;
-  constexpr int kFd = 3;
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
-  dead_proc_.procs[kHolder][kFd] =
-      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = ",
-                                    kNanosPerSecond, " WHERE id = ", f)),
-              IsOk());
-  AllLogCapture log;
-  EXPECT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
-              IsOk());
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
-                      "is adopted though its row cannot be read"),
-            1)
-      << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat("cannot watch for the end of inode ", f)),
-            1)
-      << log.Dump();
-  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
-  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
-  // Once the row reads again (an I/O error that passed; a corrupt row stays
-  // EIO, ARowWithANotATimeAnswersEio), the adoption's phase 1 keeps it
-  // unknown: a GETATTR is served from the backing, uncached.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = 0 WHERE id = ", f)),
-      IsOk());
-  struct fuse_getattr_in in = {};
-  std::string body;
-  AppendBytes(body, in);
-  Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(f), body);
-  ASSERT_EQ(reply.error, 0);
-  struct fuse_attr_out out{};
-  ASSERT_GE(reply.payload.size(), sizeof(out));
-  std::memcpy(&out, reply.payload.data(), sizeof(out));
-  EXPECT_EQ(out.attr_valid, 0u);
-  EXPECT_EQ(out.attr_valid_nsec, 0u);
-  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
-  EXPECT_FALSE(after.valid);
-}
-
-// A dead mount's writable open of a nodeid this cache has no row for, and
-// one of a nodeid whose row is another object's (a cache rebuilt since: the
-// generation differs), have nothing cached to keep unknown: neither is
-// adopted, and the start goes on.
-TEST_F(DirCacheFSTest, AnOpenWithoutItsRowHereIsNotAdopted) {
-  // chosen: a dead mount, its holders' descriptor and pids, and a nodeid
-  // with no row (the test's tree has a few inodes) with a generation.
-  constexpr uint64_t kDeadMount = 30;
-  constexpr int kFd = 3;
-  constexpr pid_t kHolder = 10;
-  constexpr pid_t kOtherHolder = 11;
-  constexpr InodeId kNoRow = 1000;
-  constexpr uint32_t kNoRowGeneration = 1;
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
-  ASSERT_THAT(GetAttr(ctx_, kNoRow), StatusIs(absl::StatusCode::kNotFound));
-  dead_proc_.procs[kHolder][kFd] = FakeOpen(
-      O_WRONLY, kDeadMount, static_cast<uint64_t>(kNoRow), kNoRowGeneration);
-  // Another object's generation than the row's.
-  dead_proc_.procs[kOtherHolder][kFd] = FakeOpen(
-      O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen + 1);
-  EXPECT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
-              IsOk());
-  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(kNoRow));
-  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
-}
-
-// A writable CREATE of an adopted file's existing name (CreateAt does not
-// force O_EXCL) whose phase 1 the cache database refuses: its undo, as a
-// failed OPEN's, leaves the dead mount's writes going. The kernel sends
-// CREATE only for a name it found absent under the parent's lock, so this
-// needs a link made on the backing filesystem behind dcfs; the handler is
-// called directly here.
-TEST_F(DirCacheFSTest, AFailedWritableCreateKeepsTheAdoptedWritesGoing) {
-  // chosen: a dead mount, and a process of it holding descriptor 3.
-  constexpr uint64_t kDeadMount = 30;
-  constexpr pid_t kHolder = 10;
-  constexpr int kFd = 3;
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
-  dead_proc_.procs[kHolder][kFd] =
-      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
-  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
-              IsOk());
-  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
-  // BeginWriting is the only writer of an unknown xattr row here.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
-                       "xattrs WHEN NEW.state = 'unknown' "
-                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
-              IsOk());
-  EXPECT_NE(Create(kRootInode, "f", O_WRONLY).reply.error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
-  EXPECT_TRUE(fs_->WritersLeft());
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
-  EXPECT_FALSE(after.valid);
-}
-
-// F1596: a request is served while a rescan of /proc waits, here for
-// gated_proc_'s gate, in the daemon for a kernel lock that a process waiting
-// for this daemon holds (dcfs/dead_holder_scan.h): the rescan does not run on
-// the thread that serves. Its result comes by the stop at the latest
-// (DESTROY waits for it).
-TEST_F(DirCacheFSTest, ARequestIsServedWhileARescanWaits) {
-  // chosen: a dead mount, and a process of it holding descriptor 3.
-  constexpr uint64_t kDeadMount = 30;
-  constexpr pid_t kHolder = 10;
-  constexpr int kFd = 3;
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
-  FakeProc holder;
-  holder.procs[kHolder][kFd] =
-      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
-  gated_proc_.Set(std::move(holder));
-  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, gated_proc_),
-              IsOk());
-  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
-
-  // The holder's last close, and the rescan its event starts, held.
-  gated_proc_.Set(FakeProc{});
-  gated_proc_.Hold();
-  int begun = gated_proc_.Begun();
-  {
-    ASSERT_OK_AND_ASSIGN(FileDescriptor closed,
-                         BackingOpenat(DirFd::Cwd(), Path("f"), O_WRONLY));
-    ASSERT_THAT(closed.Close(), IsOk());
-  }
-  fs_->OnAdoptedCloses();
-  gated_proc_.AwaitBegun(begun + 1);
-  EXPECT_FALSE(gated_proc_.OnHoldersThread());
-  EXPECT_EQ(Lookup(kRootInode, "g").first.error, 0);
-  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
-
-  gated_proc_.Open();
-  fuse_session_destroy(se_);
-  se_ = nullptr;
-  // No writer left: the adopted open ended before the stop's own ends.
-  EXPECT_FALSE(fs_->WritersLeft());
-}
-
-// F1596: what the adoption's rescans on the helper thread (DeadHolderScan)
-// leave behind them. Each test adopts a dead mount's writable open of
-// `name` (process `holder`, descriptor 3, on mount 30) through gated_proc_,
-// whose FakeProc then lists `holders`.
-class AdoptionScanTest : public DirCacheFSTest {
- protected:
-  // chosen: the dead mount and the holders' descriptor.
-  static constexpr uint64_t kDeadMount = 30;
-  static constexpr int kFd = 3;
-
-  // chosen: the first holder's pid; the next ones follow it.
-  static constexpr pid_t kFirstHolder = 10;
-
-  // Adopts the writable opens of the files of `names`, held by processes
-  // kFirstHolder, kFirstHolder + 1, ... in that order: their inodes, in
-  // `ids`.
-  void AdoptAll(const std::vector<std::string> &names,
-                std::vector<InodeId> &ids) {
-    FakeProc holders;
-    pid_t holder = kFirstHolder;
-    for (const std::string &name : names) {
-      auto [lookup, entry] = Lookup(kRootInode, name);
-      ASSERT_EQ(lookup.error, 0);
-      InodeId id = static_cast<InodeId>(entry.nodeid);
-      ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, id));
-      holders.procs[holder++][kFd] = FakeOpen(
-          O_WRONLY, kDeadMount, static_cast<uint64_t>(id), row.fuse_gen);
-      ids.push_back(id);
-    }
-    gated_proc_.Set(std::move(holders));
-    ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, gated_proc_),
-                IsOk());
-    for (InodeId id : ids) ASSERT_TRUE(fs_->bookkeeping().IsAdopted(id));
-  }
-
-  // A writable open of the backing file `name` and its close: the
-  // IN_CLOSE_WRITE an adopted open's watch sees (DirCacheFS::Adopt).
-  absl::Status CloseAWriter(std::string_view name) {
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     BackingOpenat(DirFd::Cwd(), Path(name), O_WRONLY));
-    return fd.Close();
-  }
-
-  // The loop's wake for a close, and the scan it starts, which has read
-  // the /proc gated_proc_ lists now when this returns.
-  void SeeCloseAndBeginScan(std::string_view name) {
-    int begun = gated_proc_.Begun();
-    ASSERT_THAT(CloseAWriter(name), IsOk());
-    fs_->OnAdoptedCloses();
-    gated_proc_.AwaitBegun(begun + 1);
-  }
-
-  // The loop's wake for the end of the running scan (it waits for it).
-  void SeeScanDone() {
-    ASSERT_THAT(syscalls::poll(fs_->ScanDone(), POLLIN, /*timeout_ms=*/-1),
-                IsOkAndHolds(POLLIN));
-    fs_->OnScanDone();
-  }
-};
-
-// A close seen while a scan runs waits for the next scan: the running one
-// may have read the holder's descriptors before that close, and its result,
-// which still finds the holder, ends nothing. The next scan's does.
-TEST_F(AdoptionScanTest, ACloseDuringAScanWaitsForTheNextScan) {
-  WriteFile(Path("f"));
-  Start();
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f"}, ids));
-  ASSERT_EQ(ids.size(), 1u);
-  InodeId f = ids[0];
-  gated_proc_.Hold();
-  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("f"));
-  // The holder's last close, after the scan read its descriptor.
-  gated_proc_.Set(FakeProc{});
-  ASSERT_THAT(CloseAWriter("f"), IsOk());
-  fs_->OnAdoptedCloses();
-  gated_proc_.Open();
-
-  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
-  EXPECT_TRUE(fs_->bookkeeping().IsAdopted(f));
-  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
-  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
-  EXPECT_FALSE(fs_->bookkeeping().IsOpenForWrite(f));
-}
-
-// A scan's result is applied to the state when it arrives: a writable open
-// of this run made while the scan ran keeps the writes going after the
-// adopted open ends, until its own release.
-TEST_F(AdoptionScanTest, AnOwnOpenDuringTheScanKeepsTheWritesGoing) {
-  WriteFile(Path("f"));
-  Start();
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f"}, ids));
-  ASSERT_EQ(ids.size(), 1u);
-  InodeId f = ids[0];
-  gated_proc_.Hold();
-  gated_proc_.Set(FakeProc{});
-  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("f"));
-  auto [opened, fh] = Open(f, O_WRONLY);
-  ASSERT_EQ(opened.error, 0);
-  gated_proc_.Open();
-
-  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
-  EXPECT_FALSE(fs_->bookkeeping().IsAdopted(f));
-  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_FALSE(fs_->bookkeeping().IsOpenForWrite(f));
-}
-
-// DESTROY ends the adopted opens closed by then: it waits for the running
-// scan (g's close) and scans for the close the loop had not read (f's), so
-// the stop leaves no writer and forgets the held mounts (main.cc).
-TEST_F(AdoptionScanTest, DestroyEndsTheAdoptedOpensClosedByThen) {
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  Start();
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll({"f", "g"}, ids));
-  ASSERT_EQ(ids.size(), 2u);
-  gated_proc_.Hold();
-  gated_proc_.Set(FakeProc{});
-  ASSERT_NO_FATAL_FAILURE(SeeCloseAndBeginScan("g"));
-  ASSERT_THAT(CloseAWriter("f"), IsOk());
-  gated_proc_.Open();
-
-  fuse_session_destroy(se_);
-  se_ = nullptr;
-  EXPECT_FALSE(fs_->WritersLeft());
-  for (InodeId id : ids) EXPECT_FALSE(fs_->bookkeeping().IsAdopted(id));
-}
-
-// --- The order of the cache database's writes does not depend on a hash ---
-//
-// Abseil seeds its hash tables with the address of a static, so the iteration
-// order of an absl::flat_hash_* changes with the binary's layout and with
-// ASLR. Where the daemon walks such a table and each step writes the cache
-// database or calls the backing filesystem, the walk is in inode order
-// instead. Each test below makes thirty inodes (a hash order equal to the
-// inode order by chance is one in 30!) and reads the order in which the
-// phase 1 rows are written (testonly/phase1_order_log.h).
-
-class IoOrderTest : public AdoptionScanTest {
+class IoOrderTest : public DirCacheFSTest {
  protected:
   static constexpr int kFiles = 30;
 
@@ -14458,9 +14515,10 @@ class IoOrderTest : public AdoptionScanTest {
   }
 };
 
-// DESTROY ends the writes of the files still open for writing one inode
-// after the other: each is a phase 1 and a backing statx.
-TEST_F(IoOrderTest, DestroyEndsTheWritesOfOpenFilesInInodeOrder) {
+// DESTROY keeps the files still open for writing one inode after the
+// other: each gets its held_inodes row (KeepHolds), logged here beside the
+// phase-1 writes.
+TEST_F(IoOrderTest, DestroyKeepsTheOpenFilesInInodeOrder) {
   std::vector<std::string> names;
   std::vector<InodeId> ids;
   ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
@@ -14468,6 +14526,10 @@ TEST_F(IoOrderTest, DestroyEndsTheWritesOfOpenFilesInInodeOrder) {
     ASSERT_EQ(Open(id, O_WRONLY).first.error, 0);
   }
   ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER held_insert AFTER INSERT ON "
+                       "main.held_inodes BEGIN INSERT INTO phase1_writes "
+                       "(inode) VALUES (NEW.inode); END"),
+              IsOk());
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
   EXPECT_THAT(touched, ElementsAreArray(ids));
@@ -14489,63 +14551,6 @@ TEST_F(IoOrderTest, DestroyReconcilesWrittenFilesInInodeOrder) {
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
   EXPECT_THAT(touched, ElementsAreArray(ids));
-}
-
-// Adopting a dead mount's writable opens: each is a phase 1, a watch of its
-// inode, and the watch descriptor's number follows the order.
-TEST_F(IoOrderTest, AdoptTakesTheOpensInInodeOrder) {
-  std::vector<std::string> names;
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
-  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
-  std::vector<InodeId> adopted;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
-  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
-  EXPECT_THAT(touched, ElementsAreArray(ids));
-}
-
-// DESTROY ends the adopted opens a dead mount still holds in inode order.
-TEST_F(IoOrderTest, DestroyEndsTheAdoptedOpensInInodeOrder) {
-  std::vector<std::string> names;
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
-  std::vector<InodeId> adopted;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
-  ASSERT_THAT(StartPhase1OrderLog(db_), IsOk());
-  fuse_session_destroy(se_);
-  se_ = nullptr;
-  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> touched, Phase1Order(db_));
-  EXPECT_THAT(touched, ElementsAreArray(ids));
-}
-
-// The adopted opens a scan finds closed end in inode order (each ends its
-// watch, and says so in the log).
-TEST_F(IoOrderTest, AdoptedOpensThatClosedEndInInodeOrder) {
-  std::vector<std::string> names;
-  std::vector<InodeId> ids;
-  ASSERT_NO_FATAL_FAILURE(MakeFiles(names, ids));
-  std::vector<InodeId> adopted;
-  ASSERT_NO_FATAL_FAILURE(AdoptAll(names, adopted));
-  gated_proc_.Set(FakeProc{});
-  for (const std::string &name : std::views::reverse(names)) {
-    ASSERT_THAT(CloseAWriter(name), IsOk());
-  }
-  AllLogCapture log;
-  int begun = gated_proc_.Begun();
-  fs_->OnAdoptedCloses();
-  gated_proc_.AwaitBegun(begun + 1);
-  ASSERT_NO_FATAL_FAILURE(SeeScanDone());
-  std::vector<InodeId> in_log_order;
-  for (const auto &[severity, line] : log.lines) {
-    for (InodeId id : ids) {
-      if (absl::StrContains(line, absl::StrCat("the last writable open of "
-                                               "inode ",
-                                               id, " that"))) {
-        in_log_order.push_back(id);
-      }
-    }
-  }
-  EXPECT_THAT(in_log_order, ElementsAreArray(ids)) << log.Dump();
 }
 
 // The last close of an unlinked file evicts it, and that is the backing
@@ -14590,29 +14595,6 @@ TEST_F(IoOrderTest, DestructionClosesTheOpenFilesInInodeOrder) {
   CloseRecorder recorder;
   fs_.reset();
   EXPECT_THAT(recorder.Among(expected), ElementsAreArray(expected));
-}
-
-// DESTROY with a file open for writing whose phase 1 there cannot be
-// recorded (the cache database refuses it): the file stays open for writing,
-// so its row stays dirty and the shutdown is not recorded clean, for the
-// next start to recover the capability a write through the dead mount may
-// remove.
-TEST_F(DirCacheFSTest, DestroyWhosePhase1FailsLeavesTheShutdownUnclean) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_EQ(Open(f, O_WRONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_update BEFORE UPDATE ON inodes "
-                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
-              IsOk());
-  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_update"), IsOk());
-  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // DESTROY with a removed object open for writing (its last link gone, the

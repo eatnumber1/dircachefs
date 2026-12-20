@@ -14,11 +14,14 @@
 #include <cerrno>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -174,39 +177,107 @@ TEST(FusectlTest, EachFailureIsTheCallsAndLeavesNothingOpen) {
 }
 
 // A FUSE connection of the test's own (/dev/fuse, mounted without libfuse
-// and never served) has its directory while the mount lives, after its
-// device is closed (the connection aborted: fs/fuse/dev.c:fuse_dev_release)
-// as before, and none once it is unmounted. A number no connection has
-// (anonymous device minors are below 1 << MINORBITS: fs/super.c:
-// get_anon_bdev) has none.
+// and never served) at `mountpoint`: its device, and its number, the minor
+// of the mount's device. With AT_STATX_DONT_SYNC the root answers from its
+// inode, with no request (fs/fuse/dir.c:fuse_update_get_attr): nothing
+// serves this connection.
+struct OwnConnection {
+  FileDescriptor device;
+  uint32_t number = 0;
+};
+absl::StatusOr<OwnConnection> MountOwnConnection(
+    const std::string &mountpoint) {
+  ASSIGN_OR_RETURN(FileDescriptor device,
+                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  std::string data = FuseMountData(device);
+  RETURN_IF_ERROR(
+      BackingMount("fusectl-test", mountpoint, "fuse", 0, data.c_str()));
+  ASSIGN_OR_RETURN(struct statx root,
+                   BackingStatx(DirFd::Cwd(), mountpoint, AT_STATX_DONT_SYNC,
+                                STATX_BASIC_STATS));
+  return OwnConnection{.device = std::move(device),
+                       .number = root.stx_dev_minor};
+}
+
+// A connection lives while its mount does, after its device is closed (the
+// connection aborted: fs/fuse/dev.c:fuse_dev_release) as before, and is
+// gone once it is unmounted. A number no connection has (anonymous device
+// minors are below 1 << MINORBITS: fs/super.c:get_anon_bdev) is gone at the
+// start's look.
 TEST(FusectlTest, AConnectionLivesUntilItsMountGoes) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, MountFusectl());
-  EXPECT_FALSE(ConnectionLives(fusectl, std::numeric_limits<uint32_t>::max()));
+  EXPECT_EQ(LookAtConnection(fusectl, std::numeric_limits<uint32_t>::max()),
+            std::nullopt);
   ASSERT_OK_AND_ASSIGN(std::string mountpoint,
                        MakeTempDirectory(::testing::TempDir(), "fuse"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
-  std::string data = FuseMountData(device);
-  ASSERT_THAT(BackingMount("fusectl-test", mountpoint, "fuse", 0, data.c_str()),
-              IsOk());
-  // With AT_STATX_DONT_SYNC the root answers from its inode, with no request
-  // (fs/fuse/dir.c:fuse_update_get_attr): nothing serves this connection.
-  ASSERT_OK_AND_ASSIGN(struct statx root,
-                       BackingStatx(DirFd::Cwd(), mountpoint,
-                                    AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
-  EXPECT_TRUE(ConnectionLives(fusectl, root.stx_dev_minor));
-  ASSERT_THAT(device.Close(), IsOk());
-  EXPECT_TRUE(ConnectionLives(fusectl, root.stx_dev_minor));
+  ASSERT_OK_AND_ASSIGN(OwnConnection own, MountOwnConnection(mountpoint));
+  std::optional<DeadConnection> seen = LookAtConnection(fusectl, own.number);
+  ASSERT_TRUE(seen.has_value());
+  DeadConnection dead = seen.value_or(DeadConnection{});
+  EXPECT_NE(dead.directory, std::nullopt);
+  EXPECT_TRUE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
+  ASSERT_THAT(own.device.Close(), IsOk());
+  EXPECT_TRUE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
   ASSERT_THAT(BackingUmount2(mountpoint, 0), IsOk());
-  EXPECT_FALSE(ConnectionLives(fusectl, root.stx_dev_minor));
+  EXPECT_FALSE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
+}
+
+// The number of a connection that went is handed to the next mount
+// (fs/super.c:get_anon_bdev, the lowest free minor). While this fusectl
+// mount pins the superblock, the new connection's directory is another
+// inode (kernel_facts_fusectl_test, AReusedNumberIsANewDirectory): the
+// connection looked at earlier is gone, though an entry has its number; a
+// look at the new one finds it alive.
+TEST(FusectlTest, AReusedNumberIsNotTheConnection) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, MountFusectl());
+  ASSERT_OK_AND_ASSIGN(std::string mountpoint,
+                       MakeTempDirectory(::testing::TempDir(), "fuse"));
+  ASSERT_OK_AND_ASSIGN(OwnConnection first, MountOwnConnection(mountpoint));
+  std::optional<DeadConnection> seen = LookAtConnection(fusectl, first.number);
+  ASSERT_TRUE(seen.has_value());
+  DeadConnection dead = seen.value_or(DeadConnection{});
+  ASSERT_THAT(BackingUmount2(mountpoint, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(OwnConnection second, MountOwnConnection(mountpoint));
+  ASSERT_EQ(second.number, first.number) << "the number was not reused";
+  EXPECT_FALSE(ConnectionLives(fusectl, dead, /*own=*/std::nullopt));
+  std::optional<DeadConnection> now = LookAtConnection(fusectl, second.number);
+  ASSERT_TRUE(now.has_value());
+  DeadConnection alive = now.value_or(DeadConnection{});
+  EXPECT_TRUE(ConnectionLives(fusectl, alive, /*own=*/std::nullopt));
+  EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
+}
+
+// A connection whose number is this run's own has gone, whatever its
+// directory shows: a live superblock never shares a number, so this run's
+// mount got it after the connection died.
+TEST(FusectlTest, ThisRunsOwnNumberIsNoDeadConnection) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, MountFusectl());
+  ASSERT_OK_AND_ASSIGN(std::string mountpoint,
+                       MakeTempDirectory(::testing::TempDir(), "fuse"));
+  ASSERT_OK_AND_ASSIGN(OwnConnection own, MountOwnConnection(mountpoint));
+  std::optional<DeadConnection> seen = LookAtConnection(fusectl, own.number);
+  ASSERT_TRUE(seen.has_value());
+  DeadConnection dead = seen.value_or(DeadConnection{});
+  EXPECT_TRUE(ConnectionLives(fusectl, dead, /*own=*/own.number + 1));
+  EXPECT_FALSE(ConnectionLives(fusectl, dead, /*own=*/own.number));
+  EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
 }
 
 // A lookup that fails otherwise than ENOENT is no evidence that the
-// connection went: it counts as alive.
+// connection went: it counts as alive, at the start's look (with no inode
+// number to compare later) and at a later one.
 TEST(FusectlTest, AFailedLookupIsNoEvidenceOfAGoing) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, MountFusectl());
   g_fails = "fstatat";
-  EXPECT_TRUE(ConnectionLives(fusectl, std::numeric_limits<uint32_t>::max()));
+  std::optional<DeadConnection> seen =
+      LookAtConnection(fusectl, std::numeric_limits<uint32_t>::max());
+  EXPECT_EQ(g_fails, "") << "the call was not made";
+  EXPECT_THAT(seen, ::testing::Optional(::testing::Field(
+                        &DeadConnection::directory, std::nullopt)));
+  g_fails = "fstatat";
+  EXPECT_TRUE(ConnectionLives(
+      fusectl, {.number = std::numeric_limits<uint32_t>::max(), .directory = 1},
+      /*own=*/std::nullopt));
   EXPECT_EQ(g_fails, "") << "the call was not made";
 }
 

@@ -2117,6 +2117,8 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # F1442: a kernel without CONFIG_CROSS_MEMORY_ATTACH
     # (ProcessVmReadvErrno).
     "-Wl,--wrap=process_vm_readv",
+    # F1630: a start that cannot watch its fusectl mount (InotifyInitErrno).
+    "-Wl,--wrap=inotify_init1",
     # Step 8.2c: the harness's fake kernel passthrough; ioctl is where
     # FUSE_DEV_IOC_BACKING_OPEN reaches it.
     "-Wl,--wrap=ioctl",

@@ -425,9 +425,8 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   expect_found("after umount -l");
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), connection), IsOk());
 
-  // Another cache, so that this dcfs has no held mount to look for: the
-  // facts below are the kernel's, with no daemon adopting the writer
-  // (DirCacheFS::Adopt), which would open the files itself.
+  // Another cache, so that this dcfs keeps no file for the dead
+  // connection: the facts below are the kernel's alone.
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> again,
       DcfsMount::Start(

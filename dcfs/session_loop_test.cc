@@ -33,7 +33,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/cleanup/cleanup.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -43,7 +42,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "absl/synchronization/notification.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/session_loop.h"
@@ -557,9 +555,9 @@ TEST(SessionLoopEndCheckTest, AFailedCheckEndsTheLoopAfterTheRequest) {
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
 }
 
-// The same after a readable extra's callback (DirCacheFS::OnScanDone
-// commits too): the loop ends before it serves the request that came with
-// it.
+// The same after a readable extra's callback (WritebackWatch::OnChanges
+// reads, the end check may commit): the loop ends before it serves the
+// request that came with it.
 TEST(SessionLoopEndCheckTest, AFailedCheckAfterAnExtraEndsTheLoop) {
   Script script;
   script.requests = {InitRequest()};
@@ -602,25 +600,14 @@ TEST(SessionLoopDropTest, AnInodeTheKernelDoesNotHoldHasNothingToDrop) {
 
 // A termination signal after Run looked at the exited flag and before its
 // wait began must still end the wait (docs/design.md, "Shutdown"). Sent
-// process-directed at the last moment before the wait, a second thread
-// present. Fails if libfuse's handler can run outside the wait: the session
-// has then exited before a wait that nothing ends (the device stands for an
-// idle mount).
+// process-directed at the last moment before the wait. Fails if libfuse's
+// handler can run outside the wait: the session has then exited before a
+// wait that nothing ends (the device stands for an idle mount).
 TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
-  absl::Notification release;
-  absl::AnyInvocable<void()> body = [&release] {
-    release.WaitForNotification();
-  };
-  ASSERT_OK_AND_ASSIGN(auto second, syscalls::pthread_create(body));
-  absl::Cleanup join = [&release, second] {
-    release.Notify();
-    EXPECT_THAT(syscalls::pthread_join(second), IsOk());
-  };
-  // Every other thread (the second, a sanitizer runtime's) blocks them, so
-  // only this one can take the signal: else the handler could run there,
-  // while this thread waits.
+  // Every other thread (a sanitizer runtime's; dcfs makes none) blocks
+  // them, so only this one can take the signal: else the handler could run
+  // there, while this thread waits.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> others, OtherThreads());
-  ASSERT_THAT(others, ::testing::Not(::testing::IsEmpty()));
   for (const std::string &tid : others) {
     std::string status = absl::StrCat("/proc/self/task/", tid, "/status");
     EXPECT_THAT(BlockedSignals(status),

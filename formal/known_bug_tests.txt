@@ -26,9 +26,6 @@
 #   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
 #
 # shrink-only: bars:1 prefix=unmapped:
-unmapped: adopted_cap_recorded
-unmapped: adopted_phase3_cap_recorded
-unmapped: adopted_populate_cap_recorded
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip
 unmapped: atime_held_fill_no_touch
@@ -66,7 +63,6 @@ unmapped: cachefs_wal_restart_keeps_salt
 unmapped: cap_kept_present_over_truncate
 unmapped: crash_f1_phase1_not_durable
 unmapped: crash_f3_create_keeps_parent_attrs
-unmapped: dead_open_unmarked
 unmapped: durability_checkpoint_error_ignored
 unmapped: durability_commit_error_forgotten
 unmapped: durability_discard_skips_sync
@@ -159,7 +155,6 @@ unmapped: kcache_map_store_cached_attrs
 unmapped: kcache_setattr_error
 unmapped: kcache_setflags_no_drop
 unmapped: kcache_writer_attr_timeout
-unmapped: late_close_before_gone
 unmapped: lifetime_crash_before_settle
 unmapped: lifetime_destroy_with_open_files
 unmapped: lifetime_forget_multi_counted_as_one
@@ -215,7 +210,6 @@ unmapped: spinup_getattr_reads_backing
 unmapped: spinup_readdir_repopulates
 unmapped: spinup_recover_forgets_clean
 unmapped: spinup_sync_without_due
-unmapped: stop_clears_writer_row
 unmapped: stopped_sync_clears
 unmapped: subvol_pins_attrs_from_row
 unmapped: subvol_pins_lists_below
@@ -231,7 +225,6 @@ unmapped: sync_born_row_on_file_fsync
 unmapped: sync_born_row_on_file_fsync_dir_failed
 unmapped: sync_by_file_fsync
 unmapped: sync_clears_before_return
-unmapped: sync_clears_dead_held
 unmapped: sync_clears_without_step
 unmapped: sync_during_mutation
 unmapped: sync_file_row_on_dir_fsync
@@ -259,3 +252,10 @@ relink_held_mark_unheld | //dcfs:dir_cache_fs_test AtimeTest.ARelinkedHeldFileEn
 atime_release_always_clean | //dcfs:dir_cache_fs_test AtimeTest.ALastReleaseThatFindsTheCopyRecordsClean
 late_close_always_clean | //dcfs:dir_cache_fs_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead
 recovery_skips_late_close | //dcfs:dir_cache_fs_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead
+adopted_cap_recorded | //dcfs:dir_cache_fs_test DeadConnectionTest.AKeptFilesXattrIsNotRecorded | //test/qemu:destroy_open_file_test DeadWriterTest.TheCapabilityItsWriteRemovesIsNotServed
+adopted_phase3_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ASetxattrDoesNotRecordTheCapability
+adopted_populate_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ALookupAfterACrashDoesNotRecordTheCapability
+dead_open_unmarked | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStartMarksAFileOpenWhenTheRunEnded
+late_close_before_gone | //dcfs:dir_cache_fs_test DeadConnectionTest.NothingIsClosedWhileTheConnectionLives
+stop_clears_writer_row | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStopKeepsAWritersRow | //test/qemu:destroy_open_file_test DestroyWithOpenFileTest.TheShutdownWithAWriterLeftIsNotClean
+sync_clears_dead_held | //dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow

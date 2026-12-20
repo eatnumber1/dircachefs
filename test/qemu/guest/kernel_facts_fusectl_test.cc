@@ -9,6 +9,7 @@
 // v7.3-rc7; the test runs on 6.12, 6.18 and the latest kernel.
 #include <fcntl.h>
 #include <linux/mount.h>
+#include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
@@ -301,6 +302,49 @@ TEST(FusectlFactsTest, AReusedNumberIsANewDirectory) {
                        BackingFstatat(fusectl, second_conn));
   EXPECT_NE(second_dir.st_ino, first_dir.st_ino);
   EXPECT_THAT(second->Unmount(), IsOk());
+}
+
+// fusectl has one superblock (fs/fuse/control.c:fuse_control_sb), shared
+// by its mounts (fuse_ctl_get_tree: get_tree_single), killed with the last
+// (fuse_ctl_kill_sb). While a mount is held a live connection's directory
+// keeps its inode number; after the last has gone the next mount's
+// fuse_ctl_fill_super makes it again with a new one (fuse_ctl_add_dentry:
+// new_inode, get_next_ino; Linux v6.12, v6.18, v7.3-rc7): the number names
+// a connection only within a held mount's life (dcfs/fusectl.h,
+// ConnectionLives). The connection is the test's own, on /dev/fuse with no
+// daemon; nothing else holds fusectl (no dcfs, nothing at /sys).
+TEST(FusectlFactsTest, ARemountedFusectlRenumbersALiveConnection) {
+  ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
+  std::string mnt = Path(TestTmp(), "renumber_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  std::string data = FuseMountData(device);
+  ASSERT_THAT(BackingMount("renumber", mnt, "fuse", 0, data.c_str()), IsOk());
+  // AT_STATX_DONT_SYNC: the root answers from its inode, with no request
+  // (fs/fuse/dir.c:fuse_update_get_attr), which nothing would serve.
+  ASSERT_OK_AND_ASSIGN(
+      struct statx root,
+      BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+  std::string conn = absl::StrCat(root.stx_dev_minor);
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first, DetachedFusectl());
+  ASSERT_OK_AND_ASSIGN(struct stat held, BackingFstatat(first, conn));
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor second, DetachedFusectl());
+    ASSERT_OK_AND_ASSIGN(struct stat through_second,
+                         BackingFstatat(second, conn));
+    EXPECT_EQ(through_second.st_ino, held.st_ino) << "the same superblock";
+  }
+  ASSERT_OK_AND_ASSIGN(struct stat after_second, BackingFstatat(first, conn));
+  EXPECT_EQ(after_second.st_ino, held.st_ino) << "kept while a mount is held";
+  ASSERT_THAT(first.Close(), IsOk());  // The last mount: the superblock dies.
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor third, DetachedFusectl());
+  ASSERT_OK_AND_ASSIGN(struct stat remade, BackingFstatat(third, conn));
+  EXPECT_NE(remade.st_ino, held.st_ino) << "made again after the last mount";
+  ASSERT_THAT(device.Close(), IsOk());
+  EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
 }
 
 // How a dead mount's last hold on its superblock goes.
