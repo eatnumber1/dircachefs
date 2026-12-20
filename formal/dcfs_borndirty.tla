@@ -163,10 +163,9 @@ FLookupFrom(p, r) ==
     /\ UNCHANGED <<servedWrong, stamp>>
 \* ... then ResolveName's transaction: if F is absent, a negative dentry
 \* (if D's guard allows); else RecordChild: F's row upserted, its
-\* attributes recorded or unknown (ChildFilled), born dirty if new and
-\* FillMarks says so (else, if F is held, atime-only and its guard touched,
-\* UpsertInode's MarkAtimeDirty), and the dentry if D's guard
-\* allows.
+\* attributes recorded or unknown (ChildFilled; kept unknown while F is
+\* held, FAttrs), born dirty if new and FillMarks says so, and the dentry
+\* if D's guard allows.
 \* (F1555: RecordChild's RecordXattrs records F's security.capability as
 \* the probe read it wherever F's fill guard allows (`childOk`: CanFill,
 \* child_ok in dcfs/backing.cc), whatever D's guard, a writable open of
@@ -186,9 +185,8 @@ FLCommit(p) ==
            dirOk == CanFill(r.snap)
            filled == ChildFilled(dirOk,
                                  CanFillF(r.fsnap) /\ TimeRecordable(r))
-           held == filled /\ fm.held > 0
            mark == IF FillMarks(~dbCur.fRow, dirOk) THEN "mut"
-                   ELSE IF held THEN AtimeDirty(dbCur) ELSE dbCur.fDirty
+                   ELSE dbCur.fDirty
        IN /\ IF ~r.rdLink
              THEN /\ IF dirOk THEN Commit([dbCur EXCEPT !.fDent = "absent"],
                                           FALSE)
@@ -202,8 +200,8 @@ FLCommit(p) ==
                                         !.fCap = ChildCap(r,
                                                      CanFillF(r.fsnap))],
                                     FALSE)
-                  /\ fm' = [fm EXCEPT !.seq = IF held THEN @ + 1 ELSE @,
-                                      !.lost = IF filled THEN FALSE ELSE @]
+                  /\ fm' = [fm EXCEPT !.lost = IF filled /\ fm.held = 0
+                                                 THEN FALSE ELSE @]
           /\ FReply(p, r)
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 

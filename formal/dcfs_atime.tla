@@ -7,16 +7,19 @@ EXTENDS dcfs_interrupt
 (* read through passthrough (its access time; FRead, the kernel's: dcfs   *)
 (* never sees it, and the backing filesystem writes it back lazily, so it  *)
 (* is durable only after a later syncfs) and each setattr through dcfs    *)
-(* (fset). While dcfs holds F's backing descriptor (fm.held > 0) its       *)
-(* attributes come from a statx of it, a "held fill", which is always     *)
-(* current: at the release (FR_ steps) and for a getattr (FG_). Any      *)
-(* F's attributes while it is held marks its row dirty, atime only, and    *)
-(* advances its guard (MarkAtimeDirty), so that a sync point that   *)
-(* began before keeps the row; so does a cold open, before the kernel can *)
-(* read; a sync point keeps the row while F is held. An atime-only row     *)
-(* does not drive a sync point (SyncDriven). The F requests interleave     *)
-(* with D's and with each other at their syscalls; F has no names, and   *)
-(* its guard is its own (FillGuards::touched[F], inflight[F]).            *)
+(* (fset). Unknown on read (russ, 2026-12-19): a cold open makes F's      *)
+(* attributes unknown before the kernel can read (OpenMark), and while    *)
+(* dcfs holds F's backing descriptor (fm.held > 0) nothing records them   *)
+(* (FAttrs): a getattr is answered from a statx of the descriptor (FG_),   *)
+(* which is always current. The last release (FR_ steps) records what its *)
+(* statx read: clean if it is what the open found current (ReleaseClean), *)
+(* else with the row dirty, atime only, and F's guard advanced            *)
+(* (MarkAtimeDirty), so that a sync point that began before keeps the     *)
+(* row. A sync point clears an open F's row like any other: its           *)
+(* attributes are unknown. An atime-only row does not drive a sync point  *)
+(* (SyncDriven). The F requests interleave with D's and with each other   *)
+(* at their syscalls; F has no names, and its guard is its own            *)
+(* (FillGuards::touched[F], inflight[F]).                                 *)
 (***************************************************************************)
 
 \* A sync point runs only for a row that is not atime-only (Context::
@@ -73,62 +76,120 @@ UnchangedD == UNCHANGED <<seq, inflight, eseq, durableD, ge>>
 \* FileExact check what F's attributes are served as.
 FReply(p, r) == Reply(p, r, Rep(IF r.eff = None THEN "ok" ELSE r.eff, {}))
 
-\* DirCacheFS::Open of F. A cold one (dcfs holds nothing) marks F's row
-\* dirty, atime only, at normal durability, before the reply: from then on
-\* the kernel may read. It records nothing, so it does not touch F's guard
-\* (GuardTouch::kNone: a sync point keeps an open file's row anyway). The
-\* reopen by handle is no step of its own here (nothing reads its result).
-\* OpenMark is that mark; known_bugs/atime_open_not_dirty overrides it.
-\* (OpenMarkCode, HeldFillMarkCode and FillFCode are the code's, apart so
-\* that spinup.tla can choose between them and another design.)
+\* DirCacheFS::Open of F. A cold one (dcfs holds nothing) makes F's
+\* attributes unknown, at normal durability, before the reply: from then
+\* on the kernel may read, and a crash leaves them unknown. In the same
+\* transaction it writes F's held_inodes row (fHeldMark), with a copy of
+\* what the attributes were if they were current (fKnown), for the last
+\* release's ReleaseClean and for a start's late close (dcfs_steps.tla,
+\* LateClose) after a crash that ended the open unseen. It marks nothing
+\* dirty and does not touch F's guard: a fill in flight that read F
+\* before records nothing while F is held (FAttrs), and the last
+\* release's record touches it unless it is clean. The reopen by handle
+\* is no step of its own here (nothing reads its result). OpenMark is
+\* that mark; known_bugs/atime_open_keeps_attrs overrides it.
 OpenMarkCode ==
-    /\ Commit([dbCur EXCEPT !.fDirty = AtimeDirty(dbCur)], FALSE)
+    /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fattrBad = FALSE,
+                            !.fHeldMark = TRUE,
+                            !.fKnown = IF dbCur.fValid THEN {dbCur.fAttr}
+                                       ELSE {}], FALSE)
     /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1]
 OpenMark == OpenMarkCode
+\* The last writer's release while a read-only open keeps F held (a
+\* writable open's): from then on F's row may be
+\* cleared by a sync point while F is held for reading, so it writes F's
+\* held_inodes row (with no known attributes, the writes having moved
+\* them), for the start's late close after a crash. Only then: before,
+\* the row is a mutation's; after a last release, the hold is over.
+\* known_bugs/held_mark_writer_leaves_unmarked takes it away.
+WriterLeavesMarkCode(leaves) ==
+    IF leaves /\ dbCur.fRow /\ ~dbCur.fHeldMark
+    THEN Commit([dbCur EXCEPT !.fHeldMark = TRUE, !.fKnown = {}], FALSE)
+    ELSE UnchangedDB
+WriterLeavesMark(leaves) == WriterLeavesMarkCode(leaves)
+\* A warm open (dcfs holds F already) commits nothing, unless no writer
+\* holds F and F's held_inodes row is missing: then the hold it joins is
+\* one whose last release is in flight (in the code, only once requests
+\* interleave), and it writes the row (with no known attributes), as a
+\* writer leaving does (WriterLeavesMark).
 FOpen(p, r) ==
     /\ IF fm.held = 0
        THEN OpenMark
-       ELSE UnchangedDB /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1]
+       ELSE /\ WriterLeavesMark(fm.writers = 0)
+            /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1]
     /\ FReply(p, r)
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
 \* A read through one of the kernel's open files of F (passthrough): the
-\* backing filesystem stamps F's access time, in memory.
+\* backing filesystem stamps F's access time, in memory. (A read through
+\* a dead mount's open, in any mode: dcfs_steps.tla, DeadRead.)
 FRead ==
-    /\ mode = "up" /\ running = None /\ fm.opens > 0 /\ muts < MaxMutations
+    /\ mode = "up" /\ running = None /\ fm.opens > 0
+    /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, fm, crashes, bStop>>
 
-\* FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
-\* r.fsnap): nothing if the row has exactly that; else, in one transaction,
-\* the attributes if CanFill(F) (else unknown), and the row dirty, atime
-\* only; F's guard advances (also with a mutation in flight: its phase 3
-\* must not record what it read before the reads seen here). `held` is
-\* what the step does to fm.held (a release ends a hold). HeldFillMark is
-\* the record; known_bugs/atime_held_fill_not_dirty overrides it.
+\* The last release's record (FillReleasedAttrs), given what its statx
+\* read (r.rdVer, its snapshot r.fsnap), as it ends the hold:
+\* - clean, in one transaction with no dirty mark and no guard event, if
+\*   CanFill(F), no other hold began meanwhile (LastHold), and the statx
+\*   is what the cold open found current
+\*   (ReleaseClean: nothing changed while F was held, so the row is what
+\*   it was, durable or dirty for its own reason);
+\* - else, in one transaction, the attributes if CanFill(F) (else
+\*   unknown), and the row dirty, atime only; F's guard advances (also
+\*   with a mutation in flight: its phase 3 must not record what it read
+\*   before the reads seen here); kept unknown if another hold began
+\*   (LastHold). HeldFillMark is that record;
+\*   known_bugs/atime_held_fill_no_touch overrides it.
+\* ReleaseClean is the test; known_bugs/atime_release_always_clean
+\* overrides it. (A writable release is a release too: a writable open
+\* clears fKnown, FOpenW.) The record that ends the hold deletes F's
+\* held_inodes row in its transaction (EndHeld).
+\* CloseRow and CloseClean are the record and the test on a row and a
+\* statx's stamp: the start's late close (dcfs_steps.tla, LateClose)
+\* uses them too, so that it records what the close would have.
+LastHold == fm.held = 1 /\ ~fm.dheld
+EndHeld(d) == [d EXCEPT !.fHeldMark = FALSE, !.fKnown = {}]
+CloseClean(d, v) == v \in d.fKnown
+CloseRow(d, v, ok, clean) ==
+    LET rec == [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN v ELSE 0,
+                         !.fattrBad = FALSE]
+    IN EndHeld(IF clean THEN rec
+               ELSE [rec EXCEPT !.fDirty = AtimeDirty(d)])
 HeldFillMarkCode(r, ok) ==
-    /\ Commit([FAttrs(dbCur, r, ok) EXCEPT !.fDirty = AtimeDirty(dbCur)],
-              FALSE)
-    /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.seq = @ + 1, !.lost = FALSE]
+    /\ Commit(IF LastHold
+              THEN [CloseRow(dbCur, r.rdVer, ok, FALSE)
+                       EXCEPT !.fattrBad = ok /\ r.rdBad]
+              ELSE [FRecord(dbCur, r, FALSE)
+                       EXCEPT !.fDirty = AtimeDirty(dbCur)], FALSE)
+    /\ fm' = [fm EXCEPT !.held = @ - 1, !.seq = @ + 1,
+                        !.lost = IF LastHold THEN FALSE ELSE @]
 HeldFillMark(r, ok) == HeldFillMarkCode(r, ok)
+ReleaseCleanCode(r) ==
+    /\ CanFillF(r.fsnap) /\ ~r.rdBad /\ LastHold
+    /\ CloseClean(dbCur, r.rdVer)
+ReleaseClean(r) == ReleaseCleanCode(r)
 HeldFill(r) ==
-    IF ~r.rdBad /\ dbCur.fValid /\ dbCur.fAttr = r.rdVer
-    THEN UnchangedDB /\ fm' = [fm EXCEPT !.held = @ - r.frel]
+    IF ReleaseClean(r)
+    THEN /\ Commit(CloseRow(dbCur, r.rdVer, TRUE, TRUE), FALSE)
+         /\ fm' = [fm EXCEPT !.held = @ - 1, !.lost = FALSE]
     ELSE HeldFillMark(r, CanFillF(r.fsnap) /\ TimeRecordable(r))
 
-\* FillAttrs of F (a refresh by handle): if CanFill(F), the
-\* attributes; if F is held then (Context::open_files), also the row dirty,
-\* atime only, and F's guard advanced (UpdateAttr's MarkIfOpen).
+\* A getattr's read of F while dcfs holds it (DirCacheFS::FreshAttr,
+\* ReadAttrsFromFd through the shared descriptor): the reply is the
+\* statx, and nothing is recorded.
+HeldRead(r) == UnchangedDB /\ UNCHANGED fm
+
+\* FillAttrs of F (a refresh by handle): if CanFill(F), the attributes,
+\* kept unknown while F is held (FAttrs, WriteAttrs).
+\* known_bugs/atime_fill_while_held overrides it.
 FillFCode(r) ==
     IF CanFillF(r.fsnap)
-    THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
-                        EXCEPT !.fDirty = IF fm.held > 0
-                                          THEN AtimeDirty(dbCur)
-                                          ELSE dbCur.fDirty], FALSE)
-         /\ fm' = [fm EXCEPT !.seq = IF fm.held > 0 THEN @ + 1 ELSE @,
-                             !.lost = FALSE]
+    THEN /\ Commit(FAttrs(dbCur, r, TimeRecordable(r)), FALSE)
+         /\ fm' = [fm EXCEPT !.lost = IF fm.held = 0 THEN FALSE ELSE @]
     ELSE UnchangedDB /\ UNCHANGED fm
 FillF(r) == FillFCode(r)
 
@@ -142,38 +203,30 @@ FStat(p, label, next) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* DirCacheFS::Release of F (one open): the kernel's file is gone; the held
-\* fill, through the descriptor dcfs still holds; then the hold ends.
+\* DirCacheFS::Release of F (one open): the kernel's file is gone. One that
+\* leaves another of the kernel's files of F open only drops its part of
+\* the hold (BackingFile::refs) and replies; the last one reads F through
+\* the descriptor dcfs holds, with no kernel file left to read (FR_stat),
+\* then ends the hold and records in one step (HeldFill; the code leaves
+\* open_files_held_ and records with nothing between). An open that comes
+\* between (another hold: in the code only once requests interleave) makes
+\* the record keep F's attributes unknown and mark the row (LastHold).
 \* (Writable opens, below: the release of a writable one, `w`, also ends
 \* its writes; the last such is EndWriting, EndWrites's guard event,
 \* before the held fill, so that a fill that read while F was written
 \* cannot record after it.)
-\* (F1555: a writable open the start adopted from a dead mount ends the
-\* same way, at the close a watch of its backing file sees: `dead` counts
-\* at most the writers left. F1596: when a rescan of /proc begun after
-\* that close finds no holder, ScanSeesNoHolder; any number of other steps
-\* may come between. The scan finds none after the holder's last close,
-\* DeadClose (dead > live), and it may also miss one that still has the
-\* open, ScanMissesAHolder: it lists /proc once and then reads each
-\* process's descriptors in turn, so a holder that forks and closes during
-\* the scan leaves the open in a child it never lists, a descriptor in
-\* flight in an SCM_RIGHTS message is in no process's table, and a
-\* thread-group leader that has exited while its threads live shows none.
-\* limitations/scan_misses_a_holder lets it miss (CacheNeverWrong); the
-\* other configurations take the scan as exact (row F1605).)
-ScanMissesAHolder == FALSE
-ScanSeesNoHolder == fm.dead > fm.live \/ ScanMissesAHolder
 FReleaseFrom(p, r) ==
     /\ \E w \in BOOLEAN :
          /\ IF w THEN fm.writers > 0 ELSE fm.opens > fm.writers
-         /\ w /\ fm.adopted /\ fm.dead = fm.writers => ScanSeesNoHolder
          /\ fm' = [fm EXCEPT !.opens = @ - 1,
+                             !.held = IF fm.opens > 1 THEN @ - 1 ELSE @,
                              !.writers = IF w THEN @ - 1 ELSE @,
-                             !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @,
-                             !.dead = IF w /\ fm.adopted /\ @ = fm.writers
-                                      THEN @ - 1 ELSE @]
-    /\ Syscall(p, [r EXCEPT !.pc = "FR_stat", !.frel = 1])
-    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedD
+                             !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @]
+         /\ WriterLeavesMark(w /\ fm.writers = 1 /\ fm.opens > 1)
+    /\ IF fm.opens > 1
+       THEN FReply(p, r)
+       ELSE Syscall(p, [r EXCEPT !.pc = "FR_stat"])
+    /\ UnchangedBacking /\ UnchangedD
     /\ UNCHANGED <<servedWrong, stamp>>
 FRFill(p) ==
     /\ At(p, "FR_fill")
@@ -181,25 +234,23 @@ FRFill(p) ==
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
-\* DirCacheFS::Getattr of F: while F is open for writing, from the cache
-\* if valid (never: WritableOpenUnknown), else a read of the shared
-\* descriptor that records nothing ("Writable opens", below); while held,
-\* a held fill, answered from its statx; else from the cache if valid;
-\* else a refresh by handle (a fill).
+\* DirCacheFS::Getattr of F: from the cache if valid (never while F is
+\* held: WritableOpenUnknown, HeldUnknown); else while F is open for
+\* writing a read of the shared descriptor that records nothing ("Writable
+\* opens", below), while held only for reading the same (FG_stat,
+\* HeldRead), else a refresh by handle (a fill).
 FGetattrFrom(p, r) ==
-    /\ IF fm.writers > 0
-       THEN IF dbCur.fValid
-            THEN ServeF(dbCur.fAttr) /\ FReply(p, r)
-            ELSE NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_wstat"])
+    /\ IF dbCur.fValid
+       THEN ServeF(dbCur.fAttr) /\ FReply(p, r)
+       ELSE IF fm.writers > 0
+       THEN NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_wstat"])
        ELSE IF fm.held > 0
        THEN NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_stat"])
-       ELSE IF dbCur.fValid
-       THEN ServeF(dbCur.fAttr) /\ FReply(p, r)
        ELSE NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_rstat"])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 FGFill(p) ==
     /\ At(p, "FG_fill")
-    /\ HeldFill(ps[p])
+    /\ HeldRead(ps[p])
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 FGRFill(p) ==
@@ -282,9 +333,8 @@ FSPStat(p) ==
     /\ UNCHANGED <<servedWrong, stamp>>
 \* Mutation::Owns for F: no other guard event of F since phase 1.
 FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
-\* Phase 3: F's attributes if FAttrsOwned (the row stays a mutation's: a
-\* recorded statx of F while it is held marks it dirty, atime only, which
-\* a mutation's row already is), and the capability if phase 1 forgot it
+\* Phase 3: F's attributes if FAttrsOwned (kept unknown while F is held:
+\* FAttrs), and the capability if phase 1 forgot it
 \* (`capf`), Mutation::End, the reply. While F is open for writing with
 \* the capability held absent, phase 3 records nothing (FSetRecordsNothing:
 \* the attributes it would store stay unknown, FAttrs, and nothing else is
@@ -295,17 +345,18 @@ FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
 \* skips more leaves records unknown, which is always safe; the unsafe
 \* decision is phase 1 keeping a present record,
 \* known_bugs/cap_kept_present_over_truncate.
-\* F1555: whether F's security.capability may be recorded: not while a
-\* dead mount's writable open of F is adopted, whose writes remove it on
-\* the backing alone (Context::adopted). The getxattr's fill (FXFill), the
-\* populate's record (ChildCap) and phase 3's (Phase3Cap) all ask.
-\* known_bugs/adopted_cap_recorded overrides it for all three.
-CapFillableCode == ~(fm.adopted /\ fm.dead > 0)
+\* F1555: whether F's security.capability may be recorded: not while F was
+\* open at the crash and the dead connection lives (fm.dheld): a dead
+\* mount's writer's writes remove it on the backing alone. The getxattr's
+\* fill (FXFill), the populate's record (ChildCap) and phase 3's
+\* (Phase3Cap) all ask. known_bugs/adopted_cap_recorded overrides it for
+\* all three.
+CapFillableCode == ~fm.dheld
 CapFillable == CapFillableCode
 FSetRecordsNothing(r) == fm.writers > 0 /\ ~r.capf
 \* The capability phase 3 records, if phase 1 forgot it: what it read
-\* back, but not while a dead mount's writable open of F is adopted
-\* (CapFillable, F1555; RecordPhase3Xattr). known_bugs/
+\* back, but not while F was open at the crash and the dead connection
+\* lives (CapFillable, F1555; RecordPhase3Xattr). known_bugs/
 \* adopted_phase3_cap_recorded overrides it.
 Phase3CapCode(r) ==
     IF ~r.capf \/ ~CapModelled THEN dbCur.fCap
@@ -320,11 +371,7 @@ FSEnd(p) ==
     /\ At(p, "FS_end")
     /\ LET r == ps[p] IN
        /\ IF FAttrsOwned(r) /\ ~FSetRecordsNothing(r)
-          THEN /\ Commit([FSetAttrs(dbCur, r)
-                              EXCEPT !.fDirty = IF fm.held > 0
-                                                THEN AtimeDirty(dbCur)
-                                                ELSE dbCur.fDirty,
-                                     !.fCap = Phase3Cap(r)],
+          THEN /\ Commit([FSetAttrs(dbCur, r) EXCEPT !.fCap = Phase3Cap(r)],
                           FALSE)
                /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
                                    !.lost = FALSE]
@@ -343,16 +390,20 @@ FSEnd(p) ==
 (* above 0, and every record of its attributes then keeps them unknown     *)
 (* (FAttrs). A getattr reads the shared descriptor and records nothing     *)
 (* (WritingFill). The last writable release ends the writes              *)
-(* (FReleaseFrom) and its held fill records them current.                  *)
+(* (FReleaseFrom); the last release records them current (HeldFill; in    *)
+(* the code, kcache.tla's last FORGET, which this module does not have).   *)
 (***************************************************************************)
 
 \* DirCacheFS::Open of F for writing. The kernel's file holds F, as a
-\* read-only open's does.
+\* read-only open's does. It writes no held_inodes row: while a writer
+\* holds F its row is a mutation's, which a crash leaves dirty and a sync
+\* point keeps (SyncKeepsWriting); WriterLeavesMark writes it if a
+\* read-only open keeps the hold after the last writer.
 FOpenW(p, r) ==
     /\ LET sync == FSetSync IN
        /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                !.fDirty = "mut", !.fWritten = TRUE,
-                               !.fCap = "unknown"],
+                               !.fCap = "unknown", !.fKnown = {}],
                  sync)
        /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
                            !.writers = @ + 1, !.durable = @ \/ sync,
@@ -425,7 +476,8 @@ FXStat(p) ==
                                      !.fsnap = fm.seq])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
-\* (F1555: not while a dead mount's writable open is adopted: CapFillable,
+\* (F1555: not while F was open at the crash and the dead connection
+\* lives: CapFillable,
 \* above.)
 FXFill(p) ==
     /\ At(p, "FX_fill")

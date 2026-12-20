@@ -2,8 +2,8 @@
 ----------------- MODULE atime_matrix_sync_clears_held_mark -----------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a sync point that clears a held file's     *)
-(* atime mark without a stat (the code keeps it: the protocol model's      *)
-(* known bug atime_sync_clears_held.tla).                                  *)
+(* atime mark without a stat (the former code kept it; since unknown on    *)
+(* read, 2026-12-19, a held file's attributes are unknown instead).        *)
 (*                                                                         *)
 (* Put in by SyncKeepsHeldMark <- Off, the kernel's writer with a marked   *)
 (* record committed kSync and no source, under strictatime on ext4.        *)

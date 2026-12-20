@@ -341,6 +341,36 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F1442 with F1630: the stop while F is open (MC_stop_atime.cfg), and
+# reach witnesses over its bounds: a stop while a dead connection lives,
+# a remount with F's row marked held.
+tlc_test(
+    name = "stop_atime_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_stop_atime.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+[
+    tlc_test(
+        name = "stop_%s_test" % witness,
+        resources = "small",
+        size = "medium",
+        timeout = "moderate",
+        config = "MC_stop_%s.cfg" % witness,
+        expect_violation = violation,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for witness, violation in [
+        ("dead_conn", "Invariant StopDeadConnUnreached is violated"),
+        ("remount_held", "Action property RemountHeldUnreached is violated"),
+    ]
+]
+
 # F1442: MC_stop.cfg under ext4's reordering (MC_stop_ext4.cfg).
 tlc_test(
     name = "stop_ext4_test",
@@ -516,13 +546,15 @@ tlc_test(
 # F is open for writing records nothing, and F's attributes stay unknown
 # until the last writable release (WritableOpenUnknown). Split in two by
 # where D starts (MC.tla, InitNoNames and InitSomeNames): together they
-# check what the one configuration did.
+# check what the one configuration did. About 17 min each alone, 28 with
+# the executors shared, so the eternal timeout (README.md, "Writable
+# opens", says why they are that long).
 [
     tlc_test(
         name = "atime_writable_%s_test" % start,
         resources = "default",
-        size = "medium",
-        timeout = "long",
+        size = "large",
+        timeout = "eternal",
         config = "MC_atime_writable_%s.cfg" % start,
         spec = "MC.tla",
         srcs = DCFS_MODULES,
@@ -752,13 +784,15 @@ tlc_test(
 # Step 23.11, born-dirty create (README.md, "Born-dirty create"): F's
 # create, the fills of its name, its writes, under each regime with the
 # kernel's lock and without it (the audit's G5). Every invariant and
-# property, BornDirty and LostRowProbed among them.
+# property, BornDirty and LostRowProbed among them. The long timeout: with
+# the dead connection and the late close (F1630) the ext4 and seq runs
+# took 5.6 and 3.4 min on remote (2026-12-19).
 [
     tlc_test(
         name = "borndirty_%s_test" % config,
         resources = tlc_class("borndirty_%s_test" % config),
         size = "medium",
-        timeout = "moderate",
+        timeout = "long",
         config = "MC_borndirty%s.cfg" % suffix,
         spec = "MC.tla",
         srcs = DCFS_MODULES,
@@ -881,10 +915,21 @@ KNOWN_BUGS = {
     # replies 0): ReplyWitnessed's EEXIST is a create's alone.
     "linkcreate_failed_phase3_eexist": "Action property ReplyObservable is violated",
     # Step 23.8 (not historical): what each protection of a held file's
-    # access time is for.
+    # access time is for (unknown on read, russ, 2026-12-19).
     "atime_held_fill_no_touch": "Invariant CrashSafe is violated",
-    "atime_sync_clears_held": "Invariant FileExact is violated",
-    "atime_open_not_dirty": "Invariant FileExact is violated",
+    "atime_open_keeps_attrs": "Invariant FileExact is violated",
+    "atime_fill_while_held": "Invariant HeldUnknown is violated",
+    "atime_release_always_clean": "Invariant CrashSafe is violated",
+    "recovery_skips_late_close": "Invariant CrashSafe is violated",
+    "held_mark_writer_leaves_unmarked": "Invariant CrashSafe is violated",
+    "held_mark_cold_unknown_unmarked": "Invariant CrashSafe is violated",
+    "late_close_before_gone": "Invariant DeadConnUnknown is violated",
+    # The review of F1630: what each rule that replaced a protection is for.
+    "stop_clears_writer_row": "Invariant ClearedMeansSynced is violated",
+    "sync_clears_dead_held": "Invariant ClearedMeansSynced is violated",
+    "late_close_always_clean": "Invariant CrashSafe is violated",
+    "reboot_kept_past_start": "Invariant CrashSafe is violated",
+    "dead_open_unmarked": "Invariant ClearedMeansSynced is violated",
     # Not historical: a getattr of F while it is open for writing that
     # records what it read as current (MC_atime_writable_*.cfg).
     "fgetattr_while_writing_records_current": "Invariant ServedFromCacheIsCurrent is violated",
@@ -895,12 +940,9 @@ KNOWN_BUGS = {
     # security.capability record, which an nfsd truncate then leaves
     # stale (MC_cap.cfg; dcfs_atime.tla, "The capability xattr").
     "cap_kept_present_over_truncate": "Invariant CacheNeverWrong is violated",
-    # F1555's first version: DESTROY with F open for writing keeps its
-    # security.capability record, which a write through the dead mount
-    # then leaves stale (MC_cap.cfg; dcfs_steps.tla, DeadWrite).
-    "destroy_writing_keeps_cap": "Invariant CacheNeverWrong is violated",
-    # A getxattr recording F's capability while a dead mount's writable
-    # open is adopted (dcfs_steps.tla, Adopt; MC_cap_dead.cfg).
+    # A getxattr recording F's capability while F was open at the crash
+    # and the dead connection lives (dcfs_steps.tla, `dheld`;
+    # MC_cap_dead.cfg).
     "adopted_cap_recorded": "Invariant CacheNeverWrong is violated",
     # Review D1 of F1555: the populate's record of F's capability and a
     # setxattr's phase 3, while a dead mount's open is adopted.
@@ -1183,7 +1225,7 @@ PREMISES = {
         "Action property DirtyBeforeChange is violated",
     ),
     "clear_only_after_sync_file": (
-        "atime_sync_clears_held",
+        "atime_release_always_clean",
         "Action property ClearOnlyAfterSync is violated",
     ),
     # P6-S7: TriState's clause for E, on the bug that keeps E's attributes
@@ -1268,47 +1310,49 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# What F1555's adoption does not deliver (limitations/dead_writer_limits.tla):
-# without fusectl the start adopts no dead mount's writer (row F1561), as
-# F1555's first version adopted none, and as the start after a poisoned
-# cache adopts none (row F1607).
+# Row F1607 (open): a start with a fresh or poisoned database while a dead
+# connection of the cache lives (limitations/dead_conn_fresh_db.tla).
 tlc_test(
-    name = "limitation_dead_writers_no_fusectl_test",
+    name = "limitation_dead_conn_fresh_db_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "limitations/dead_writers_no_fusectl.cfg",
-    expect_violation = "Invariant CacheNeverWrong is violated",
-    spec = "limitations/dead_writer_limits.tla",
+    config = "limitations/dead_conn_fresh_db.cfg",
+    expect_violation = "Invariant DeadConnUnknown is violated",
+    spec = "limitations/dead_conn_fresh_db.tla",
     srcs = MODEL,
 )
 
-# The rescan of /proc can miss a holder of an adopted open (row F1605;
-# limitations/dead_writer_limits.tla).
+# The review of F1630: a power loss, then a daemon crash during recovery
+# (the boot mark survives it, as the code's boot id does).
 tlc_test(
-    name = "limitation_scan_misses_a_holder_test",
+    name = "atime_reboot_crash_test",
     resources = "small",
     size = "small",
-    timeout = "short",
-    config = "limitations/scan_misses_a_holder.cfg",
-    expect_violation = "Invariant CacheNeverWrong is violated",
-    spec = "limitations/dead_writer_limits.tla",
-    srcs = MODEL,
+    timeout = "moderate",
+    config = "MC_atime_reboot_crash.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
 )
 
-# F1596's model of a dead mount's writer closing found this: a close before
-# the start's look leaves the dead mount's writes unmarked
-# (limitations/dead_writer_limits.tla).
-tlc_test(
-    name = "limitation_dead_close_before_start_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "limitations/dead_close_before_start.cfg",
-    expect_violation = "Invariant ClearedMeansSynced is violated",
-    spec = "limitations/dead_writer_limits.tla",
-    srcs = MODEL,
-)
+# Option 1 (russ, 2026-12-19): a case the adoption scan left open, now
+# closed: a dead mount's writer closing before the start leaves F's row
+# marked for the late close (formerly limitations/dead_close_before_start).
+# Gone with the scan: limitations/dead_writers_no_fusectl (dcfs mounts
+# fusectl for itself, and refuses to start if it cannot) and
+# limitations/scan_misses_a_holder (no rescan of /proc).
+[
+    tlc_test(
+        name = "dead_%s_test" % config,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_dead_%s.cfg" % config,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for config in ["close_before_start"]
+]
 
 # The backing disk's spin-ups (spinup.tla; README.md, "Spin-ups").
 SPINUP = MODEL + ["spinup.tla"]
@@ -1365,22 +1409,15 @@ tlc_test(
 # Not the designs: what the matrix's properties catch (ATIME_KNOWN_BUGS).
 atime_known_bugs(srcs = ["atime_matrix.tla"])
 
-# The access-time design question for russ (MC_spinup_choice_*.cfg):
-# the code's design ("code") against a cold open that makes F's attributes
-# unknown ("unknown"), each with or without a start after an unclean shutdown
-# that forgets F's attributes ("forget"). Each is (expected violation, "" for
-# no error; test size): code_forget is 139,115 distinct states, 1.5 min.
+# The access-time design (MC_spinup_choice_*.cfg): the code's, a cold open
+# that makes F's attributes unknown ("unknown", russ's choice of
+# 2026-12-19), with or without a start after an unclean shutdown that
+# forgets F's attributes ("forget"). Each is (expected violation, "" for no
+# error; test size).
 SPINUP_CHOICES = {
-    "code_stale": ("Invariant FileExactStrict is violated", "small"),
     "unknown_stale": ("Invariant FileExactStrict is violated", "small"),
-    "code_forget": ("", "medium"),
     "unknown_forget": ("", "small"),
-    "code_meta": ("Invariant NoMetaSpinup is violated", "small"),
     "unknown_meta": ("", "small"),
-    "code_forget_recovery": (
-        "Invariant RecoverySpinBound is violated",
-        "small",
-    ),
     "unknown_forget_recovery": (
         "Invariant RecoverySpinBound is violated",
         "small",
@@ -1445,22 +1482,6 @@ SPINUP_KNOWN_BUGS = {
     )
     for bug, violation in SPINUP_KNOWN_BUGS.items()
 ]
-
-# Step 23.8: a record of an open file's attributes by a refresh that does not
-# touch its guard. Its counterexample needs three slots (a sync point, a
-# getattr's refresh and an open in flight together) and a crash: 634,354
-# distinct states, about 7 min at load 15 (2026-10-08); 160 to 222 s four tests
-# at a time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md), so medium.
-tlc_test(
-    name = "known_bug_atime_fill_no_touch_test",
-    resources = "default",
-    size = "medium",
-    timeout = "long",
-    config = "known_bugs/atime_fill_no_touch.cfg",
-    expect_violation = "Invariant CrashSafe is violated",
-    spec = "known_bugs/atime_fill_no_touch.tla",
-    srcs = MODEL,
-)
 
 # What the backing filesystem's crash consistency leaves to the caller
 # (limitations/crash_litmus.tla): the litmus tests whose surprising outcome

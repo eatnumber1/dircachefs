@@ -329,8 +329,19 @@ on the detail:
   set does nothing.
 - Writable opens are modelled for the file F only (`dcfs_atime.tla`,
   "Writable opens"; `MC_atime_writable_none.cfg` and
-  `MC_atime_writable_some.cfg`, one run split by where D starts): the
-  open's phase 1 (`BeginWriting`), the kernel's passthrough writes
+  `MC_atime_writable_some.cfg`, one run split by where D starts; 8,727,436
+  distinct states each, about 17 min on remote alone and 28 with the
+  executors shared, 2026-12-19, so large with the eternal timeout). They
+  are that long because of stops and the crash-free prefix, not crashes:
+  splitting each by the kind of crash (a power loss, or a daemon crash
+  with F idle, read or written) gave parts of 7.8M to 8.7M distinct
+  states, 10 to 22 min each, since every part keeps the crash-free
+  behaviours and the stops; splitting by how the first run ends (a
+  ghost of the first end, disjoint and covering every behaviour) gave
+  1.7M with no end, 6.0M to 6.9M for each crash, and about 10.4M, more
+  than the whole configuration, for each of the three kinds of stop
+  (2026-12-19). So the two stay whole. The model: the open's phase 1
+  (`BeginWriting`), the kernel's passthrough writes
   (`FPWrite`), a getattr that reads the shared descriptor and records
   nothing, every record of F's attributes kept unknown while it is open
   for writing
@@ -364,35 +375,57 @@ on the detail:
   modelled: the kernel's own REMOVEXATTR before a passthrough write (it
   only adds a request that makes the record absent) and the last writable
   release's read-back of it (a fill, as `fgetcap`'s).
-- F1555: the stop may come with F open for writing (`BeginShutdown`'s
-  `DestroyWriting`: the writes end, and the capability is forgotten
-  unless held absent), and so may a daemon crash; the dead mount keeps
-  those opens (`fm.dead`), and the kernel writes F through them at any
-  moment, removing the capability on the backing (`DeadWrite`). The next
-  start adopts them before it serves (`Adopt`: `FOpenW`'s phase 1, counted
-  in `writers`), their close is a release (`FReleaseFrom`), and while they
-  last no capability is recorded (`CapFillable`). Until the start adopts
-  them, `DirtyBeforeChange`, `ClearOnlyAfterSync` and
-  `ClearedMeansSynced` leave F's clauses out, and `DeadRowUnknown` says
-  why that is safe: F's row then holds nothing such a write could make
-  wrong. `MC_cap_dead.cfg` checks every invariant with them, a crash
-  included, and `MC_dead_write_power_loss.cfg` a power loss after a dead
-  write the next run read. Known bugs: the stop keeping a present record
-  (`known_bugs/destroy_writing_keeps_cap`) and a capability recorded while
-  an adopted open lasts (`known_bugs/adopted_cap_recorded`; by a lookup's
-  record, `adopted_populate_cap_recorded`, and by a setxattr's phase 3,
-  `adopted_phase3_cap_recorded`). F1596: the
-  rescan's result comes later, from a helper thread, so a holder's last
-  close (`DeadClose`, a ghost `live` count) and the open's end
-  (`FReleaseFrom`) are two steps with any others between, and the end
-  needs a rescan that finds no holder (`ScanSeesNoHolder`). That rescan
-  can miss a holder that still has the open (a fork and close during it,
-  a descriptor in flight in `SCM_RIGHTS`, a thread-group leader gone
-  while its threads live): `limitations/scan_misses_a_holder`
-  (`CacheNeverWrong`; row F1605). No adoption,
-  F1555's first version, the start without fusectl (row F1561) and the
-  start after a poisoned cache (row F1607), is a limitation
-  (`limitations/dead_writers_no_fusectl`, `CacheNeverWrong`).
+- F1555, and option 1 (russ, 2026-12-19: "Ok to option 1"): the stop may
+  come with F open for writing (`BeginShutdown`'s `DestroyWriting`: the
+  writes end, F's `held_inodes` row is written, and its mutation's row
+  stays through the stop's clear, so the stop is not clean and the next
+  start forgets F's attributes and capability, `StopClear`), and so may a
+  daemon crash; the dead mount keeps every open of F (`fm.dlive`, of which
+  `fm.dw` writable), and the kernel reads and writes F through them at
+  any moment, the daemon up, down, recovering or stopping (`DeadRead`,
+  `DeadWrite`), a write removing the capability on the backing; each
+  ends at its holder's close (`DeadEnd`). dcfs looks
+  for no holder: it sees only whether a dead connection of its cache
+  lives, through a fusectl it mounts for itself at its start
+  (`DeadConnectionMayLive`; a start that cannot mount it refuses, russ,
+  2026-12-19). A start that finds F's row marked open at the crash (a
+  `held_inodes` row or a mutation's row: `OpenAtCrash`) while a dead
+  connection lives makes it a mutation's, durably, forgets the
+  capability, and keeps F's attributes unknown, its row dirty and its
+  capability unrecorded (`dheld`: `FAttrs`, `SyncKeepsWriting`,
+  `CapFillable`) until the connection goes (`DeadGone`), which delivers
+  the late close; with no dead connection it delivers the late close at
+  the start (`LateClose`). `DeadConnUnknown` checks that no row of F is
+  current while a dead mount holds F. A late close after a power loss
+  records clean whatever it reads (`reboot`): the backing's state is then
+  all on its disk. A writer's hold needs no durable flag of its own: it is
+  a `held_inodes` row with a mutation's row. Until the start,
+  `DirtyBeforeChange`, `ClearOnlyAfterSync` and `ClearedMeansSynced` leave
+  F's clauses out (`DeadUnadopted`), and `DeadRowUnknown` says why that
+  is safe. `MC_cap_dead.cfg` checks every invariant with dead opens, a
+  crash included, `MC_dead_write_power_loss.cfg` a power loss after a dead
+  write the next run read, and `MC_dead_close_before_start.cfg` a dead
+  writer that writes and closes before the next start (formerly a
+  limitation). A stop may also leave read-only opens: they join the dead
+  mount (`BeginShutdown`), F's held row stays, the stop may be clean, and
+  the next start treats them as a crash's. The boot mark survives a crash
+  during the start's recovery, as the code's boot id does
+  (`MC_atime_reboot_crash.cfg`). Known bugs: a capability recorded while
+  the dead connection lives (`known_bugs/adopted_cap_recorded` and its
+  two siblings), the distrust ended before the connection has gone
+  (`known_bugs/late_close_before_gone`), the stop's clear dropping a
+  writer's row (`stop_clears_writer_row`), a sync point clearing a row
+  kept for a dead connection (`sync_clears_dead_held`), the late close
+  recording clean after a daemon crash (`late_close_always_clean`), and
+  the start keeping the row a reader's while a dead connection lives
+  (`dead_open_unmarked`). Gone with the adoption scan:
+  `Adopt`, `DeadClose`, `ScanSeesNoHolder` and the limitations
+  `scan_misses_a_holder` (row F1605) and `dead_writers_no_fusectl` (row
+  F1561). Not delivered yet: the start after a poisoned or fresh
+  database, which has no record of what was open (every inode is to be
+  served uncached while a dead connection of the cache lives; row F1607,
+  witnessed by `limitations/dead_conn_fresh_db`, `DeadConnUnknown`). The
+  model bounds the opens of F, a dead mount's included, by the slots.
 - R13 across directories is not modelled: E's listing is never complete or
   populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
   rename across D and E, and a negative answer that comes from E being
@@ -1133,8 +1166,9 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_small.cfg` | `small_test` (medium) | 2 names, 2 slots, 2 mutations, 1 crash, kernel lock, all request kinds (the attribute change included, step 12.11), all invariants, the three effect-point properties (step 12.7; also in `MC_recovery.cfg`, `MC_liveness.cfg` and `MC_interrupt.cfg`, and in `Trace.cfg`: every recorded trace is checked for them) and `ReplyObservable` (step 12.7b; also in `MC_recovery.cfg`, `MC_large.cfg`, `MC_nolock.cfg`, every `MC_interrupt*.cfg` and `Trace.cfg`), and `NotRefusedUnderTheLock` | 1,942,244 (1,869,733 before D's entries clock `eseq`) | 7 min at load 14 (2026-10-25; 6.1 min at load 19 for 1,869,733; 12 min at load 13 for 1,479,307, 2026-10-08) |
 | `MC_phase1.cfg` | `phase1_test` (medium) | 2 names, 2 slots, 2 mutations, no crash, kernel lock; unlinks and renames with the guard events that hold no lock of D (`UnlockedDKinds`, F's opens, releases and setattrs); `NotRefusedUnderTheLock` (also in `MC_small.cfg`, with every kind that holds the lock), all invariants of D and F and the four action properties | 730,599 | ~3 min at load 7 (2026-10-25) |
 | `MC_recovery.cfg` | `recovery_test` (medium) | 1 name, 1 slot, 2 mutations, 2 crashes (one can come during the recovery of a dirty database: steps 12.6, 12.6b), all request kinds, all invariants and properties | 42,479 | ~12 s |
-| `MC_stop.cfg` | `stop_test` (medium) | F1442: as `MC_recovery`, with 2 crashes, `StopFlags <- AllStopFlags` (a stop, the daemon serving over it, its failed clean shutdown, the remount, the next start); plus `StopSafe` and `NoClearWhileStopped`. Every remount reaches only states a power loss also reaches (TLC's coverage: 0 new of 1,160 at 2026-12-19): a stop adds no outcome to the next start while its sync points fail | 63,268 | ~6 s |
-| `MC_stop_ext4.cfg` | `stop_ext4_test` (medium) | F1442: `MC_stop.cfg` with `Reorder = "ext4"` | 75,071 | ~9 s |
+| `MC_stop.cfg` | `stop_test` (medium) | F1442: as `MC_recovery`, with 2 crashes, `StopFlags <- AllStopFlags` (a stop, the daemon serving over it, its failed clean shutdown, the remount, the next start); plus `StopSafe` and `NoClearWhileStopped`. Every remount reaches only states a power loss also reaches (TLC's coverage: 0 new of 1,160 at 2026-12-19): a stop adds no outcome to the next start while its sync points fail | 65,329 | ~6 s |
+| `MC_stop_ext4.cfg` | `stop_ext4_test` (medium) | F1442: `MC_stop.cfg` with `Reorder = "ext4"` | 77,402 | ~15 s |
+| `MC_stop_atime.cfg` | `stop_atime_test` | stop, F open | 161,740 | ~13 s |
 | `MC_liveness.cfg` | `liveness_test` (medium) | as small with 1 slot, no VIEW; plus `RecoveryTerminates`. It checks the invariants, the three effect-point properties and `RecoveryTerminates` (TLC reads both of its `PROPERTIES` sections), but not `ReplyObservable`: the reply ghost is off (`RecordReply <- ForgetReply`), since without a VIEW the idle slot's last reply tripled the states (338,790) | 244,552 | ~2 min |
 | `MC_large.cfg` | `large_test` (large) | 3 mutations, 2 crashes; `ReplyObservable` | 10,239,570 | ~20 min unloaded (CI 634 s on 2026-10-08 before step 12.6b's daemon crash; 27 min alone at load 11 without `ReplyObservable`, 64 min with it at load 9-12, 2026-10-08) |
 | `MC_nolock.cfg` | `nolock_test` (large) | as small without the kernel lock; the three effect-point properties (since step 12.12a) and `ReplyObservable` (lookups and listings overlap mutations here) | 5,135,486 (8,224,822 while phase 1 retried) | 24 min at load 20-40 (2026-10-25); ~6 min unloaded (CI 506 s before step 12.6b's daemon crash, for 6.37M states; 19 min alone at load 11, 2026-10-08) |
@@ -1164,7 +1198,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_phase3_fail.cfg` | `phase3_fail_test` (medium) | row F1513: a phase 3 that fails whole (`Phase3CanFail`) for a create, a linkcreate, an unlink and an attribute change of D (and a rename of D in its parent), kernel lock, 2 slots, 1 crash; every property, lookups and listings reading what the failure left | | |
 | `MC_phase3_control.cfg` | `phase3_control_test` (small) | row F1513: the passing control of `known_bugs/phase3_attrs_unowned` and `_seq_only`, in their bounds (a create and a rename of D in its parent, 2 slots, 2 mutations) | | |
 | `MC_interrupt_files.cfg`, `MC_interrupt_borndirty.cfg` | `interrupt_files_test`, `interrupt_borndirty_test` (medium) | step 22.5: as `MC_atime.cfg` (with writes and FSYNCs) and `MC_borndirty.cfg` with `Interrupts`, 2 changes, no crash: F's interruption points (`FC_sys`, `FS_sys`) and a write's (`W_sys`), with `InterruptBound` and every invariant of the two | 69,840; 14,114 (55,625 and 9,678 on the earlier base; 78,402 and 13,642 with arrival anywhere) | 14 s; 6 s (load 19, 2026-10-18) |
-| `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_concurrent_test`, `atime_crash_test` (medium) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 334,826; 373,534; 29,322 (step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | ~2.5 min; ~3.5 min; ~15 s (load 10-17, 2026-10-09) |
+| `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_concurrent_test`, `atime_crash_test` (medium) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 2,257,586; 2,232,692; 316,876 on 2026-12-19, unknown on read with the late close and the dead connection (334,826; 373,534; 29,322 at step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | 2.3 min; 5.2 min; 1 min on remote, 2026-12-19 |
 | `MC_borndirty.cfg`, `_ext4`; `MC_borndirty_nolock.cfg`, `_nolock_ext4`; `MC_borndirty_recovery.cfg` | `borndirty_*_test` (medium) | step 23.11 ([Born-dirty create](#born-dirty-create-step-2311)) | 326,482; 444,106; 116,224; 138,762; 3,288 (275,962; 382,710; 89,998; 108,724; 3,054 on the earlier base) | 39 s; 1.4 min; 32 s; 44 s; 7 s (load 19, 2026-10-18) |
 | `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 402,796 (ext4), 335,050 (metaprefix) (356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
 | `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, `CleanNotBehind` and `ClearedMeansSynced` (step 25.28f's clock), `PeriodicPointHasWork`, and `SyncPointEmpties` under `"fsync"` | 164,227, 151,633, 74,244, 137,549 | 2.1 min, 1.6 min, 1.6 min, 2.6 min (ten at once, 2026-11-16) |
@@ -2038,12 +2072,13 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 
 | Action | What it does | dcfs |
 |---|---|---|
-| `fopen` (in `Arrive`) | A cold open marks F's row dirty, atime only, at normal durability, without touching F's guard (it records nothing: `GuardTouch::kNone`) (`OpenMark`); a shared one only counts | `DirCacheFS::OpenInode`, `MarkAtimeDirty` |
+| `fopen` (in `Arrive`) | A cold open makes F's attributes unknown and writes F's `held_inodes` row (with a copy of the attributes if they were current), at normal durability, marking nothing dirty and touching no guard (`OpenMark`); a warm one only counts, unless no writer holds F and the row is missing (`WriterLeavesMark`) | `DirCacheFS::OpenInode` |
 | `FRead` | The kernel reads F through an open file: the backing filesystem stamps a new access time, in memory (durable only after a `syncfs`) | passthrough |
-| `frelease` (`Arrive`), `FileReleaseStat`, `FileReleaseFill` | The kernel's file is gone; the held fill: `statx` of the held descriptor, then nothing if the row has that, else in one transaction the attributes (if F's guard allows; else unknown) and the row dirty, atime only, and F's guard touched (`HeldFillMark`); the hold ends | `DirCacheFS::Release`, `FillHeldAttrs` |
-| `fgetattr` (`Arrive`), `FileGetattrStat`, `FileGetattrFill`, `FileRefreshStat`, `FileRefreshFill` | While held, the held fill, answered from its `statx`; else served from the cache if valid, else a refresh by handle (a fill, which, if F is held by then, also marks the row dirty and touches the guard) | `DirCacheFS::FreshAttr`, `UpdateAttr`'s `MarkIfOpen` |
-| `fset` (`Arrive`), `FileSetSyscall`, `FileSetPhase3Stat`, `FileSetEnd` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, F's statx with the mutation in flight, then phase 3 (F's attributes if the mutation still `Owns` F) and `End` in one step | `DirCacheFS::Setattr` |
-| `SyncClearDirty` | Also clears F's row if it was in the snapshot (`fdirty`: a cold open's mark moves no clock), on the same terms as D's, and only if F was held neither at the snapshot nor now (`SyncKeepsHeld`); a covered row of a held F stays, as atime-only (the syncfs covered the mutation it stood for) | `ClearDirty`, `SyncSnapshot::open_files` |
+| `DeadRead` | `FRead` through a dead mount's open, any mode | passthrough |
+| `frelease` (`Arrive`), `FileReleaseStat`, `FileReleaseFill` | The kernel's file is gone. Not the last: only the count (a last writer while a reader stays writes F's `held_inodes` row, `WriterLeavesMark`). The last: `statx` of the held descriptor, then in one transaction the attributes and the end of the hold (the row deleted), clean if they are what the open found current (`ReleaseClean`), else with the row dirty, atime only, and F's guard touched (`HeldFillMark`) | `DirCacheFS::Release`, `FillReleasedAttrs` |
+| `fgetattr` (`Arrive`), `FileGetattrStat`, `FileGetattrFill`, `FileRefreshStat`, `FileRefreshFill` | Served from the cache if valid (never while held: `HeldUnknown`); while held, a `statx` of the held descriptor that records nothing (`HeldRead`); else a refresh by handle (a fill, kept unknown if F is held by then: `FAttrs`) | `DirCacheFS::FreshAttr`, `ReadAttrsFromFd` |
+| `fset` (`Arrive`), `FileSetSyscall`, `FileSetEnd`, `FileSetStat`, `FileSetFill` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, `End`, the refresh as a fill | `DirCacheFS::Setattr` |
+| `SyncClearDirty` | Also clears F's row if it was in the snapshot (`fdirty`), on the same terms as D's, held or not (F's attributes are unknown while held), but not while F is open for writing or kept for a dead connection (`SyncKeepsWriting`) | `ClearDirty` |
 | `AtimeExpiry` | Time passes: F's atime-only row reaches the kernel's dirtytime expiry (`fm.expired`), after which it drives a sync point too | `Context::dirty.atime_since`, `atime_expiry`, `DirCacheFS::SyncDue` |
 | `KernelWriteback` | Step 25.28f, with `WritebackClock`: F's young change reaches the kernel's writeback horizon, and the inode's writeback and the backing's periodic commit make F's attributes durable (`fm.young` ends) | the kernel (`wb_check_old_data_flush`, then jbd2's commit, xfs's log worker or btrfs's `transaction_kthread`) |
 | (sync, first step) | Enabled only if D's or E's row or a mutation row of F may exist, or F's atime-only row has expired (`SyncDriven`): an atime-only row does not drive a sync point before that; step 25.28f: F's row drives one only if the point's steps cover it (`PointSteps`, `HasWork`) | `Context::dirty.any`, `MaybeSyncNow` |
@@ -2082,25 +2117,39 @@ attribute): only the views with the first `FSnapView` varied; without it,
 or with the corrected one, every count was the same at 1 and 4 workers
 over three runs each.
 
+The view also forgets the copy of F's attributes in its `held_inodes` row
+(`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),
+every state a crash may leave (`OptImage`), and the down state after a
+power loss (`DownImage`). Only the late close and the last release read
+the copy, and both only from F's held row; `KnownCopyOnlyWhenHeld`, in
+every configuration with the view, checks that premise (a copy exists
+only in a row with F's held mark). The counts are the same at 1 and 4
+workers for every gated access-time configuration (2026-12-19).
+
 Abstractions: F has no names; reads and setattrs both count against
-`MaxMutations` and take their stamps from `stamp`; writable opens of F are
-still not modelled (see above); a shutdown with F open is not modelled
-(`BeginShutdown` waits for F's release). In the code, DESTROY makes a last
-held fill of each file still open for reading and stops counting it as
-open, so the shutdown is clean; a read the kernel makes through it after
-the daemon is gone (passthrough reads go on) is not seen, and after the
-restart that file's access time can be behind with no power loss (README
-"Limitations"). The model's `FileExact` would have to allow that too.
+`MaxMutations` and take their stamps from `stamp`; writable opens are
+modelled for F only (see above). A shutdown with F open leaves its opens
+to the dead mount (`BeginShutdown`: `fm.dlive`, `fm.dw`), whose reads and
+writes go on (`DeadRead`, `DeadWrite`) and whose row the stop keeps when a
+writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 
 | Configuration or variant | Test | Expected | |
 |---|---|---|---|
-| `MC_atime.cfg` | `atime_test` (medium) | no error | 1 name, 1 slot, 3 changes (reads, setattrs, D's create), 1 crash; every invariant, `FileExact`, `ReplyObservable`, and step 23.11's three conditions per inode. 373,304 distinct states at step 25.28b, 37 s at load 19, 2026-10-18 (334,826 on the earlier base; 260,871 at step 23.8b, before the ghost `fs`; 1,457,405 with no `VIEW` then), ~2.5 min at load 15 (2026-10-09) |
-| `MC_atime_concurrent.cfg` | `atime_concurrent_test` (medium) | no error | 2 slots, 2 changes, no crash: F's requests and sync points interleaving. 488,270 distinct states at step 25.28b, 1.6 min at load 19, 2026-10-18 (373,534 on the earlier base; 292,824 at step 23.8b). (2 slots with the crash and D's create passed a million states without finishing) |
-| `MC_atime_crash.cfg` | `atime_crash_test` (medium) | no error | `atime_held_fill_no_touch`'s bounds: 2 slots, opens, releases and sync points, 1 read, 1 crash. 35,362 distinct states at step 25.28b, 15 s at load 19, 2026-10-18 (29,322 on the earlier base, step 23.8b) |
+| `MC_atime.cfg` | `atime_test` (medium) | no error | 1 name, 1 slot, 3 changes (reads, setattrs, D's create), 1 crash; every invariant, `FileExact`, `ReplyObservable`, and step 23.11's three conditions per inode. 2,257,586 distinct states with unknown on read, the late close and the dead connection, 2.3 min on remote, 2026-12-19 (before: 373,304 distinct states at step 25.28b, 37 s at load 19, 2026-10-18 (334,826 on the earlier base; 260,871 at step 23.8b, before the ghost `fs`; 1,457,405 with no `VIEW` then), ~2.5 min at load 15 (2026-10-09)) |
+| `MC_atime_concurrent.cfg` | `atime_concurrent_test` (medium) | no error | 2 slots, 2 changes, no crash: F's requests and sync points interleaving. 2,232,692 distinct states, 5.2 min on remote, 2026-12-19 (before: 488,270 distinct states at step 25.28b, 1.6 min at load 19, 2026-10-18 (373,534 on the earlier base; 292,824 at step 23.8b). (2 slots with the crash and D's create passed a million states without finishing)) |
+| `MC_atime_crash.cfg` | `atime_crash_test` (medium) | no error | `atime_held_fill_no_touch`'s bounds: 2 slots, opens, releases and sync points, 1 read, 1 crash. 316,876 distinct states, 1 min on remote, 2026-12-19 (before: 35,362 distinct states at step 25.28b, 15 s at load 19, 2026-10-18 (29,322 on the earlier base, step 23.8b)) |
 | `known_bugs/atime_held_fill_no_touch` | `known_bug_atime_held_fill_no_touch_test` | `CrashSafe` | the held fill records and marks the row dirty, but does not touch F's guard (`HeldFillMark <- HeldFillMarkNoTouch`): a sync point that took its snapshot before the release clears the row |
-| `known_bugs/atime_fill_no_touch` | `known_bug_atime_fill_no_touch_test` (large: 634,354 states, ~7 min) | `CrashSafe` | a refresh that records an open F's attributes marks the row but does not touch the guard (`FillF <- FillFNoTouch`): open, a read, the refresh, a release with nothing new to record, and the sync point clears the row |
-| `known_bugs/atime_sync_clears_held` | `known_bug_atime_sync_clears_held_test` | `FileExact` | a sync point clears a held file's row (`SyncKeepsHeld <- SyncKeepsNotHeld`): a read, then a daemon crash before any held fill, and the restart serves the old access time |
-| `known_bugs/atime_open_not_dirty` | `known_bug_atime_open_not_dirty_test` | `FileExact` | a cold open marks nothing (`OpenMark <- OpenMarkNotDirty`): the same with no sync point at all |
+| `known_bugs/atime_fill_while_held` | `known_bug_atime_fill_while_held_test` | `HeldUnknown` | a refresh records F's attributes current while F is held (`FillF <- FillFWhileHeld`) |
+| `known_bugs/atime_open_keeps_attrs` | `known_bug_atime_open_keeps_attrs_test` | `FileExact` | a cold open leaves F's attributes current (`OpenMark <- OpenMarkKeepsAttrs`): a read, a daemon crash, and the restart serves the old access time |
+| `known_bugs/atime_release_always_clean` | `known_bug_atime_release_always_clean_test` | `CrashSafe` | the last release records clean whatever it read (`ReleaseClean <- ReleaseAlwaysClean`): a read's unwritten access time recorded clean, a power loss |
+| `known_bugs/recovery_skips_late_close` | `known_bug_recovery_skips_late_close_test` | `CrashSafe` | the start drops a `held_inodes` row without the late close: a refresh after it records an unwritten access time clean |
+| `known_bugs/held_mark_cold_unknown_unmarked`, `known_bugs/held_mark_writer_leaves_unmarked` | `known_bug_held_mark_*_test` | `CrashSafe` | the cold open of a row already unknown, or a writer leaving a reader, writes no `held_inodes` row: the same |
+| `known_bugs/late_close_before_gone` | `known_bug_late_close_before_gone_test` | `DeadConnUnknown` | the run stops distrusting F while the dead connection lives (`DeadGoneWhen <- DeadGoneAnyTime`) |
+| `known_bugs/stop_clears_writer_row` | `known_bug_stop_clears_writer_row_test` | `ClearedMeansSynced` | the stop clears F's mutation's row though a writer's hold outlives it (`StopKeepsF <- StopKeepsFNever`) |
+| `known_bugs/sync_clears_dead_held` | `known_bug_sync_clears_dead_held_test` | `ClearedMeansSynced` | a sync point clears F's row while the run keeps F for a dead connection (`SyncKeepsWriting <- SyncKeepsWritersOnly`) |
+| `known_bugs/late_close_always_clean` | `known_bug_late_close_always_clean_test` | `CrashSafe` | the late close after a daemon crash records clean whatever it read (`LateClose <- LateCloseAlwaysClean`) |
+| `known_bugs/reboot_kept_past_start` | `known_bug_reboot_kept_past_start_test` | `CrashSafe` | the boot mark kept past the start, so a later daemon crash's late close records an unwritten access time clean (`StartRun <- StartRunKeepsReboot`) |
+| `known_bugs/dead_open_unmarked` | `known_bug_dead_open_unmarked_test` | `ClearedMeansSynced` | the start keeps F's row from becoming a mutation's while a dead connection lives (`DeadOpenRow <- DeadOpenRowNoMut`) |
 | `limitations/atime_power_loss_while_open` | `limitation_atime_power_loss_while_open_test` (small) | `FileExactStrict` | a power loss that loses the open's commit and keeps a read's access time: the residue the README states |
 | `limitations/dir_atime_cache_only` | `limitation_dir_atime_cache_only_test` (small) | `CacheNeverWrong` | with a readdir that stamps D's cached attributes (`RDFrom <- RDFromStampingAtime`): directories' and symlinks' access times are the cache's own, which is why D's attributes leave the access time out and the fault tests' comparisons leave those two out |
 
@@ -2242,7 +2291,8 @@ reports it).
 `BornDirty` on `borndirty_fill_unmarked_after_crash` (a fill's row);
 `DirtyBeforeChange` on crash F1 (D's clause) and on
 `borndirty_trusts_any_row` (F's); `ClearOnlyAfterSync` on
-`sync_during_mutation` (D's) and on `atime_sync_clears_held` (F's);
+`sync_during_mutation` (D's) and on `atime_release_always_clean`'s
+`ReleaseClearsMark` (F's);
 `RecoveryForgetsDirty` on `borndirty_recover_keeps_file`. Not modelled: the audit's G15
 (`RecordTmpfile`'s mark, and now a fill's born-dirty mark, against
 `ClearDirty`'s fast path; the model has no `O_TMPFILE` and only the per-row
@@ -2555,7 +2605,7 @@ cache's `filemap_read`).
 | `known_bugs/spinup_recover_forgets_clean` | `known_bug_spinup_recover_forgets_clean_test` | `RecoverySpinBound` | the recovery forgets D's clean attributes |
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
-| `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, the cold open's atime-only mark, once past the dirtytime expiry, drives a sync point whose `syncfs` flushes the idle disk |
+| `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
 | `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`FinishRun`) flushes the idle disk |
 | `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
@@ -2567,21 +2617,43 @@ eviction after the loss); the start's own reads (the root, `statvfs`)
 are not modelled, and the sync point's barrier is not a read.
 
 **The access-time design question** (russ: "maybe we should set
-atime as unknown on a read instead?"). `AtimeUnknownOnRead` and
-`RecoverForgetsAtimes` are model constants for the choice, not dcfs
-settings. Under the other design a cold read-only open makes F's
-attributes unknown and marks nothing dirty, nothing records them while F
-is open, and the last release records them clean.
+atime as unknown on a read instead?"; he chose it on 2026-12-19, "Yes",
+and for crashes the same day: "Effectively, reconstruct as much state as
+possible after a crash"). The code's design (`dcfs_atime.tla`):
 
-| Design | Test | Staleness after a power loss | Spin-ups |
-|---|---|---|---|
-| the code's | `spinup_choice_code_stale_test` | `FileExactStrict` violated (654 states): the open's mark is lost, the backing keeps the read's access time, the clean row is behind | |
-| unknown on read | `spinup_choice_unknown_stale_test` | `FileExactStrict` violated (307): the open's unknown is lost, and the old clean row is behind | |
-| the code's, forgetting | `spinup_choice_code_forget_test` (medium) | holds (139,115) | |
-| unknown, forgetting | `spinup_choice_unknown_forget_test` | holds (6,097) | |
-| the code's | `spinup_choice_code_meta_test` | | `NoMetaSpinup` violated (25): the mark drives a sync point's flush under noatime |
-| unknown on read | `spinup_choice_unknown_meta_test` | | holds (468): open, reads, getattrs, sync points and evictions under noatime spin up only for F's contents |
-| either, forgetting | `spinup_choice_code_forget_recovery_test`, `spinup_choice_unknown_forget_recovery_test` | | `RecoverySpinBound` violated (259, 200): F's first getattr after the loss reads its inode though its row was clean |
+- a cold read-only open makes F's attributes unknown and writes F's
+  `held_inodes` row, with a copy of the attributes if they were current
+  (`OpenMark`), in one transaction; a writer leaving while a read-only
+  open keeps the hold, and an open joining a hold with no row, write the
+  row too (`WriterLeavesMark`);
+- nothing records F's attributes while dcfs holds it (`FAttrs`); a
+  getattr reads the held descriptor (`HeldRead`);
+- the last release records them and deletes the row, clean if they are
+  what the open found current, else with the row dirty, atime only
+  (`HeldFill`, `CloseRow`);
+- a start that finds a `held_inodes` row with no dead connection of the
+  cache left delivers that close itself (the late close: `dcfs_steps.tla`,
+  `LateClose`; `dcfs.tla`, `LateCloseIsAClose`); while a dead connection
+  lives F stays unknown, and the close comes when it goes (`DeadGone`;
+  option 1, above).
+
+| Design | Test | Result |
+|---|---|---|
+| the former code's (a cold open marks the row dirty, atime only) | removed with the design (their last results) | staleness: `FileExactStrict` violated (654 states), the open's mark lost and the backing keeping the read's access time; spin-ups: `NoMetaSpinup` violated (25), the mark drives a sync point's flush under noatime; forgetting at the start: holds (139,115), `RecoverySpinBound` violated (259) |
+| unknown on read without the late close | `known_bugs/recovery_skips_late_close` | `CrashSafe` violated: a daemon crash while F is open and read; a refresh after the start records the unwritten access time clean; a power loss takes the backing back |
+| ... without the row for an already-unknown attributes' open, or for a writer leaving | `known_bugs/held_mark_cold_unknown_unmarked`, `known_bugs/held_mark_writer_leaves_unmarked` | `CrashSafe` violated, the same way |
+| ... with the distrust ended while the dead connection lives | `known_bugs/late_close_before_gone` | `DeadConnUnknown` violated |
+| the code's | `spinup_choice_unknown_stale_test` | `FileExactStrict` violated: a power loss drops the open's unknown and the old clean row is behind (`limitations/atime_power_loss_while_open`) |
+| the code's, forgetting at the start | `spinup_choice_unknown_forget_test` | holds |
+| the code's | `spinup_choice_unknown_meta_test` | holds: under noatime, open, reads, getattrs, sync points and evictions spin up only for F's contents |
+| the code's, forgetting at the start | `spinup_choice_unknown_forget_recovery_test` | `RecoverySpinBound` violated: F's first getattr after the loss reads its inode though its row was clean |
+
+Two designs were checked on the way (2026-12-19, not kept): a syncfs of
+the backing at every start (closes the `CrashSafe` hole, at a flush per
+start after an unclean shutdown), and a start that marks every unknown
+row dirty, atime only (closes it too, at a sync point per such start
+once the dirtytime expiry passes, and cannot tell a read-only open's row
+from the other unknown rows).
 
 ### The access-time matrix
 
@@ -2639,11 +2711,14 @@ The design axes (model constants for a choice, not dcfs settings):
 
 `Sensible` keeps 24 designs, each named
 `<writer>_<record>_<durability>_<source>_<recovery>` (the `dcfs` writers
-as `dcfs[_direct]_<durability>`). Today's code is
-`kernel_mark_normal_fstat_trust`, with one difference: the matrix records
-a mark only when the mount's rules let the read stamp, where the code
-marks every cold read-only open, noatime too
-(`limitation_spinup_noatime_open_sync_test`). The 15 environment cells:
+as `dcfs[_direct]_<durability>`). Until russ chose unknown on read
+(2026-12-19) the code was `kernel_mark_normal_fstat_trust`, with one
+difference: the matrix records a mark only when the mount's rules let the
+read stamp, where the code marked every cold read-only open, noatime too.
+The code now makes a cold read-only open's attributes unknown and records
+them at the last release (or at the start's late close after a crash),
+marking the row only if the access time moved; the matrix has no design
+with that late close. The 15 environment cells:
 noatime, relatime and strictatime on ext4, xfs and btrfs, and relatime and
 strictatime with lazytime. A cell's fine environment (a file or a
 directory, `FS_NOATIME_FL`, nodiratime, relatime's freshness) is chosen in
@@ -2817,7 +2892,7 @@ Each property has a known bug: a hook the designs leave `TRUE`, replaced by
 | `sync_not_durable_backward` | the same | the same | `NoBackwardAtime` | 2,152 |
 | `pending_without_row` | `RecordsRow`: a pending atime without its row | the same | `CleanNotBehind` | 111 |
 | `sync_drops_pending` | `SyncApplies`: the sync point drops the pending atime | the same | `BackingAgrees` | 504 |
-| `sync_clears_held_mark` | `SyncKeepsHeldMark`: the sync point clears a held file's mark (as `known_bugs/atime_sync_clears_held.tla`) | `kernel_mark_sync_none_trust`, strictatime ext4 | `AtimeEventuallyKnown` | 711 |
+| `sync_clears_held_mark` | `SyncKeepsHeldMark`: the sync point clears a held file's mark | `kernel_mark_sync_none_trust`, strictatime ext4 | `AtimeEventuallyKnown` | 711 |
 | `direct_without_onoatime` | `DirectNoatime`: dcfs's own read file lacks `O_NOATIME` | `dcfs_direct_normal`, strictatime ext4 | `NoAtimeSpinupBeforeExpiry` | 120 |
 | `ignores_noatime` | `HonoursNoatime`: dcfs stamps under noatime | `dcfs_direct_normal`, noatime ext4 | `NoAtimeOnlySpinup` | 332 |
 | `ignores_noatime_flag` | the same | the same | `KernelFlagsKept` | 51 |

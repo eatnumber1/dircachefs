@@ -16,11 +16,11 @@ members are declared alone.
 """
 
 TLC_CLASS_OF_LOOP_TARGET = {
-    "borndirty_ext4_test": "default",  # 444,106
+    "borndirty_ext4_test": "default",  # 4,310,560 (2026-12-19, F1630)
     "borndirty_nolock_ext4_test": "default",  # 138,762
     "borndirty_nolock_test": "default",  # 116,224
     "borndirty_recovery_test": "small",  # 3,288
-    "borndirty_seq_test": "default",  # 326,482
+    "borndirty_seq_test": "default",  # 3,543,360 (2026-12-19, F1630)
     "cachefs_wal_btrfs_test": "small",  # 38,398
     "cachefs_wal_btrfs_nocow_test": "small",  # 58,103
     "cachefs_wal_ext4_test": "small",  # 58,103
@@ -63,9 +63,19 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "interrupt_reach_R_sys_test": "small",  # 3,926
     "interrupt_reach_U_sys_test": "small",  # 1,475
     "interrupt_reach_W_sys_test": "small",  # 153
+    "known_bug_atime_fill_while_held_test": "small",  # not yet measured
     "known_bug_atime_held_fill_no_touch_test": "small",  # 5,400
-    "known_bug_atime_open_not_dirty_test": "small",  # 906
-    "known_bug_atime_sync_clears_held_test": "small",  # 6,468
+    "known_bug_atime_open_keeps_attrs_test": "small",  # 906
+    "known_bug_atime_release_always_clean_test": "small",  # not yet measured
+    "known_bug_recovery_skips_late_close_test": "small",  # not yet measured
+    "known_bug_held_mark_writer_leaves_unmarked_test": "small",  # not yet measured
+    "known_bug_held_mark_cold_unknown_unmarked_test": "small",  # not yet measured
+    "known_bug_late_close_before_gone_test": "small",  # not yet measured
+    "known_bug_stop_clears_writer_row_test": "small",  # not yet measured
+    "known_bug_sync_clears_dead_held_test": "small",  # not yet measured
+    "known_bug_late_close_always_clean_test": "small",  # not yet measured
+    "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
+    "known_bug_dead_open_unmarked_test": "small",  # not yet measured
     "known_bug_attr_change_end_skipped_test": "small",  # 82
     "known_bug_bad_time_recorded_test": "small",  # 40
     "known_bug_bad_time_recorded_file_test": "small",  # 39
@@ -94,7 +104,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_adopted_cap_recorded_test": "small",  # not yet measured
     "known_bug_adopted_phase3_cap_recorded_test": "small",  # not yet measured
     "known_bug_adopted_populate_cap_recorded_test": "small",  # not yet measured
-    "known_bug_destroy_writing_keeps_cap_test": "small",  # not yet measured
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388
     "known_bug_durability_never_checkpoint_test": "small",  # 372
@@ -311,10 +320,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_tristate_absent_from_complete_test": "small",  # 945
     "premise_tristate_e_test": "small",  # 7,320
     "premise_writes_use_a_writable_fd_test": "small",  # 4,358
-    "spinup_choice_code_forget_recovery_test": "small",  # 259
-    "spinup_choice_code_forget_test": "default",  # 139,115
-    "spinup_choice_code_meta_test": "small",  # 25
-    "spinup_choice_code_stale_test": "small",  # 654
     "spinup_choice_unknown_forget_recovery_test": "small",  # 200
     "spinup_choice_unknown_forget_test": "small",  # 6,097
     "spinup_choice_unknown_meta_test": "small",  # 468
@@ -322,6 +327,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_dir_test": "small",  # 70
     "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
+    "stop_dead_conn_test": "small",  # not yet measured
+    "stop_remount_held_test": "small",  # not yet measured
     "sync_btrfs_c_aged_atime_test": "small",  # 32,684
     "sync_btrfs_c_aged_atime_window_test": "small",  # 460
     "sync_btrfs_c_aged_free_test": "small",  # 9,411

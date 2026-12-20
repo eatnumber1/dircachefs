@@ -18,13 +18,9 @@ EXTENDS MC
 CONSTANTS
     AtimeMode,             \* the backing mount's: "noatime", "relatime"
                            \* or "strictatime"
-    \* A model constant for a design choice, not a dcfs setting (the
-    \* access-time design question for russ): a read-only open makes F's
-    \* attributes unknown instead of marking its row dirty, atime only
-    \* (SpinOpenMark).
-    AtimeUnknownOnRead,
-    \* Likewise a design choice, not a dcfs setting: the start after an
-    \* unclean shutdown forgets F's attributes, dirty or not (ForgetAtimes).
+    \* A model constant for a design choice, not a dcfs setting: the start
+    \* after an unclean shutdown forgets F's attributes, dirty or not
+    \* (ForgetAtimes).
     RecoverForgetsAtimes,
     KernelEvicts,          \* the kernel may drop its caches (Evict)
     CacheWarm,             \* the cache at the start: "cold" (empty),
@@ -36,7 +32,7 @@ CONSTANTS
 KItems == {"Di", "Dd", "Ci", "Fi", "Fd"}
 
 ASSUME /\ AtimeMode \in {"noatime", "relatime", "strictatime"}
-       /\ AtimeUnknownOnRead \in BOOLEAN /\ RecoverForgetsAtimes \in BOOLEAN
+       /\ RecoverForgetsAtimes \in BOOLEAN
        /\ KernelEvicts \in BOOLEAN
        /\ CacheWarm \in {"cold", "dirattrs", "full"}
        /\ KernelWarm \subseteq KItems
@@ -137,6 +133,13 @@ SlotReads(p) ==
            \/ Leaves(p, "FS_sys") -> {"Fi"}
       [] OTHER -> {}
 
+\* The start's late close of a read-only hold the crash ended
+\* (dcfs_steps.tla, LateClose): its statx by handle reads F's inode.
+LateCloseRuns ==
+    /\ mode = "recover" /\ mode' = "start"
+    /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fDirty # "mut" /\ bCur.fn
+    /\ ~DeadOpen
+
 \* A cold open of F (DirCacheFS::Open with nothing held): its reopen by
 \* handle reads F's inode.
 ColdOpen == fm.held = 0 /\ fm'.held = 1 /\ fm'.opens = fm.opens + 1
@@ -199,11 +202,13 @@ OwedOf(d, r) ==
 \* of F's inode is for F's contents ("content"), like the kernel's reads.
 DevFollows ==
     LET meta == UNION {SlotReads(p) : p \in Procs} \cup ProbeReads
+                \cup (IF LateCloseRuns THEN {"Fi"} ELSE {})
         reads == meta \cup (IF ColdOpen THEN {"Fi"} ELSE {})
         syncfs == StopSyncs \/ \E p \in Procs : SyncArrives(p)
         barrier == syncfs \/ \E p \in Procs : FsyncArrives(p)
         stampD == (\E p \in Procs : Leaves(p, "PD_read")) /\ StampsAt("D")
-        counted == ProbeEnds \/ \E p \in Procs : /\ ps[p].kind \in ReadKinds
+        counted == ProbeEnds \/ LateCloseRuns
+                   \/ \E p \in Procs : /\ ps[p].kind \in ReadKinds
                                                   /\ SlotReads(p) # {}
         cause == CASE barrier -> "barrier"
                    [] meta \ kc # {} -> "read"
@@ -375,39 +380,14 @@ ColdMixUnreached ==
                              /\ ps[r].rep.k \in CachedKinds)
 
 -----------------------------------------------------------------------------
-(* The access-time design question (russ: "maybe we should set atime as   *)
-(* unknown on a read instead?"; MC_spinup_choice_*.cfg). Each one          *)
-(* puts in OpenMark <- SpinOpenMark, HeldFillMark <- SpinHeldFillMark,     *)
-(* FillF <- SpinFillF and RecoverMore <- ForgetAtimes; the constants      *)
-(* choose.                                                                 *)
-(*                                                                         *)
-(* AtimeUnknownOnRead: a cold read-only open makes F's attributes unknown  *)
-(* (touching its guard, so that no fill in flight records what it read    *)
-(* before), and marks nothing dirty; while F is open nothing records its  *)
-(* attributes (a held statx answers the getattr); the last release's held *)
-(* fill records them, clean. RecoverForgetsAtimes: the start after an     *)
-(* unclean shutdown makes F's attributes unknown, whatever its row.       *)
 (***************************************************************************)
-
-OpenMarkUnknown ==
-    /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0], FALSE)
-    /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1, !.seq = @ + 1]
-SpinOpenMark ==
-    IF AtimeUnknownOnRead THEN OpenMarkUnknown ELSE OpenMarkCode
-
-HeldFillMarkUnknown(r, ok) ==
-    LET last == fm.held - r.frel = 0
-    IN /\ Commit(FAttrs(dbCur, r, last /\ ok), FALSE)
-       /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.seq = @ + 1,
-                           !.lost = IF last /\ ok THEN FALSE ELSE @]
-SpinHeldFillMark(r, ok) ==
-    IF AtimeUnknownOnRead THEN HeldFillMarkUnknown(r, ok)
-    ELSE HeldFillMarkCode(r, ok)
-
-SpinFillF(r) ==
-    IF AtimeUnknownOnRead /\ fm.held > 0
-    THEN UnchangedDB /\ UNCHANGED fm
-    ELSE FillFCode(r)
+(* The access-time design question (russ: "maybe we should set atime as   *)
+(* unknown on a read instead?"; he chose it, 2026-12-19: "Yes"). The code  *)
+(* is now that design (dcfs_atime.tla: OpenMark, HeldFill, FillF); what is *)
+(* left to choose here is RecoverForgetsAtimes (MC_spinup_choice_*.cfg put *)
+(* in RecoverMore <- ForgetAtimes): the start after an unclean shutdown     *)
+(* makes F's attributes unknown, whatever its row.                         *)
+(***************************************************************************)
 
 ForgetAtimes(d) ==
     IF RecoverForgetsAtimes /\ ~dbCur.clean

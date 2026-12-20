@@ -248,6 +248,13 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
                                           \* last cleared (25.28f)
              fCap : FDentVals,            \* F's security.capability row:
                                           \* present, absent or unknown
+             fHeldMark : BOOLEAN,         \* F's held_inodes row: a cold
+                                          \* read-only open made F's
+                                          \* attributes unknown, and its
+                                          \* last release has not recorded
+             fKnown : SUBSET (0..MaxStamp), \* that row's copy of what F's
+                                          \* attributes were current at
+                                          \* the open (empty: unknown then)
              eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
              eattr : 0..MaxStamp,         \* E's cached attributes
              eattrBad : BOOLEAN,          \* ghost: as attrBad, E's
@@ -348,20 +355,28 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* "none" without it): the last of the kernel's writeback and the
 \* periodic sync points since the run began. `writers`, how many of
 \* `opens` are writable (Context::open_for_write holds F while it is above
-\* 0; dcfs_atime.tla, "Writable opens"). F1555: `dead`, how many writable
-\* opens of F a dead dcfs mount still holds (a stop or a daemon crash left
-\* them; the kernel goes on writing through them: dcfs_steps.tla,
-\* DeadWrite); `scanned`, whether this run's start has looked for them
-\* (Adopt), and `adopted`, whether it found them: they are counted in
-\* `writers` (and `opens`, `held`) then, as this run's own. F1596: `live`,
-\* how many of the dead mount's writable opens of F their holders still
-\* have open (a ghost of the world: `dead` is what dcfs counts); a holder's
-\* last close (DeadClose) comes before dcfs ends the open, which it does
-\* only for a close that a scan of /proc began after (FReleaseFrom).
+\* 0; dcfs_atime.tla, "Writable opens"). The dead connection (russ,
+\* 2026-12-19, "Ok to option 1"): `dlive`, how many of F's opens a dead
+\* dcfs mount's holders still have (a stop or a daemon crash left them;
+\* the kernel goes on reading and writing through them), and `dw`, how
+\* many of those are writable: ghosts of the world, which dcfs sees only
+\* as the dead connection's directory under /sys/fs/fuse/connections,
+\* there while any of them is (dlive > 0). `dheld`, whether this run keeps
+\* F's attributes unknown because its start found F's row marked open at
+\* the crash (a held_inodes row or a mutation's) while a dead connection
+\* lived (dcfs_steps.tla, Recover, DeadGone). `reboot`, whether the
+\* machine rebooted (a power loss) since the last start's recovery (in the
+\* code, the boot id, rewritten only at the start: a daemon crash during
+\* recovery keeps it), which the start's late close reads (LateClose): it
+\* records what the statx reports, clean, as any fill does. Something that
+\* reads the backing directly between the boot and dcfs's start could
+\* leave an access time in memory that this records clean; direct access
+\* to the backing behind dcfs is outside the contract in every other state
+\* too (Product's ruling, 2026-12-19).
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
-         young |-> FALSE, clk |-> "none", writers |-> 0, dead |-> 0,
-         scanned |-> FALSE, adopted |-> FALSE, live |-> 0]
+         young |-> FALSE, clk |-> "none", writers |-> 0, dlive |-> 0,
+         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -431,10 +446,9 @@ TypeOK ==
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
-              writers : Nat, dead : Nat, scanned : BOOLEAN,
-              adopted : BOOLEAN, live : Nat]
-    /\ fm.opens <= fm.held /\ fm.writers <= fm.opens
-    /\ fm.adopted => fm.dead <= fm.writers
+              writers : Nat, dlive : Nat, dw : Nat, dheld : BOOLEAN,
+              reboot : BOOLEAN]
+    /\ fm.opens <= fm.held /\ fm.writers <= fm.opens /\ fm.dw <= fm.dlive
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes
     /\ ge \in [seq : Nat, inflight : Nat, durable : BOOLEAN]
@@ -982,16 +996,18 @@ DAttrs(d, r, ok) ==
 EAttrs(d, r, ok) ==
     [d EXCEPT !.eattrValid = ok, !.eattr = IF ok THEN r.rdVer ELSE 0,
               !.eattrBad = ok /\ r.rdBad]
-\* F's row is never recorded current while F is open for writing
-\* (WriteAttrs keeps an inode of Context::open_for_write unknown:
-\* the kernel may write to it through passthrough at any moment). Unknown
-\* attributes hold no value here, so storing what a statx read while
-\* keeping it unknown, as WriteAttrs does, is the same row as storing
-\* nothing.
-FAttrs(d, r, ok) ==
-    LET k == ok /\ fm.writers = 0 IN
-    [d EXCEPT !.fValid = k, !.fAttr = IF k THEN r.rdVer ELSE 0,
-              !.fattrBad = k /\ r.rdBad]
+\* F's row is never recorded current while dcfs holds a descriptor for F
+\* (WriteAttrs keeps an inode of Context::open_files unknown: the kernel
+\* may read it through passthrough, which moves its access time, or write
+\* to it, at any moment; `held` counts every open, so `writers` too).
+\* Unknown attributes hold no value here, so storing what a statx read
+\* while keeping it unknown, as WriteAttrs does, is the same row as
+\* storing nothing. FRecord is the record itself, for the last release,
+\* which ends the hold before it records (DirCacheFS::Release).
+FRecord(d, r, ok) ==
+    [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN r.rdVer ELSE 0,
+              !.fattrBad = ok /\ r.rdBad]
+FAttrs(d, r, ok) == FRecord(d, r, ok /\ fm.held = 0 /\ ~fm.dheld)
 \* The row a fill of D's attributes writes.
 DFillRow(r) == DAttrs(dbCur, r, TimeRecordable(r))
 BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}

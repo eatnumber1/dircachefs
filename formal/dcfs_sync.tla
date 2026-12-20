@@ -301,7 +301,6 @@ S1From(p, r) ==
          /\ bSeq' = StepsPersist(r, steps \ fail)
          /\ Syscall(p, [r EXCEPT !.pc = "S2", !.snap = seq, !.snapE = ge.seq,
                                   !.fsnap = fm.seq,
-                                  !.fheld = fm.held > 0,
                                   !.fdirty = dbCur.fDirty # "no",
                                   !.fyoung = fm.young,
                                   !.ddirty = dbCur.dirty,
@@ -345,21 +344,19 @@ FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 \* BugSyncIgnoresMutations: the old ClearDirty, which kept only writable
 \* opens (finding sync_during_mutation).
 \* F's row (step 23.8) is covered on the same terms (it was in BeginSync's
-\* snapshot of the dirty set: `fdirty`; a cold open's mark moves no clock),
-\* and goes only if F was not open (dcfs held no descriptor for it) at
-\* BeginSync nor now (SyncSnapshot::open_files, Context::open_files):
-\* the kernel may have read it after the syncfs began. A covered row of an
-\* open F stays as atime-only (the syncfs covered the mutation it stood
-\* for: it must not drive further sync points). SyncKeepsHeld(r) is the
-\* test; known_bugs/atime_sync_clears_held overrides it.
-SyncKeepsHeld(r) == r.fheld \/ fm.held > 0
+\* snapshot of the dirty set: `fdirty`), whether or not dcfs holds F: its
+\* attributes are unknown while it does (dcfs_atime.tla, OpenMark), so a
+\* read after the syncfs began leaves nothing recorded behind it, and the
+\* last release marks the row again if the reads moved its access time.
 \* A row of F open for writing stays whole (ClearDirty keeps every
 \* inode of SyncSnapshot::open_for_write): the kernel may have written to
 \* F after the syncfs began. The code reads BeginSync's snapshot; the model
 \* reads `writers` now, the same rows: a writable open since BeginSync
 \* (FOpenW) or a last writable release since (FReleaseFrom) is a guard
-\* event of F's, which leaves the row uncovered anyway.
-SyncKeepsWriting == fm.writers > 0
+\* event of F's, which leaves the row uncovered anyway. Nor while F was
+\* open at the crash and the dead connection lives (`dheld`): its holders
+\* may write after any syncfs.
+SyncKeepsWriting == fm.writers > 0 \/ fm.dheld
 \* Context::dirty.durable is cleared at every sync point (step 23.11:
 \* known_bugs/borndirty_sync_keeps_durable overrides it with TRUE).
 SyncKeepsDurable == FALSE
@@ -388,9 +385,7 @@ S2(p) ==
            coveredF == /\ CoversF(r, done) \/ SyncTrustsClock(r)
                        /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
                        /\ fd = "mut" => FNameDurable(r, done)
-           nf == IF ~coveredF \/ SyncKeepsWriting THEN fd
-                 ELSE IF ~SyncKeepsHeld(r) THEN "no"
-                 ELSE IF fd = "mut" THEN "atime" ELSE fd
+           nf == IF ~coveredF \/ SyncKeepsWriting THEN fd ELSE "no"
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,
                                !.edirty = IF clearE THEN FALSE
                                           ELSE dbCur.edirty,

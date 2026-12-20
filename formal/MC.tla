@@ -95,14 +95,33 @@ CrashImageD(s) ==
 CrashImageE(s) ==
     IF s.edirty THEN [RecoverE(s) EXCEPT !.edirty = TRUE] ELSE s
 \* F's attributes likewise, when its row is dirty (whatever the reason,
-\* which is kept: PowerLoss and the invariants read it).
+\* which is kept: PowerLoss and the invariants read it). And the copy of
+\* F's attributes in its held_inodes row (fKnown) of a row dirty for a
+\* mutation: the start's late close only ends such a row's hold
+\* (dcfs_steps.tla, LateClose), and nothing else reads the copy, so
+\* states that differ only there have the same futures. (The mark itself
+\* stays: the start reads it, Recover's `dheld`.)
 CrashImage(s) ==
     LET s2 == CrashImageE(CrashImageD(s)) IN
     IF s.fDirty # "no"
     THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
                     !.fDent = IF @ = "present" THEN "unknown" ELSE @,
-                    !.fCap = IF s.fDirty = "mut" THEN "unknown" ELSE @]
+                    !.fCap = IF s.fDirty = "mut" THEN "unknown" ELSE @,
+                    !.fKnown = IF s.fDirty = "mut" THEN {} ELSE @]
     ELSE s2
+\* A state a crash may leave other than the current one (dbOpts) is
+\* only ever read by a power loss (PowerLoss, which picks it) and by the
+\* invariants. After a power loss the start's late close reads no copy
+\* of F's attributes (fKnown: it records clean, `reboot`), and no
+\* invariant reads one, so states that differ only there have the same
+\* futures. The current state's copy, which a daemon crash's start reads,
+\* is the view's own component.
+OptImage(s) == [CrashImage(s) EXCEPT !.fKnown = {}]
+\* The current state while dcfs is down: after a power loss (`reboot`) its
+\* copy is not read either, so that OptImage's merges stay merged across
+\* PowerLoss (else the view would not be a congruence, and the distinct
+\* count would depend on TLC's workers).
+DownImage(s) == IF fm.reboot THEN OptImage(s) ELSE CrashImage(s)
 
 \* F's guard clock (step 23.8) is compared only with the snapshots the
 \* slots took of it (CanFillF, S2), and a snapshot is never above it, so
@@ -206,8 +225,8 @@ InitSomeNames == (SUBSET Names) \ {{}}
 \* View, given what it keeps of `running` and of the slots.
 ViewWith(run, slots) ==
     <<bCur, bSeq,
-      IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
-      {CrashImage(s) : s \in dbOpts},
+      IF mode \in {"down", "recover"} THEN DownImage(dbCur) ELSE dbCur,
+      {OptImage(s) : s \in dbOpts},
       mode, seq, inflight, eseq, durableD, run, slots, servedWrong,
       [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge, bStop>>
 SlotView(q) == IdleView(FSnapView(ps[q]))

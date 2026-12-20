@@ -163,6 +163,41 @@ FileExactStrict ==
 \* known_bugs/fgetattr_while_writing_records_current.
 WritableOpenUnknown == fm.writers > 0 => ~dbCur.fValid
 
+\* F's attributes are unknown while dcfs holds a descriptor for it (unknown
+\* on read, russ, 2026-12-19): the cold open marks them before the kernel
+\* can read, and nothing records them current before the last release.
+\* Its known bugs: known_bugs/atime_open_keeps_attrs,
+\* known_bugs/atime_fill_while_held.
+HeldUnknown == fm.held > 0 \/ fm.dheld => ~dbCur.fValid
+
+\* Option 1 (russ, 2026-12-19): while a dead connection of this cache
+\* lives, every holder of F on the dead mount may read or write it, so F's
+\* row is never current: from the start (Recover, `dheld`) to DeadGone.
+\* known_bugs/late_close_before_gone breaks it.
+DeadConnUnknown == mode = "up" /\ fm.dlive > 0 => ~dbCur.fValid
+
+\* The start's late close (dcfs_steps.tla, LateClose) records what the last
+\* release would have (dcfs_atime.tla, HeldFill) with a statx of the
+\* backing as the start finds it: F's attributes current, its held_inodes
+\* row gone, and the row clean only if it was and the statx is what the
+\* cold open found current or the machine rebooted since (a power loss:
+\* the backing's state is then all durable). (For a row a mutation left
+\* dirty, a writer's among them, or an F with no link, it only ends the
+\* hold: RecoverDirty's.)
+LateCloseIsAClose ==
+    [][/\ mode = "recover" /\ mode' = "start"
+       /\ dbCur.fRow /\ dbCur.fHeldMark /\ dbCur.fDirty # "mut" /\ bCur.fn
+       /\ ~DeadOpen
+       => /\ ~dbCur'.fHeldMark /\ dbCur'.fValid /\ dbCur'.fAttr = bCur.f
+          /\ (dbCur'.fDirty = "no") =
+                 (dbCur.fDirty = "no" /\ (fm.reboot \/ bCur.f \in dbCur.fKnown))]_vars
+
+\* The premise of MC.tla's view folds of fKnown (CrashImage, OptImage,
+\* DownImage): a copy of F's attributes exists only in F's held_inodes
+\* row, so only the late close and the last release read it.
+KnownCopyOnlyWhenHeld ==
+    \A s \in {dbCur} \cup dbOpts : s.fKnown # {} => s.fRow /\ s.fHeldMark
+
 \* The fill guards are balanced: a mutation is in flight on D (inflight)
 \* exactly while some request is between its phase 1 and its End
 \* (Mutation::End releases it on every path, an interrupt's included).
@@ -217,23 +252,27 @@ FNamePartF(b) == b.fn
 CrashStep == crashes' # crashes
 
 \* F1555: writable opens of F a dead mount holds that this run has not
-\* adopted: their writes reach the backing filesystem with no mark
-\* (DeadWrite), so the conditions below leave F's clauses out while there
-\* are any, and DeadRowUnknown says why that is safe: F's row then holds
-\* nothing such a write could make wrong.
-DeadUnadopted == fm.dead > 0 /\ ~fm.adopted
-\* (Down, or before the start's recovery, the row is judged as the start
-\* will make it: RecoverDirty, which forgets a mutation's row's
-\* capability, a daemon crash's case.)
+\* yet taken into account (before its start's Recover: `dheld`): their
+\* writes reach the backing filesystem with no mark (DeadWrite), so the
+\* conditions below leave F's clauses out while there are any, and
+\* DeadRowUnknown says why that is safe: F's row then holds nothing such
+\* a write could make wrong.
+DeadUnadopted == fm.dw > 0 /\ ~fm.dheld
+\* (Whenever dcfs is not serving, the row is judged as the start will make
+\* it: RecoverDirty, which forgets a mutation's row's capability, a daemon
+\* crash's case and a stop's with writers left, whose mutation's row the
+\* stop keeps: StopClear.)
 DeadRowUnknown ==
     DeadUnadopted =>
-        LET d == IF mode \in {"down", "recover"} THEN RecoverDirty(dbCur)
-                 ELSE dbCur
+        LET d == IF mode # "up" THEN RecoverDirty(dbCur) ELSE dbCur
         IN ~d.fRow \/ (~d.fValid /\ d.fCap # "present")
 
 \* (i) Every change of the backing filesystem a mark covers comes when every
 \* database state a crash may leave has that inode dirty for a mutation
-\* (F: or no row of F); an access time when F's mark is at least committed.
+\* (F: or no row of F); an access time when F's mark is at least committed,
+\* or F's attributes are unknown with F's held_inodes row there (a cold
+\* open's OpenMark, committed: the row then holds nothing the change can
+\* make wrong, and the held row makes the start deliver the late close).
 DirtyBeforeChange ==
     [][~CrashStep =>
          /\ CoverPartD(bCur') # CoverPartD(bCur) => \A s \in dbOpts : s.dirty
@@ -243,14 +282,31 @@ DirtyBeforeChange ==
               \A s \in dbOpts : ~s.fRow \/ s.fDirty = "mut"
          /\ AtimePartF(bCur') # AtimePartF(bCur) /\ ~DeadUnadopted =>
               ~dbCur.fRow \/ dbCur.fDirty # "no"
+              \/ (dbCur.fHeldMark /\ ~dbCur.fValid)
       ]_vars
 
 \* (ii) A mark goes (or F's mutation mark becomes atime-only) only when
 \* nothing it covers is unsynced and nothing of the inode is in flight;
-\* F's whole mark only when its access time is synced too and F is not
-\* open. (F's clauses while F has a row: the mark of a row the start's
-\* probe deleted covers nothing, and a create of F after that is, in the
-\* code, a new inode with a row of its own; the model reuses F.)
+\* F's whole mark only when its access time is synced too and no kernel
+\* file of F is open, or when the row it leaves has F's attributes
+\* unknown with F's held_inodes row (an open F's: dcfs_atime.tla,
+\* OpenMark). (F's clauses while F has a row: the mark of a row the
+\* start's probe deleted covers nothing, and a create of F after that is,
+\* in the code, a new inode with a row of its own; the model reuses F.)
+\*
+\* Why fm.opens = 0 and not fm.held = 0: a last release in flight (at
+\* FR_stat, before FR_fill) still holds F, but with no kernel file open
+\* nothing in the model changes F before its record but the dead mount:
+\* FRead needs fm.opens > 0, FPWrite needs fm.writers > 0, DeadWrite is
+\* DeadUnadopted's case, DeadRead (fm.dlive > 0) leaves F unknown
+\* (DeadConnUnknown, `dheld`: no release records it clean), and a setattr marks F "mut" first. And that
+\* release's record is marked: a writable open cleared fKnown (FOpenW), so
+\* HeldFillMark records F atime-dirty with a guard touch. A writable
+\* MAP_SHARED mapping that outlives its close changes F with no open, and
+\* is outside this model on purpose: the code keeps such a file in the
+\* written-file set, its record unknown until the kernel's last FORGET
+\* (kcache.tla, "unknown_until_forget"; docs/design.md, "mmap after
+\* close (held-fd workaround)").
 UnsyncedPart(part(_)) == \E i \in 1..Len(bSeq) : part(bSeq[i]) # part(bCur)
 ClearOnlyAfterSync ==
     [][~CrashStep =>
@@ -263,9 +319,11 @@ ClearOnlyAfterSync ==
               /\ ~UnsyncedPart(FNamePartF)
               /\ fm.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no" =>
-              /\ (~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(AtimePartF))
-                 \/ DeadUnadopted
-              /\ fm.inflight = 0 /\ fm.held = 0
+              /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+              /\ \/ /\ ~UnsyncedPart(AtimePartF) \/ DeadUnadopted
+                    /\ fm.opens = 0
+                 \/ (dbCur'.fHeldMark /\ ~dbCur'.fValid)
+              /\ fm.inflight = 0
       ]_vars
 
 \* (iii) Recovery forgets everything a dirty inode's records hold: D's
@@ -364,10 +422,10 @@ EffectAtSyscall ==
 \* crash may undo unsynced changes, which is no request's effect).
 \* (F's backing attributes change at its setattr's syscall and at the
 \* kernel's reads and passthrough writes, FRead and FPWrite, and a dead
-\* mount's, DeadWrite (F1555): the effect points of those.)
+\* mount's, DeadWrite (F1555) and DeadRead: the effect points of those.)
 BackingAtSyscall ==
     [][(Serving /\ bCur' # bCur)
-         => SyscallStep \/ FRead \/ FPWrite \/ DeadWrite
+         => SyscallStep \/ FRead \/ FPWrite \/ DeadWrite \/ DeadRead
             \/ \E p \in Procs : FileSetSyscall(p)]_vars
 
 \* The cache learns (a name it did not know, or D's attributes) only at a
@@ -510,7 +568,8 @@ ClientSyncCacheDurable ==
 \* steps all succeeded, with no mutation since its snapshot nor in flight,
 \* leaves no row dirty but an access-time row of F, and F's row if F's
 \* change was younger than the kernel's writeback horizon at BeginSync
-\* (`fyoung`). It holds with WrittenFileSync = "fsync", with "aged" when
+\* (`fyoung`), or F is open for writing or kept for a dead connection
+\* (SyncKeepsWriting: writes may come after any syncfs). It holds with WrittenFileSync = "fsync", with "aged" when
 \* its test is the clock's (AgedByClock, MC_sync_*_aged.cfg), and on
 \* arm C when the commit persists F's kind; with "keep" otherwise it is a
 \* reach witness: a row of F that stays dirty until a client's FSYNC or
@@ -524,7 +583,7 @@ SyncPointEmpties ==
           /\ ge.inflight = 0 /\ ge.seq <= ps[p].snapE
           /\ fm.inflight = 0 /\ fm.seq <= ps[p].fsnap)
            => /\ ~dbCur'.dirty /\ ~dbCur'.edirty
-              /\ dbCur'.fDirty = "mut" => ps[p].fyoung]_vars
+              /\ dbCur'.fDirty = "mut" => ps[p].fyoung \/ SyncKeepsWriting]_vars
 
 \* Step 25.28f: a periodic sync point starts only for a row its steps
 \* can clear: D's or E's (every arm has a step for them), or F's row of a
@@ -554,14 +613,14 @@ PeriodicPointHasWork ==
 \* The exception: a commit at normal durability that would bring F's row
 \* up to the access time, which a power loss may drop while the backing
 \* filesystem keeps the access time of a read: a mark of F's (the cold
-\* open's, OpenMark; a held fill's, HeldFillMark; FillF's and FLCommit's
-\* while F is held; FCRec's and FCMark's), or a fill that records F's newer
-\* attributes after an earlier power loss dropped the mark (fm.lost, which
-\* that fill resets at its commit, not at its durable point:
-\* MC_borndirty.cfg, a power loss, recovery, then a lookup's fill). The
-\* crash state's row is behind in the access time only, and some database
-\* state a crash may leave holds F's mark or F's newer attributes; or
-\* fm.lost. Its window runs from the mark's commit to the cache's next
+\* open's unknown, OpenMark; the last release's, HeldFillMark; FCRec's and
+\* FCMark's), or a fill that records F's newer attributes after an earlier
+\* power loss dropped the mark (fm.lost, which that fill resets at its
+\* commit, not at its durable point: MC_borndirty.cfg, a power loss,
+\* recovery, then a lookup's fill). The crash state's row is behind in the
+\* access time only, and some database state a crash may leave holds F's
+\* mark, F's attributes unknown with its held_inodes row, or F's newer
+\* attributes; or fm.lost. Its window runs from the mark's commit to the cache's next
 \* durable point (CacheDurable, or a kSync commit) after the commit that
 \* brings the row up to date, which no sync point's choice moves: "aged"
 \* moves when F's row is cleared, not when the cache is durable.
@@ -572,6 +631,7 @@ AtimeMarkDropped(s, t) ==
        /\ \E s2 \in dbOpts :
             /\ s2.fRow
             /\ \/ s2.fDirty # "no"
+               \/ (s2.fHeldMark /\ ~s2.fValid)
                \/ s2.fValid /\ s2.fAttr > s.fAttr
 CleanNotBehind ==
     \A s \in dbOpts, t \in MetaCrash :
@@ -614,6 +674,14 @@ AtimeLossUnreached ==
     ~(/\ mode = "up" /\ crashes < MaxCrashes
       /\ \E s \in dbOpts :
            \A t \in MetaCrash : FBehind(RecoverDirty(s), t))
+\* F1442 with F1630's dead connection (MC_stop_dead_conn.cfg,
+\* MC_stop_remount_held.cfg; each expected to be violated): a backing
+\* filesystem stopped while a dead connection of this cache lives (its
+\* reads and writes go on over the stop), and the administrator's remount
+\* while F's row is marked held (the start after it delivers the late
+\* close over the remounted filesystem).
+StopDeadConnUnreached == ~(Stopped /\ fm.dlive > 0)
+RemountHeldUnreached == [][~(Remount /\ dbCur.fHeldMark)]_vars
 \* The clock's, that it is not a timer of dcfs's (MC_sync_*_clock_*.cfg):
 \* the kernel's writeback lands while a periodic point that found F's
 \* change young has taken its steps and not yet cleared, and a power loss

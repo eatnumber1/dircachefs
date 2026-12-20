@@ -30,8 +30,6 @@ InitPresent == SUBSET Names
 
 Arrive(p) ==
     /\ ps[p].pc = "idle" /\ mode = "up" /\ running = None
-    \* (F1555: the start's scan comes before the first request: Adopt.)
-    /\ fm.dead = 0 \/ fm.scanned
     /\ \/ /\ "lookup" \in Requests /\ LockFree(KernelDirLock)
           /\ \E n \in Names :
                /\ ArriveAllowed("lookup", n, None)
@@ -138,12 +136,15 @@ Arrive(p) ==
                                  FALSE))
           /\ UNCHANGED muts
        \* F's requests by nodeid need F's row and F (step 23.11: the kernel
-       \* holds a nodeid of F only once dcfs replied an entry for it).
-       \/ /\ "fopen" \in Requests /\ fm.opens < Cardinality(Procs)
+       \* holds a nodeid of F only once dcfs replied an entry for it). (The
+       \* model's bound: at most one open of F per slot, a dead mount's
+       \* still held ones counted, so that stops and starts do not pile
+       \* dead opens up without end.)
+       \/ /\ "fopen" \in Requests /\ fm.opens + fm.dlive < Cardinality(Procs)
           /\ dbCur.fRow /\ bCur.fn
           /\ FOpen(p, NewReq("fopen", None, None, None, None, None, FALSE))
           /\ UNCHANGED muts
-       \/ /\ "fopenw" \in Requests /\ fm.opens < Cardinality(Procs)
+       \/ /\ "fopenw" \in Requests /\ fm.opens + fm.dlive < Cardinality(Procs)
           /\ dbCur.fRow /\ bCur.fn
           /\ FOpenW(p, NewReq("fopenw", None, None, None, None, None, FALSE))
           /\ UNCHANGED muts
@@ -289,9 +290,6 @@ ResetMemory ==
 \* loss leaves nothing of it unsynced, and a new run does not know its
 \* age ("aged" then fsyncs F at its first point).
 FBehind(d, b) == d.fDirty = "no" /\ d.fValid /\ d.fAttr # b.f
-\* F1555: this run's writable opens of F that are not a dead mount's it
-\* adopted (those are in `dead` already).
-OwnWriters == IF fm.adopted THEN fm.writers - fm.dead ELSE fm.writers
 \* F1442: a stopped backing filesystem (BackingStop) wrote nothing since its
 \* stop, so a power loss leaves it as the stop left it, and the reboot
 \* mounts it again.
@@ -299,14 +297,15 @@ PowerLoss ==
     /\ \E s \in dbOpts, t \in (IF Stopped THEN bStop ELSE BCrash) :
          /\ dbCur' = s /\ dbOpts' = {s}
          /\ bCur' = t /\ bSeq' = <<t>>
-         /\ fm' = [NoF EXCEPT !.lost = fm.lost \/ FBehind(s, t)]
+         /\ fm' = [NoF EXCEPT !.lost = fm.lost \/ FBehind(s, t),
+                              !.reboot = TRUE]
     /\ bStop' = NoStop
-\* (F1555: the dead mount keeps its writable opens, the daemon's own and
-\* those it adopted, OwnWriters: the kernel's files outlive the daemon.)
+\* (The dead mount keeps every open of F, the kernel's files outliving
+\* the daemon: dlive, dw.)
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, bStop>>
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead + OwnWriters,
-                         !.live = fm.live + OwnWriters]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive + fm.opens,
+                         !.dw = fm.dw + fm.writers, !.reboot = fm.reboot]
 \* This crash drops every lock the daemon held in one step; the kernel lets
 \* go of them one at a time, in an order nothing promises. instance.tla
 \* (step 12.30) has those steps, and shows that the start after the umount
@@ -394,6 +393,62 @@ RecoverForgetting(d, forget) ==
 \* own, not an argument of Recover, so that TLC's coverage still names the
 \* action Recover.
 RecoverMore(d) == d
+\* The late close (russ, 2026-12-19: "reconstruct as much state as
+\* possible after a crash"). A held_inodes row of F (fHeldMark) is a hold
+\* whose last release never came. Once every open of the crashed run has
+\* ended (no dead connection: at the start, or at DeadGone), dcfs delivers
+\* that close itself: a statx of F by handle (the backing as it is now:
+\* after a daemon crash still with its unwritten access times, after a
+\* power loss what it kept) and the last release's record (dcfs_atime.tla:
+\* CloseRow, CloseClean): clean if it is what the open found current or
+\* the machine has rebooted since (a power loss: `reboot`, in the code the
+\* boot id), else with the row dirty, atime only. A row dirty for a
+\* mutation is the recovery's own (RecoverDirty leaves it unknown, a sync
+\* point clears it; a writer's hold keeps it so through a stop,
+\* StopClear), and an F with no link left has nothing to record (its
+\* statx by handle fails); the late close only ends their hold.
+\* LateCloseIsAClose (dcfs.tla) checks it; known_bugs/
+\* recovery_skips_late_close takes it away.
+LateCloseCode(d) ==
+    IF ~dbCur.fRow \/ ~dbCur.fHeldMark THEN d
+    ELSE IF dbCur.fDirty = "mut" \/ ~bCur.fn THEN EndHeld(d)
+    \* After a power loss the backing's state is all on its disk, so what
+    \* the statx reads is durable: clean, whatever the copy says.
+    ELSE IF fm.reboot \/ CloseClean(dbCur, bCur.f)
+    THEN CloseRow(d, bCur.f, TRUE, TRUE)
+    \* A mark after a clean shutdown (a hold a dead mount kept through it)
+    \* is a dirty row: the database stops saying clean in the same commit.
+    ELSE [CloseRow(d, bCur.f, TRUE, FALSE) EXCEPT !.clean = FALSE]
+LateClose(d) == LateCloseCode(d)
+\* A running dcfs always sees its cache's dead connections: it mounts
+\* fusectl for itself, detached, at its start, and refuses to start if
+\* that fails (russ, 2026-12-19); the connections' directories are there
+\* while any of a dead mount's opens is (fm.dlive > 0).
+DeadConnectionMayLive == fm.dlive > 0
+\* F's row says F was open at the crash: a held_inodes row (a read-only
+\* hold), or a mutation's row (a writable open's phase 1, kept dirty while
+\* it lasts: SyncKeepsWriting; or another mutation's, which keeping F
+\* unknown too costs only its records).
+OpenAtCrash(d) == d.fRow /\ (d.fHeldMark \/ d.fDirty = "mut")
+\* The start's record of F while a dead connection lives: a mutation's row
+\* (committed durably, Recover) with its held_inodes row and no copy (the
+\* copy means nothing once the row is a mutation's), the capability
+\* forgotten unless held absent. known_bugs/dead_open_unmarked overrides it.
+DeadOpenRowCode(r) ==
+    [r EXCEPT !.fHeldMark = TRUE, !.fKnown = {}, !.fDirty = "mut",
+              !.fCap = CapPhase1(@), !.clean = FALSE]
+DeadOpenRow(r) == DeadOpenRowCode(r)
+DeadOpen == OpenAtCrash(dbCur) /\ DeadConnectionMayLive
+\* The start (option 1, russ, 2026-12-19): if F was open at the crash and
+\* a dead connection of this cache may still live (DeadOpen), a dead
+\* holder may write: F's row is a mutation's from then on, committed
+\* durably, with its capability forgotten unless held absent (as the
+\* adoption of a writable open used to do), and F's attributes stay
+\* unknown, no sync point clears F's row, and nothing records them
+\* (`dheld`) until DeadGone; the start writes F's held_inodes row if it
+\* had none (a writer's), so that a later clear of the mutation's row
+\* (a clean stop's StopClear) leaves the next start the same knowledge.
+\* Else the late close now.
 \* First the start's TRUNCATE checkpoint (Migrate, before anything
 \* commits), a durable point: every frame the start then commits is of a
 \* new WAL generation, so none can repeat the bytes of a commit a power
@@ -404,14 +459,17 @@ Recover ==
     /\ mode = "recover"
     /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
          CommitAfter({dbCur},
-                     RecoverMore([RecoverForgetting(dbCur, forget)
-                                    EXCEPT !.dirty = dbCur.dirty,
-                                           !.fDirty = dbCur.fDirty,
-                                           !.fWritten = dbCur.fWritten,
-                                           !.edirty = dbCur.edirty]),
-                     FALSE)
+                     LET r == [RecoverForgetting(dbCur, forget)
+                                 EXCEPT !.dirty = dbCur.dirty,
+                                        !.fDirty = dbCur.fDirty,
+                                        !.fWritten = dbCur.fWritten,
+                                        !.edirty = dbCur.edirty]
+                     IN RecoverMore(IF DeadOpen THEN DeadOpenRow(r)
+                                    ELSE LateClose(r)),
+                     DeadOpen)
     /\ mode' = "start"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
+    /\ fm' = [fm EXCEPT !.dheld = DeadOpen, !.durable = @ \/ DeadOpen]
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, running,
                    ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
@@ -420,7 +478,8 @@ StartRun ==
     /\ mode = "start"
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
     /\ mode' = "probe"
-    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
+    /\ fm' = [fm EXCEPT !.reboot = FALSE]
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, running,
                    ps, servedWrong, stamp, muts, crashes, bStop>>
 
 \* Not the code (known_bugs/recover_clears_dirty_first, and trace
@@ -483,38 +542,40 @@ ProbesDoneClearing ==
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
                    ps, servedWrong, stamp, muts, crashes, bStop>>
 
-\* Unmount: the session loop has stopped, no request is in flight. (With F
-\* still open only for reading, DirCacheFS::Destroy makes a last held fill
-\* of it and stops counting it as open, so that the shutdown is clean; not
-\* modelled apart: BeginShutdown waits for such an open's release. A read
-\* the kernel makes through F after the daemon is gone is not seen: README
-\* "Limitations".)
-\* F1555: with every open of F left a writable one (fm.held = fm.writers,
-\* none of them released), Destroy ends their writes (EndWriting, a guard
-\* event) and makes F's security.capability unknown again unless the row
-\* holds it absent, as a write's phase 1 does (DestroyCap): a getxattr
-\* during the open may have recorded it, and the kernel may still write F
-\* through the dead mount, which removes it on the backing alone
-\* (DeadWrite). F's attributes are unknown already (WritableOpenUnknown).
-\* The row stays dirty for StopClear to clear after StopSync's syncfs, and
-\* every writable open is the dead mount's from then on (`dead`), for the
-\* next start to adopt.
-DestroyCapCode(c) == CapPhase1Code(c)
-DestroyCap(c) == DestroyCapCode(c)
+\* Unmount: the session loop has stopped, no request is in flight. Every
+\* open of F left is the dead mount's from then on (`dlive`, `dw`), which
+\* the next start sees as a dead connection. With F open only for reading,
+\* DirCacheFS::Destroy records nothing: F's attributes stay unknown and
+\* its held_inodes row stays (see BeginShutdown). F1555: with writable
+\* opens left (none of them released), Destroy ends their writes
+\* (EndWriting, a guard event) and writes F's held_inodes row, keeping its
+\* mutation's row (F's attributes are unknown already:
+\* WritableOpenUnknown). StopClear leaves that row (StopKeepsF), so the
+\* stop is not clean, and the next start forgets F's attributes and its
+\* security.capability (RecoverDirty), which the dead mount's writes may
+\* change on the backing alone (DeadWrite); a phase 1 of the capability
+\* at Destroy is not needed (known_bugs/stop_clears_writer_row is what
+\* the protection is for).
 DestroyWriting ==
-    /\ Commit([dbCur EXCEPT !.fDirty = "mut", !.fCap = DestroyCap(dbCur.fCap)],
+    /\ Commit([dbCur EXCEPT !.fDirty = "mut",
+                            !.fHeldMark = TRUE, !.fKnown = {}],
               FSetSync)
-    /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
-                        !.seq = @ + 1, !.durable = @ \/ FSetSync,
-                        !.dead = fm.dead + OwnWriters, !.adopted = FALSE,
-                        !.live = fm.live + OwnWriters]
+\* Option 1 (russ, 2026-12-19): read-only opens left at the stop stay on
+\* the dead mount too, and the kernel goes on reading through them; F's
+\* held_inodes row stays (a read-only hold always has one: OpenMark,
+\* WriterLeavesMark), and the stop may be clean: the next start finds the
+\* row and a dead connection, and keeps F unknown until it goes (Recover,
+\* DeadOpen), or delivers the late close if it has gone.
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
-    /\ fm.dead = 0 \/ fm.scanned
-    /\ fm.held = fm.writers
     /\ IF fm.writers > 0
        THEN DestroyWriting
-       ELSE UNCHANGED <<dbCur, dbOpts, fm>>
+       ELSE UNCHANGED <<dbCur, dbOpts>>
+    /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
+                        !.seq = IF fm.writers > 0 THEN @ + 1 ELSE @,
+                        !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
+                        !.dlive = fm.dlive + fm.opens,
+                        !.dw = fm.dw + fm.writers]
     /\ mode' = "stop_sync"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
@@ -526,11 +587,11 @@ BeginShutdown ==
 \* file gets ENOTCONN, so the backing filesystem removes F's security.capability
 \* itself (fs/backing-file.c:backing_file_write_iter;
 \* kernel_facts_dead_mount_test, DeadMountFactsTest). dcfs sees nothing of
-\* it; until the start adopts the open (Adopt), F's row holds nothing such
-\* a write could make wrong (DeadRowUnknown), and once it has, the write is
-\* one of a writable open's, as FPWrite's, but for the capability.
+\* it: F's row holds nothing such a write could make wrong until the start
+\* (DeadRowUnknown), and from the start until the dead connection is gone
+\* F's row stays unknown and dirty (`dheld`).
 DeadWrite ==
-    /\ fm.live > 0 /\ running = None /\ muts < MaxMutations
+    /\ fm.dw > 0 /\ running = None /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp,
                            !.fc = FALSE])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
@@ -538,55 +599,45 @@ DeadWrite ==
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes, bStop>>
 
-\* F1596: a holder's last close of a writable open of F on a dead mount,
-\* at any moment, the daemon up or not: nothing of it reaches dcfs but the
-\* event a watch of the backing file sees, after which the open's end
-\* (FReleaseFrom) may come at any later point, between other requests (the
-\* rescan of /proc runs on a helper thread, DeadHolderScan, and its result
-\* is applied when the serving thread next waits). Only of an adopted open,
-\* while the run that adopted it serves (DeadCloseWhen): a close before the
-\* next start's look leaves that start nothing to adopt, and the dead
-\* mount's writes before it unmarked, which no configuration but
-\* limitations/dead_close_before_start checks (F1555's gap, found by this
-\* step; F1596 is about the closes of adopted opens).
-DeadCloseWhen == mode = "up" /\ fm.adopted
-DeadClose ==
-    /\ fm.live > 0 /\ DeadCloseWhen
-    /\ fm' = [fm EXCEPT !.live = @ - 1]
+\* A read through an open of F that a dead mount holds and its holder
+\* still has open, at any moment, the daemon up or not: passthrough reads
+\* need no daemon (kernel_facts_dead_mount_test), so the backing
+\* filesystem stamps F's access time, in memory, while dcfs is down,
+\* recovering or stopping too. It is why F stays unknown until DeadGone
+\* (DeadConnUnknown).
+DeadRead ==
+    /\ fm.dlive > 0 /\ running = None /\ muts < MaxMutations
+    /\ BWrite([bCur EXCEPT !.f = stamp])
+    /\ stamp' = stamp + 1 /\ muts' = muts + 1
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
+                   running, ps, servedWrong, crashes, bStop>>
+
+\* A holder's last close of one of F's opens on a dead mount (`w`: a
+\* writable one), at any moment, the daemon up or not. dcfs sees none of
+\* it until the last: then the dead connection's directory goes (DeadGone).
+DeadEnd ==
+    /\ \E w \in BOOLEAN :
+         /\ IF w THEN fm.dw > 0 ELSE fm.dlive > fm.dw
+         /\ fm' = [fm EXCEPT !.dlive = @ - 1, !.dw = IF w THEN @ - 1 ELSE @]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
                    durableD, ge, running, ps, servedWrong, stamp, muts,
                    crashes, bStop>>
 
-\* F1555: the start's scan for the writable opens a dead mount of an
-\* earlier run holds (ProcDir::FindDeadHolders, before dcfs
-\* serves), and their adoption (DirCacheFS::Adopt): each is a writable
-\* open of F from then on, with FOpenW's phase 1 (F's attributes and its
-\* capability unknown, its row a mutation's), counted in `writers`; its
-\* last close, which a watch of the backing file sees, is its release
-\* (FReleaseFrom). AdoptCode is the code; AdoptNothing is F1555's first
-\* version, and a start without fusectl, which skips the scan
-\* (limitations/dead_writers_no_fusectl, AdoptStep <- AdoptNothing).
-\* (F1596: the scan finds the opens their holders still have, `live`; the
-\* others were closed before it, and their ends are past. None found, none
-\* is adopted.)
-AdoptCode ==
-    LET sync == FSetSync IN
-    IF fm.live = 0
-    THEN UnchangedDB /\ fm' = [fm EXCEPT !.scanned = TRUE, !.dead = 0]
-    ELSE /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                                 !.fDirty = "mut", !.fWritten = TRUE,
-                                 !.fCap = "unknown"],
-                   sync)
-         /\ fm' = [fm EXCEPT !.opens = @ + fm.live, !.held = @ + fm.live,
-                             !.writers = @ + fm.live, !.durable = @ \/ sync,
-                             !.seq = @ + 1, !.lost = FALSE, !.scanned = TRUE,
-                             !.adopted = TRUE, !.dead = fm.live]
-AdoptNothing ==
-    UnchangedDB /\ fm' = [fm EXCEPT !.scanned = TRUE]
-AdoptStep == AdoptCode
-Adopt ==
-    /\ mode = "up" /\ running = None /\ fm.dead > 0 /\ ~fm.scanned
-    /\ AdoptStep
+\* The dead connection gone, seen by a run that kept F unknown for it
+\* (`dheld`): every open and mapping of the dead mount has ended, so dcfs
+\* delivers F's late close now (LateClose, with F's guard advanced: a sync
+\* point whose syncfs began before the dead mount's last writes must not
+\* clear the row), and F is no longer kept unknown.
+\* known_bugs/late_close_before_gone moves it
+\* before the connection has gone.
+DeadGoneWhen == fm.dlive = 0
+DeadGone ==
+    /\ mode = "up" /\ running = None
+    /\ fm.dheld /\ DeadGoneWhen
+    \* (If this run holds F now, the row's mark is that hold's: its last
+    \* release records and ends it.)
+    /\ IF fm.held = 0 THEN Commit(LateClose(dbCur), FALSE) ELSE UnchangedDB
+    /\ fm' = [fm EXCEPT !.dheld = FALSE, !.seq = @ + 1]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
@@ -597,13 +648,26 @@ StopSync ==
     /\ UNCHANGED <<bCur, dbCur, dbOpts, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
+\* Whether the stop's clear keeps F's row: a writer's hold (a held_inodes
+\* row with a mutation's row). known_bugs/stop_clears_writer_row overrides
+\* it.
+StopKeepsFCode(d) == d.fHeldMark /\ d.fDirty = "mut"
+StopKeepsF(d) == StopKeepsFCode(d)
 StopClear ==
     /\ mode = "stop_clear"
-    /\ Commit([dbCur EXCEPT !.dirty = FALSE, !.fDirty = "no",
-                            !.fWritten = FALSE, !.edirty = FALSE],
+    \* A writer's hold that outlives the stop (DestroyWriting's, or one this
+    \* run kept for a dead connection) keeps F's mutation row: the dead
+    \* mount may still write. The shutdown is then not clean (StopFlag).
+    /\ LET keepF == StopKeepsF(dbCur) IN
+       Commit([dbCur EXCEPT !.dirty = FALSE,
+                            !.fDirty = IF keepF THEN @ ELSE "no",
+                            !.fWritten = IF keepF THEN @ ELSE FALSE,
+                            !.edirty = FALSE],
               FALSE)
     /\ durableD' = FALSE /\ mode' = "stop_ckpt"
-    /\ fm' = [fm EXCEPT !.durable = FALSE]
+    \* (From here the dead mount's writes are unseen again, as after any
+    \* stop: DeadUnadopted.)
+    /\ fm' = [fm EXCEPT !.durable = FALSE, !.dheld = FALSE]
     /\ ge' = [ge EXCEPT !.durable = FALSE]
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, running, ps, servedWrong,
                    stamp, muts, crashes, bStop>>
@@ -617,7 +681,7 @@ StopSyncFails ==
     /\ mode = "stop_sync" /\ StopFailsSync
     /\ mode' = "down"
     /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead, !.live = fm.live]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, servedWrong, stamp, muts, crashes,
                    bStop>>
 
@@ -631,10 +695,10 @@ StopCkpt ==
 \* ended every writable open's writes). The process exits.
 StopFlag ==
     /\ mode = "stop_flag"
-    /\ Commit([dbCur EXCEPT !.clean = TRUE], TRUE)
+    /\ Commit([dbCur EXCEPT !.clean = dbCur.fDirty = "no"], TRUE)
     /\ mode' = "down"
     /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead, !.live = fm.live]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dlive = fm.dlive, !.dw = fm.dw]
     /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes, bStop>>
 
 -----------------------------------------------------------------------------
@@ -706,6 +770,7 @@ NewDB(b) ==
      clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
      fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE, fDirty |-> "no",
      fWritten |-> FALSE, fCap |-> "unknown",
+     fHeldMark |-> FALSE, fKnown |-> {},
      eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
      edirty |-> FALSE]
 
@@ -784,7 +849,7 @@ Next ==
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
     \/ StopSyncFails
-    \/ DeadWrite \/ DeadClose \/ Adopt
+    \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
     \/ \E flag \in StopFlags : BackingStop(flag)
     \/ Remount
 
