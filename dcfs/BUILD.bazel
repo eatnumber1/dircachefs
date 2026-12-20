@@ -1986,6 +1986,7 @@ cc_library(
       ":credentials",
       ":mounts_below",
       ":fuse_request",
+      ":fuse_wire",
       ":kernel_cache",
       ":metadata_cache",
       ":mount_options",

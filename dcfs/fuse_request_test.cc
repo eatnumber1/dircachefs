@@ -55,7 +55,7 @@ TEST(AppendDirEntriesTest, FitsEverythingWhenBufferIsLargeEnough) {
   }
 
   std::vector<char> buf(total);
-  size_t used = AppendDirEntries(nullptr, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, total);
 }
 
@@ -70,7 +70,7 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
 
   // Room for exactly the first entry, and nothing more.
   std::vector<char> buf(first_size);
-  size_t used = AppendDirEntries(nullptr, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, first_size);
 }
 
@@ -78,7 +78,7 @@ TEST(AppendDirEntriesTest, ZeroSizeBufferYieldsNothing) {
   std::vector<FuseDirEntry> entries = {
       {.name = "x", .stbuf = MakeStat(1, S_IFREG), .off = 1},
   };
-  EXPECT_EQ(AppendDirEntries(nullptr, nullptr, 0, entries), 0);
+  EXPECT_EQ(AppendDirEntries(nullptr, 0, entries), 0);
 }
 
 TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
@@ -93,7 +93,7 @@ TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
   }
 
   std::vector<char> buf(total);
-  size_t used = AppendDirEntriesPlus(nullptr, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, total);
 }
 
@@ -107,7 +107,7 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
                              &entries[0].entry, entries[0].off);
 
   std::vector<char> buf(first_size);
-  size_t used = AppendDirEntriesPlus(nullptr, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, first_size);
 }
 

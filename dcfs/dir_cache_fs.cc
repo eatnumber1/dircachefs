@@ -53,6 +53,7 @@
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_requests.h"
 #include "dcfs/kernel_cache.h"
@@ -3782,26 +3783,19 @@ std::optional<InterruptionPoint> OnceListingHasEntries(
 // reserved for "." and ".."; real entries start at offset 2 (cursor 0).
 int64_t CursorFromOffset(off_t off) { return off >= 2 ? off - 2 : 0; }
 
-// The buffer space a readdir entry named `name` would need, per
-// fuse_add_direntry(): passing a null buffer (and so bufsize 0, which is
-// otherwise meaningless) makes it just return that size without writing
-// anything or dereferencing `stbuf` -- see AppendDirEntries, which relies on
-// the same trick to trim entries that don't fit. Used to stop asking the
-// cache (ListDir/GetAttr) for more entries than a reply can possibly hold,
-// rather than collecting the whole directory and letting ReplyDirs() alone
-// discard what doesn't fit -- that would cost one cache read per entry of
-// the directory on every single readdir call, quadratic in directory size.
+// The buffer space a readdir entry named `name` needs, as DirentWriter writes
+// it. Used to stop asking the cache (ListDir/GetAttr) for more entries than a
+// reply can possibly hold, rather than collecting the whole directory and
+// letting ReplyDirs() alone discard what doesn't fit -- that would cost one
+// cache read per entry of the directory on every single readdir call,
+// quadratic in directory size.
 size_t DirEntrySize(std::string_view name) {
-  struct stat dummy = {};
-  return fuse_add_direntry(nullptr, nullptr, 0, std::string(name).c_str(),
-                           &dummy, 0);
+  return DirentWriter::Size(name.size());
 }
 
-// As DirEntrySize, for a readdirplus entry via fuse_add_direntry_plus().
+// As DirEntrySize, for a readdirplus entry.
 size_t DirEntryPlusSize(std::string_view name) {
-  fuse_entry_param dummy{};
-  return fuse_add_direntry_plus(nullptr, nullptr, 0, std::string(name).c_str(),
-                                &dummy, 0);
+  return DirentWriter::PlusSize(name.size());
 }
 
 }  // namespace

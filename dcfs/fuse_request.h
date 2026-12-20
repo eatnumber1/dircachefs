@@ -44,19 +44,13 @@ struct FuseDirEntryPlus {
 };
 
 // Fills `buf` (`bufsize` bytes) with as many `entries`, in order, as fit,
-// stopping before the first entry that would not fit -- matching
-// fuse_add_direntry()'s convention of returning the space an entry would
-// need without writing it if that space exceeds what remains. Returns the
-// number of bytes written to `buf`.
-//
-// `req` is passed through to fuse_add_direntry() unused (libfuse ignores it
-// there) and may be null, which is what makes this function testable
-// without a live request.
-size_t AppendDirEntries(fuse_req_t req, char *buf, size_t bufsize,
+// stopping before the first entry that would not fit, as fuse_wire's
+// DirentWriter does. Returns the number of bytes written to `buf`.
+size_t AppendDirEntries(char *buf, size_t bufsize,
                         std::span<const FuseDirEntry> entries);
 
-// As AppendDirEntries, but for readdirplus via fuse_add_direntry_plus().
-size_t AppendDirEntriesPlus(fuse_req_t req, char *buf, size_t bufsize,
+// As AppendDirEntries, but for readdirplus.
+size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
                             std::span<const FuseDirEntryPlus> entries);
 
 // A FuseRequest is a wrapper around fuse_req_t that RAII owns replying to the

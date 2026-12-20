@@ -56,38 +56,42 @@ absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
   return ErrnoToStatus(error_number, message);
 }
 
-}  // namespace
-
-size_t AppendDirEntries(fuse_req_t req, char *buf, size_t bufsize,
-                        std::span<const FuseDirEntry> entries) {
-  size_t used = 0;
-  for (const FuseDirEntry &entry : entries) {
-    size_t remaining = bufsize - used;
-    // fuse_add_direntry() returns the space this entry needs without
-    // writing it if that exceeds `remaining` (it checks buf == nullptr ||
-    // needed > bufsize internally), so a single call both measures and
-    // writes each entry.
-    size_t needed =
-        fuse_add_direntry(req, buf == nullptr ? nullptr : buf + used, remaining,
-                          entry.name.c_str(), &entry.stbuf, entry.off);
-    if (needed > remaining) break;
-    used += needed;
-  }
-  return used;
+// `param` as an entry. Its timeouts are doubles of seconds, which dcfs
+// fills only with zero and infinity (absl::ToDoubleSeconds of
+// kKernelCacheTimeout or a writer's zero), which absl::Seconds turns back
+// exactly.
+EntryReply ToEntryReply(const fuse_entry_param &param) {
+  return {.nodeid = param.ino,
+          .generation = param.generation,
+          .attr = param.attr,
+          .entry_timeout = absl::Seconds(param.entry_timeout),
+          .attr_timeout = absl::Seconds(param.attr_timeout)};
 }
 
-size_t AppendDirEntriesPlus(fuse_req_t req, char *buf, size_t bufsize,
-                            std::span<const FuseDirEntryPlus> entries) {
-  size_t used = 0;
-  for (const FuseDirEntryPlus &entry : entries) {
-    size_t remaining = bufsize - used;
-    size_t needed = fuse_add_direntry_plus(
-        req, buf == nullptr ? nullptr : buf + used, remaining,
-        entry.name.c_str(), &entry.entry, entry.off);
-    if (needed > remaining) break;
-    used += needed;
+}  // namespace
+
+size_t AppendDirEntries(char *buf, size_t bufsize,
+                        std::span<const FuseDirEntry> entries) {
+  DirentWriter writer(std::span<char>(buf, bufsize));
+  for (const FuseDirEntry &entry : entries) {
+    if (!writer.Add(entry.name, entry.stbuf.st_ino, entry.stbuf.st_mode,
+                    static_cast<uint64_t>(entry.off))) {
+      break;
+    }
   }
-  return used;
+  return writer.size();
+}
+
+size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
+                            std::span<const FuseDirEntryPlus> entries) {
+  DirentWriter writer(std::span<char>(buf, bufsize));
+  for (const FuseDirEntryPlus &entry : entries) {
+    if (!writer.AddPlus(entry.name, ToEntryReply(entry.entry),
+                        static_cast<uint64_t>(entry.off))) {
+      break;
+    }
+  }
+  return writer.size();
 }
 
 FuseRequest::FuseRequest(fuse_req_t req) : req_(std::move(req)) {}
@@ -170,18 +174,6 @@ absl::StatusOr<OpenReply> ToOpenReply(const fuse_file_info &fi) {
   OpenReply open{.fh = fi.fh};
   if (fi.backing_id > 0) open.backing_id = fi.backing_id;
   return open;
-}
-
-// `param` as an entry. Its timeouts are doubles of seconds, which dcfs
-// fills only with zero and infinity (absl::ToDoubleSeconds of
-// kKernelCacheTimeout or a writer's zero), which absl::Seconds turns back
-// exactly.
-EntryReply ToEntryReply(const fuse_entry_param &param) {
-  return {.nodeid = param.ino,
-          .generation = param.generation,
-          .attr = param.attr,
-          .entry_timeout = absl::Seconds(param.entry_timeout),
-          .attr_timeout = absl::Seconds(param.attr_timeout)};
 }
 
 }  // namespace
@@ -479,7 +471,7 @@ absl::Status FuseRequest::ReplyDirs(std::span<FuseDirEntry> entries,
                                     size_t maxsize) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
-  size_t used = AppendDirEntries(*req_, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
   return ReplyBuf(std::string_view(buf.data(), used));
 }
 
@@ -487,7 +479,7 @@ absl::Status FuseRequest::ReplyDirsPlus(std::span<FuseDirEntryPlus> entries,
                                         size_t maxsize) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
-  size_t used = AppendDirEntriesPlus(*req_, buf.data(), buf.size(), entries);
+  size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
   return ReplyBuf(std::string_view(buf.data(), used));
 }
 
