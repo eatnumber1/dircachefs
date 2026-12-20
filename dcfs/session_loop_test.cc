@@ -14,6 +14,8 @@
 #include "fuse_opt.h"
 #define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
+#include <bits/types/sigset_t.h>
 #include <fcntl.h>
 // The SIG* names: include-cleaner looks for them in <signal.h>, not
 // <csignal>.
@@ -256,6 +258,46 @@ bool g_idle_device = false;
 // an extra comes.
 int g_lost_wakeups = 0;
 
+// The signal the wrapper sends (BeforeRun::signal_before_wait).
+int g_signal_before_wait = SIGTERM;
+// The waits a SIGPIPE ended with EINTR (PipeDuringIdleWait).
+int g_interrupted_waits = 0;
+
+// A SIGPIPE that comes during the loop's wait, as the kernel delivers it:
+// blocked, sent, then unblocked by ppoll's mask for the wait over the idle
+// device, so its handler runs inside the wait, which ends with EINTR
+// (fs/select.c:do_poll: a pending signal and nothing ready, Linux v7.3-rc7).
+// Then the device becomes readable, for the loop's next wait. Returns the
+// wait's result.
+int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
+  struct sigaction now = {};
+  EXPECT_EQ(sigaction(SIGPIPE, nullptr, &now), 0);
+  // libfuse catches SIGPIPE with a handler that does nothing (3.18.2
+  // lib/fuse_signals.c:do_nothing, not SIG_IGN, which would discard the
+  // signal when it is sent, and the wait would sleep for good).
+  if (now.sa_handler == SIG_IGN || now.sa_handler == SIG_DFL) {
+    ADD_FAILURE() << "SIGPIPE has no handler";
+    errno = EINTR;
+    return -1;
+  }
+  sigset_t pipe;
+  sigemptyset(&pipe);
+  sigaddset(&pipe, SIGPIPE);
+  absl::StatusOr<sigset_t> before =
+      syscalls::pthread_sigmask_old(SIG_BLOCK, pipe);
+  EXPECT_THAT(before, IsOk());
+  EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGPIPE), IsOk());
+  int n = ppoll(fds, nfds, nullptr, &*before);
+  int error = errno;
+  syscalls::pthread_sigmask(SIG_SETMASK, *before).IgnoreError();
+  if (n == -1 && error == EINTR) ++g_interrupted_waits;
+  // The session owns its descriptor, the idle device's eventfd.
+  BorrowedFd device(fds[0].fd);
+  EXPECT_THAT(syscalls::eventfd_write(device.get(), 1), IsOk());
+  errno = error;
+  return n;
+}
+
 // SIGTERM to the process (process-directed, as `kill -TERM` sends it) just
 // before a wait, the latest moment a signal can come in. Whether the wait
 // must not be entered: the session has already exited and the device is
@@ -286,6 +328,9 @@ int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
               "__dcfs_wrapper_calls_"
               "poll"){dcfs::WrapperScope::kScenario, ""};
       calls.Fired();
+      if (dcfs::g_signal_before_wait == SIGPIPE) {
+        return dcfs::PipeDuringIdleWait(fds, nfds);
+      }
       if (dcfs::TermBeforeWaitLosesIt()) {
         errno = EINTR;
         return -1;
@@ -316,6 +361,9 @@ struct BeforeRun {
   // With them, the wait without a timeout (counting from 1) that the wrap
   // of poll sends SIGTERM just before (0: none).
   int term_before_wait = 0;
+  // The signal sent there instead of SIGTERM: SIGPIPE, which comes during
+  // the wait (PipeDuringIdleWait, with an idle device).
+  int signal_before_wait = SIGTERM;
   // Whether the device is an idle mount's instead, never readable (an
   // eventfd whose counter stays 0).
   bool idle_device = false;
@@ -348,6 +396,8 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     EXPECT_EQ(fuse_set_signal_handlers(se), 0);
     g_lost_wakeups = 0;
     g_waits_before_term = before.term_before_wait;
+    g_signal_before_wait = before.signal_before_wait;
+    g_interrupted_waits = 0;
     g_idle_device = before.idle_device;
     g_signalled_session = se;
   }
@@ -630,13 +680,36 @@ TEST(SessionLoopSignalTest, ARequestReadAheadIsAnsweredBeforeTheEnd) {
   script.requests = {InitRequest(), StatfsRequest(kFirst),
                      StatfsRequest(kReadAhead), StatfsRequest(kReadAhead + 1)};
   script.term_after_drain = true;
+  // The read-ahead request drains too: after the signal, which has exited
+  // the session, its drain must read nothing (Drain), or the loop would
+  // read on, one request per request served.
+  script.draining_statfs = 2;
   EXPECT_THAT(RunLoop(script, /*set_callback=*/true, {.handle_signals = true}),
               IsOk());
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kReadAhead));
+  EXPECT_THAT(script.interrupted, ElementsAre(false, false));
   EXPECT_THAT(script.events,
               ElementsAre("init", "write", "on_init", "write", "write"));
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kReadAhead + 1)));
   EXPECT_TRUE(script.exited);
+}
+
+// A signal other than the three that has a handler on the serving thread
+// (libfuse's do_nothing for SIGPIPE) ends the loop's wait with EINTR; the
+// loop then waits again and serves what comes. Fails if the EINTR ends the
+// loop or fails it, or is taken for a request.
+TEST(SessionLoopSignalTest, AnotherSignalsEintrEndsOnlyTheWait) {
+  Script script;
+  script.requests = {InitRequest()};
+  EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
+                      {.handle_signals = true,
+                       .term_before_wait = 1,
+                       .signal_before_wait = SIGPIPE,
+                       .idle_device = true}),
+              IsOk());
+  EXPECT_EQ(g_waits_before_term, 0) << "no wait without a timeout";
+  EXPECT_EQ(g_interrupted_waits, 1);
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
 }
 
 }  // namespace
