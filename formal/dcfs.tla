@@ -204,6 +204,21 @@ LateCloseIsAClose ==
 KnownCopyOnlyWhenHeld ==
     \A s \in {dbCur} \cup dbOpts : s.fKnown # {} => s.fRow /\ s.fHeldMark
 
+\* The held row's bookkeeping (Product's rule for the code, 2026-12-20):
+\* while dcfs serves with no writer of F and no dead connection's hold
+\* (`dheld`, whose row the start keeps marked), F has a held_inodes row
+\* exactly when it has a row and dcfs holds it (a writer's hold may have
+\* one or not: its mutation's row covers it; and a last release between
+\* its statx and its record, held above opens, still holds F with the row
+\* of whichever open it was: a writer's has none, so it is left out). A
+\* removed F has no row, so
+\* none; its relink writes one if a read-only hold is open
+\* (dcfs_atime.tla, RelinkHeldMark). known_bugs/relink_held_unmarked and
+\* known_bugs/relink_held_mark_unheld break it.
+HeldMarkExact ==
+    mode = "up" /\ fm.writers = 0 /\ ~fm.dheld /\ fm.held = fm.opens =>
+        (dbCur.fHeldMark <=> dbCur.fRow /\ fm.held > 0)
+
 \* The fill guards are balanced: a mutation is in flight on D (inflight)
 \* exactly while some request is between its phase 1 and its End
 \* (Mutation::End releases it on every path, an interrupt's included).
@@ -314,17 +329,23 @@ DirtyBeforeChange ==
 \* (kcache.tla, "unknown_until_forget"; docs/design.md, "mmap after
 \* close (held-fd workaround)").
 UnsyncedPart(part(_)) == \E i \in 1..Len(bSeq) : part(bSeq[i]) # part(bCur)
+\* (A step that makes F a removed object deletes F's row with its mark:
+\* no record of F is left for the mark to cover, so F's clauses leave it
+\* out. Only FRetire, with "fretire": dcfs_atime.tla.)
+FRetires == ~fm.rm /\ fm'.rm
 ClearOnlyAfterSync ==
     [][~CrashStep =>
          /\ dbCur.dirty /\ ~dbCur'.dirty =>
               ~UnsyncedPart(CoverPartD) /\ inflight = 0
          /\ dbCur.edirty /\ ~dbCur'.edirty =>
               ~UnsyncedPart(CoverPartE) /\ ge.inflight = 0
-         /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut" =>
+         /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut"
+            /\ ~FRetires =>
               /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
               /\ ~UnsyncedPart(FNamePartF)
               /\ fm.inflight = 0
-         /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no" =>
+         /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no"
+            /\ ~FRetires =>
               /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
               /\ \/ /\ ~UnsyncedPart(AtimePartF) \/ DeadUnadopted
                     /\ fm.opens = 0
@@ -663,7 +684,11 @@ ClearedMeansSynced ==
 \* the page cache covers every write, the fast path's too.
 WrittenBitSound ==
     /\ \A s \in dbOpts : s.fWritten => s.fDirty = "mut"
-    /\ FWritePending => dbCur.fWritten
+    \* (With "fretire", not while F has no row: removed, or after a crash
+    \* while it was; the relink's row must have the bit, RelinkWrittenBit.
+    \* Without it, every state as before.)
+    /\ FWritePending /\ (dbCur.fRow \/ "fretire" \notin Requests)
+         => dbCur.fWritten
 
 \* Reach witnesses of step 25.28f's windows (MC_sync_*_window*.cfg; each
 \* is expected to be violated, the trace being the window). The write's:

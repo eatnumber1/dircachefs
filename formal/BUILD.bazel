@@ -598,6 +598,30 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# A removed F and its relink (dcfs_atime.tla, "Removed F and the relink"):
+# the held_inodes row and the written bit the relinked row needs. Two slots
+# and no crash: 2,560,682 distinct states, 3 min 56 s remotely; one slot
+# and a crash: 899,156, 1 min 5 s (2026-12-20).
+tlc_test(
+    name = "atime_relink_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_atime_relink.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+tlc_test(
+    name = "atime_relink_crash_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_atime_relink_crash.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 tlc_test(
     name = "atime_concurrent_test",
     resources = "default",
@@ -930,6 +954,11 @@ KNOWN_BUGS = {
     "late_close_always_clean": "Invariant CrashSafe is violated",
     "reboot_kept_past_start": "Invariant CrashSafe is violated",
     "dead_open_unmarked": "Invariant ClearedMeansSynced is violated",
+    # Not historical: the relink of a removed F (dcfs_atime.tla, "Removed F
+    # and the relink") that writes no held_inodes row while a read-only
+    # hold is open, and one that writes it with no hold.
+    "relink_held_unmarked": "Invariant CrashSafe is violated",
+    "relink_held_mark_unheld": "Invariant HeldMarkExact is violated",
     # Not historical: a getattr of F while it is open for writing that
     # records what it read as current (MC_atime_writable_*.cfg).
     "fgetattr_while_writing_records_current": "Invariant ServedFromCacheIsCurrent is violated",
@@ -2339,12 +2368,33 @@ tlc_test(
     srcs = ["kcache.tla"],
 )
 
+# kcache_relink_test: removed objects and the relink (README.md, "The gaps,
+# and the fixes", 5): 2,841,076 distinct states, 3 min 16 s remotely
+# (2026-12-20), hence the long timeout.
+tlc_test(
+    name = "kcache_relink_test",
+    resources = "default",
+    size = "small",
+    timeout = "long",
+    config = "MC_kcache_relink.cfg",
+    spec = "MCkcache.tla",
+    srcs = ["kcache.tla"],
+)
+
 # Its known bugs: the code before a104c9078 (no drop after a chattr), before
 # audit-races F1b (a writer's attributes kept), before kcache-drops (each
 # of its drops left out: a writable open's, a change's, an error reply's),
 # before 26.40b (a written file's attributes recorded at its last release),
-# and a drop made before the change it covers.
+# and a drop made before the change it covers; the code on main, whose
+# relink of a removed object leaves it out of written_, and a half fix of
+# it that tracks only a writer of the removed object.
+KCACHE_SERVES_STALE = "Invariant KernelServesCurrent is violated"
+
+KCACHE_RECORDS_STALE = "Invariant DcfsRecordsCurrent is violated"
+
 KCACHE_KNOWN_BUGS = {
+    "kcache_relink_writer_untracked": KCACHE_RECORDS_STALE,
+    "kcache_relink_mapping_untracked": KCACHE_SERVES_STALE,
     "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
     "kcache_writer_attr_timeout": "Invariant KernelServesCurrent is violated",
     "kcache_drop_before_change": "Invariant KernelServesCurrent is violated",

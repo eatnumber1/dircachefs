@@ -112,8 +112,10 @@ WriterLeavesMark(leaves) == WriterLeavesMarkCode(leaves)
 \* one whose last release is in flight (in the code, only once requests
 \* interleave), and it writes the row (with no known attributes), as a
 \* writer leaving does (WriterLeavesMark).
+\* (A removed F has no row: its open commits nothing, cold or warm, and
+\* only counts; "Removed F and the relink", below.)
 FOpen(p, r) ==
-    /\ IF fm.held = 0
+    /\ IF fm.held = 0 /\ ~fm.rm
        THEN OpenMark
        ELSE /\ WriterLeavesMark(fm.writers = 0)
             /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1]
@@ -231,15 +233,18 @@ FStat(p, label, next) ==
 \* its writes; the last such is EndWriting, EndWrites's guard event,
 \* before the held fill, so that a fill that read while F was written
 \* cannot record after it.)
+\* (The release of a removed F records nothing, the last one included: it
+\* has no row, Release's RecordHeldAttrs and NoteReleased skip it.)
 FReleaseFrom(p, r) ==
     /\ \E w \in BOOLEAN :
          /\ IF w THEN fm.writers > 0 ELSE fm.opens > fm.writers
          /\ fm' = [fm EXCEPT !.opens = @ - 1,
-                             !.held = IF fm.opens > 1 THEN @ - 1 ELSE @,
+                             !.held = IF fm.opens > 1 \/ fm.rm THEN @ - 1
+                                      ELSE @,
                              !.writers = IF w THEN @ - 1 ELSE @,
                              !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @]
          /\ WriterLeavesMark(w /\ fm.writers = 1 /\ fm.opens > 1)
-    /\ IF fm.opens > 1
+    /\ IF fm.opens > 1 \/ fm.rm
        THEN FReply(p, r)
        ELSE Syscall(p, [r EXCEPT !.pc = "FR_stat"])
     /\ UnchangedBacking /\ UnchangedD
@@ -415,15 +420,21 @@ FSEnd(p) ==
 \* holds F its row is a mutation's, which a crash leaves dirty and a sync
 \* point keeps (SyncKeepsWriting); WriterLeavesMark writes it if a
 \* read-only open keeps the hold after the last writer.
+\* (A removed F has no row to mark: BeginWriting puts it in
+\* open_for_write_ only. "Removed F and the relink", below.)
 FOpenW(p, r) ==
-    /\ LET sync == FSetSync IN
-       /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                               !.fDirty = "mut", !.fWritten = TRUE,
-                               !.fCap = "unknown", !.fKnown = {}],
-                 sync)
-       /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
-                           !.writers = @ + 1, !.durable = @ \/ sync,
-                           !.seq = @ + 1, !.lost = FALSE]
+    /\ IF fm.rm
+       THEN /\ UnchangedDB
+            /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
+                                !.writers = @ + 1]
+       ELSE LET sync == FSetSync IN
+            /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                                    !.fDirty = "mut", !.fWritten = TRUE,
+                                    !.fCap = "unknown", !.fKnown = {}],
+                      sync)
+            /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
+                                !.writers = @ + 1, !.durable = @ \/ sync,
+                                !.seq = @ + 1, !.lost = FALSE]
     /\ FReply(p, r)
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -504,5 +515,95 @@ FXFill(p) ==
           ELSE UnchangedDB
        /\ FReply(p, r)
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
+
+(***************************************************************************)
+(* Removed F and the relink ("fretire", "frelink"). A file whose last      *)
+(* link goes keeps its row while dcfs has it open (Release's delete_row,   *)
+(* lifetime.tla's AfterSettle); once nothing of dcfs's holds it, the row   *)
+(* goes and, if the kernel still holds the nodeid, a removed record        *)
+(* answers for it (RetireRemoved, DirCacheFS::removed_; `fm.rm`). The      *)
+(* kernel may open it again through /proc/self/fd of an O_PATH descriptor *)
+(* (no row: FOpen and FOpenW commit nothing; a release records nothing),   *)
+(* read it (FRead moves its access time with no row), and, if it is an     *)
+(* O_TMPFILE file no link has named yet (fs/namei.c:vfs_link; kcache.tla,  *)
+(* "Removed objects and the relink"), LINK it (DirCacheFS::LinkRemoved,    *)
+(* RecordRelinked: its row back, dirty for a mutation, in one transaction  *)
+(* at normal durability).                                                  *)
+(*                                                                         *)
+(* Abstractions: F keeps its name in the model (fn stays TRUE): the        *)
+(* removal and the link are changes of a directory's names, which D's     *)
+(* mutations and kcache.tla check; here only F's row, its held_inodes row  *)
+(* and its access time are at stake. Each is one step, as lifetime.tla's   *)
+(* are; F's ctime and link count, which both change, are not modelled (the *)
+(* row is gone across the one, and the other's row is a mutation's). The  *)
+(* retirement comes with no F request in flight and no dead connection;   *)
+(* the configurations with it have no "fcreate" or "flookup" (ASSUME).     *)
+(*                                                                         *)
+(* The rule (the Code operators): a relinked F is a written file, always   *)
+(* (every relinkable object was born with a writable open: kcache.tla), so *)
+(* its row comes back unknown, with the written bit (RelinkWrittenBit;    *)
+(* step 25.28f's, which the code has no column for yet: it stands for     *)
+(* "written since the row was last cleared", which written_ implies), and  *)
+(* it has F's held_inodes row exactly when a read-only hold of F is open   *)
+(* and no writer (RelinkHeldMark), with no copy of the attributes (they    *)
+(* were unknown). HeldMarkExact (dcfs.tla) states the held row's half.     *)
+(* known_bugs/relink_held_unmarked writes no held row,                     *)
+(* known_bugs/relink_held_mark_unheld writes one with no hold.             *)
+(***************************************************************************)
+
+\* F's row gone, with every row that hangs off it (its dirty row, its
+\* held_inodes row, its xattrs), as the start's probe deletes it
+\* (ProbesDone) and RetireRemoved's DeleteRemovedRow does.
+RowGone(d) ==
+    [d EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
+              !.fattrBad = FALSE, !.fDirty = "no", !.fWritten = FALSE,
+              !.fCap = "unknown", !.fHeldMark = FALSE, !.fKnown = {},
+              !.fDent = IF @ = "present" THEN "unknown" ELSE @]
+
+\* F's last link went and nothing of dcfs's holds it: its row goes, a
+\* removed record answers for it (RetireRemoved). A guard event of F's (the
+\* removal's), so that a sync point whose snapshot saw F's row dirty does
+\* not clear the relinked one. Committed durably here, where the code's
+\* delete is at normal durability: F keeps its name in the model, so a
+\* crash image with F's old row and a later write of F would be one the
+\* code cannot reach (the write comes after the unlink, so a backing that
+\* keeps it keeps the unlink, and the start drops a row whose object is
+\* gone: ProbeRecoveredRows, lifetime.tla's AfterProbe).
+FRetire ==
+    /\ "fretire" \in Requests /\ mode = "up" /\ running = None
+    /\ dbCur.fRow /\ bCur.fn /\ ~fm.rm
+    /\ fm.held = 0 /\ fm.dlive = 0 /\ ~fm.dheld /\ fm.inflight = 0
+    /\ \A p \in Procs : ps[p].kind \notin FileKinds
+    /\ muts < MaxMutations /\ muts' = muts + 1
+    /\ Commit(RowGone(dbCur), TRUE)
+    /\ fm' = [fm EXCEPT !.rm = TRUE, !.seq = @ + 1, !.lost = FALSE]
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, crashes, bStop>>
+
+\* The relinked row's held_inodes mark and its written bit.
+RelinkHeldMarkCode == fm.held > 0 /\ fm.writers = 0
+RelinkHeldMark == RelinkHeldMarkCode
+RelinkWrittenBitCode == TRUE
+RelinkWrittenBit == RelinkWrittenBitCode
+
+\* LINK of the removed F (LinkRemoved): RecordRelinked's transaction gives
+\* F its row back, dirty for a mutation, its attributes unknown (a written
+\* file's, until the kernel's last FORGET: kcache.tla); the removed record
+\* goes. A guard event of F's, as FRetire's. (dcfs_atime.tla has no
+\* FORGET: a later fill of F with nothing open records it, as for any
+\* written file here, "Writable opens".)
+FRelink ==
+    /\ "frelink" \in Requests /\ mode = "up" /\ running = None /\ fm.rm
+    /\ muts < MaxMutations /\ muts' = muts + 1
+    /\ Commit([dbCur EXCEPT !.fRow = TRUE, !.fDent = "present",
+                            !.fValid = FALSE, !.fAttr = 0,
+                            !.fattrBad = FALSE, !.fDirty = "mut",
+                            !.fWritten = RelinkWrittenBit,
+                            !.fCap = "unknown",
+                            !.fHeldMark = RelinkHeldMark, !.fKnown = {}],
+              FALSE)
+    /\ fm' = [fm EXCEPT !.rm = FALSE, !.seq = @ + 1]
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, crashes, bStop>>
 
 =============================================================================

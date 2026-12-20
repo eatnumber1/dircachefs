@@ -76,6 +76,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_late_close_always_clean_test": "small",  # not yet measured
     "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
     "known_bug_dead_open_unmarked_test": "small",  # not yet measured
+    "known_bug_relink_held_unmarked_test": "small",  # not yet measured
+    "known_bug_relink_held_mark_unheld_test": "small",  # not yet measured
     "known_bug_attr_change_end_skipped_test": "small",  # 82
     "known_bug_bad_time_recorded_test": "small",  # 40
     "known_bug_bad_time_recorded_file_test": "small",  # 39

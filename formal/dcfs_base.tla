@@ -68,7 +68,11 @@ AllKinds == {"lookup", "readdir", "readdirplus", "getattr",
 \* below). Not in AllKinds: the configurations that leave them out keep
 \* F's state constant, and their state counts.
 FileKinds == {"fopen", "fopenw", "frelease", "fgetattr", "fset", "fcreate",
-              "flookup", "fgetcap", "fsetcap"}
+              "flookup", "fgetcap", "fsetcap", "fretire", "frelink"}
+\* ("fretire" and "frelink": F becomes a removed object, its row gone while
+\* the kernel still holds it, and a LINK gives it its row back:
+\* dcfs_atime.tla, "Removed F and the relink". The configurations without
+\* them never set fm.rm, and keep their state spaces.)
 \* (Step 23.11: "fcreate", the create of F under its name in D, and
 \* "flookup", a lookup of that name: "Born-dirty create" below.
 \* "fopenw", a writable open of F: dcfs_atime.tla, "Writable opens".
@@ -127,6 +131,9 @@ ASSUME /\ LongNames \subseteq Names
                               \cup UnlockedDKinds \cup ClientSyncKinds
                               \cup EKinds
        /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
+       \* A removed F keeps its name in the model (dcfs_atime.tla, "Removed
+       \* F and the relink"), so nothing may create or look that name up.
+       /\ "fretire" \in Requests => {"fcreate", "flookup"} \cap Requests = {}
        /\ MaxMutations \in Nat /\ MaxCrashes \in Nat
        /\ \A b \in {KernelDirLock, Interrupts, BugPhase1NotDurable,
                     BugCreateKeepsParentAttrs, BugUnguardedFills,
@@ -372,11 +379,13 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* reads the backing directly between the boot and dcfs's start could
 \* leave an access time in memory that this records clean; direct access
 \* to the backing behind dcfs is outside the contract in every other state
-\* too (Product's ruling, 2026-12-19).
+\* too (Product's ruling, 2026-12-19). `rm`, whether F is a removed object
+\* (DirCacheFS::removed_: F has no row, the kernel still holds it;
+\* dcfs_atime.tla, "Removed F and the relink").
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
          young |-> FALSE, clk |-> "none", writers |-> 0, dlive |-> 0,
-         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE]
+         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, rm |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -447,7 +456,8 @@ TypeOK ==
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
               writers : Nat, dlive : Nat, dw : Nat, dheld : BOOLEAN,
-              reboot : BOOLEAN]
+              reboot : BOOLEAN, rm : BOOLEAN]
+    /\ fm.rm => ~dbCur.fRow
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens /\ fm.dw <= fm.dlive
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes

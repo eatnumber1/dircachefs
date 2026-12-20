@@ -93,6 +93,9 @@ CONSTANTS
                           \* change of dcfs's state, with replies answered
                           \* between (only a dcfs serving more than one
                           \* request at a time could: FixKinds)
+    Relinks,      \* TRUE: O_TMPFILE files, the client's O_PATH descriptors
+                  \* of them, and the LINK that names one (also once it is a
+                  \* removed object): "Removed objects and the relink" below
     Unknown       \* a model value: dcfs's record unknown
 
 GapKinds == {"map_store",              \* stores through a live mapping
@@ -177,11 +180,16 @@ VARIABLES
     mapped,  \* mapped[o]: its writable MAP_SHARED mapping: NoMap, Live (its
              \* open is still open) or Outlived
     changes, \* changes of the backing so far (the bound)
-    early    \* with BugDropBeforeChange: the files whose open's drop was
+    early,   \* with BugDropBeforeChange: the files whose open's drop was
              \* made and whose open has not changed dcfs's state yet
+    pin,     \* pin[o]: the client holds o by an O_PATH descriptor (no
+             \* FUSE open: the kernel holds the inode, dcfs sees nothing)
+    lnk      \* lnk[o]: o is an O_TMPFILE file no link has named yet: the
+             \* kernel's I_LINKABLE, the only state in which a LINK of an
+             \* object with no name left can succeed
 
 vars == <<bN, b, used, dA, written, kE, kEV, kv, kinv, kt, fly, wOpen,
-          mapped, changes, early>>
+          mapped, changes, early, pin, lnk>>
 
 Versions == 0..MaxChanges
 Values == [Fields -> Versions]
@@ -203,6 +211,8 @@ TypeOK ==
     /\ mapped \in [Objs -> {NoMap, Live, Outlived}]
     /\ changes \in 0..MaxChanges
     /\ early \subseteq Objs
+    /\ pin \in [Objs -> BOOLEAN]
+    /\ lnk \in [Objs -> BOOLEAN]
 
 Init ==
     /\ bN = [n \in Names |-> NoObj]
@@ -220,6 +230,8 @@ Init ==
     /\ mapped = [o \in Objs |-> NoMap]
     /\ changes = 0
     /\ early = {}
+    /\ pin = [o \in Objs |-> FALSE]
+    /\ lnk = [o \in Objs |-> FALSE]
 
 -----------------------------------------------------------------------------
 (* What each side holds.                                                   *)
@@ -229,11 +241,11 @@ Named(o) == \E n \in Names : bN[n] = o
 KValid(n) == kE[n] # NoDentry /\ kEV[n]
 
 \* What holds inode i in the kernel, given the next state's dentries, opens,
-\* mappings and GETATTR in flight. D always.
-Held(i, e, w, m, fl) ==
+\* mappings, GETATTR in flight and O_PATH descriptors. D always.
+Held(i, e, w, m, fl, pn) ==
     IF i = D THEN TRUE
     ELSE \/ \E n \in Names : e[n] = i
-         \/ w[i] \/ m[i] # NoMap
+         \/ w[i] \/ m[i] # NoMap \/ pn[i]
          \/ \E r \in fl : r.i = i
 
 \* The fields dcfs replies for inode i (DirCacheFS::Getattr, EntryFor):
@@ -312,19 +324,25 @@ KDropAllIf(K, I, cond) ==
 (* any more (its attributes go with it), and dcfs, at its FORGET,         *)
 (* reconciles a written file's record (DirCacheFS::Forget,                *)
 (* ReconcileWritten).                                                     *)
-StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea) ==
-    LET gone == {o \in Objs : Held(o, kE, wOpen, mapped, fly)
-                              /\ ~Held(o, e, w, m, K.fly)}
+\* (The relink's steps also give the next state's O_PATH descriptors, `pn`,
+\* and I_LINKABLE marks, `lk`: StepR.)
+StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pn, lk) ==
+    LET gone == {o \in Objs : Held(o, kE, wOpen, mapped, fly, pin)
+                              /\ ~Held(o, e, w, m, K.fly, pn)}
     IN /\ bN' = bn /\ b' = bb /\ used' = us
        /\ dA' = [o \in Objs |-> IF o \in gone /\ wr[o] THEN bb[o] ELSE da[o]]
        /\ written' = [o \in Objs |-> IF o \in gone THEN FALSE ELSE wr[o]]
        /\ kE' = e /\ kEV' = ev
        /\ kv' = K.v
-       /\ kinv' = [i \in Inodes |-> IF Held(i, e, w, m, K.fly) THEN K.inv[i]
-                                     ELSE AllMarks]
-       /\ kt' = [i \in Inodes |-> Held(i, e, w, m, K.fly) /\ K.t[i]]
+       /\ kinv' = [i \in Inodes |-> IF Held(i, e, w, m, K.fly, pn)
+                                     THEN K.inv[i] ELSE AllMarks]
+       /\ kt' = [i \in Inodes |-> Held(i, e, w, m, K.fly, pn) /\ K.t[i]]
        /\ fly' = K.fly
        /\ wOpen' = w /\ mapped' = m /\ changes' = ch /\ early' = ea
+       /\ pin' = pn /\ lnk' = lk
+
+StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea) ==
+    StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pin, lnk)
 
 Step(bn, bb, us, da, wr, e, ev, K, w, m, ch) ==
     StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, early)
@@ -370,14 +388,14 @@ Lookup(n) ==
 \* GETATTR of an inode whose stat needs dcfs, in one step.
 Getattr(i) ==
     /\ ~Gap("getattr_race")
-    /\ Held(i, kE, wOpen, mapped, fly) /\ NeedsAsk(i)
+    /\ Held(i, kE, wOpen, mapped, fly, pin) /\ NeedsAsk(i)
     /\ Step(bN, b, used, FillOf(i), written, kE, kEV,
             KInstall(KNow, i, Reply(i), Zero(i)), wOpen, mapped, changes)
 
 \* With "getattr_race": dcfs's reply, read now ...
 GetattrSend(i) ==
     /\ Gap("getattr_race") /\ fly = {}
-    /\ Held(i, kE, wOpen, mapped, fly) /\ NeedsAsk(i)
+    /\ Held(i, kE, wOpen, mapped, fly, pin) /\ NeedsAsk(i)
     /\ Step(bN, b, used, FillOf(i), written, kE, kEV,
             [KNow EXCEPT !.fly = {[i |-> i, v |-> Reply(i), z |-> Zero(i),
                                    stale |-> FALSE]}],
@@ -491,7 +509,7 @@ Exchange(n, m, o, p) ==
 \* The fields of o after a change of `S` (the ctime always changes).
 Changed(o, S) == [f \in Fields |-> IF f \in S THEN b[o][f] + 1 ELSE b[o][f]]
 
-HeldNow(o) == Held(o, kE, wOpen, mapped, fly)
+HeldNow(o) == Held(o, kE, wOpen, mapped, fly, pin)
 
 \* SETATTR changing `S`: the kernel installs the reply (fuse_do_setattr).
 Setattr(o) ==
@@ -578,13 +596,132 @@ Munmap(o) ==
 \* fields it reads as current; with "unknown_until_forget" it only reads
 \* them for the last FORGET (EndWriting, ReadAttrsFromFd,
 \* WrittenFiles::NoteReleased) and they stay unknown.
+\* The relink's rule ("Removed objects and the relink", below): a relinked
+\* object is a written file, always (RelinkWritten). No flag on the removed
+\* record is needed (the section below says why).
+RelinkWrittenCode(o) == TRUE
+RelinkWritten(o) == RelinkWrittenCode(o)
+\* Whether o is a removed object (DirCacheFS::removed_): an O_TMPFILE file
+\* whose retirement took its written_ entry (ReleaseW). (Tmpfile puts
+\* such a file in written_, and nothing but its retirement or its last
+\* FORGET takes it out; OpenWRemoved puts none back.)
+Removed(o) == lnk[o] /\ ~written[o]
+\* Whether the relink's record keeps o's fields unknown (WriteAttrs, given
+\* the written_ entry `wr` it leaves): while a store may come unseen.
+\* known_bugs/kcache_relink_writer_untracked overrides it with the code on
+\* main, whose RecordRelinked inserts the row of a removed object with
+\* attrs_valid = 1 whatever is open (kSqlReinstateInode).
+RelinkKeepsUnknownCode(o, wr) ==
+    wOpen[o] \/ (Fix("unknown_until_forget") /\ wr)
+RelinkKeepsUnknown(o, wr) == RelinkKeepsUnknownCode(o, wr)
+
+\* The last RELEASE of an object with no name left retires it (Release's
+\* delete_row, RetireRemoved, RetiredInMemory): written_ lets go of it (an
+\* unlinked object left it at its unlink already, ChangeRemoving; only an
+\* O_TMPFILE file closed unnamed has an entry here).
 ReleaseW(o) ==
     /\ wOpen[o]
-    /\ Step(bN, b, used,
-            [dA EXCEPT ![o] = IF Named(o) /\ ~Fix("unknown_until_forget")
-                              THEN b[o] ELSE Unknown],
-            written, kE, kEV, KNow, [wOpen EXCEPT ![o] = FALSE],
-            [mapped EXCEPT ![o] = IF @ = Live THEN Outlived ELSE @], changes)
+    /\ StepR(bN, b, used,
+             [dA EXCEPT ![o] = IF Named(o) /\ ~Fix("unknown_until_forget")
+                               THEN b[o] ELSE Unknown],
+             IF Named(o) THEN written ELSE [written EXCEPT ![o] = FALSE],
+             kE, kEV, KNow, [wOpen EXCEPT ![o] = FALSE],
+             [mapped EXCEPT ![o] = IF @ = Live THEN Outlived ELSE @], changes,
+             early, pin, lnk)
+
+-----------------------------------------------------------------------------
+(* Removed objects and the relink (Relinks). A LINK of an inode with no    *)
+(* name left succeeds only if it is I_LINKABLE: an O_TMPFILE file made     *)
+(* without O_EXCL that no link has named yet (fs/namei.c:vfs_link refuses   *)
+(* i_nlink 0 without it, ENOENT, and clears it on success; vfs_tmpfile     *)
+(* sets it; Linux v7.3-rc7 and v6.12; test/qemu/guest/removed_test.cc     *)
+(* pins both through dcfs against the backing: RemovedLink's ENOENT,       *)
+(* TmpfileLink's link). The FUSE inode is the one checked,                 *)
+(* so a file unlinked through dcfs is never linked again: only an          *)
+(* O_TMPFILE file is, and O_TMPFILE always opens for writing               *)
+(* (DirCacheFS::Tmpfile's BeginWriting). Closed unnamed while the client   *)
+(* still holds it (here an O_PATH descriptor of it, `pin`; a mapping holds *)
+(* it too), its last RELEASE retires it (ReleaseW) and a removed record    *)
+(* answers for it (DirCacheFS::removed_, which has no row); the client may *)
+(* open it for writing again through /proc/self/fd (OpenWRemoved) and link *)
+(* it with linkat(AT_EMPTY_PATH) (Relink: DirCacheFS::LinkRemoved, whose   *)
+(* RecordRelinked gives it its row back). A LINK of it while its O_TMPFILE *)
+(* open is still open is DirCacheFS::Link's, its row and written_ entry    *)
+(* there all along: the same step here.                                    *)
+(*                                                                         *)
+(* The rule (the Code operators): while a store through a mapping may      *)
+(* come unseen, a named object's record stays unknown and its replies'     *)
+(* timeout zero. Every relinkable object was born with a writable open     *)
+(* (Tmpfile), so a relinked object is a written file, always: the relink   *)
+(* puts it back in written_ (RelinkWritten), before its record, which     *)
+(* WriteAttrs then keeps unknown (RelinkKeepsUnknown) until the last      *)
+(* FORGET reconciles it. known_bugs/kcache_relink_writer_untracked is the  *)
+(* code on main (no written_ entry after the relink, and the relinked     *)
+(* row's attributes recorded current whatever is open);                    *)
+(* known_bugs/kcache_relink_mapping_untracked is a half fix that tracks   *)
+(* the relinked object only if a writer is open at the link.               *)
+
+\* TMPFILE (DirCacheFS::Tmpfile): a new object with no name, open for
+\* writing (BeginWriting: written_), its reply's attributes installed with
+\* the zero timeout of an object with no name.
+Tmpfile(o) ==
+    /\ Relinks /\ CanChange /\ o \notin used
+    /\ StepR(bN, b, used \cup {o}, [dA EXCEPT ![o] = Unknown],
+             [written EXCEPT ![o] = TRUE], kE, kEV,
+             KInstall(KNow, o, b[o], Zero(o)), [wOpen EXCEPT ![o] = TRUE],
+             mapped, changes + 1, early, pin, [lnk EXCEPT ![o] = TRUE])
+
+\* The client opens /proc/self/fd/N of o's open file with O_PATH: no FUSE
+\* request; the kernel holds o while the descriptor lives (Unpin closes it).
+Pin(o) ==
+    /\ Relinks /\ wOpen[o] /\ lnk[o] /\ ~pin[o]
+    /\ StepR(bN, b, used, dA, written, kE, kEV, KNow, wOpen, mapped, changes,
+             early, [pin EXCEPT ![o] = TRUE], lnk)
+Unpin(o) ==
+    /\ pin[o]
+    /\ StepR(bN, b, used, dA, written, kE, kEV, KNow, wOpen, mapped, changes,
+             early, [pin EXCEPT ![o] = FALSE], lnk)
+
+\* OPEN for writing of the removed object, through /proc/self/fd of the
+\* O_PATH descriptor: dcfs answers from the removed record (OpenInode,
+\* RequireAttrOrRemoved), and BeginWriting puts it in open_for_write_ but
+\* not in written_ (a removed object has no row; the relink's rule needs
+\* nothing here). The drop at a writable open, as OpenW's.
+OpenWRemoved(o) ==
+    /\ Relinks /\ pin[o] /\ ~wOpen[o] /\ ~Named(o)
+    /\ ~BugDropBeforeChange
+    /\ StepR(bN, b, used, dA, written, kE, kEV,
+             KDropAllIf(KNow, {o}, Placed("drop_at_open")),
+             [wOpen EXCEPT ![o] = TRUE], mapped, changes, early, pin, lnk)
+
+\* LINK of o to n, looked up as negative, by linkat(AT_EMPTY_PATH) of the
+\* O_PATH descriptor or of the open file (fs/fuse/dir.c:fuse_link): o's
+\* ctime and link count, D's modify fields. dcfs gives o a row again
+\* (RecordRelinked), in written_ if RelinkWritten, its record unknown
+\* while a store may come unseen (WriteAttrs), and the removed record goes
+\* (LinkRemoved's removed_.Erase); the reply carries a zero timeout under
+\* the same condition (ReplyTimeoutFor). The kernel installs the reply's
+\* attributes (create_new_nondir's fuse_iget), marks D's modify fields
+\* stale (fuse_dir_changed) and sets o's ctime in its own cache
+\* (fuse_update_ctime_in_cache, no stale mark: the reply's ctime here);
+\* dcfs drops D's (DropKernelAttrs of newparent).
+Relink(n, o) ==
+    /\ Relinks /\ CanChange
+    /\ lnk[o] /\ ~Named(o) /\ (pin[o] \/ wOpen[o])
+    /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj
+    /\ LET wr == RelinkWritten(o)
+           bb == [b EXCEPT ![o] = Changed(o, {"T"}), ![D].T = @ + 1]
+           unseen == wOpen[o] \/ (Fix("unknown_until_forget") /\ wr)
+           z == unseen /\ ~BugWriterAttrTimeout
+       IN StepR([bN EXCEPT ![n] = o], bb, used,
+                [dA EXCEPT ![o] = IF RelinkKeepsUnknown(o, wr) THEN Unknown
+                                  ELSE bb[o]],
+                [written EXCEPT ![o] = wr],
+                [kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
+                AfterChange(KMark(KInstall(KNow, o, bb[o], z), D, {"T"}),
+                            {D}),
+                wOpen, mapped, changes + 1, early, pin,
+                [lnk EXCEPT ![o] = FALSE])
 
 \* With BugDropBeforeChange, "drop_at_open"'s drop is made as a step of its
 \* own, before the open changes dcfs's state (OpenW then requires it), and
@@ -606,6 +743,8 @@ Next ==
     \/ \E o \in Objs :
           \/ Setattr(o) \/ SetattrFails(o) \/ Setxattr(o) \/ SetFlags(o)
           \/ Write(o) \/ Mmap(o) \/ MapStore(o) \/ Munmap(o) \/ ReleaseW(o)
+          \/ Tmpfile(o) \/ Pin(o) \/ Unpin(o) \/ OpenWRemoved(o)
+    \/ \E n \in Names, o \in Objs : Relink(n, o)
 
 Spec == Init /\ [][Next]_vars
 
@@ -625,5 +764,21 @@ KernelServesCurrent ==
 \* CacheNeverWrong, where this model has more: mappings).
 DcfsRecordsCurrent ==
     \A o \in Objs : Named(o) /\ dA[o] # Unknown => dA[o] = b[o]
+
+\* The bookkeeping the two above rest on, with "unknown_until_forget": a
+\* named object with a writable mapping is open for writing or in written_
+\* (MayStoreUnseen), a relinked one included.
+MappedTracked ==
+    Fix("unknown_until_forget") =>
+        \A o \in Objs : Named(o) /\ mapped[o] # NoMap
+                           => wOpen[o] \/ written[o]
+
+\* (Why the relink's rule needs no flag: an object a LINK may still name,
+\* lnk, was made by Tmpfile, the only step that sets lnk, in the same step
+\* as its writable open and its written_ entry, so every relinked object
+\* had a writable open in this run. That is the spec's text, not a
+\* reachable-state property: an invariant of it would be a tautology. The
+\* kernel facts it rests on are vfs_link's I_LINKABLE and O_TMPFILE's
+\* write access, above.)
 
 =============================================================================

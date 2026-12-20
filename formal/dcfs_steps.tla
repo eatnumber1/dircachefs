@@ -140,12 +140,14 @@ Arrive(p) ==
        \* model's bound: at most one open of F per slot, a dead mount's
        \* still held ones counted, so that stops and starts do not pile
        \* dead opens up without end.)
+       \* (Or of a removed F, through /proc/self/fd of a descriptor that
+       \* holds it: dcfs_atime.tla, "Removed F and the relink".)
        \/ /\ "fopen" \in Requests /\ fm.opens + fm.dlive < Cardinality(Procs)
-          /\ dbCur.fRow /\ bCur.fn
+          /\ (dbCur.fRow \/ fm.rm) /\ bCur.fn
           /\ FOpen(p, NewReq("fopen", None, None, None, None, None, FALSE))
           /\ UNCHANGED muts
        \/ /\ "fopenw" \in Requests /\ fm.opens + fm.dlive < Cardinality(Procs)
-          /\ dbCur.fRow /\ bCur.fn
+          /\ (dbCur.fRow \/ fm.rm) /\ bCur.fn
           /\ FOpenW(p, NewReq("fopenw", None, None, None, None, None, FALSE))
           /\ UNCHANGED muts
        \/ /\ "frelease" \in Requests /\ fm.opens > 0
@@ -573,9 +575,10 @@ DestroyWriting ==
 \* WriterLeavesMark), and the stop may be clean: the next start finds the
 \* row and a dead connection, and keeps F unknown until it goes (Recover,
 \* DeadOpen), or delivers the late close if it has gone.
+\* (A removed F has no row: Destroy writes none for its writers.)
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
-    /\ IF fm.writers > 0
+    /\ IF fm.writers > 0 /\ ~fm.rm
        THEN DestroyWriting
        ELSE UNCHANGED <<dbCur, dbOpts>>
     /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
@@ -859,6 +862,7 @@ Next ==
     \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
     \/ \E flag \in StopFlags : BackingStop(flag)
     \/ Remount
+    \/ FRetire \/ FRelink
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

@@ -2074,6 +2074,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `fm.lost` | history: a power loss left F's cached attributes behind the backing filesystem's, until the next record | (checking only) |
 | `fm.young` | step 25.28f: F's write or setattr is younger than the kernel's writeback horizon (`WritebackClock`; ended by `KernelWriteback`, a power loss or a daemon crash) | the kernel's dirty inode, `inode->dirtied_when` (include/linux/fs.h:850, Linux v6.18) |
 | `fm.clk` | step 25.28f, a ghost of the reach witnesses (`ClockWitness`; `"none"` without it): the last of `KernelWriteback` (`"kw"`) and the periodic points (`"point"`, or `"ypoint"` if it found F's change young) since the run began | (checking only) |
+| `fm.rm` | with `"fretire"`: F is a removed object (no row, the kernel holds it) | `DirCacheFS::removed_` |
 
 | Action | What it does | dcfs |
 |---|---|---|
@@ -2087,6 +2088,8 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 | `AtimeExpiry` | Time passes: F's atime-only row reaches the kernel's dirtytime expiry (`fm.expired`), after which it drives a sync point too | `Context::dirty.atime_since`, `atime_expiry`, `DirCacheFS::SyncDue` |
 | `KernelWriteback` | Step 25.28f, with `WritebackClock`: F's young change reaches the kernel's writeback horizon, and the inode's writeback and the backing's periodic commit make F's attributes durable (`fm.young` ends) | the kernel (`wb_check_old_data_flush`, then jbd2's commit, xfs's log worker or btrfs's `transaction_kthread`) |
 | (sync, first step) | Enabled only if D's or E's row or a mutation row of F may exist, or F's atime-only row has expired (`SyncDriven`): an atime-only row does not drive a sync point before that; step 25.28f: F's row drives one only if the point's steps cover it (`PointSteps`, `HasWork`) | `Context::dirty.any`, `MaybeSyncNow` |
+| `FRetire` | With `"fretire"`: nothing of dcfs's holds F and its last link has gone: its row goes with its dirty, held and xattr rows (`RowGone`), committed durably (an abstraction: F keeps its name), and a removed record answers for it; a guard event of F's. From then on `fopen` and `fopenw` of F (through `/proc/self/fd`) commit nothing and only count, a release records nothing, and `FRead` and `FPWrite` change F with no row | `Release`'s `delete_row`, `RetireRemoved`; `OpenInode`, `BeginWriting`, `RecordHeldAttrs` |
+| `FRelink` | With `"frelink"`: a LINK of the removed F: its row back, dirty for a mutation, at normal durability, its attributes unknown (a written file's), its held_inodes row exactly when a read-only hold is open and no writer (`RelinkHeldMark`, no copy), its written bit (`RelinkWrittenBit`); a guard event of F's | `LinkRemoved`, `RecordRelinked` (row F3004: the rule, not main's code) |
 
 Properties: `Correct` (so `CacheNeverWrong` and `CrashSafe`) also says
 F's cached attributes are never ahead of the backing filesystem's
@@ -2131,6 +2134,48 @@ every configuration with the view, checks that premise (a copy exists
 only in a row with F's held mark). The counts are the same at 1 and 4
 workers for every gated access-time configuration (2026-12-19).
 
+`HeldMarkExact` (in `MC_atime.cfg`, `MC_atime_concurrent.cfg`,
+`MC_atime_crash.cfg` and both relink configurations) states the held
+row's bookkeeping: while dcfs serves with no writer of F, no dead
+connection's hold and no last release between its statx and its record,
+F has a held_inodes row exactly when it has a row and dcfs holds it. (The
+last condition is needed: a writer's last release in flight still holds
+F with no held row.)
+
+**Removed F and the relink** (row F3004). A file whose last link goes
+keeps its row while dcfs has it open (`Release`'s `delete_row`;
+`lifetime.tla`'s `AfterSettle`): a removed F held for reading arises only
+by opening the removed object again, through `/proc/self/fd` of a
+descriptor that holds it. The relink is of an `O_TMPFILE` file only
+(`kcache.tla`, gap 5). Abstractions: F keeps its name in the model (the
+names are D's and `kcache.tla`'s business; here F's row, held row, written
+bit and access time are at stake), each of the two is one step, F's ctime
+and link count are not modelled, the retirement comes with no F request in
+flight and no dead connection, and the configurations with it have no
+`"fcreate"` or `"flookup"` (an ASSUME). What the model decides:
+
+- The relinked row needs F's held_inodes row when a read-only hold is
+  open: without it a sync point clears the row, a read moves the access
+  time, the daemon dies, the start finds no held row and a refresh records
+  the unwritten access time clean (`known_bugs/relink_held_unmarked`).
+- A held row with no hold is no error of the cache's: it only makes the
+  late close mark F's row atime-dirty. `known_bugs/relink_held_mark_unheld`
+  is red on `HeldMarkExact` alone; every other invariant and property of
+  `MC_atime_relink_crash.cfg` holds with it (899,974 distinct states,
+  2026-12-20).
+- The reads while F has no row need no mark of their own when the row
+  comes back: the relink's row is a mutation's, which no sync point
+  clears before a syncfs that began after it, and which recovery forgets
+  (`MC_atime_relink_crash.cfg` passes with no atime mark at the relink).
+- The relinked row's written bit (step 25.28f's `WrittenBitSound`): a write
+  not yet written back, made before the retirement or through a writable
+  open of the removed F, needs it (without it: retirement, a writable open
+  of the removed F, a write, the relink). The code has no such column
+  yet: the bit is step 25.28f's design for its arm C, standing for
+  "written since the row was last cleared", which a `written_` entry
+  implies; with "a relinked object is always a written file" it is set
+  at every relink.
+
 Abstractions: F has no names; reads and setattrs both count against
 `MaxMutations` and take their stamps from `stamp`; writable opens are
 modelled for F only (see above). A shutdown with F open leaves its opens
@@ -2143,6 +2188,10 @@ writer's (`StopKeepsF`); the next start treats F as a dead connection's.
 | `MC_atime.cfg` | `atime_test` (medium) | no error | 1 name, 1 slot, 3 changes (reads, setattrs, D's create), 1 crash; every invariant, `FileExact`, `ReplyObservable`, and step 23.11's three conditions per inode. 2,257,586 distinct states with unknown on read, the late close and the dead connection, 2.3 min on remote, 2026-12-19 (before: 373,304 distinct states at step 25.28b, 37 s at load 19, 2026-10-18 (334,826 on the earlier base; 260,871 at step 23.8b, before the ghost `fs`; 1,457,405 with no `VIEW` then), ~2.5 min at load 15 (2026-10-09)) |
 | `MC_atime_concurrent.cfg` | `atime_concurrent_test` (medium) | no error | 2 slots, 2 changes, no crash: F's requests and sync points interleaving. 2,232,692 distinct states, 5.2 min on remote, 2026-12-19 (before: 488,270 distinct states at step 25.28b, 1.6 min at load 19, 2026-10-18 (373,534 on the earlier base; 292,824 at step 23.8b). (2 slots with the crash and D's create passed a million states without finishing)) |
 | `MC_atime_crash.cfg` | `atime_crash_test` (medium) | no error | `atime_held_fill_no_touch`'s bounds: 2 slots, opens, releases and sync points, 1 read, 1 crash. 316,876 distinct states, 1 min on remote, 2026-12-19 (before: 35,362 distinct states at step 25.28b, 15 s at load 19, 2026-10-18 (29,322 on the earlier base, step 23.8b)) |
+| `MC_atime_relink.cfg` | `atime_relink_test` (medium) | no error | a removed F and its relink: 2 slots, opens, writable opens, releases, sync points, the retirement and the relink, no crash; every invariant of `MC_atime_crash.cfg` and `HeldMarkExact`, `WritableOpenUnknown`, `WrittenBitSound`. 2,560,682 distinct states, 3 min 56 s on remote, 2026-12-20 |
+| `MC_atime_relink_crash.cfg` | `atime_relink_crash_test` (medium) | no error | the same with getattrs, 1 slot, 3 changes (reads and writes too) and 1 crash. 899,156 distinct states, 1 min 5 s on remote, 2026-12-20 |
+| `known_bugs/relink_held_unmarked` | `known_bug_relink_held_unmarked_test` | `CrashSafe` | the relink of a removed F held for reading writes no held_inodes row (`RelinkHeldMark <- FALSE`): 15 states: retirement, an open of the removed F, the relink, a sync point (clears the row), a read, a daemon crash, the start (no held row, no late close), a refresh that records the unwritten access time clean |
+| `known_bugs/relink_held_mark_unheld` | `known_bug_relink_held_mark_unheld_test` | `HeldMarkExact` | the relink writes a held_inodes row with no hold (`RelinkHeldMark <- TRUE`): 3 states, retirement and the relink |
 | `known_bugs/atime_held_fill_no_touch` | `known_bug_atime_held_fill_no_touch_test` | `CrashSafe` | the held fill records and marks the row dirty, but does not touch F's guard (`HeldFillMark <- HeldFillMarkNoTouch`): a sync point that took its snapshot before the release clears the row |
 | `known_bugs/atime_fill_while_held` | `known_bug_atime_fill_while_held_test` | `HeldUnknown` | a refresh records F's attributes current while F is held (`FillF <- FillFWhileHeld`) |
 | `known_bugs/atime_open_keeps_attrs` | `known_bug_atime_open_keeps_attrs_test` | `FileExact` | a cold open leaves F's attributes current (`OpenMark <- OpenMarkKeepsAttrs`): a read, a daemon crash, and the restart serves the old access time |
@@ -5037,6 +5086,7 @@ holds a version; `A` is only ever marked.
 | `fly` | a GETATTR between dcfs's reply and the kernel's install, and whether the inode's `attr_version` moved since it was sent | `fuse_change_attributes`'s `attr_version` check |
 | `wOpen`, `mapped` | the client's writable passthrough open of each object, and its writable `MAP_SHARED` mapping: none, live (its open is still open) or outlived | the client |
 | `changes` | changes of the backing so far (the bound) | (checking only) |
+| `pin`, `lnk` | with `Relinks`: the client's `O_PATH` descriptor of an object; whether it is an `O_TMPFILE` file no link has named yet (`I_LINKABLE`) | the client; the kernel's `I_LINKABLE` |
 
 What moves `attr_version`, so that a GETATTR in flight is not installed:
 an install (`fuse_change_attributes_common`), `fuse_entry_unlinked`,
@@ -5061,11 +5111,16 @@ fields without moving it: `fuse_dir_changed`, `fuse_update_ctime`,
 | `OpenW(n, o)`, `ReleaseW(o)` | a writable open (the kernel keeps its attributes) and its release (dcfs records the fields it reads, unknown with `unknown_until_forget`) | `file.c:fuse_open` | `Open`, `BeginWriting`; `Release`, `ReadAttrsFromFd` |
 | `Write(o)` | a passthrough write: the kernel marks the modify fields with a move of `attr_version`. Setuid and setgid are not the write's: the kernel removes them first, as the caller, with a SETATTR (`fs/backing-file.c:backing_file_write_iter`'s `file_remove_privs` on the FUSE file; `fuse_setattr` sends it for `ATTR_FORCE`), a `Setattr` step here; the backing write runs with dcfs's credentials (`backing.c`'s `fb->cred`, `CAP_FSETID`) and clears nothing. Suspected, not modelled: the kernel decides from the FUSE inode's cached mode, with no refresh, and skips an `S_NOSEC` inode (`fs/inode.c:file_remove_privs_flags`), so with a stale cached mode (a `setattr_error` that set setuid and then failed on the times) a non-owner's write sends no SETATTR and the backing keeps setuid where a native write clears it; `error_paths`' drop marks the mode stale, but `file_remove_privs` does not read the marks | `file.c:fuse_write_update_attr` | none (passthrough); the SETATTR: `Setattr` |
 | `Mmap(o)`, `MapStore(o)`, `Munmap(o)` | the kernel marks the access time alone when the mapping is made; with `map_store` a store changes the modify fields, no request (through an outlived mapping only with `map_store_after_close`) | `passthrough.c:fuse_passthrough_mmap`, `fs/backing-file.c:backing_file_mmap` | none |
+| `Tmpfile(o)`, `Pin(o)`, `Unpin(o)` | with `Relinks`: an `O_TMPFILE` file, open for writing (its reply with the zero timeout of an object with no name); an `O_PATH` descriptor of it through `/proc/self/fd`, which holds it, and its close | `dir.c:fuse_tmpfile` | `Tmpfile`, `BeginWriting` |
+| `ReleaseW(o)` of an object with no name | its retirement: `written_` lets go of it | | `Release`'s `delete_row`, `RetireRemoved`, `RetiredInMemory` |
+| `OpenWRemoved(o)` | with `Relinks`: a writable open of the removed object through `/proc/self/fd` of the `O_PATH` descriptor: `open_for_write_`, not `written_` | `file.c:fuse_open` | `OpenInode`, `BeginWriting` |
+| `Relink(n, o)` | with `Relinks`: `linkat(AT_EMPTY_PATH)` of an `I_LINKABLE` object to a name looked up negative: its ctime, D's modify fields; dcfs gives it its row back, in `written_` (`RelinkWritten`: always), its record unknown while a store may come unseen (`RelinkKeepsUnknown`), the reply's timeout zero under the same condition; the kernel installs the reply and marks D's fields | `dir.c`: `fuse_link`, `create_new_nondir`; `fs/namei.c:vfs_link` | `Link`, `LinkRemoved`, `RecordRelinked` |
 
 | Property | Kind | Says |
 |---|---|---|
 | `KernelServesCurrent` | invariant | an unexpired dentry, positive or negative, is the backing's; and every field of `T` and `P` the kernel would serve with no request (not marked, timeout not ended) is the backing's now |
 | `DcfsRecordsCurrent` | invariant | dcfs's record of a named object's fields is unknown or current |
+| `MappedTracked` | invariant | with `unknown_until_forget`: a named object with a writable mapping (a relinked one included) is open for writing or in `written_`: the bookkeeping the two above rest on |
 | `TypeOK` | invariant | every variable has the expected shape |
 
 `Gaps` turns on the client behaviours above that need dcfs to act,
@@ -5200,6 +5255,38 @@ concurrent, and no configuration can show it.
    a zero timeout (red without it: unlink while open, mmap, release, a
    SETATTR, a store). No drop is needed, and nothing is deferred: the
    kernel never holds the file's attributes with a timeout.
+5. **A removed object that regains a name** (`Relinks`; row F3004, a
+   defect of the code on main). A LINK of an inode with no name left
+   succeeds only for an `O_TMPFILE` file no link has named yet
+   (`fs/namei.c:vfs_link`'s `I_LINKABLE`, Linux v7.3-rc7 and v6.12; the
+   FUSE inode is the one checked, so a file unlinked through dcfs is never
+   linked again; `test/qemu/guest/removed_test.cc` pins both through dcfs).
+   Such a file was opened for writing at its creation (`O_TMPFILE` always
+   asks for write access), so it was in `written_`; closed unnamed while the
+   client holds it (an `O_PATH` descriptor, a mapping), it is retired,
+   which takes that entry, and a removed record answers for it. On main,
+   a writable open of it then skips `written_` (`BeginWriting`), and
+   `LinkRemoved` gives it its row back with no `written_` entry and its
+   attributes current (`RecordRelinked`'s `kSqlReinstateInode`,
+   `attrs_valid = 1`), whatever is open: a writer open at the link writes
+   past the record a GETATTR then serves, and a mapping that outlived the
+   writable open stores unseen under the full timeout. Fix (the rule;
+   `RelinkWritten`, `RelinkKeepsUnknown`): a relinked object is a written
+   file, always: the relink puts it back in `written_` and records its row
+   unknown, until the last FORGET reconciles it. No flag on the removed
+   record is needed: `Tmpfile` is the only step that makes an object
+   linkable, and it opens it for writing in the same step. An earlier form
+   of the rule (a flag set at the retirement and at a writable open of the
+   removed object, read at the relink with "or a writer is open") passed
+   too (2,915,478 distinct states), and with the open's flag and the
+   writer disjunct taken out it passed with the same 2,841,076 states as
+   the rule without a flag: those parts were unreachable, and the flag
+   was set at every retirement of a relinkable object.
+   Tracking only a writer open at the link is not enough:
+   `known_bugs/kcache_relink_mapping_untracked`. "Always written" is never
+   wrong, only conservative: an unknown record and a zero timeout are
+   always safe; the cost is a stat per GETATTR of a relinked file until
+   its last FORGET.
 
 The model has no entry invalidation (`notify_inval_entry`,
 `notify_delete`): every name change goes through the kernel, which updates
@@ -5217,6 +5304,11 @@ empty, so no element of either is special).
 |---|---|---|---|---|
 | `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 3 min 2 s) | the code as it is, every fix, against every gap: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 3,393,029 | 32 |
 | `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes: dcfs sends no finite timeout but zero (`kKernelCacheTimeout`), so this shows only that no fix needs the cache to be kept | 1,532,034 | 26 |
+| `MC_kcache_relink.cfg` | `kcache_relink_test` (default class, 3 min 16 s, 2026-12-20) | the code with the relink's rule (gap 5): `Relinks`, 1 name, 2 objects, 4 changes; every invariant and `MappedTracked`. With 2 names (and an earlier form of the rule) it took 13 min 31 s, too near the long timeout | 2,841,076 | 26 |
+
+`Relinks` is FALSE in the two configurations above and in every known
+bug before gap 5's, so their variables `pin` and `lnk` stay constant and
+their state spaces are what they were.
 
 Before kcache-drops the two had no gaps and no fixes (817,632 and 283,685
 states), and `MC_kcache_fixed.cfg` checked the fixes against the gaps at 2
@@ -5241,8 +5333,9 @@ changes).
 
 ### Known bugs and limitations
 
-Each test passes only if TLC reports `KernelServesCurrent` violated (small
-class, a second each). Lengths in states, the initial one included.
+Each test passes only if TLC reports `KernelServesCurrent` violated
+(`DcfsRecordsCurrent` for `kcache_relink_writer_untracked`; small class, a
+second each). Lengths in states, the initial one included.
 
 | Variant | Bug or gap | The counterexample |
 |---|---|---|
@@ -5255,4 +5348,6 @@ class, a second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_create_eexist` | gap 3b, every fix but `error_paths` (before kcache-drops) | 4: lookup, getattr of D, a create that replies EEXIST after its syscall |
 | `known_bugs/kcache_setattr_error` | gap 3c, every fix but `error_paths` (before kcache-drops) | 4: lookup, create, a setattr that fails after changing the size |
 | `known_bugs/kcache_map_store_after_close` | gap 4, every fix but `unknown_until_forget` (before 26.40b) | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
+| `known_bugs/kcache_relink_writer_untracked` | gap 5: the code on main, with no mapping at all (`Gaps = {}`); expected `DcfsRecordsCurrent` | 8: lookup (negative), tmpfile, its `O_PATH` descriptor, the release (retired), a writable open of the removed object, the link (its row recorded current with the writer open), a passthrough write |
+| `known_bugs/kcache_relink_mapping_untracked` | gap 5 tracking the relinked object only if a writer is open at the link (a half fix) | 8: lookup, tmpfile, mmap, its `O_PATH` descriptor, the release (retired; the mapping outlives it), the link (recorded current, full timeout), a store |
 
