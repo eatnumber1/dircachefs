@@ -3,14 +3,19 @@
 // RemoteFailureKinds, which names why a Bazel run ended with exit 34, from the
 // lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
 // of a failed analysis of the tree under coverage.
+#include <cstddef>
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/history_gate.h"
+#include "tools/test_environment.h"
 
 namespace dcfs {
 namespace {
@@ -291,6 +296,154 @@ TEST(LabelFile, IsThePathOfTheFileTheLabelNames) {
   EXPECT_EQ(LabelFile("//:x.expected"), "x.expected");
   EXPECT_EQ(LabelFile("a/b:c"), "a/b/c");
   EXPECT_EQ(LabelFile("//a/b"), "a/b");
+}
+
+// What Bazel 9.2.0 wrote on 2026-12-19 for `bazel test --nobuild
+// --build_event_json_file=F` over this tree's test roots and `//...`, cut to
+// the events of four targets (a test, a test it skipped as incompatible, that
+// test's binary, and a library) and to the fields read here: so that the
+// reader is tried on what Bazel writes, not only on the fake's.
+std::string RealEvents(std::string_view variable = "RUN_SET_EVENTS") {
+  absl::StatusOr<std::string> text =
+      ReadFileToString(RequiredVariable(variable));
+  EXPECT_TRUE(text.ok()) << text.status();
+  return text.ok() ? *text : "";
+}
+
+std::string Event(std::string_view body) { return absl::StrCat(body, "\n"); }
+
+constexpr std::string_view kFinished =
+    R"({"id":{"buildFinished":{}},"finished":{"exitCode":{"code":1}}})";
+
+// The event that Bazel marks as the last of its stream.
+constexpr std::string_view kLast =
+    R"({"id":{"buildMetrics":{}},"lastMessage":true})";
+
+// The end of a whole stream of events: the build finished, and the last
+// message.
+std::string Finished() { return absl::StrCat(Event(kFinished), Event(kLast)); }
+
+std::string Configured(std::string_view label) {
+  return Event(absl::StrCat(R"({"id":{"targetConfigured":{"label":")", label,
+                            R"("}},"configured":{"testSize":"SMALL"}})"));
+}
+
+TEST(TestsInEvents, ListsTheTestsOfRealEventsLessTheSkippedOnes) {
+  absl::StatusOr<absl::btree_set<std::string>> tests =
+      TestsInEvents(RealEvents());
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//dcfs:fuse_ops_test"));
+}
+
+// What Bazel 9.2.0 wrote on 2026-12-19 for the form the gate really runs:
+// `bazel coverage --config=remote --keep_going --config=presubmit
+// --combined_report=lcov --skip_incompatible_explicit_targets --nobuild
+// --build_event_json_file=F -- LABELS`, with explicit labels (two tests and
+// //dcfs:asan_runtime_test, which is incompatible under coverage), cut to
+// the fields read here. A skipped explicit label is reported as a wildcard's
+// is (targetCompleted aborted SKIPPED), and the stream ends with the event
+// marked lastMessage.
+TEST(TestsInEvents, ReadsTheEventsOfExplicitLabelsUnderCoverage) {
+  absl::StatusOr<absl::btree_set<std::string>> tests =
+      TestsInEvents(RealEvents("RUN_SET_EVENTS_EXPLICIT"));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests,
+              ::testing::ElementsAre("//test/qemu:cancel_inventory_test_uml",
+                                     "//test/qemu:cancel_test_uml"));
+}
+
+// A stream with no event marked lastMessage was cut short, though it holds a
+// buildFinished: it is no listing.
+TEST(TestsInEvents, EventsWithNoLastMessageAreNoListing) {
+  std::string whole = RealEvents("RUN_SET_EVENTS_EXPLICIT");
+  size_t last = whole.rfind(kLast);
+  ASSERT_NE(last, std::string::npos);
+  EXPECT_TRUE(TestsInEvents(whole).ok());
+  EXPECT_FALSE(TestsInEvents(whole.substr(0, last)).ok());
+  EXPECT_FALSE(
+      TestsInEvents(absl::StrCat(Configured("//a:t"), Event(kFinished))).ok());
+  // An event that says lastMessage is false is not the last, nor is one
+  // whose lastMessage is no boolean.
+  for (std::string_view value : {"false", R"("yes")"}) {
+    EXPECT_FALSE(
+        TestsInEvents(
+            absl::StrCat(Configured("//a:t"), Event(kFinished),
+                         Event(absl::StrCat(R"({"id":{"buildMetrics":{}},)",
+                                            R"("lastMessage":)", value, "}"))))
+            .ok())
+        << value;
+  }
+}
+
+TEST(TestsInEvents, ATargetWithNoTestSizeIsNoTest) {
+  absl::StatusOr<absl::btree_set<std::string>> tests = TestsInEvents(
+      absl::StrCat(Configured("//a:t"),
+                   Event(R"({"id":{"targetConfigured":{"label":"//a:lib"}},)"
+                         R"("configured":{"targetKind":"cc_library rule"}})"),
+                   Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//a:t"));
+}
+
+TEST(TestsInEvents, ASkippedTestIsNotListedAndOneAbortedForAnotherReasonIs) {
+  absl::StatusOr<absl::btree_set<std::string>> tests =
+      TestsInEvents(absl::StrCat(
+          Configured("//a:skipped"), Configured("//a:no_build"),
+          Event(R"({"id":{"targetCompleted":{"label":"//a:skipped"}},)"
+                R"("aborted":{"reason":"SKIPPED"}})"),
+          Event(R"({"id":{"targetCompleted":{"label":"//a:no_build"}},)"
+                R"("aborted":{"reason":"NO_BUILD"}})"),
+          Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//a:no_build"));
+}
+
+// Tests configured and all skipped (incompatible with the build) are an
+// answer, an empty set, not an error: a set of such tests has none to run.
+TEST(TestsInEvents, TestsThatAreAllSkippedAreAnEmptySet) {
+  absl::StatusOr<absl::btree_set<std::string>> tests = TestsInEvents(
+      absl::StrCat(Configured("//a:skipped"),
+                   Event(R"({"id":{"targetCompleted":{"label":"//a:skipped"}},)"
+                         R"("aborted":{"reason":"SKIPPED"}})"),
+                   Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::IsEmpty());
+}
+
+// Events that lack the fields read are no test and no skip, whatever else
+// they say.
+TEST(TestsInEvents, EventsWithoutTheFieldsReadAreIgnored) {
+  absl::StatusOr<absl::btree_set<std::string>> tests = TestsInEvents(
+      absl::StrCat(Configured("//a:t"),
+                   Event(R"({"id":{"targetConfigured":{"label":"//a:x"}}})"),
+                   Event(R"({"id":{"targetCompleted":{"label":"//a:t"}}})"),
+                   Event(R"({"id":{"targetCompleted":{"label":"//a:t"}},)"
+                         R"("aborted":{"description":"no reason"}})"),
+                   Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//a:t"));
+  // An event whose id is an empty object is no event.
+  EXPECT_FALSE(TestsInEvents(absl::StrCat(Configured("//a:t"),
+                                          Event(R"({"id":{}})"), Finished()))
+                   .ok());
+}
+
+TEST(TestsInEvents, EventsThatCannotBeReadAreAnError) {
+  EXPECT_FALSE(
+      TestsInEvents(absl::StrCat(Configured("//a:t"), "not json\n", Finished()))
+          .ok());
+  // Cut short: no buildFinished.
+  EXPECT_FALSE(TestsInEvents(Configured("//a:t")).ok());
+  // No test at all.
+  EXPECT_FALSE(TestsInEvents(Finished()).ok());
+  EXPECT_FALSE(TestsInEvents("").ok());
+  // A line that is JSON but no object, and an event with no id.
+  EXPECT_FALSE(
+      TestsInEvents(absl::StrCat(Configured("//a:t"), "[1]\n", Finished()))
+          .ok());
+  EXPECT_FALSE(
+      TestsInEvents(absl::StrCat(Configured("//a:t"), "{}\n", Finished()))
+          .ok());
 }
 
 }  // namespace

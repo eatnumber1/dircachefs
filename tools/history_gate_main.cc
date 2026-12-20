@@ -136,6 +136,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -373,15 +374,30 @@ void ShowFailureLog(const std::string &target, const std::string &output) {
   for (const std::string &line : tail) Warn(absl::StrCat("  ", line));
 }
 
+// Whether a `--nobuild` run (the analysis of the tree under coverage, or a
+// listing of tests) that ended with `code` and printed `output` succeeded:
+// Bazel exits 1 after one that did, with nothing to run (`ERROR: Couldn't
+// start the build. Unable to run tests` since Bazel 8, 2026-12-19). The one
+// predicate of CoverageAnalysis and Gate::ListTests.
+bool ListingSucceeded(int code, const std::string &output) {
+  if (code == 0) return true;
+  std::vector<std::string> failed = dcfs::FailedBuilds(output);
+  std::erase(failed, kNothingToRun);
+  return code == kBazelBuildFailed && failed.empty() &&
+         absl::StrContains(output, "Build completed successfully");
+}
+
 // The query of the tests among `set` (a query expression) that CI's coverage
-// run (bazel coverage --config=presubmit over //...) holds: not a large or
-// enormous one, not one tagged manual, not one incompatible with coverage.
-// The one place that writes it, for diff coverage and the per-build stage.
+// run (bazel coverage --config=presubmit over //...) holds by size and tag:
+// not a large or enormous one (`test:presubmit --test_size_filters`), not one
+// tagged manual (which a wildcard leaves out). The listing of the build
+// events does not show these (a large test is configured and not skipped, and
+// a named manual test too); what coverage cannot run at all is what Bazel
+// skips as incompatible, which CoverageRunSet reads from the listing.
 std::string CoverageRunQuery(std::string_view set) {
-  return absl::StrCat(
-      "let t = ", set,
-      " in $t except (attr(target_compatible_with, 'coverage', $t) + "
-      "attr(size, 'large|enormous', $t) + attr(tags, 'manual', $t))");
+  return absl::StrCat("let t = ", set,
+                      " in $t except (attr(size, 'large|enormous', $t) + "
+                      "attr(tags, 'manual', $t))");
 }
 
 class Gate {
@@ -541,6 +557,8 @@ class Gate {
   bool SelectFile(const std::string &file,
                   const std::map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
+  bool ListTests(std::vector<std::string> argv, const std::string &where,
+                 absl::btree_set<std::string> *tests);
   bool RunCoverage(const std::vector<std::string> &tests,
                    const std::vector<std::string> &flags, std::string *output,
                    int *code);
@@ -563,8 +581,15 @@ class Gate {
   bool CoverageSet(const std::vector<std::string> &targets,
                    const std::vector<std::string> &files,
                    std::vector<std::string> *run);
-  bool CoverageDropped(const std::vector<std::string> &targets,
-                       std::vector<std::string> *dropped);
+  bool CoverageRunSet(const std::vector<std::string> &candidates,
+                      std::vector<std::string> *run,
+                      std::vector<std::string> *dropped);
+  std::vector<std::string> CoverageTestFlags() const;
+  std::vector<std::string> CoverageArguments(
+      const std::vector<std::string> &tests,
+      const std::vector<std::string> &flags) const;
+  bool NarrowToCoverageRun(const std::string &file,
+                           std::vector<std::string> *tests);
   bool ExecutePerBuild(const PerBuild &build,
                        const std::vector<std::string> &targets,
                        std::string *output, int *code);
@@ -1556,11 +1581,8 @@ absl::StatusOr<std::string> Gate::DiffCoverageSkip(
       absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
   ASSIGN_OR_RETURN(std::string found,
                    BazelOutput({"query", "--output=label", depends}));
-  if (NonBlankLines(found).empty()) return "no test depends on it";
-  ASSIGN_OR_RETURN(std::string runs, BazelOutput({"query", "--output=label",
-                                                  CoverageRunQuery(depends)}));
-  *tests = NonBlankLines(runs);
-  return tests->empty() ? "no test of it runs in CI's coverage run" : "";
+  *tests = NonBlankLines(found);
+  return tests->empty() ? "no test depends on it" : "";
 }
 
 // The Bazel package of `file` at TIP: its nearest ancestor directory with a
@@ -1586,6 +1608,16 @@ std::optional<std::string> Gate::PackageOf(const std::string &file) const {
 bool Gate::RunCoverage(const std::vector<std::string> &tests,
                        const std::vector<std::string> &flags,
                        std::string *output, int *code) {
+  return RunBazelWatched(CoverageArguments(tests, flags), kCoverageNoVerdict,
+                         output, code);
+}
+
+// The command of CI's coverage run through BASE's wrapper, for `tests` with
+// the `flags` besides: the run (RunCoverage) and the listing of what it would
+// run (CoverageRunSet) are both made from it, so they cannot differ.
+std::vector<std::string> Gate::CoverageArguments(
+    const std::vector<std::string> &tests,
+    const std::vector<std::string> &flags) const {
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
       "coverage"};
@@ -1600,7 +1632,7 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
   argv.insert(argv.end(), flags.begin(), flags.end());
   argv.emplace_back("--");
   argv.insert(argv.end(), tests.begin(), tests.end());
-  return RunBazelWatched(argv, kCoverageNoVerdict, output, code);
+  return argv;
 }
 
 // Runs `argv` (a Bazel command through BASE's wrapper), keeping its output
@@ -1658,12 +1690,7 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
                            std::string *report) {
   std::string output;
   int code = 0;
-  if (!RunCoverage(tests,
-                   {"--test_summary=short", "--test_output=errors",
-                    "--ui_event_filters=+info,+error,+warning"},
-                   &output, &code)) {
-    return false;
-  }
+  if (!RunCoverage(tests, CoverageTestFlags(), &output, &code)) return false;
   if (code == kBazelTestsFailed) {
     RefuseFailedCoverage(judged, tests, output);
     return true;
@@ -1746,6 +1773,23 @@ bool Gate::UnchangedLines(std::map<std::string, dcfs::AddedLines> *files) {
   return true;
 }
 
+// Narrows `tests`, those that depend on `file`, to the ones CI's coverage run
+// holds (CoverageRunSet), and says which it leaves out and why. False once the
+// gate ended.
+bool Gate::NarrowToCoverageRun(const std::string &file,
+                               std::vector<std::string> *tests) {
+  std::vector<std::string> run;
+  std::vector<std::string> dropped;
+  if (!CoverageRunSet(*tests, &run, &dropped)) return false;
+  if (!dropped.empty()) {
+    Say(absl::StrCat("history gate: diff coverage: ", file,
+                     ": CI's coverage run leaves out ",
+                     absl::StrJoin(dropped, ", ")));
+  }
+  *tests = std::move(run);
+  return true;
+}
+
 // Sorts `file` into `chosen`: skipped, judged with its tests, or judged with
 // none (no package or target names it). False once the gate has ended: its
 // tests cannot be queried, or a signal came.
@@ -1778,6 +1822,10 @@ bool Gate::SelectFile(const std::string &file,
   if (*why == kNoTarget) {
     chosen->unpackaged.push_back(file);
     return true;
+  }
+  if (why->empty() && !NarrowToCoverageRun(file, &own)) return false;
+  if (why->empty() && own.empty()) {
+    why = std::string("no test of it runs in CI's coverage run");
   }
   if (!why->empty()) {
     chosen->skipped.push_back(absl::StrCat(file, " (", *why, ")"));
@@ -1940,6 +1988,18 @@ bool Gate::PerBuildSet(
   return true;
 }
 
+// The flags of a coverage run of tests (diff coverage's and the per-build
+// stage's), and of the listing that tells what it would run, besides CI's own
+// (CoverageArguments): the tests', and the tag filter of a deferred range.
+// The one list, so that the listing and the run cannot differ.
+std::vector<std::string> Gate::CoverageTestFlags() const {
+  std::vector<std::string> flags = {"--test_summary=short",
+                                    "--test_output=errors",
+                                    "--ui_event_filters=+info,+error,+warning"};
+  flags.insert(flags.end(), filter_flags_.begin(), filter_flags_.end());
+  return flags;
+}
+
 // Runs `targets` under `build`: `output` and `code` are Bazel's. False once
 // the gate ended.
 bool Gate::ExecutePerBuild(const PerBuild &build,
@@ -1949,11 +2009,7 @@ bool Gate::ExecutePerBuild(const PerBuild &build,
     // The flags CI's coverage job reads its report with (coverage.sh
     // --config=presubmit), the tests' own, and the tag filter of a deferred
     // range.
-    std::vector<std::string> flags = {
-        "--test_summary=short", "--test_output=errors",
-        "--ui_event_filters=+info,+error,+warning"};
-    flags.insert(flags.end(), filter_flags_.begin(), filter_flags_.end());
-    return RunCoverage(targets, flags, output, code);
+    return RunCoverage(targets, CoverageTestFlags(), output, code);
   }
   std::vector<std::string> argv =
       BazelTestArguments("per-build", true, targets, {std::string(build.flag)});
@@ -2069,24 +2125,44 @@ bool Gate::RefusePerBuild(const PerBuild &build,
   return true;
 }
 
-// Of `targets`, the tests that CI's coverage run (bazel coverage
-// --config=presubmit over //...) does not run: a large or enormous one, one
-// tagged manual, one incompatible with coverage (the selection of
-// DiffCoverageSkip). A query that fails is the error: nothing is known.
-bool Gate::CoverageDropped(const std::vector<std::string> &targets,
-                           std::vector<std::string> *dropped) {
-  std::string set = absl::StrCat("set(", absl::StrJoin(targets, " "), ")");
+// Of `candidates`, the tests that CI's coverage run holds, in `run`; the
+// others, each with why, in `dropped`. By size and tag a query decides
+// (CoverageRunQuery); of those, Bazel's own listing of the coverage run
+// (ListTests, with CoverageArguments(candidates, flags) as the run itself has
+// them) leaves out what coverage cannot run: a test it skips as incompatible.
+// False once the gate ended.
+bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
+                          std::vector<std::string> *run,
+                          std::vector<std::string> *dropped) {
   absl::StatusOr<std::string> kept =
-      BazelOutput({"query", "--output=label", CoverageRunQuery(set)});
+      BazelOutput({"query", "--output=label",
+                   CoverageRunQuery(absl::StrCat(
+                       "set(", absl::StrJoin(candidates, " "), ")"))});
   if (!kept.ok()) {
     if (SignalPending()) return Interrupted();
     return Die(absl::StrCat(
         "the tests that CI's coverage run holds cannot be listed at TIP (",
         kept.status().ToString(), "); fix: run the gate again"));
   }
-  std::vector<std::string> run = NonBlankLines(*kept);
-  for (const std::string &target : targets) {
-    if (!absl::c_linear_search(run, target)) dropped->push_back(target);
+  std::vector<std::string> sized = NonBlankLines(*kept);
+  for (const std::string &target : candidates) {
+    if (!absl::c_linear_search(sized, target)) {
+      dropped->push_back(
+          absl::StrCat(target, " (a large, enormous or manual test)"));
+    }
+  }
+  if (sized.empty()) return true;
+  absl::btree_set<std::string> listed;
+  if (!ListTests(CoverageArguments(sized, CoverageTestFlags()), Short(tip_),
+                 &listed)) {
+    return false;
+  }
+  for (const std::string &target : sized) {
+    if (listed.contains(target)) {
+      run->push_back(target);
+    } else {
+      dropped->push_back(absl::StrCat(target, " (incompatible with coverage)"));
+    }
   }
   return true;
 }
@@ -2097,18 +2173,17 @@ bool Gate::CoverageSet(const std::vector<std::string> &targets,
                        const std::vector<std::string> &files,
                        std::vector<std::string> *run) {
   std::vector<std::string> dropped;
-  if (!CoverageDropped(targets, &dropped)) return false;
+  run->clear();
+  if (!CoverageRunSet(targets, run, &dropped)) {
+    return false;
+  }
   if (dropped.empty()) return true;
   refusals_.push_back(absl::StrCat(
       "the coverage rows of ", absl::StrJoin(files, ", "),
       " are held by tests that CI's coverage run does not run: ",
       absl::StrJoin(dropped, ", "),
-      " (a large, enormous or manual test, or one incompatible with "
-      "coverage); fix: delete the coverage rows, or make the test small or "
-      "medium so that CI measures them"));
-  std::erase_if(*run, [&](const std::string &target) {
-    return absl::c_linear_search(dropped, target);
-  });
+      "; fix: delete the coverage rows, or make the test small or medium "
+      "and compatible with coverage so that CI measures them"));
   return true;
 }
 
@@ -2197,11 +2272,7 @@ bool Gate::CoverageAnalysis() {
   // failure of the analysis.
   std::vector<std::string> failed = dcfs::FailedBuilds(output);
   std::erase(failed, kNothingToRun);
-  if (code == 0 ||
-      (code == kBazelBuildFailed && failed.empty() &&
-       absl::StrContains(output, "Build completed successfully"))) {
-    return true;
-  }
+  if (ListingSucceeded(code, output)) return true;
   for (const std::string &line : SplitLines(output)) {
     if (dcfs::IsShownLine(line)) Warn(line);
   }
@@ -2235,6 +2306,51 @@ bool Gate::TestStages() {
     return false;
   }
   return PerBuildTests() && After();
+}
+
+// The tests Bazel lists for `argv`, a `bazel test` or `bazel coverage` command
+// through BASE's wrapper (BazelTestArguments, RunCoverage's own), with
+// `--nobuild` and a build event file added before its `--`: Bazel's own
+// analysis decides what is a test and what it skips as incompatible with the
+// platform (TestsInEvents). `where` names the checkout in a refusal. An
+// analysis, or an event file, that fails is no verdict.
+bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
+                     absl::btree_set<std::string> *tests) {
+  std::string events = absl::StrCat(scratch_, "/events_", where, ".jsonl");
+  argv.insert(std::ranges::find(argv, "--"),
+              {"--nobuild", absl::StrCat("--build_event_json_file=", events)});
+  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  std::string output;
+  absl::StatusOr<dcfs::ChildResult> run =
+      python.ok()
+          ? dcfs::RunWatched(
+                *python, argv, {.environment = environment, .path = path_},
+                signals_, [&](std::string_view chunk) { output.append(chunk); })
+          : absl::StatusOr<dcfs::ChildResult>(python.status());
+  std::string cannot = absl::StrCat("cannot list the tests at ", where);
+  if (!run.ok()) {
+    return Die(absl::StrCat(cannot, " (", run.status().ToString(), ")"));
+  }
+  if (run->interrupted) return Interrupted();
+  if (!ListingSucceeded(run->exit_code, output)) {
+    for (const std::string &line : SplitLines(output)) {
+      if (dcfs::IsShownLine(line)) Warn(line);
+    }
+    if (!NoKey(output)) return false;
+    return Die(
+        absl::StrCat(cannot, " (", ExitReason(run->exit_code, output), ")"));
+  }
+  absl::StatusOr<std::string> text = ReadFile(events);
+  absl::StatusOr<absl::btree_set<std::string>> listed =
+      text.ok() ? dcfs::TestsInEvents(*text)
+                : absl::StatusOr<absl::btree_set<std::string>>(text.status());
+  if (!listed.ok()) {
+    return Die(absl::StrCat("cannot read the tests Bazel listed at ", where,
+                            ": ", listed.status()));
+  }
+  *tests = *std::move(listed);
+  return true;
 }
 
 // Judges BASE..TIP: this process is BASE's own gate.

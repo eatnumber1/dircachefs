@@ -1,0 +1,11 @@
+{"id":{"started":{}},"started":{"buildToolVersion":"9.2.0","command":"test"}}
+{"id":{"targetConfigured":{"label":"//dcfs:fuse_ops_test"}},"configured":{"targetKind":"_host_sh_test rule","testSize":"SMALL","tag":["cpu:1","dcfs-host-sh","resources:memory:292"]}}
+{"id":{"targetConfigured":{"label":"//dcfs:asan_runtime_test"}},"configured":{"targetKind":"_host_sh_test rule","testSize":"SMALL","tag":["cpu:1","dcfs-host-sh","resources:memory:292"]}}
+{"id":{"targetConfigured":{"label":"//dcfs:asan_runtime_test_bin"}},"configured":{"targetKind":"cc_binary rule"}}
+{"id":{"targetConfigured":{"label":"//dcfs:status"}},"configured":{"targetKind":"cc_library rule"}}
+{"id":{"targetCompleted":{"label":"//dcfs:asan_runtime_test","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"SKIPPED","description":"Target //dcfs:asan_runtime_test build was skipped."}}
+{"id":{"targetCompleted":{"label":"//dcfs:asan_runtime_test_bin","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"SKIPPED","description":"Target //dcfs:asan_runtime_test_bin build was skipped."}}
+{"id":{"buildFinished":{}},"finished":{"exitCode":{"name":"BUILD_FAILURE","code":1}}}
+{"id":{"targetCompleted":{"label":"//dcfs:status","configuration":{"id":"bd08251fc5f295583edeb165efa129f98a3662864b6f3a582c1cb4e81cd184eb"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"targetCompleted":{"label":"//dcfs:fuse_ops_test","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"buildMetrics":{}},"lastMessage":true}

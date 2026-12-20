@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -17,6 +20,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "simdjson.h"
 #include "tools/command_runner.h"
 #include "tools/verdict_lines.h"
 
@@ -539,6 +543,83 @@ std::vector<std::string> SlowTests(const std::vector<std::string> &outputs) {
     report.push_back(absl::StrCat(entry.label, " ", entry.text));
   }
   return report;
+}
+
+namespace {
+
+// What the events read so far hold.
+struct EventsRead {
+  absl::btree_set<std::string> tests;
+  absl::btree_set<std::string> skipped;
+  bool finished = false;
+  // The event that Bazel marks `lastMessage`, which says the stream is whole.
+  bool last = false;
+};
+
+// Whether `event` is marked `lastMessage` (the stream's own marker that
+// nothing follows).
+bool IsLastMessage(const simdjson::dom::object &event) {
+  bool last = false;
+  return event["lastMessage"].get(last) == simdjson::SUCCESS && last;
+}
+
+// Reads one event: a target configured with a test size, a target skipped,
+// the end of the build.
+absl::Status ReadEvent(simdjson::dom::parser &parser, std::string_view line,
+                       size_t line_number, EventsRead &read) {
+  simdjson::dom::object event;
+  simdjson::dom::object id;
+  if (parser.parse(line.data(), line.size()).get(event) != simdjson::SUCCESS ||
+      event["id"].get(id) != simdjson::SUCCESS || id.begin() == id.end()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("line ", line_number, " of the build events is no event"));
+  }
+  std::string_view kind = (*id.begin()).key;
+  std::string_view label;
+  static_cast<void>((*id.begin()).value.at_key("label").get(label));
+  simdjson::dom::object body;
+  if (kind == "buildFinished") read.finished = true;
+  if (IsLastMessage(event)) read.last = true;
+  if (kind == "targetConfigured" &&
+      event["configured"].get(body) == simdjson::SUCCESS &&
+      body["testSize"].error() == simdjson::SUCCESS) {
+    read.tests.emplace(label);
+  }
+  std::string_view reason;
+  if (kind == "targetCompleted" &&
+      event["aborted"].get(body) == simdjson::SUCCESS &&
+      body["reason"].get(reason) == simdjson::SUCCESS && reason == "SKIPPED") {
+    read.skipped.emplace(label);
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
+    std::string_view events) {
+  EventsRead read;
+  simdjson::dom::parser parser;
+  size_t line_number = 0;
+  for (std::string_view line : absl::StrSplit(events, '\n')) {
+    ++line_number;
+    line = absl::StripAsciiWhitespace(line);
+    if (line.empty()) continue;
+    absl::Status status = ReadEvent(parser, line, line_number, read);
+    if (!status.ok()) return status;
+  }
+  if (!read.finished || !read.last) {
+    return absl::InvalidArgumentError(
+        "the build events end with no buildFinished event or no event marked "
+        "lastMessage: Bazel did not finish writing them");
+  }
+  // A build that configured no test is no listing of tests; one whose tests
+  // were all skipped is an empty set.
+  if (read.tests.empty()) {
+    return absl::InvalidArgumentError("the build events list no test");
+  }
+  for (const std::string &label : read.skipped) read.tests.erase(label);
+  return std::move(read.tests);
 }
 
 }  // namespace dcfs

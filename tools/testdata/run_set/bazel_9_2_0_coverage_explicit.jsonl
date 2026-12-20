@@ -1,0 +1,9 @@
+{"id":{"started":{}},"started":{"buildToolVersion":"9.2.0","command":"coverage"}}
+{"id":{"targetConfigured":{"label":"//test/qemu:cancel_test_uml"}},"configured":{"targetKind":"cc_test rule","testSize":"SMALL","tag":["cpu:1","resources:memory:484"]}}
+{"id":{"targetConfigured":{"label":"//test/qemu:cancel_inventory_test_uml"}},"configured":{"targetKind":"cc_test rule","testSize":"SMALL","tag":["cpu:1","resources:memory:484"]}}
+{"id":{"targetConfigured":{"label":"//dcfs:asan_runtime_test"}},"configured":{"targetKind":"_host_sh_test rule","testSize":"SMALL","tag":["cpu:1","dcfs-host-sh","resources:memory:292"]}}
+{"id":{"targetCompleted":{"label":"//dcfs:asan_runtime_test","configuration":{"id":"3ef6cda8cfc0898b68eb38caf2f65e067896f323e66f62507448662b3501a360"}}},"aborted":{"reason":"SKIPPED","description":"Target //dcfs:asan_runtime_test build was skipped."}}
+{"id":{"buildFinished":{}},"finished":{"exitCode":{"name":"BUILD_FAILURE","code":1}}}
+{"id":{"targetCompleted":{"label":"//test/qemu:cancel_inventory_test_uml","configuration":{"id":"3ef6cda8cfc0898b68eb38caf2f65e067896f323e66f62507448662b3501a360"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"targetCompleted":{"label":"//test/qemu:cancel_test_uml","configuration":{"id":"3ef6cda8cfc0898b68eb38caf2f65e067896f323e66f62507448662b3501a360"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"buildMetrics":{}},"lastMessage":true}

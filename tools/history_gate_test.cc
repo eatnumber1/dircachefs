@@ -270,7 +270,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".env", ".analysis", ".argv"}) {
+         {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -293,6 +293,34 @@ class HistoryGateTest : public ::testing::Test {
       EXPECT_THAT(line, HasSubstr("--config=local")) << line;
       EXPECT_THAT(line, Not(HasSubstr("--config=remote"))) << line;
     }
+  }
+
+  // Expects the listing of the coverage run (its last command in .listing)
+  // and that run (its last in .coverage) to differ in nothing before `--`
+  // but the listing's `--nobuild` and event file: the flags of a listing are
+  // the run's own.
+  void ExpectListingFlagsAreTheRuns() {
+    auto flags = [](const std::string &log, bool run) {
+      std::vector<std::string> lines =
+          absl::StrSplit(log, '\n', absl::SkipEmpty());
+      std::vector<std::string> kept;
+      if (lines.empty()) return kept;
+      std::string line = lines.back();
+      line = line.substr(0, line.find(" -- "));
+      for (std::string_view word : absl::StrSplit(line, ' ')) {
+        if (word == "--nobuild" ||
+            absl::StartsWith(word, "--build_event_json_file=")) {
+          continue;
+        }
+        kept.emplace_back(word);
+      }
+      // The coverage log starts with the commit it ran at.
+      if (run && !kept.empty()) kept.erase(kept.begin());
+      return kept;
+    };
+    std::vector<std::string> listing = flags(Log(".listing"), false);
+    EXPECT_FALSE(listing.empty()) << "no listing was made";
+    EXPECT_EQ(listing, flags(Log(".coverage"), true));
   }
 
   // The gate, started with the arguments, and what it printed.
@@ -2228,16 +2256,94 @@ TEST_F(DiffCoverageTest, AGuestTestAmongTheDependentsIsRunWithTheRest) {
 TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
   ChangeWidget();
   Result run = Passes(Dependents(
-      "//tools:only_test",
-      {{"FAKE_DROPPED", "//tools:only_test"}, {"DIFF_COVERAGE_EXIT", "1"}}));
+      "//tools:only_test", {{"FAKE_COVERAGE_DROPPED", "//tools:only_test"},
+                            {"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of it runs "
                                  "in CI's coverage run)"));
   EXPECT_EQ(Log(".coverage"), "");
   Refuses("branch 0.1 was never taken",
           Dependents("//tools:only_test,//tools:widget_test",
-                     {{"FAKE_DROPPED", "//tools:only_test"},
+                     {{"FAKE_COVERAGE_DROPPED", "//tools:only_test"},
                       {"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+}
+
+// A test that coverage cannot run, which Bazel skips as incompatible (its
+// own listing says so), is left out and named; it is never run, and never
+// counted as passed.
+TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
+  ChangeWidget();
+  Result run =
+      Refuses("branch 0.1 was never taken",
+              Dependents("//tools:host_only_test,//tools:widget_test",
+                         {{"FAKE_INCOMPATIBLE", "//tools:host_only_test"},
+                          {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out,
+              HasSubstr("history gate: diff coverage: tools/widget.cc: CI's "
+                        "coverage run leaves out //tools:host_only_test "
+                        "(incompatible with coverage)\n"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+  ExpectListingFlagsAreTheRuns();
+  // The listing was made of the run's arguments, plus its own.
+  EXPECT_THAT(
+      Log(".listing"),
+      HasSubstr("--config=remote --keep_going --config=presubmit "
+                "--combined_report=lcov --skip_incompatible_explicit_targets "
+                "--test_summary=short --test_output=errors "
+                "--ui_event_filters=+info,+error,+warning --nobuild "
+                "--build_event_json_file="));
+  EXPECT_THAT(Log(".listing"),
+              HasSubstr(" -- //tools:host_only_test //tools:widget_test\n"));
+  // Alone, it leaves the file with no test to run.
+  ForgetLogs();
+  run = Passes(Dependents("//tools:host_only_test",
+                          {{"FAKE_INCOMPATIBLE", "//tools:host_only_test"},
+                           {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of it runs "
+                                 "in CI's coverage run)"));
+  EXPECT_THAT(run.out, HasSubstr("CI's coverage run leaves out "
+                                 "//tools:host_only_test (incompatible with "
+                                 "coverage)"));
+}
+
+// The listing through Bazel is run as the analysis of the tree is: an exit 1
+// after a listing that succeeded is no failure; any other failure, events
+// that cannot be read, a Bazel with no key and a signal are as elsewhere.
+TEST_F(DiffCoverageTest, TheListingOfTheCoverageRunIsJudgedLikeTheAnalysis) {
+  ChangeWidget();
+  Result run = Refuses(
+      "branch 0.1 was never taken",
+      Dependents("//tools:widget_test",
+                 {{"FAKE_LISTING_STATUS", "1"},
+                  {"FAKE_LISTING_OUT",
+                   "INFO: Build completed successfully, 0 total actions\n"
+                   "ERROR: Couldn't start the build. Unable to run tests"},
+                  {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+  run = Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+               Dependents("//tools:widget_test",
+                          {{"FAKE_LISTING_STATUS", "3"},
+                           {"FAKE_LISTING_OUT", "ERROR: a macro failed"}}));
+  EXPECT_THAT(run.out, HasSubstr("ERROR: a macro failed"));
+  EXPECT_THAT(run.out, HasSubstr("(bazel exit 3)"));
+  // An exit 1 with no sign that the analysis succeeded is a failure too.
+  run =
+      Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+             Dependents("//tools:widget_test",
+                        {{"FAKE_LISTING_STATUS", "1"},
+                         {"FAKE_LISTING_OUT", "Loading: 0 packages loaded"}}));
+  EXPECT_THAT(run.out, HasSubstr("(bazel exit 1)"));
+  Expect(2, "cannot read the tests Bazel listed at ", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_LISTING_NOEVENTS", "1"}}));
+  Expect(
+      2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_LISTING_STATUS", "1"},
+                                         {"FAKE_LISTING_OUT",
+                                          "ERROR: PERMISSION_DENIED: Missing "
+                                          "API key"}}));
+  ExpectSignalEnds(
+      "TERM", kSigtermExit, {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_LISTING_HANG", "1"}}));
 }
 
 TEST_F(DiffCoverageTest, ARangeWithNoCppChangeUnderToolsPaysNothing) {
@@ -2652,15 +2758,24 @@ os.execv(")py",
 
 TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
   ChangeWidget();
-  Expect(2, "tools/widget.cc: its tests cannot be queried", {base_, "HEAD"},
-         VanishesAfter("label kind("));
+  Expect(2,
+         "the tests that CI's coverage run holds cannot be listed at TIP "
+         "(NOT_FOUND",
+         {base_, "HEAD"}, VanishesAfter("label kind("));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(VanishingPythonTest, ACoverageListingThatCannotStartIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "cannot list the tests at ", {base_, "HEAD"},
+         VanishesAfter("label let t"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
 TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
   ChangeWidget();
   Expect(2, "the coverage run gave no verdict (NOT_FOUND", {base_, "HEAD"},
-         VanishesAfter("label let t"));
+         VanishesAfter("--build_event_json_file"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
@@ -3240,8 +3355,7 @@ TEST_F(PerBuildTest, EveryBuildWithRowsRunsTheTestsThatNameTheFile) {
                          ", 1))\n"
                          "let t = set(",
                          kTest,
-                         ") in $t except (attr(target_compatible_with, "
-                         "'coverage', $t) + attr(size, 'large|enormous', $t) "
+                         ") in $t except (attr(size, 'large|enormous', $t) "
                          "+ attr(tags, 'manual', $t))\n"));
   for (std::string_view build : {"asan", "ubsan", "coverage"}) {
     EXPECT_THAT(run.out,
@@ -3436,6 +3550,7 @@ TEST_F(PerBuildTest, ADeferredRangeRunsTheStageWithTheRemoteFilter) {
   EXPECT_THAT(Log(".coverage"), HasSubstr(absl::StrCat(
                                     "--ui_event_filters=+info,+error,+warning ",
                                     kRemoteFilter, " -- ", kTest, "\n")));
+  ExpectListingFlagsAreTheRuns();
 }
 
 // A Bazel that cannot answer the queries, or run a build, gives no verdict.
@@ -3546,11 +3661,37 @@ TEST_F(PerBuildTest, ACoverageTestThatCiDoesNotRunIsRefused) {
   Refuses(absl::StrCat(
               "history gate: REFUSED: the coverage rows of ", kFile,
               " are held by tests that CI's coverage run does not run: ", kTest,
-              " (a large, enormous or manual test, or one incompatible with "
-              "coverage); fix: delete the coverage rows, or make the test "
-              "small or medium so that CI measures them\n"),
+              " (a large, enormous or manual test); fix: delete the coverage "
+              "rows, or make the test small or medium and compatible with "
+              "coverage so that CI measures them\n"),
           Tests({{"FAKE_COVERAGE_DROPPED", std::string(kTest)}}));
   EXPECT_EQ(Log(".coverage"), "") << "a test CI does not run was run";
+}
+
+// A test with coverage rows that coverage cannot run (Bazel skips it as
+// incompatible) is refused, never passed without running.
+TEST_F(PerBuildTest, ACoverageTestIncompatibleUnderCoverageIsRefused) {
+  Measured({"plain", "coverage"});
+  Refuses(absl::StrCat(
+              "history gate: REFUSED: the coverage rows of ", kFile,
+              " are held by tests that CI's coverage run does not run: ", kTest,
+              " (incompatible with coverage); fix: delete the coverage "
+              "rows, or make the test small or medium and compatible with "
+              "coverage so that CI measures them\n"),
+          Tests({{"FAKE_INCOMPATIBLE", std::string(kTest)}}));
+  EXPECT_EQ(Log(".coverage"), "") << "a test coverage skips was counted";
+}
+
+// Only the incompatible test of the two is dropped; the other runs.
+TEST_F(PerBuildTest, OnlyTheIncompatibleTestOfTheSetIsDropped) {
+  constexpr std::string_view kOther = "//test/qemu:other_test_uml";
+  Measured({"plain", "coverage"});
+  Refuses(absl::StrCat(kOther, " (incompatible with coverage); fix:"),
+          {{"FAKE_EXPECT_FILES", std::string(kLabel)},
+           {"FAKE_EXPECT_TESTS", absl::StrCat(kLabel, "=", kTest, ",", kOther)},
+           {"FAKE_INCOMPATIBLE", std::string(kOther)}});
+  EXPECT_EQ(Log(".coverage"), CoverageRun());
+  ExpectListingFlagsAreTheRuns();
 }
 
 TEST_F(PerBuildTest, ACoverageSetThatCannotBeQueriedGivesNoVerdict) {

@@ -1263,7 +1263,11 @@ cc_library(
         ":command_runner",
         ":verdict_lines",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@simdjson",
     ],
 )
 
@@ -1272,8 +1276,20 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["history_gate_lib_test.cc"],
+    data = [
+        "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
+        "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
+    ],
+    env = {
+        "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
+        "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",
+    },
     deps = [
         ":history_gate_lib",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -1386,6 +1402,7 @@ cc_binary(
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

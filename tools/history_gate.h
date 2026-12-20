@@ -12,6 +12,9 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
+
 namespace dcfs {
 
 // The trailer of a commit that moves tests off this machine
@@ -118,6 +121,16 @@ bool IsShownLine(std::string_view line);
 // A test that ran for over 300 s in `outputs` (a cached result is not
 // reported), as `LABEL SECONDS`, slowest first.
 std::vector<std::string> SlowTests(const std::vector<std::string> &outputs);
+
+// The tests Bazel lists in the build event file of `bazel test --nobuild
+// --build_event_json_file=FILE` (one JSON object per line): each target with
+// a `targetConfigured` event that has a `testSize`, except those whose
+// `targetCompleted` event is `aborted` with the reason SKIPPED, which is how
+// Bazel leaves out a target incompatible with the platform. An error when a
+// line is not JSON, the file has no `buildFinished` event (it was cut short),
+// or no test is configured at all. Tests that are all skipped are an empty set.
+absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
+    std::string_view events);
 
 }  // namespace dcfs
 
