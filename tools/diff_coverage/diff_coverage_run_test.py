@@ -114,6 +114,10 @@ class RangeCase(unittest.TestCase):
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
         }
         self.git("init", "-q", "-b", "main")
+        # Background maintenance and gc would create and remove files
+        # under .git while a test walks the checkout.
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.write("README.md", "base\n")
         self.commit("base")
         self.base = self.git("rev-parse", "HEAD").strip()
@@ -450,6 +454,16 @@ class ReportTest(RangeCase):
 
 
 class SourceTreeTest(RangeCase):
+
+    def test_the_scratch_repo_runs_no_background_git_work(self):
+        # Automatic maintenance and gc run detached after a commit and
+        # create and remove files under .git/objects while a test walks
+        # the checkout; the scratch repo must not have them.
+        self.assertEqual(
+            self.git("config", "--get", "maintenance.auto").strip(),
+            "false")
+        self.assertEqual(
+            self.git("config", "--get", "gc.auto").strip(), "0")
 
     def test_the_tree_is_byte_identical_ignored_files_included(self):
         self.change(["tools/a.cc"], NO_EXEMPTIONS)
