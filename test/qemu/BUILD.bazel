@@ -5657,7 +5657,8 @@ cc_test(
     ],
 )
 
-# event_idx is off for every virtio device of a guest, by one -global (F1499).
+# run-qemu.sh's command line: its disks, no word turning event_idx off
+# (F1499), and the -smp words for TCG and KVM.
 cc_test(
     name = "run_qemu_disks_test",
     size = "small",

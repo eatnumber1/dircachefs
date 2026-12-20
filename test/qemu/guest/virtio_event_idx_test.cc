@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// No virtio device of a guest may have negotiated VIRTIO_RING_F_EVENT_IDX
-// (row F1499). A one-CPU TCG guest has no memory fence (QEMU emits its LOCK
-// ADD as a plain add), so the device's and the driver's notification
-// suppression can each read the other's old index, and a queue then waits
-// for ever: 36 of 241 runs of one test with the feature on, none of 80 with
-// two CPUs. run-qemu.sh turns the feature off for every virtio device; this
-// reads what the guest negotiated with a disk and with the SCSI controller.
+// Every virtio device of a guest negotiates VIRTIO_RING_F_EVENT_IDX, QEMU's
+// default (row F1499). With it on, a one-CPU TCG guest once lost a queue's
+// notification, because QEMU emitted the guest's LOCK ADD (its memory fence)
+// as a plain add; since the guest has a possible second CPU (maxcpus, row
+// F1578) the fence is real, and 1600 runs of two tests showed no hang.
+// run-qemu.sh passes no word about it; this reads what the guest negotiated
+// with a disk and with the SCSI controller.
 
 #include <cstddef>
 #include <string>
@@ -30,7 +30,7 @@ using ::testing::SizeIs;
 constexpr size_t kEventIdxBit = 29;
 constexpr char kDevices[] = "/sys/bus/virtio/devices";
 
-TEST(VirtioEventIdxTest, NoDeviceNegotiatedIt) {
+TEST(VirtioEventIdxTest, EveryDeviceNegotiatedIt) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(kDevices));
   // The test's virtio-blk disk and its SCSI controller, at least.
   ASSERT_THAT(names, SizeIs(Ge(2))) << testing::PrintToString(names);
@@ -39,7 +39,7 @@ TEST(VirtioEventIdxTest, NoDeviceNegotiatedIt) {
         std::string features,
         ReadFileToString(absl::StrCat(kDevices, "/", name, "/features")));
     ASSERT_THAT(features, SizeIs(Gt(kEventIdxBit))) << name;
-    EXPECT_THAT(features[kEventIdxBit], Eq('0')) << name << ": " << features;
+    EXPECT_THAT(features[kEventIdxBit], Eq('1')) << name << ": " << features;
   }
 }
 

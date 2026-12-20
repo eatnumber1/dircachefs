@@ -745,15 +745,15 @@ make_image() {
 	esac
 }
 
-# event_idx off on every virtio device (row F1499): with it on, a disk of a
-# one-CPU emulated guest sometimes stopped completing I/O, 36 of 241 runs of
-# cancel_inventory_test and none of 80 with two CPUs. TCG emits a LOCK ADD,
-# the guest's memory fence, as a plain add unless the machine has two CPUs
-# (QEMU 10.0.13, the pin), so the device and the driver each read the
-# other's old index and no notification is sent.
-# guest/virtio_event_idx_test.cc reads
-# what the guest negotiated; run_qemu_disks_test, that the word is here.
-VBLK=virtio-blk-device drive_args="-global virtio-device.event_idx=off"
+# event_idx stays on (QEMU's default) for every virtio device. Row F1499 had
+# it off: a disk of a one-CPU TCG guest sometimes stopped completing I/O,
+# because TCG emitted the guest's LOCK ADD (its memory fence) as a plain add
+# without CF_PARALLEL. The -smp line below gives every TCG guest a possible
+# second CPU (row F1578), which turns CF_PARALLEL on; 800 runs of each of
+# fault_power_kill_test_ext4 and cache_fs_regime_test under TCG then had no
+# hang. guest/virtio_event_idx_test.cc reads what the guest negotiated;
+# run_qemu_disks_test, that no word turns it off.
+VBLK=virtio-blk-device drive_args=""
 idx=0
 while [ "$idx" -le "$max_index" ]; do
 	line=$(grep "^$idx:" "$specs_file" || true)

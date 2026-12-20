@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The QEMU command line scripts/run-qemu.sh gives a guest: event_idx is off
-// for every virtio device, by one -global, and the disks (a test's own, the
-// fillers between them, a root file system's) are all there. With it on, a
-// queue of a one-CPU emulated guest sometimes stopped being served (row
-// F1499); guest/virtio_event_idx_test.cc reads what a guest negotiated, and
-// this is what fails, without a guest, when the word goes.
+// The QEMU command line scripts/run-qemu.sh gives a guest: the disks (a
+// test's own, the fillers between them, a root file system's) are all there,
+// and no -global turns event_idx off (row F1499: it is on, now that a TCG
+// guest has a possible second CPU); guest/virtio_event_idx_test.cc reads what
+// a guest negotiated.
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -54,7 +53,7 @@ class RunQemuDisksTest : public RunQemuFake {
   }
 };
 
-TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
+TEST_F(RunQemuDisksTest, NoWordTurnsEventIdxOff) {
   std::string args = (work_ / "args").string();
   env_ = absl::StrCat("FAKE_QEMU_ARGS=", args, " ");
   std::ofstream(work_ / "rootfs") << "";
@@ -69,15 +68,13 @@ TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
           &status);
   ASSERT_EQ(status, 0) << out;
   std::vector<std::string> disks;
-  int globals = 0;
+  int event_idx_words = 0;
   std::ifstream in(args);
   for (std::string arg; std::getline(in, arg);) {
     if (absl::StartsWith(arg, "virtio-blk")) disks.push_back(arg);
-    if (arg == "virtio-device.event_idx=off") ++globals;
+    if (absl::StrContains(arg, "event_idx")) ++event_idx_words;
   }
-  // One -global for every virtio device, the SCSI controller's and the
-  // serial port's too, not a word on each disk.
-  EXPECT_EQ(globals, 1) << out;
+  EXPECT_EQ(event_idx_words, 0) << out;
   ASSERT_EQ(disks.size(), 5u) << out;
 }
 

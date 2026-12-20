@@ -233,8 +233,6 @@ TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
                "192",
                "-smp",
                "2",
-               "-global",
-               "virtio-device.event_idx=off",
                "-drive",
                "id=a,file=" + raw + ",format=raw,if=none",
                "-device",
