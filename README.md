@@ -1380,9 +1380,11 @@ than another shard; neither is done until a `cold` run measures the shards.
 - **KVM.** `.github/ci/prepare.sh` makes `/dev/kvm` usable if the runner has
   one (public repositories' standard Linux runners do; private ones do
   not) and the tests log which accelerator they used. Without KVM the tests
-  run under TCG: `bazel test` gets longer timeouts (`--test_timeout`: 300,
-  1800, 3600, 7200 s for short, moderate, long, eternal; Phase 5.1 measured
-  pjdfstest on ext4 at 3502 s of the default 3600 s) and pjdfstest runs on
+  run under TCG: `bazel test` gets longer timeouts (`--test_timeout`:
+  7200 s for each of short, moderate, long, eternal: the classes are
+  KVM's and TCG is unmeasured, so each keeps the old ceiling, and the
+  guest's share follows; Phase 5.1 measured pjdfstest
+  on ext4 at 3502 s) and pjdfstest runs on
   ext4 only (about 3500 s per filesystem under TCG, and xfs and btrfs have
   the other tests' variants); `.github/ci/prepare.sh` sets the timeouts and
   `ci_test_driver` leaves those two out.

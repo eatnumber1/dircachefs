@@ -41,6 +41,7 @@ const std::vector<GuestSwitch> &GuestSwitches();
 struct GuestRule {
   std::string name;  // the rule's own label
   std::string kind;
+  std::string timeout;  // the `timeout` class, if the rule sets one
   std::string generator;
   std::string location;
   std::vector<std::string> srcs;

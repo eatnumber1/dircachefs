@@ -36,8 +36,10 @@ def _timeout_impl(ctx):
     asserts.equals(
         env,
         "tla_trace_test(t): timeout is not a test's to set; fix: delete " +
-        "the timeout attribute: every guest test has the one limit, " +
-        "\"eternal\"; see test/qemu/README.md, \"Guest timeout\"",
+        "the timeout attribute: its class is the entry of the test's label " +
+        "in GUEST_LIMITS, test/qemu/guest_limits.bzl; see " +
+        "test/qemu/README.md, " +
+        "\"Guest timeout\"",
         tla_trace_timeout_refusal("t", True),
     )
     return unittest.end(env)

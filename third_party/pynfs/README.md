@@ -35,8 +35,7 @@ through, and DeferredData.wait in rpc/rpc.py, which connect() waits with).
 With it a reply is an event: a server that answers late no longer fails a
 test with "TimeoutError: timed out" or RPCTimeout, on either export, and a
 server that never answers ends at the Bazel test timeout of the shard
-(//test/qemu:pynfs_N_test: `eternal`, Bazel's 3600 s, the one limit of every
-guest test). The runner runs testserver.py --verbose and python -u, so the
+(//test/qemu:pynfs_N_test: its class in test/qemu/guest_limits.bzl). The runner runs testserver.py --verbose and python -u, so the
 log then names the code that was started last.
 
 Without a timeout the close of a 4.1 connection is what ends the waits of the

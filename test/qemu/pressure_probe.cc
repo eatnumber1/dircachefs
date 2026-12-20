@@ -363,6 +363,13 @@ int Verdict(const Environment &env, const std::string &state,
   if (absl::StartsWith(body, "HANG-SUSPECTED")) {
     dcfs::NoteHang(TimedOutOf(state));
   }
+  // What a time limit is, and what a healthy test it stops needs.
+  if (absl::StartsWith(body, "HANG-SUSPECTED (guest limit ")) {
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: this is a time limit, the test's timeout "
+                  "class, set in test/qemu/guest_limits.bzl; a healthy slow "
+                  "test is raised there, with its measured run time\n");
+  }
   if (not_passed && !notes[0].empty() && absl::ConsumeSuffix(&body, ")")) {
     std::string activity;
     std::getline(std::ifstream(state + ".activity"), activity);

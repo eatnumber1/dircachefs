@@ -154,11 +154,13 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
 	if [ -w /dev/kvm ]; then
 		:
 	else
-		# Bazel's timeouts apply on top of run-qemu.sh's own TCG limits (unit
-		# 300 s, e2e 7200 s). Phase 5.1 measured pjdfstest on ext4 at 3502 s
-		# under TCG, 98% of the default `eternal` 3600 s; this gives short,
-		# moderate, long and eternal tests room (seconds).
-		echo "test --test_timeout=300,1800,3600,7200"
+		# The timeout classes of test/qemu/guest_limits.bzl are measured
+		# under KVM; what TCG takes is unmeasured. So every class has the
+		# 7200 s every guest test had before the classes (and run-qemu.sh
+		# takes the guest's limit from it, less the smaller of 60 s and a
+		# quarter): a hang guard here, not a verdict on a slow test. Phase
+		# 5.1 measured pjdfstest on ext4 at 3502 s under TCG, 98% of 3600 s.
+		echo "test --test_timeout=7200,7200,7200,7200"
 	fi
 	# Extra settings for a constrained runner (act on a shared machine):
 	# ";"-separated lines, e.g. "build --jobs=3;startup --host_jvm_args=-Xmx1g".

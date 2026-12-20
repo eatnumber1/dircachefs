@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Holds guest/xfstests.sh to russ's hang policy (2026-12-11, "One generous
-// limit"): no test or run of it has a time of its own, so the harness's limit
+// limit", whose per-test class russ made 2026-12-19, "Limit class, sizes
+// kept"): no test or run of it has a time of its own, so the harness's limit
 // is the only guard, and BUILD keeps no shard off remote execution for the
 // time it takes. It names the test it starts in check's order. And the shard
 // of a test is a hash of its name (guest/xfstests.shard.awk): every test is in

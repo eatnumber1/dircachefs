@@ -2269,8 +2269,9 @@ necessary, but if you think one is necessary, come to me."
 - **Tiers**: Bazel `size`. `small` (about a minute in all,
   `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
   (CI). Every test declares `size` and `timeout`; a guest test declares
-  `size` only (the QEMU macros refuse a missing size, and a timeout: every
-  guest test has the one limit, `eternal`); pick the tier from the measured
+  `size` only (the QEMU macros refuse a missing size, and a timeout: its class
+  is its row of test/qemu/guest_limits.bzl, russ 2026-12-19: "Limit class,
+  sizes kept"); pick the tier from the measured
   duration. The soak test is `manual`.
 - **Shard with Bazel's `shard_count`** (russ, 2026-10-18, step 5.12). Prefer
   `shard_count` for googletest tests (Bazel sets `TEST_TOTAL_SHARDS` and
@@ -2319,10 +2320,12 @@ necessary, but if you think one is necessary, come to me."
 
   **Time is only a hang guard** (russ, 2026-12-11: "A hang guard is not a
   weakened test since a timeout does not test correctness."). On how the
-  guard is sized, "One generous limit": every guest test has Bazel's
-  `eternal` timeout, with no per-test tuning and no factor for KVM versus
-  emulation. A limit that fires says "hang suspected", never a failure.
-  Mechanically: the guest test macros set the one limit and refuse a
+  guard is sized (russ, 2026-12-19, shown seven days of measurements:
+  "Limit class, sizes kept", which replaced his 2026-12-11 "One generous
+  limit"): a guest test keeps its `size`, and its `timeout` class comes from
+  its measurement, twice its worst passing run, in test/qemu/guest_limits.bzl.
+  A limit that fires says "hang suspected", never a failure.
+  Mechanically: the guest test macros set the class from that table and refuse a
   `timeout`, and `repo_shape`'s `explicit_test_tier` asks a guest test for a
   size and no timeout. A check that no guest script or test turns elapsed
   time into a verdict (`guest_time_verdicts`) is in review and not on main.

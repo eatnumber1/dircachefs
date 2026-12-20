@@ -153,6 +153,8 @@ class GraphReader {
       rule_->modules = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {
       rule_->initramfs = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<string name=\"timeout\"")) {
+      rule_->timeout = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"guest_script\"")) {
       rule_->guest_script = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"generator_name\"")) {

@@ -223,8 +223,8 @@ unpinned (`run-qemu.sh: CPU affinity: pinned to non-SMT cores (...)` or
 
 A test's Bazel `size` is its tier; every `qemu_test`, `qemu_test_matrix`
 and `qemu_cc_test` requires an explicit `size` (the macros `fail()` without
-it, so a new test cannot silently default) and refuses a `timeout`: every
-guest test has the one limit ("Guest timeout").
+it, so a new test cannot silently default) and refuses a `timeout`: the
+test's timeout class is its entry in `guest_limits.bzl` ("Guest timeout").
 
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
@@ -245,7 +245,8 @@ window", rule-quiet-output).
 each QEMU test declares its real needs with tags: `cpu:<vCPUs>` (`-smp`: 1,
 or 2 for the tests that keep two, "A quiet kernel") and `resources:memory:<guest allowance + 100>`
 (see "Guest memory"). Bazel then schedules only as many guests as fit in the
-machine. Every guest test has the same timeout, `eternal` ("Guest timeout").
+machine. Every guest test has its own timeout class, from measurement ("Guest
+timeout").
 
 New tests: pick the tier from the measured duration (read it from
 `bazel-testlogs/**/test.xml`).
@@ -481,16 +482,43 @@ gate first.
 
 ## Guest timeout
 
-One generous limit (russ, 2026-12-11): a time limit guards against a hang
-and tests no correctness, so every guest test has the same one, with no
-per-test tuning and no factor for KVM against TCG. The macros set Bazel's
-`timeout` to `eternal` (3600 s) and refuse a call that sets its own.
-`run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less 60 s
-(3540 s; the same when Bazel set none, a manual run), so Bazel never kills
-the run before the guest's log is collected. A boot of a test of several
-(`--boots`, `--power-cut`) has what is left of that one limit.
-`TIMEOUT=<seconds>` in the environment overrides that (the harness's own
-tests).
+Limit class, sizes kept (russ, 2026-12-19, shown seven days of
+measurements, which replaced his 2026-12-11 "One generous limit"): a test
+keeps its `size`, its tier, and Bazel's separate `timeout` class is set per
+test from the measurement. A time limit guards against a hang and tests no
+correctness; it decides how long a hang costs. The class of a test is its
+entry in `guest_limits.bzl` (`GUEST_LIMITS`), beside the measurement the
+class comes from: the uncached runs of seven days of the gate's logs, the
+median and the longest of their durations, and the date. The class is the
+smallest whose guest limit is at least twice the longest run, so a healthy
+test passes whatever its worst day, short of a load spike of more than
+twice that. The macros set `timeout` from the table and refuse a call that
+sets its own; a test that is in neither table is refused at load, with what
+to add. Bazel's `timeout` cannot be a `select`, so one class serves every
+build, so a class holds for the slowest build any of us runs: each row's
+longest run is the longest over the plain gate logs and one run each of the
+asan, ubsan and coverage builds (coverage, `--config=presubmit`, runs only
+small and medium tests; the others are sized from the rest), and the row
+names the build that gave it.
+
+`run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less the
+smaller of 60 s and a quarter of it, for the teardown and the log
+collection: short (60 s) gives 45 s, moderate (300 s) 240 s, long (900 s)
+840 s and eternal (3600 s) 3540 s, which a manual run, with no Bazel
+limit, has too. So the order is the sysrq dump (10 s before the guest's
+end, for a boot of more than 20 s), the guest's kill, Bazel's. A boot of a
+test of several (`--boots`, `--power-cut`) has what is left of that one
+limit. `TIMEOUT=<seconds>` in the environment overrides it (the harness's
+own tests). A `_uml` test has Bazel's whole limit: `uml_runner` has none.
+
+A test with no usable measurement has the class `eternal` and is in
+`UNMEASURED`, which `guest_limits_unmeasured.txt` mirrors and only shrinks:
+no observation, fewer than five uncached runs, an xfstests shard (the
+cases of a shard change with the xfstests list), or no twofold headroom
+even at an hour. A test leaves the list by getting a row of `GUEST_LIMITS`
+with its measurement; a healthy test that a class stops is raised there,
+with the new observation, never retried. `//tools:repo_shape_test` keeps
+the two lists equal and a class at least twice its row's longest run.
 
 A guest that the limit killed before it printed a test's failure has the
 verdict `== RESULT: HANG-SUSPECTED (guest limit N s; ...) ==` and not
@@ -901,8 +929,7 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
 - Without KVM `ci_test_driver` leaves out the xfs and btrfs shards of the
   QEMU pjdfstest (`rename`, `rename2`, `rest`: under TCG a file system's
   pjdfstest took as long as the one guest limit) and, for the `xfstests` job,
-  every xfstests shard. Nothing raises a test's timeout: every guest test has
-  the one limit ("Guest timeout").
+  every xfstests shard. A shard has the class `eternal` ("Guest timeout").
 - A failed `bazel test` uploads each test's `test.log`, `test.xml` and
   `test.outputs/` (the guest's `serial.log`).
 - The kernels (`DCFS_KERNEL_TARGETS` in `ci.yml`, `.github/ci/`) are built
@@ -1874,9 +1901,10 @@ moved the completed count without the test doing anything different, so
 ### Wall time: the hang guard
 
 Wall time, like CPU time, is not held to a performance budget. It stays as the
-guard against a hang, and the guard is the same for every guest test: Bazel's
-`eternal`, of which the guest gets all but 60 s ("Guest timeout"). No budget
-sizes it.
+guard against a hang, and the guard is the same for every guest test: the
+test's timeout class, of which the guest gets all but the smaller of 60 s
+and a quarter ("Guest timeout"). It is sized by twice the test's longest
+measured run, not by a budget.
 
 No correctness check of a test compares wall time, with one exception that
 cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
@@ -2775,10 +2803,10 @@ in it, what was left out and which tests that turns into "not run".
   locked by the old daemon (step 26.22).
   `check`'s output goes through a pipe that the script reads
   a line at a time. No test has a time of its own, and the run has none: the
-  harness's one limit (`eternal`) is the only guard, and the script logs
-  "xfstests: generic/NNN started (hang suspected in generic/NNN if the run is
-  killed before its result)" as each test starts, so a run the limit kills
-  names the test. A slow test on a slow host (TCG) is no failure.
+  harness's limit (the shard's class, `eternal`) is the only guard, and the
+  script logs "xfstests: generic/NNN started (hang suspected in generic/NNN if
+  the run is killed before its result)" as each test starts, so a run the
+  limit kills names the test. A slow test on a slow host (TCG) is no failure.
 - `xfstests_<n>_test_<fstype>` are the shards (twenty-three per file
   system, a prime count, see `BUILD.bazel`; `enormous`, `eternal`, 1024 MiB,
   one vCPU; shard 15 has two),

@@ -53,9 +53,9 @@
 #   xfstests_notrun=1                      the listed "not run" tests with a
 #                                          good reason, which the other guests
 #                                          skip (xfstests.skipped_reasons)
-# There is no time of a test's own or of the run's: the harness's one limit
-# (Bazel's `eternal`, an hour) is the only guard, and a run it kills is a hang
-# suspected in the test that the last "started" line names.
+# There is no time of a test's own or of the run's: the harness's limit
+# (the shard's class, `eternal`, an hour) is the only guard, and a run it
+# kills is a hang suspected in the test that the last "started" line names.
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/xfstests_lib.sh"

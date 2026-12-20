@@ -676,6 +676,12 @@ TEST_F(RunQemuVerdictTest, AShortLimitHasNoKeysAndNoNote) {
   EXPECT_FALSE(HasLink("timed-out.at"));
   EXPECT_THAT(outcome.output,
               testing::HasSubstr("the guest passed its time limit, 2 s"));
+  // What the limit is, and what to do with a healthy test it stops.
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("this is a time limit, the test's timeout "
+                                 "class, set in test/qemu/guest_limits.bzl; "
+                                 "a healthy slow test is raised there, with "
+                                 "its measured run time"));
 }
 
 // A guest that outlives most of its limit has the limit pass for it (10 s
@@ -890,11 +896,12 @@ TEST_F(RunQemuVerdictTest, ABootKilledByItsLimitMakesTheRunHangSuspected) {
       << outcome.output;
 }
 
-// One generous limit (russ, 2026-12-11): the guest gets Bazel's TEST_TIMEOUT
-// less 60 s (half of a limit of two minutes or less), and 3540 s when Bazel
-// set none, the same for a unit test and an end-to-end one and under either
-// accelerator. DCFS_KVM_DEVICE names the KVM device (default /dev/kvm), so a
-// guest, which has none, runs both: a writable file stands for the device.
+// The guest gets Bazel's TEST_TIMEOUT less the smaller of 60 s and a quarter
+// of it (45, 240, 840 and 3540 s for the classes short, moderate, long and
+// eternal), and 3540 s when Bazel set none, the same for a unit test and an
+// end-to-end one and under either accelerator. DCFS_KVM_DEVICE names the KVM
+// device (default /dev/kvm), so a guest, which has none, runs both: a writable
+// file stands for the device.
 TEST_F(RunQemuVerdictTest, TheGuestLimitIsTheOuterLimitLessItsMargin) {
   for (bool kvm : {false, true}) {
     if (kvm) {
@@ -907,7 +914,8 @@ TEST_F(RunQemuVerdictTest, TheGuestLimitIsTheOuterLimitLessItsMargin) {
       EXPECT_EQ(GuestTimeout(unit), 3540) << kvm << unit;
       EXPECT_EQ(GuestTimeout(unit, 3600), 3540) << kvm << unit;
       EXPECT_EQ(GuestTimeout(unit, 300), 240) << kvm << unit;
-      EXPECT_EQ(GuestTimeout(unit, 60), 30) << kvm << unit;
+      EXPECT_EQ(GuestTimeout(unit, 900), 840) << kvm << unit;
+      EXPECT_EQ(GuestTimeout(unit, 60), 45) << kvm << unit;
     }
     env_ = env_.Without("DCFS_FORCE_TCG");
   }

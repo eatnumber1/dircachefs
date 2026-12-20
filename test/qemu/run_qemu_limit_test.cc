@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // scripts/run-qemu.sh's time limit for a test of several boots (--boots,
-// --power-cut): the boots have Bazel's one limit between them, each taking
+// --power-cut): the boots have the test's one limit between them, each taking
 // what is left of it. They once had a share each, so a slow boot was killed
 // while the test had most of its time left (row F1500): a verdict on a time
 // bound the test never had. The limit is a hang guard, so nothing here waits
 // for it: the test reads the limit each boot says it was given.
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 #include "test/qemu/spawn.h"
@@ -24,7 +24,27 @@
 namespace dcfs {
 namespace {
 
-class RunQemuLimitTest : public RunQemuFake {};
+// A clock of kReadings readings, each kSecondsPerReading after the one before.
+constexpr int kReadings = 20;
+constexpr int kSecondsPerReading = 1000;
+
+class RunQemuLimitTest : public RunQemuFake {
+ protected:
+  // The environment words of a clock that moves 1000 s at each reading (the
+  // pressure probe of fake_clock.cc), the real probe being its other modes.
+  std::string FakeClockEnv() {
+    std::string clock = absl::StrCat(work_.string(), "/clock");
+    std::string readings;
+    for (int second = 0; second < kReadings; ++second) {
+      absl::StrAppend(&readings, second * kSecondsPerReading, "\n");
+    }
+    EXPECT_TRUE(WriteStringToFile(clock, readings).ok());
+    return absl::StrCat(
+        "FAKE_CLOCK_FILE=", clock,
+        " FAKE_CLOCK_PROBE=", Variable("DCFS_PRESSURE_PROBE"),
+        " DCFS_PRESSURE_PROBE=", Absolute(Variable("FAKE_CLOCK")), " ");
+  }
+};
 
 constexpr std::string_view kPassed =
     "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
@@ -43,12 +63,39 @@ std::vector<int> Limits(std::string_view out) {
   return limits;
 }
 
-// Bazel's limit less the minute for teardown, as one boot has it.
+// Bazel's limit less the margin for teardown (the smaller of a minute and a
+// quarter of it), as one boot has it.
 constexpr int kWholeLimit = 3540;
 
-// A clock of kReadings readings, each kSecondsPerReading after the one before.
-constexpr int kReadings = 20;
-constexpr int kSecondsPerReading = 1000;
+// What a boot has under each timeout class of test/qemu/guest_limits.bzl:
+// Bazel's limit and the guest's share of it.
+struct ClassLimit {
+  int bazel;
+  int guest;
+};
+
+class RunQemuClassLimitTest : public RunQemuLimitTest,
+                              public testing::WithParamInterface<ClassLimit> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RunQemuClassLimitTest, AClassHasItsGuestShare) {
+  env_ = absl::StrCat("TEST_TIMEOUT=", GetParam().bazel, " ");
+  int status = -1;
+  std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_EQ(Limits(out), std::vector<int>{GetParam().guest}) << out;
+  // The dump comes 10 s before the guest's end, and only for a boot of more
+  // than 20 s, which every class has: the order is dump, guest, Bazel.
+  EXPECT_GT(GetParam().guest, 20) << out;
+  EXPECT_LT(GetParam().guest, GetParam().bazel) << out;
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(ShortModerateLongEternal, RunQemuClassLimitTest,
+                         testing::Values(ClassLimit{60, 45},
+                                         ClassLimit{300, 240},
+                                         ClassLimit{900, 840},
+                                         ClassLimit{3600, 3540}));
 
 TEST_F(RunQemuLimitTest, OneBootHasTheWholeLimit) {
   env_ = "TEST_TIMEOUT=3600 ";
@@ -91,12 +138,13 @@ TEST_F(RunQemuLimitTest, APowerCutsBootsHaveWhatIsLeft) {
   }
 }
 
-// With none of the guests' time left (here a limit of one second, half of
-// which is none), no boot is started: the test is a suspected hang and says
-// so itself, where a boot with no time would have been killed saying nothing
-// of its own.
+// With none of the guests' time left, no boot is started: the test is a
+// suspected hang and says so itself, where a boot with no time would have been
+// killed saying nothing of its own. A clock that moves 1000 s at each reading
+// (the pressure probe of fake_clock.cc) has the time gone before the first
+// boot of a limit of 60 s.
 TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
-  env_ = "TEST_TIMEOUT=1 ";
+  env_ = absl::StrCat("TEST_TIMEOUT=60 ", FakeClockEnv());
   flags_ = "--boots 2 ";
   int status = -1;
   std::string out = Run("boot.sh", kPassed, &status);
@@ -119,17 +167,8 @@ TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
 // started, and the test is a suspected hang, not a failure of the checks
 // after the cut.
 TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
-  std::filesystem::path clock = work_ / "clock";
-  std::string readings;
-  for (int second = 0; second < kReadings; ++second) {
-    absl::StrAppend(&readings, second * kSecondsPerReading, "\n");
-  }
-  std::ofstream(clock) << readings;
-  env_ = absl::StrCat(
-      "TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 FAKE_CLOCK_FILE=",
-      clock.string(), " FAKE_CLOCK_PROBE=", Variable("DCFS_PRESSURE_PROBE"),
-      " DCFS_PRESSURE_PROBE=",
-      std::filesystem::absolute(Variable("FAKE_CLOCK")).string(), " ");
+  env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
+                      FakeClockEnv());
   flags_ = "--power-cut a,b ";
   int status = -1;
   std::string out =

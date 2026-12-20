@@ -305,6 +305,20 @@ case " $* " in
 	fi
 	;;
 esac
+# The guest's time limit: Bazel's TEST_TIMEOUT, in seconds, from the target's
+# `timeout` class (test/qemu/guest_limits.bzl: short 60, moderate 300, long
+# 900, eternal 3600; russ, 2026-12-19: "Limit class, sizes kept"), less a
+# margin for the teardown and the log collection, the smaller of 60 s and a
+# quarter of it: 45, 240, 840 and 3540 s. So a short limit leaves the guest
+# most of its time, and the order is the sysrq dump (10 s before the guest's
+# end), the guest's kill, then Bazel's. A manual run, with no TEST_TIMEOUT,
+# has 3540 s. A boot of several has what is left of that limit
+# (run_deadline). An explicit TIMEOUT beats all (the harness's own tests).
+TIMEOUT_SECS=3540
+case "${TEST_TIMEOUT:-}" in
+'' | *[!0-9]*) ;;
+*) TIMEOUT_SECS=$((TEST_TIMEOUT - (TEST_TIMEOUT / 4 < 60 ? TEST_TIMEOUT / 4 : 60))) ;;
+esac
 # The boots of one test have one limit between them, not a share each (row
 # F1500: a share failed a slow boot while the test had time left): the parent
 # says when the guests' time ends (Bazel's limit less the teardown's, as for
@@ -313,8 +327,7 @@ run_deadline() {
 	case "${TEST_TIMEOUT:-}" in
 	'' | *[!0-9]*) unset DCFS_RUN_DEADLINE && return ;;
 	esac
-	run_left=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2))
-	DCFS_RUN_DEADLINE=$(($("$PRESSURE_PROBE" --epoch) + run_left))
+	DCFS_RUN_DEADLINE=$(($("$PRESSURE_PROBE" --epoch) + TIMEOUT_SECS))
 	export DCFS_RUN_DEADLINE
 }
 # Whether none of it is left: no boot is started then. An earlier boot used
@@ -897,19 +910,6 @@ else
 	LEGACY_TIMERS=on
 fi
 
-# The guest's time limit (russ, 2026-12-11: "One generous limit"). It
-# guards against a hang and tests no correctness, so it is the same for every
-# test and every accelerator: Bazel's TEST_TIMEOUT (seconds, from the target's
-# `timeout`, which the macros set to "eternal", 3600) less 60 s for the
-# teardown and the log collection (half of it, if that is under 60 s); the
-# same 3540 s when Bazel did not set it (a manual run). A boot of several
-# has what is left of the one limit (run_deadline). An explicit TIMEOUT beats
-# all (the harness's own tests).
-TIMEOUT_SECS=3540
-case "${TEST_TIMEOUT:-}" in
-'' | *[!0-9]*) ;;
-*) TIMEOUT_SECS=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2)) ;;
-esac
 [ -z "${DCFS_RUN_DEADLINE:-}" ] ||
 	TIMEOUT_SECS=$((DCFS_RUN_DEADLINE - $("$PRESSURE_PROBE" --epoch)))
 [ "$TIMEOUT_SECS" -gt 0 ] || TIMEOUT_SECS=1 # timeout(1) takes 0 for no limit

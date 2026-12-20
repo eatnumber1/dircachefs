@@ -16,6 +16,7 @@ index_text: Test sizes are tiers: every test declares `size` and `timeout`; `sma
 **Tiers**: Bazel `size`. `small` (about a minute in all,
 `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
 (CI). Every test declares `size` and `timeout`; a guest test declares
-`size` only (the QEMU macros refuse a missing size, and a timeout: every
-guest test has the one limit, `eternal`); pick the tier from the measured
+`size` only (the QEMU macros refuse a missing size, and a timeout: its class
+is its row of test/qemu/guest_limits.bzl, russ 2026-12-19: "Limit class,
+sizes kept"); pick the tier from the measured
 duration. The soak test is `manual`.

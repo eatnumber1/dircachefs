@@ -39,6 +39,12 @@ Each function takes the root of a source tree and returns a list of problems
   any file (a script generated as a string in a Python or C++ test) is
   counted per file in tools/repo_shape_shell_shebangs.txt; both lists only
   shrink (russ, 2026-10-31);
+- guest_limit_table: test/qemu/guest_limits.bzl's UNMEASURED equals the rows
+  of test/qemu/guest_limits_unmeasured.txt (a list that only shrinks), no
+  label is in it and in GUEST_LIMITS, and each class of GUEST_LIMITS has a
+  guest limit of at least twice the longest run over the builds, and a row
+  names the build (plain, asan, ubsan, coverage) that gave it (russ, 2026-12-19:
+  "Limit class, sizes kept");
 - xfstests_slow_shards: BUILD's per-backing counts match ceil(slow tests / 2),
   keeping two per-test limits inside the run budget;
 - new_guest_script_thin_glue: a guest script the guest-shell list does not
@@ -2090,8 +2096,9 @@ def read_bytes_text(root, path):
         return f.read().decode("utf-8", errors="replace")
 
 
-# The macros of a test that boots a guest. Such a test has the one limit its
-# macro sets (russ, 2026-12-11: "One generous limit"), so its call declares
+# The macros of a test that boots a guest. Such a test has the class its
+# macro takes from test/qemu/guest_limits.bzl (russ, 2026-12-19: "Limit class,
+# sizes kept"), so its call declares
 # a size and no timeout.
 GUEST_TEST_MACROS = frozenset({
     "qemu_test", "qemu_cc_test", "tla_trace_test", "kernel_facts_test",
@@ -4290,6 +4297,88 @@ def xfstests_slow_shards(root):
     return problems
 
 
+# The timeout classes of Bazel 9 and the limit the guest has under each
+# (scripts/run-qemu.sh: the limit less the smaller of 60 s and a quarter of
+# it); a `_uml` test has Bazel's whole limit, uml_runner having none.
+GUEST_LIMIT_BUILDS = ("plain", "asan", "ubsan", "coverage")
+BAZEL_CLASS_SECONDS = {"short": 60, "moderate": 300, "long": 900,
+                       "eternal": 3600}
+
+
+def guest_limit_table(root):
+    """test/qemu/guest_limits.bzl's tables agree with their list and with
+    their measurements."""
+    bzl = "test/qemu/guest_limits.bzl"
+    listing = "test/qemu/guest_limits_unmeasured.txt"
+    text = read(root, bzl)
+    rule = "docs/rules/style/test-tiers.md"
+    row_form = re.compile(
+        r'    "(//[^"]+)": \("(\w+)", (\d+), ([\d.]+), ([\d.]+), "[^"]+", '
+        r'"(\w+)"\),')
+    table = re.search(r"^GUEST_LIMITS = \{\n(.*?)^\}", text, re.M | re.S)
+    measured, problems = [], []
+    for line in (table.group(1) if table else "").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        row = row_form.fullmatch(line)
+        if row:
+            measured.append(row.groups())
+            continue
+        label = re.match(r'\s*"([^"]*)"', line)
+        problems.append(problem(
+            bzl, "the row of %s is not of the form `    \"LABEL\": "
+            "(\"CLASS\", RUNS, MEDIAN, MAX, \"DATE\", \"BUILD\"),` on one "
+            "line, with nothing after the comma, so it is not checked: %r" % (
+                label.group(1) if label else "?", line.strip()),
+            "write the row in that form, six fields, the build (plain, "
+            "asan, ubsan or coverage) last; a comment goes on a line of its "
+            "own", rule))
+    block = re.search(r"^UNMEASURED = \[\n(.*?)^\]", text, re.M | re.S)
+    unmeasured = set(re.findall(r'^    "(//[^"]+)",$',
+                                block.group(1) if block else "", re.M))
+    listed = {line.strip() for line in read(root, listing).splitlines()
+              if line.strip() and not line.startswith("#")}
+    for label in sorted(unmeasured - listed):
+        problems.append(problem(
+            bzl, "%s is in UNMEASURED and not in %s" % (label, listing),
+            "a test enters the list of tests with no measurement only by a "
+            "Grows: trailer: add the row to the list, or measure the test "
+            "and give it a row of GUEST_LIMITS", rule))
+    for label in sorted(listed - unmeasured):
+        problems.append(problem(
+            listing, "%s is listed and not in UNMEASURED" % label,
+            "delete the row (a test that has a measured class has left the "
+            "list), or put the label back in UNMEASURED", rule))
+    for label, name, _runs, _median, longest, build in measured:
+        if build not in GUEST_LIMIT_BUILDS:
+            problems.append(problem(
+                bzl, "%s names the build %s for its longest run, which is "
+                "none of plain, asan, ubsan and coverage" % (label, build),
+                "name the build that gave the longest run", rule))
+        if label in unmeasured:
+            problems.append(problem(
+                bzl, "%s is in GUEST_LIMITS and in UNMEASURED" % label,
+                "delete it from UNMEASURED and from " + listing, rule))
+        limit = BAZEL_CLASS_SECONDS.get(name)
+        if limit is None:
+            problems.append(problem(
+                bzl, "%s has the class %s, which is none of short, "
+                "moderate, long and eternal" % (label, name),
+                "set one of the four classes", rule))
+            continue
+        if not label.endswith("_uml"):
+            limit -= min(60, limit // 4)
+        if 2 * float(longest) > limit:
+            problems.append(problem(
+                bzl, "%s has the class %s, whose guest limit %d s is under "
+                "twice its longest run, %s s" % (label, name, limit, longest),
+                "raise the class to the smallest whose guest limit is at "
+                "least twice the longest run (short 45 s, moderate 240 s, "
+                "long 840 s, eternal 3540 s; a _uml test has Bazel's whole "
+                "limit), with the new observation", rule))
+    return problems
+
+
 NOT_A_LITERAL = object()
 
 
@@ -6098,7 +6187,7 @@ CHECKS = (
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     ascii_only, kernel_citation_form, explicit_test_tier, style_findings_last,
     shrink_only_markers, repo_line_citations,
-    xfstests_slow_shards, ltp_overlay,
+    xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,

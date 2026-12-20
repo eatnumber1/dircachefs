@@ -201,7 +201,7 @@ initramfs a small archive (`uml_guest.cc` as `/init`, which links
 restart the kernel) and decides the verdict by the console as `run-qemu.sh
 --unit` does. It refuses a test whose rows in `test/qemu/test_needs.txt` name
 a need that `test/qemu/uml_provides.txt` lacks. It has no time limit of its
-own: the target has the one limit of every guest test, and a run that reaches
+own: the target has its timeout class (test/qemu/guest_limits.bzl), and a run that reaches
 it shows as a Bazel timeout, not as `run-qemu.sh`'s HANG-SUSPECTED.
 The runner holds no cost budget: the disks' and the daemon's counts are
 reports, and so is the CPU time.

@@ -3067,6 +3067,32 @@ cc_test(
     ],
 )
 
+# Each row of test/qemu/guest_limits.bzl names a real test that takes the
+# row's class (no stale or misspelled row), read from the test graph.
+cc_test(
+    name = "guest_limits_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["guest_limits_test.cc"],
+    data = [
+        ":test_graph",
+        "//test/qemu:guest_limits.bzl",
+    ],
+    env = {
+        "GUEST_LIMITS": "$(rootpath //test/qemu:guest_limits.bzl)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":test_environment",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A guest test boots the scripts it runs and no others (row F1479): the lists
 # of what each test's scripts archive holds, against guest_test_graph's own
 # files of the test.
@@ -4217,6 +4243,7 @@ TREE_CHECKS = [
     "//tools:google_stubs_current_test",
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",
+    "//tools:guest_limits_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
     "//tools:manual_tests_accounted_test",

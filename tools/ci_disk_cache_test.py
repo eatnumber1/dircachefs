@@ -363,6 +363,12 @@ class RunnerSpaceTest(unittest.TestCase):
         # `act` and developer machines are not the hosted runner.
         self.assertTrue(rm_is_github_only(text))
 
+    def test_without_kvm_every_class_keeps_the_old_ceiling(self):
+        # The classes of test/qemu/guest_limits.bzl are KVM's; what TCG takes
+        # is unmeasured, so a guest test keeps the 7200 s it had before them.
+        limits = re.findall(r"--test_timeout=(\S+?)\"", read(PREPARE[0]))
+        self.assertEqual(["7200,7200,7200,7200"], limits)
+
     def test_fast_reports_the_disk_at_each_stage(self):
         names = [s["name"] for s in steps(read(WORKFLOWS[0]))
                  if s["job"] == "fast"]

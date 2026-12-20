@@ -154,7 +154,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 ## Test tiers and where they run
 
 A test's Bazel `size` is its tier, and every QEMU test macro refuses a missing
-`size` and any `timeout` of its own: every guest test has the one limit
+`size` and any `timeout` of its own: its class is its row of `test/qemu/guest_limits.bzl`
 (`test/qemu/README.md`, "Test tiers", "Guest timeout"). `.bazelrc` maps
 configs to tiers: `--config=fast` runs `small`, `--config=presubmit` runs
 `small` and `medium` (`.bazelrc`, `test:fast` and `test:presubmit`), and plain

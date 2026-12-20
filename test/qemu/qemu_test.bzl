@@ -14,6 +14,7 @@ test/qemu/guest/init for the guest side.
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
+load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -27,7 +28,6 @@ load(
 )
 load(
     "//test/qemu:refusals.bzl",
-    "ONE_LIMIT",
     "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
@@ -396,7 +396,7 @@ def uml_test_target(
         name = label_name + "_uml",
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
-        timeout = ONE_LIMIT,
+        timeout = guest_timeout(label_name + "_uml"),
         # A coverage run's cov_collect runs cov-lcov.sh with the declared host
         # tools alone, as run-qemu.sh does (row F1523).
         env = select({
@@ -664,7 +664,7 @@ def qemu_test(
         size: required sh_test size, the test's tier: "small" (run
             constantly), "medium" (presubmit), "large"/"enormous" (CI).
             See README.md's "Test tiers".
-        timeout: refused: every guest test has the one limit, ONE_LIMIT.
+        timeout: refused: the class is the test's entry in GUEST_LIMITS.
         uml_only: the QEMU target is the row-bearer of test_needs.txt and is
             never run: it is incompatible with every platform, so naming it
             fails at once and a wildcard skips it. For a case that cannot
@@ -976,7 +976,7 @@ def qemu_test(
             "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
         }, **dict(block_size_env, **env)),
         size = size,
-        timeout = ONE_LIMIT,
+        timeout = guest_timeout(name),
         # uml_only: no platform runs the QEMU target, so a by-name run fails at
         # once ("incompatible") and a wildcard skips it; the UML guest below
         # keeps the caller's constraints.

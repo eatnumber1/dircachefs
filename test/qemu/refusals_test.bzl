@@ -6,6 +6,7 @@ One skylib unit test per refusal, each asserting the exact message
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("//test/qemu:guest_limits.bzl", "guest_class")
 load(
     "//test/qemu:refusals.bzl",
     "block_size_refusal",
@@ -14,6 +15,7 @@ load(
     "expected_skips_args",
     "expect_hang_refusal",
     "expected_skips_refusal",
+    "guest_limit_refusal",
     "guest_margin_kind_refusal",
     "guest_margin_label_refusal",
     "guest_margin_row_refusal",
@@ -73,8 +75,27 @@ _TIER = (
 )
 _ONE_LIMIT = (
     "timeout is not a test's to set; fix: delete the timeout attribute: " +
-    "every guest test has the one limit, \"eternal\"; see " +
-    "test/qemu/README.md, \"Guest timeout\""
+    "its class is the entry of the test's label in GUEST_LIMITS, " +
+    "test/qemu/guest_limits.bzl; see test/qemu/README.md, \"Guest timeout\""
+)
+_NO_LIMIT = (
+    "//test/qemu:t has no timeout class; fix: add the label to " +
+    "GUEST_LIMITS in test/qemu/guest_limits.bzl as one line of six " +
+    "fields, (class, runs, median s, max s, date, build), e.g. " +
+    "\"//x:t\": (\"short\", 5, 3.0, 12.0, \"2026-12-20\", \"plain\"), " +
+    "where max is the longest passing run over the builds, build is the " +
+    "one that gave it (plain, asan, ubsan or coverage) and the class is " +
+    "the smallest whose guest limit is twice the max, or, for a test " +
+    "with no measurement yet, to UNMEASURED there and to " +
+    "test/qemu/guest_limits_unmeasured.txt (class eternal; a growth of " +
+    "that list needs a Grows: trailer); see test/qemu/README.md, " +
+    "\"Guest timeout\""
+)
+_TWO_LIMITS = (
+    "//test/qemu:t is in GUEST_LIMITS and in UNMEASURED; fix: delete it " +
+    "from UNMEASURED and test/qemu/guest_limits_unmeasured.txt (a test " +
+    "with a measured class has left the list); see test/qemu/README.md, " +
+    "\"Guest timeout\""
 )
 _SEE_TT = (
     "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: time_travel\""
@@ -129,6 +150,52 @@ def _timeout_refused_impl(ctx):
             "qemu_test(t): " + _ONE_LIMIT,
             _qemu_test(timeout = timeout),
         )
+    return unittest.end(env)
+
+def _guest_limit_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, guest_limit_refusal("//test/qemu:t", {"//test/qemu:t": ()}, []))
+    asserts.equals(env, None, guest_limit_refusal("//test/qemu:t", {}, ["//test/qemu:t"]))
+    asserts.equals(
+        env,
+        _NO_LIMIT,
+        guest_limit_refusal("//test/qemu:t", {}, []),
+    )
+    asserts.equals(
+        env,
+        _TWO_LIMITS,
+        guest_limit_refusal("//test/qemu:t", {"//test/qemu:t": ()}, ["//test/qemu:t"]),
+    )
+    return unittest.end(env)
+
+def _guest_limit_lookup_impl(ctx):
+    env = unittest.begin(ctx)
+    limits = {"//p:a": ("long", 9, 4.0, 90.0, "2026-12-19", "plain")}
+    unmeasured = ["//p:b"]
+    asserts.equals(
+        env,
+        None,
+        guest_limit_refusal("//p:a", limits, unmeasured),
+    )
+    asserts.equals(
+        env,
+        None,
+        guest_limit_refusal("//p:b", limits, unmeasured),
+    )
+
+    # A test in neither gets the refusal, not "eternal" and not "short".
+    asserts.equals(
+        env,
+        guest_limit_refusal("//p:c", {}, []),
+        guest_limit_refusal("//p:c", limits, unmeasured),
+    )
+    asserts.equals(
+        env,
+        guest_limit_refusal("//p:a", {"//p:a": ()}, ["//p:a"]),
+        guest_limit_refusal("//p:a", limits, ["//p:a"]),
+    )
+    asserts.equals(env, "long", guest_class("//p:a", limits))
+    asserts.equals(env, "eternal", guest_class("//p:b", limits))
     return unittest.end(env)
 
 def _kernel_failure_impl(ctx):
@@ -1281,6 +1348,8 @@ _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
 _size_required_test = unittest.make(_size_required_impl)
 _timeout_refused_test = unittest.make(_timeout_refused_impl)
+_guest_limit_test = unittest.make(_guest_limit_impl)
+_guest_limit_lookup_test = unittest.make(_guest_limit_lookup_impl)
 _kernel_failure_test = unittest.make(_kernel_failure_impl)
 _systemd_and_rootfs_test = unittest.make(_systemd_and_rootfs_impl)
 _boots_test = unittest.make(_boots_impl)
@@ -1324,6 +1393,8 @@ _TESTS = {
     "accepts_ram_disk_call": _accepts_ram_disk_call_test,
     "size_required": _size_required_test,
     "timeout_refused": _timeout_refused_test,
+    "guest_limit": _guest_limit_test,
+    "guest_limit_lookup": _guest_limit_lookup_test,
     "kernel_failure": _kernel_failure_test,
     "systemd_and_rootfs": _systemd_and_rootfs_test,
     "boots": _boots_test,

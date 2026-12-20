@@ -36,6 +36,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
+load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
@@ -44,7 +45,6 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
-    "ONE_LIMIT",
     "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
@@ -152,7 +152,7 @@ def qemu_cc_test(
             convention (sd<letter> names a SCSI disk).
         size: required sh_test size, the test's tier (small, medium,
             large, enormous; see test/qemu/README.md "Test tiers").
-        timeout: refused: every guest test has the one limit, ONE_LIMIT.
+        timeout: refused: the class is the test's entry in GUEST_LIMITS.
         tags: extra tags, in addition to the ones this macro always sets.
         mem: guest RAM in MiB for the plain build (default UNIT_MEM), also the
             basis of the Bazel resource tag.
@@ -573,7 +573,7 @@ def qemu_cc_test(
                 **dict(block_env, **hang_env)
             ),
             size = size,
-            timeout = ONE_LIMIT,
+            timeout = guest_timeout(name),
             shard_count = shard_count,
         )
 

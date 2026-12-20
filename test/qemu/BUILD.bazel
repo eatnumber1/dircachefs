@@ -121,6 +121,7 @@ exports_files([
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
     "scripts/check-lcov.sh",
+    "guest_limits.bzl",
     "need_kernel_config.txt",
     "sanitized.bzl",
     "test_needs.txt",
@@ -5803,6 +5804,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "//dcfs/testonly:files",
         ":run_qemu_fake",
         ":spawn",
         "@absl//absl/status:statusor",

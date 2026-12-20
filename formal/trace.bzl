@@ -16,7 +16,8 @@ kernel, exactly as qemu_test/qemu_cc_test run them
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
-load("//test/qemu:refusals.bzl", "ONE_LIMIT", "expected_skips_args", "expected_skips_refusal")
+load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
 load(":refusals.bzl", "tla_trace_guest_script_refusal", "tla_trace_timeout_refusal")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
@@ -361,8 +362,8 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     allowances (test/qemu/qemu_test.bzl; the unit or e2e defaults). `modules`
     are the kernel modules beyond the defaults (qemu_test's); `cpus` the
     guest's vCPUs (step 26.14: qemu_test's, one unless concurrency is the point).
-    The timeout is the one limit of every guest test, ONE_LIMIT, and no call
-    sets its own.
+    The timeout is the test's class in GUEST_LIMITS
+    (test/qemu/guest_limits.bzl), and no call sets its own.
 
     Args:
       name: the test's name.
@@ -399,7 +400,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
             modules,
         )),
         tags = ["e2e", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
-        timeout = ONE_LIMIT,
+        timeout = guest_timeout(name),
         **kwargs
     )
 

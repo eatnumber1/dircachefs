@@ -869,7 +869,7 @@ test/qemu/run_qemu_fake.h|HostToolNames|raw_syscall|1
 test/qemu/run_qemu_fake.h|HostToolsWith|raw_syscall|10
 test/qemu/run_qemu_fake.h|Run|raw_syscall|4
 test/qemu/run_qemu_fake.h|SetUp|raw_syscall|4
-test/qemu/run_qemu_limit_test.cc|TEST_F|raw_syscall|11
+test/qemu/run_qemu_limit_test.cc|TEST_F|raw_syscall|8
 test/qemu/run_qemu_shards_test.cc|<file scope>|raw_syscall|1
 test/qemu/run_qemu_shards_test.cc|QemuArguments|raw_syscall|1
 test/qemu/run_qemu_shards_test.cc|TEST_F|raw_syscall|3

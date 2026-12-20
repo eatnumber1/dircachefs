@@ -153,6 +153,27 @@ def add_one_copy(root, changed=None):
         write(root, path, text)
 
 
+def limits_row(label, name, longest, build="plain"):
+    """A row of GUEST_LIMITS: nine runs, a median of 4 s."""
+    return '    "%s": ("%s", 9, 4.0, %s, "2026-12-19", "%s"),' % (
+        label, name, longest, build)
+
+
+def write_guest_limits(root, limits=None, unmeasured=None, listed=None):
+    """test/qemu/guest_limits.bzl and its list, a clean pair by default:
+    `limits` the rows of GUEST_LIMITS, `unmeasured` those of UNMEASURED,
+    `listed` the rows of the text list."""
+    limits = [limits_row("//a:fast_test", "short", 10.0)] \
+        if limits is None else limits
+    unmeasured = ['    "//a:new_test",'] if unmeasured is None else unmeasured
+    listed = ["//a:new_test"] if listed is None else listed
+    write(root, "test/qemu/guest_limits.bzl",
+          "GUEST_LIMITS = {\n" + "".join(r + "\n" for r in limits) + "}\n"
+          "UNMEASURED = [\n" + "".join(r + "\n" for r in unmeasured) + "]\n")
+    write(root, "test/qemu/guest_limits_unmeasured.txt",
+          "# known\n# shrink-only: lines\n" + "".join(r + "\n" for r in listed))
+
+
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write_ltp_overlay(root, ltp_good_build(), ltp_good_readme())
@@ -180,6 +201,7 @@ def good_tree(root):
     write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
     for fstype in ("ext4", "xfs", "btrfs"):
         write(root, "test/qemu/guest/xfstests.%s.slow" % fstype, "# empty\n")
+    write_guest_limits(root)
     write(root, "test/qemu/guest/lib.sh",
           'disabled() { :; }\n'
           '# a comment about sleep 5 is not a sleep\n'
@@ -317,6 +339,83 @@ class SlowShardsTest(unittest.TestCase):
         self.assertEqual(1, len(problems))
         for field in ("xfs", "4", "3", "fix:"):
             self.assertIn(field, problems[0])
+
+
+class GuestLimitsTest(unittest.TestCase):
+    """guest_limit_table: GUEST_LIMITS, UNMEASURED and the text list that
+    only shrinks agree, and a class is at least twice the longest run."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = directory.name
+
+    def problems(self, **kwargs):
+        write_guest_limits(self.root, **kwargs)
+        return repo_shape.guest_limit_table(self.root)
+
+    def test_a_consistent_table_is_clean(self):
+        self.assertEqual([], self.problems())
+
+    def test_a_label_in_unmeasured_and_not_in_the_list_is_reported(self):
+        found = self.problems(listed=[])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("//a:new_test", found[0])
+        self.assertIn("fix:", found[0])
+
+    def test_a_listed_label_that_unmeasured_lacks_is_reported(self):
+        found = self.problems(listed=["//a:new_test", "//a:gone_test"])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("//a:gone_test", found[0])
+
+    def test_a_label_in_both_tables_is_reported(self):
+        found = self.problems(
+            unmeasured=['    "//a:new_test",', '    "//a:fast_test",'],
+            listed=["//a:new_test", "//a:fast_test"])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("//a:fast_test", found[0])
+
+    def test_a_class_under_twice_the_longest_run_is_reported(self):
+        # short: the guest has 45 s, and 2 x 30 s is 60 s.
+        found = self.problems(
+            limits=[limits_row("//a:slow_test", "short", 30.0)])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("//a:slow_test", found[0])
+        self.assertIn("30", found[0])
+
+    def test_a_uml_test_has_bazels_whole_limit(self):
+        # 2 x 50 s is 100 s: short's 60 s is under it; moderate's 300 s not.
+        row = limits_row("//a:t_uml", "moderate", 50.0, "asan")
+        self.assertEqual([], self.problems(limits=[row]))
+        found = self.problems(limits=[row.replace("moderate", "short")])
+        self.assertEqual(1, len(found), found)
+
+    def test_a_build_that_is_none_of_the_four_is_reported(self):
+        found = self.problems(
+            limits=[limits_row("//a:x_test", "short", 3.0, "tsan")])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("tsan", found[0])
+
+    def test_a_row_the_form_does_not_match_is_a_finding(self):
+        good = limits_row("//a:x_test", "short", 3.0)
+        five = ('    "//a:x_test": ("short", 5, 3.0, 40.0, "2026-12-20"),')
+        for what, row in (
+                ("a five-field row", five),
+                ("a trailing comment", good + "  # slower on Monday"),
+                ("a reformatted row", good.replace('": (', '":(')),
+                ("a row on two lines", good.replace(", 9,", ",\n        9,"))):
+            with self.subTest(what=what):
+                found = self.problems(limits=[row])
+                self.assertTrue(found, what)
+                self.assertIn("//a:x_test", found[0])
+                self.assertIn("not of the form", found[0])
+                self.assertIn("fix:", found[0])
+
+    def test_an_unknown_class_is_reported(self):
+        found = self.problems(
+            limits=[limits_row("//a:x_test", "forever", 3.0)])
+        self.assertEqual(1, len(found), found)
+        self.assertIn("forever", found[0])
 
 
 def ltp_good_build():
@@ -2952,7 +3051,7 @@ class TestTierTest(unittest.TestCase):
             "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
 
     def test_a_guest_test_declares_a_size_and_no_timeout(self):
-        # Every guest test has the one limit its macro sets.
+        # Every guest test has the class its macro takes from guest_limits.bzl.
         for macro in sorted(repo_shape.GUEST_TEST_MACROS):
             with self.subTest(macro=macro):
                 self.assertEqual([], self.tier_problems({
@@ -3024,7 +3123,7 @@ class TestTierTest(unittest.TestCase):
 
     def test_a_macro_around_a_guest_test_is_judged_by_its_size(self):
         # xfstests_test: it forwards keywords to qemu_test with a literal
-        # size, and the one limit is qemu_test's.
+        # size, and the class is qemu_test's.
         self.assertEqual([], self.tier_problems({
             "test/qemu/x.bzl": (
                 "def x_test(name, **kwargs):\n"
@@ -4936,6 +5035,7 @@ def write_one_rule(root):
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
+    "guest_limit_table": lambda root: write_guest_limits(root, listed=[]),
     "repository_rules_reproducible": lambda root: write(
         root, "x/r.bzl", "r = repository_rule(implementation = f)\n"),
     "fail_takes_refusals": lambda root: write(

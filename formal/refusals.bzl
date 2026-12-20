@@ -29,8 +29,8 @@ def tla_trace_timeout_refusal(name, has_timeout):
     if has_timeout:
         return refusal(
             "tla_trace_test(%s): timeout is not a test's to set" % name,
-            "delete the timeout attribute: every guest test has the one " +
-            "limit, \"eternal\"",
+            "delete the timeout attribute: its class is the entry of the " +
+            "test's label in GUEST_LIMITS, test/qemu/guest_limits.bzl",
             "test/qemu/README.md, \"Guest timeout\"",
         )
     return None

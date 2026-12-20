@@ -89,9 +89,49 @@ def mem_refusal(mem, asan_mem):
         )
     return None
 
-# russ, 2026-12-11: "One generous limit". A limit guards against a hang and
-# tests no correctness, so no test sets its own.
-ONE_LIMIT = "eternal"
+# russ, 2026-12-19, shown seven days of measurements: "Limit class, sizes
+# kept": each test's `size` (its tier) stays, and its `timeout` class comes
+# from its measurement, twice its worst passing run
+# (test/qemu/guest_limits.bzl). This replaces his 2026-12-11 "One generous
+# limit" (every guest test "eternal", no test sets its own): a test still
+# sets none, the table does.
+def guest_limit_refusal(label, limits, unmeasured):
+    """Why the table has no usable class for `label`, or None.
+
+    Args:
+        label: the test's label, "//package:name".
+        limits: the measured table (GUEST_LIMITS, a dict by label).
+        unmeasured: the unmeasured list (UNMEASURED).
+
+    Returns:
+        The refusal message, or None for a label in exactly one of them.
+    """
+    measured = label in limits
+    unmeasured = label in unmeasured
+    if measured and unmeasured:
+        return refusal(
+            "%s is in GUEST_LIMITS and in UNMEASURED" % label,
+            "delete it from UNMEASURED and " +
+            "test/qemu/guest_limits_unmeasured.txt (a test with a " +
+            "measured class has left the list)",
+            "test/qemu/README.md, \"Guest timeout\"",
+        )
+    if not measured and not unmeasured:
+        return refusal(
+            "%s has no timeout class" % label,
+            "add the label to GUEST_LIMITS in test/qemu/guest_limits.bzl " +
+            "as one line of six fields, (class, runs, median s, max s, " +
+            "date, build), e.g. \"//x:t\": (\"short\", 5, 3.0, 12.0, " +
+            "\"2026-12-20\", \"plain\"), where max is the longest passing " +
+            "run over the builds, build is the one that gave it (plain, " +
+            "asan, ubsan or coverage) and the class is the smallest whose " +
+            "guest limit is twice the max, or, for a test with no " +
+            "measurement yet, to UNMEASURED there and to " +
+            "test/qemu/guest_limits_unmeasured.txt (class eternal; a " +
+            "growth of that list needs a Grows: trailer)",
+            "test/qemu/README.md, \"Guest timeout\"",
+        )
+    return None
 
 def qemu_test_refusal(
         name,
@@ -134,8 +174,8 @@ def qemu_test_refusal(
     if timeout != None:
         return refusal(
             prefix + "timeout is not a test's to set",
-            "delete the timeout attribute: every guest test has the one " +
-            "limit, \"eternal\"",
+            "delete the timeout attribute: its class is the entry of the " +
+            "test's label in GUEST_LIMITS, test/qemu/guest_limits.bzl",
             "test/qemu/README.md, \"Guest timeout\"",
         )
     if kernel_failure not in (None, "expected"):
@@ -220,8 +260,8 @@ def qemu_test_matrix_refusal(name, disks, size, other_size, timeout):
     if timeout != None:
         return refusal(
             prefix + "timeout is not a test's to set",
-            "delete the timeout attribute: every guest test has the one " +
-            "limit, \"eternal\"",
+            "delete the timeout attribute: its class is the entry of the " +
+            "test's label in GUEST_LIMITS, test/qemu/guest_limits.bzl",
             "test/qemu/README.md, \"Guest timeout\"",
         )
     return None
@@ -814,8 +854,8 @@ def qemu_cc_test_refusal(name, size, timeout):
     if timeout != None:
         return refusal(
             "qemu_cc_test(%s): timeout is not a test's to set" % name,
-            "delete the timeout attribute: every guest test has the one " +
-            "limit, \"eternal\"",
+            "delete the timeout attribute: its class is the entry of the " +
+            "test's label in GUEST_LIMITS, test/qemu/guest_limits.bzl",
             "test/qemu/README.md, \"Guest timeout\"",
         )
     return None

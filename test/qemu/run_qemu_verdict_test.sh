@@ -148,8 +148,8 @@ for fields in "peak_shmem=500000" "peak_shmem=500000 peak_ramdisks=400000 peak_s
 done
 echo "PASS: tmpfs near its cap warns, and the RAM disks' tmpfs is not counted"
 
-# The guest's QEMU timeout (e2e mode) follows Bazel's TEST_TIMEOUT less 60 s
-# for teardown and log collection (half of it when that is less than 60 s); an
+# The guest's QEMU timeout (e2e mode) follows Bazel's TEST_TIMEOUT less the
+# smaller of 60 s and a quarter of it, for teardown and log collection; an
 # explicit TIMEOUT wins. The defaults without it, which are the accelerator's,
 # and a unit test's timeouts are in run_qemu_verdict_cc_test. The fake qemu ignores it: the line
 # run-qemu.sh prints says what it would have used.
@@ -320,8 +320,8 @@ echo "PASS: --expect-kernel-failure is refused for unit tests"
 [ "$(guest_timeout TEST_TIMEOUT=900)" = 840 ] || fail "TEST_TIMEOUT=900 did not give 840 s: $(cat "$WORK/stdout")"
 [ "$(guest_timeout TEST_TIMEOUT=3600)" = 3540 ] || fail "TEST_TIMEOUT=3600 did not give 3540 s"
 [ "$(guest_timeout TEST_TIMEOUT=900 TIMEOUT=77)" = 77 ] || fail "TIMEOUT=77 did not win"
-[ "$(guest_timeout TEST_TIMEOUT=60)" = 30 ] || fail "a TEST_TIMEOUT of 60 s did not give half of it"
-echo "PASS: the guest timeout follows TEST_TIMEOUT less 60 s, and TIMEOUT wins"
+[ "$(guest_timeout TEST_TIMEOUT=60)" = 45 ] || fail "a TEST_TIMEOUT of 60 s did not give 45 s"
+echo "PASS: the guest timeout is TEST_TIMEOUT less its margin; TIMEOUT wins"
 # --- --kill-on (step 11.2): a real power cut. The host reads the guest's console,
 # kills QEMU at the marker line and gives boot 1 no verdict of its own, so
 # every way for that boot to have gone wrong must still fail it: no marker, a
