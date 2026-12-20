@@ -96,7 +96,11 @@ if ! "$TESTUTIL" quiet-writeback || ! start_daemon "$LOG1"; then
 	fail cold-mount "daemon did not start"
 	exit 1
 fi
-MOUNTED=1
+# (start_daemon set MOUNTED.) The start's own requests have ended, their work
+# after the reply included (testutil barrier): else it lands in the cold
+# lookup's window whenever the daemon gets to it, as the 6 statements and a
+# transaction over the budget did.
+wait_ok barrier "$STRACE_COUNTERS" "$MNT" -- "$DAEMON_PID"
 # Observed, in design.md's order: the directory is opened and its mount id
 # read, getdents64 until the empty read, then for the one child openat
 # O_PATH, statx, name_to_handle_at, the generation (FS_IOC_GETVERSION wants

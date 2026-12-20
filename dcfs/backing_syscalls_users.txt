@@ -89,8 +89,6 @@
 //dcfs:syslog_sink_test_bin
 //test/qemu:setid_diff_lib_zero
 //test/qemu:source_clone
-# daemon_costs (the clone-of-SOURCE plan's S5c): its barrier opens the dcfs mount (openat) and fstatfs's it
-//test/qemu:daemon_costs
 # F1540: the late-accept test sizes its guest image (BackingFtruncate)
 //test/qemu:combined_link_accept_test
 # F1540: the two-disk test sizes its guest memory and images (BackingFtruncate)

@@ -296,6 +296,14 @@
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
  *       guest/request_counts.sh and guest/strace_lib.sh.
+ *   testutil barrier <file> <dir> [-- <pid>...]
+ *       Waits, as waitcount does, until the dcfs daemon of the mount <dir>
+ *       has ended every request sent to it before this call, the work after
+ *       each reply included: it reads ended.STATFS of <file>, statfs(2)s
+ *       <dir> (which the kernel never answers from a cache) and waits for
+ *       ended.STATFS to be one more. The daemon is single-threaded and
+ *       counts in request order. Used by guest/syscall_traces.sh and
+ *       test/qemu/guest/daemon_costs.cc.
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
  *       open, until killed: on a dcfs mount the kernel then keeps the
@@ -3077,6 +3085,7 @@ int main(int argc, char *argv[]) {
   if (strcmp(argv[1], "count") == 0) return cmd_count(argv + 2, argc - 2);
   if (strcmp(argv[1], "waithandles") == 0)
     return cmd_waithandles(argv + 2, argc - 2);
+  if (strcmp(argv[1], "barrier") == 0) return cmd_barrier(argv + 2, argc - 2);
   if (argc == 3 && strcmp(argv[1], "fsync") == 0) return cmd_fsync(argv[2]);
   if (argc == 3 && strcmp(argv[1], "syncfs") == 0) return cmd_syncfs(argv[2]);
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)

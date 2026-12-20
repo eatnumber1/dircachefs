@@ -3387,11 +3387,9 @@ cc_library(
     testonly = 1,
     srcs = ["guest/daemon_costs.cc"],
     hdrs = ["guest/daemon_costs.h"],
-    # Its users carry //tools:testutil as data: waitcount waits on the
-    # counters file.
+    # Its users carry //tools:testutil as data: testutil barrier sends the
+    # STATFS and waits on the counters file.
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/functional:function_ref",

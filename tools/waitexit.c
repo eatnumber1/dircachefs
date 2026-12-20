@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/pidfd.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 
 #include "tools/testutil.h"
@@ -237,6 +238,42 @@ int cmd_waithandles(char *const args[], int count) {
   memcpy(wait_args + head + 1, args + head,
          (size_t)(count - head) * sizeof(*wait_args));
   rc = cmd_waitcount(wait_args, count + 1);
+  free(wait_args);
+  return rc;
+}
+
+/* barrier: waits until the daemon of the dcfs mount DIR has ended every
+ * request it was sent before this call, the work after each reply included.
+ * The checking daemon is single-threaded and writes its counters after each
+ * request in request order, and the kernel never answers a STATFS from a
+ * cache: so the barrier reads ended.STATFS, sends a STATFS of DIR, and waits
+ * until ended.STATFS is one more. The processes after "--" are waitcount's. */
+int cmd_barrier(char *const args[], int count) {
+  static char contents[1 << 20];
+  char pred[64];
+  char **wait_args;
+  struct statfs fs;
+  int rc;
+
+  if (count < 2 || (count > 2 && strcmp(args[2], "--") != 0)) {
+    fprintf(stderr, "testutil barrier: usage: barrier FILE DIR [-- PID...]\n");
+    return 2;
+  }
+  read_counters(args[0], contents, sizeof(contents));
+  snprintf(pred, sizeof(pred), "ended.STATFS>=%lld",
+           counter_value(contents, "ended.STATFS") + 1);
+  if (statfs(args[1], &fs) == -1) {
+    fprintf(stderr, "testutil barrier: statfs %s: %s\n", args[1],
+            strerror(errno));
+    return 1;
+  }
+  wait_args = calloc((size_t)count, sizeof(*wait_args));
+  if (wait_args == NULL) return 2;
+  wait_args[0] = args[0];
+  wait_args[1] = pred;
+  /* "--" and the pids, as they came. */
+  memcpy(wait_args + 2, args + 2, (size_t)(count - 2) * sizeof(*wait_args));
+  rc = cmd_waitcount(wait_args, count);
   free(wait_args);
   return rc;
 }

@@ -40,6 +40,7 @@
 extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int cmd_count(char *const args[], int count);
 extern "C" int cmd_waithandles(char *const args[], int count);
+extern "C" int cmd_barrier(char *const args[], int count);
 extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
@@ -560,6 +561,45 @@ TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
       "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 1\n");
   EXPECT_EQ(w.Exit(), 0);
+}
+
+// barrier: the daemon's STATFS of the mount (here any directory) is the last
+// request it has ended.
+TEST_F(WaithandlesTest, BarrierWaitsForOneMoreEndedStatfs) {
+  Write("ended.STATFS 4\nrequest.LOOKUP 9\n");
+  Waiter w({file_, dir_}, cmd_barrier);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("ended.STATFS 4\nrequest.LOOKUP 10\n");
+  EXPECT_TRUE(w.Running());
+  Write("ended.STATFS 5\nrequest.LOOKUP 10\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, BarrierFailsWhenTheWatchedPidEndsFirst) {
+  Write("ended.STATFS 4\n");
+  auto daemon = StartHolder();
+  Waiter w({file_, dir_, "--", daemon->Pid()}, cmd_barrier);
+  w.AwaitWaitingLine();
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_EQ(daemon->Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, BarrierWithoutADirectoryExitsTwo) {
+  Waiter w({file_}, cmd_barrier);
+  EXPECT_EQ(w.Exit(), 2);
+}
+
+TEST_F(WaithandlesTest, BarrierWhoseStatfsFailsExitsOne) {
+  Write("ended.STATFS 4\n");
+  Waiter w({file_, dir_ + "/none"}, cmd_barrier);
+  EXPECT_EQ(w.Exit(), 1);
+}
+
+TEST_F(WaithandlesTest, BarrierWithAThirdWordOtherThanPidsExitsTwo) {
+  Waiter w({file_, dir_, "x"}, cmd_barrier);
+  EXPECT_EQ(w.Exit(), 2);
 }
 
 TEST_F(WaithandlesTest, WatchedPidEndingBeforeTheHandlesSettleFails) {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/daemon_costs.h"
 
-#include <fcntl.h>
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers)
 #include <stdlib.h>
@@ -21,8 +20,6 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_syscalls.h"
-#include "dcfs/fd.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 
@@ -31,36 +28,13 @@ namespace {
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
 
-// The value of `key` in the counters file `text`; NotFound if it has none.
-absl::StatusOr<uint64_t> Counter(std::string_view text, std::string_view key) {
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    std::pair<std::string_view, std::string_view> kv =
-        absl::StrSplit(line, ' ');
-    uint64_t value = 0;
-    if (kv.first == key && absl::SimpleAtoi(kv.second, &value)) return value;
-  }
-  return absl::NotFoundError(absl::StrCat("no counter ", key));
-}
-
 // Waits, with no timer, until every request the daemon has been sent has been
-// counted: the checking daemon is single-threaded and writes its counters
-// after each request, in request order, and a STATFS (which the kernel never
-// answers from a cache) is the last one (kernel_facts_fuse_test.cc does the
-// same).
+// counted and ended (testutil barrier: a STATFS, which the kernel never
+// answers from a cache and the single-threaded checking daemon ends in
+// request order; guest/syscall_traces.sh calls the same subcommand).
 absl::Status Barrier(const DaemonCounters &daemon) {
-  uint64_t done = 0;
-  // No file yet: the daemon has ended no request, so no STATFS.
-  if (absl::StatusOr<std::string> text = ReadFileToString(daemon.counters);
-      text.ok()) {
-    done = Counter(*text, "ended.STATFS").value_or(0);
-  }
-  ASSIGN_OR_RETURN(
-      FileDescriptor root,
-      BackingOpenat(DirFd::Cwd(), daemon.mount, O_PATH | O_DIRECTORY));
-  RETURN_IF_ERROR(BackingFstatfs(root).status());
-  return RunCommand({std::string(kTestutil), "waitcount", daemon.counters,
-                     absl::StrCat("ended.STATFS>=", done + 1), "--",
-                     absl::StrCat(daemon.pid)});
+  return RunCommand({std::string(kTestutil), "barrier", daemon.counters,
+                     daemon.mount, "--", absl::StrCat(daemon.pid)});
 }
 
 // The daemon's costs so far, after a barrier.
