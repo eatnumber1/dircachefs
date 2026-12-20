@@ -165,6 +165,9 @@ poll
 open_tree
 mount_setattr
 move_mount
+fsopen
+fsconfig
+fsmount
 socketpair
 sendmsg
 recvmsg

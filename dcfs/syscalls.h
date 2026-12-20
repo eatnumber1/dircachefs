@@ -167,6 +167,19 @@ absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
                         DirFd to_dirfd, std::string_view to_path,
                         unsigned int flags);
 
+// fsopen(2): a filesystem context for the filesystem type `fsname`.
+// FSOPEN_CLOEXEC is unconditionally added. fsconfig(2) with a command that
+// takes no key, value or aux (FSCONFIG_CMD_CREATE makes the context's
+// superblock). fsmount(2): a detached mount of the context's superblock,
+// with the MOUNT_ATTR_* `attr_flags`; FSMOUNT_CLOEXEC is unconditionally
+// added. The daemon mounts fusectl for itself with these (MountFusectl).
+absl::StatusOr<FileDescriptor> fsopen(std::string_view fsname,
+                                      unsigned int flags);
+absl::Status fsconfig(const FileDescriptor &fs_fd, unsigned int cmd);
+absl::StatusOr<FileDescriptor> fsmount(const FileDescriptor &fs_fd,
+                                       unsigned int flags,
+                                       unsigned int attr_flags);
+
 // mkdtemp(3): creates the directory and returns its name; `pattern` ends in
 // XXXXXX. mkstemp(3): creates and opens the file, and `pattern` (ending in
 // XXXXXX) becomes its name. O_CLOEXEC is added to the file.

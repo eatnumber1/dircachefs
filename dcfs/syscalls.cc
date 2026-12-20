@@ -278,6 +278,36 @@ absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
   return absl::OkStatus();
 }
 
+absl::StatusOr<FileDescriptor> fsopen(std::string_view fsname,
+                                      unsigned int flags) {
+  int new_fd = ::fsopen(std::string(fsname).c_str(), flags | FSOPEN_CLOEXEC);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("fsopen(", EscapeBytes(fsname), ")"));
+  }
+  return FdAccess::Wrap(new_fd);
+}
+
+absl::Status fsconfig(const FileDescriptor &fs_fd, unsigned int cmd) {
+  if (::fsconfig(FdAccess::Get(fs_fd), cmd, nullptr, nullptr, 0) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("fsconfig(", FdAccess::Get(fs_fd), ", ", cmd, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> fsmount(const FileDescriptor &fs_fd,
+                                       unsigned int flags,
+                                       unsigned int attr_flags) {
+  int new_fd =
+      ::fsmount(FdAccess::Get(fs_fd), flags | FSMOUNT_CLOEXEC, attr_flags);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fsmount(", FdAccess::Get(fs_fd),
+                                             ", ", attr_flags, ")"));
+  }
+  return FdAccess::Wrap(new_fd);
+}
+
 absl::StatusOr<std::string> mkdtemp(std::string_view pattern) {
   std::string name(pattern);
   if (::mkdtemp(name.data()) == nullptr) {

@@ -831,6 +831,57 @@ TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
               IsOk());
 }
 
+// fsopen, fsconfig(FSCONFIG_CMD_CREATE) and fsmount make a detached mount of
+// a new superblock: its descriptor reads the filesystem, both descriptors
+// are close-on-exec, and nothing is mounted at any path (the mount is in no
+// namespace's table: fs/namespace.c:SYSCALL_DEFINE3(fsmount) makes it in an
+// anonymous namespace, Linux v7.3-rc7).
+TEST(SyscallsMountTest, FsopenFsconfigFsmountMakeADetachedMount) {
+  ASSERT_OK_AND_ASSIGN(std::string before,
+                       ReadFileToString("/proc/self/mountinfo"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor context, syscalls::fsopen("tmpfs", 0));
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(context), IsOkAndHolds(FD_CLOEXEC));
+  ASSERT_THAT(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount,
+      syscalls::fsmount(context, 0, MOUNT_ATTR_RDONLY | MOUNT_ATTR_NOEXEC));
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(mount), IsOkAndHolds(FD_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(mount));
+  // include/uapi/linux/magic.h:TMPFS_MAGIC.
+  constexpr int64_t kTmpfsMagic = 0x01021994;
+  EXPECT_EQ(fs.f_type, kTmpfsMagic);
+  // MOUNT_ATTR_RDONLY is the mount's ST_RDONLY (fs/statfs.c:flags_by_mnt).
+  EXPECT_NE(fs.f_flags & ST_RDONLY, 0);
+  EXPECT_THAT(ReadFileToString("/proc/self/mountinfo"), IsOkAndHolds(before));
+}
+
+// Each call's failure is its errno, naming the call: an unknown filesystem
+// type is ENODEV (fs/filesystems.c:get_fs_type, via fs/fsopen.c:fsopen); a
+// descriptor that is no filesystem context is EINVAL to fsconfig and to
+// fsmount, and so is a context with no superblock yet to fsmount
+// (fs/namespace.c:SYSCALL_DEFINE3(fsmount) tests fc->root; Linux v7.3-rc7).
+TEST(SyscallsMountTest,
+     FsopenFsconfigFsmountFailuresAreTheirErrnoNamingTheCall) {
+  absl::StatusOr<FileDescriptor> unknown =
+      syscalls::fsopen("no such filesystem", 0);
+  EXPECT_EQ(StatusToErrno(unknown.status()), ENODEV);
+  EXPECT_THAT(unknown, StatusIs(::testing::_, ::testing::HasSubstr("fsopen(")));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(DirFd::Cwd(), "/", O_RDONLY));
+  absl::Status config = syscalls::fsconfig(dir, FSCONFIG_CMD_CREATE);
+  EXPECT_EQ(StatusToErrno(config), EINVAL);
+  EXPECT_THAT(config,
+              StatusIs(::testing::_, ::testing::HasSubstr("fsconfig(")));
+  EXPECT_EQ(StatusToErrno(syscalls::fsmount(dir, 0, 0).status()), EINVAL);
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor context, syscalls::fsopen("tmpfs", 0));
+  absl::StatusOr<FileDescriptor> uncreated = syscalls::fsmount(context, 0, 0);
+  EXPECT_EQ(StatusToErrno(uncreated.status()), EINVAL);
+  EXPECT_THAT(uncreated,
+              StatusIs(::testing::_, ::testing::HasSubstr("fsmount(")));
+}
+
 // A detached clone moved onto a directory is mounted there: the directory
 // then has the clone's mount id.
 TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
