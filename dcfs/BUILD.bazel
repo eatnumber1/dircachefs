@@ -901,7 +901,10 @@ cc_library(
     name = "fuse_wire",
     hdrs = ["fuse_wire.h"],
     srcs = ["fuse_wire.cc"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     deps = [
       ":status",
       ":linux_uapi_fuse",

@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A FUSE server of the test's own on /dev/fuse (no libfuse, no dcfs), for the
+// guest tests that pin what the kernel sends: it serves a small tree, answers
+// each request so that the syscall of the test returns, and keeps every
+// message it reads, which //dcfs:fuse_wire then decodes. The golden request
+// bytes of docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4, are
+// the kernel's own, never typed. Every wait is for an event, never a time.
+#ifndef TEST_QEMU_GUEST_RAW_FUSE_H_
+#define TEST_QEMU_GUEST_RAW_FUSE_H_
+
+#include <fcntl.h>
+#include <linux/fuse.h>
+#include <sys/poll.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <future>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "absl/container/fixed_array.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+
+// chosen: the nodes the server has from the start, and the first node id of
+// the ones it makes.
+inline constexpr uint64_t kRoot = FUSE_ROOT_ID;
+inline constexpr uint64_t kFile = 2;
+inline constexpr uint64_t kOtherFile = 3;
+inline constexpr uint64_t kDir = 4;
+inline constexpr uint64_t kLink = 5;
+inline constexpr uint64_t kFirstMade = 10;
+inline constexpr uint64_t kFileSize = 8192;
+inline constexpr std::string_view kLinkTarget = "t";
+// A file's handle is this plus its node id, a directory's the next, a created
+// file's the one after, so that a request's fh says which node it opened.
+inline constexpr uint64_t kFileHandle = 1000;
+inline constexpr uint64_t kDirHandle = 2000;
+inline constexpr uint64_t kCreatedHandle = 3000;
+// The largest WRITE the server takes, and so (with the headers) the size of
+// the buffer it reads with (fs/fuse/dev.c:fuse_dev_do_read).
+inline constexpr uint32_t kMaxWrite = uint32_t{128} * 1024;
+inline constexpr size_t kReadBuffer = size_t{256} * 1024;
+inline constexpr uint32_t kPage = 4096;
+inline constexpr std::string_view kXattrValue = "v";
+inline constexpr std::string_view kXattrList = std::string_view("user.k\0", 7);
+// The permission bits (S_IRWXUGO | S_ISUID | S_ISGID | S_ISVTX) and the modes
+// the server's nodes have.
+inline constexpr mode_t kPermissionBits = 07777;
+inline constexpr mode_t kDirMode = 0755;
+inline constexpr mode_t kFileMode = 0644;
+inline constexpr mode_t kLinkMode = 0777;
+// The inode numbers of the directory entries the server lists.
+inline constexpr uint64_t kFirstEntryIno = 100;
+
+inline struct stat StatOf(uint64_t ino, mode_t mode, uint64_t size) {
+  struct stat st = {};
+  st.st_ino = ino;
+  st.st_mode = mode;
+  st.st_nlink = S_ISDIR(mode) ? 2 : 1;
+  st.st_size = static_cast<off_t>(size);
+  st.st_blksize = kPage;
+  return st;
+}
+
+struct Node {
+  struct stat st = {};
+  std::string target;
+};
+
+// A FUSE server of a small tree on a mount of its own. It answers what the
+// kernel asks (a fixed tree, and the objects the tests make in it), and
+// keeps each message it read.
+class RawFuse {
+ public:
+  struct Options {
+    // FUSE_DO_READDIRPLUS: READDIRPLUS for every directory read.
+    bool readdirplus = false;
+  };
+
+  static absl::StatusOr<std::unique_ptr<RawFuse>> Mount(std::string_view name,
+                                                        Options options) {
+    std::string mountpoint = absl::StrCat(TestTmp(), "/", name);
+    std::string source(name);
+    RETURN_IF_ERROR(Mkdir(mountpoint));
+    // Not blocking: a poll that saw the device readable does not promise a
+    // message (a killed caller's request leaves it).
+    ASSIGN_OR_RETURN(
+        FileDescriptor device,
+        BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR | O_NONBLOCK));
+    std::string data = FuseMountData(device);
+    RETURN_IF_ERROR(
+        BackingMount(source.c_str(), mountpoint, "fuse", 0, data.c_str()));
+    return std::unique_ptr<RawFuse>(
+        new RawFuse(std::move(mountpoint), std::move(device), options));
+  }
+
+  RawFuse(const RawFuse &) = delete;
+  RawFuse &operator=(const RawFuse &) = delete;
+  RawFuse(RawFuse &&) = delete;
+  RawFuse &operator=(RawFuse &&) = delete;
+
+  ~RawFuse() {
+    if (!unmounted_) EXPECT_THAT(Unmount(), ::absl_testing::IsOk());
+  }
+
+  const std::string &mountpoint() const { return mountpoint_; }
+  std::string In(std::string_view name) const {
+    return absl::StrCat(mountpoint_, "/", name);
+  }
+  const FileDescriptor &device() const { return device_; }
+
+  // The id of the thread the last Serve ran its action on: the pid the
+  // action's requests carry.
+  pid_t caller_thread() const { return caller_thread_; }
+
+  // Unmounts, answering what the kernel sends meanwhile.
+  absl::Status Unmount() {
+    unmounted_ = true;
+    return Serve([this] { return BackingUmount2(mountpoint_, 0); });
+  }
+
+  // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
+  // that does not know it (the kernel then asks with COPY_FILE_RANGE).
+  void RefuseWideCopyOnce() { refuse_wide_copy_ = true; }
+
+  // Runs `action` (a Status or StatusOr result) on a thread of its own and
+  // answers the requests it makes until it returns; its result. With
+  // `read_after`, the device is not read until `action` has returned: for an
+  // action that only queues requests the server must not read one by one (a
+  // FORGET).
+  template <typename Action>
+  std::invoke_result_t<Action &> Serve(Action action, bool read_after = false) {
+    using Result = std::invoke_result_t<Action &>;
+    ASSIGN_OR_RETURN(FileDescriptor done, syscalls::eventfd(0));
+    std::promise<pid_t> started;
+    std::future<pid_t> thread = started.get_future();
+    std::future<Result> result =
+        std::async(std::launch::async, [&]() -> Result {
+          started.set_value(syscalls::gettid());
+          Result outcome = action();
+          EXPECT_THAT(syscalls::eventfd_write(done, 1), ::absl_testing::IsOk());
+          return outcome;
+        });
+    bool reading = !read_after;
+    while (true) {
+      // An entry with no descriptor is ignored: the device is not polled
+      // before the action has returned, if the server reads after.
+      syscalls::PollEntry fds[] = {
+          reading ? syscalls::PollEntry{.fd = device_, .events = POLLIN}
+                  : syscalls::PollEntry{},
+          {.fd = done, .events = POLLIN}};
+      absl::StatusOr<int> polled =
+          syscalls::poll(fds, absl::InfiniteDuration());
+      if (!polled.ok()) {
+        ADD_FAILURE() << polled.status();
+        break;
+      }
+      bool device_ready = fds[0].revents != 0;
+      bool action_done = fds[1].revents != 0;
+      if (!reading && action_done) {
+        reading = true;
+        continue;
+      }
+      if (device_ready) {
+        if (!ReadAndAnswer()) break;
+        continue;
+      }
+      if (action_done) break;
+    }
+    caller_thread_ = thread.get();
+    return result.get();
+  }
+
+  // Reads one message, waiting for it: poll, then a read that may find none
+  // (a request that left the device meanwhile). Empty once the connection is
+  // aborted.
+  std::optional<std::string> Next() {
+    while (true) {
+      auto ready = syscalls::poll(device_, POLLIN, -1);
+      if (!ready.ok()) {
+        ADD_FAILURE() << ready.status();
+        return std::nullopt;
+      }
+      absl::FixedArray<char> buffer(kReadBuffer);
+      absl::StatusOr<size_t> n =
+          BackingRead(device_, buffer.data(), buffer.size());
+      if (n.ok()) return std::string(buffer.data(), *n);
+      if (StatusToErrno(n.status()) == ENODEV) return std::nullopt;
+      if (StatusToErrno(n.status()) != EAGAIN) {
+        ADD_FAILURE() << n.status();
+        return std::nullopt;
+      }
+    }
+  }
+
+  // Keeps `message` as read, and answers it as Serve does.
+  void Take(std::string message) {
+    log_.push_back(std::move(message));
+    Answer(log_.back());
+  }
+
+  // How many messages have been read: a mark for Decoded(from).
+  size_t LogSize() const { return log_.size(); }
+
+  // The messages read from the `from`th on, decoded; from 0 on, INIT is
+  // first. They point into the log.
+  std::vector<DecodedRequest> Decoded(size_t from = 0) const {
+    std::vector<DecodedRequest> all;
+    SessionState state =
+        from == 0 ? SessionState::kAwaitingInit : SessionState::kInitialized;
+    for (size_t i = from; i < log_.size(); ++i) {
+      const std::string &message = log_[i];
+      absl::StatusOr<DecodedRequest> decoded =
+          DecodeDeviceMessage(std::span(message.data(), message.size()), state);
+      if (!decoded.ok()) {
+        ADD_FAILURE() << decoded.status();
+        continue;
+      }
+      all.push_back(*decoded);
+      state = SessionState::kInitialized;
+    }
+    return all;
+  }
+
+  // The reply of `unique` with `body`, or its error.
+  void Send(uint64_t unique, std::string_view body) {
+    WireBytes<kFuseOutHeaderSize> header =
+        EncodeReplyHeader(unique, static_cast<uint32_t>(body.size()));
+    std::string bytes(header.data(), header.size());
+    bytes.append(body);
+    Write(bytes);
+  }
+  template <size_t kSize>
+  void Send(uint64_t unique, const WireBytes<kSize> &body) {
+    Send(unique, std::string_view(body.data(), body.size()));
+  }
+  // The reply of a STATFS.
+  void SendStatfs(uint64_t unique) {
+    struct statvfs stats = {};
+    stats.f_bsize = kPage;
+    Send(unique, EncodeStatfs(stats));
+  }
+  void Fail(uint64_t unique, int errnum) {
+    absl::StatusOr<ReplyError> error = ReplyError::FromErrno(errnum);
+    if (!error.ok()) {
+      ADD_FAILURE() << error.status();
+      return;
+    }
+    WireBytes<kFuseOutHeaderSize> header = EncodeErrorReply(unique, *error);
+    Write(std::string(header.data(), header.size()));
+  }
+  void Write(const std::string &bytes) {
+    absl::StatusOr<size_t> written =
+        BackingWrite(device_, bytes.data(), bytes.size());
+    // ENOENT: the request was interrupted or aborted meanwhile.
+    if (!written.ok() && StatusToErrno(written.status()) != ENOENT) {
+      ADD_FAILURE() << "reply failed: " << written.status();
+    }
+  }
+
+ private:
+  RawFuse(std::string mountpoint, FileDescriptor device, Options options)
+      : mountpoint_(std::move(mountpoint)),
+        device_(std::move(device)),
+        options_(options) {
+    nodes_[kRoot] = {.st = StatOf(kRoot, S_IFDIR | kDirMode, 0)};
+    nodes_[kFile] = {.st = StatOf(kFile, S_IFREG | kFileMode, kFileSize)};
+    nodes_[kOtherFile] = {
+        .st = StatOf(kOtherFile, S_IFREG | kFileMode, kFileSize)};
+    nodes_[kDir] = {.st = StatOf(kDir, S_IFDIR | kDirMode, 0)};
+    nodes_[kLink] = {
+        .st = StatOf(kLink, S_IFLNK | kLinkMode, kLinkTarget.size()),
+        .target = std::string(kLinkTarget)};
+    names_[{kRoot, "f"}] = kFile;
+    names_[{kRoot, "g"}] = kOtherFile;
+    names_[{kRoot, "d"}] = kDir;
+    names_[{kRoot, "l"}] = kLink;
+  }
+
+  // False once the connection is aborted.
+  bool ReadAndAnswer() {
+    absl::FixedArray<char> buffer(kReadBuffer);
+    absl::StatusOr<size_t> n =
+        BackingRead(device_, buffer.data(), buffer.size());
+    if (n.ok()) {
+      Take(std::string(buffer.data(), *n));
+      return true;
+    }
+    if (StatusToErrno(n.status()) == EAGAIN) return true;
+    if (StatusToErrno(n.status()) != ENODEV) ADD_FAILURE() << n.status();
+    return false;
+  }
+
+  uint64_t MakeNode(mode_t mode, std::string target = "") {
+    uint64_t id = next_node_++;
+    nodes_[id] = {.st = StatOf(id, mode, target.size()),
+                  .target = std::move(target)};
+    return id;
+  }
+
+  EntryReply EntryOf(uint64_t id) {
+    return {.nodeid = id,
+            .generation = 1,
+            .attr = nodes_[id].st,
+            .entry_timeout = absl::InfiniteDuration(),
+            .attr_timeout = absl::ZeroDuration()};
+  }
+
+  void Answer(const std::string &message) {
+    absl::StatusOr<DecodedRequest> decoded =
+        DecodeDeviceMessage(std::span(message.data(), message.size()), state_);
+    fuse_in_header header = {};
+    std::memcpy(&header, message.data(), sizeof(header));
+    if (!decoded.ok()) {
+      ADD_FAILURE() << "undecodable request: " << decoded.status();
+      Fail(header.unique, EIO);
+      return;
+    }
+    state_ = SessionState::kInitialized;
+    std::visit(Answerer{.s = *this, .h = decoded->header}, decoded->body);
+  }
+
+  struct Answerer {
+    RawFuse &s;
+    const RequestHeader &h;
+
+    void operator()(const InitRequest &r) {
+      InitGrants grants(r.offer);
+      if (s.options_.readdirplus) grants.Grant(InitFlag::kDoReaddirplus);
+      s.Send(h.unique,
+             EncodeInit(grants, {.max_readahead = r.offer.max_readahead,
+                                 .max_write = kMaxWrite,
+                                 .time_gran = 1}));
+    }
+    void operator()(const DestroyRequest &) { s.Send(h.unique, ""); }
+    void operator()(const LookupRequest &r) {
+      auto it = s.names_.find({h.nodeid, std::string(r.name)});
+      // A name the server does not have is a negative entry, which the
+      // kernel keeps.
+      EntryReply entry = {.entry_timeout = absl::InfiniteDuration()};
+      if (it != s.names_.end()) entry = s.EntryOf(it->second);
+      s.Send(h.unique, EncodeEntry(entry));
+    }
+    // No reply is read for these (fs/fuse/dev.c:fuse_dev_do_write).
+    void operator()(const ForgetRequest &) {}
+    void operator()(const BatchForgetRequest &) {}
+    void operator()(const InterruptRequest &) {}
+    void operator()(const GetattrRequest &) {
+      auto it = s.nodes_.find(h.nodeid);
+      if (it == s.nodes_.end()) {
+        s.Fail(h.unique, ENOENT);
+        return;
+      }
+      s.Send(h.unique, EncodeAttr(it->second.st, absl::ZeroDuration()));
+    }
+    void operator()(const SetattrRequest &r) {
+      auto it = s.nodes_.find(h.nodeid);
+      if (it == s.nodes_.end()) {
+        s.Fail(h.unique, ENOENT);
+        return;
+      }
+      struct stat &st = it->second.st;
+      if (r.changes.mode) {
+        st.st_mode = (st.st_mode & S_IFMT) | (r.mode & kPermissionBits);
+      }
+      if (r.changes.uid) st.st_uid = r.uid;
+      if (r.changes.gid) st.st_gid = r.gid;
+      if (r.changes.size) st.st_size = static_cast<off_t>(r.size);
+      s.Send(h.unique, EncodeAttr(st, absl::ZeroDuration()));
+    }
+    void operator()(const ReadlinkRequest &) {
+      s.Send(h.unique, s.nodes_[h.nodeid].target);
+    }
+    void operator()(const SymlinkRequest &r) {
+      uint64_t id = s.MakeNode(S_IFLNK | kLinkMode, std::string(r.target));
+      s.names_[{h.nodeid, std::string(r.name)}] = id;
+      s.Send(h.unique, EncodeEntry(s.EntryOf(id)));
+    }
+    void operator()(const MknodRequest &r) {
+      uint64_t id = s.MakeNode(r.mode);
+      s.names_[{h.nodeid, std::string(r.name)}] = id;
+      s.Send(h.unique, EncodeEntry(s.EntryOf(id)));
+    }
+    void operator()(const MkdirRequest &r) {
+      uint64_t id = s.MakeNode(S_IFDIR | (r.mode & kPermissionBits));
+      s.names_[{h.nodeid, std::string(r.name)}] = id;
+      s.Send(h.unique, EncodeEntry(s.EntryOf(id)));
+    }
+    void operator()(const UnlinkRequest &r) {
+      s.names_.erase({h.nodeid, std::string(r.name)});
+      s.Send(h.unique, "");
+    }
+    void operator()(const RmdirRequest &r) {
+      s.names_.erase({h.nodeid, std::string(r.name)});
+      s.Send(h.unique, "");
+    }
+    void operator()(const RenameRequest &r) {
+      auto it = s.names_.find({h.nodeid, std::string(r.oldname)});
+      if (it == s.names_.end()) {
+        s.Fail(h.unique, ENOENT);
+        return;
+      }
+      uint64_t id = it->second;
+      s.names_.erase(it);
+      s.names_[{r.newdir, std::string(r.newname)}] = id;
+      s.Send(h.unique, "");
+    }
+    void operator()(const LinkRequest &r) {
+      s.names_[{h.nodeid, std::string(r.newname)}] = r.oldnodeid;
+      s.Send(h.unique, EncodeEntry(s.EntryOf(r.oldnodeid)));
+    }
+    void operator()(const OpenRequest &) {
+      s.Send(h.unique, EncodeOpen({.fh = kFileHandle + h.nodeid}));
+    }
+    void operator()(const OpendirRequest &) {
+      s.Send(h.unique, EncodeOpen({.fh = kDirHandle + h.nodeid}));
+    }
+    void operator()(const ReadRequest &r) {
+      uint64_t end = std::min<uint64_t>(r.offset + r.size, kFileSize);
+      s.Send(h.unique, std::string(end > r.offset ? end - r.offset : 0, 'r'));
+    }
+    void operator()(const ReaddirRequest &r) {
+      Dirents(r.offset, r.size, false);
+    }
+    void operator()(const ReaddirplusRequest &r) {
+      Dirents(r.offset, r.size, true);
+    }
+    void operator()(const WriteRequest &r) {
+      s.Send(h.unique, EncodeWritten(static_cast<uint32_t>(r.data.size())));
+    }
+    void operator()(const StatfsRequest &) { s.SendStatfs(h.unique); }
+    void operator()(const ReleaseRequest &) { s.Send(h.unique, ""); }
+    void operator()(const ReleasedirRequest &) { s.Send(h.unique, ""); }
+    void operator()(const FsyncRequest &) { s.Send(h.unique, ""); }
+    void operator()(const FsyncdirRequest &) { s.Send(h.unique, ""); }
+    void operator()(const SetxattrRequest &) { s.Send(h.unique, ""); }
+    void operator()(const GetxattrRequest &r) {
+      // The kernel asks for a file's capability before a change of it.
+      if (r.name != "user.k") {
+        s.Fail(h.unique, ENODATA);
+      } else if (r.size == 0) {
+        s.Send(h.unique, EncodeXattrSize(kXattrValue.size()));
+      } else {
+        s.Send(h.unique, kXattrValue);
+      }
+    }
+    void operator()(const ListxattrRequest &r) {
+      if (r.size == 0) {
+        s.Send(h.unique, EncodeXattrSize(kXattrList.size()));
+      } else {
+        s.Send(h.unique, kXattrList);
+      }
+    }
+    void operator()(const RemovexattrRequest &) { s.Send(h.unique, ""); }
+    void operator()(const FlushRequest &) { s.Send(h.unique, ""); }
+    void operator()(const AccessRequest &) { s.Send(h.unique, ""); }
+    void operator()(const CreateRequest &r) {
+      uint64_t id = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
+      s.names_[{h.nodeid, std::string(r.name)}] = id;
+      s.Send(h.unique,
+             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id}));
+    }
+    void operator()(const TmpfileRequest &r) {
+      uint64_t id = s.MakeNode(S_IFREG | (r.mode & kPermissionBits));
+      s.Send(h.unique,
+             EncodeCreate(s.EntryOf(id), {.fh = kCreatedHandle + id}));
+    }
+    void operator()(const FuseIoctlRequest &r) {
+      s.Send(h.unique, EncodeIoctl(0, std::string(r.out_size, '\0')));
+    }
+    void operator()(const FallocateRequest &) { s.Send(h.unique, ""); }
+    void operator()(const LseekRequest &) { s.Send(h.unique, EncodeLseek(0)); }
+    void operator()(const CopyFileRangeRequest &r) {
+      if (r.width == CopyWidth::kWide && s.refuse_wide_copy_) {
+        s.refuse_wide_copy_ = false;
+        s.Fail(h.unique, ENOSYS);
+      } else {
+        s.Send(h.unique, EncodeCopied(r.width, r.length));
+      }
+    }
+    void operator()(const UnsupportedRequest &) { s.Fail(h.unique, ENOSYS); }
+
+    // The entries "a" and "b" of any directory, from `offset`.
+    void Dirents(uint64_t offset, uint32_t size, bool plus) {
+      std::string buffer(size, '\0');
+      DirentWriter writer{std::span<char>(buffer)};
+      constexpr std::array<std::string_view, 2> kNames = {"a", "b"};
+      for (uint64_t i = offset; i < kNames.size(); ++i) {
+        uint64_t ino = kFirstEntryIno + i;
+        mode_t mode = S_IFREG | kFileMode;
+        bool fits = false;
+        if (plus) {
+          // No node id: the kernel then takes the entry as a name only
+          // (fs/fuse/readdir.c:fuse_direntplus_link).
+          EntryReply entry = {.attr = StatOf(ino, mode, 0)};
+          fits = writer.AddPlus(kNames[i], entry, i + 1);
+        } else {
+          fits = writer.Add(kNames[i], ino, mode, i + 1);
+        }
+        if (!fits) break;
+      }
+      s.Send(h.unique, std::string_view(buffer.data(), writer.size()));
+    }
+  };
+
+  const std::string mountpoint_;
+  const FileDescriptor device_;
+  const Options options_;
+  bool unmounted_ = false;
+  bool refuse_wide_copy_ = false;
+  pid_t caller_thread_ = 0;
+  SessionState state_ = SessionState::kAwaitingInit;
+  std::map<uint64_t, Node> nodes_;
+  std::map<std::pair<uint64_t, std::string>, uint64_t> names_;
+  uint64_t next_node_ = kFirstMade;
+  // Every message read; a deque, so that a decoded request's names stay put.
+  std::deque<std::string> log_;
+};
+
+// The first request of type `T` that `matches`, with its header; a test
+// failure, and an empty request, if there is none.
+template <typename T, typename Matches>
+std::pair<RequestHeader, T> Find(const std::vector<DecodedRequest> &all,
+                                 std::string_view what, Matches matches) {
+  for (const DecodedRequest &request : all) {
+    const T *body = std::get_if<T>(&request.body);
+    if (body != nullptr && matches(request.header, *body)) {
+      return {request.header, *body};
+    }
+  }
+  ADD_FAILURE() << "no " << what << " was sent";
+  return {};
+}
+
+template <typename T>
+std::pair<RequestHeader, T> Find(const std::vector<DecodedRequest> &all,
+                                 std::string_view what) {
+  return Find<T>(all, what,
+                 [](const RequestHeader &, const T &) { return true; });
+}
+
+template <typename T>
+std::vector<std::pair<RequestHeader, T>> FindAll(
+    const std::vector<DecodedRequest> &all) {
+  std::vector<std::pair<RequestHeader, T>> found;
+  for (const DecodedRequest &request : all) {
+    if (const T *body = std::get_if<T>(&request.body)) {
+      found.emplace_back(request.header, *body);
+    }
+  }
+  return found;
+}
+
+// A STATFS of the root, queued after every request the caller made before
+// it and never cached by the kernel: when it returns, the server has read
+// each of them (fs/fuse/dev.c reads the pending requests in order).
+inline absl::Status Barrier(const RawFuse &fuse) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor root,
+      BackingOpenat(DirFd::Cwd(), fuse.mountpoint(), O_PATH | O_DIRECTORY));
+  return BackingFstatfs(root).status();
+}
+
+}  // namespace dcfs
+
+#endif  // TEST_QEMU_GUEST_RAW_FUSE_H_
