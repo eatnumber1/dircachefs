@@ -2,9 +2,10 @@
 """The xfstests src/ programs built for the guest (step 17.1)."""
 
 # The src/ programs built from one file (src/Makefile's TARGETS and
-# LINUX_TARGETS) that need no library beyond libc. Left out: the XFS-only ones
-# (alloc, fault, godown, t_open_tmpfiles and unwritten_sync, which use XFS
-# ioctls our shim does not declare; xfsctl, bstat, bulkstat_*, stale_handle,
+# LINUX_TARGETS) that need no library beyond libc. godown uses the one XFS
+# ioctl the shim declares for it, FS_IOC_SHUTDOWN (row F1442). Left out: the
+# XFS-only ones (alloc, fault, t_open_tmpfiles and unwritten_sync, which use
+# XFS ioctls our shim does not declare; xfsctl, bstat, bulkstat_*, stale_handle,
 # attr-list-by-handle-cursor-test, t_immutable's libacl and libhandle,
 # test-nextquota, loggen, xfsfind), those that need libuuid (fake-dump-rootino,
 # uuid_ioctl), liburing and btrfs headers (btrfs_encoded_*), OpenSSL
@@ -18,7 +19,7 @@ XFSTESTS_HELPERS = [
     "dio-write-fsync-same-fd", "dio-writeback-race", "dirhash_collide",
     "dirperf", "dirstress", "e4compact", "ext4_resize", "feature",
     "fiemap-fault", "fiemap-tester", "fill", "fill2", "fs-monitor", "fs_perms",
-    "fstest", "fsync-err", "fsync-tester", "ftrunc", "genhashnames",
+    "fstest", "fsync-err", "fsync-tester", "ftrunc", "genhashnames", "godown",
     "getdevicesize", "getpagesize", "holes", "holetest", "itrash",
     "listxattr", "locktest", "looptest", "lstat64", "makeextents",
     "metaperf", "min_dio_alignment", "mkswap", "mmap-rw-fault",
