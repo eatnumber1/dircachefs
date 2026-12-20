@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -43,8 +44,7 @@ using ::testing::HasSubstr;
 constexpr std::string_view kTools[] = {
     "mktemp",  "rm",       "mkdir", "cp",  "ln", "chmod", "find",    "gzip",
     "dirname", "basename", "cat",   "sed", "dd", "grep",  "install", "sh"};
-constexpr std::string_view kLibraries[] = {"libc.so.6", "libm.so.6",
-                                           "ld-linux-x86-64.so.2"};
+constexpr std::string_view kLibraryDirectory = "/lib/x86_64-linux-gnu/";
 constexpr std::string_view kTreeLibraries = "/usr/lib/x86_64-linux-gnu/";
 
 std::string HostTool(std::string_view name) {
@@ -79,9 +79,12 @@ class MkinitramfsTreeTest : public testing::Test {
                 IsOk());
   }
 
-  // A Debian tree of `program` (usr/bin/prog), with the glibc libraries of
-  // the sysroot in it (each with `marker` appended, so that a file of the
-  // archive can be told from the sysroot's) unless `libraries` is false.
+  // A Debian tree of `program` (usr/bin/prog), with every versioned shared
+  // library of the sysroot's glibc in it (each with `marker` appended, so
+  // that a file of the archive can be told from the sysroot's) unless
+  // `libraries` is false. Every library, not a fixed few: what a program
+  // needs varies with the build (a sanitizer's runtime adds libresolv.so.2),
+  // and a tree of a real Debian package carries all of its closure.
   static std::string MakeTree(const std::string &program_contents,
                               bool libraries, std::string_view marker) {
     absl::StatusOr<std::string> made = ScriptNewDirectory("mkinitramfs_tree");
@@ -91,10 +94,18 @@ class MkinitramfsTreeTest : public testing::Test {
     EXPECT_THAT(ScriptWriteFile(tree + "/usr/bin/prog", program_contents),
                 IsOk());
     if (!libraries) return tree;
-    for (std::string_view library : kLibraries) {
-      absl::StatusOr<std::string> bytes =
-          ScriptReadFile(absl::StrCat(ScriptPathFromEnv("DCFS_SYSROOT"),
-                                      "/lib/x86_64-linux-gnu/", library));
+    absl::StatusOr<std::vector<std::string>> names = ListDirectory(
+        absl::StrCat(ScriptPathFromEnv("DCFS_SYSROOT"), kLibraryDirectory));
+    if (!names.ok()) {
+      ADD_FAILURE() << names.status();
+      return tree;
+    }
+    for (const std::string &library : *names) {
+      // "libc.so" is a linker script and "libc.a" an archive: neither is
+      // loaded, so only the names with a version after ".so" are libraries.
+      if (!absl::StrContains(library, ".so.")) continue;
+      absl::StatusOr<std::string> bytes = ScriptReadFile(absl::StrCat(
+          ScriptPathFromEnv("DCFS_SYSROOT"), kLibraryDirectory, library));
       EXPECT_THAT(bytes, IsOk());
       if (!bytes.ok()) continue;
       EXPECT_THAT(ScriptWriteFile(absl::StrCat(tree, kTreeLibraries, library),

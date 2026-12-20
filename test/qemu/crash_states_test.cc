@@ -133,7 +133,12 @@ class CrashStatesTest : public testing::Test {
   Result Run(const std::vector<std::string> &args) {
     absl::StatusOr<ShellRun> run =
         Shell().Sh("\"$CRASH_STATES\" \"$@\"\n", args, ShellCapture::kOutput,
-                   {{"CRASH_STATES", TestEnvironmentValue("CRASH_STATES")}});
+                   {{"CRASH_STATES", TestEnvironmentValue("CRASH_STATES")},
+                    // The tool is a one-shot command that leaves its
+                    // allocations to the exit; the guest's init sets this
+                    // too (README, "ASAN_OPTIONS"), and a leak report would
+                    // turn exit status 0 into 1.
+                    {"ASAN_OPTIONS", "detect_leaks=0"}});
     EXPECT_THAT(run, absl_testing::IsOk());
     Result result;
     if (!run.ok()) {
