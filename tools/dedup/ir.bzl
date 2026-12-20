@@ -6,8 +6,9 @@ production cc_library and cc_binary of the package; the aspect compiles every
 .cc file with the build's own flags (tools/style_checks.bzl `compile_flags`:
 the toolchain's, --copt, the rule's copts, includes and defines) and, after
 them, `-S -emit-llvm -O2 -g0 -fdiscard-value-names` and the flags that turn
-the sanitizers off, which win over the same flags earlier in the line. So the IR is cached per file and rebuilt only for a
-file whose source, headers, flags or toolchain changed.
+the sanitizers off, which win over the same flags earlier in the line. So the
+IR is cached per file and rebuilt only for a file whose source, headers, flags
+or toolchain changed.
 
 `ir_dups_report(name, modules)` links the IR of all those files (llvm-link),
 runs llvm-sim on the module and prints the report (ir_report.py).

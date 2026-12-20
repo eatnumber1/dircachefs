@@ -2482,17 +2482,15 @@ bool Gate::RunHostSanitizer(const PerBuild &build) {
   return RunHostSanitizerTests(build) && BuildUnderSanitizer(build);
 }
 
-// The host tests under ASan and UBSan (the header): a failure that only a
-// sanitizer shows reaches main unseen otherwise (russ, 2026-12-20: "Yes, host
-// tests under both"). The whole host set runs every time: Bazel's cache serves
-// the tests whose inputs did not change, so a rerun costs what changed, and
-// no choice of rdeps can miss one. It runs after the per-build tests and
-// before AFTER, so that a sanitizer failure refuses before the long run, on
-// every range and with --local; a deferred range leaves out its no-remote-exec
-// tests as AFTER does. After each build's tests the whole tree is built under
-// it (BuildUnderSanitizer). kHostSanitizers is the list of builds. CI's modes
-// leave it to CI's own sanitizer jobs. Each build runs, and every failure is
-// one refusal.
+// The host tests under ASan and UBSan (the header): a failure only a sanitizer
+// shows reaches main unseen otherwise (russ, 2026-12-20: "Yes, host tests
+// under both"). The whole host set runs every time: Bazel's cache serves what
+// did not change, and no choice of rdeps can miss one. It runs after the
+// per-build tests and before AFTER, so a failure refuses before the long run;
+// on every range and with --local, a deferred range's filter as AFTER's. After
+// each build's tests the tree is built under it (BuildUnderSanitizer).
+// kHostSanitizers lists the builds. CI's modes leave it to CI's own sanitizer
+// jobs. Each build runs, and every failure is one refusal.
 bool Gate::HostSanitizers() {
   if (!mode_.empty()) {
     Say("history gate: host sanitizers: not run in CI's modes; the asan and "
@@ -2675,25 +2673,14 @@ bool Gate::ListRun(const std::string &commit,
   return true;
 }
 
-// The tests the gate runs: a test of what AFTER would run at BASE that it does
-// not run at TIP stopped running, whatever replaced it (a deletion, a rename,
-// a `manual` tag, an incompatibility, a filter, the local part of a deferred
-// range), and is refused unless a `Weakens:` line of the range names it by its
-// label. A test BASE skipped as incompatible was never run, and a test added
-// is no loss. BASE's listing is made where BASE is checked out, after the
-// tools are built, and TIP's where TIP is, which AFTER and the coverage
-// analysis then find loaded.
 // The host tests under each sanitizer at `commit` (HostArguments, as the
 // stage that runs them lists them): the tests of the gate's run that only a
 // sanitizer build can lose (an incompatibility under asan, say).
 bool Gate::ListHosts(const std::string &commit, HostSets *sets) {
-  for (const PerBuild &build : kHostSanitizers) {
-    if (!ListHost(build, Short(commit), true,
-                  &(*sets)[std::string(build.name)])) {
-      return false;
-    }
-  }
-  return true;
+  return absl::c_all_of(kHostSanitizers, [&](const PerBuild &build) {
+    return ListHost(build, Short(commit), true,
+                    &(*sets)[std::string(build.name)]);
+  });
 }
 
 // Refuses, in refusals_, the tests of `base` that `tip` lacks, unless a
@@ -2728,6 +2715,15 @@ void Gate::JudgeLost(
       "what stopped running and what runs instead`"));
 }
 
+// The tests the gate runs: a test of what AFTER would run at BASE that it does
+// not run at TIP stopped running, whatever replaced it (a deletion, a rename,
+// a `manual` tag, an incompatibility, a filter, the local part of a deferred
+// range), and is refused unless a `Weakens:` line of the range names it by its
+// label. A test BASE skipped as incompatible was never run, and a test added
+// is no loss. BASE's listing is made where BASE is checked out, after the
+// tools are built, and TIP's where TIP is, which AFTER and the coverage
+// analysis then find loaded.
+// The host tests under each sanitizer are judged the same way (JudgeLost).
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
