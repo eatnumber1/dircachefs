@@ -148,9 +148,34 @@ idle daemon keeps a non-empty dirty
 set, and unsynced cache commits, until its next request or shutdown. That
 is safe; it only makes the re-read after a crash larger. (libfuse 3.18.2
 has no `SYNCFS` handler, and the kernel sends `SYNCFS` only where
-`fc->sync_fs` is set (`fs/fuse/inode.c:740`, Linux v7.3-rc7): on fuseblk
-mounts (`fs/fuse/inode.c:1746`) and virtiofs (`fs/fuse/virtio_fs.c:1726`),
-not on a `/dev/fuse` mount like dcfs's.)
+`fc->sync_fs` is set (`fs/fuse/inode.c:fuse_sync_fs`, Linux v7.3-rc7): on
+fuseblk mounts (`fs/fuse/inode.c:fuse_fill_super_common`, since
+d3906d8f3cee in v6.18) and virtiofs
+(`fs/fuse/virtio_fs.c:virtio_fs_get_tree`), not on a `/dev/fuse` mount
+like dcfs's.)
+A caller's `syncfs(2)` of a dcfs mount therefore returns 0 and makes nothing
+on the backing durable, and so does a read-only remount of it (README.md,
+limitations; row F1643): `sync_filesystem` (`fs/sync.c`, Linux v6.12 and
+v7.3-rc7), which `syncfs` runs and so does the remount
+(`fs/fuse/inode.c:fuse_reconfigure`; `fs/super.c:reconfigure_super` runs
+none itself, each filesystem's reconfigure does, as `__ext4_remount` and
+`xfs_remount_ro` do natively), writes back the dirty pages of the FUSE
+superblock's inodes, which with passthrough are none
+(`fuse_passthrough_write_iter` writes into the backing file's page cache
+through `backing_file_write_iter`), and its `fuse_sync_fs` returns at
+`!fc->sync_fs`; the FUSE superblock has no block device to flush. `fsync`
+and `fdatasync` do reach the backing (`fuse_fsync_common` sends `FUSE_FSYNC`
+or `FUSE_FSYNCDIR`, which `DirCacheFS::Fsync` and `Fsyncdir` pass on as
+`FsyncFd` and `FsyncDirFd`), and so does `sync(2)` (`ksys_sync` runs
+`sync_inodes_one_sb` and `sync_fs_one_sb` over every superblock with
+`iterate_supers`, the backing's among them). An unmount of dcfs does too,
+but not through the kernel: `generic_shutdown_super` syncs only the FUSE
+superblock, and `DESTROY` goes only to fuseblk servers
+(`fuse_init_fs_context` sets `ctx->destroy` for them alone); libfuse runs
+dcfs's destroy when its session ends (`fuse_session_destroy`, 3.18.2), and
+the daemon then runs `FinishRun`'s sync point, whose `SyncBacking` syncs the
+backing, before it exits (unless the cache's storage has failed:
+`dcfs/main.cc` runs it only then), which `umount.fuse.dcfs` waits for.
 
 **The cache's durable point** (step 25.28b; `DirCacheFS::MakeCacheDurable`).
 Fills and phase 3s commit at `synchronous=NORMAL`: in the WAL, not fsynced.

@@ -2034,6 +2034,22 @@ recovery protocol, concurrency, and the test strategy.
   `fsync`, and a directory's `fsync` alone may leave a new file's data
   behind; fsync both, as on any filesystem. `formal/no_stronger/` pins
   these.
+- **`syncfs(2)` of a dcfs mount, and the sync a read-only remount of it
+  makes, do not reach the backing filesystem.** The kernel sends
+  `FUSE_SYNCFS` to no `/dev/fuse` server (only to virtiofs servers, and
+  since Linux 6.18 to fuseblk ones), so `syncfs` on a file or directory of
+  the mount, and `mount -o remount,ro` of it, return having written back
+  only what the kernel holds dirty for dcfs's own inodes (with passthrough
+  none: file data is the backing file's page cache), and the backing
+  filesystem's changes are not made durable. `fsync` and `fdatasync` of a
+  file or a directory reach it (above), and so does `sync(2)`, which syncs
+  every mounted filesystem; an unmount of dcfs does too, unless the
+  cache's storage has failed, through dcfs's last sync point before its
+  daemon exits, which `umount` waits for. dcfs's own sync points are
+  unaffected. xfstests' generic/474 and 599 fail on the syncfs (row
+  F1643); the read-only remount's clause is from the source
+  (`fuse_reconfigure` runs `sync_filesystem`, whose `fuse_sync_fs` sends
+  nothing), with no test of its own.
 - **xfs writes to the disk by itself for about a minute after the last
   write.** Not dcfs: after the last change to an xfs filesystem, its log
   worker writes two small log records (+4 block writes in all), one per
