@@ -136,5 +136,5 @@ asan | clock-at-end | ns | 1700000012146098896
 asan | rng-at-end | hash | 4044034921893657448
 ubsan | clock-at-end | ns | 1700000012216098896
 ubsan | rng-at-end | hash | 3558364327918508660
-coverage | clock-at-end | ns | 1700000012301928016
+coverage | clock-at-end | ns | 1700000012302976592
 coverage | rng-at-end | hash | 3722968466009973069
