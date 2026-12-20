@@ -260,21 +260,51 @@ TEST(ODirectPassthroughTest, BehavesLikeTheBacking) {
   EXPECT_EQ(mounted, native);
 }
 
+// The pages of `backing_dir`/`name` that are in the page cache after an
+// O_DIRECT write of 16 pages to `dir`/`name`, and after a direct read of them
+// that follows the write's fdatasync.
+//
+// The fdatasync keeps the read direct on btrfs before 7.3: there a checksummed
+// file's O_DIRECT write is a buffered one whose ordered extent completes after
+// the call returns, and a direct read in that gap goes through the page cache
+// (fs/btrfs/direct-io.c:btrfs_direct_write, :lock_extent_direct; the account
+// and the measurements are in README.md, "O_DIRECT is direct, with gaps").
+absl::StatusOr<std::vector<std::string>> DirectPagesAfterWriteAndRead(
+    std::string_view dir, std::string_view backing_dir, std::string_view name) {
+  constexpr size_t kSize = 16 * kPage;
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   CreateSparse(Path(dir, name), O_DIRECT, kSize));
+  AlignedBuffer buf = MakeAlignedBuffer(kSize);
+  std::vector<std::string> steps;
+  steps.push_back(absl::StrCat(
+      "pwrite: ", Outcome(BackingPwrite(fd, buf.get(), kSize, 0))));
+  ASSIGN_OR_RETURN(size_t after_write,
+                   ResidentPages(Path(backing_dir, name), kSize));
+  steps.push_back(absl::StrCat("pages after the write: ", after_write));
+  RETURN_IF_ERROR(BackingFdatasync(fd));
+  steps.push_back(
+      absl::StrCat("pread: ", Outcome(BackingPread(fd, buf.get(), kSize, 0))));
+  ASSIGN_OR_RETURN(size_t after_read,
+                   ResidentPages(Path(backing_dir, name), kSize));
+  steps.push_back(absl::StrCat("pages after the read: ", after_read));
+  return steps;
+}
+
 TEST(ODirectPassthroughTest, WritesAndReadsBypassTheBackingPageCache) {
   // A file that was never read buffered has no page of it in the page cache.
   // Written with O_DIRECT through the mount, it has none after the write and
   // none after a direct read either: the kernel did the I/O on the backing
-  // file with O_DIRECT (see above), not through the cache.
-  constexpr size_t kSize = 16 * kPage;
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       CreateSparse(Path(kMnt, "dio_bypass"), O_DIRECT, kSize));
-  AlignedBuffer buf = MakeAlignedBuffer(kSize);
-  EXPECT_THAT(BackingPwrite(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
-  EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
-              IsOkAndHolds(0u));
-  EXPECT_THAT(BackingPread(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
-  EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
-              IsOkAndHolds(0u));
+  // file with O_DIRECT (see above), not through the cache. The same steps on
+  // the backing without dcfs give the same answer, and it is that answer the
+  // test pins: no page in the cache, on every file system and kernel tested.
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<std::string> native,
+      DirectPagesAfterWriteAndRead(Native(), Native(), "dio_bypass"));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> mounted,
+                       DirectPagesAfterWriteAndRead(kMnt, Src(), "dio_bypass"));
+  EXPECT_THAT(native, ElementsAre("pwrite: 65536", "pages after the write: 0",
+                                  "pread: 65536", "pages after the read: 0"));
+  EXPECT_EQ(mounted, native);
 }
 
 TEST(ODirectPassthroughTest, TheProbeSeesABufferedWrite) {

@@ -1820,7 +1820,17 @@ recovery protocol, concurrency, and the test strategy.
 - **O_DIRECT is direct, with gaps.** With passthrough the
   kernel opens its backing file with the caller's flags, so O_DIRECT is
   direct as natively, but an `F_SETFL` that turns it on or off later does
-  not reach that backing file (tracked in the plan: 17.6). Without
+  not reach that backing file (tracked in the plan: 17.6). "As natively"
+  includes the backing's own fallbacks: on btrfs before 7.3 an O_DIRECT
+  write to a file with data checksums is done as a buffered one
+  (`fs/btrfs/direct-io.c:btrfs_direct_write`; v6.15, commit 968f19c5b1b7,
+  backported to 6.12.122), whose ordered extent completes after the call
+  returns, and an O_DIRECT read in that gap fails with `-ENOTBLK` in
+  `lock_extent_direct` and is served through the page cache, natively as
+  through dcfs. A write's fdatasync closes the gap; 7.3 writes direct
+  again (e9b7b9d9e78e). Measured natively at 6.12.122: 3139 of 5000
+  unsynced writes were followed by a cached read, none of 5000 synced
+  (`kernel_facts_test.cc:DirectPagesAfterWriteAndRead`). Without
   passthrough dcfs reads and writes through a descriptor opened with the
   caller's O_DIRECT, and follows `F_SETFL`, so the backing's alignment
   rules apply to the offset and the length, but not to the caller's buffer
