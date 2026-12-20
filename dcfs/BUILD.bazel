@@ -1607,11 +1607,16 @@ qemu_cc_test(
     ],
 )
 
-# Step 15.2: SessionLoop's FUSE_INIT callback, on forged requests.
-qemu_cc_test(
+# Step 15.2: SessionLoop's FUSE_INIT callback, on forged requests. The wrap
+# of poll sends SIGTERM just before the loop's wait.
+wrapped_qemu_cc_test(
     name = "session_loop_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["session_loop_test.cc"],
+    linkopts = [
+      "-Wl,--wrap=poll",
+    ],
     deps = [
       ":session_loop",
       ":status",
@@ -1620,9 +1625,15 @@ qemu_cc_test(
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
+      "//dcfs/testonly:wrapper_calls",
+      "@absl//absl/cleanup",
       "@absl//absl/functional:any_invocable",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/synchronization",
       "@googletest//:gtest_main",
       "@libfuse//:libfuse",
     ],

@@ -2823,6 +2823,7 @@ WRAP_BINARIES = [
     "//dcfs:fsck_test_bin",
     "//dcfs:fuse_request_test_bin",
     "//dcfs:main_static_hold",
+    "//dcfs:session_loop_test_bin",
     "//dcfs:sqlite_durable_test_bin",
     "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",
