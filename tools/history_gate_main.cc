@@ -592,6 +592,11 @@ class Gate {
   bool HostSanitizers();
   bool RunHostSanitizer(const PerBuild &build);
   bool RunHostSanitizerTests(const PerBuild &build);
+  std::vector<std::string> HostArguments(const PerBuild &build,
+                                         bool filtered) const;
+  bool ListHost(const PerBuild &build, const std::string &commit, bool filtered,
+                absl::btree_set<std::string> *tests);
+
   bool BuildUnderSanitizer(const PerBuild &build);
   bool RefuseHostSanitizer(const PerBuild &build, int code,
                            const std::string &output);
@@ -648,6 +653,13 @@ class Gate {
   bool ReadRoots(const std::string &commit);
   bool SplitRun() const;
   bool ListRun(const std::string &commit, absl::btree_set<std::string> *run);
+  using HostSets = std::map<std::string, absl::btree_set<std::string>>;
+  bool ListHosts(const std::string &commit, HostSets *sets);
+  void JudgeLost(
+      const absl::btree_set<std::string> &base,
+      const absl::btree_set<std::string> &tip,
+      const std::vector<std::pair<std::string, std::string>> &weakens,
+      std::string_view under);
   bool AtTip();
   bool NoKey(std::string_view output);
   bool AfterRun(std::string_view mode, bool filtered,
@@ -2328,22 +2340,46 @@ bool Gate::RefuseHostSanitizer(const PerBuild &build, int code,
   return true;
 }
 
+// The arguments of the listing and of the run of the host tests under `build`
+// when the targets are the packages (the listing's): the same flags either
+// way. The outputs of a remote run stay on BuildBuddy: the run names every
+// test, and Bazel would download each one's top-level outputs.
+std::vector<std::string> Gate::HostArguments(const PerBuild &build,
+                                             bool filtered) const {
+  std::vector<std::string> patterns(kHostPackages.begin(), kHostPackages.end());
+  std::vector<std::string> flags = {std::string(build.flag)};
+  if (!local_) flags.emplace_back("--remote_download_outputs=minimal");
+  return BazelTestArguments("per-build", filtered, patterns, flags);
+}
+
+// The tests Bazel runs under `build` in the host packages at the checkout
+// (`commit`, abbreviated, names the listing): those the filters of the range
+// leave in, or with `filtered` false all it configures and does not skip.
+bool Gate::ListHost(const PerBuild &build, const std::string &commit,
+                    bool filtered, absl::btree_set<std::string> *tests) {
+  return ListTests(
+      HostArguments(build, filtered),
+      absl::StrCat(commit, "-hostsan-", build.name, filtered ? "" : "-all"),
+      tests, filtered);
+}
+
 // The host tests under one sanitizer build: the tests Bazel runs under it in
 // the host packages (its own listing, as AFTER's run set is made), then one
 // run of them. False once the gate ended.
 bool Gate::RunHostSanitizerTests(const PerBuild &build) {
   std::string name(build.name);
-  std::vector<std::string> patterns(kHostPackages.begin(), kHostPackages.end());
   absl::btree_set<std::string> tests;
-  if (!ListTests(BazelTestArguments("per-build", true, patterns,
-                                    {std::string(build.flag)}),
-                 absl::StrCat(Short(tip_), "-hostsan-", name), &tests, true)) {
-    return false;
-  }
+  if (!ListHost(build, Short(tip_), true, &tests)) return false;
   if (tests.empty()) {
-    // Only a deferred range's tag filter leaves the host set empty; anywhere
-    // else a set of none is a tree that lost its tests, and no verdict.
-    if (filter_flags_.empty()) {
+    // A deferred range's tag filter leaves the host set empty only if the
+    // set without the filter is not: a set of none, as the filter or not, is
+    // a tree whose tests were all skipped, and no verdict.
+    absl::btree_set<std::string> unfiltered;
+    if (!filter_flags_.empty() &&
+        !ListHost(build, Short(tip_), false, &unfiltered)) {
+      return false;
+    }
+    if (unfiltered.empty()) {
       return Die(absl::StrCat("the host tests under ", name, " are none at ",
                               Short(tip_), ": Bazel lists no test in ",
                               absl::StrJoin(kHostPackages, " ")));
@@ -2357,8 +2393,9 @@ bool Gate::RunHostSanitizerTests(const PerBuild &build) {
   std::string output;
   int code = 0;
   std::vector<std::string> targets(tests.begin(), tests.end());
-  if (!RunBazelWatched(BazelTestArguments("per-build", true, targets,
-                                          {std::string(build.flag)}),
+  std::vector<std::string> flags = {std::string(build.flag)};
+  if (!local_) flags.emplace_back("--remote_download_outputs=minimal");
+  if (!RunBazelWatched(BazelTestArguments("per-build", true, targets, flags),
                        absl::StrCat("the host tests under ", name,
                                     " gave no verdict at ", Short(tip_)),
                        &output, &code)) {
@@ -2646,13 +2683,61 @@ bool Gate::ListRun(const std::string &commit,
 // is no loss. BASE's listing is made where BASE is checked out, after the
 // tools are built, and TIP's where TIP is, which AFTER and the coverage
 // analysis then find loaded.
+// The host tests under each sanitizer at `commit` (HostArguments, as the
+// stage that runs them lists them): the tests of the gate's run that only a
+// sanitizer build can lose (an incompatibility under asan, say).
+bool Gate::ListHosts(const std::string &commit, HostSets *sets) {
+  for (const PerBuild &build : kHostSanitizers) {
+    if (!ListHost(build, Short(commit), true,
+                  &(*sets)[std::string(build.name)])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Refuses, in refusals_, the tests of `base` that `tip` lacks, unless a
+// `Weakens:` line of `weakens` names one by its label (said): under `under`,
+// "" for the gate's own run.
+void Gate::JudgeLost(
+    const absl::btree_set<std::string> &base,
+    const absl::btree_set<std::string> &tip,
+    const std::vector<std::pair<std::string, std::string>> &weakens,
+    std::string_view under) {
+  std::vector<std::string> lines;
+  lines.reserve(weakens.size());
+  for (const auto &[commit, line] : weakens) lines.push_back(line);
+  std::vector<std::string> unwaived;
+  for (const std::string &lost : dcfs::LostTests(base, tip)) {
+    std::optional<size_t> waiver = dcfs::WaivingLine(lost, lines);
+    if (!waiver.has_value()) {
+      unwaived.push_back(lost);
+      continue;
+    }
+    Say(absl::StrCat("history gate: run set: ",
+                     under.empty() ? "" : absl::StrCat(under, ": "), lost,
+                     " waived by ", Short(weakens[*waiver].first),
+                     ": Weakens: ", weakens[*waiver].second));
+  }
+  if (unwaived.empty()) return;
+  refusals_.push_back(absl::StrCat(
+      base_, "..", tip_, ": ", under.empty() ? "" : absl::StrCat(under, ": "),
+      dcfs::FormatLostTests(unwaived),
+      "; fix: keep it running, or name its label in a `Weakens:` line of the "
+      "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
+      "what stopped running and what runs instead`"));
+}
+
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
   absl::btree_set<std::string> base_tests;
   absl::btree_set<std::string> tip_tests;
-  if (!ReadRoots(base_) || !ListRun(base_, &base_tests) || !AtTip() ||
-      !ListRun(tip_, &tip_tests)) {
+  HostSets base_host;
+  HostSets tip_host;
+  if (!ReadRoots(base_) || !ListRun(base_, &base_tests) ||
+      !ListHosts(base_, &base_host) || !AtTip() || !ListRun(tip_, &tip_tests) ||
+      !ListHosts(tip_, &tip_host)) {
     return false;
   }
   StageTime("run set", Monotonic() - started);
@@ -2662,28 +2747,15 @@ bool Gate::RunSetStage() {
     return Die(absl::StrCat("Bazel lists no test to run at ",
                             Short(base_tests.empty() ? base_ : tip_)));
   }
-  std::vector<std::string> unwaived;
   std::vector<std::pair<std::string, std::string>> weakens;
   if (!WeakensLines(&weakens)) return false;
-  std::vector<std::string> lines;
-  lines.reserve(weakens.size());
-  for (const auto &[commit, line] : weakens) lines.push_back(line);
-  for (const std::string &lost : dcfs::LostTests(base_tests, tip_tests)) {
-    std::optional<size_t> waiver = dcfs::WaivingLine(lost, lines);
-    if (!waiver.has_value()) {
-      unwaived.push_back(lost);
-      continue;
-    }
-    Say(absl::StrCat("history gate: run set: ", lost, " waived by ",
-                     Short(weakens[*waiver].first),
-                     ": Weakens: ", weakens[*waiver].second));
-  }
-  if (!unwaived.empty()) {
-    refusals_.push_back(absl::StrCat(
-        base_, "..", tip_, ": ", dcfs::FormatLostTests(unwaived),
-        "; fix: keep it running, or name its label in a `Weakens:` line of the "
-        "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
-        "what stopped running and what runs instead`"));
+  JudgeLost(base_tests, tip_tests, weakens, "");
+  // The host tests under each sanitizer: one that a sanitizer build alone
+  // stops running (made incompatible with it) is as lost as one deleted.
+  for (const PerBuild &build : kHostSanitizers) {
+    std::string name(build.name);
+    JudgeLost(base_host[name], tip_host[name], weakens,
+              absl::StrCat("under ", name));
   }
   return true;
 }

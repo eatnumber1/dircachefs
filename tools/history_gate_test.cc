@@ -4363,7 +4363,8 @@ class HostSanitizersTest : public HistoryGateTest {
 
   // The arguments after `bazel test` of the run of `build` over the two tests.
   static std::string HostRun(std::string_view build) {
-    return absl::StrCat(RunPrefix(), " --config=", build, " -- ", kTestA, " ",
+    return absl::StrCat(RunPrefix(), " --config=", build,
+                        " --remote_download_outputs=minimal -- ", kTestA, " ",
                         kTestB, "\n");
   }
 
@@ -4389,7 +4390,9 @@ class HostSanitizersTest : public HistoryGateTest {
 TEST_F(HostSanitizersTest, BothBuildsRunTheListedTestsBeforeAfter) {
   Result run = Passes();
   std::string log = Log(".hostsan");
-  EXPECT_THAT(log, HasSubstr(absl::StrCat(" --config=asan --nobuild "
+  EXPECT_THAT(log, HasSubstr(absl::StrCat(" --config=asan "
+                                          "--remote_download_outputs=minimal "
+                                          "--nobuild "
                                           "--build_event_json_file=")));
   EXPECT_THAT(log, HasSubstr(absl::StrCat(" -- ", kSet, "\n")));
   EXPECT_THAT(log, HasSubstr(HostRun("asan")));
@@ -4514,8 +4517,9 @@ TEST_F(HostSanitizersTest,
         absl::StrCat(kTestA, ";", kTestB, " SMALL no-remote-exec")}});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(Log(".hostsan"),
-              HasSubstr(absl::StrCat(" --config=asan ", kRemoteFilter, " -- ",
-                                     kTestA, "\n")));
+              HasSubstr(absl::StrCat(" --config=asan "
+                                     "--remote_download_outputs=minimal ",
+                                     kRemoteFilter, " -- ", kTestA, "\n")));
   EXPECT_THAT(run.out, HasSubstr("asan passed: 1 tests\n"));
 }
 
@@ -4537,7 +4541,8 @@ TEST_F(HostSanitizersTest, CiModesSayTheyRunNoneOfIt) {
   EXPECT_THAT(run.out, HasSubstr("history gate: host sanitizers: not run in "
                                  "CI's modes; the asan and ubsan jobs run "
                                  "the tests\n"));
-  EXPECT_EQ(Log(".hostsan"), "");
+  // The run-set stage lists the host tests in every mode; nothing is run.
+  EXPECT_THAT(Log(".hostsan"), Not(HasSubstr(" -- //hostsan:")));
 }
 
 TEST_F(HostSanitizersTest, ARemoteRunWithNoKeyNamesTheRemedy) {
@@ -4559,6 +4564,80 @@ TEST_F(HostSanitizersTest, ASigtermWhileTheTestsAreListedEndsTheGate) {
 TEST_F(HostSanitizersTest, ASigintWhileTheTestsRunEndsTheGate) {
   ExpectSignalEnds("INT", kSigintExit, {base_, "HEAD"},
                    {{"FAKE_HOSTSAN_HANG", "1"}});
+}
+
+// The host tests under a sanitizer that a range stops running (made
+// incompatible with that build, say) are lost as a deleted test is: refused
+// unless a Weakens line names the label. The fake lists the checkout's
+// hostsan_set.txt, at BASE and at TIP.
+class HostLossTest : public HostSanitizersTest {
+ protected:
+  // BASE lists both tests; TIP leaves the first one incompatible (`!`).
+  std::string LoseTheFirst(std::string_view trailers) {
+    Put("hostsan_set.txt", "//hostsan:a_test\n//hostsan:b_test\n");
+    Commit("both run", kNoCoAuthor);
+    std::string base = Rev("HEAD");
+    Put("hostsan_set.txt", "!//hostsan:a_test\n//hostsan:b_test\n");
+    Commit("hide it", absl::StrCat(trailers, kNoCoAuthor));
+    return base;
+  }
+};
+
+TEST_F(HostLossTest, ATestOnlyASanitizerStoppedRunningIsRefusedUnderEachBuild) {
+  std::string base = LoseTheFirst("");
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  for (std::string_view build : {"asan", "ubsan"}) {
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                             base, "..", Rev("HEAD"), ": under ", build,
+                             ": 1 test the gate runs at BASE no longer runs "
+                             "at TIP:\n  //hostsan:a_test; fix: keep it "
+                             "running, or name its label in a `Weakens:` "
+                             "line")));
+  }
+}
+
+TEST_F(HostLossTest, AWeakensLineThatNamesTheLabelLetsItPassAndSaysSo) {
+  std::string base = LoseTheFirst(
+      "Weakens: //hostsan:a_test: incompatible under the sanitizers\n");
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  for (std::string_view build : {"asan", "ubsan"}) {
+    EXPECT_THAT(run.out,
+                HasSubstr(absl::StrCat("history gate: run set: under ", build,
+                                       ": //hostsan:a_test waived by ")));
+  }
+}
+
+// Every test skipped as incompatible, with the filter of a deferred range or
+// not, is no verdict: the filter is not what left nothing to run.
+TEST_F(HostSanitizersTest,
+       ADeferredRangeWhoseEveryTestIsIncompatibleIsNoVerdict) {
+  MakeDeferredBase();
+  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
+  ForgetLogs();
+  Result run =
+      Gate({deferred_base_, "HEAD"},
+           {{"FAKE_HOSTSAN_SET", absl::StrCat("!", kTestA, ";!", kTestB)}});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("the host tests under asan are none at "));
+}
+
+// A remote run leaves the outputs of the tests it names on BuildBuddy, in the
+// listing and in the run; a run here has them already.
+TEST_F(HostSanitizersTest, ARemoteRunDownloadsNoOutputsAndALocalRunKeepsThem) {
+  Passes();
+  EXPECT_THAT(Log(".hostsan"),
+              HasSubstr(absl::StrCat("--config=asan "
+                                     "--remote_download_outputs=minimal "
+                                     "--nobuild "
+                                     "--build_event_json_file=")));
+  EXPECT_THAT(Log(".hostsan"), HasSubstr(HostRun("asan")));
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".hostsan")});
+  Succeeds({"--local", base_, "HEAD"});
+  EXPECT_THAT(Log(".hostsan"), Not(HasSubstr("--config=local --config=asan "
+                                             "--remote_download_outputs")));
 }
 
 // After each build's tests the whole tree is built under it: Bazel's analysis
@@ -4596,9 +4675,13 @@ TEST_F(HostSanitizerBuildsTest, BothBuildsBuildTheWholeTreeAfterTheirTests) {
   }
   // asan's tests, asan's build, ubsan's tests, ubsan's build.
   size_t asan_tests = log.find(HostRun("asan"));
-  size_t asan_build = log.find("--config=asan --remote_download");
+  size_t asan_build = log.find(
+      "\nbuild --keep_going --ui_event_filters=+info,+error,+warning "
+      "--config=remote --config=asan");
   size_t ubsan_tests = log.find(HostRun("ubsan"));
-  size_t ubsan_build = log.find("--config=ubsan --remote_download");
+  size_t ubsan_build = log.find(
+      "\nbuild --keep_going --ui_event_filters=+info,+error,+warning "
+      "--config=remote --config=ubsan");
   EXPECT_LT(asan_tests, asan_build);
   EXPECT_LT(asan_build, ubsan_tests);
   EXPECT_LT(ubsan_tests, ubsan_build);
@@ -4608,7 +4691,9 @@ TEST_F(HostSanitizerBuildsTest, ATreeThatDoesNotBuildUnderAsanIsRefused) {
   Refuses(Unbuilt("asan", "//x:lib"),
           Invocation({{"FAKE_HOSTSAN_BUILD_FAIL", "asan"}}));
   // ubsan was still built, and AFTER did not run.
-  EXPECT_THAT(Log(".hostsan"), HasSubstr("--config=ubsan --remote_download"));
+  EXPECT_THAT(Log(".hostsan"),
+              HasSubstr("\nbuild --keep_going --ui_event_filters=+info,+error,"
+                        "+warning --config=remote --config=ubsan"));
   EXPECT_THAT(Log(), Not(HasSubstr("every_test")));
 }
 
@@ -4666,7 +4751,8 @@ TEST_F(HostSanitizerBuildsTest, LocalBuildsHereAndDownloadsWhatItBuilds) {
 TEST_F(HostSanitizerBuildsTest, CiModesBuildNoneOfIt) {
   Git({"update-ref", "refs/remotes/origin/main", base_});
   Succeeds({"--pushed", base_, "HEAD"});
-  EXPECT_THAT(Log(".hostsan"), Not(HasSubstr("build ")));
+  EXPECT_THAT(Log(".hostsan"), Not(HasSubstr("\nbuild ")));
+  EXPECT_THAT(Log(".hostsan"), Not(::testing::StartsWith("build ")));
 }
 
 TEST_F(HostSanitizerBuildsTest, ASigtermWhileTheTreeBuildsEndsTheGate) {
