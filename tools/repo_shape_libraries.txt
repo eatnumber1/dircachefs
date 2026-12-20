@@ -109,7 +109,7 @@ repository:act | - | outside | a host tool that runs CI jobs
 repository:buildozer | - | outside | a host tool (BUILD file editor)
 repository:cthon04 | cthon04 | linked | tlock, tlocklfs and tlock64 are built from it as test binaries
 repository:debian_cloud_image | - | outside | a guest image
-repository:linux_uapi_fuse_h | - | outside | the kernel's FUSE protocol header: constants and structs, no library
+repository:linux_uapi_fuse_h | linux-uapi-fuse | linked | the kernel's FUSE protocol header: constants and structs; dcfs includes it (dcfs/fuse_wire.cc)
 repository:google_styleguide | - | outside | the pinned style guides, data
 repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy
 repository:llvm-raw | llvm-clang | linked | LLVM's source, built from the overlay with our libc++; Support links into a guest test

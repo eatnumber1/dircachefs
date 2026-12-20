@@ -546,7 +546,7 @@ TEST(FuseRequestChannelTest, AFailedSuccessReplyIsLoggedOnceAtError) {
   ErrorCapture capture;
   RunGetattr(channel);
   EXPECT_THAT(capture.lines,
-              testing::ElementsAre(testing::HasSubstr("fuse_reply_attr")))
+              testing::ElementsAre(testing::HasSubstr("(attributes)")))
       << absl::StrJoin(capture.lines, "\n");
 }
 
@@ -598,7 +598,7 @@ TEST(FuseRequestChannelTest, ADroppedReplyIsLoggedAsAWarningNamingIt) {
   WarningCapture capture;
   RunGetattr(channel);
   EXPECT_THAT(capture.lines, testing::ElementsAre(testing::AllOf(
-                                 testing::HasSubstr("fuse_reply_attr"),
+                                 testing::HasSubstr("(attributes)"),
                                  testing::HasSubstr("kernel no longer waits"))))
       << absl::StrJoin(capture.lines, "\n");
 }

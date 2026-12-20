@@ -5357,8 +5357,11 @@ def one_copy_closure(root, providers, linked):
     says linked."""
     problems = []
     for name in shipped_deps.golden_repos(read(root, *ONE_COPY_CLOSURE)):
-        if name.startswith("+http_archive+"):
-            provider = "repository:" + name[len("+http_archive+"):]
+        repository_kind = next(
+            (kind for kind in ("+http_archive+", "+http_file+")
+             if name.startswith(kind)), None)
+        if repository_kind is not None:
+            provider = "repository:" + name[len(repository_kind):]
         else:
             provider = "module:" + name.rstrip("+")
         if provider not in providers:

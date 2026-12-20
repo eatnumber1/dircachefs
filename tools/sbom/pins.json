@@ -10,6 +10,7 @@
   },
   "build_only": {
     "bazel_tools": "Bazel's own tool repository: toolchain configuration labels, no code in the binaries",
+    "+http_file+linux_uapi_fuse_h": "include/uapi/linux/fuse.h of Linux v7.3 (third_party/linux_uapi): the FUSE protocol's structs and constants, no functions, so no code in the binaries; its values are the kernel's own interface",
     "platforms": "platform and constraint definitions: build configuration only",
     "rules_cc+": "C++ build rules (link_extra_lib is an empty library by default): no code in the binaries"
   },

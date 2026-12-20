@@ -207,9 +207,10 @@ class FuseRequest {
       const ProcDir &proc,
       std::optional<std::pair<uid_t, gid_t>> over_owner_group) const;
 
-  // Sends `param` via fuse_reply_entry(); shared by ReplyEntry and
-  // ReplyNegativeEntry.
-  absl::Status ReplyEntryParam(const fuse_entry_param &param);
+  // Sends `body`, a reply's body as fuse_wire encodes it, framed and written
+  // by libfuse (fuse_reply_buf), and spends the request. `what` names the
+  // reply in the status of a failed send.
+  absl::Status SendBody(std::span<const char> body, std::string_view what);
 
   // What `proc` says of `pid`, the thread that sent the request
   // (ProcDir::ReadCredentials), read at the first call and kept: Caller and

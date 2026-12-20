@@ -4784,6 +4784,10 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
         self.change(closure="sqlite3+\n+http_archive+tcl\n")
         self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
 
+    def test_an_http_file_in_the_dcfs_closure_is_its_repository(self):
+        self.change(closure="sqlite3+\n+http_file+tcl\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
 
 class OneCopyCliTest(CliFixture, unittest.TestCase):
     """`python3 -I tools/repo_shape.py` runs the check."""

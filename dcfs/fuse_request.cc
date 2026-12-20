@@ -25,6 +25,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -103,10 +104,15 @@ FuseRequest::~FuseRequest() {
   LOG_IF(ERROR, !st.ok()) << "Failed to send reply: " << st;
 }
 
-absl::Status FuseRequest::ReplyEntryParam(const fuse_entry_param &param) {
+absl::Status FuseRequest::SendBody(std::span<const char> body,
+                                   std::string_view what) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_entry(*req_, &param),
-                                         "fuse_reply_entry");
+  // libfuse frames it (fuse_out_header, error 0, one writev) and sends it
+  // as it sends fuse_reply_entry's and the others' bodies: they all end in
+  // send_reply (lib/fuse_lowlevel.c, libfuse 3.18.2). The body is built by
+  // fuse_wire, whose bytes fuse_wire_differential_test compares with those.
+  absl::Status st = ReplyOutcomeToStatus(
+      -fuse_reply_buf(*req_, body.data(), body.size()), what);
   req_ = std::nullopt;
   return st;
 }
@@ -115,31 +121,23 @@ absl::Status FuseRequest::ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
                                      const struct stat &attr,
                                      absl::Duration attr_timeout,
                                      absl::Duration entry_timeout) {
-  fuse_entry_param param{
-      .ino = nodeid,
-      .generation = generation,
-      .attr = attr,
-      .attr_timeout = absl::ToDoubleSeconds(attr_timeout),
-      .entry_timeout = absl::ToDoubleSeconds(entry_timeout),
-  };
-  return ReplyEntryParam(param);
+  return SendBody(EncodeEntry({.nodeid = nodeid,
+                               .generation = generation,
+                               .attr = attr,
+                               .entry_timeout = entry_timeout,
+                               .attr_timeout = attr_timeout}),
+                  "fuse_reply_buf (entry)");
 }
 
 absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
-  fuse_entry_param param = {};
-  param.ino = 0;
-  param.entry_timeout = absl::ToDoubleSeconds(entry_timeout);
-  return ReplyEntryParam(param);
+  return SendBody(EncodeEntry({.entry_timeout = entry_timeout}),
+                  "fuse_reply_buf (negative entry)");
 }
 
 absl::Status FuseRequest::ReplyAttr(const struct stat &attr,
                                     absl::Duration attr_timeout) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(
-      -fuse_reply_attr(*req_, &attr, absl::ToDoubleSeconds(attr_timeout)),
-      "fuse_reply_attr");
-  req_ = std::nullopt;
-  return st;
+  return SendBody(EncodeAttr(attr, attr_timeout),
+                  "fuse_reply_buf (attributes)");
 }
 
 absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
