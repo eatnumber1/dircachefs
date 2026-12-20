@@ -889,9 +889,15 @@ that the guest's command line says which sanitizer ran
 (`//dcfs:sanitizer_cmdline_test`), which leaves those runs out of the budgets.
 The xfstests shards run under both, weekly, on each backing filesystem
 (`xfstests-sanitizers-weekly`; the guests are glibc throughout).
-ThreadSanitizer, MemorySanitizer and valgrind are not used. TSan would matter
-only once there are threads to race, which the single-threaded daemon does not
-have.
+MemorySanitizer (`--config=msan`) finds a read of memory nothing initialised:
+the guest's own tests under it, with an instrumented libc++ built from
+llvm-project's source (`third_party/libcxx_msan/README.md`), and the syscall
+layer saying what the kernel wrote through the calls MSan does not intercept
+(`dcfs/msan.h`). Its reports are not
+symbolized in the guest (no `llvm-symbolizer` there): they name module and
+offset, which the host symbolizes against the binary the build made.
+ThreadSanitizer and valgrind are not used. TSan would matter only once there
+are threads to race, which the single-threaded daemon does not have.
 
 ## Coverage
 

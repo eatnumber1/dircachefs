@@ -1334,6 +1334,128 @@ jobs:
             ~/.cache/bazelisk
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  msan:
+    # Every tier under MemorySanitizer, in three shards
+    # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
+    # test targets; the jobs run in parallel with each other and with the
+    # other suites).
+    # The notes of the other sanitizer jobs about the weekly moves apply.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    # Limit = 1.7x the estimate (cold part fetch 24 min + build 20 min = 45 min, measured; the tests about 1.5 times the plain serial sums, 61, 62 and 46 min, divided by 1.5: 60 min; 105 min in all)
+    timeout-minutes: 180
+    env:
+      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
+    # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    needs: fast
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        id: repocache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-
+      # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
+      - name: Restore the extracted LLVM toolchain
+        id: llvmcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches
+        id: cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-msan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-msan-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-msan-${{ matrix.shard }}-
+            bazel-disk-v2-msan-
+            bazel-disk-v2-
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=msan >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
+      - name: Test (shard ${{ matrix.shard }} of 3)
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-msan-${{ matrix.shard }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-msan-${{ matrix.shard }}
+          path: ci-test-logs
+          if-no-files-found: ignore
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: ${{ steps.repocache.outputs.cache-primary-key }}
+      - name: Save the extracted LLVM toolchain
+        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+      - name: Trim the Bazel disk cache
+        id: trim
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          python3 -I tools/agents/bazel_gate.py bazel shutdown
+          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+      - name: Save Bazel caches
+        if: ${{ !cancelled() && inputs.cold != true && steps.cache.outputs.cache-hit != 'true' && steps.trim.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
   osv:
     # Dependency vulnerability scan (plan step 5.3; tools/sbom/README.md and
     # README.md "Dependency vulnerability scanning"). Only what the dcfs

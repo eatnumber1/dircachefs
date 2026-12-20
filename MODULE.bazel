@@ -909,7 +909,7 @@ register_toolchains("@llvm_toolchain//:all")
 # measurement of the release asset (the README says how).
 http_archive(
     name = "llvm-raw",
-    build_file_content = "# empty",
+    build_file = "//third_party/libcxx_msan:llvm_raw.BUILD",
     sha256 = "922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888",
     strip_prefix = "llvm-project-22.1.8.src",
     urls = [

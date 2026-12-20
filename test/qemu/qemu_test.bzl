@@ -201,6 +201,12 @@ def scripts_cpio(script, ram_disks, systemd):
         )
     return ":" + name + ".cpio.gz"
 
+# MiB a guest of the msan build has beyond the ASan allowance: the initramfs
+# holds the instrumented binaries and their debug info (-g, never stripped), and
+# the unpacked archive lives in RAM ("-m 704 MiB is probably too little").
+# The largest floor measured is the LTP locks guest's, 1561 MiB with 960 + 704.
+MSAN_EXTRA_MEM = 704
+
 def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
     """run-qemu.sh's --mem flag for the build configuration (a select())."""
     sanitizer_args = ["--mem", str(asan_mem)]
@@ -211,6 +217,7 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
         "//test/qemu:coverage_ubsan_build": sanitizer_cov_args,
         "//test/qemu:asan_build": sanitizer_args,
         "//test/qemu:ubsan_build": sanitizer_args,
+        "//test/qemu:msan_build": ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
         "//conditions:default": ["--mem", str(mem)],
     })
 
@@ -219,13 +226,22 @@ def sanitizer_args():
     return select({
         "//test/qemu:asan_build": ["--cmdline", "dcfs_sanitizer=asan"],
         "//test/qemu:ubsan_build": ["--cmdline", "dcfs_sanitizer=ubsan"],
+        "//test/qemu:msan_build": ["--cmdline", "dcfs_sanitizer=msan"],
         "//conditions:default": [],
     })
 
-def expected_skips_select(expected_skips, expected_skips_asan):
-    """run-qemu.sh --expected-skips=, with the ASan build's own skips added."""
+def expected_skips_select(
+        expected_skips,
+        expected_skips_asan,
+        expected_skips_msan = {}):
+    """run-qemu.sh --expected-skips=, with a sanitizer build's skips added."""
     return select({
-        "//test/qemu:asan_build": expected_skips_args(dict(expected_skips, **expected_skips_asan)),
+        "//test/qemu:asan_build": expected_skips_args(
+            dict(expected_skips, **expected_skips_asan),
+        ),
+        "//test/qemu:msan_build": expected_skips_args(
+            dict(expected_skips, **expected_skips_msan),
+        ),
         "//conditions:default": expected_skips_args(expected_skips),
     })
 
@@ -282,6 +298,7 @@ def uml_test_target(
         modules = None,
         expected_skips = {},
         expected_skips_asan = {},
+        expected_skips_msan = {},
         expect_hang = False,
         limit = None):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
@@ -350,6 +367,7 @@ def uml_test_target(
             runner's --expected-skips= is always passed, and a run whose
             skipped checks, over all its boots, are not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
+        expected_skips_msan: more expected skips under the MSan build only.
         expect_hang: the guest hangs on purpose (uml_runner --expect-hang): the
             run passes if it hung as meant and its dump is whole. Needs a
             `limit` over 20 s.
@@ -382,6 +400,10 @@ def uml_test_target(
             "--append",
             "'" + cmdline + " dcfs_sanitizer=ubsan'",
         ],
+        "//test/qemu:msan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=msan'",
+        ],
         "//conditions:default": plain_append,
     }) if sanitizers else plain_append
     scripts_args = [
@@ -400,6 +422,7 @@ def uml_test_target(
         "//test/qemu:coverage_ubsan_build": ["coverage-ubsan"],
         "//test/qemu:asan_build": ["asan"],
         "//test/qemu:ubsan_build": ["ubsan"],
+        "//test/qemu:msan_build": ["msan"],
         COVERAGE_BUILD: ["coverage"],
         "//test/qemu:plain_build": ["plain"],
         # Any other configuration has no rows: the run fails, naming it.
@@ -472,7 +495,7 @@ def uml_test_target(
                 "--provides-ext",
                 "$(rootpath //test/qemu:uml_ext_provides.txt)",
             ] if time_travel == "ext" else []
-        ) + expected_skips_select(expected_skips, expected_skips_asan) + uml_time_travel_args(
+        ) + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + uml_time_travel_args(
             time_travel,
             boots,
             "$(rootpath //test/qemu:uml_time_travel_host)",
@@ -535,6 +558,7 @@ def qemu_test(
         read_attribution = False,
         expected_skips = {},
         expected_skips_asan = {},
+        expected_skips_msan = {},
         uml = False,
         uml_only = False,
         time_travel = False,
@@ -643,6 +667,7 @@ def qemu_test(
             reason that starts "may pass: " marks a may-pass name).
         expected_skips_asan: more expected skips under the ASan build only
             (a select(), as asan_mem is), a name not also in expected_skips.
+        expected_skips_msan: the same for the MSan build.
         cmdline: extra words for the guest's kernel command line (run-qemu.sh
             --cmdline), which the guest script reads from /proc/cmdline.
         systemd_image: optional label of a released Debian cloud image
@@ -968,6 +993,7 @@ def qemu_test(
             modules = modules_archive,
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,
+            expected_skips_msan = expected_skips_msan,
         )
     if not targets["qemu"]:
         return
@@ -978,7 +1004,7 @@ def qemu_test(
         data = kernel_data + qemu_data + [
             initramfs,
         ] + ([guest_script] if guest_script else []) + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + kernel_args + [
+        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + kernel_args + [
             "$(location " + initramfs + ")",
             test_word,
         ] + disk_args,
@@ -1039,6 +1065,7 @@ def qemu_test_matrix(
         expected_skips = {},
         expected_skips_by_fstype = {},
         expected_skips_asan = {},
+        expected_skips_msan = {},
         time_travel = False,
         time_travel_request_log = False,
         uml = False,
@@ -1079,6 +1106,7 @@ def qemu_test_matrix(
         read_attribution: enable read diagnostics on the ext4 variant only.
         expected_skips: same as qemu_test, for every variant.
         expected_skips_asan: same as qemu_test, for every variant.
+        expected_skips_msan: same as qemu_test, for every variant.
         expected_skips_by_fstype: more expected skips for the variant of one
             file system, keyed by its name, which is one of `fstypes`; a
             check is in this or in expected_skips, not both.
@@ -1140,6 +1168,7 @@ def qemu_test_matrix(
             uml_boots = uml_boots,
             uml_sanitizers = uml_sanitizers,
             expected_skips_asan = expected_skips_asan,
+            expected_skips_msan = expected_skips_msan,
             expected_skips = dict(
                 expected_skips,
                 **expected_skips_by_fstype.get(fstype, {})

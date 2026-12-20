@@ -130,8 +130,8 @@ def problems(text):
 
 
 # The saving steps of each workflow: ci.yml's fast, presubmit, full, xfstests,
-# asan and ubsan; mutation.yml's.
-SAVES = {"ci.yml": 6, "mutation.yml": 0}
+# asan, ubsan and msan; mutation.yml's.
+SAVES = {"ci.yml": 7, "mutation.yml": 0}
 
 GOOD = """\
 jobs:
@@ -411,13 +411,14 @@ RUN_PATTERN = re.compile(
     r"bazel (test|coverage)\b|coverage\.sh|noisy\.sh|ci_test_driver"
     r"|mutate\.py")
 CONFIG_TOKEN = re.compile(
-    r"--config=(asan|ubsan|coverage_build|\$\{\{ matrix\.config \}\})"
+    r"--config=(asan|ubsan|msan|coverage_build|\$\{\{ matrix\.config \}\})"
     r"|(\$DCFS_NOISY_CONFIG)")
 TEST_ONLY_CONFIG = ("test", "coverage")
 LABEL = re.compile(r"//[\w/.-]+:\w+")
 
 # The jobs that compute a key of their own, and so save it: the plain key
-# (fast; asan and ubsan have the same, measured) and coverage's. The others
+# (fast; asan and ubsan have the same, measured; msan is assumed to) and
+# coverage's. The others
 # restore, and build the kernels they need on a hit only.
 SAVING_JOBS = ("fast", "coverage")
 KERNEL_TARGETS = []  # set from the command line: kernel_target=<label>
@@ -829,7 +830,7 @@ class KernelCacheTest(unittest.TestCase):
         jobs = {s["job"] for s in test_steps(read(WORKFLOWS[0]))}
         self.assertEqual(jobs, {
             "fast", "presubmit", "coverage", "full", "xfstests", "asan",
-            "ubsan", "noisy", "sanitizers-weekly",
+            "ubsan", "msan", "noisy", "sanitizers-weekly",
             "xfstests-sanitizers-weekly"})
 
     def test_the_kernel_targets_are_listed(self):

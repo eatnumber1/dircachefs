@@ -6,9 +6,15 @@ runtime cannot export the runtime's malloc and free to libc.so (glibc's own
 getline() then mallocs from the real malloc and ASan reports a bad free,
 step 7.1). The version tags mean nothing in a static link of libnuma.
 
+The same hunk drops `-Wl,-init,numa_init` and `-Wl,-fini,numa_fini`:
+numa_init and numa_fini are already a constructor and a destructor of
+libnuma.c (guarded by sizes_set), and as DT_INIT and DT_FINI they ran before
+MemorySanitizer's runtime had started, so an instrumented libnuma crashed
+before main (F4000).
+
 --- a/BUILD.bazel	2026-10-07 02:31:40.985091473 -0700
 +++ b/BUILD.bazel	2026-10-07 02:31:40.995091612 -0700
-@@ -78,11 +78,9 @@
+@@ -78,11 +78,7 @@
          "numacompat1.h",
          "numaif.h",
      ],
@@ -17,6 +23,6 @@ step 7.1). The version tags mean nothing in a static link of libnuma.
      includes = ["."],
      linkopts = [
 -        "-Wl,--version-script=$(location versions.ldscript)",
-         "-Wl,-init,numa_init",
-         "-Wl,-fini,numa_fini",
+-        "-Wl,-init,numa_init",
+-        "-Wl,-fini,numa_fini",
      ],

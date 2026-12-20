@@ -37,6 +37,7 @@ TREE_PACKAGES = [
     "third_party/debian_cloud",
     "third_party/e2fsprogs",
     "third_party/google_styleguide",
+    "third_party/libcxx_msan",
     "third_party/liburing",
     "third_party/linux",
     "third_party/linux_uapi",

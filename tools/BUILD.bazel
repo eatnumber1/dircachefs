@@ -74,6 +74,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
@@ -288,6 +289,7 @@ py_test(
 BANNED_SYMBOLS_COMPATIBLE = select({
     "//test/qemu:asan_build": ["@platforms//:incompatible"],
     "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+    "//test/qemu:msan_build": ["@platforms//:incompatible"],
     # An instrumented main is not the shipped binary, and the profile
     # runtime may bring banned names of its own.
     "//test/qemu:coverage_build": ["@platforms//:incompatible"],
@@ -1672,6 +1674,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1693,6 +1696,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -2325,6 +2329,7 @@ py_test(
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //third_party/debian:style_findings)",
+        "$(rootpaths //third_party/libcxx_msan:style_findings)",
         "$(rootpaths //third_party/linux:style_findings)",
         "$(rootpaths //third_party/llvm:style_findings)",
         "$(rootpaths //third_party/ltp:style_findings)",
@@ -2344,6 +2349,7 @@ py_test(
         "//test/qemu/cost_attribution:style_findings",
         "//tools/agents:style_findings",
         "//third_party/debian:style_findings",
+        "//third_party/libcxx_msan:style_findings",
         "//third_party/linux:style_findings",
         "//third_party/llvm:style_findings",
         "//third_party/ltp:style_findings",
@@ -2524,12 +2530,14 @@ py_test(
         "//:.bazelrc",
         "//:.clang-tidy",
         "//test/qemu:sanitized.bzl",
+        "//test/qemu:unsanitized.bzl",
     ],
     env = {
         "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
         "BAZELRC": "$(rootpath //:.bazelrc)",
         "SANITIZED_BZL": "$(rootpath //test/qemu:sanitized.bzl)",
         "STYLE_BZL": "$(rootpath style_checks.bzl)",
+        "UNSANITIZED_BZL": "$(rootpath //test/qemu:unsanitized.bzl)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":style_checks_lib"],
@@ -3468,6 +3476,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3604,6 +3613,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3783,6 +3793,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3922,6 +3933,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4128,6 +4140,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4522,6 +4535,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4545,6 +4559,7 @@ cc_test(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

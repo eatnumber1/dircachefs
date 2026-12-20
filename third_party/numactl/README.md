@@ -26,6 +26,11 @@ libfuse's `MODULE.bazel`: if a new libfuse needs another numactl, change the
   nodes at every link. The patch drops the script from `linkopts` (two
   lines): the library is linked statically, so the version nodes mean
   nothing. This is the root-cause fix for gold and lld.
+- The same patch drops `-Wl,-init,numa_init` and `-Wl,-fini,numa_fini` from
+  `linkopts` (F4000). numa_init and numa_fini are already a constructor and a
+  destructor of libnuma.c, guarded by `sizes_set`; as DT_INIT and DT_FINI
+  they ran before MemorySanitizer's runtime started, so an instrumented
+  libnuma died before `main`. libnuma goes with libfuse.
 - The `getaddrinfo` warning ("Using 'getaddrinfo' in statically linked
   applications ...") of GNU ld and gold does not arise under lld, which
   ignores `.gnu.warning` sections: a patch removing `affinity.c`'s call is

@@ -3470,6 +3470,29 @@ TEST_F(PerBuildTest, AFailureUnderCoverageNamesTheCoverageRun) {
              {"FAKE_COVERAGE_OUT", absl::StrCat(kTest, "   FAILED in 0.1s")}}));
 }
 
+// The MSan build runs as `bazel test --config=msan`, like the other
+// sanitizers (the build name is the one its rows carry).
+TEST_F(PerBuildTest, AnMsanRowRunsTheTestsUnderConfigMsan) {
+  Measured({"plain", "msan"});
+  Result run = Passes(Tests());
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=msan")));
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("history gate: per-build tests: msan "
+                                     "passed: ",
+                                     kTest, "\n")));
+}
+
+// A build the file has no rows for is not run, and not asked for: msan, like
+// ubsan, runs only where a file of expected numbers holds its rows.
+TEST_F(PerBuildTest, ABuildWithNoRowsIsNotRun) {
+  Measured({"plain", "asan"});
+  Result run = Passes(Tests());
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=msan")));
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=ubsan")));
+  EXPECT_THAT(run.out, Not(HasSubstr("per-build tests: msan")));
+}
+
 // Every build that failed is named, each in its own refusal.
 TEST_F(PerBuildTest, EveryFailedBuildIsRefusedOnItsOwn) {
   Measured({"plain", "asan", "ubsan"});
@@ -3505,11 +3528,12 @@ TEST_F(PerBuildTest, ABuildThatFailsIsRefusedWithWhatBroke) {
 TEST_F(PerBuildTest, ABuildWithNoKnownRunRefusesNamingTheFileAndTheBuild) {
   Measured({"plain", "asan", "coverage-asan"});
   Result run = Refuses(
-      absl::StrCat("history gate: REFUSED: ", kFile,
-                   " has rows for the build coverage-asan, which the gate has "
-                   "no way to run (it runs asan, ubsan and coverage); fix: "
-                   "delete those rows, or teach tools/history_gate_main.cc "
-                   "(kPerBuilds) to run that build\n"),
+      absl::StrCat(
+          "history gate: REFUSED: ", kFile,
+          " has rows for the build coverage-asan, which the gate has "
+          "no way to run (it runs asan, ubsan, msan and coverage); fix: "
+          "delete those rows, or teach tools/history_gate_main.cc "
+          "(kPerBuilds) to run that build\n"),
       Tests());
   EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
   EXPECT_THAT(Log(), Not(HasSubstr("every_test")));
@@ -3531,9 +3555,10 @@ TEST_F(PerBuildTest, CiModesSayTheyRunNoneOfIt) {
   Measured({"plain", "asan"});
   Git({"update-ref", "refs/remotes/origin/main", base_});
   Result run = Succeeds({"--pushed", base_, "HEAD"}, Tests());
-  EXPECT_THAT(run.out,
-              HasSubstr("history gate: per-build tests: not run in CI's "
-                        "modes; asan, ubsan and coverage run the tests\n"));
+  EXPECT_THAT(
+      run.out,
+      HasSubstr("history gate: per-build tests: not run in CI's "
+                "modes; asan, ubsan, msan and coverage run the tests\n"));
   EXPECT_THAT(Log(), Not(HasSubstr("--config=asan")));
   EXPECT_EQ(Log(".expect"), "");
 }

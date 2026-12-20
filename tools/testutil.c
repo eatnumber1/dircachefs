@@ -438,6 +438,9 @@
 #include "tools/nfs_stock_trace.h"
 #include "tools/progress.h"
 #include "tools/stress_phase.h"
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#endif
 
 /* BTRFS_IOC_SUBVOL_CREATE, copied from the kernel's <linux/btrfs.h> UAPI
  * header (GPL-2.0 WITH Linux-syscall-note; not included from it -- see the
@@ -1639,7 +1642,9 @@ static void step(const char *name, int ret) {
 }
 
 static int cmd_ioctl_unknown(const char *path) {
-  struct fscrypt_policy_v1 policy;
+  /* Zeroed: the request is declared _IOW though the kernel writes the struct,
+   * and MemorySanitizer's ioctl check reads such an argument as input. */
+  struct fscrypt_policy_v1 policy = {0};
   int fd = open(path, O_RDONLY | O_NONBLOCK);
 
   if (fd == -1) {
@@ -1774,6 +1779,11 @@ static int cmd_readdir_ino(const char *dir, int small_first) {
       return 1;
     }
     if (n == 0) break;
+#if __has_feature(memory_sanitizer)
+    /* The raw syscall fills buf, which MemorySanitizer cannot see
+     * (dcfs/msan.h says the same of the daemon's). */
+    __msan_unpoison(buf, (size_t)n);
+#endif
     for (pos = 0; pos < n;) {
       struct linux_dirent64 *d = (void *)(buf + pos);
 

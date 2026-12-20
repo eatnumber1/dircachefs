@@ -68,6 +68,7 @@ def guest_daemon(name, binary, **kwargs):
         optimize = select({
             "//test/qemu:asan_build": False,
             "//test/qemu:ubsan_build": False,
+            "//test/qemu:msan_build": False,
             "//test/qemu:coverage_build": False,
             "//conditions:default": True,
         }),

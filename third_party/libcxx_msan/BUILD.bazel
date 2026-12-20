@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# MSan-instrumented libc++ and libc++abi (F4000), built from
+# @llvm-raw. The rules are in llvm_raw.BUILD, because they name the source
+# directories relative to that repository.
+exports_files(["llvm_raw.BUILD"])
+
+alias(name = "c++_msan", actual = "@llvm-raw//:c++_msan", visibility = ["//visibility:public"])
+
+alias(name = "c++abi_msan", actual = "@llvm-raw//:c++abi_msan", visibility = ["//visibility:public"])
+
+# Reached through --custom_malloc (build:msan): Bazel adds it to every cc_binary
+# link, which is how the instrumented libc++ replaces the toolchain's. Empty in
+# every other build, so //... analyses under each of them: the two libraries it
+# names are incompatible outside --config=msan (their own flags would meet
+# --config=asan's).
+cc_library(
+    name = "msan_stdlib",
+    # A report is symbolized by the pinned llvm-symbolizer, which comes to every
+    # test's runfiles through here (.bazelrc: MSAN_SYMBOLIZER_PATH).
+    data = select({
+        "//test/qemu:msan_build": ["@dcfs_llvm//:symbolizer"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "//test/qemu:msan_build": ["-nostdlib++"],
+        "//conditions:default": [],
+    }),
+    deps = select({
+        "//test/qemu:msan_build": [":c++_msan", ":c++abi_msan"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+style_findings_here()

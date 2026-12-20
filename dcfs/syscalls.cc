@@ -69,6 +69,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
 #include "dcfs/ioctl_fuse_backing_open.h"
+#include "dcfs/msan.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 
@@ -904,6 +905,7 @@ absl::StatusOr<ssize_t> getdents64(const FileDescriptor &fd, void *dirp,
                                    size_t count) {
   ssize_t nb = ::syscall(SYS_getdents64, FdAccess::Get(fd), dirp, count);
   if (nb < 0) return ErrnoToStatus(errno, "getdents64");
+  KernelWrote(dirp, static_cast<size_t>(nb));
   return nb;
 }
 

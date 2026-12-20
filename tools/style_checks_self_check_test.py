@@ -730,9 +730,11 @@ class SanitizerCoptsTest(unittest.TestCase):
     """The shadows' sanitizer flags are .bazelrc's (style_checks.bzl)."""
 
     BZL = ('_SANITIZER_COPTS = {"asan": ["-fsanitize=address", "-g"],'
-           ' "ubsan": ["-fsanitize=undefined"]}\n')
+           ' "ubsan": ["-fsanitize=undefined"],'
+           ' "msan": ["-fsanitize=memory"]}\n')
     RC = ("build:asan --copt -fsanitize=address\nbuild:asan --copt -g\n"
-          "build:asan --linkopt -x\nbuild:ubsan --copt -fsanitize=undefined\n")
+          "build:asan --linkopt -x\nbuild:ubsan --copt -fsanitize=undefined\n"
+          "build:msan --copt -fsanitize=memory\n")
 
     def test_matching_lines_pass(self):
         self.assertEqual([], style_checks.sanitizer_copt_problems(
@@ -743,6 +745,12 @@ class SanitizerCoptsTest(unittest.TestCase):
         problems = style_checks.sanitizer_copt_problems(self.BZL, rc)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("ubsan", problems[0])
+
+    def test_a_differing_msan_copt_is_named(self):
+        rc = self.RC + "build:msan --copt -g\n"
+        problems = style_checks.sanitizer_copt_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("msan", problems[0])
 
     def test_the_repository_agrees(self):
         with open(os.environ["STYLE_BZL"], encoding="utf-8") as f:
@@ -820,6 +828,69 @@ class SanitizedTransitionTest(unittest.TestCase):
         with open(os.environ["BAZELRC"], encoding="utf-8") as f:
             rc = f.read()
         self.assertEqual([], style_checks.sanitized_transition_problems(
+            bzl, rc))
+
+
+class UnsanitizedTransitionTest(unittest.TestCase):
+    """The flags test/qemu/unsanitized.bzl strips from a third-party helper are
+    build:msan's: a drift would leave the helper instrumented."""
+
+    BZL = ('_MSAN_COPTS = ["-fsanitize=memory", "-g"]\n'
+           '_MSAN_LINKOPTS = ["-fsanitize=memory"]\n')
+    RC = ("build:msan --strip=never\n"
+          "build:msan --copt -fsanitize=memory\n"
+          "build:msan --copt -g\n"
+          "build:msan --linkopt -fsanitize=memory\n"
+          "build:msan --custom_malloc=//x:y\n"
+          "build:msan --//test/qemu:sanitizer=msan\n")
+
+    def test_matching_lines_pass(self):
+        self.assertEqual([], style_checks.unsanitized_transition_problems(
+            self.BZL, self.RC))
+
+    def test_a_copt_added_to_the_config_is_named(self):
+        rc = self.RC + "build:msan --copt -fno-omit-frame-pointer\n"
+        problems = style_checks.unsanitized_transition_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("_MSAN_COPTS", problems[0])
+
+    def test_a_linkopt_added_to_the_config_is_named(self):
+        rc = self.RC + "build:msan --linkopt -x\n"
+        problems = style_checks.unsanitized_transition_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("_MSAN_LINKOPTS", problems[0])
+
+    def test_a_line_of_another_kind_is_named(self):
+        for line in ("build:msan --features=x\n", "build:msan --define=a=b\n"):
+            problems = style_checks.unsanitized_transition_problems(
+                self.BZL, self.RC + line)
+            self.assertEqual(1, len(problems), (line, problems))
+            self.assertIn(line.strip(), problems[0])
+
+    def test_a_flag_list_of_another_command_is_named(self):
+        for line in ("test:msan --copt -DX\n", "common:msan --linkopt -x\n",
+                     "coverage:msan --custom_malloc=//a:b\n",
+                     "test:msan --copt=-DY\n"):
+            problems = style_checks.unsanitized_transition_problems(
+                self.BZL, self.RC + line)
+            self.assertEqual(1, len(problems), (line, problems))
+            self.assertIn(line.strip(), problems[0])
+
+    def test_other_flags_of_another_command_pass(self):
+        rc = self.RC + "test:msan --test_env=MSAN_OPTIONS=a=b\n"
+        self.assertEqual([], style_checks.unsanitized_transition_problems(
+            self.BZL, rc))
+
+    def test_a_missing_table_is_named(self):
+        problems = style_checks.unsanitized_transition_problems("", self.RC)
+        self.assertEqual(2, len(problems), problems)
+
+    def test_the_repository_agrees(self):
+        with open(os.environ["UNSANITIZED_BZL"], encoding="utf-8") as f:
+            bzl = f.read()
+        with open(os.environ["BAZELRC"], encoding="utf-8") as f:
+            rc = f.read()
+        self.assertEqual([], style_checks.unsanitized_transition_problems(
             bzl, rc))
 
 

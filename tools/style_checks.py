@@ -835,8 +835,8 @@ def bazelrc_copts(bazelrc_text, config, option="copt"):
 def sanitizer_copt_problems(bzl_text, bazelrc_text):
     """style_checks.bzl's _SANITIZER_COPTS, which the shadows of a target
     that holds only in a sanitizer build compile with, must be the copt lines
-    of .bazelrc's build:asan and build:ubsan: a drift analyses with stale
-    flags."""
+    of .bazelrc's build:asan, build:ubsan and build:msan: a drift analyses with
+    stale flags."""
     import ast
     table = None
     for node in ast.parse(bzl_text).body:
@@ -850,7 +850,7 @@ def sanitizer_copt_problems(bzl_text, bazelrc_text):
             "build:%s --copt lines are %s" %
             (config, table.get(config), config,
              bazelrc_copts(bazelrc_text, config))
-            for config in ("asan", "ubsan")
+            for config in ("asan", "ubsan", "msan")
             if table.get(config) != bazelrc_copts(bazelrc_text, config)]
 
 
@@ -997,3 +997,58 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     lines += ["report-only: " + format_line(k, v)
               for k, v in sorted(report.items())]
     return problems, lines
+
+
+def unsanitized_transition_problems(bzl_text, bazelrc_text):
+    """test/qemu/unsanitized.bzl's _MSAN_COPTS and _MSAN_LINKOPTS, which its
+    transition strips from a third-party guest helper under --config=msan,
+    must be the --copt and --linkopt lines of .bazelrc's build:msan: a flag
+    added to the config and not to the transition would leave the helper
+    instrumented, in a process that MemorySanitizer reports false positives
+    for. Any other line of build:msan must be one the transition reproduces
+    (--strip=never, --custom_malloc=..., the sanitizer flag), or it is named."""
+    import ast
+    tables = {}
+    for node in ast.parse(bzl_text).body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (isinstance(target, ast.Name) and
+                        target.id in ("_MSAN_COPTS", "_MSAN_LINKOPTS")):
+                    tables[target.id] = ast.literal_eval(node.value)
+    problems = []
+    for line in bazelrc_text.splitlines():
+        m = re.match(r"(\w+):msan\s+(.*)$", line.strip())
+        if not m:
+            continue
+        command, flag = m.group(1), m.group(2).strip()
+        if command != "build":
+            # A copt, a linkopt or a custom_malloc of test:msan or
+            # common:msan reaches the helpers' transition as well, and the
+            # transition strips only build:msan's.
+            if re.match(r"--(copt|linkopt|custom_malloc)\b", flag):
+                problems.append(
+                    "msan: only build:msan may set copts, linkopts or "
+                    "custom_malloc (unsanitized.bzl strips those lists); "
+                    "fix: move this line to build:msan and the transition: "
+                    "%s" % line.strip())
+            continue
+        if (flag.startswith(("--copt ", "--linkopt ", "--custom_malloc=")) or
+                flag in ("--strip=never", "--//test/qemu:sanitizer=msan")):
+            continue
+        problems.append(
+            "msan: unsanitized.bzl does not reproduce this line (add it to "
+            "the transition and to style_checks.py's list): %s" % line.strip())
+    for name, option in (("_MSAN_COPTS", "copt"),
+                         ("_MSAN_LINKOPTS", "linkopt")):
+        if name not in tables:
+            problems.append("unsanitized.bzl has no %s; fix: define %s in "
+                            "test/qemu/unsanitized.bzl" % (name, name))
+            continue
+        want = bazelrc_copts(bazelrc_text, "msan", option)
+        if tables[name] != want:
+            problems.append(
+                "unsanitized.bzl's %s is %s, but .bazelrc's build:msan "
+                "--%s lines are %s; fix: make that list in "
+                "test/qemu/unsanitized.bzl equal those lines, in order" %
+                (name, tables[name], option, want))
+    return problems

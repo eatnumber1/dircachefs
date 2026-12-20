@@ -255,3 +255,26 @@ common:local --bes_backend=
 common:local --bes_results_url=
 
 try-import %workspace%/user.bazelrc
+
+# MemorySanitizer (F4000). Every byte of code in the process is instrumented:
+# the C++ library is third_party/libcxx_msan (libc++ and libc++abi built from
+# llvm-raw with -fsanitize=memory), which --custom_malloc adds to every
+# cc_binary link in place of the toolchain's libc++ (the link line says
+# -nostdlib++). Origins tracking makes a report name the allocation or store
+# that made the value.
+build:msan --strip=never
+build:msan --copt -fsanitize=memory
+build:msan --copt -fsanitize-memory-track-origins=2
+build:msan --copt -DMEMORY_SANITIZER
+build:msan --copt -O1
+build:msan --copt -g
+build:msan --copt -fno-omit-frame-pointer
+build:msan --linkopt -fsanitize=memory
+build:msan --linkopt -fsanitize-link-c++-runtime
+build:msan --custom_malloc=//third_party/libcxx_msan:msan_stdlib
+build:msan --//test/qemu:sanitizer=msan
+# A report ends the process at once (halt_on_error=1, the build has no
+# -fsanitize-recover=memory) with exit status 77: a child that reports and then
+# leaves by _exit or a signal fails too (dcfs:msan_runtime_test).
+test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0
+test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+llvm_distribution+dcfs_llvm/bin/llvm-symbolizer

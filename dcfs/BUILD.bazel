@@ -394,6 +394,13 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# The one place that tells MemorySanitizer what the kernel wrote.
+cc_library(
+    name = "msan",
+    hdrs = ["msan.h"],
+    visibility = ["//visibility:public"],
+)
+
 # The thin wrappers (syscalls.h) and the FileDescriptor type. Those that take a
 # backing fd, file handle or name are called only by :backing_syscalls (the
 # thin_syscall_twin check), so any target may depend on this one.
@@ -424,6 +431,7 @@ cc_library(
       ":dcfs_ioctl",
       ":escape",
       ":fd_raw",
+      ":msan",
       ":ret_check",
       ":status",
       "@absl//absl/base:core_headers",
@@ -3358,6 +3366,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3382,6 +3391,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3404,6 +3414,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3421,6 +3432,7 @@ cc_binary(
     features = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = [
@@ -3516,6 +3528,7 @@ qemu_cc_test(
     target_compatible_with = select({
         "//test/qemu:asan_build": [],
         "//test/qemu:ubsan_build": [],
+        "//test/qemu:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -3687,6 +3700,40 @@ filegroup(
     srcs = glob(["*.cc", "*.h"]),
     visibility = ["//tools:__pkg__"],
 )
+
+# Reads, under --config=msan, what the kernel wrote through the calls MSan does
+# not intercept (dcfs/msan.h): a missing annotation is a report. A host test:
+# it opens /proc only.
+cc_test(
+    name = "kernel_written_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kernel_written_test.cc"],
+    deps = [
+        ":syscalls",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# MSan's self-check: the runtime and an instrumented C++ library are linked
+# (--config=msan only; a host test, it needs no guest).
+cc_test(
+    name = "msan_runtime_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["msan_runtime_test.cc"],
+    target_compatible_with = select({
+        "//test/qemu:msan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":syscalls_process",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).

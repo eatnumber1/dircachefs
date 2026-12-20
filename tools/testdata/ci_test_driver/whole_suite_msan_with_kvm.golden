@@ -1,0 +1,35 @@
+args: [--config=msan]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--config=msan]
+  [--]
+  [//...]
+  [-//test/qemu:idle_long_test_uml]
+  [-//test/qemu:bench_full_test]
+  [-//test/qemu:pjdfstest_chown_test_ext4_uml]
+  [-//test/qemu:pjdfstest_chown_test_xfs_uml]
+  [-//test/qemu:pjdfstest_chown_test_btrfs_uml]
+  [-//test/qemu:pjdfstest_rename_test_ext4]
+  [-//test/qemu:pjdfstest_rename_test_xfs]
+  [-//test/qemu:pjdfstest_rename_test_btrfs]
+  [-//test/qemu:pjdfstest_rename2_test_ext4]
+  [-//test/qemu:pjdfstest_rename2_test_xfs]
+  [-//test/qemu:pjdfstest_rename2_test_btrfs]
+  [-//test/qemu:pjdfstest_rest_test_ext4]
+  [-//test/qemu:pjdfstest_rest_test_xfs]
+  [-//test/qemu:pjdfstest_rest_test_btrfs]

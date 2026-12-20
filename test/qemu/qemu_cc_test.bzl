@@ -362,6 +362,7 @@ def qemu_cc_test(
         features = select({
             "//test/qemu:asan_build": [],
             "//test/qemu:ubsan_build": [],
+            "//test/qemu:msan_build": [],
             "//conditions:default": ["fully_static_link"],
         }),
         **kwargs

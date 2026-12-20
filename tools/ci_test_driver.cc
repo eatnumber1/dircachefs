@@ -148,7 +148,8 @@ struct SuiteTest {
 
 bool IsSanitizer(const Options &options) {
   return std::ranges::any_of(options.config_args, [](const std::string &arg) {
-    return arg == "--config=asan" || arg == "--config=ubsan";
+    return arg == "--config=asan" || arg == "--config=ubsan" ||
+           arg == "--config=msan";
   });
 }
 

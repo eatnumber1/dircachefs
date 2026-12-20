@@ -50,10 +50,10 @@ LOG=/tmp/dcfs.log
 
 ENTRIES=${ENTRIES:-50000}
 
-# Sanitized dcfs: ASan's runtime is in the binary (libasan as a needed shared
-# library for gcc, the runtime's strings when linked statically).
+# Sanitized dcfs: ASan's or MSan's runtime is in the binary (libasan as a needed
+# shared library for gcc, the runtime's strings when linked statically).
 ASAN=0
-if grep -q -e libasan -e AddressSanitizer "$DCFS"; then
+if grep -q -e libasan -e AddressSanitizer -e MemorySanitizer "$DCFS"; then
 	ASAN=1
 	ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}quarantine_size_mb=0:thread_local_quarantine_size_kb=0"
 	export ASAN_OPTIONS

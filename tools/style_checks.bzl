@@ -278,6 +278,7 @@ def _build_of(name, compatible):
     for key, build in (
         ("//test/qemu:asan_build", "asan"),
         ("//test/qemu:ubsan_build", "ubsan"),
+        ("//test/qemu:msan_build", "msan"),
     ):
         if key in holds:
             return build
@@ -298,6 +299,15 @@ _SANITIZER_COPTS = {
         "-fsanitize=undefined",
         "-fsanitize=vptr",
         "-fno-sanitize-recover=all",
+        "-O1",
+        "-g",
+        "-fno-omit-frame-pointer",
+    ],
+    # The `build:msan --copt` lines (tools/style_checks.py checks all three).
+    "msan": [
+        "-fsanitize=memory",
+        "-fsanitize-memory-track-origins=2",
+        "-DMEMORY_SANITIZER",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",
@@ -337,7 +347,24 @@ def _shadow(r, build):
     if type(copts) != "select":
         copts = list(copts)
     attrs["copts"] = _SANITIZER_COPTS[build] + copts
-    cc_library(name = name, testonly = True, **attrs)
+
+    # Its sanitizer flags would meet another sanitizer's -fsanitize= (clang
+    # refuses address with memory): the checks run in the plain build.
+    cc_library(
+        name = name,
+        testonly = True,
+        target_compatible_with = select({
+            Label("//test/qemu:msan_build"): ["@platforms//:incompatible"],
+            Label("//test/qemu:asan_build"): (
+                ["@platforms//:incompatible"] if build == "msan" else []
+            ),
+            Label("//test/qemu:ubsan_build"): (
+                ["@platforms//:incompatible"] if build == "msan" else []
+            ),
+            "//conditions:default": [],
+        }),
+        **attrs
+    )
     return ":" + name
 
 def _path_of(label):

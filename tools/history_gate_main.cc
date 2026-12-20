@@ -223,6 +223,7 @@ struct PerBuild {
 constexpr auto kPerBuilds =
     std::to_array<PerBuild>({{.name = "asan", .flag = "--config=asan"},
                              {.name = "ubsan", .flag = "--config=ubsan"},
+                             {.name = "msan", .flag = "--config=msan"},
                              {.name = "coverage", .flag = ""}});
 // The builds the host tests run under (HostSanitizers), apart from kPerBuilds
 // on purpose: that stage runs the tests that hold a build's rows, this one the
@@ -1967,8 +1968,8 @@ bool Gate::ExpectedFile(const std::string &label, std::string *path,
         })) {
       refusals_.push_back(absl::StrCat(
           *path, " has rows for the build ", build,
-          ", which the gate has no way to run (it runs asan, ubsan and "
-          "coverage); fix: delete those rows, or teach "
+          ", which the gate has no way to run (it runs asan, ubsan, msan "
+          "and coverage); fix: delete those rows, or teach "
           "tools/history_gate_main.cc (kPerBuilds) to run that build"));
       continue;
     }
@@ -2266,11 +2267,11 @@ bool Gate::RunPerBuild(const PerBuild &build,
 // each file. Every build runs, and every failure is one refusal. The stage
 // runs on every range and with --local; a deferred range leaves out its
 // no-remote-exec tests as AFTER does (filter_flags_), and CI's modes, which
-// run no AFTER, leave it to the jobs that run asan, ubsan and coverage.
+// run no AFTER, leave it to the jobs that run asan, ubsan, msan and coverage.
 bool Gate::PerBuildTests() {
   if (!mode_.empty()) {
-    Say("history gate: per-build tests: not run in CI's modes; asan, ubsan "
-        "and coverage run the tests");
+    Say("history gate: per-build tests: not run in CI's modes; asan, ubsan, "
+        "msan and coverage run the tests");
     return true;
   }
   std::int64_t started = Monotonic();

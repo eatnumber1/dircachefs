@@ -16,7 +16,8 @@
 #   - libattr: not needed (fsstress's xattr operations use <sys/xattr.h>).
 
 load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 
 genrule(
     name = "config_h",
@@ -118,7 +119,7 @@ _ASYNC_DEPS = [
     "@liburing//:uring",
 ]
 
-cc_binary(
+guest_helper_binary(
     name = "fsstress",
     testonly = 1,
     srcs = ["ltp/fsstress.c"],
@@ -134,7 +135,7 @@ cc_binary(
     ] + _ASYNC_DEPS,
 )
 
-cc_binary(
+guest_helper_binary(
     name = "fsx",
     testonly = 1,
     srcs = ["ltp/fsx.c"],
@@ -155,7 +156,7 @@ cc_binary(
 # of the cache database (//test/qemu:sqlite_durability_test) uses it to move
 # its replay device from one FLUSH of the log to the next. Needs nothing but
 # libc and the kernel's UAPI headers.
-cc_binary(
+guest_helper_binary(
     name = "replay-log",
     testonly = 1,
     srcs = [
@@ -219,7 +220,7 @@ _HELPER_ASYNC_DEPS = {
     "uring_read_fault": ["@liburing//:uring"],
 }
 
-[cc_binary(
+[guest_helper_binary(
     name = "helper_" + name,
     testonly = 1,
     srcs = ["src/%s.c" % name],
@@ -239,7 +240,7 @@ _HELPER_ASYNC_DEPS = {
 # t_immutable is built against xfsprogs' own headers and libhandle
 # (@xfsprogs), not the shim: on an XFS file system it opens files by handle.
 # libacl is the Debian -dev package's static library.
-cc_binary(
+guest_helper_binary(
     name = "helper_t_immutable",
     testonly = 1,
     srcs = ["src/t_immutable.c"],
@@ -261,7 +262,7 @@ cc_binary(
 
 # src/aio-dio-regress/ and ltp/aio-stress: the asynchronous I/O tests and
 # their programs, which need libaio.
-[cc_binary(
+[guest_helper_binary(
     name = "helper_aio-dio-regress_" + name,
     testonly = 1,
     srcs = ["src/aio-dio-regress/%s.c" % name],
@@ -279,7 +280,7 @@ cc_binary(
     ],
 ) for name in XFSTESTS_AIO_DIO_REGRESS]
 
-cc_binary(
+guest_helper_binary(
     name = "aio-stress",
     testonly = 1,
     srcs = ["ltp/aio-stress.c"],
@@ -296,7 +297,7 @@ cc_binary(
     ],
 )
 
-cc_binary(
+guest_helper_binary(
     name = "helper_fssum",
     testonly = 1,
     srcs = [
@@ -341,7 +342,7 @@ filegroup(
 # libcap is not built (HAVE_LIBCAP is unset); the testers' own tests of
 # capabilities then skip what needs it. liburing is linked because config.h
 # sets HAVE_LIBURING (utils.h includes it).
-[cc_binary(
+[guest_helper_binary(
     name = "helper_vfs_" + name,
     testonly = 1,
     srcs = ["src/vfs/%s" % src for src in srcs],

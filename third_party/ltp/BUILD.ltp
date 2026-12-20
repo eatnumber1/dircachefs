@@ -22,7 +22,8 @@
 #     --without-modules and --without-tirpc; the open-posix testsuite is off
 #     by default.
 
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 
 # LTP's autoconf configure, run once in the sandbox. The release tarball
 # ships the pre-generated configure (a git archive would not), so no
@@ -246,7 +247,7 @@ _FCNTL_SRCS = {
     "36": ["testcases/kernel/syscalls/fcntl/fcntl_common.h"],
 }
 
-[cc_binary(
+[guest_helper_binary(
     name = "fcntl" + n,
     testonly = 1,
     srcs = ["testcases/kernel/syscalls/fcntl/fcntl" + n + ".c"] +
@@ -259,7 +260,7 @@ _FCNTL_SRCS = {
     deps = [":lib"],
 ) for n in _FCNTL_TESTS]
 
-[cc_binary(
+[guest_helper_binary(
     name = "flock" + n,
     testonly = 1,
     srcs = ["testcases/kernel/syscalls/flock/flock" + n + ".c"],

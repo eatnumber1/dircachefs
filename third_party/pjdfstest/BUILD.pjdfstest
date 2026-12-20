@@ -34,7 +34,7 @@
 # (not present in this project's busybox-only guest image) rather than
 # busybox's own `md5sum` applet.
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
 
 genrule(
     name = "config_h",
@@ -74,7 +74,7 @@ EOF
 # in that package, pjdfstest_test included), so without this `bazel test
 # --config=asan //...` fails to even build the initramfs genrule, not just
 # pjdfstest_test itself: "cannot specify -static with -fsanitize=address".
-cc_binary(
+guest_helper_binary(
     name = "pjdfstest",
     srcs = [
         "pjdfstest.c",

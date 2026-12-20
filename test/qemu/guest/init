@@ -146,7 +146,12 @@ export DCFS_ACCEL
 # build), from qemu_test.bzl: guest/strace_lib.sh's reducer sets aside UBSan's
 # own syscalls only when this says ubsan.
 DCFS_SANITIZER=$(sed -n 's/.*\bdcfs_sanitizer=\([^ ]*\).*/\1/p' /proc/cmdline)
-export DCFS_SANITIZER
+# MemorySanitizer (--config=msan): a report ends the process at once with
+# exit status 77. The guest
+# has no llvm-symbolizer (it would add the toolchain's libraries to every
+# initramfs): the report names module and offset, which the host symbolizes
+# against the binary the build made (docs/testing.md).
+export DCFS_SANITIZER MSAN_OPTIONS="${MSAN_OPTIONS:-halt_on_error=1:exitcode=77:symbolize=0:print_stats=0}"
 # There is no udev: libdevmapper makes the /dev/mapper nodes itself (dmsetup(8),
 # "DM_DISABLE_UDEV"), as the Alpine build, made without udev support, did.
 export DM_DISABLE_UDEV=1

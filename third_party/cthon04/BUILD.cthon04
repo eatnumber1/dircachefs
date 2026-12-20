@@ -5,7 +5,7 @@
 # QEMU guest. The upstream build is not run as an action; the README's
 # "Build" section carries lock/Makefile's own lines, the tests.init CFLAGS
 # they come from, and why the libtirpc flags are dropped.
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
 
 _CTHON04_COPTS = [
     "-DLINUX",
@@ -37,7 +37,7 @@ _STATIC = select({
 # planned catalogue can run the lock tests under each build's overflow errno (all
 # three have a 64-bit off_t on this guest);
 # the README's "Build" section has the Makefile's LOCKTESTS line.
-[cc_binary(
+[guest_helper_binary(
     name = name,
     testonly = 1,
     srcs = ["lock/tlock.c"],

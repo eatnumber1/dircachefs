@@ -6,6 +6,7 @@
 # //third_party/sqlite_src:identity_test ties the two pins together.
 
 load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
+load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 exports_files(
@@ -122,7 +123,7 @@ cc_library(
 # combined tclsqlite and the amalgamation, compiled together so that
 # -DSQLITE_PRIVATE="" shows the test code the non-API symbols
 # (main.mk:1770-1801).
-cc_binary(
+guest_helper_binary(
     name = "testfixture",
     testonly = 1,
     srcs = TESTSRC + [

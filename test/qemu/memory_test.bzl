@@ -6,6 +6,7 @@ resolved sh_test attributes, without building or booting the guest.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+load(":qemu_test.bzl", "MSAN_EXTRA_MEM")
 
 _Guest = provider(fields = ["args", "tags"])
 
@@ -52,6 +53,7 @@ def memory_test(name, target, plain, sanitized):
             ":coverage_ubsan_build": sanitized + 256,
             ":asan_build": sanitized,
             ":ubsan_build": sanitized,
+            ":msan_build": sanitized + MSAN_EXTRA_MEM,
             "//conditions:default": plain,
         }),
         reservation = plain + 100,
