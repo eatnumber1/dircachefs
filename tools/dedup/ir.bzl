@@ -5,8 +5,8 @@
 production cc_library and cc_binary of the package; the aspect compiles every
 .cc file with the build's own flags (tools/style_checks.bzl `compile_flags`:
 the toolchain's, --copt, the rule's copts, includes and defines) and, after
-them, `-S -emit-llvm -O2 -g0 -fdiscard-value-names`, which win over the same
-flags earlier in the line. So the IR is cached per file and rebuilt only for a
+them, `-S -emit-llvm -O2 -g0 -fdiscard-value-names` and the flags that turn
+the sanitizers off, which win over the same flags earlier in the line. So the IR is cached per file and rebuilt only for a
 file whose source, headers, flags or toolchain changed.
 
 `ir_dups_report(name, modules)` links the IR of all those files (llvm-link),
@@ -37,8 +37,20 @@ IrInfo = provider(
 _KINDS = ("cc_library", "cc_binary")
 
 # The flags after the build's own. -O2: the optimization the shipped binary
-# gets, whatever the compilation mode of this build.
-_IR_FLAGS = ["-S", "-emit-llvm", "-O2", "-g0", "-fdiscard-value-names"]
+# gets, whatever the compilation mode of this build. No sanitizer and no
+# sanitizer define (-DADDRESS_SANITIZER of --config=asan): the IR is data for
+# the report, which means the same under every build, and the instrumented
+# modules of a sanitizer build each carry an asan.module_ctor comdat that
+# llvm-link refuses to link ("use of undefined comdat").
+_IR_FLAGS = [
+    "-S",
+    "-emit-llvm",
+    "-O2",
+    "-g0",
+    "-fdiscard-value-names",
+    "-fno-sanitize=all",
+    "-UADDRESS_SANITIZER",
+]
 
 _RUNTIME = ["@dcfs_llvm//:runtime_libs"]
 
