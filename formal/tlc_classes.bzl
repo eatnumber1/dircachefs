@@ -78,6 +78,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_dead_open_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_unmarked_test": "small",  # not yet measured
     "known_bug_relink_held_mark_unheld_test": "small",  # not yet measured
+    # Not yet measured:
+    "known_bug_relink_destroy_reinstated_current_test": "small",
     "known_bug_attr_change_end_skipped_test": "small",  # 82
     "known_bug_bad_time_recorded_test": "small",  # 40
     "known_bug_bad_time_recorded_file_test": "small",  # 39
@@ -171,6 +173,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_lifetime_destroy_with_open_files_test": "small",  # 3,061
     "known_bug_lifetime_forget_multi_counted_as_one_test": "small",  # 188
     "known_bug_lifetime_nonfinal_forget_drops_held_test": "small",  # 236
+    "known_bug_lifetime_relink_untracked_test": "small",  # not yet measured
     "known_bug_lifetime_nonfinal_forget_drops_rec_test": "small",  # 1,123
     "known_bug_lifetime_probe_list_in_memory_test": "small",  # 1,992
     "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 340

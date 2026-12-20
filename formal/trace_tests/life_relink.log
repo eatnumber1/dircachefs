@@ -1,0 +1,6 @@
+DCFS-LIFE t 2 {"i":1,"c":"LifetimeChanged","ev":"begin","st":{"lk":0,"rec":false,"wr":"no","refs":0,"row":false,"nl0":false}}
+DCFS-LIFE t 2 {"i":2,"c":"LifetimeChanged","ev":"tmpfile","st":{"lk":1,"rec":false,"wr":"nofd","refs":1,"row":true,"nl0":true}}
+DCFS-LIFE t 2 {"i":3,"c":"LifetimeChanged","ev":"release","w":true,"st":{"lk":1,"rec":true,"wr":"no","refs":0,"row":false,"nl0":false}}
+DCFS-LIFE t 2 {"i":4,"c":"LifetimeChanged","ev":"open","w":false,"st":{"lk":1,"rec":true,"wr":"no","refs":1,"row":false,"nl0":false}}
+DCFS-LIFE t 2 {"i":5,"c":"LifetimeChanged","ev":"lookup","via":"link","st":{"lk":2,"rec":false,"wr":"held","refs":1,"row":true,"nl0":false}}
+DCFS-LIFE t 2 {"i":6,"c":"LifetimeChanged","ev":"release","w":false,"st":{"lk":2,"rec":false,"wr":"held","refs":0,"row":true,"nl0":false}}

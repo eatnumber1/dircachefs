@@ -86,9 +86,13 @@ TraceInit ==
 \* (gone) and the kernel holds no inode for it, a reply begins a new
 \* incarnation with any generation; while the kernel still holds one, only its
 \* own generation is handed out.
+\* (A row that went while the kernel still holds the nodeid, a removed
+\* object's, comes back under it with its own generation when a LINK
+\* names the object again or a resolve of that name gives the row back:
+\* ident.tla's Relink and RelinkUnrecorded; row F3004.)
 T_IdReply ==
     /\ Ev("reply") /\ ~stale
-    /\ Target \/ ~gone
+    /\ Target \/ ~gone \/ (held /\ E.fgen = fgen)
     /\ E.st.row /\ E.fgen # ""
     /\ fgen = "" \/ fgen = E.fgen \/ (gone /\ ~held)
     /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE

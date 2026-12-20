@@ -381,11 +381,16 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* to the backing behind dcfs is outside the contract in every other state
 \* too (Product's ruling, 2026-12-19). `rm`, whether F is a removed object
 \* (DirCacheFS::removed_: F has no row, the kernel still holds it;
-\* dcfs_atime.tla, "Removed F and the relink").
+\* dcfs_atime.tla, "Removed F and the relink"); `nm`, whether that record
+\* notes a name a relink whose record failed gave F (removed_.NoteNamed);
+\* `rt`, how many times this run retired F (the bound on retirements);
+\* and two ghosts of the reach witnesses: `rlw`, a relink came with a
+\* writer open, and `chg`, F was read or written after a relink.
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
          young |-> FALSE, clk |-> "none", writers |-> 0, dlive |-> 0,
-         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, rm |-> FALSE]
+         dw |-> 0, dheld |-> FALSE, reboot |-> FALSE, rm |-> FALSE,
+         nm |-> FALSE, rt |-> 0, rlw |-> FALSE, chg |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -456,7 +461,8 @@ TypeOK ==
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
               writers : Nat, dlive : Nat, dw : Nat, dheld : BOOLEAN,
-              reboot : BOOLEAN, rm : BOOLEAN]
+              reboot : BOOLEAN, rm : BOOLEAN, nm : BOOLEAN, rt : Nat,
+              rlw : BOOLEAN, chg : BOOLEAN]
     /\ fm.rm => ~dbCur.fRow
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens /\ fm.dw <= fm.dlive
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations

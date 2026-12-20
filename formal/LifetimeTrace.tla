@@ -77,9 +77,13 @@ TraceInit ==
 \* An entry reply: by a name of the object (Lookup: its row found or
 \* made), of "." or ".." (no name: the row must exist), or a LINK's (Link:
 \* a new name, nlink no longer 0).
+\* (A removed record whose object has a name again, a relink whose record
+\* failed: the lookup gives the row back, lifetime.tla's Reinstate.)
 T_LifeLookup ==
     /\ Ev("lookup") /\ E.via = "lookup" /\ named
-    /\ nd' = AfterLookup(WithRow(nd, FALSE), "o")
+    /\ IF nd.rec
+       THEN \E w \in RelinkWr(nd) : nd' = AfterLookup(Reinstate(nd, w), "o")
+       ELSE nd' = AfterLookup(WithRow(nd, FALSE), "o")
     /\ UNCHANGED <<named, cln>>
     /\ Step
 T_LifeLookupDot ==
@@ -90,6 +94,16 @@ T_LifeLookupDot ==
 T_LifeLink ==
     /\ Ev("lookup") /\ E.via = "link" /\ nd.row
     /\ nd' = AfterLookup([nd EXCEPT !.nl0 = FALSE], "o")
+    /\ named' = TRUE
+    /\ UNCHANGED cln
+    /\ Step
+\* A LINK of the removed object (LinkRemoved; lifetime.tla's
+\* RelinkRemoved): its row back, or, if its record failed, the removed
+\* record kept with the lookup counted. (An EEXIST reply writes no line.)
+T_LifeRelink ==
+    /\ Ev("lookup") /\ E.via = "link" /\ nd.rec /\ ~nd.row /\ ~named
+    /\ nd' \in {AfterLookup(Reinstate(nd, w), "o") : w \in RelinkWr(nd)}
+               \cup {AfterLookup(nd, "o")}
     /\ named' = TRUE
     /\ UNCHANGED cln
     /\ Step
@@ -139,7 +153,8 @@ T_LifeRemoved ==
 T_LifeForget ==
     /\ Ev("forget")
     /\ MayForgetS(nd, E.n)
-    /\ nd' = AfterForget(nd, E.n, IF E.batch THEN Counted(E.n) ELSE E.n)
+    /\ nd' = AfterForgetNamed(nd, E.n, IF E.batch THEN Counted(E.n) ELSE E.n,
+                              named)
     /\ UNCHANGED <<named, cln>>
     /\ Step
 
@@ -149,7 +164,7 @@ T_LifeForget ==
 \* (a backing filesystem gone read-only), not on this nodeid alone: the
 \* next run's crash or restart line says.
 T_LifeDestroy ==
-    /\ Ev("destroy") /\ nd' = AfterReset(nd) /\ cln' \in BOOLEAN
+    /\ Ev("destroy") /\ nd' = AfterDestroy(nd, named) /\ cln' \in BOOLEAN
     /\ UNCHANGED named
     /\ Step
 \* A crash may cut a removal (or a link) after its syscall and before the
@@ -182,7 +197,8 @@ T_LifeProbe ==
     /\ Step
 
 TraceNext ==
-    \/ T_LifeLookup \/ T_LifeLookupDot \/ T_LifeLink \/ T_LifeCreate
+    \/ T_LifeLookup \/ T_LifeLookupDot \/ T_LifeLink \/ T_LifeRelink
+    \/ T_LifeCreate
     \/ T_LifeTmpfile \/ T_LifeOpen \/ T_LifeRelease \/ T_LifeRemoved
     \/ T_LifeForget \/ T_LifeDestroy \/ T_LifeCrash \/ T_LifeRestart
     \/ T_LifeStart \/ T_LifeProbe

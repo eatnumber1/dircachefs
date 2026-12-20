@@ -33,6 +33,9 @@
 (*  - An O_TMPFILE file is a row without a name, with nlink 0 in its      *)
 (*    attributes; at the start after an unclean shutdown, rows with nlink *)
 (*    0 and no name are swept (ForgetUnnamedRows, review L5).      *)
+(*  - An O_TMPFILE file no link has named yet may be linked also once it  *)
+(*    is a removed object (RelinkRemoved; row F3004): its row comes back, *)
+(*    then or at a later resolve, and it is a written file again.         *)
 (*                                                                         *)
 (* Invariants (the PROPERTIES section): a nodeid the kernel holds         *)
 (* resolves to the object it was handed out for, or to ESTALE, never to   *)
@@ -231,6 +234,26 @@ AfterReset(s) ==
     [s EXCEPT !.k = 0, !.ko = None, !.op = 0, !.wo = 0, !.wrote = FALSE,
               !.lk = 0, !.rec = FALSE, !.wr = "no"]
 
+\* A removed record whose object has a name again (row F3004: a LINK of an
+\* O_TMPFILE file whose record failed, LinkRemoved's removed_.NoteNamed)
+\* gives the nodeid its row back (ReinstateInode, RecordNamedRemoved): at a
+\* resolve of the name (Lookup), and, written_ gone with it, at the last
+\* FORGET and at DESTROY. A relinked object is a written file, always: it
+\* is back in written_ (RelinkWr), with the removed record's descriptor as
+\* its held one, or none at the cap. known_bugs/lifetime_relink_untracked
+\* overrides it with the code on main, which leaves written_ alone.
+RelinkWrCode(s) == IF s.wr = "no" THEN {"nofd", "held"} ELSE {s.wr}
+RelinkWr(s) == RelinkWrCode(s)
+Reinstate(s, w) ==
+    [s EXCEPT !.row = TRUE, !.nl0 = FALSE, !.rec = FALSE, !.wr = w]
+\* The last FORGET, or DESTROY, of a nodeid whose removed record's object
+\* has a name (`named`): its row back (RecordNamedRemoved).
+Settled(r, s, named) ==
+    IF s.rec /\ ~r.rec /\ named THEN [r EXCEPT !.row = TRUE, !.nl0 = FALSE]
+    ELSE r
+AfterForgetNamed(s, n, cnt, named) == Settled(AfterForget(s, n, cnt), s, named)
+AfterDestroy(s, named) == Settled(AfterReset(s), s, named)
+
 \* The start's probe of a recovered row by handle (ProbeRecoveredRows): its
 \* row goes if its object was freed (ESTALE) or has no link left.
 AfterProbe(s, freed) ==
@@ -263,12 +286,17 @@ VARIABLES
               \* (its row is in the dirty set at the next start), or 0
     queued,   \* the rows the start still has to probe (ProbeRecoveredRows's
               \* list, in memory)
-    forgetErr \* a FORGET forgot more than dcfs counted (history)
+    forgetErr, \* a FORGET forgot more than dcfs counted (history)
+    lnkO      \* the objects an O_TMPFILE made that no link has named yet:
+              \* the kernel's I_LINKABLE, without which a LINK of an object
+              \* with no name left fails (fs/namei.c:vfs_link, Linux
+              \* v7.3-rc7 and v6.12; kcache.tla, "Removed objects and the
+              \* relink")
 
 subVars == <<sv, treeOf, nextTree>>
 crashVars == <<crashes, cut, queued>>
 vars == <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
-          crashVars, forgetErr>>
+          crashVars, forgetErr, lnkO>>
 
 NoPend == [id |-> 0, held |-> FALSE]
 
@@ -288,6 +316,7 @@ TypeOK ==
     /\ cut \in Ids \cup {0}
     /\ queued \subseteq Ids
     /\ forgetErr \in BOOLEAN
+    /\ lnkO \subseteq Objs
 
 Named(o) == \E n \in Names : bName[n] = o
 \* The row of o, if any (rows are unique per object: UpsertInode).
@@ -347,6 +376,7 @@ Init ==
     /\ cut = 0
     /\ queued = {}
     /\ forgetErr = FALSE
+    /\ lnkO = {}
 
 \* A request may start: the daemon is up and no removal is half done.
 Up == run = "up" /\ pend = NoPend
@@ -363,15 +393,26 @@ RowFor(o, i) ==
 -----------------------------------------------------------------------------
 (* Requests.                                                               *)
 
-\* LOOKUP of n (or a READDIRPLUS entry): its row, found or made, handed out.
+\* LOOKUP of n (or a READDIRPLUS entry): its row, found or made, handed out;
+\* or, for an object a removed record answers for (a relink whose record
+\* failed), that nodeid's row given back (UpsertInode's holder,
+\* ReinstateInode: Reinstate).
+RecOf(o) == {i \in Ids : st[i].rec /\ obj[i] = o}
 Lookup(n) ==
     /\ Up /\ bName[n] # None
-    /\ \E i \in Ids :
-         /\ RowFor(bName[n], i)
-         /\ st[i].k < MaxLookups
-         /\ st' = [st EXCEPT ![i] = AfterLookup(WithRow(@, FALSE), bName[n])]
+    /\ IF RecOf(bName[n]) # {}
+       THEN /\ \E i \in RecOf(bName[n]) : \E w \in RelinkWr(st[i]) :
+                 /\ st[i].k < MaxLookups
+                 /\ st' = [st EXCEPT ![i] = AfterLookup(Reinstate(@, w),
+                                                        bName[n])]
+            /\ UNCHANGED <<obj, nextId>>
+       ELSE \E i \in Ids :
+              /\ RowFor(bName[n], i)
+              /\ st[i].k < MaxLookups
+              /\ st' = [st EXCEPT ![i] = AfterLookup(WithRow(@, FALSE),
+                                                     bName[n])]
     /\ UNCHANGED <<subVars, bName, bState, pend, run, clean, crashVars,
-                   forgetErr>>
+                   forgetErr, lnkO>>
 
 \* CREATE of n (open, writable or not): a new object, its new row.
 Create(n, w) ==
@@ -385,7 +426,7 @@ Create(n, w) ==
           /\ bState' = [bState EXCEPT ![o] = "alive"]
           /\ st' = [st EXCEPT ![i] = AfterOpen(AfterLookup(WithRow(@, FALSE),
                                                            o), w)]
-    /\ UNCHANGED <<subVars, pend, run, clean, crashVars, forgetErr>>
+    /\ UNCHANGED <<subVars, pend, run, clean, crashVars, forgetErr, lnkO>>
 
 \* TMPFILE (DirCacheFS::Tmpfile): a new unnamed object, open for writing,
 \* recorded as a row without a dentry, nlink 0.
@@ -399,16 +440,40 @@ Tmpfile ==
           /\ bState' = [bState EXCEPT ![o] = "alive"]
           /\ st' = [st EXCEPT ![i] = AfterOpen(AfterLookup(WithRow(@, TRUE),
                                                            o), TRUE)]
+          /\ lnkO' = lnkO \cup {o}
     /\ UNCHANGED <<subVars, bName, pend, run, clean, crashVars, forgetErr>>
 
 \* LINK of nodeid i to n: a second name, or the first of an O_TMPFILE file
-\* (its attributes refreshed: nlink 1). A removed object (no row) gets
-\* ESTALE (not a step).
+\* (its attributes refreshed: nlink 1). A link of an object with no name
+\* left that is not I_LINKABLE is refused by the kernel (no step);
+\* RelinkRemoved is that of a removed object.
 Link(i, n) ==
     /\ Up /\ st[i].row /\ st[i].k > 0 /\ st[i].k < MaxLookups
     /\ bName[n] = None /\ bState[obj[i]] = "alive"
+    /\ Named(obj[i]) \/ obj[i] \in lnkO
     /\ bName' = [bName EXCEPT ![n] = obj[i]]
     /\ st' = [st EXCEPT ![i] = AfterLookup([@ EXCEPT !.nl0 = FALSE], obj[i])]
+    /\ lnkO' = lnkO \ {obj[i]}
+    /\ UNCHANGED <<obj, nextId, subVars, bState, pend, run, clean, crashVars,
+                   forgetErr>>
+
+\* LINK of nodeid i, a removed object (DirCacheFS::LinkRemoved; row F3004),
+\* to n: the linkat succeeds for an I_LINKABLE object only. Then
+\* RecordRelinked gives it its row back (Reinstate) and the reply hands the
+\* nodeid out; or the record fails: the removed record stays and notes the
+\* name (removed_.NoteNamed), and the reply hands the nodeid out ("entry",
+\* the row's last attributes with no timeout) or is EEXIST
+\* (LinkNotCompleted, no lookup counted).
+RelinkRemoved(i, n) ==
+    /\ Up /\ st[i].rec /\ st[i].k < MaxLookups
+    /\ bName[n] = None /\ obj[i] \in lnkO /\ ~Named(obj[i])
+    /\ bName' = [bName EXCEPT ![n] = obj[i]]
+    /\ lnkO' = lnkO \ {obj[i]}
+    /\ \E how \in {"recorded", "entry", "eexist"}, w \in RelinkWr(st[i]) :
+         st' = [st EXCEPT ![i] = CASE how = "recorded" ->
+                                        AfterLookup(Reinstate(@, w), obj[i])
+                                   [] how = "entry" -> AfterLookup(@, obj[i])
+                                   [] OTHER -> @]
     /\ UNCHANGED <<obj, nextId, subVars, bState, pend, run, clean, crashVars,
                    forgetErr>>
 
@@ -418,7 +483,7 @@ Open(i, w) ==
     /\ Up /\ st[i].k > 0 /\ st[i].op < MaxOpens /\ Resolve(i) # "estale"
     /\ st' = [st EXCEPT ![i] = AfterOpen(@, w)]
     /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashVars, forgetErr>>
+                   crashVars, forgetErr, lnkO>>
 
 \* RELEASE of an open of nodeid i that may write iff w.
 Release(i, w) ==
@@ -426,7 +491,7 @@ Release(i, w) ==
     /\ \E heldOk \in BOOLEAN :
          st' = [st EXCEPT ![i] = AfterRelease(@, w, Named(obj[i]), heldOk)]
     /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
-                   forgetErr>>
+                   forgetErr, lnkO>>
     /\ Freed(bState)
 
 \* An UNLINK of n (src = None), or a RENAME of src over n: the resolve
@@ -442,7 +507,7 @@ Remove(n, src) ==
          /\ pend' = [id |-> i, held |-> st[i].lk > 0]
     /\ bName' = IF src = None THEN [bName EXCEPT ![n] = None]
                 ELSE [bName EXCEPT ![n] = bName[src], ![src] = None]
-    /\ UNCHANGED <<subVars, run, clean, crashVars, forgetErr>>
+    /\ UNCHANGED <<subVars, run, clean, crashVars, forgetErr, lnkO>>
     /\ Freed(bState)
 
 \* Phase 3 of the removal: SettleUnlinkedFile (RefreshAfterRename for a
@@ -453,7 +518,7 @@ Settle ==
                                                  pend.held)]
     /\ pend' = NoPend
     /\ UNCHANGED <<obj, nextId, subVars, bName, run, clean, crashVars,
-                   forgetErr>>
+                   forgetErr, lnkO>>
     /\ Freed(bState)
 
 \* The kernel may FORGET n of a nodeid's lookups (its state s), all of them
@@ -466,9 +531,10 @@ MayForget(i, n) == MayForgetS(st[i], n)
 \* FORGET (DirCacheFS::Forget).
 Forget(i, n) ==
     /\ Up /\ MayForget(i, n)
-    /\ st' = [st EXCEPT ![i] = AfterForget(@, n, n)]
+    /\ st' = [st EXCEPT ![i] = AfterForgetNamed(@, n, n, Named(obj[i]))]
     /\ forgetErr' = (forgetErr \/ st[i].lk < n)
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
+                   lnkO>>
     /\ Freed(bState)
 
 \* FORGET_MULTI (DirCacheFS::ForgetMulti): f[i] lookups of each nodeid i in
@@ -477,10 +543,13 @@ Counted(n) == IF BugForgetMultiCountsOne THEN 1 ELSE n
 ForgetMulti(f) ==
     /\ Up /\ \A i \in DOMAIN f : MayForget(i, f[i])
     /\ st' = [i \in AllIds |->
-                IF i \in DOMAIN f THEN AfterForget(st[i], f[i], Counted(f[i]))
+                IF i \in DOMAIN f
+                THEN AfterForgetNamed(st[i], f[i], Counted(f[i]),
+                                      i \in Ids /\ Named(obj[i]))
                 ELSE st[i]]
     /\ forgetErr' = (forgetErr \/ \E i \in DOMAIN f : st[i].lk < Counted(f[i]))
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
+                   lnkO>>
     /\ Freed(bState)
 
 \* DESTROY (DirCacheFS::Destroy), then FinishRun: the kernel let go of
@@ -496,11 +565,12 @@ ForgetMulti(f) ==
 \* sync point, so that the next start was unclean.
 Destroy ==
     /\ Up /\ (DestroyWithOpens \/ \A i \in AllIds : st[i].op = 0)
-    /\ st' = [i \in AllIds |-> AfterReset(st[i])]
+    /\ st' = [i \in AllIds |-> AfterDestroy(st[i], i \in Ids /\ Named(obj[i]))]
     /\ run' = "down"
     /\ clean' = (~BugWritableOpenUnclean \/
                  ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row))
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr,
+                   lnkO>>
     /\ Freed(bState)
 
 \* The daemon crashes, possibly between a removal's syscall and its phase
@@ -517,7 +587,7 @@ Crash ==
     \* probes a superset, and a probe deletes only rows of freed objects.
     /\ cut' = IF pend.id # 0 THEN pend.id ELSE cut
     /\ queued' = {}
-    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr, lnkO>>
     /\ Freed(bState)
 
 \* The next start (StartRun): at every start, the sweep of unnamed rows
@@ -548,7 +618,7 @@ RestartWith(forget) ==
                      THEN st[i] ELSE AfterSweep(st[i], Named(obj[i]))]
     /\ NewTreeCounter
     /\ UNCHANGED <<obj, nextId, sv, treeOf, bName, bState, pend, clean,
-                   crashes, forgetErr>>
+                   crashes, forgetErr, lnkO>>
 Restart == RestartWith(FALSE)
 
 \* Not the code since step 12.6b (known_bugs/lifetime_probe_list_in_memory,
@@ -564,21 +634,21 @@ ProbeRow(i) ==
     /\ st' = [st EXCEPT ![i] = AfterProbe(@, bState[obj[i]] = "dead")]
     /\ queued' = queued \ {i}
     /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashes, cut, forgetErr>>
+                   crashes, cut, forgetErr, lnkO>>
 
 \* ... then the daemon serves; the probed rows stay dirty.
 ProbesDone ==
     /\ run = "probing" /\ queued = {}
     /\ run' = "up"
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, clean,
-                   crashes, cut, queued, forgetErr>>
+                   crashes, cut, queued, forgetErr, lnkO>>
 
 \* A sync point (SyncBacking: syncfs, then ClearDirty) while serving takes
 \* the recovered row out of the dirty set.
 SyncPoint ==
     /\ Up /\ cut # 0 /\ cut' = 0
     /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashes, queued, forgetErr>>
+                   crashes, queued, forgetErr, lnkO>>
 
 -----------------------------------------------------------------------------
 (* Subvolumes (row F1346; the plan's slice S3): a subvolume at a name of  *)
@@ -598,7 +668,7 @@ LookupSub(m) ==
     /\ Up /\ sv[m] # None /\ st[SubId(sv[m])].k < MaxLookups
     /\ st' = [st EXCEPT ![SubId(sv[m])] = AfterLookup(@, sv[m])]
     /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
-                   crashVars, forgetErr>>
+                   crashVars, forgetErr, lnkO>>
 
 \* With OutOfBand, the host deletes the subvolume at m (btrfs subvolume
 \* delete; dcfs refuses RMDIR of a stub, EBUSY), running or not: its
@@ -608,7 +678,7 @@ SubDeleted(m) ==
     /\ OutOfBand /\ sv[m] # None
     /\ sv' = [sv EXCEPT ![m] = None]
     /\ UNCHANGED <<treeOf, nextTree, st, obj, nextId, bName, bState, pend, run,
-                   clean, crashVars, forgetErr>>
+                   clean, crashVars, forgetErr, lnkO>>
 
 \* ... or makes one at m, with a new uuid, on the next tree id btrfs hands
 \* out; with BugTreeReuseWhileUp on any tree id no live subvolume has.
@@ -621,7 +691,7 @@ SubMade(m) ==
          /\ treeOf' = [treeOf EXCEPT ![s] = t]
          /\ nextTree' = Max({nextTree, t + 1})
     /\ UNCHANGED <<st, obj, nextId, bName, bState, pend, run, clean,
-                   crashVars, forgetErr>>
+                   crashVars, forgetErr, lnkO>>
 
 -----------------------------------------------------------------------------
 
@@ -629,7 +699,7 @@ Next ==
     \/ \E n \in Names : Lookup(n)
     \/ \E n \in Names, w \in BOOLEAN : Create(n, w)
     \/ Tmpfile
-    \/ \E i \in Ids, n \in Names : Link(i, n)
+    \/ \E i \in Ids, n \in Names : Link(i, n) \/ RelinkRemoved(i, n)
     \/ \E i \in Ids, w \in BOOLEAN : Open(i, w)
     \/ \E i \in Ids, w \in BOOLEAN : Release(i, w)
     \/ \E n \in Names, src \in Names \cup {None} : Remove(n, src)

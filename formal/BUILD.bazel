@@ -600,13 +600,14 @@ tlc_test(
 
 # A removed F and its relink (dcfs_atime.tla, "Removed F and the relink"):
 # the held_inodes row and the written bit the relinked row needs. Two slots
-# and no crash: 2,560,682 distinct states, 3 min 56 s remotely; one slot
-# and a crash: 899,156, 1 min 5 s (2026-12-20).
+# and no crash: 3,105,290 distinct states, 8 min 19 s remotely with the
+# executors shared; one slot, two retirements, four changes and a crash:
+# 14,005,930, 21 min 18 s (2026-12-20); hence the eternal timeout.
 tlc_test(
     name = "atime_relink_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",
+    size = "large",
+    timeout = "eternal",
     config = "MC_atime_relink.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
@@ -615,12 +616,33 @@ tlc_test(
 tlc_test(
     name = "atime_relink_crash_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",
+    size = "large",
+    timeout = "eternal",
     config = "MC_atime_relink_crash.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
+
+# The relink's reach witnesses (each expected violated): a relink with a
+# writer open, a second retirement after a relink with a read or write
+# between, a relink whose record failed.
+[
+    tlc_test(
+        name = "atime_relink_reach_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "MC_atime_relink_reach_%s.cfg" % witness,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for witness, invariant in {
+        "writer": "RelinkWriterUnreached",
+        "second": "SecondRetireUnreached",
+        "failed": "RelinkFailedUnreached",
+    }.items()
+]
 
 tlc_test(
     name = "atime_concurrent_test",
@@ -959,6 +981,11 @@ KNOWN_BUGS = {
     # hold is open, and one that writes it with no hold.
     "relink_held_unmarked": "Invariant CrashSafe is violated",
     "relink_held_mark_unheld": "Invariant HeldMarkExact is violated",
+    # Main's code at DESTROY for a relink whose record failed: the row
+    # back current and unmarked.
+    "relink_destroy_reinstated_current": (
+        "Invariant DeadConnUnknown is violated"
+    ),
     # Not historical: a getattr of F while it is open for writing that
     # records what it read as current (MC_atime_writable_*.cfg).
     "fgetattr_while_writing_records_current": "Invariant ServedFromCacheIsCurrent is violated",
@@ -2267,6 +2294,9 @@ LIFETIME_KNOWN_BUGS = {
     "lifetime_probe_list_in_memory": "Invariant RowsNameLiveObjects is violated",
     # Before F1555: a writable open at DESTROY kept its row dirty.
     "lifetime_writable_open_unclean": "Action property DestroyRecordsClean is violated",
+    # Main's code (row F3004): a relinked object's row with no written_
+    # entry.
+    "lifetime_relink_untracked": "Invariant WrittenUntilLastForget is violated",
 }
 
 [
@@ -2369,17 +2399,37 @@ tlc_test(
 )
 
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
-# and the fixes", 5): 2,841,076 distinct states, 3 min 16 s remotely
-# (2026-12-20), hence the long timeout.
+# and the fixes", 5): 4,803,295 distinct states, 7 min 54 s remotely with
+# the executors shared (2026-12-20), hence the eternal timeout.
 tlc_test(
     name = "kcache_relink_test",
     resources = "default",
-    size = "small",
-    timeout = "long",
+    size = "large",
+    timeout = "eternal",
     config = "MC_kcache_relink.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
 )
+
+# Its reach witnesses (each expected violated): a relinked object with a
+# mapping that outlived its open, and a row given back by a resolve after
+# a relink whose record failed, are reached under the rule.
+[
+    tlc_test(
+        name = "kcache_relink_reach_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "MC_kcache_relink_reach_%s.cfg" % witness,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "MCkcache.tla",
+        srcs = ["kcache.tla"],
+    )
+    for witness, invariant in {
+        "mapped": "RelinkMappedUnreached",
+        "reinstated": "ReinstatedUnreached",
+    }.items()
+]
 
 # Its known bugs: the code before a104c9078 (no drop after a chattr), before
 # audit-races F1b (a writer's attributes kept), before kcache-drops (each
@@ -2395,6 +2445,7 @@ KCACHE_RECORDS_STALE = "Invariant DcfsRecordsCurrent is violated"
 KCACHE_KNOWN_BUGS = {
     "kcache_relink_writer_untracked": KCACHE_RECORDS_STALE,
     "kcache_relink_mapping_untracked": KCACHE_SERVES_STALE,
+    "kcache_relink_reinstated_current": KCACHE_RECORDS_STALE,
     "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
     "kcache_writer_attr_timeout": "Invariant KernelServesCurrent is violated",
     "kcache_drop_before_change": "Invariant KernelServesCurrent is violated",
@@ -2874,6 +2925,11 @@ REVAL_TRACE_TESTS = {
 # the log, the variant (None: the real model), and the event the first
 # rejection must be at (None: the trace must be valid).
 LIFE_TRACE_TESTS = {
+    # ARelinkOfAReopenedRemovedObjectIsTraced (the code fix's test, row
+    # F3004): a tmpfile, its release (retired: a removed record), an open of
+    # the removed object, a LINK (its row back, in written_ with the
+    # record's descriptor held), the release: valid.
+    "life_relink": ("life_relink", None, None),
     # NonFinalForgetKeepsTheHeldDescriptor: two lookups, a writable open and
     # its release (a held descriptor), a FORGET of one lookup, then of the
     # other: valid; the variant whose non-final FORGET ends the written_
@@ -2934,6 +2990,16 @@ LIFE_TRACE_TESTS = {
 # entry: the log, the variant (None: the real model), and the event the first
 # rejection must be at (None: the trace must be valid).
 IDENT_TRACE_TESTS = {
+    # ARelinkOfAReopenedRemovedObjectIsTraced (the code fix's test, row
+    # F3004): a tmpfile, its row gone at its release (a removed record), a
+    # LINK that gives the row back under the same generation: valid; the
+    # same with another generation is rejected at that reply.
+    "ident_relink": ("ident_relink", None, None),
+    "ident_relink_other_generation": (
+        "ident_relink_other_generation",
+        None,
+        "\"via\":\"link\"",
+    ),
     # Synthetic: an attribute refresh keeps a known birth time, or learns
     # one; a refresh that loses it must be rejected (ident:KnownBtimeKept).
     "ident_refresh_keeps_btime": ("ident_refresh_keeps_btime", None, None),

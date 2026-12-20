@@ -1,0 +1,4 @@
+DCFS-IDENT t 2 {"i":1,"c":"LifetimeChanged","ev":"begin","st":{"row":false}}
+DCFS-IDENT t 2 {"i":2,"c":"LifetimeChanged","ev":"reply","via":"tmpfile","fgen":"2967709111","st":{"row":true,"bt":"known","lk":1}}
+DCFS-IDENT t 2 {"i":3,"c":"InodeForgotten","ev":"gone","st":{"row":false}}
+DCFS-IDENT t 2 {"i":4,"c":"LifetimeChanged","ev":"reply","via":"link","fgen":"2967709111","st":{"row":true,"bt":"known","lk":2}}

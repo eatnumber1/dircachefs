@@ -184,12 +184,18 @@ VARIABLES
              \* made and whose open has not changed dcfs's state yet
     pin,     \* pin[o]: the client holds o by an O_PATH descriptor (no
              \* FUSE open: the kernel holds the inode, dcfs sees nothing)
-    lnk      \* lnk[o]: o is an O_TMPFILE file no link has named yet: the
+    lnk,     \* lnk[o]: o is an O_TMPFILE file no link has named yet: the
              \* kernel's I_LINKABLE, the only state in which a LINK of an
              \* object with no name left can succeed
+    rl       \* rl[o]: "unrec" while a removed record answers for o though a
+             \* LINK named it (its record failed: removed_.NoteNamed, no
+             \* row); and, a ghost for the reach witnesses, "linked" once a
+             \* relink recorded it, "reinstated" once a later resolve gave
+             \* the row back, "settled" once the last FORGET did; "none"
+             \* otherwise
 
 vars == <<bN, b, used, dA, written, kE, kEV, kv, kinv, kt, fly, wOpen,
-          mapped, changes, early, pin, lnk>>
+          mapped, changes, early, pin, lnk, rl>>
 
 Versions == 0..MaxChanges
 Values == [Fields -> Versions]
@@ -213,6 +219,7 @@ TypeOK ==
     /\ early \subseteq Objs
     /\ pin \in [Objs -> BOOLEAN]
     /\ lnk \in [Objs -> BOOLEAN]
+    /\ rl \in [Objs -> {"none", "unrec", "linked", "reinstated", "settled"}]
 
 Init ==
     /\ bN = [n \in Names |-> NoObj]
@@ -232,6 +239,7 @@ Init ==
     /\ early = {}
     /\ pin = [o \in Objs |-> FALSE]
     /\ lnk = [o \in Objs |-> FALSE]
+    /\ rl = [o \in Objs |-> "none"]
 
 -----------------------------------------------------------------------------
 (* What each side holds.                                                   *)
@@ -263,8 +271,12 @@ Unseen(o) == wOpen[o] \/ (Fix("unknown_until_forget") /\ written[o])
 \* (FillAttrs), never while o is open for writing (dcfs.tla's
 \* WritableOpenUnknown) or, with "unknown_until_forget", may be stored to
 \* unseen (WriteAttrs).
+\* (An object a removed record answers for, its name given by a relink
+\* whose record failed, has no row to fill: a GETATTR answers from the
+\* record; a resolve of the name gives the row back, LookupReinstates.)
 Filled(o) ==
     IF Unseen(o) THEN Unknown
+    ELSE IF rl[o] = "unrec" THEN dA[o]
     ELSE IF dA[o] = Unknown /\ Named(o) THEN b[o]
     ELSE dA[o]
 
@@ -279,11 +291,13 @@ FillOf(i) == IF i = D THEN dA ELSE [dA EXCEPT ![i] = Filled(i)]
 Zero(i) ==
     /\ i # D /\ ~BugWriterAttrTimeout
     /\ \/ Unseen(i)
-       \/ Fix("unknown_until_forget") /\ ~Named(i)
+       \/ Fix("unknown_until_forget") /\ (~Named(i) \/ rl[i] = "unrec")
 
 \* dcfs's record after a change of o through dcfs (phase 3's read back,
 \* unknown while open for writing or stored to unseen).
-Recorded(o, v) == IF Unseen(o) THEN Unknown ELSE v
+\* (One a removed record answers for has no row: SetattrRemoved and its
+\* kin record nothing.)
+Recorded(o, v) == IF Unseen(o) \/ rl[o] = "unrec" THEN Unknown ELSE v
 
 -----------------------------------------------------------------------------
 (* The kernel's attribute caches, as functions of the next state: `K` is a *)
@@ -325,12 +339,19 @@ KDropAllIf(K, I, cond) ==
 (* reconciles a written file's record (DirCacheFS::Forget,                *)
 (* ReconcileWritten).                                                     *)
 \* (The relink's steps also give the next state's O_PATH descriptors, `pn`,
-\* and I_LINKABLE marks, `lk`: StepR.)
-StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pn, lk) ==
+\* I_LINKABLE marks, `lk`, and `rf` (rl): StepR. The last FORGET of an
+\* object a removed record answers for though it has a name gives it its
+\* row back, current (RecordNamedRemoved): nothing can store to it after.)
+StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pn, lk, rf) ==
     LET gone == {o \in Objs : Held(o, kE, wOpen, mapped, fly, pin)
                               /\ ~Held(o, e, w, m, K.fly, pn)}
+        named(o) == \E n \in Names : bn[n] = o
     IN /\ bN' = bn /\ b' = bb /\ used' = us
-       /\ dA' = [o \in Objs |-> IF o \in gone /\ wr[o] THEN bb[o] ELSE da[o]]
+       /\ dA' = [o \in Objs |->
+                   IF o \in gone /\ (wr[o] \/ (rf[o] = "unrec" /\ named(o)))
+                   THEN bb[o] ELSE da[o]]
+       /\ rl' = [o \in Objs |-> IF o \in gone /\ rf[o] = "unrec"
+                                THEN "settled" ELSE rf[o]]
        /\ written' = [o \in Objs |-> IF o \in gone THEN FALSE ELSE wr[o]]
        /\ kE' = e /\ kEV' = ev
        /\ kv' = K.v
@@ -342,7 +363,7 @@ StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pn, lk) ==
        /\ pin' = pn /\ lnk' = lk
 
 StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea) ==
-    StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pin, lnk)
+    StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pin, lnk, rl)
 
 Step(bn, bb, us, da, wr, e, ev, K, w, m, ch) ==
     StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, early)
@@ -378,6 +399,7 @@ NeedsAsk(i) == kinv[i] # {} \/ ~kt[i]
 \* and, for a positive one, its attributes installed; dcfs fills its record.
 Lookup(n) ==
     /\ ~KValid(n)
+    /\ BEntry(n) \in Objs => rl[BEntry(n)] # "unrec"
     /\ LET r == BEntry(n)
        IN Step(bN, b, used, IF r \in Objs THEN FillOf(r) ELSE dA, written,
                [kE EXCEPT ![n] = r], [kEV EXCEPT ![n] = TRUE],
@@ -627,7 +649,7 @@ ReleaseW(o) ==
              IF Named(o) THEN written ELSE [written EXCEPT ![o] = FALSE],
              kE, kEV, KNow, [wOpen EXCEPT ![o] = FALSE],
              [mapped EXCEPT ![o] = IF @ = Live THEN Outlived ELSE @], changes,
-             early, pin, lnk)
+             early, pin, lnk, rl)
 
 -----------------------------------------------------------------------------
 (* Removed objects and the relink (Relinks). A LINK of an inode with no    *)
@@ -669,18 +691,18 @@ Tmpfile(o) ==
     /\ StepR(bN, b, used \cup {o}, [dA EXCEPT ![o] = Unknown],
              [written EXCEPT ![o] = TRUE], kE, kEV,
              KInstall(KNow, o, b[o], Zero(o)), [wOpen EXCEPT ![o] = TRUE],
-             mapped, changes + 1, early, pin, [lnk EXCEPT ![o] = TRUE])
+             mapped, changes + 1, early, pin, [lnk EXCEPT ![o] = TRUE], rl)
 
 \* The client opens /proc/self/fd/N of o's open file with O_PATH: no FUSE
 \* request; the kernel holds o while the descriptor lives (Unpin closes it).
 Pin(o) ==
     /\ Relinks /\ wOpen[o] /\ lnk[o] /\ ~pin[o]
     /\ StepR(bN, b, used, dA, written, kE, kEV, KNow, wOpen, mapped, changes,
-             early, [pin EXCEPT ![o] = TRUE], lnk)
+             early, [pin EXCEPT ![o] = TRUE], lnk, rl)
 Unpin(o) ==
     /\ pin[o]
     /\ StepR(bN, b, used, dA, written, kE, kEV, KNow, wOpen, mapped, changes,
-             early, [pin EXCEPT ![o] = FALSE], lnk)
+             early, [pin EXCEPT ![o] = FALSE], lnk, rl)
 
 \* OPEN for writing of the removed object, through /proc/self/fd of the
 \* O_PATH descriptor: dcfs answers from the removed record (OpenInode,
@@ -692,7 +714,8 @@ OpenWRemoved(o) ==
     /\ ~BugDropBeforeChange
     /\ StepR(bN, b, used, dA, written, kE, kEV,
              KDropAllIf(KNow, {o}, Placed("drop_at_open")),
-             [wOpen EXCEPT ![o] = TRUE], mapped, changes, early, pin, lnk)
+             [wOpen EXCEPT ![o] = TRUE], mapped, changes, early, pin, lnk,
+             rl)
 
 \* LINK of o to n, looked up as negative, by linkat(AT_EMPTY_PATH) of the
 \* O_PATH descriptor or of the open file (fs/fuse/dir.c:fuse_link): o's
@@ -721,7 +744,59 @@ Relink(n, o) ==
                 AfterChange(KMark(KInstall(KNow, o, bb[o], z), D, {"T"}),
                             {D}),
                 wOpen, mapped, changes + 1, early, pin,
-                [lnk EXCEPT ![o] = FALSE])
+                [lnk EXCEPT ![o] = FALSE],
+                [rl EXCEPT ![o] = IF Removed(o) THEN "linked" ELSE @])
+
+\* The same LINK of a removed object whose record fails after the linkat
+\* (RecordRelinked's error; DirCacheFS::LinkRemoved): the name holds o, the
+\* removed record stays and notes it (removed_.NoteNamed), no row (dA
+\* unknown: the model's dA of an object with no name, which a setattr of
+\* the removed object may have set, stands for no row), written_ as it
+\* was. The reply is the row's last attributes with no timeout, or, for a
+\* row with no times, EEXIST (LinkNotCompleted), which drops o's
+\* attributes and makes the kernel drop its negative dentry of n.
+RelinkRecordFails(n, o) ==
+    /\ Relinks /\ CanChange
+    /\ lnk[o] /\ ~Named(o) /\ (pin[o] \/ wOpen[o]) /\ Removed(o)
+    /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj
+    /\ LET bb == [b EXCEPT ![o] = Changed(o, {"T"}), ![D].T = @ + 1]
+           KD == KMark(KNow, D, {"T"})
+       IN \E eexist \in BOOLEAN :
+            StepR([bN EXCEPT ![n] = o], bb, used, [dA EXCEPT ![o] = Unknown],
+                  written,
+                  IF eexist THEN [kE EXCEPT ![n] = NoDentry]
+                  ELSE [kE EXCEPT ![n] = o],
+                  [kEV EXCEPT ![n] = ~eexist],
+                  AfterChange(IF eexist THEN KDrop(KD, o)
+                              ELSE KInstall(KD, o, b[o], TRUE), {D}),
+                  wOpen, mapped, changes + 1, early, pin,
+                  [lnk EXCEPT ![o] = FALSE], [rl EXCEPT ![o] = "unrec"])
+
+\* The rule at the later resolve that gives the row back
+\* (UpsertInode's holder, ReinstateInode): the relink's.
+\* known_bugs/kcache_relink_reinstated_current overrides both with the
+\* code on main (kSqlReinstateInode's attrs_valid = 1, no written_ entry).
+ReinstateWrittenCode(o) == RelinkWritten(o)
+ReinstateWritten(o) == ReinstateWrittenCode(o)
+ReinstateKeepsUnknownCode(o, wr) == RelinkKeepsUnknown(o, wr)
+ReinstateKeepsUnknown(o, wr) == ReinstateKeepsUnknownCode(o, wr)
+
+\* LOOKUP of n, which holds an object a removed record answers for (a
+\* relink whose record failed): the resolve gives the nodeid its row back
+\* (ReinstateInode), the record goes, and the reply carries the record's
+\* fields with the timeout ReplyTimeoutFor gives the row now.
+LookupReinstates(n) ==
+    /\ ~KValid(n) /\ bN[n] \in Objs /\ rl[bN[n]] = "unrec"
+    /\ LET o == bN[n]
+           wr == ReinstateWritten(o)
+           rec == IF ReinstateKeepsUnknown(o, wr) THEN Unknown ELSE b[o]
+           z == (wOpen[o] \/ (Fix("unknown_until_forget") /\ wr))
+                /\ ~BugWriterAttrTimeout
+       IN StepR(bN, b, used, [dA EXCEPT ![o] = rec],
+                [written EXCEPT ![o] = wr],
+                [kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
+                KInstall(KNow, o, b[o], z), wOpen, mapped, changes, early,
+                pin, lnk, [rl EXCEPT ![o] = "reinstated"])
 
 \* With BugDropBeforeChange, "drop_at_open"'s drop is made as a step of its
 \* own, before the open changes dcfs's state (OpenW then requires it), and
@@ -744,7 +819,8 @@ Next ==
           \/ Setattr(o) \/ SetattrFails(o) \/ Setxattr(o) \/ SetFlags(o)
           \/ Write(o) \/ Mmap(o) \/ MapStore(o) \/ Munmap(o) \/ ReleaseW(o)
           \/ Tmpfile(o) \/ Pin(o) \/ Unpin(o) \/ OpenWRemoved(o)
-    \/ \E n \in Names, o \in Objs : Relink(n, o)
+    \/ \E n \in Names, o \in Objs : Relink(n, o) \/ RelinkRecordFails(n, o)
+    \/ \E n \in Names : LookupReinstates(n)
 
 Spec == Init /\ [][Next]_vars
 
@@ -767,11 +843,20 @@ DcfsRecordsCurrent ==
 
 \* The bookkeeping the two above rest on, with "unknown_until_forget": a
 \* named object with a writable mapping is open for writing or in written_
-\* (MayStoreUnseen), a relinked one included.
+\* (MayStoreUnseen), a relinked one included; one a removed record still
+\* answers for (a relink whose record failed) has no row to keep unknown.
 MappedTracked ==
     Fix("unknown_until_forget") =>
-        \A o \in Objs : Named(o) /\ mapped[o] # NoMap
+        \A o \in Objs : Named(o) /\ mapped[o] # NoMap /\ rl[o] # "unrec"
                            => wOpen[o] \/ written[o]
+
+\* Reach witnesses (each expected violated: MC_kcache_relink_reach_*.cfg):
+\* a relinked object a mapping that outlived its writable open still
+\* stores to, under the rule (so MC_kcache_relink.cfg checks that case);
+\* and a row given back by a resolve after a relink whose record failed.
+RelinkMappedUnreached ==
+    ~\E o \in Objs : rl[o] = "linked" /\ Named(o) /\ mapped[o] = Outlived
+ReinstatedUnreached == ~\E o \in Objs : rl[o] = "reinstated"
 
 \* (Why the relink's rule needs no flag: an object a LINK may still name,
 \* lnk, was made by Tmpfile, the only step that sets lnk, in the same step

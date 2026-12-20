@@ -252,4 +252,7 @@ SlotBag ==
     IN [x \in {Of(q) : q \in Procs} |->
           Cardinality({q \in Procs : Of(q) = x})]
 SlotsView == ViewWith(None, SlotBag)
+
+\* For MC_atime_relink.cfg (MaxRetires <- OneRetire): one retirement.
+OneRetire == 1
 =============================================================================

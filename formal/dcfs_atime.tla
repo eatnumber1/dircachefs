@@ -125,13 +125,18 @@ FOpen(p, r) ==
 \* A read through one of the kernel's open files of F (passthrough): the
 \* backing filesystem stamps F's access time, in memory. (A read through
 \* a dead mount's open, in any mode: dcfs_steps.tla, DeadRead.)
+\* (RelinkChg: the reach witnesses' ghost, a read or write of F after the
+\* first relink and before a second retirement; constant without
+\* "fretire".)
+RelinkChg(f) == IF f.rt = 1 /\ ~f.rm THEN [f EXCEPT !.chg = TRUE] ELSE f
 FRead ==
     /\ mode = "up" /\ running = None /\ fm.opens > 0
     /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
-    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
-                   running, ps, servedWrong, fm, crashes, bStop>>
+    /\ fm' = RelinkChg(fm)
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, crashes, bStop>>
 
 \* The last release's record (FillReleasedAttrs), given what its statx
 \* read (r.rdVer, its snapshot r.fsnap), as it ends the hold:
@@ -445,7 +450,7 @@ FPWrite ==
     /\ mode = "up" /\ running = None /\ fm.writers > 0 /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
-    /\ fm' = Written(fm)
+    /\ fm' = RelinkChg(Written(fm))
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes, bStop>>
 
@@ -544,11 +549,14 @@ FXFill(p) ==
 (* its row comes back unknown, with the written bit (RelinkWrittenBit;    *)
 (* step 25.28f's, which the code has no column for yet: it stands for     *)
 (* "written since the row was last cleared", which written_ implies), and  *)
-(* it has F's held_inodes row exactly when a read-only hold of F is open   *)
-(* and no writer (RelinkHeldMark), with no copy of the attributes (they    *)
-(* were unknown). HeldMarkExact (dcfs.tla) states the held row's half.     *)
-(* known_bugs/relink_held_unmarked writes no held row,                     *)
-(* known_bugs/relink_held_mark_unheld writes one with no hold.             *)
+(* it has F's held_inodes row exactly when dcfs holds F (RelinkHeldMark),  *)
+(* with no copy of the attributes (they were unknown), decided from the   *)
+(* holds at the transaction that writes the row: the relink's, a later    *)
+(* resolve's after its record failed, or DESTROY's. HeldMarkExact          *)
+(* (dcfs.tla) states the held row's half. known_bugs/relink_held_unmarked  *)
+(* writes no held row, known_bugs/relink_held_mark_unheld writes one with  *)
+(* no hold, known_bugs/relink_destroy_reinstated_current is main's DESTROY *)
+(* (the row current, unmarked).                                            *)
 (***************************************************************************)
 
 \* F's row gone, with every row that hangs off it (its dirty row, its
@@ -560,50 +568,111 @@ RowGone(d) ==
               !.fCap = "unknown", !.fHeldMark = FALSE, !.fKnown = {},
               !.fDent = IF @ = "present" THEN "unknown" ELSE @]
 
+\* At most this many retirements in a run: the bound of the retire and
+\* relink steps, which do not count against MaxMutations (so that a
+\* configuration's reads and writes all fit around a relink).
+MaxRetires == 2
+
 \* F's last link went and nothing of dcfs's holds it: its row goes, a
 \* removed record answers for it (RetireRemoved). A guard event of F's (the
 \* removal's), so that a sync point whose snapshot saw F's row dirty does
-\* not clear the relinked one. Committed durably here, where the code's
-\* delete is at normal durability: F keeps its name in the model, so a
-\* crash image with F's old row and a later write of F would be one the
-\* code cannot reach (the write comes after the unlink, so a backing that
-\* keeps it keeps the unlink, and the start drops a row whose object is
-\* gone: ProbeRecoveredRows, lifetime.tla's AfterProbe).
+\* not clear the relinked one. Two ways (`unlink`):
+\* - an unlink of F's last name with nothing of dcfs's holding F: its
+\*   phase 1 marks F's attributes unknown and its row dirty, committed kSync
+\*   unless F is durably dirty already (metadata_cache.cc:BeginRemove's
+\*   MarkAttrsUnknown of the child; RemoveChild), then the row goes at
+\*   normal durability (DeleteRemovedRow): a crash may keep the phase-1
+\*   row, never an older one but through the fast path, whose premise
+\*   (DurableSetSound) has every such image dirty for a mutation;
+\* - the last release of an O_TMPFILE file never named (or of a file
+\*   unlinked while open, whose unlink's phase 1 came while it was held):
+\*   Release retires a row only once a fresh statx says nlink 0, and a row
+\*   whose attributes are current has nlink > 0 (Release's delete_row;
+\*   WriteAttrs never marks nlink 0 current), and an O_TMPFILE's row is
+\*   born dirty and unknown (backing.cc:RecordTmpfile): the row is unknown
+\*   (~fValid). Committed durably here, where the code's delete is at
+\*   normal durability: F keeps its name in the model, so a crash image
+\*   with F's old row and a later write of F would be one the code cannot
+\*   reach (the start sweeps a row with nlink 0 and no name:
+\*   ForgetUnnamedRows, lifetime.tla's AfterSweep). TLC finds that image
+\*   with this delete at normal durability (ClearedMeansSynced: the old
+\*   clean row beside a later write), which the model cannot rule out
+\*   without the sweep and F's name.
+RemovePhase1(d) ==
+    [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fattrBad = FALSE,
+              !.fDirty = "mut", !.fCap = "unknown", !.fKnown = {}]
 FRetire ==
     /\ "fretire" \in Requests /\ mode = "up" /\ running = None
     /\ dbCur.fRow /\ bCur.fn /\ ~fm.rm
     /\ fm.held = 0 /\ fm.dlive = 0 /\ ~fm.dheld /\ fm.inflight = 0
     /\ \A p \in Procs : ps[p].kind \notin FileKinds
-    /\ muts < MaxMutations /\ muts' = muts + 1
-    /\ Commit(RowGone(dbCur), TRUE)
-    /\ fm' = [fm EXCEPT !.rm = TRUE, !.seq = @ + 1, !.lost = FALSE]
+    /\ fm.rt < MaxRetires
+    /\ \E unlink \in BOOLEAN :
+         IF unlink
+         THEN CommitAfter(IF fm.durable
+                          THEN dbOpts \cup {RemovePhase1(dbCur)}
+                          ELSE {RemovePhase1(dbCur)},
+                          RowGone(dbCur), FALSE)
+         ELSE ~dbCur.fValid /\ Commit(RowGone(dbCur), TRUE)
+    /\ fm' = [fm EXCEPT !.rm = TRUE, !.rt = @ + 1, !.seq = @ + 1,
+                        !.lost = FALSE]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, stamp, crashes, bStop>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
 
-\* The relinked row's held_inodes mark and its written bit.
-RelinkHeldMarkCode == fm.held > 0 /\ fm.writers = 0
+\* The relinked row's held_inodes mark and its written bit. The mark
+\* whenever dcfs holds F: beside a writer it is harmless (the writer's
+\* mutation row covers F, WriterLeavesMark finds the mark there when the
+\* last writer leaves, and the last release ends it), and the rule is then
+\* DESTROY's (DestroyReinstates). The rule with `fm.writers = 0` too
+\* passed the relink configurations as well (2026-12-20): neither form is
+\* wrong, and this one is the simpler.
+RelinkHeldMarkCode == fm.held > 0
 RelinkHeldMark == RelinkHeldMarkCode
 RelinkWrittenBitCode == TRUE
 RelinkWrittenBit == RelinkWrittenBitCode
 
-\* LINK of the removed F (LinkRemoved): RecordRelinked's transaction gives
-\* F its row back, dirty for a mutation, its attributes unknown (a written
-\* file's, until the kernel's last FORGET: kcache.tla); the removed record
-\* goes. A guard event of F's, as FRetire's. (dcfs_atime.tla has no
-\* FORGET: a later fill of F with nothing open records it, as for any
-\* written file here, "Writable opens".)
+\* The row a relink gives F back: dirty for a mutation, its attributes
+\* unknown (a written file's, until the kernel's last FORGET: kcache.tla),
+\* with the written bit and the held mark `mark`, decided from the holds
+\* as they are at the transaction that writes it.
+RelinkRow(d, mark) ==
+    [d EXCEPT !.fRow = TRUE, !.fDent = "present", !.fValid = FALSE,
+              !.fAttr = 0, !.fattrBad = FALSE, !.fDirty = "mut",
+              !.fWritten = RelinkWrittenBit, !.fCap = "unknown",
+              !.fHeldMark = mark, !.fKnown = {}]
+
+\* LINK of the removed F (LinkRemoved), RecordRelinked's transaction; or,
+\* once a relink's record failed (`nm`), a later resolve of the name that
+\* gives the row back (UpsertInode's holder, ReinstateInode): the same
+\* transaction at a later request, its mark from the holds then. The
+\* removed record goes. A guard event of F's, as FRetire's. (No FORGET
+\* here: a later fill of F with nothing open records it, as for any
+\* written file in this module, "Writable opens".)
 FRelink ==
     /\ "frelink" \in Requests /\ mode = "up" /\ running = None /\ fm.rm
-    /\ muts < MaxMutations /\ muts' = muts + 1
-    /\ Commit([dbCur EXCEPT !.fRow = TRUE, !.fDent = "present",
-                            !.fValid = FALSE, !.fAttr = 0,
-                            !.fattrBad = FALSE, !.fDirty = "mut",
-                            !.fWritten = RelinkWrittenBit,
-                            !.fCap = "unknown",
-                            !.fHeldMark = RelinkHeldMark, !.fKnown = {}],
-              FALSE)
-    /\ fm' = [fm EXCEPT !.rm = FALSE, !.seq = @ + 1]
+    /\ Commit(RelinkRow(dbCur, RelinkHeldMark), FALSE)
+    /\ fm' = [fm EXCEPT !.rm = FALSE, !.nm = FALSE, !.seq = @ + 1,
+                        !.rlw = @ \/ fm.writers > 0]
     /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, stamp, crashes, bStop>>
+                   running, ps, servedWrong, stamp, muts, crashes, bStop>>
+
+\* The LINK whose record fails after the linkat (LinkRemoved,
+\* removed_.NoteNamed): no row, the removed record notes the name.
+FRelinkFails ==
+    /\ "frelink" \in Requests /\ mode = "up" /\ running = None
+    /\ fm.rm /\ ~fm.nm
+    /\ fm' = [fm EXCEPT !.nm = TRUE]
+    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, mode, seq, inflight, eseq,
+                   durableD, ge, running, ps, servedWrong, stamp, muts,
+                   crashes, bStop>>
+
+\* DESTROY with F a removed object whose relink's record failed: the row
+\* back (RecordNamedRemoved), with the relink's mark (every hold goes on
+\* through the dead mount, a writer's as DestroyWriting marks it).
+\* known_bugs/relink_destroy_reinstated_current overrides it with the code
+\* on main (current, unmarked).
+DestroyReinstatesCode ==
+    Commit(RelinkRow(dbCur, RelinkHeldMark), FALSE)
+DestroyReinstates == DestroyReinstatesCode
 
 =============================================================================

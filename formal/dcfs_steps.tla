@@ -575,13 +575,17 @@ DestroyWriting ==
 \* WriterLeavesMark), and the stop may be clean: the next start finds the
 \* row and a dead connection, and keeps F unknown until it goes (Recover,
 \* DeadOpen), or delivers the late close if it has gone.
-\* (A removed F has no row: Destroy writes none for its writers.)
+\* (A removed F has no row: Destroy writes none for its writers; one whose
+\* relink's record failed gets its row back, DestroyReinstates.)
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
     /\ IF fm.writers > 0 /\ ~fm.rm
        THEN DestroyWriting
+       ELSE IF fm.rm /\ fm.nm
+       THEN DestroyReinstates
        ELSE UNCHANGED <<dbCur, dbOpts>>
     /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
+                        !.rm = @ /\ ~fm.nm, !.nm = FALSE,
                         !.seq = IF fm.writers > 0 THEN @ + 1 ELSE @,
                         !.durable = @ \/ (fm.writers > 0 /\ FSetSync),
                         !.dlive = fm.dlive + fm.opens,
@@ -862,7 +866,7 @@ Next ==
     \/ DeadWrite \/ DeadRead \/ DeadEnd \/ DeadGone
     \/ \E flag \in StopFlags : BackingStop(flag)
     \/ Remount
-    \/ FRetire \/ FRelink
+    \/ FRetire \/ FRelink \/ FRelinkFails
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

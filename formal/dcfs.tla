@@ -215,6 +215,14 @@ KnownCopyOnlyWhenHeld ==
 \* none; its relink writes one if a read-only hold is open
 \* (dcfs_atime.tla, RelinkHeldMark). known_bugs/relink_held_unmarked and
 \* known_bugs/relink_held_mark_unheld break it.
+\* Reach witnesses of the relink (each expected violated:
+\* MC_atime_relink_reach_*.cfg): a relink with a writer open; a second
+\* retirement after a relink, with a read or a write of F between; a
+\* relink whose record failed.
+RelinkWriterUnreached == ~fm.rlw
+SecondRetireUnreached == ~(fm.rt = MaxRetires /\ fm.chg)
+RelinkFailedUnreached == ~fm.nm
+
 HeldMarkExact ==
     mode = "up" /\ fm.writers = 0 /\ ~fm.dheld /\ fm.held = fm.opens =>
         (dbCur.fHeldMark <=> dbCur.fRow /\ fm.held > 0)
