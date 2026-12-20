@@ -291,6 +291,36 @@ TEST(SyscallsExtraTest, ListenUnixTakesAConnectionBeforeItIsAccepted) {
   EXPECT_EQ(received, sent);
 }
 
+// A datagram sent to the bound path arrives whole.
+TEST(SyscallsExtraTest, ConnectUnixDatagramReachesTheBoundPath) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/dgram");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor server, BindUnixDatagram(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor client, ConnectUnixDatagram(path));
+  constexpr std::string_view kText = "abc";
+  ASSERT_THAT(syscalls::send(client, kText.data(), kText.size(), 0), IsOk());
+  std::array<std::byte, kText.size() + 1> received = {};
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage message, Recvmsg(server, received, 0));
+  EXPECT_EQ(message.size, kText.size());
+  EXPECT_EQ(static_cast<char>(received[1]), 'b');
+}
+
+// The datagram twins refuse a path that does not fit, and a path with no
+// socket (ENOENT), as the stream ones do.
+TEST(SyscallsExtraTest, DatagramSocketsReportTheirErrors) {
+  constexpr size_t kSunPathBytes = 108;
+  std::string too_long(kSunPathBytes, 'a');
+  EXPECT_EQ(StatusToErrno(BindUnixDatagram(too_long).status()), EINVAL);
+  EXPECT_EQ(StatusToErrno(ConnectUnixDatagram(too_long).status()), EINVAL);
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/dgram");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor server, BindUnixDatagram(path));
+  EXPECT_EQ(StatusToErrno(BindUnixDatagram(path).status()), EADDRINUSE);
+  EXPECT_EQ(
+      StatusToErrno(ConnectUnixDatagram(absl::StrCat(path, "x")).status()),
+      ENOENT);
+}
+
 // A descriptor left at a number by dup2(2), as a parent leaves one for its
 // child, is adopted and works; a number that is not open is EBADF.
 TEST(SyscallsExtraTest, AdoptInheritedDescriptorTakesAnOpenNumber) {

@@ -271,6 +271,12 @@ absl::StatusOr<FileDescriptor> UnixStreamSocket() {
   return FdAccess::Wrap(fd);
 }
 
+absl::StatusOr<FileDescriptor> UnixDatagramSocket() {
+  int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (fd == -1) return ErrnoToStatus(errno, "socket");
+  return FdAccess::Wrap(fd);
+}
+
 }  // namespace
 
 absl::Status Listen(const FileDescriptor &socket, int backlog) {
@@ -302,6 +308,35 @@ absl::StatusOr<FileDescriptor> ListenUnix(std::string_view path, int backlog) {
 absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path) {
   ASSIGN_OR_RETURN(sockaddr_un address, UnixAddress(path));
   ASSIGN_OR_RETURN(FileDescriptor socket, UnixStreamSocket());
+  if (::connect(FdAccess::Get(socket), reinterpret_cast<sockaddr *>(&address),
+                sizeof address) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("connect(", EscapeBytes(path), ")"));
+  }
+  return socket;
+}
+
+absl::StatusOr<FileDescriptor> BindUnixDatagram(std::string_view path) {
+  ASSIGN_OR_RETURN(sockaddr_un address, UnixAddress(path));
+  ASSIGN_OR_RETURN(FileDescriptor socket, UnixDatagramSocket());
+  if (::bind(FdAccess::Get(socket), reinterpret_cast<sockaddr *>(&address),
+             sizeof address) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("bind(", EscapeBytes(path), ")"));
+  }
+  return socket;
+}
+
+absl::StatusOr<FileDescriptor> ConnectUnixDatagram(std::string_view path) {
+  ASSIGN_OR_RETURN(sockaddr_un address, UnixAddress(path));
+  ASSIGN_OR_RETURN(FileDescriptor socket, UnixDatagramSocket());
+  // An address of the socket's own: bind with the family alone (unix(7),
+  // "Autobind feature").
+  sockaddr autobind = {};
+  autobind.sa_family = AF_UNIX;
+  if (::bind(FdAccess::Get(socket), &autobind, sizeof autobind.sa_family) ==
+      -1) {
+    return ErrnoToStatus(errno, "bind(autobind)");
+  }
   if (::connect(FdAccess::Get(socket), reinterpret_cast<sockaddr *>(&address),
                 sizeof address) == -1) {
     return ErrnoToStatus(errno,

@@ -155,6 +155,17 @@ absl::StatusOr<FileDescriptor> ListenUnix(std::string_view path, int backlog);
 // for a `path` that does not fit, else connect(2)'s errno.
 absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path);
 
+// A datagram socket of AF_UNIX bound to `path` (socket and bind): a peer that
+// sends to the path reaches it. InvalidArgument for a `path` of 108 bytes or
+// more; bind(2)'s errno otherwise. The caller removes the file.
+absl::StatusOr<FileDescriptor> BindUnixDatagram(std::string_view path);
+
+// A datagram socket of AF_UNIX connected to the one at `path`, with an address
+// of its own (autobound: unix(7)), so that the peer can answer it: send(2)
+// goes to the peer. InvalidArgument for a `path` that does not fit, else
+// bind(2)'s or connect(2)'s errno.
+absl::StatusOr<FileDescriptor> ConnectUnixDatagram(std::string_view path);
+
 // Takes ownership of descriptor number `fd`, which this process inherited
 // from its parent (a socket the parent made and left on standard input):
 // EBADF when it is not open. The caller must not own it already.
