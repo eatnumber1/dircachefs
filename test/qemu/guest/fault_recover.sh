@@ -66,7 +66,6 @@ export DCFS_COUNTERS_FILE=/tmp/counters
 PIN=1
 grep -q 'dcfs_pin=0' /proc/cmdline && PIN=0
 MODES="error-reads error-writes error-io dead"
-FSYNCED=fsynced-then-error-reads
 
 cleanup() {
 	rc=$?
@@ -308,14 +307,6 @@ prep_tree() {
 	echo target >"$SRC/$R/ln/target$S"
 }
 
-# inject: the failure of MODE, from now on.
-inject() {
-	case "$MODE" in
-	fsynced-then-error-reads) fault_mode "$FD_BACK" error-reads ;;
-	*) fault_mode "$FD_BACK" "$MODE" ;;
-	esac
-}
-
 # pin_inodes: on btrfs, every inode of the mode's tree held in the backing
 # filesystem's cache (O_PATH descriptors on the files, working directories for
 # the directories) so that the failure meets metadata it must read, never the
@@ -440,16 +431,31 @@ run_mode() {
 	quiet 3 "$WRITER_PID" && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
 	# 2. inject. A mode that fails writes needs the filesystem's journal to
 	# meet the errors: a change and a sync (as guest/fault_backing.sh).
-	if inject; then
+	# The failure of MODE, from now on: error-io and dead start as error-writes.
+	case "$MODE" in
+	fsynced-then-error-reads) FIRST=error-reads ;;
+	error-io | dead) FIRST=error-writes ;;
+	*) FIRST=$MODE ;;
+	esac
+	if fault_mode "$FD_BACK" "$FIRST"; then
 		pass "$MODE-inject"
 	else
 		fail "$MODE-inject" "the table switch failed"
 	fi
 	case "$MODE" in
 	error-writes | error-io | dead)
+		# Writes fail first, reads still work, so the trigger change is
+		# made; once sync returns the filesystem has failed (Linux v6.18:
+		# ext4_sync_fs waits in jbd2_log_wait_commit, and
+		# jbd2_journal_commit_transaction aborts on a write error before
+		# its wake_up; xfs_fs_sync_fs waits in xlog_wait_on_iclog, after
+		# xlog_ioend_work shut the log down; btrfs_sync_fs ends in
+		# btrfs_commit_transaction, which hands a write error to
+		# btrfs_handle_fs_error).
 		echo trigger >"$SRC/trigger$S" 2>/dev/null || true
 		sync
-		sleep 1
+		fails "$MODE-backing-failed" "touch $SRC/failed$S"
+		fault_mode "$FD_BACK" "$MODE" || fail "$MODE-inject" "second switch"
 		;;
 	esac
 	echo 3 >/proc/sys/vm/drop_caches
@@ -687,7 +693,7 @@ main() {
 	# Every tree before the first mode: a name made behind dcfs's back after
 	# its parent was listed would be served as absent.
 	case $(backing_fstype "$SRC") in
-	ext4) MODES="error-reads $FSYNCED error-writes error-io dead" ;;
+	ext4) MODES="error-reads fsynced-then-error-reads ${MODES#error-reads }" ;;
 	esac
 	n=0
 	for mode in $MODES; do

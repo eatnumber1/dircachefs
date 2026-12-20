@@ -65,8 +65,11 @@ fi
 # sync) the filesystem is aborted, whatever the mount's errors= policy: a
 # creation after that fails. (sync itself reports nothing.)
 echo two >"$MNT/trigger" 2>/dev/null || true
+# sync returns once the journal's commit has: a commit that fails to write
+# aborts the journal first (Linux v6.18: fs/ext4/super.c:ext4_sync_fs waits in
+# jbd2_log_wait_commit; fs/jbd2/commit.c:jbd2_journal_commit_transaction calls
+# jbd2_journal_abort on a write error before its wake_up of j_wait_done_commit).
 sync
-sleep 1
 if touch "$MNT/after" 2>/dev/null; then
 	fail error-writes-fs-failed "the filesystem still accepts a creation after the journal met the error"
 else

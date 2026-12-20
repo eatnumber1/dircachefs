@@ -1133,9 +1133,9 @@ lets the device recover and runs the same operations again:
 |---|---|---|
 | `error-reads` | dm-flakey `error_reads` | the table back to healthy; a remount if the filesystem stayed failed |
 | `fsynced-then-error-reads` (ext4 only) | one block written and fsynced with no `sync`, then dm-flakey `error_reads` | the table switched to healthy; the run fails if ext4 needed a remount (`fsynced-then-error-reads-recovered-without-remount`) |
-| `error-writes` | `error_writes`, then a change and a `sync` so the journal meets it | healthy table, remount, restart |
-| `error-io` | both | the same |
-| `dead` | dm-error | the same |
+| `error-writes` | `error_writes`, a change, `sync` (then a `touch` fails) | healthy table, remount, restart |
+| `error-io` | `error_writes` as above, then both | the same |
+| `dead` | `error_writes` as above, then dm-error | the same |
 
 A cell has one of three outcomes, printed as the `TEST` line:
 
@@ -1163,11 +1163,12 @@ holds a file open with a dirty page across the injection, so that `testutil
 fsync` meets the failure; the record of an inode open for writing is unknown
 meanwhile.
 
-Gap table (12 operation classes by 5 failure modes = 60 cells; a write
-failure's "window" is its `error-writes` cell: a shut-down filesystem does not
-recover by itself). Before 11.3 two cells had a check, one (readdir by
-error-reads) a partial one, and 57 were gaps; all 60 now have checks (names
-`<mode>-<name>`), of which the first named is the cell's failure-met check:
+Gap table (12 operation classes by 5 failure modes = 60 cells, on ext4 only: the
+other filesystems run four modes; a write failure's "window" is its
+`error-writes` cell: a shut-down filesystem does not recover by itself). Before
+11.3 two cells had a check, one (readdir by error-reads) a partial one, and 57
+were gaps; all 60 now have checks (names `<mode>-<name>`), of which the first
+named is the cell's failure-met check:
 
 | Operation | Covered before 11.3 | Checks of `fault_recover.sh` | Cell outcome |
 |---|---|---|---|
@@ -1184,17 +1185,17 @@ error-reads) a partial one, and 57 were gaps; all 60 now have checks (names
 | symlink | gap | `symlink-fails`, `symlink-not-recorded-present`, `symlink-after-recovery` | asserted |
 | write-through data | gap | `data-attributes-not-valid-while-open`, `data-fsync-fails`, `data-open`, `data-after-recovery`, `failed-write-inode-still-dirty` (after a failed fsync and an in-place recovery); `effects-on-backing` and `served-equals-backing` close every mode | `data-fsync-fails` asserted where writes fail; SKIP where the fsync worked; `data-open` skip where it worked |
 
-What the filesystems answer (the `fault_recover:` lines of the logs):
-ext4 fails a read with EIO and, once its journal has aborted, answers every
-change with EROFS (an fsync through dcfs: EROFS; a chmod that only needs the
-journal may still work before the abort); after a read error on a block
-bitmap it refuses to allocate in that group with EUCLEAN until it is mounted
-again (`data-after-remount`). xfs and btrfs answer EIO to every change and
-stay failed once the device is back: every mode needs the remount, and only
-ext4's `fsynced-then-error-reads` recovers in place. A cold inode that xfs or
-btrfs cannot read makes `open_by_handle_at` fail with ESTALE. dcfs used to
-forget the row and reply ESTALE (the first readdir) or ENOENT (a chmod, a stat
-or a setxattr of a name that exists); since step 11.3b it looks the name up
+What the filesystems answer (the `fault_recover:` lines of the logs): ext4 fails
+a read with EIO and, once its journal has aborted, answers every change with
+EROFS (an fsync through dcfs: EROFS; a chmod that only needs the journal may
+still work before the abort); after a read error on a block bitmap it refuses to
+allocate in that group with EUCLEAN until it is mounted again
+(`data-after-remount`). xfs and btrfs answer EIO to every change and stay failed
+once the device is back: every mode needs the remount, and only ext4's
+`error-reads` and `fsynced-then-error-reads` recover in place. A cold inode that
+xfs or btrfs cannot read makes `open_by_handle_at` fail with ESTALE. dcfs used
+to forget the row and reply ESTALE (the first readdir) or ENOENT (a chmod, a
+stat or a setxattr of a name that exists); since step 11.3b it looks the name up
 through the parent's descriptor and replies EIO, keeping the row (attributes
 unknown), unless the name is gone or names another handle.
 

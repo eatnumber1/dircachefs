@@ -2642,12 +2642,6 @@ qemu_test_matrix(
             ),
         },
         "ext4": {
-            "dead-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "error-io-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
             "error-reads-data-open": (
                 "may pass: succeeded without device I/O, so no failure was met"
             ),
