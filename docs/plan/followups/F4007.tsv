@@ -1,0 +1,1 @@
+F4007	2026-12-20	Mechanization	later	//tools:repo_shape_test timed out at 300 s twice under host load (load average 55; product session, 2026-12-20) though it normally takes about 34 s (184 s on a busy rerun). Find why it is load-sensitive (serial file walks, a subprocess per check, a lock) before raising its class.	open
