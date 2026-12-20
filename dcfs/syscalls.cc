@@ -750,6 +750,18 @@ absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start) {
   if (int rc = ::pthread_attr_setsigmask_np(&attr, &blocked); rc != 0) {
     return ErrnoToStatus(rc, "pthread_attr_setsigmask_np");
   }
+  // The attribute's mask is not enough: AddressSanitizer's pthread_create
+  // starts the thread without it (measured: SigBlk 0 in the thread under
+  // --config=asan; the plain and UBSan builds apply it). A thread
+  // inherits its creator's mask, so the creator blocks every signal for
+  // the call and restores its own mask after. A signal arriving between the
+  // block and the restore is not lost: it stays pending (signal(7)) and is
+  // delivered to this thread, the only one that does not block it, at the
+  // restore. Fails only with EINVAL for a bad `how` or set
+  // (pthread_sigmask(3)).
+  absl::StatusOr<sigset_t> creator_mask =
+      pthread_sigmask_old(SIG_BLOCK, blocked);
+  if (!creator_mask.ok()) return creator_mask.status();
   pthread_t thread{};
   int rc = ::pthread_create(
       &thread, &attr,
@@ -758,6 +770,7 @@ absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start) {
         return nullptr;
       },
       &start);
+  pthread_sigmask(SIG_SETMASK, *creator_mask).IgnoreError();
   if (rc != 0) return ErrnoToStatus(rc, "pthread_create");
   return thread;
 }
