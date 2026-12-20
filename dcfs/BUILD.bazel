@@ -1882,6 +1882,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":syscalls_process",
     ":backing_syscalls",
     "//dcfs/testonly:assert_ok_and_assign",
+    "//dcfs/testonly:cache_vs_backing",
     "//dcfs/testonly:capabilities",
     "//dcfs/testonly:fake_bookkeeping",
     "//dcfs/testonly:fake_proc",
@@ -1996,10 +1997,12 @@ wrapped_qemu_cc_test(
     # "Guest memory").
     asan_mem = 1088,
     srcs = ["dir_cache_fs_test.cc"],
-    # The fault sweep, the interrupt sweep, the slope and transaction-count
-    # tests and the failed restore have targets of their own.
+    # The fault and crash sweeps, the interrupt sweep, the slope and
+    # transaction-count tests and the failed restore have targets of their
+    # own.
     args = ["--gtest_filter=-" + ":".join([
         "FaultSitesTest.*",
+        "CrashSitesTest.*",
         "InterruptSweepTest.*",
         "SlopeTest.*",
         "Classes/SlopeClassTest.*",
@@ -2075,6 +2078,75 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
+# Row F185: the crash sweep (CrashSitesTest in dir_cache_fs_test.cc): each
+# workload's daemon, in a forked child, dies before each transaction and
+# each backing call in turn, and once after the workload; after each, the
+# start that follows a crash, checked by the invariant checker and against
+# the backing filesystem (dcfs/testonly/cache_vs_backing.h). One test per
+# workload, which the shards divide: 30 workloads, 1237 crashes; each shard
+# at most 61 s plain, 106 s under ASan and under coverage (2026-12-19).
+# The self-checks need the builds below.
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_crash_sites_test",
+    wrappers = "scenario",
+    size = "medium",
+    shard_count = 4,
+    # Under ASan a shard peaks at 635 MiB in use (at -m 1088, 2026-12-19:
+    # the parent's fixtures through ASan's quarantine, as the fault
+    # sweep's; the default 640 ran out): 635 + 50% rounds up to 960
+    # (test/qemu/README.md, "Guest memory").
+    asan_mem = 960,
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=CrashSitesTest.*-CrashSitesTest.SweepReports*"],
+    disks = [("vdb", "ext4", "32M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    deps = DIR_CACHE_FS_TEST_DEPS,
+)
+
+# The crash sweep's self-check (CrashSitesTest.
+# SweepReportsARecoveryThatForgetsNothing): in a build whose phase 1 marks
+# no name unknown (skip_mark_unknown, as in DIR_CACHE_FS_FAULTS below),
+# the recovery is what keeps a crash from leaving a wrong name, and the
+# sweep must report a recovery that forgets nothing.
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_crash_sites_fault_test",
+    wrappers = "scenario",
+    size = "small",
+    # Under ASan it peaks at 437 MiB in use (at -m 640, 2026-12-19): 437 +
+    # 50% rounds up to 704 (test/qemu/README.md, "Guest memory").
+    asan_mem = 704,
+    srcs = ["dir_cache_fs_test.cc"],
+    args = [
+        "--gtest_filter=CrashSitesTest." +
+        "SweepReportsARecoveryThatForgetsNothing",
+    ],
+    disks = [("vdb", "ext4", "32M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
+    deps = DIR_CACHE_FS_TEST_DEPS + ["//dcfs/testonly:skip_mark_unknown"],
+)
+
+# The same for attributes (CrashSitesTest.
+# SweepReportsARecoveryThatForgetsNothingOfAnAttribute): phase 1 marks no
+# row's attributes unknown (skip_mark_attrs_unknown).
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_crash_sites_attrs_fault_test",
+    wrappers = "scenario",
+    size = "small",
+    # Under ASan it peaks at 437 MiB in use (at -m 640, 2026-12-19): 437 +
+    # 50% rounds up to 704 (test/qemu/README.md, "Guest memory").
+    asan_mem = 704,
+    srcs = ["dir_cache_fs_test.cc"],
+    args = [
+        "--gtest_filter=CrashSitesTest." +
+        "SweepReportsARecoveryThatForgetsNothingOfAnAttribute",
+    ],
+    disks = [("vdb", "ext4", "32M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
+    deps = DIR_CACHE_FS_TEST_DEPS + [
+        "//dcfs/testonly:skip_mark_attrs_unknown",
+    ],
+)
+
 # Step 22.5: the interrupt sweep (InterruptSweepTest in dir_cache_fs_test.cc):
 # each request scenario interrupted at every backing call, the backing calls
 # after it counted against the request kind's run (formal/dcfs.tla's
@@ -2137,12 +2209,13 @@ TRACE_GROUP_B = [
 TRACE_GROUP_FILTERS = {
     "a": ":".join(TRACE_GROUP_A),
     "b": ":".join(TRACE_GROUP_B),
-    # Not the fault sweep, the interrupt sweep, the slope and
+    # Not the fault and crash sweeps, the interrupt sweep, the slope and
     # transaction-count tests and the failed restore either: they record
     # no trace and have targets of their own (as in dir_cache_fs_test's
     # filter).
     "c": "*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B + [
         "FaultSitesTest.*",
+        "CrashSitesTest.*",
         "InterruptSweepTest.*",
         "SlopeTest.*",
         "Classes/SlopeClassTest.*",

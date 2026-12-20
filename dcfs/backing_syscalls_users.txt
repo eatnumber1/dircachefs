@@ -30,6 +30,7 @@
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture
 //dcfs/testonly:btrfs_source_fixture
+//dcfs/testonly:cache_vs_backing
 //dcfs:backing_boundary_test_bin
 //dcfs:backing_subvolume_fault_test_bin
 //dcfs/testonly:checking_observers
@@ -129,6 +130,9 @@
 //dcfs:device_id_fault_test_bin
 //dcfs:device_id_test_bin
 //dcfs:dir_cache_fs_crash_during_recovery_test_bin
+//dcfs:dir_cache_fs_crash_sites_attrs_fault_test_bin
+//dcfs:dir_cache_fs_crash_sites_fault_test_bin
+//dcfs:dir_cache_fs_crash_sites_test_bin
 //dcfs:dir_cache_fs_failed_restore_test_bin
 //dcfs:dir_cache_fs_fault_interruption_point_ignored_test_bin
 //dcfs:dir_cache_fs_fault_interruption_point_ignored_population_test_bin

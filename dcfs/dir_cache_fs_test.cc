@@ -40,6 +40,7 @@
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
 #include <linux/capability.h>
+#include <linux/falloc.h>
 #include <linux/fs.h>
 #include <linux/fscrypt.h>
 #include <linux/fuse.h>
@@ -53,6 +54,7 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -149,6 +151,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
@@ -16920,6 +16923,1173 @@ TEST(FaultSitesTest, SweepReportsABrokenInvariant) {
   EXPECT_THAT(
       r.findings,
       Contains(::testing::HasSubstr("dirty-set: Context::dirty.any is false")));
+}
+
+// --- CacheDisagreements (dcfs/testonly/cache_vs_backing.h) ----------------
+//
+// The crash sweep's comparison of the cache with the backing filesystem:
+// each kind of disagreement it reports, made by changing the backing
+// behind dcfs's back or a row of the cache, and a cache that agrees.
+
+class CacheDisagreementsTest : public DirCacheFSTest {
+ protected:
+  // f (a file with user.k), g (a file), d and e (empty directories), s (a
+  // symlink to f), all cached: the root and d listed whole with their
+  // attributes, user.k's value and f's xattr set, g's user.gone (an absent
+  // row: set and removed through dcfs), e's "x" (an absent dentry in a
+  // directory not listed whole), s's target.
+  void Populate() {
+    WriteFile(Path("f"), "contents");
+    WriteFile(Path("g"));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), kDirMode), IsOk());
+    ASSERT_THAT(BackingSymlinkat("f", DirFd::Cwd(), Path("s")), IsOk());
+    ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", Bytes("v"), 0), IsOk());
+    Start();
+    ASSERT_THAT(List(kRootInode, true), IsOk());
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    ASSERT_OK_AND_ASSIGN(g_, Id("g"));
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_OK_AND_ASSIGN(s_, Id("s"));
+    ASSERT_OK_AND_ASSIGN(e_, Id("e"));
+    ASSERT_THAT(List(d_, true), IsOk());
+    // An absent row, made by hand: a lookup in a small directory lists it
+    // whole, and a complete listing keeps no absent rows.
+    Sql(
+        absl::StrCat("UPDATE directories SET children_complete = 0 WHERE "
+                     "inode = ",
+                     e_));
+    Sql(absl::StrCat("INSERT INTO dentries (parent, name, state) VALUES (", e_,
+                     ", CAST('x' AS BLOB), 'absent')"));
+    ASSERT_EQ(Getxattr(f_, "user.k").error, 0);
+    ASSERT_EQ(Listxattr(f_).error, 0);
+    ASSERT_EQ(Setxattr(g_, "user.gone", "1").error, 0);
+    ASSERT_EQ(Removexattr(g_, "user.gone").error, 0);
+    ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s_), "").error, 0);
+  }
+
+  std::vector<std::string> Found() {
+    absl::StatusOr<std::vector<std::string>> found = CacheDisagreements(ctx_);
+    EXPECT_THAT(found, IsOk());
+    return found.ok() ? *found : std::vector<std::string>{};
+  }
+
+  static std::span<const uint8_t> Bytes(std::string_view s) {
+    return {reinterpret_cast<const uint8_t *>(s.data()), s.size()};
+  }
+
+  void Sql(std::string_view sql) { ASSERT_THAT(db_.Exec(sql), IsOk()); }
+
+  static constexpr mode_t kDirMode = 0755;
+  InodeId f_ = 0;
+  InodeId g_ = 0;
+  InodeId d_ = 0;
+  InodeId s_ = 0;
+  InodeId e_ = 0;
+};
+
+TEST_F(CacheDisagreementsTest, ACacheThatAgreesReportsNothing) {
+  Populate();
+  EXPECT_THAT(Found(), ::testing::IsEmpty());
+}
+
+TEST_F(CacheDisagreementsTest, ValidAttributesOfAGoneObject) {
+  Populate();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), 0), IsOk());
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("row ", g_,
+                                              ": valid attributes of an object "
+                                              "that is gone"))));
+}
+
+TEST_F(CacheDisagreementsTest, AHandleThatReachesAnotherInode) {
+  Populate();
+  Sql(
+      absl::StrCat("UPDATE inodes SET backing_ino = backing_ino + 1000 "
+                   "WHERE id = ",
+                   f_));
+  EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
+                           "row ", f_, ": its handle reaches inode"))));
+}
+
+// Each attribute the comparison reads, changed in the row and put back.
+TEST_F(CacheDisagreementsTest, EachAttributeThatDiffers) {
+  Populate();
+  struct Case {
+    std::string_view field;
+    std::string_view change;
+    std::string_view back;
+  };
+  for (const Case &c : std::vector<Case>{
+           {.field = " mode ",
+            .change = "mode = mode + 1",
+            .back = "mode = mode - 1"},
+           {.field = " nlink ",
+            .change = "nlink = nlink + 1",
+            .back = "nlink = nlink - 1"},
+           {.field = " uid ",
+            .change = "uid = uid + 1",
+            .back = "uid = uid - 1"},
+           {.field = " gid ",
+            .change = "gid = gid + 1",
+            .back = "gid = gid - 1"},
+           {.field = " rdev ",
+            .change = "rdev = rdev + 1",
+            .back = "rdev = rdev - 1"},
+           {.field = " size ",
+            .change = "size = size + 1",
+            .back = "size = size - 1"},
+           {.field = " mtime ",
+            .change = "mtime_s = mtime_s + 1",
+            .back = "mtime_s = mtime_s - 1"},
+           {.field = " ctime ",
+            .change = "ctime_s = ctime_s + 1",
+            .back = "ctime_s = ctime_s - 1"},
+       }) {
+    SCOPED_TRACE(c.field);
+    std::string where = absl::StrCat(" WHERE id = ", f_);
+    Sql(absl::StrCat("UPDATE inodes SET ", c.change, where));
+    EXPECT_THAT(Found(), Contains(AllOf(HasSubstr(absl::StrCat("row ", f_,
+                                                               ": valid "
+                                                               "attributes")),
+                                        HasSubstr(c.field))));
+    Sql(absl::StrCat("UPDATE inodes SET ", c.back, where));
+  }
+  EXPECT_THAT(Found(), ::testing::IsEmpty()) << "every change put back";
+}
+
+// Valid attributes with no times: the row cannot say the object's.
+TEST_F(CacheDisagreementsTest, ValidAttributesWithNoTimes) {
+  Populate();
+  Sql(
+      absl::StrCat("UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
+                   "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
+                   "ctime_ns = NULL WHERE id = ",
+                   f_));
+  EXPECT_THAT(Found(), Contains(HasSubstr(" times none/some")));
+  // Not current any more, so that TearDown's checks of the row hold.
+  Sql(absl::StrCat("UPDATE inodes SET attrs_valid = 0 WHERE id = ", f_));
+}
+
+TEST_F(CacheDisagreementsTest, APresentNameTheDirectoryDoesNotHold) {
+  Populate();
+  ASSERT_THAT(
+      BackingRenameat2(DirFd::Cwd(), Path("g"), DirFd::Cwd(), Path("d/g"), 0),
+      IsOk());
+  EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
+                           "dentry 1/\"g\": present (row ", g_,
+                           "), but the directory does not hold it"))));
+}
+
+TEST_F(CacheDisagreementsTest, AnAbsentNameTheDirectoryHolds) {
+  Populate();
+  WriteFile(Path("e/x"));
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("dentry ", e_,
+                                              "/\"x\": absent, but the "
+                                              "directory holds it"))));
+}
+
+// f and g swap names behind dcfs: each name holds the other's object.
+TEST_F(CacheDisagreementsTest, ANameThatHoldsAnotherObject) {
+  Populate();
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"),
+                               RENAME_EXCHANGE),
+              IsOk());
+  EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
+                           "dentry 1/\"f\": names row ", f_, " (inode"))));
+}
+
+// g's object goes and a new file takes its name: the dentry names a row
+// whose object is gone, whatever inode number the new file got.
+TEST_F(CacheDisagreementsTest, ANameWhoseRowsObjectIsGone) {
+  Populate();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), 0), IsOk());
+  WriteFile(Path("g"));
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("dentry 1/\"g\": names row ", g_,
+                                              ", whose object is gone"))));
+}
+
+TEST_F(CacheDisagreementsTest, NamesInADirectoryThatIsGone) {
+  Populate();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("e"), AT_REMOVEDIR), IsOk());
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("dentry ", e_,
+                                              "/\"x\" (absent): its directory "
+                                              "is gone"))));
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("directory ", d_,
+                                              ": a complete listing of a "
+                                              "directory that is gone"))));
+}
+
+TEST_F(CacheDisagreementsTest, ACompleteListingThatMissesAName) {
+  Populate();
+  WriteFile(Path("new"));
+  EXPECT_THAT(Found(), Contains(HasSubstr("directory 1: complete, but "
+                                          "\"new\" on the backing")));
+}
+
+TEST_F(CacheDisagreementsTest, AnXattrValueThatDiffers) {
+  Populate();
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", Bytes("w2"), 0), IsOk());
+  EXPECT_THAT(Found(), Contains(HasSubstr(absl::StrCat(
+                           "xattr ", f_,
+                           "/\"user.k\": present (1 bytes), "
+                           "the object's value differs (2 bytes)"))));
+}
+
+TEST_F(CacheDisagreementsTest, APresentXattrTheObjectLacks) {
+  Populate();
+  ASSERT_THAT(BackingRemovexattr(Path("f"), "user.k"), IsOk());
+  EXPECT_THAT(
+      Found(),
+      Contains(HasSubstr(absl::StrCat("xattr ", f_,
+                                      "/\"user.k\": present, the object "
+                                      "has none"))));
+}
+
+TEST_F(CacheDisagreementsTest, AnAbsentXattrTheObjectHas) {
+  Populate();
+  ASSERT_THAT(BackingSetxattr(Path("g"), "user.gone", Bytes("1"), 0), IsOk());
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("xattr ", g_,
+                                              "/\"user.gone\": absent, the "
+                                              "object has it"))));
+}
+
+TEST_F(CacheDisagreementsTest, ACompleteXattrSetThatMissesAName) {
+  Populate();
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.extra", Bytes("1"), 0), IsOk());
+  EXPECT_THAT(
+      Found(),
+      Contains(HasSubstr(absl::StrCat("row ", f_,
+                                      ": xattrs complete, but the object's "
+                                      "\"user.extra\""))));
+}
+
+// A symlink's cached xattrs are compared too, read as dcfs reads them
+// (through the symlink's own O_PATH descriptor): a row the object lacks.
+TEST_F(CacheDisagreementsTest, AStaleXattrRowOfASymlink) {
+  Populate();
+  Sql(absl::StrCat("INSERT INTO xattrs (inode, name, state, value) VALUES (",
+                   s_,
+                   ", CAST('trusted.x' AS BLOB), 'present', CAST('v' AS "
+                   "BLOB))"));
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("xattr ", s_,
+                                              "/\"trusted.x\": present, the "
+                                              "object has none"))));
+}
+
+TEST_F(CacheDisagreementsTest, ASymlinkTargetThatDiffers) {
+  Populate();
+  Sql(
+      absl::StrCat("UPDATE symlinks SET target = CAST('g' AS BLOB) WHERE "
+                   "inode = ",
+                   s_));
+  EXPECT_THAT(Found(),
+              Contains(HasSubstr(absl::StrCat("symlink ", s_,
+                                              ": target \"g\", the object's "
+                                              "\"f\""))));
+}
+
+// --- The crash sweep ------------------------------------------------------
+//
+// A daemon crash loses the process's memory and nothing else: the cache
+// keeps every committed transaction (the next opener rolls back one left
+// open) and the backing filesystem every syscall made. The sweep crashes
+// right before each transaction begins (ProtocolEvents::SqliteTransaction)
+// and each BackingCall site, and once after the workload. A site may make
+// several durable syscalls after its one BackingCall (SetAttrFd: ftruncate,
+// fchownat, chmod, utimensat; WriteFile: a loop of pwrite); a crash between
+// those is not covered (row F185).
+
+// The sweep's state: the points a recording run reached, in order; in a
+// crashed child, the point to die at. A workload is deterministic (the same
+// tree, requests and code), so the n-th point recorded is the crashed run's.
+struct CrashSweep {
+  bool recording = false;
+  std::vector<std::string> points;
+  // Recording: the SQL of each write stepped outside any transaction.
+  std::vector<std::string> autocommit_writes;
+  int target = -1;
+  // The recording run's labels: each point up to `target` must be its.
+  std::span<const std::string> expected;
+  int seen = 0;
+  // The crashed child's end of the channel it names a wrong point on.
+  const FileDescriptor *report = nullptr;
+};
+
+CrashSweep &Crashes() {
+  static auto *sweep = new CrashSweep();
+  return *sweep;
+}
+
+// The exit statuses of a crashed run's child: none is ASan's (1), a
+// failed gtest's or a signal's (128 and up).
+constexpr int kCrashedAtPoint = 70;
+constexpr int kWorkloadEnded = 71;
+constexpr int kChildSetupFailed = 72;
+constexpr int kWrongPoint = 73;       // its label is not the recorded one
+constexpr int kChildTestFailed = 74;  // a gtest assertion failed before it
+
+// The crashed child's end, at its point or after its workload: a failed
+// assertion first, as its own status (the parent cannot see the child's
+// gtest results).
+[[noreturn]] void EndCrashedChild(int status) {
+  syscalls::_exit(::testing::Test::HasFailure() ? kChildTestFailed : status);
+}
+
+// What a point past the recording run's last stands for in a report.
+constexpr std::string_view kNoRecordedPoint =
+    "(none: past the recorded points)";
+
+// A crash point: recorded, or, in a crashed child, the process's end if it
+// is the one: _exit, as SIGKILL ends a daemon (no destructor runs, nothing
+// more is written). Every point up to it is compared with the recorded
+// run's: one whose label differs is a run that took another path, which
+// the child names (index and label) to the parent and ends with its own
+// status, so that no crash is checked at the wrong boundary.
+void CrashPoint(std::string_view label) {
+  CrashSweep &c = Crashes();
+  if (c.recording) {
+    c.points.emplace_back(label);
+    return;
+  }
+  int index = c.seen++;
+  // Past the recorded points a run has taken another path too.
+  std::string_view want = std::cmp_less(index, c.expected.size())
+                              ? std::string_view(c.expected[index])
+                              : std::string_view(kNoRecordedPoint);
+  if (label != want) {
+    if (c.report != nullptr) {
+      std::string named = absl::StrCat(index, "\t", label);
+      BackingWrite(*c.report, named.data(), named.size()).IgnoreError();
+    }
+    syscalls::_exit(kWrongPoint);
+  }
+  if (index == c.target) EndCrashedChild(kCrashedAtPoint);
+}
+
+// Recording: whether `sql`, about to be stepped on the harness's database,
+// writes while no transaction is open. Such a write commits by itself,
+// with no crash point before its commit (SqliteTransaction is the BEGIN's).
+// Not counted: a BEGIN, which opens the transaction (SQLite calls BEGIN
+// IMMEDIATE a write: sqlite3_stmt_readonly), and the invariant checker's
+// own statements (marked "/*invariant-checker*/"), which are not dcfs's.
+void CheckAutocommitWrite(std::string_view sql) {
+  ::sqlite3 *db = HarnessDb();
+  if (db == nullptr || sqlite3_get_autocommit(db) == 0) return;
+  if (absl::StartsWith(sql, "BEGIN") ||
+      absl::StartsWith(sql, "/*invariant-checker*/")) {
+    return;
+  }
+  for (sqlite3_stmt *stmt = sqlite3_next_stmt(db, nullptr); stmt != nullptr;
+       stmt = sqlite3_next_stmt(db, stmt)) {
+    if (sql == sqlite3_sql(stmt) && sqlite3_stmt_readonly(stmt) == 0) {
+      Crashes().autocommit_writes.emplace_back(sql);
+      return;
+    }
+  }
+}
+
+class CrashPoints final : public ProtocolEvents {
+ public:
+  void BackingCall(Context &, std::string_view what,
+                   absl::SourceLocation site) override {
+    CrashPoint(absl::StrCat("before ", what, " (", site.file_name(), ":",
+                            site.line(), ")"));
+  }
+  void SqliteTransaction(bool durable) override {
+    CrashPoint(durable ? "before a durable transaction"
+                       : "before a transaction");
+  }
+  void SqliteStep(std::string_view sql) override {
+    if (Crashes().recording) CheckAutocommitWrite(sql);
+  }
+};
+
+// Every run of the sweep starts with this boot id: its crashes are the
+// daemon's, not the machine's (StartRun: "the daemon died; same boot").
+constexpr std::string_view kCrashBoot = "boot";
+
+// The mode a traced crash's chmod gives a directory.
+constexpr mode_t kOwnerOnly = 0700;
+
+// The workload whose crash points are a recovering start's own (after a
+// daemon that mutated and died): the start is crashed at each of them.
+constexpr std::string_view kCrashedStart = "crashed-start";
+
+// What a crashed child's unexpected exit status `code` says, the recording
+// run's labels `expected`; `channel` holds the index and label of the
+// point where it left them, if it named one.
+std::string ChildEnd(int code, std::span<const std::string> expected,
+                     const FileDescriptor &channel) {
+  switch (code) {
+    case kWorkloadEnded:
+      return "the crash point was never reached";
+    case kChildTestFailed:
+      return "a test assertion failed in the child (its log says which)";
+    case kChildSetupFailed:
+      return "the child could not start";
+    case kWrongPoint: {
+      std::string reached;
+      // chosen: a label's length many times over; the loop reads to EOF.
+      constexpr size_t kLabelBytes = 512;
+      std::array<char, kLabelBytes> buf{};
+      while (true) {
+        absl::StatusOr<size_t> n = BackingRead(channel, buf.data(), buf.size());
+        if (!n.ok() || *n == 0) break;
+        reached.append(buf.data(), *n);
+      }
+      // "index<TAB>label", as CrashPoint names it.
+      std::pair<std::string_view, std::string_view> named =
+          absl::StrSplit(reached, absl::MaxSplits('\t', 1));
+      size_t index = 0;
+      std::string_view recorded = kNoRecordedPoint;
+      if (absl::SimpleAtoi(named.first, &index) && index < expected.size()) {
+        recorded = expected[index];
+      }
+      return absl::StrCat("the run took another path at point #", named.first,
+                          ": recorded \"", recorded, "\", reached \"",
+                          named.second, "\"");
+    }
+    default:
+      return absl::StrCat("the child exited ", code);
+  }
+}
+
+// The interior fields of a SETATTR: size, owner, group, mode and both
+// times, which SetAttrFd makes in turn after its one BackingCall.
+constexpr uint32_t kSetattrAll =
+    FATTR_SIZE | FATTR_UID | FATTR_GID | FATTR_MODE | FATTR_ATIME | FATTR_MTIME;
+// The owner and group a chown workload gives a file.
+constexpr uint32_t kOtherOwner = 1000;
+
+// One run of the sweep: the recording run in this process, or a crashed
+// child and the start after it here. The fork comes before the child's
+// Start, while this process has one thread.
+class CrashIteration : public FaultIteration {
+ public:
+  // This process's part before the fork: the fixture and the tree.
+  void Prepare() {
+    SetUp();
+    MakeTree();
+  }
+
+  void Finish() { TearDown(); }
+
+  // The setattr workload's requests, each of which must succeed (the
+  // attributes self-check's fault must leave phase 1 able to begin).
+  void ExpectSetattrRepliesSucceed() {
+    Prepare();
+    Start();
+    InodeId f = L(kRootInode, "f1");
+    ASSERT_NE(f, 0);
+    EXPECT_EQ(Chmod(f, kOwnerOnly).error, 0);
+    EXPECT_EQ(Setattr(f, FATTR_SIZE, 2).error, 0);
+    EXPECT_EQ(Setattr(f, FATTR_ATIME | FATTR_MTIME, 0).error, 0);
+    InodeId d = L(kRootInode, "d");
+    ASSERT_NE(d, 0);
+    EXPECT_EQ(Chmod(d, kOwnerOnly).error, 0);
+    Finish();
+  }
+
+  // The points `workload` reaches, in order, from a run in this process,
+  // and the writes it steps outside any transaction.
+  struct Recorded {
+    std::vector<std::string> points;
+    std::vector<std::string> autocommit_writes;
+  };
+  Recorded Record(std::string_view workload) {
+    Crashes() = CrashSweep{.recording = true};
+    Prepare();
+    if (StartWatched(workload, /*traced=*/false)) RunCrashWorkload(workload);
+    // Before TearDown's own DESTROY, which is no workload's.
+    if (observers_ != nullptr) observers_->Remove(&points_);
+    Recorded recorded{
+        .points = std::move(Crashes().points),
+        .autocommit_writes = std::move(Crashes().autocommit_writes)};
+    Crashes() = CrashSweep();
+    TearDown();
+    return recorded;
+  }
+
+  // The child: serves `workload` and dies at point `target`, whose
+  // recorded label is `expected`, or ends after the workload if it has
+  // fewer points; a wrong point's label goes to `report`.
+  [[noreturn]] void CrashChild(std::string_view workload, int target,
+                               std::span<const std::string> expected,
+                               bool traced, const FileDescriptor &report) {
+    Crashes() =
+        CrashSweep{.target = target, .expected = expected, .report = &report};
+    if (!StartWatched(workload, traced)) syscalls::_exit(kChildSetupFailed);
+    RunCrashWorkload(workload);
+    EndCrashedChild(kWorkloadEnded);
+  }
+
+  // The start after the child died, as main.cc's after a crash (Startup,
+  // the same boot), over the cache it left (`breaker`, if given, changes
+  // that cache first: the self-check); then what is wrong: the invariant
+  // checker over everything, and every current record against the backing.
+  std::vector<std::string> RecoverAndCheck(
+      bool traced, absl::AnyInvocable<void(sqlite3::Connection &)> &breaker) {
+    OpenCache();
+    if (HasFatalFailure()) return {"the cache did not open"};
+    checker_->RecordViolations(true);
+    if (breaker) breaker(db_);
+    // A new process knows nothing of the last one's traces: its run lines
+    // go to every directory (TraceRecorder::RunStarting).
+    if (traced && !Trace(/*begin=*/false)) return {"fflush(stdout) failed"};
+    std::vector<std::string> found;
+    MountFds mounts;
+    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    ctx.events = observers_.get();
+    absl::StatusOr<FileDescriptor> source = OpenSource();
+    absl::Status started = source.ok()
+                               ? Startup(ctx, *std::move(source), kCrashBoot)
+                               : source.status();
+    if (!started.ok()) {
+      found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
+    } else {
+      Check(ctx, found);
+    }
+    for (const std::string &v : checker_->violations()) {
+      found.push_back(absl::StrCat("hook: ", v));
+    }
+    return found;
+  }
+
+ private:
+  // Starts as main.cc does (StartRun leaves the clean flag 0 and records
+  // the boot), then watches the crash points; with `traced`, records the
+  // directories' traces as the daemon's recorder does (main_recorder.cc).
+  // The crashed-start workload watches the start itself instead.
+  bool StartWatched(std::string_view workload, bool traced) {
+    if (workload == kCrashedStart) return StartAfterACrashWatched();
+    Start();
+    if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot).ok()) return false;
+    if (traced && !Trace(/*begin=*/true)) return false;
+    observers_->Add(&points_);
+    return true;
+  }
+
+  // Installs the recorder of the test's trace, as StartTrace names it;
+  // `begin` begins every directory's trace. False if stdout's buffer could
+  // not be written first.
+  bool Trace(bool begin) {
+    if (std::fflush(stdout) != 0) return false;
+    const ::testing::TestInfo *info =
+        ::testing::UnitTest::GetInstance()->current_test_info();
+    recorder_ = std::make_unique<TraceRecorder>(
+        stdout_fd_.get(),
+        absl::StrCat(info->test_suite_name(), ".", info->name()));
+    observers_->Add(recorder_.get());
+    if (begin) recorder_->BeginAll(ctx_);
+    return true;
+  }
+
+  void Check(Context &ctx, std::vector<std::string> &found) {
+    if (absl::Status s = checker_->CheckAll(ctx, nullptr); !s.ok()) {
+      found.push_back(absl::StrCat("after recovery: ", s.ToString()));
+    }
+    absl::StatusOr<std::vector<std::string>> wrong = CacheDisagreements(ctx);
+    if (!wrong.ok()) {
+      found.push_back(absl::StrCat("comparing with the backing failed: ",
+                                   wrong.status().ToString()));
+      return;
+    }
+    for (const std::string &w : *wrong) {
+      found.push_back(absl::StrCat("the cache is wrong: ", w));
+    }
+  }
+
+  // FaultIteration's workloads, and a mutation of each kind the harness
+  // can drive that they leave out, and the traced crashes' one-mutation
+  // workloads.
+  void RunCrashWorkload(std::string_view workload) {
+    using Workload = void (CrashIteration::*)();
+    static const auto *const kWorkloads =
+        new absl::flat_hash_map<std::string_view, Workload>{
+            {"mknod-symlink", &CrashIteration::MknodSymlink},
+            {"link", &CrashIteration::Links},
+            {"exchange", &CrashIteration::Exchange},
+            {"ioctl-flags", &CrashIteration::IoctlFlags},
+            {"tmpfile", &CrashIteration::Tmpfiles},
+            {"written-forget", &CrashIteration::WrittenForget},
+            {"relink", &CrashIteration::Relink},
+            {"sync", &CrashIteration::SyncWithAMkdir},
+            {"shutdown", &CrashIteration::Shutdown},
+            {"one-create", &CrashIteration::OneCreate},
+            {"one-mkdir", &CrashIteration::OneMkdir},
+            {"one-unlink", &CrashIteration::OneUnlink},
+            {"one-rename", &CrashIteration::OneRename},
+            {"one-chmod", &CrashIteration::OneChmod},
+            {"one-setxattr", &CrashIteration::OneSetxattr},
+            {kCrashedStart, &CrashIteration::Nothing},
+            {"fallocate", &CrashIteration::FallocateFile},
+            {"copy-file-range", &CrashIteration::CopyRange},
+            {"chown", &CrashIteration::Chown},
+            {"setattr-all", &CrashIteration::SetattrAll},
+            {"rename-dirs", &CrashIteration::RenameDirs},
+            {"readlink", &CrashIteration::ReadLink},
+            {"unlinked-open", &CrashIteration::UnlinkedOpen},
+            {"write-no-release", &CrashIteration::WriteNoRelease},
+            {"fails-in-child", &CrashIteration::FailsInTheChild},
+            {"autocommit-write", &CrashIteration::AutocommitWrite},
+        };
+    if (auto it = kWorkloads->find(workload); it != kWorkloads->end()) {
+      (this->*(it->second))();
+    } else {
+      Run(workload);
+    }
+  }
+
+  void MknodSymlink() {
+    Send(FUSE_MKNOD, kRootInode, MknodBody("n1"));
+    Send(FUSE_SYMLINK, kRootInode, NameBody("l1") + NameBody("f1"));
+    if (InodeId d = L(kRootInode, "d"); d != 0) {
+      Send(FUSE_SYMLINK, d, NameBody("l2") + NameBody("../f2"));
+    }
+  }
+
+  void Links() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    Link(f, kRootInode, "h1");
+    if (InodeId d = L(kRootInode, "d"); d != 0) Link(f, d, "h2");
+    Link(f, kRootInode, "f2");  // EEXIST
+  }
+
+  // RENAME_EXCHANGE in one directory and across two, RENAME_NOREPLACE onto
+  // no name and onto one (EEXIST).
+  void Exchange() {
+    L(kRootInode, "f1");
+    L(kRootInode, "f2");
+    Rename2(kRootInode, "f1", kRootInode, "f2", RENAME_EXCHANGE);
+    if (InodeId d = L(kRootInode, "d"); d != 0) {
+      L(d, "g1");
+      Rename2(kRootInode, "f3", d, "g1", RENAME_EXCHANGE);
+      Rename2(d, "g2", kRootInode, "x1", RENAME_NOREPLACE);
+    }
+    Rename2(kRootInode, "f1", kRootInode, "f2", RENAME_NOREPLACE);
+  }
+
+  // FS_IOC_SETFLAGS sets a file's noatime flag and takes it off again.
+  void IoctlFlags() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    auto [open, fh] = Open(f, O_RDONLY);
+    if (open.error != 0) return;
+    Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
+    int flags = 0;
+    if (get.error == 0 &&
+        get.payload.size() >= sizeof(fuse_ioctl_out) + sizeof(flags)) {
+      std::memcpy(&flags, get.payload.data() + sizeof(fuse_ioctl_out),
+                  sizeof(flags));
+      for (int set : {flags | FS_NOATIME_FL, flags}) {
+        Ioctl(f, FS_IOC_SETFLAGS,
+              std::string(reinterpret_cast<const char *>(&set), sizeof(set)),
+              0);
+      }
+    }
+    Release(f, fh);
+  }
+
+  // A tmpfile written and linked into a name, and one released unnamed.
+  void Tmpfiles() {
+    Created linked = Tmpfile(kRootInode, O_RDWR);
+    if (linked.reply.error == 0) {
+      Write(linked.id, linked.fh, "tmp", 0);
+      Link(linked.id, kRootInode, "t1");
+      Release(linked.id, linked.fh);
+    }
+    Created unnamed = Tmpfile(kRootInode, O_RDWR);
+    if (unnamed.reply.error == 0) Release(unnamed.id, unnamed.fh);
+  }
+
+  // A write, its FLUSH and RELEASE, then the FORGETs, the last of which
+  // reconciles the written file's attributes.
+  void WrittenForget() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    L(kRootInode, "f1");
+    auto [open, fh] = Open(f, O_RDWR);
+    if (open.error == 0) {
+      Write(f, fh, "written", 0);
+      Flush(f, fh);
+      Release(f, fh);
+    }
+    Forget(f, 1);
+    Getattr(f);
+    Forget(f, 1);
+  }
+
+  // The relink of a removed object whose record fails (row F1632), and the
+  // LOOKUP that gives its nodeid its row back.
+  void Relink() {
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    if (tmp.reply.error != 0) return;
+    Release(tmp.id, tmp.fh);  // closed with no name: retired
+    StatxFailure() = EIO;     // the link's record fails
+    Link(tmp.id, kRootInode, "t");
+    L(kRootInode, "t");
+  }
+
+  // A sync point with a mkdir between its snapshot and its clear (the
+  // dirty table's seq clock), and the next sync point.
+  void SyncWithAMkdir() {
+    Mkdir(kRootInode, "m1");
+    SyncfsHook() = [this] {
+      SyncfsHook() = {};
+      Mkdir(kRootInode, "m2");
+    };
+    SyncBacking(ctx_).IgnoreError();
+    SyncBacking(ctx_).IgnoreError();
+  }
+
+  // Mutations, then DESTROY and FinishRun's steps.
+  void Shutdown() {
+    Mkdir(kRootInode, "m1");
+    L(kRootInode, "f2");
+    Unlink(kRootInode, "f2");
+    Send(FUSE_DESTROY, 0, "");
+    FinishRun(ctx_).IgnoreError();
+  }
+
+  void OneCreate() {
+    Created c = Create(kRootInode, "c1", O_RDWR);
+    if (c.reply.error == 0) Release(c.id, c.fh);
+  }
+  void OneMkdir() { Mkdir(kRootInode, "m1"); }
+  void OneUnlink() {
+    L(kRootInode, "f1");
+    Unlink(kRootInode, "f1");
+  }
+  void OneRename() {
+    L(kRootInode, "f1");
+    Rename(kRootInode, "f1", kRootInode, "r1");
+  }
+  void OneChmod() {
+    if (InodeId d = L(kRootInode, "d"); d != 0) Chmod(d, kOwnerOnly);
+  }
+  void OneSetxattr() {
+    if (InodeId d = L(kRootInode, "d"); d != 0) Setxattr(d, "user.b", "2");
+  }
+
+  // The crashed start's points are its start's (StartAfterACrashWatched).
+  void Nothing() {}
+
+  // FALLOCATE that grows a file and one that keeps its size.
+  void FallocateFile() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    auto [open, fh] = Open(f, O_RDWR);
+    if (open.error != 0) return;
+    Fallocate(f, fh, 0, 0, kBlock);
+    Fallocate(f, fh, FALLOC_FL_KEEP_SIZE, kBlock, kBlock);
+    Release(f, fh);
+  }
+
+  // COPY_FILE_RANGE from f1 into f2.
+  void CopyRange() {
+    InodeId in = L(kRootInode, "f1");
+    InodeId out = L(kRootInode, "f2");
+    if (in == 0 || out == 0) return;
+    auto [opened_in, fh_in] = Open(in, O_RDONLY);
+    auto [opened_out, fh_out] = Open(out, O_WRONLY);
+    if (opened_in.error == 0 && opened_out.error == 0) {
+      CopyFileRange(in, fh_in, out, fh_out, kCopyBytes);
+    }
+    if (opened_in.error == 0) Release(in, fh_in);
+    if (opened_out.error == 0) Release(out, fh_out);
+  }
+
+  Reply SetattrWith(InodeId id, const struct fuse_setattr_in &in) {
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
+  }
+
+  // A file's and a directory's owner and group changed.
+  void Chown() {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_UID | FATTR_GID;
+    in.uid = kOtherOwner;
+    in.gid = kOtherOwner;
+    if (InodeId f = L(kRootInode, "f1"); f != 0) SetattrWith(f, in);
+    if (InodeId d = L(kRootInode, "d"); d != 0) SetattrWith(d, in);
+  }
+
+  // One SETATTR of every field SetAttrFd sets: its syscalls come after one
+  // crash point (the comment at the top of the sweep).
+  void SetattrAll() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    struct fuse_setattr_in in = {};
+    in.valid = kSetattrAll;
+    in.size = 2;
+    in.uid = kOtherOwner;
+    in.gid = kOtherOwner;
+    in.mode = S_IFREG | kOwnerOnly;
+    in.atime = kSomeTime;
+    in.mtime = kSomeTime;
+    SetattrWith(f, in);
+    Getattr(f);
+  }
+
+  // A directory moved to another parent (its ".." and both parents' link
+  // counts change), then another moved over it, empty, from the root.
+  void RenameDirs() {
+    InodeId d = L(kRootInode, "d");
+    InodeId e1 = L(kRootInode, "e1");
+    L(kRootInode, "e2");
+    if (d == 0 || e1 == 0) return;
+    Getattr(d);
+    Rename(kRootInode, "e1", d, "moved");
+    L(e1, "..");
+    Getattr(kRootInode);
+    Getattr(d);
+    Rename(kRootInode, "e2", d, "moved");  // over the empty directory
+  }
+
+  // READLINK fills the symlink's target.
+  void ReadLink() {
+    InodeId link = L(kRootInode, "s");
+    if (link == 0) return;
+    Send(FUSE_READLINK, static_cast<uint64_t>(link), "");
+    Send(FUSE_READLINK, static_cast<uint64_t>(link), "");
+  }
+
+  // An open file's name unlinked, then GETATTR and a write through its
+  // nodeid (the removed record's path).
+  void UnlinkedOpen() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    auto [open, fh] = Open(f, O_RDWR);
+    if (open.error != 0) return;
+    Unlink(kRootInode, "f1");
+    Getattr(f);
+    Write(f, fh, "x", 0);
+    Getattr(f);
+    Release(f, fh);
+  }
+
+  // For the plumbing's tests: an assertion that fails in a crashed child
+  // (never in the recording run), then lookups.
+  void FailsInTheChild() {
+    if (!Crashes().recording) ADD_FAILURE() << "a failure the parent reports";
+    Run("lookup");
+  }
+
+  // For the plumbing's tests: an UPDATE stepped with no transaction open.
+  void AutocommitWrite() {
+    absl::StatusOr<sqlite3::Statement *> stmt = db_.Prepared(
+        "UPDATE inodes SET attrs_valid = attrs_valid WHERE id = 1");
+    ASSERT_THAT(stmt, IsOk());
+    EXPECT_THAT((*stmt)->ExecuteOnce(), IsOk());
+  }
+
+  // A write with no RELEASE: the crash after the workload comes before it.
+  void WriteNoRelease() {
+    InodeId f = L(kRootInode, "f1");
+    if (f == 0) return;
+    auto [open, fh] = Open(f, O_RDWR);
+    if (open.error == 0) Write(f, fh, "abc", 0);
+  }
+
+  // The crashed-start workload's start: a daemon that mutated and died (a
+  // forked grandchild: its crash after its workload), then the start over
+  // its cache, watched, so that the crash points are the start's own.
+  bool StartAfterACrashWatched() {
+    std::cout.flush();
+    if (std::fflush(nullptr) != 0) return false;
+    absl::StatusOr<pid_t> crashed = syscalls::fork();
+    if (!crashed.ok()) {
+      LOG(ERROR) << "forking the daemon that crashes: " << crashed.status();
+      return false;
+    }
+    if (*crashed == 0) {
+      Start();
+      if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot).ok()) {
+        syscalls::_exit(kChildSetupFailed);
+      }
+      for (std::string_view workload :
+           {"unlink", "mkdir", "setattr", "xattr", "forget"}) {
+        Run(workload);
+      }
+      EndCrashedChild(kWorkloadEnded);
+    }
+    int status = -1;
+    absl::StatusOr<pid_t> waited = syscalls::waitpid(*crashed, &status, 0);
+    if (!waited.ok()) {
+      LOG(ERROR) << "the crashed daemon's waitpid: " << waited.status();
+      return false;
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != kWorkloadEnded) {
+      return false;
+    }
+    OpenCache();
+    if (HasFatalFailure()) return false;
+    observers_->Add(&points_);
+    MountFds mounts;
+    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    ctx.events = observers_.get();
+    absl::StatusOr<FileDescriptor> source = OpenSource();
+    return source.ok() && Startup(ctx, *std::move(source), kCrashBoot).ok();
+  }
+
+  // A block of a file, the bytes a copy moves, a time to set.
+  static constexpr off_t kBlock = 4096;
+  static constexpr uint64_t kCopyBytes = 4;
+  static constexpr uint64_t kSomeTime = 1000;
+
+  CrashPoints points_;
+};
+
+// One crash: `workload` in a child that dies at point `target` of the
+// recording run's `expected` (or ends, if `target` is past them), then the
+// start after it.
+std::vector<std::string> CrashOnce(
+    std::string_view workload, std::span<const std::string> expected,
+    int target, bool traced,
+    absl::AnyInvocable<void(sqlite3::Connection &)> breaker = {}) {
+  bool at_end = std::cmp_equal(target, expected.size());
+  CrashIteration it;
+  it.Prepare();
+  // The child names a wrong point's label on this channel.
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> channel =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  if (!channel.ok()) {
+    return {absl::StrCat("socketpair: ", channel.status().ToString())};
+  }
+  std::cout.flush();
+  // So that the child writes none of this process's buffered output.
+  if (std::fflush(nullptr) != 0) return {"fflush failed"};
+  absl::StatusOr<pid_t> child = syscalls::fork();
+  if (!child.ok()) return {absl::StrCat("fork: ", child.status().ToString())};
+  if (*child == 0) {
+    it.CrashChild(workload, target, expected, traced, channel->second);
+  }
+  channel->second = FileDescriptor();  // so that the read below ends
+  std::vector<std::string> found;
+  int status = -1;
+  absl::StatusOr<pid_t> waited = syscalls::waitpid(*child, &status, 0);
+  if (!waited.ok()) {
+    found.push_back(absl::StrCat("waitpid: ", waited.status().ToString()));
+  } else if (!WIFEXITED(status)) {
+    found.push_back(absl::StrCat("the child died by signal ", WTERMSIG(status),
+                                 " before its crash point"));
+  } else if (int code = WEXITSTATUS(status);
+             code != (at_end ? kWorkloadEnded : kCrashedAtPoint)) {
+    found.push_back(ChildEnd(code, expected, channel->first));
+  }
+  std::vector<std::string> recovered = it.RecoverAndCheck(traced, breaker);
+  found.insert(found.end(), recovered.begin(), recovered.end());
+  it.Finish();
+  return found;
+}
+
+struct CrashResult {
+  int points = 0;
+  std::vector<std::string> findings;
+};
+
+// A crash at each point `workload` reaches, and one after it. `breaker`
+// (the self-check) changes the cache each crash left, before the start. A
+// write the recording run stepped outside any transaction is a finding too.
+CrashResult SweepCrashes(
+    std::string_view workload,
+    absl::FunctionRef<void(sqlite3::Connection &)> breaker =
+        [](sqlite3::Connection &) {}) {
+  CrashIteration::Recorded recorded = CrashIteration().Record(workload);
+  const std::vector<std::string> &points = recorded.points;
+  CrashResult result{.points = static_cast<int>(points.size())};
+  for (const std::string &sql : recorded.autocommit_writes) {
+    result.findings.push_back(
+        absl::StrCat(workload, ": a write outside any transaction: ", sql));
+  }
+  for (int target = 0; target <= result.points; ++target) {
+    std::string where = target == result.points
+                            ? std::string("after the workload")
+                            : absl::StrCat("#", target, " ", points[target]);
+    for (const std::string &f :
+         CrashOnce(workload, points, target, /*traced=*/false,
+                   [&](sqlite3::Connection &db) { breaker(db); })) {
+      result.findings.push_back(
+          absl::StrCat(workload, ": crash ", where, ": ", f));
+    }
+  }
+  return result;
+}
+
+// The sweep of one workload: no finding.
+void ExpectCrashesRecover(std::string_view workload) {
+  CrashResult r = SweepCrashes(workload);
+  std::cout << "CRASH-SWEEP " << workload << ": " << r.points << " points, "
+            << r.points + 1 << " crashes\n";
+  EXPECT_GT(r.points, 0);
+  EXPECT_THAT(r.findings, ::testing::IsEmpty());
+}
+
+// One test per workload: the target's shards divide them.
+TEST(CrashSitesTest, Lookup) { ExpectCrashesRecover("lookup"); }
+TEST(CrashSitesTest, Create) { ExpectCrashesRecover("create"); }
+TEST(CrashSitesTest, Write) { ExpectCrashesRecover("write"); }
+TEST(CrashSitesTest, Unlink) { ExpectCrashesRecover("unlink"); }
+TEST(CrashSitesTest, Rename) { ExpectCrashesRecover("rename"); }
+TEST(CrashSitesTest, Mkdir) { ExpectCrashesRecover("mkdir"); }
+TEST(CrashSitesTest, Rmdir) { ExpectCrashesRecover("rmdir"); }
+TEST(CrashSitesTest, Setattr) { ExpectCrashesRecover("setattr"); }
+TEST(CrashSitesTest, Xattr) { ExpectCrashesRecover("xattr"); }
+TEST(CrashSitesTest, Readdir) { ExpectCrashesRecover("readdir"); }
+TEST(CrashSitesTest, OpenRelease) { ExpectCrashesRecover("open-release"); }
+TEST(CrashSitesTest, Forget) { ExpectCrashesRecover("forget"); }
+TEST(CrashSitesTest, MknodSymlink) { ExpectCrashesRecover("mknod-symlink"); }
+TEST(CrashSitesTest, Link) { ExpectCrashesRecover("link"); }
+TEST(CrashSitesTest, Exchange) { ExpectCrashesRecover("exchange"); }
+TEST(CrashSitesTest, IoctlFlags) { ExpectCrashesRecover("ioctl-flags"); }
+TEST(CrashSitesTest, Tmpfile) { ExpectCrashesRecover("tmpfile"); }
+TEST(CrashSitesTest, WrittenForget) { ExpectCrashesRecover("written-forget"); }
+TEST(CrashSitesTest, Relink) { ExpectCrashesRecover("relink"); }
+TEST(CrashSitesTest, Sync) { ExpectCrashesRecover("sync"); }
+TEST(CrashSitesTest, Shutdown) { ExpectCrashesRecover("shutdown"); }
+TEST(CrashSitesTest, CrashedStart) { ExpectCrashesRecover(kCrashedStart); }
+TEST(CrashSitesTest, Fallocate) { ExpectCrashesRecover("fallocate"); }
+TEST(CrashSitesTest, CopyFileRange) { ExpectCrashesRecover("copy-file-range"); }
+TEST(CrashSitesTest, Chown) { ExpectCrashesRecover("chown"); }
+TEST(CrashSitesTest, SetattrAll) { ExpectCrashesRecover("setattr-all"); }
+TEST(CrashSitesTest, RenameDirs) { ExpectCrashesRecover("rename-dirs"); }
+TEST(CrashSitesTest, Readlink) { ExpectCrashesRecover("readlink"); }
+TEST(CrashSitesTest, UnlinkedOpen) { ExpectCrashesRecover("unlinked-open"); }
+TEST(CrashSitesTest, WriteNoRelease) {
+  ExpectCrashesRecover("write-no-release");
+}
+
+// The self-checks, each in a build whose phase 1 leaves out a mark
+// (skip_mark_unknown.cc: names; skip_mark_attrs_unknown.cc: attributes).
+// A phase 1 that marks is all a daemon crash needs, so a recovery that
+// forgets nothing passes the plain build (a test below shows it).
+// Without the mark only RecoverDirty forgets what the crash left wrong (the
+// row is dirty since phase 1): the sweep must pass while recovery works and
+// report the crash once the start's dirty table is emptied, which equals a
+// recovery that forgets nothing (every kSqlRecover* selects from it).
+void ExpectARecoveryThatForgetsNothingReported(std::string_view workload,
+                                               std::string_view wrong) {
+  CrashResult recovered = SweepCrashes(workload);
+  ASSERT_GT(recovered.points, 0);
+  EXPECT_THAT(recovered.findings, ::testing::IsEmpty())
+      << "the recovery forgets what phase 1 did not mark";
+
+  CrashResult forgetting = SweepCrashes(workload, [](sqlite3::Connection &db) {
+    EXPECT_THAT(db.Exec("DELETE FROM dirty"), IsOk());
+  });
+  EXPECT_THAT(forgetting.findings,
+              Contains(AllOf(HasSubstr("crash #"), HasSubstr(wrong))));
+}
+
+// //dcfs:dir_cache_fs_crash_sites_fault_test: an unlink's name.
+TEST(CrashSitesTest, SweepReportsARecoveryThatForgetsNothing) {
+  ExpectARecoveryThatForgetsNothingReported(
+      "unlink", "the cache is wrong: dentry 1/\"f1\": present");
+}
+
+// //dcfs:dir_cache_fs_crash_sites_attrs_fault_test: a SETATTR's attributes.
+TEST(CrashSitesTest, SweepReportsARecoveryThatForgetsNothingOfAnAttribute) {
+  // The fault skips the mark, not the request: the SETATTRs still happen.
+  CrashIteration().ExpectSetattrRepliesSucceed();
+  ExpectARecoveryThatForgetsNothingReported(
+      "setattr", "valid attributes the object does not have");
+}
+
+// Why the self-checks need fault builds: in the plain build, a phase 1's
+// marks alone keep a daemon crash from leaving anything wrong, so a
+// recovery that forgets nothing (the start's dirty table emptied) still
+// leaves the unlink sweep without a finding.
+TEST(CrashSitesTest, ARecoveryThatForgetsNothingIsNotWrongAfterADaemonCrash) {
+  CrashResult forgetting = SweepCrashes("unlink", [](sqlite3::Connection &db) {
+    EXPECT_THAT(db.Exec("DELETE FROM dirty"), IsOk());
+  });
+  ASSERT_GT(forgetting.points, 0);
+  EXPECT_THAT(forgetting.findings, ::testing::IsEmpty());
+}
+
+// The sweep's plumbing: a child given a label its run does not reach at
+// an index reports the index and both labels.
+TEST(CrashSitesTest, ARunThatTakesAnotherPathIsReportedWithBothLabels) {
+  std::vector<std::string> points = CrashIteration().Record("lookup").points;
+  ASSERT_GT(points.size(), 3u);
+  std::vector<std::string> wrong = points;
+  wrong[1] = "a label no run reaches";
+  EXPECT_THAT(
+      CrashOnce("lookup", wrong, 3, /*traced=*/false),
+      Contains(AllOf(HasSubstr("another path at point #1"),
+                     HasSubstr("recorded \"a label no run reaches\""),
+                     HasSubstr(absl::StrCat("reached \"", points[1], "\"")))));
+}
+
+// The sweep's plumbing: a gtest assertion that fails in the child before
+// its crash point is reported, though only the child's gtest saw it.
+TEST(CrashSitesTest, AChildsFailedAssertionIsReported) {
+  std::vector<std::string> points =
+      CrashIteration().Record("fails-in-child").points;
+  ASSERT_GT(points.size(), 1u);
+  EXPECT_THAT(CrashOnce("fails-in-child", points, 1, /*traced=*/false),
+              Contains(HasSubstr("a test assertion failed in the child")));
+}
+
+// The sweep's plumbing: a write stepped with no transaction open is
+// reported by the recording run.
+TEST(CrashSitesTest, AWriteOutsideATransactionIsReported) {
+  EXPECT_THAT(
+      CrashIteration().Record("autocommit-write").autocommit_writes,
+      Contains(HasSubstr("UPDATE inodes SET attrs_valid = attrs_valid")));
+}
+
+// One crash per mutation kind formal/Trace.tla follows (a create, an
+// unlink, a rename in one directory, an attribute change), right after its
+// syscall and before its phase 3 commits (the first transaction point
+// after the syscall's), recorded as the daemon's recorder records:
+// //dcfs:dir_cache_fs_trace_c_test validates the trace through the crash
+// and the recovery against the model. The recovery is checked here too.
+void ExpectTracedCrashRecovers(std::string_view workload,
+                               std::string_view syscall) {
+  std::vector<std::string> points = CrashIteration().Record(workload).points;
+  std::string before = absl::StrCat("before ", syscall, " ");
+  auto call = absl::c_find_if(points, [&](const std::string &p) {
+    return absl::StartsWith(p, before);
+  });
+  auto phase3 = std::find_if(call, points.end(), [](const std::string &p) {
+    return absl::StrContains(p, "transaction");
+  });
+  ASSERT_NE(phase3, points.end()) << "no transaction after " << syscall
+                                  << " in " << absl::StrJoin(points, "; ");
+  EXPECT_THAT(
+      CrashOnce(workload, points, static_cast<int>(phase3 - points.begin()),
+                /*traced=*/true),
+      ::testing::IsEmpty());
+}
+
+TEST(CrashTraceTest, CreateCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-create", "openat");
+}
+TEST(CrashTraceTest, MkdirCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-mkdir", "mkdirat");
+}
+TEST(CrashTraceTest, UnlinkCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-unlink", "unlinkat");
+}
+TEST(CrashTraceTest, RenameCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-rename", "renameat2");
+}
+TEST(CrashTraceTest, ChmodCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-chmod", "SetAttrFd");
+}
+TEST(CrashTraceTest, SetxattrCrashedBeforeItsPhase3) {
+  ExpectTracedCrashRecovers("one-setxattr", "ApplyXattrOpOn");
 }
 
 // --- Slopes (step 26.4b)
