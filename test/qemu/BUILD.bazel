@@ -6827,7 +6827,7 @@ _XFSTESTS_HOT_PLUG_SHARD = xfstests_shard_of(
 # Manual until their outcome lists (xfstests.slow.<fstype>.*) exist.
 XFSTESTS_SLOW_SHARDS = {
     "ext4": 20,
-    "xfs": 21,
+    "xfs": 20,
     "btrfs": 20,
 }
 

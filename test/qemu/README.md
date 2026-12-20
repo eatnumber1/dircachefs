@@ -2844,7 +2844,7 @@ in it, what was left out and which tests that turns into "not run".
   dcfs (4-37 s natively for ten of them; `guest/xfstests.slow`, and
   `xfstests.<fstype>.slow` for the ones slow on one backing). They are not in
   the normal set. The slow set (`xfstests_slow_<n>_test_<fstype>`, 20 shards
-  each for ext4 and btrfs, 21 for xfs, two tests per shard,
+  on each of ext4, xfs and btrfs, two tests per shard,
   `manual`, tag `xfstests-slow`) is
   meant for the weekly run, with the same gate and its own lists
   (`xfstests.slow.<fstype>.expected_failures` and `.notrun`, empty until step

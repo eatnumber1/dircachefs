@@ -816,7 +816,6 @@ UNMEASURED = [
     "//test/qemu:xfstests_slow_20_test_btrfs",
     "//test/qemu:xfstests_slow_20_test_ext4",
     "//test/qemu:xfstests_slow_20_test_xfs",
-    "//test/qemu:xfstests_slow_21_test_xfs",
     "//test/qemu:xfstests_slow_2_test_btrfs",
     "//test/qemu:xfstests_slow_2_test_ext4",
     "//test/qemu:xfstests_slow_2_test_xfs",
