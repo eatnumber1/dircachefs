@@ -988,6 +988,11 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // entries there are.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx);
 
+// The inodes with a held_inodes row, in inode order: at the start, the
+// holds the last run left (a crash, or a stop with files still open),
+// for the late close (StartRun).
+absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx);
+
 // How many rows the dirty table holds, of either kind: a scan of the table,
 // for a log line or recovery's count.
 absl::StatusOr<int64_t> CountDirtyRows(Context &ctx);

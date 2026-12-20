@@ -2191,25 +2191,15 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &ctx) {
   return ReadAggregate(ctx, kSqlCountDirty);
 }
 
-namespace {
-
-// Inside RecoverDirty's transaction, at every start: each hold the last
-// run left (a crash, a stop with the file still open) ends with the file's
-// row dirty, atime only: the conservative form of formal/dcfs_steps.tla's
-// LateClose (design.md, "Access times";
-// AtimeTest.AHoldACrashEndedLeavesTheFileDirtyAtTheStart). Its attributes
-// are unknown already: every commit that writes a held_inodes row makes
-// them unknown or finds them so (HoldInode, MarkHeld's callers), and none
-// makes them current while the row stands. No guard touch: nothing of
-// this run is in flight yet.
-absl::Status EndLeftHolds(Context &ctx) {
-  RETURN_IF_ERROR(
-      Execute(ctx, kSqlLeftHoldsDirty, static_cast<int64_t>(++ctx.dirty.seq))
-          .status());
-  return Execute(ctx, kSqlLeftHoldsEnd).status();
+absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListHeld));
+  std::vector<InodeId> held;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    held.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return held;
 }
-
-}  // namespace
 
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   int64_t count = 0;
@@ -2220,7 +2210,6 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
     // dirty.seq). Read here, at every start, before anything is marked.
     ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
     ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
-    RETURN_IF_ERROR(EndLeftHolds(ctx));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).

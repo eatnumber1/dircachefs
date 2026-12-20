@@ -1050,7 +1050,8 @@ absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
     bool row = absl::c_binary_search(rows, id);
     bool held = absl::c_binary_search(last_holds_, id);
     // A held_inodes row stands for a hold of this run; DESTROY ends the
-    // run's holds and leaves their rows for the next start (EndLeftHolds).
+    // run's holds and leaves their rows for the next start's late close
+    // (StartRun).
     if (row && !held && !destroyed) {
       return Violation(kHeldRow, "held_inodes row of inode ", id,
                        ", which no open of this run holds");

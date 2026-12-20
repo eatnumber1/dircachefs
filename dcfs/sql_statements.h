@@ -409,15 +409,9 @@ inline constexpr std::string_view kSqlHeldCopy =
 inline constexpr std::string_view kSqlEndHold =
     "DELETE FROM held_inodes WHERE inode = ?";
 
-// The start's ending of the holds the last run left (RecoverDirty's
-// EndLeftHolds): every held inode's row dirty (atime only; a mutation's
-// stays one), then every hold ended.
-inline constexpr std::string_view kSqlLeftHoldsDirty =
-    "INSERT INTO dirty (inode, atime_only, seq) "
-    "SELECT inode, 1, ? FROM held_inodes WHERE true "
-    "ON CONFLICT (inode) DO NOTHING";
-
-inline constexpr std::string_view kSqlLeftHoldsEnd = "DELETE FROM held_inodes";
+// cache::ListHeld: the holds the last run left, for the start's late close.
+inline constexpr std::string_view kSqlListHeld =
+    "SELECT inode FROM held_inodes ORDER BY inode";
 
 inline constexpr std::string_view kSqlClearSyncedDirty =
     "DELETE FROM dirty WHERE seq <= ?";
@@ -615,8 +609,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlForgetHeldCopy,
     kSqlHeldCopy,
     kSqlEndHold,
-    kSqlLeftHoldsDirty,
-    kSqlLeftHoldsEnd,
+    kSqlListHeld,
     kSqlClearSyncedDirty,
     kSqlMaxDirtySeq,
     kSqlSweepUnlinkedInodes,

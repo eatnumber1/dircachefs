@@ -1531,18 +1531,24 @@ file", `formal/dcfs.tla`):
   `DeadMountFactsTest`). A read the kernel still makes after that moves the
   access time on the backing alone; the attributes being unknown, the next
   start reads them afresh when asked.
-- Every start ends the holds the last run left (a crash, or a stop with
-  files still open), in its recovery transaction (`cache::RecoverDirty`'s
-  `EndLeftHolds`): each such file's attributes unknown, its row dirty,
-  atime only, and its `held_inodes` row gone. That is the conservative
-  form of the model's late close (`dcfs_steps.tla`, `LateClose`): always
-  dirty, never the clean compare, which the next step of row F1630
-  refines. A refresh after the start may record an access time the
-  backing has not written back; the row being dirty, a power loss before
-  the next sync point makes the next start forget it
-  (`AtimeTest.AHoldACrashEndedLeavesTheFileDirtyAtTheStart`). A file a
-  dead connection still holds is covered as on main before: the row is
-  dirty until the first sync point of the new run.
+- Every start delivers the close of each hold the last run left (a
+  crash, or a stop with files still open), the late close
+  (`dcfs_steps.tla`, `LateClose`; `StartRun`, after
+  `cache::RecoverDirty`), one transaction per hold, before the start
+  writes the boot id (so a start that fails here keeps the last one:
+  `AtimeTest.AStartWhoseLateCloseFailsKeepsTheLastBootId`). On the same
+  boot it is a statx by handle recorded as the last release would have
+  (clean if it is what the open copied, else current and dirty, atime
+  only: `AtimeTest.AHoldACrashEndedIsClosedCleanWhenNothingChanged`,
+  `AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead`); the statx may
+  read the disk, if the dead mount's holder has exited and the inode was
+  evicted. After a power loss (the boot id changed) the backing is all
+  on its disk: the hold ends with the attributes unknown, no dirty mark
+  and no backing call
+  (`AtimeTest.AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead`).
+  A mutation's row, or a file with no link left, only ends its hold. A
+  file a dead connection still holds is covered as on main before: the
+  row is dirty until the first sync point of the new run.
 - A last release whose record does not commit (the cache disk failing)
   does not end the hold: the file stays in `Context::open_files`, so no
   record makes its attributes current until a later last release

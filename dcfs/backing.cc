@@ -3809,6 +3809,64 @@ void ProbeRecoveredRows(Context &ctx, std::span<const InodeId> dirty) {
   ctx.events->RecoveryDone(ctx);
 }
 
+// The late close of `id`, a hold the last run left (formal/dcfs_steps.tla,
+// LateClose): the last release that never came, delivered by the start
+// once no open of the crashed run is left (the caller's to know). Its
+// attributes are unknown already: every commit that writes a held_inodes
+// row makes them unknown or finds them so (HoldInode, MarkHeld's callers),
+// and none makes them current while the row stands (KnownCopyOnlyWhenHeld,
+// HeldUnknown). One transaction per hold, after the statx.
+absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
+  // A mutation's row is the recovery's own (RecoverDirty made it unknown, a
+  // sync point clears it): the close only ends the hold.
+  ASSIGN_OR_RETURN(bool mutation, HasMutationMark(ctx, id));
+  // After a power loss (`rebooted`) the backing's state is all on its disk
+  // (formal/dcfs_steps.tla, PowerLoss: only what BCrash allows survives),
+  // so nothing the hold left can be lost later: the hold ends, the
+  // attributes stay unknown, no mark, no backing read (the coordinator's
+  // ruling, 2026-12-20, option (i); the model's LateCloseCode). That holds
+  // where the filesystem honours flushes (ext4, xfs, btrfs: journal or
+  // commit replay behind barriers); nobarrier or a VM disk with
+  // cache=unsafe breaks it, as it breaks every durability claim of dcfs.
+  if (rebooted || mutation) {
+    return ctx.db.Transaction([&] { return EndHold(ctx, id); });
+  }
+  // On the same boot: what the last release would have recorded
+  // (FillReleasedAttrs's DecideReleaseRecord; CloseRow, CloseClean), from
+  // a statx by handle, which can read the disk: the daemon's held
+  // descriptor died with it, and once the dead mount's holder has exited
+  // the backing inode may have been evicted.
+  FillSnapshot snapshot = BeginFill(ctx);
+  absl::StatusOr<struct statx> stx = StatNode(ctx, id);
+  // ESTALE: OpenNode found the object gone and forgot its row, and the
+  // held_inodes row with it (ON DELETE CASCADE). NotFound: no row (gone
+  // since the list was read). Nothing is left to record; the hold ends
+  // all the same, should either come from elsewhere (MountFds::Get, the
+  // statx of the opened descriptor) with the row still there.
+  if (!stx.ok() &&
+      (absl::IsNotFound(stx.status()) || ErrnoOf(stx.status()) == ESTALE)) {
+    return ctx.db.Transaction([&] { return EndHold(ctx, id); });
+  }
+  if (!stx.ok()) {
+    LOG(WARNING) << "the start's late close of inode " << id
+                 << " could not read it, so its attributes stay unknown and "
+                    "its row dirty: "
+                 << stx.status();
+  }
+  ReleaseRecord record =
+      DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
+  return ctx.db.Transaction([&]() -> absl::Status {
+    if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+    if (!record.clean) {
+      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
+      // A mark after a clean shutdown (a hold a dead mount kept through
+      // it): the database stops saying clean in the same commit.
+      RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));
+    }
+    return EndHold(ctx, id);
+  });
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
@@ -3823,7 +3881,20 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
   ASSIGN_OR_RETURN(std::vector<InodeId> dirty,
                    ListDirty(ctx, /*mutations_only=*/true));
   ASSIGN_OR_RETURN(int64_t recovered, RecoverDirty(ctx));
-  // Model: Recover.
+  // The holds the last run left, each closed now: no open of it is left
+  // (a dead connection of this cache that lives keeps them instead, F1630
+  // slice 3b). Through the source's mount fd (Startup registers it first).
+  // A failure fails the start before the boot id below is written, so the
+  // next start still knows whether the machine rebooted
+  // (formal/MC_atime_reboot_crash.cfg).
+  const bool rebooted = last_boot_id.has_value() && *last_boot_id != boot_id;
+  ASSIGN_OR_RETURN(std::vector<InodeId> held, ListHeld(ctx));
+  for (InodeId id : held) {
+    RETURN_IF_ERROR(LateClose(ctx, id, rebooted))
+        << "the late close of inode " << id << ", held when the last run "
+        << "ended";
+  }
+  // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
   // Rows whose last release never came (review L5): see
   // ForgetUnnamedRows. At every start, clean or not: a DESTROY with
@@ -3845,7 +3916,6 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
             << (forgotten.ok() ? *forgotten : 0)
             << " rows of unnamed or unlinked files forgotten";
   if (unclean || recovered > 0) {
-    const bool rebooted = last_boot_id.has_value() && *last_boot_id != boot_id;
     LOG(WARNING) << "the last run did not shut down cleanly ("
                  << (rebooted ? "the machine rebooted meanwhile: a crash or "
                                 "power loss"
@@ -3890,6 +3960,14 @@ absl::Status SyncIfOwed(Context &ctx) {
 
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id) {
+  // The source's mount fd, for StartRun's late closes (by handle), before
+  // InitRoot registers it: InitRoot keeps this one (MountFds::Insert finds
+  // the device there) and closes its own. The caller checked that the
+  // cache is of the source's filesystem (main.cc, before Startup), so the
+  // stored device names it; the caller's MountFds is a new one.
+  ASSIGN_OR_RETURN(DeviceId device, GetSourceDeviceId(ctx.db));
+  ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
+  RETURN_IF_ERROR(ctx.mounts.Insert(device, std::move(mount)));
   ASSIGN_OR_RETURN(std::vector<InodeId> recovered, StartRun(ctx, boot_id));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
   RETURN_IF_ERROR(StartupPurge(ctx));

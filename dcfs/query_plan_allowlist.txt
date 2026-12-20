@@ -29,12 +29,8 @@ SELECT inode FROM dirty ORDER BY inode
 DELETE FROM dirty WHERE seq <= ?
 | A sync point clears its snapshot's rows, most of table dirty, so it scans.
 
-INSERT INTO dirty (inode, atime_only, seq) SELECT inode, 1, ? FROM
-held_inodes WHERE true ON CONFLICT (inode) DO NOTHING
-| The start ends every hold the last run left: all of held_inodes.
-
-DELETE FROM held_inodes
-| The start ends every hold the last run left: all of held_inodes.
+SELECT inode FROM held_inodes ORDER BY inode
+| The start's late close lists the holds the last run left: all of held_inodes.
 
 SELECT EXISTS (SELECT 1 FROM dirty WHERE atime_only = 0), EXISTS (SELECT 1
 FROM dirty WHERE atime_only = 1)
