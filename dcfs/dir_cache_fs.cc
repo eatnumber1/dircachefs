@@ -29,7 +29,6 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
-#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -48,21 +47,22 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
-#include "dcfs/dead_holder_scan.h"
-#include "dcfs/dead_holders.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_requests.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/libfuse_capabilities.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/time_convert.h"
@@ -275,6 +275,17 @@ absl::Status CreatedButNotCompleted(InodeId parent, std::string_view name,
          << ", after " << why;
 }
 
+// Row F1630: forgets the held_mounts row of the gone FUSE connection
+// `number`. A failure leaves the row for the next start to look at again
+// (main.cc's LiveDeadConnections; at worst it keeps that start's files
+// unknown for a while), so it is logged only.
+void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
+  if (absl::Status removed = RemoveHeldMount(db, number); !removed.ok()) {
+    LOG(WARNING) << "could not forget FUSE connection " << number
+                 << " (the next start looks at it again): " << removed;
+  }
+}
+
 }  // namespace
 
 DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
@@ -287,7 +298,6 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
   ctx_.written = &written_;
   ctx_.open_files = &open_files_held_;
   ctx_.unmarked_holds = &unmarked_holds_;
-  ctx_.adopted = &adopted_;
   ctx_.removed = &removed_.identities();
   size_t max_held_fds = written_.max_held();
   std::string source = MaxHeldFds(opts).second;
@@ -318,7 +328,6 @@ DirCacheFS::~DirCacheFS() {
   if (ctx_.written == &written_) ctx_.written = nullptr;
   if (ctx_.open_files == &open_files_held_) ctx_.open_files = nullptr;
   if (ctx_.unmarked_holds == &unmarked_holds_) ctx_.unmarked_holds = nullptr;
-  if (ctx_.adopted == &adopted_) ctx_.adopted = nullptr;
   if (ctx_.removed == &removed_.identities()) ctx_.removed = nullptr;
 }
 
@@ -376,10 +385,6 @@ absl::Status DirCacheFS::Destroy() {
   // kernel sends no more requests, and passthrough reads and writes go on
   // without the daemon, so their attributes stay unknown and each keeps
   // its held_inodes row (KeepHolds), for the next start.
-  // F1596: the adopted opens closed by now end first, so that a clean stop
-  // with none left forgets the held mounts.
-  if (scan_ != nullptr) FinishScans();
-  writers_left_ = !adopted_.empty();
   // Invariant: open_files_held_ keeps every hold until KeepHolds, below,
   // has recorded them, so that what records an attribute or reinstates a
   // row meanwhile (ReconcileWritten, ForgetEveryRecord's RecordNamedRemoved)
@@ -387,18 +392,15 @@ absl::Status DirCacheFS::Destroy() {
   for (InodeId id : SortedKeys(backing_files_)) {
     const BackingFile &backing_file = backing_files_.at(id);
     if (backing_file.writable_refs > 0) {
-      writers_left_ = true;
-      // Still open for writing, through the dead mount too: a phase 1 makes
-      // its capability unknown again, then its writes end, so the sync
-      // point clears its row (design.md, "Access times";
-      // formal/dcfs_steps.tla, DestroyWriting). If phase 1 fails, the file
-      // stays open for writing: its row stays dirty, for the next start.
-      if (absl::Status begun = DestroyPhase1(id); !begun.ok()) {
-        LOG(ERROR) << "Destroy: could not forget the security.capability "
-                   << "of inode " << id << ", still open for writing, so "
-                   << "the shutdown will not be clean: " << begun;
-        continue;
-      }
+      // Still open for writing, through the dead mount too: its writes end
+      // here for this run (a guard event: formal/dcfs_steps.tla,
+      // BeginShutdown's fm.seq), and KeepHolds below writes its held_inodes
+      // row beside its mutation's row, which the stop's clear then keeps
+      // (StopKeepsF): the stop is not clean, and the next start forgets the
+      // file's attributes and capability (RecoverDirty), which the dead
+      // mount's writes may change on the backing alone (DestroyWriting; no
+      // phase 1 of the capability here: known_bugs/stop_clears_writer_row
+      // is what the kept row protects against).
       EndWriting(id);
     }
   }
@@ -416,24 +418,6 @@ absl::Status DirCacheFS::Destroy() {
     ReconcileWritten(std::span<const InodeId>(written).subspan(
         i, std::min(kBatch, written.size() - i)));
   }
-  // F1555: adopted opens are a dead mount's, still: as this run's own
-  // writers above, and they keep the held mounts for the next start. After
-  // the reconciliation, which then keeps an adopted file's attributes
-  // unknown (it is still in open_for_write_: WriteAttrs).
-  for (int64_t id : SortedKeys(adopted_)) {
-    auto own = backing_files_.find(id);
-    if (own != backing_files_.end() && own->second.writable_refs > 0) continue;
-    if (absl::Status begun = DestroyPhase1(id); !begun.ok()) {
-      LOG(ERROR) << "Destroy: could not forget the security.capability "
-                 << "of inode " << id << ", whose writable open a dead "
-                 << "mount holds, so the shutdown will not be clean: " << begun;
-      continue;
-    }
-    EndWriting(id);
-  }
-  adopted_.clear();
-  adopted_watch_.clear();
-  watched_.clear();
   ForgetEveryRecord();
   KeepHolds();
   open_files_held_.clear();
@@ -454,9 +438,19 @@ void DirCacheFS::KeepHolds() {
   // A hold for reading has its row by ReconcileHold's rule; one open for
   // writing may not (its mutation's row stood for it), and now wants one.
   for (InodeId id : SortedKeys(backing_files_)) {
-    absl::Status marked = backing_files_.at(id).writable_refs > 0
-                              ? MarkHeld(ctx_, id)
-                              : ReconcileHold(id);
+    // A writer's, at DestroyWriting's durability: durable unless its
+    // mutation's row is known durable already (FSetSync).
+    bool writer = backing_files_.at(id).writable_refs > 0;
+    absl::Status marked = writer ? MarkHeld(ctx_, id,
+                                            ctx_.dirty.durable.contains(id)
+                                                ? sqlite3::Durability::kNormal
+                                                : sqlite3::Durability::kSync)
+                                 : ReconcileHold(id);
+    // A writer whose row could not be written keeps its mutation's row
+    // through the stop's sync point instead (as ReconcileHold keeps a
+    // reader's): the dead mount may write it, and that row is all that
+    // tells the next start so.
+    if (writer && !marked.ok()) unmarked_holds_.insert(id);
     if (!marked.ok()) {
       LOG(ERROR) << "Destroy: could not record that inode " << id
                  << " stays open on the dead mount: " << marked;
@@ -505,244 +499,114 @@ absl::Status DirCacheFS::ReconcileHoldRow(InodeId id) {
   // model's mark at a relink is "iff held" (RelinkHeldMark): a mark beside
   // a writer is harmless, so the two agree.
   if (open_for_write_.contains(id)) return absl::OkStatus();
-  bool wanted = open_files_held_.contains(id);
+  // Kept for a dead connection (Context::dead_held), the row is the
+  // connection's late close's too, whatever this run's opens do
+  // (formal/dcfs_atime.tla, LastHold; the checker's held-row).
+  bool wanted = open_files_held_.contains(id) || ctx_.dead_held.contains(id);
   ASSIGN_OR_RETURN(bool present, IsHeld(ctx_, id));
   if (wanted == present) return absl::OkStatus();
   if (wanted) return MarkHeld(ctx_, id);
   return ctx_.db.Transaction([&] { return EndHold(ctx_, id); });
 }
 
-absl::Status DirCacheFS::DestroyPhase1(InodeId id) {
-  absl::StatusOr<Mutation> begun = BeginAttrChange(
-      ctx_, id, SideEffectXattrs{.removed = kXattrsRemovedByWrite});
-  // NotFound: no row (a removed object's, or one invalidated meanwhile);
-  // nothing to forget.
-  if (!begun.ok() && absl::IsNotFound(begun.status())) return absl::OkStatus();
-  return begun.status();
-}
-
-namespace {
-
-// Whether the writable open `holder` has of a dead dcfs mount is adopted:
-// whether this cache has its object's row, to keep unknown.
-bool AdoptsTheOpen(Context &ctx, const DeadHolder &holder) {
-  InodeId id = static_cast<InodeId>(holder.node.nodeid);
-  absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
-  if (absl::IsNotFound(row.status())) {
-    LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
-              << " (process " << holder.pid << ", descriptor " << holder.fd
-              << ") has no row here; nothing cached to keep unknown";
-    return false;
-  }
-  // A row that cannot be read is not "no row": left unadopted, the open's
-  // writes would go on unseen, and a later fill would serve its size and
-  // times as current. So it is adopted, whatever its generation, which
-  // cannot be compared. A row that reads wrong (a corrupt time) leaves
-  // Adopt's phase 1, an UPDATE that never decodes it, to succeed; an error
-  // that also fails that write (a persistent I/O error of the cache disk)
-  // fails the start, as any failed phase 1 of Adopt does (docs/design.md,
-  // "Access times").
-  if (!row.ok()) {
-    LOG(ERROR) << "a dead dcfs mount's writable open of nodeid " << id
-               << " (process " << holder.pid << ", descriptor " << holder.fd
-               << ") is adopted though its row cannot be read: "
-               << row.status();
-    return true;
-  }
-  // A row of another object under the same nodeid (a cache rebuilt since)
-  // is not the one the open is on: its generation says.
-  if (row->fuse_gen != holder.node.generation) {
-    LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
-              << " (process " << holder.pid << ", descriptor " << holder.fd
-              << ") is on another object than this cache's row of it "
-                 "(generation "
-              << holder.node.generation << ", the row's " << row->fuse_gen
-              << "); nothing cached to keep unknown";
-    return false;
-  }
-  return true;
-}
-
-}  // namespace
-
-absl::Status DirCacheFS::Adopt(const std::vector<HeldMount> &mounts,
-                               const ProcReader &proc) {
-  if (mounts.empty()) return absl::OkStatus();
-  LOG(INFO) << "looking for the writable opens of " << mounts.size()
-            << " dead dcfs mount(s) of earlier runs";
-  // On this thread: dcfs serves nothing yet, so nobody waits for it.
-  ASSIGN_OR_RETURN(std::vector<DeadHolder> holders,
-                   FindDeadHolders(proc, mounts));
-  // In inode order, as SortedKeys says why: each is a phase 1 and a watch.
-  absl::btree_set<InodeId> found;
-  for (const DeadHolder &holder : holders) {
-    InodeId id = static_cast<InodeId>(holder.node.nodeid);
-    if (found.contains(id)) continue;
-    if (!AdoptsTheOpen(ctx_, holder)) continue;
-    found.insert(id);
-  }
-  if (found.empty()) {
-    LOG(INFO) << "no writable open of a dead dcfs mount of an earlier run "
-                 "is left";
-    return absl::OkStatus();
-  }
-  ASSIGN_OR_RETURN(adopted_closes_, syscalls::inotify_init1(IN_NONBLOCK));
-  ASSIGN_OR_RETURN(scan_done_, syscalls::eventfd(/*initval=*/0));
-  ASSIGN_OR_RETURN(scan_, DeadHolderScan::Create(mounts, proc, scan_done_));
-  for (InodeId id : found) {
-    // BeginWriting's phase 1, but no written_ entry: the kernel holds no
-    // nodeid of this run for it, so no FORGET will come.
-    open_for_write_.insert(id);
-    adopted_.insert(id);
-    RETURN_IF_ERROR(
-        BeginAttrChange(ctx_, id,
-                        SideEffectXattrs{.changed = kXattrsRemovedByWrite})
-            .status())
-        << "adopting the writable open of inode " << id
-        << " that a dead dcfs mount holds";
-    int wd = -1;
-    absl::StatusOr<FileDescriptor> node =
-        OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
-    absl::StatusOr<int> watch =
-        node.ok() ? syscalls::inotify_add_watch(
-                        adopted_closes_, ProcFdPath(*node), IN_CLOSE_WRITE)
-                  : absl::StatusOr<int>(node.status());
-    if (watch.ok()) {
-      wd = *watch;
-      watched_[wd] = id;
-    } else {
-      LOG(WARNING) << "cannot watch for the end of inode " << id
-                   << "'s writable open on a dead dcfs mount (its "
-                      "attributes stay unknown until this run stops): "
-                   << watch.status();
+void DirCacheFS::KeepForDeadConnections(std::vector<DeadConnection> connections,
+                                        const FileDescriptor &fusectl) {
+  if (ctx_.dead_held.empty()) {
+    // Nothing to let go at their going (StartRun kept no file: none was
+    // open when those runs ended, or the machine has rebooted since), so
+    // nothing is tracked, and their rows go now. A program's mapping alone
+    // left no held_inodes row, so it goes unseen here (the known gap of
+    // row F3014).
+    for (const DeadConnection &connection : connections) {
+      ForgetHeldMount(ctx_.db, connection.number);
     }
-    adopted_watch_[id] = wd;
-  }
-  LOG(INFO) << "adopted the writable opens of " << found.size()
-            << " inode(s) that a dead dcfs mount of an earlier run holds";
-  // An open closed between the scan and its watch queued no event. (On the
-  // helper thread, as every later scan, though nothing waits for this one.)
-  scan_->Start();
-  EndUnheld(scan_->Finish(), Closes{.all = true});
-  return absl::OkStatus();
-}
-
-void DirCacheFS::TakeAdoptedCloses(Closes &closed) {
-  // inotify(7) needs room for one event only; a page holds many.
-  constexpr size_t kEventBytes = 4096;
-  alignas(inotify_event) char buf[kEventBytes];
-  while (true) {
-    absl::StatusOr<size_t> n =
-        ReadInotifyEvents(adopted_closes_, buf, sizeof(buf));
-    if (!n.ok()) {
-      if (StatusToErrno(n.status()) == EAGAIN) return;
-      LOG(WARNING) << "reading the closes of adopted opens: " << n.status();
-      closed.all = true;
-      return;
-    }
-    for (const inotify_event *event :
-         InotifyEvents(std::span<const char>(buf, *n))) {
-      // An overflow lost some: look at every one.
-      if ((event->mask & IN_Q_OVERFLOW) != 0) closed.all = true;
-      NoteAdoptedClose(*event, closed);
-    }
-  }
-}
-
-void DirCacheFS::NoteAdoptedClose(const inotify_event &event, Closes &closed) {
-  auto it = watched_.find(event.wd);
-  if (it == watched_.end()) return;
-  closed.ids.insert(it->second);
-  // The watch went with its inode (deleted, or its filesystem gone).
-  if ((event.mask & IN_IGNORED) != 0) {
-    adopted_watch_[it->second] = -1;
-    watched_.erase(it);
-  }
-}
-
-void DirCacheFS::OnAdoptedCloses() {
-  TakeAdoptedCloses(waiting_closes_);
-  StartWaitingScan();
-}
-
-void DirCacheFS::OnScanDone() {
-  EndUnheld(scan_->Finish(), std::exchange(scanning_closes_, {}));
-  StartWaitingScan();
-}
-
-void DirCacheFS::FinishScans() {
-  // On this thread, which no lock holder waits for once the connection has
-  // ended (main.cc, AbortConnection, before fuse_session_destroy calls
-  // Destroy).
-  TakeAdoptedCloses(waiting_closes_);
-  if (scan_->running()) {
-    EndUnheld(scan_->Finish(), std::exchange(scanning_closes_, {}));
-  }
-  if (!waiting_closes_.empty()) {
-    scan_->Start();
-    EndUnheld(scan_->Finish(), std::exchange(waiting_closes_, {}));
-  }
-}
-
-void DirCacheFS::StartWaitingScan() {
-  // A close seen while a scan runs may have come after that scan read its
-  // holder's descriptors: it waits for the next scan (OnScanDone).
-  if (scan_->running() || waiting_closes_.empty()) return;
-  scanning_closes_ = std::exchange(waiting_closes_, {});
-  scan_->Start();
-}
-
-void DirCacheFS::EndUnheld(
-    const absl::StatusOr<std::vector<DeadHolder>> &holders,
-    const Closes &closed) {
-  if (!holders.ok()) {
-    LOG(WARNING) << "looking for the writable opens dead dcfs mounts still "
-                    "hold (the adopted ones stay as they are): "
-                 << holders.status();
     return;
   }
-  absl::flat_hash_set<InodeId> held;
-  for (const DeadHolder &holder : *holders) {
-    held.insert(static_cast<InodeId>(holder.node.nodeid));
+  dead_connections_ = std::move(connections);
+  connections_dir_ = &fusectl;
+  LOG(INFO) << dead_connections_.size()
+            << " FUSE connection(s) of earlier runs of this cache live on: "
+            << ctx_.dead_held.size()
+            << " file(s) open when they ended stay unknown until they go";
+  // A wake-up source only: on a kernel that sends no IN_DELETE (6.12), or
+  // with no watch, the next request's wake-up looks all the same.
+  absl::StatusOr<FileDescriptor> events = syscalls::inotify_init1(IN_NONBLOCK);
+  absl::StatusOr<int> watch =
+      events.ok()
+          ? syscalls::inotify_add_watch(*events, ProcFdPath(fusectl), IN_DELETE)
+          : absl::StatusOr<int>(events.status());
+  if (!watch.ok()) {
+    LOG(WARNING) << "cannot watch dcfs's fusectl mount for the end of a dead "
+                    "connection (each request still looks): "
+                 << watch.status();
+    return;
   }
-  std::vector<InodeId> ended;
-  for (int64_t id : SortedKeys(adopted_)) {
-    if (held.contains(id) || !closed.Has(id)) continue;
-    ended.push_back(id);
-  }
-  for (InodeId id : ended) EndAdopted(id);
+  dead_events_ = *std::move(events);
 }
 
-void DirCacheFS::EndAdopted(InodeId id) {
-  if (auto it = adopted_watch_.find(id); it != adopted_watch_.end()) {
-    if (it->second >= 0) {
-      watched_.erase(it->second);
-      if (absl::Status removed =
-              syscalls::inotify_rm_watch(adopted_closes_, it->second);
-          !removed.ok()) {
-        LOG(WARNING) << "removing the watch of inode " << id << ": " << removed;
-      }
+void DirCacheFS::OnDeadConnectionEvents() {
+  // What the events name is looked up by number and inode at the end check
+  // (CheckDeadConnections), so they are read and dropped. inotify(7) needs
+  // room for one event only; a page holds many.
+  constexpr size_t kEventBytes = 4096;
+  alignas(inotify_event) char buf[kEventBytes];
+  // Until EAGAIN: the descriptor is non-blocking.
+  while (ReadInotifyEvents(dead_events_, buf, sizeof(buf)).ok()) {
+  }
+}
+
+void DirCacheFS::CheckDeadConnections() {
+  if (connections_dir_ == nullptr) return;
+  std::erase_if(dead_connections_, [&](const DeadConnection &connection) {
+    if (ConnectionLives(*connections_dir_, connection, own_connection_)) {
+      return false;
     }
-    adopted_watch_.erase(it);
+    LOG(INFO) << "FUSE connection " << connection.number
+              << " of an earlier run of this cache is gone";
+    // A number this run's mount got names this run's own row now.
+    if (own_connection_ != connection.number) {
+      ForgetHeldMount(ctx_.db, connection.number);
+    }
+    return true;
+  });
+  if (!dead_connections_.empty()) return;
+  // DeadGone (formal/dcfs_steps.tla): every open and mapping of the dead
+  // mounts has ended. Which connection held which file is not recorded, so
+  // the kept files wait for the last connection: a conservative stand-in
+  // for the model's single file's `dlive` (its DeadConnectionMayLive),
+  // whose DeadEnd steps may all come after this check
+  // (DeadConnectionTest.NothingIsClosedUntilTheLastConnectionGoes).
+  for (InodeId id : SortedKeys(ctx_.dead_held)) {
+    ctx_.dead_held.erase(id);
+    // The model's DeadGone advances F's guard (`fm.seq`): a sync point
+    // whose syncfs began before the dead mount's last writes must not clear
+    // the row, nor a fill that read before them record. Here no test can
+    // tell it from its absence: a sync point (SyncBacking, BeginSync to
+    // ClearDirty) and a fill (BeginFill to its record) each run whole on
+    // the loop's one thread, never across this end check. It keeps the
+    // code's steps the model's.
+    AdvanceGuard(ctx_, id);
+    // Held by this run now: the row's mark is that hold's, and its last
+    // release records and ends it.
+    if (open_files_held_.contains(id)) continue;
+    if (absl::Status closed = LateClose(ctx_, id, /*rebooted=*/false);
+        !closed.ok()) {
+      // Kept, so the late close is tried again at the next end check and
+      // the file stays unknown meanwhile; said once.
+      ctx_.dead_held.insert(id);
+      LOG_IF(WARNING, late_close_warned_.insert(id).second)
+          << "the late close of inode " << id
+          << ", kept for a dead connection, failed (tried again at each "
+             "request, logged once): "
+          << closed;
+    }
   }
-  adopted_.erase(id);
-  LOG(INFO) << "the last writable open of inode " << id
-            << " that a dead dcfs mount held is closed";
-  ctx_.events->AdoptedEnded(ctx_, id);
-  // This run's own writable open keeps the writes going: its last release
-  // ends them.
-  auto own = backing_files_.find(id);
-  if (own != backing_files_.end() && own->second.writable_refs > 0) return;
-  EndWriting(id);
-  // As a last writable release records them (from its descriptor here,
-  // by handle): current now that nothing writes.
-  if (absl::Status refreshed = RefreshAttrs(ctx_, id);
-      !refreshed.ok() && !absl::IsNotFound(refreshed)) {
-    LOG(WARNING) << "could not record the attributes of inode " << id
-                 << " after its adopted writable open ended, leaving them "
-                    "unknown: "
-                 << refreshed;
-  }
+  if (!ctx_.dead_held.empty()) return;
+  LOG(INFO) << "every dead connection of this cache is gone; the files they "
+               "held are closed";
+  connections_dir_ = nullptr;
+  dead_events_ = FileDescriptor();
+  ctx_.events->DeadConnectionsGone(ctx_);
 }
 
 absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
@@ -1350,7 +1214,11 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
 }
 
 bool DirCacheFS::KernelMayWrite(InodeId id) const {
-  return open_for_write_.contains(id) || written_.Contains(id);
+  // Kept for a dead connection: its dead mount's holders may write it
+  // through a passthrough open or a mapping at any moment, with no request
+  // (formal/dcfs_steps.tla, DeadWrite), as a written file's mapping may.
+  return open_for_write_.contains(id) || written_.Contains(id) ||
+         ctx_.dead_held.contains(id);
 }
 
 absl::optional_ref<const FileDescriptor> DirCacheFS::UnseenFdOf(
@@ -1515,7 +1383,7 @@ void DirCacheFS::EndWriting(InodeId id) {
 }
 
 void DirCacheFS::EndFailedWriter(InodeId id, BackingFile &file) {
-  if (!adopted_.contains(id)) EndWriting(id);
+  EndWriting(id);
   file.DropWriterState();
 }
 
@@ -3585,14 +3453,11 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
     // readers' shared fd stays.
     backing_file.DropWriterState();
   }
-  // An adopted open of a dead mount (Adopt) keeps the writes going: its end
-  // (EndAdopted) ends them.
   // What this release read of the file, if it did (the last release's
   // record, or the last writable release's read): stx_mask 0 if not.
   struct statx released{};
   bool last = backing_file.refs == 0;
-  bool writes_end =
-      writable && backing_file.writable_refs == 0 && !adopted_.contains(id);
+  bool writes_end = writable && backing_file.writable_refs == 0;
   if (writes_end) {
     // The end of the passthrough writes (see BeginWriting), first, for the
     // fill guards (EndWriting): a fill that read the attributes before the
@@ -4582,9 +4447,9 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
       backing_files_.emplace(child.id, std::move(backing_file)).first;
   open_files_held_.insert(child.id);
   // The create is failing after this point, so no Release will ever come
-  // for this open. The name may be an adopted file's (CreateAt does not
-  // force O_EXCL), though the kernel sends CREATE only for a name it found
-  // absent with the parent's i_rwsem held from the LOOKUP on
+  // for this open. The name may be a file kept for a dead connection
+  // (CreateAt does not force O_EXCL), though the kernel sends CREATE only for a
+  // name it found absent with the parent's i_rwsem held from the LOOKUP on
   // (fs/namei.c:open_last_lookups and lookup_open, fs/fuse/dir.c:
   // fuse_atomic_open; Linux v6.18): a link made on the backing filesystem
   // behind dcfs meanwhile.

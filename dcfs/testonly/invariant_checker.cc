@@ -86,6 +86,7 @@ constexpr std::string_view kIdentity = "identity";
 constexpr std::string_view kDirtySet = "dirty-set";
 constexpr std::string_view kWritableOpen = "writable-open";
 constexpr std::string_view kHeldUnknown = "held-unknown";
+constexpr std::string_view kDeadConnUnknown = "dead-conn-unknown";
 constexpr std::string_view kKnownCopyOnlyWhenHeld = "known-copy-only-when-held";
 constexpr std::string_view kHeldRow = "held-row";
 constexpr std::string_view kLookupCount = "lookup-count";
@@ -775,8 +776,11 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
   RETURN_IF_ERROR(DirtyFlagsHold(ctx));
   for (int64_t id : SortedKeys(held)) RETURN_IF_ERROR(CheckHeldRow(ctx, id));
-  // held-row, when the request changed a held_inodes row or the holds.
-  if (!held.empty() || HoldsChanged(ctx, fs)) {
+  // held-row, when the request changed a held_inodes row or the holds, or
+  // a dirty row while files are kept for a dead connection (its dheld
+  // clause asks for their mutation rows).
+  if (!held.empty() || HoldsChanged(ctx, fs) ||
+      (!ctx.dead_held.empty() && !dirty.empty())) {
     ASSIGN_OR_RETURN(std::vector<InodeId> rows, ReadHeldRows(ctx));
     RETURN_IF_ERROR(CheckHolds(ctx, fs, rows, /*destroyed=*/false));
   }
@@ -1003,6 +1007,15 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
     return Violation(kHeldUnknown, "inode ", id,
                      " is held but its attributes are recorded as current");
   }
+  // dead-conn-unknown (formal/dcfs.tla, DeadConnUnknown, HeldUnknown's
+  // `dheld`): a file kept for a dead connection may be read or written
+  // through its dead mount at any moment, so its attributes are unknown
+  // until DeadGone.
+  if (valid && ctx.dead_held.contains(id)) {
+    return Violation(kDeadConnUnknown, "inode ", id,
+                     " is kept for a dead connection but its attributes are "
+                     "recorded as current");
+  }
   return absl::OkStatus();
 }
 
@@ -1029,15 +1042,46 @@ bool InvariantChecker::HoldsChanged(const Context &ctx, const Bookkeeping *fs) {
       unopened.push_back(id);
     }
   }
+  // And the files kept for a dead connection (Context::dead_held), whose
+  // rows the dheld clause below asks for.
+  std::vector<InodeId> dead_held = SortedKeys(ctx.dead_held);
   if (holds == last_holds_ && writing == last_writing_ &&
-      unopened == last_unopened_) {
+      unopened == last_unopened_ && dead_held == last_dead_held_) {
     return false;
   }
   last_holds_ = std::move(holds);
   last_writing_ = std::move(writing);
   last_unopened_ = std::move(unopened);
+  last_dead_held_ = std::move(dead_held);
   return true;
 }
+
+namespace {
+
+// held-row's dheld clause (formal/dcfs_steps.tla, DeadOpenRow; kept by
+// HeldFillMark's LastHold and SyncKeepsWriting until DeadGone): a file kept
+// for a dead connection that has a row has its held_inodes row (`row`) and
+// a mutation's dirty row, which its late close and the next start need
+// (known_bugs/dead_open_unmarked, sync_clears_dead_held,
+// stop_clears_writer_row).
+absl::Status CheckDeadHeld(Context &ctx, InodeId id, bool row) {
+  ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
+  if (!has_inode) return absl::OkStatus();
+  if (!row) {
+    return Violation(kHeldRow, "inode ", id,
+                     " is kept for a dead connection but has no held_inodes "
+                     "row");
+  }
+  ASSIGN_OR_RETURN(bool mutation, HasMutationRow(ctx, id));
+  if (!mutation) {
+    return Violation(kHeldRow, "inode ", id,
+                     " is kept for a dead connection but has no mutation's "
+                     "dirty row");
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
 
 absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
                                           std::span<const InodeId> rows,
@@ -1046,9 +1090,15 @@ absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
   // In inode order over both: the smallest id at fault is the one named.
   absl::btree_set<InodeId> ids(rows.begin(), rows.end());
   ids.insert(last_holds_.begin(), last_holds_.end());
+  ids.insert(last_dead_held_.begin(), last_dead_held_.end());
   for (InodeId id : ids) {
     bool row = absl::c_binary_search(rows, id);
     bool held = absl::c_binary_search(last_holds_, id);
+    bool dead_held = absl::c_binary_search(last_dead_held_, id);
+    if (dead_held) {
+      RETURN_IF_ERROR(CheckDeadHeld(ctx, id, row));
+      continue;
+    }
     // A held_inodes row stands for a hold of this run; DESTROY ends the
     // run's holds and leaves their rows for the next start's late close
     // (StartRun).
@@ -1220,11 +1270,8 @@ absl::Status InvariantChecker::CheckBookkeeping(
       [&](InodeId id) { return fs.IsOpenForWrite(id); },
       [&](InodeId id) {
         // DirCacheFS::Destroy empties written_ and ends the writes of the
-        // files still open for writing, but one whose phase 1 there failed
-        // stays open for writing.
-        // An adopted open has no written_ entry (DirCacheFS::Adopt).
-        if (destroyed || fs.IsRemoved(id) || fs.IsWritten(id) ||
-            fs.IsAdopted(id)) {
+        // files still open for writing.
+        if (destroyed || fs.IsRemoved(id) || fs.IsWritten(id)) {
           return absl::OkStatus();
         }
         return Violation(kWritableOpen, "inode ", id,

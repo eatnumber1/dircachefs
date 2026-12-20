@@ -24,7 +24,6 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
-#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
@@ -950,8 +949,13 @@ absl::Status StartupPurge(Context &ctx);
 // Logs the sync point at INFO, or at VLOG(1) when `log` says so: a sync point
 // a program asks for (DCFS_IOC_SYNC) may come in any number, and the periodic
 // one's line would then flood the log.
+// `at` says where the sync point is: a running daemon's, or the stop's
+// (FinishRun), whose clear also keeps every row with both a held_inodes row
+// and a mutation's mark (formal/dcfs_steps.tla, StopClear's StopKeepsF).
 enum class SyncPointLog { kInfo, kVerbose };
-absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
+enum class SyncPointAt { kRunning, kStop };
+absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo,
+                         SyncPointAt at = SyncPointAt::kRunning);
 
 // Startup, after Migrate() and before InitRoot()/StartupPurge(): if the
 // last run did not shut down cleanly (cache_state.clean_shutdown is 0), or
@@ -961,11 +965,28 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 // from `boot_id`, the current /proc/sys/kernel/random/boot_id). Sweeps the
 // unnamed rows (ForgetUnnamedRows) at every start. Then records
 // clean_shutdown 0 and `boot_id`, durably (Durability::kSync), so a crash
-// from here on is detected at the next start. Returns the inodes that were
-// dirty, after an unclean shutdown (none otherwise): Startup probes them
-// once the mount fds exist.
-absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
-                                              std::string_view boot_id);
+// from here on is detected at the next start. Before that, each hold the
+// last run left (a held_inodes row): with `dead_connection_lives` (a FUSE
+// connection of an earlier run of this cache lives, main.cc's
+// LiveDeadConnections) on the same boot, kept for it (RecoverDirty's
+// dead-open rows, Context::dead_held); else closed (LateClose, through the
+// mount fd Startup registers). After a reboot, every held_mounts row goes
+// in the commit that records `boot_id`: no connection of an earlier boot
+// lives. Returns the inodes that were dirty, after an unclean shutdown
+// (none otherwise): Startup probes them once the mount fds exist.
+absl::StatusOr<std::vector<InodeId>> StartRun(
+    Context &ctx, std::string_view boot_id, bool dead_connection_lives = false);
+
+// The late close of `id`, a hold an earlier run left (formal/dcfs_steps.tla,
+// LateClose): the last release that never came, delivered once no open of
+// that run is left (the caller's to know: the start with no dead
+// connection alive, or DeadGone with `rebooted` false). Its attributes are
+// unknown already: every commit that writes a held_inodes row makes them
+// unknown or finds them so (HoldInode, MarkHeld's callers), and none makes
+// them current while the row stands (KnownCopyOnlyWhenHeld, HeldUnknown).
+// One transaction, after the statx if one is made. A failure is the
+// cache's: the hold stays, for the caller to try again.
+absl::Status LateClose(Context &ctx, InodeId id, bool rebooted);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
 // use: StartRun, InitRoot(source_fd) (with the sync a fresh database
@@ -974,7 +995,8 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
 // deletes those whose object is gone or has no link left (a removal a
 // crash cut between its syscall and its phase 3; step 12.4b).
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
-                     std::string_view boot_id);
+                     std::string_view boot_id,
+                     bool dead_connection_lives = false);
 
 // Clean shutdown, once no more requests can arrive: SyncBacking, a WAL
 // checkpoint, and, if the dirty set is then empty, records clean_shutdown
@@ -1049,9 +1071,9 @@ bool RunsAChown(int to_set);
 
 // The events queued on inotify descriptor `fd` (non-blocking), read into
 // `buf`: the bytes read, EAGAIN when there are none (inotify(7)). For the
-// watches of adopted opens' backing files (DirCacheFS::OnAdoptedCloses,
-// F1555) and of the kernel's writeback settings (WritebackWatch), read as
-// the rest of backing.cc's reads.
+// watch of dcfs's fusectl mount (DirCacheFS::OnDeadConnectionEvents) and of
+// the kernel's writeback settings (WritebackWatch), read as the rest of
+// backing.cc's reads.
 absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
                                          size_t size);
 
@@ -1110,7 +1132,7 @@ class WritebackWatch {
 // docs/rules/style/no-paths-after-startup.md). The reads go through the
 // Backing* wrappers like the rest of backing.cc's. Copies share the one
 // descriptor.
-class ProcDir final : public ProcReader {
+class ProcDir final {
  public:
   // None opened: every read fails with EBADF, as an unreadable /proc does,
   // which leaves a caller no supplementary groups and no capabilities. What
@@ -1151,19 +1173,6 @@ class ProcDir final : public ProcReader {
   // v7.3-rc7). Reads <tid>/task/<tid>/uid_map and gid_map, which any
   // reader may open.
   absl::StatusOr<bool> MapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) const;
-
-  // What FindDeadHolders reads (dcfs/dead_holders.h), beneath the
-  // descriptor: the numeric entries of /proc and of <pid>/fd, the text of
-  // the <pid>/fd/<fd> link, the fdinfo file, and through that link the
-  // file handle
-  // (name_to_handle_at, AT_SYMLINK_FOLLOW: no FUSE request,
-  // fs/fuse/inode.c:fuse_encode_fh) of what it reaches.
-  absl::StatusOr<std::vector<pid_t>> Pids() const override;
-  absl::StatusOr<std::vector<int>> Fds(pid_t pid) const override;
-  absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const override;
-  absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override;
-  absl::StatusOr<std::pair<int, std::string>> Handle(pid_t pid,
-                                                     int fd) const override;
 
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time

@@ -24,7 +24,6 @@ MAIN_DEPS = [
     ":version",
     ":backing",
     ":cache_fs_regime",
-    ":dead_holders",
     ":clone_source",
     ":fusectl",
     ":protocol_events",
@@ -697,11 +696,6 @@ qemu_cc_test(
     size = "small",
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # name_to_handle_at/FS_IOC_GETVERSION/xattrs need a real filesystem
-    expected_skips_asan = {
-        "SyscallsThreadTest.JoinOfTheCallingThreadIsDeadlock": (
-            "ASan: its pthread_join aborts on a self-join before glibc answers"
-        ),
-    },
     deps = SYSCALLS_TEST_DEPS,
 )
 
@@ -794,11 +788,6 @@ qemu_cc_test(
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],
     env = {"DCFS_FORCE_TCG": "1"},
-    expected_skips_asan = {
-        "SyscallsThreadTest.JoinOfTheCallingThreadIsDeadlock": (
-            "ASan: its pthread_join aborts on a self-join before glibc answers"
-        ),
-    },
     deps = SYSCALLS_TEST_DEPS + ["//test/qemu:tcg_boot_lib"],
 )
 
@@ -1096,54 +1085,6 @@ cc_library(
     ],
 )
 
-# The writable opens a dead dcfs mount of an earlier run still holds, found
-# in /proc (F1555; dead_holders.h).
-cc_library(
-    name = "dead_holders",
-    visibility = ["//dcfs/testonly:__pkg__"],
-    hdrs = ["dead_holders.h"],
-    srcs = ["dead_holders.cc"],
-    deps = [
-      ":status",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-    ],
-)
-
-# F1596: the adoption's rescans of /proc on one helper thread.
-cc_library(
-    name = "dead_holder_scan",
-    hdrs = ["dead_holder_scan.h"],
-    srcs = ["dead_holder_scan.cc"],
-    deps = [
-      ":dead_holders",
-      ":syscalls",
-      "@absl//absl/base:core_headers",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@absl//absl/synchronization",
-    ],
-)
-
-qemu_cc_test(
-    name = "dead_holders_test",
-    size = "small",
-    srcs = ["dead_holders_test.cc"],
-    deps = [
-      ":dead_holders",
-      "//dcfs/testonly:fake_proc",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@googletest//:gtest_main",
-    ],
-)
 
 qemu_cc_test(
     name = "proc_status_test",
@@ -1986,10 +1927,10 @@ cc_library(
       ":protocol_events",
       ":escape",
       ":backing",
-      ":dead_holder_scan",
-      ":dead_holders",
       ":context",
       ":credentials",
+      ":fusectl",
+      ":migrate",
       ":mounts_below",
       ":fuse_request",
       ":fuse_wire",
@@ -1997,12 +1938,12 @@ cc_library(
       ":metadata_cache",
       ":mount_options",
       ":ret_check",
+      ":sqlite",
       ":status",
       ":syscalls",
       ":time_convert",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
-      "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/functional:function_ref",
@@ -2033,12 +1974,13 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:wrapper_calls",
     ":backing",
     ":dcfs_ioctl",
+    ":device_id",
     ":exit_status",
     ":clone_source",
     ":context",
-    ":dead_holders",
     ":dir_cache_fs",
     ":fuse_ops",
+    ":fusectl",
     ":interrupts",
     ":kernel_cache",
     ":session_loop",
@@ -2057,7 +1999,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:cache_vs_backing",
     "//dcfs/testonly:capabilities",
     "//dcfs/testonly:fake_bookkeeping",
-    "//dcfs/testonly:fake_proc",
     "//dcfs/testonly:files",
     "//dcfs/testonly:cost_counter",
     "//dcfs/testonly:invariant_checker",
@@ -2604,7 +2545,7 @@ DIR_CACHE_FS_FAULTS = {
 # model has a crash at every step of recovery), and
 # //formal:trace_recover_crash_split_test checks the root's trace against a
 # recovery in two transactions, which must reject it.
-RECOVER_DIRTY = "_ZN4dcfs12RecoverDirtyERNS_7ContextE"
+RECOVER_DIRTY = "_ZN4dcfs12RecoverDirtyERNS_7ContextEb"
 
 BACKING_NLINK = "_ZN4dcfs12BackingNlinkERNS_7ContextEl"
 
@@ -2679,6 +2620,7 @@ wrapped_qemu_cc_test(
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
@@ -2942,7 +2884,6 @@ cc_library(
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
     deps = [
-      ":dead_holders",
       ":device_id",
       ":ret_check",
       ":schema",
@@ -3194,7 +3135,6 @@ cc_library(
       ":file_handle",
       ":metadata_cache",
       ":migrate",
-      ":dead_holders",
       ":proc_status",
       ":ret_check",
       ":status",

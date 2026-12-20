@@ -127,10 +127,7 @@ void Destroy(void *userdata) {
   auto *fs = static_cast<DirCacheFS *>(userdata);
   // The cache is discarded (main.cc renames it aside), so
   // there is nothing to record, and no invariant of it to check.
-  if (!fs->CacheFailure().ok()) {
-    fs->Discard();
-    return;
-  }
+  if (!fs->CacheFailure().ok()) return;
   fs->context().events->CheckDestroying(fs->context(), fs->bookkeeping());
   absl::Status s = fs->Destroy();
   LOG_IF(ERROR, !s.ok()) << s;

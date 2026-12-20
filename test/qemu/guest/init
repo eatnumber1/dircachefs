@@ -94,9 +94,9 @@ if [ "$DCFS_NOISY" = 0 ]; then
   # with the address of a static, so ASLR changes the iteration order of an
   # absl::flat_hash_*; dcfs does not let that order reach its I/O: the walks
   # that write the cache database or call the backing filesystem (Destroy,
-  # Adopt, EndUnheld, SweepPins, the closes of the descriptors its tables
-  # hold, ClearDirty's put-back, the syncfs of MountFds, the mountpoints'
-  # names, LogOpenFlags) are in key order. dcfs/dir_cache_fs_test.cc
+  # KeepHolds, CheckDeadConnections, SweepPins, the closes of the
+  # descriptors its tables hold, ClearDirty's put-back, the syncfs of
+  # MountFds, the mountpoints' names, LogOpenFlags) are in key order. dcfs/dir_cache_fs_test.cc
   # (IoOrderTest, SweepTest.ASweepChecksThePinsInInodeOrder,
   # SweepTest.DestroyClosesThePinsInInodeOrder), dcfs/metadata_cache_test.cc
   # (ClearDirtyPutsBackTheKeptRowsInInodeOrder, MountpointsAreNotedInNameOrder),

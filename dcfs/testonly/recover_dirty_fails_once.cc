@@ -18,27 +18,27 @@
 namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
-absl::StatusOr<int64_t> RealRecoverDirty(Context &ctx) asm(
-    "__real__ZN4dcfs12RecoverDirtyERNS_7ContextE");
+absl::StatusOr<int64_t> RealRecoverDirty(Context &ctx, bool dead_open) asm(
+    "__real__ZN4dcfs12RecoverDirtyERNS_7ContextEb");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx) asm(
-    "__wrap__ZN4dcfs12RecoverDirtyERNS_7ContextE");
+absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx, bool dead_open) asm(
+    "__wrap__ZN4dcfs12RecoverDirtyERNS_7ContextEb");
 // NOLINTEND(misc-use-internal-linkage)
-absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx) {
+absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx, bool dead_open) {
   static bool crashed = false;
   if (!crashed) {
     crashed = true;
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12RecoverDirtyERNS_7ContextE"){WrapperScope::kScenario,
-                                                    ""};
+            "_ZN4dcfs12RecoverDirtyERNS_7ContextEb"){WrapperScope::kScenario,
+                                                     ""};
     calls.Fired();
     return absl::AbortedError("testonly: the daemon died during recovery");
   }
-  return RealRecoverDirty(ctx);
+  return RealRecoverDirty(ctx, dead_open);
 }
 
 }  // namespace dcfs

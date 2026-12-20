@@ -7,6 +7,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -44,10 +45,41 @@ absl::StatusOr<FileDescriptor> MountFusectl() {
   return mount;
 }
 
-bool ConnectionLives(const FileDescriptor &fusectl, uint32_t connection) {
+std::optional<DeadConnection> LookAtConnection(const FileDescriptor &fusectl,
+                                               uint32_t number) {
   absl::StatusOr<struct stat> dir =
-      BackingFstatat(fusectl, absl::StrCat(connection));
-  return dir.ok() || StatusToErrno(dir.status()) != ENOENT;
+      BackingFstatat(fusectl, absl::StrCat(number));
+  if (dir.ok()) {
+    return DeadConnection{.number = number, .directory = dir->st_ino};
+  }
+  if (StatusToErrno(dir.status()) == ENOENT) return std::nullopt;
+  return DeadConnection{.number = number};
+}
+
+// An inode number names a connection within one run only: the last fusectl
+// mount's going drops every directory, and the next mount's
+// fuse_ctl_fill_super makes them again with new numbers (kernel_facts_
+// fusectl_test, ARemountedFusectlRenumbersALiveConnection), so held_mounts
+// records the connection's number alone.
+bool ConnectionLives(const FileDescriptor &fusectl,
+                     const DeadConnection &connection,
+                     std::optional<uint32_t> own) {
+  // This run's mount got the number, which a live superblock never shares
+  // (fs/super.c:get_anon_bdev hands out free minors only): the connection
+  // had died.
+  if (own == connection.number) return false;
+  absl::StatusOr<struct stat> dir =
+      BackingFstatat(fusectl, absl::StrCat(connection.number));
+  if (!dir.ok()) return StatusToErrno(dir.status()) != ENOENT;
+  // fusectl has one superblock (fs/fuse/control.c:fuse_control_sb), shared
+  // by its mounts (fuse_ctl_get_tree: get_tree_single) and killed with the
+  // last (fuse_ctl_kill_sb); a directory gets a new inode number when made
+  // (fuse_ctl_add_dentry: new_inode, get_next_ino; Linux v6.12, v7.3-rc7).
+  // This run's mount has pinned the superblock since the start read the
+  // number, so another number means a new directory: a new connection got
+  // the number (kernel_facts_fusectl_test, AReusedNumberIsANewDirectory).
+  return !connection.directory.has_value() ||
+         dir->st_ino == *connection.directory;
 }
 
 }  // namespace dcfs

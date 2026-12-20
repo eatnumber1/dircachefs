@@ -329,8 +329,9 @@ CREATE TABLE dirty (
 -- (cache::MarkHeld), and the last release deletes it in the transaction
 -- that records (FillReleasedAttrs, dcfs/backing.h). A row the last run left
 -- (a crash, a stop with the file open) names a file whose last release it
--- never recorded: the start marks the file dirty and ends the hold
--- (cache::RecoverDirty).
+-- never recorded: the start delivers that release late (LateClose), or,
+-- while a FUSE connection of an earlier run lives, keeps the file unknown
+-- until every such connection has gone (StartRun; held_mounts below).
 --   copied   1: the attribute columns are a copy of the inode's attributes
 --            as they were, current, at the cold open, which the last
 --            release compares its statx with: unchanged, the record is
@@ -359,21 +360,18 @@ CREATE TABLE held_inodes (
   btime_ns INTEGER
 ) STRICT;
 
--- The dcfs mounts of this cache's runs that may still hold writable opens
--- (F1555; dcfs/dead_holders.h): a passthrough write needs no daemon, so a
--- process that held a file open for writing when a run stopped or crashed
--- goes on writing it through that run's dead mount. A run adds its own
--- mount once mounted (its mount id, mountinfo's first field, which fdinfo
--- prints as mnt_id), and its clean stop with no writable open left empties
--- the table; the next start looks in /proc for the writable opens of the
--- mounts listed, and adopts them (DirCacheFS::Adopt), only if there are any.
--- connection is the FUSE connection's number (the minor of the mount's
--- device, the name of its directory under /sys/fs/fuse/connections), which
--- exists exactly as long as the connection's superblock
--- (fs/fuse/inode.c:fuse_ctl_add_conn at setup, fuse_conn_destroy's
--- fuse_ctl_remove_conn at its kill): an open file on the dead mount pins it,
--- so the start drops a held mount whose directory is gone without a scan.
+-- The FUSE connections of this cache's runs (row F1630, option 1): a
+-- passthrough read or write needs no daemon, so a program that held a file
+-- open when a run stopped or crashed goes on reading or writing it through
+-- that run's dead mount. A run adds its own connection once mounted; a row
+-- goes when a start or a run finds the connection gone (main.cc,
+-- LiveDeadConnections; DirCacheFS::CheckDeadConnections). connection is its
+-- number (the minor of the mount's device, the name of its directory in
+-- fusectl), which alone names it (dcfs/fusectl.h, ConnectionLives, says why
+-- no inode does): the directory exists exactly as long as the connection's
+-- superblock (fs/fuse/inode.c:fuse_ctl_add_conn at setup,
+-- fuse_conn_destroy's fuse_ctl_remove_conn at its kill), which an open file
+-- or a mapping on the dead mount pins (kernel_facts_fusectl_test).
 CREATE TABLE held_mounts (
-  mount_id INTEGER PRIMARY KEY,
-  connection INTEGER NOT NULL
+  connection INTEGER PRIMARY KEY
 ) STRICT;

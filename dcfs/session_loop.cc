@@ -106,13 +106,13 @@ SessionLoop::~SessionLoop() {
 
 absl::Status SessionLoop::Run() {
   // While Run runs, the termination signals are never delivered to a handler
-  // on this thread (every other thread blocks them: syscalls::pthread_create),
-  // so they stay pending until the loop reads them from signals_, which its
-  // every poll watches: a signal can neither be spent between the look at
-  // fuse_session_exited and the wait, nor wait behind a stream of requests.
-  // One delivered before this block has marked the session exited already,
-  // which the first look sees. pthread_sigmask(3) fails only with EINVAL,
-  // for an invalid `how`.
+  // on this thread (dcfs makes no other thread; a sanitizer runtime's
+  // blocks them), so they stay pending until the loop reads them from signals_,
+  // which its every poll watches: a signal can neither be spent between the
+  // look at fuse_session_exited and the wait, nor wait behind a stream of
+  // requests. One delivered before this block has marked the session exited
+  // already, which the first look sees. pthread_sigmask(3) fails only with
+  // EINVAL, for an invalid `how`.
   ASSIGN_OR_RETURN(mask_before_run_,
                    syscalls::pthread_sigmask_old(SIG_BLOCK, TeardownSignals()));
   // A signal still pending (one that came after the last poll) is delivered

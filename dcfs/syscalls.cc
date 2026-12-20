@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls.h"
 
-// include-cleaner attributes pthread_t and pthread_attr_t to this header,
-// not <pthread.h>.
-#include <bits/pthreadtypes.h>
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -14,7 +11,6 @@
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sched.h>
 // include-cleaner looks for pthread_sigmask and sigset_t in <signal.h>, not
 // <csignal>.
@@ -54,9 +50,7 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
-#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -785,52 +779,6 @@ absl::StatusOr<uint64_t> eventfd_read(const FileDescriptor &fd) {
 absl::Status eventfd_write(const FileDescriptor &fd, uint64_t value) {
   if (::eventfd_write(FdAccess::Get(fd), value) == -1) {
     return ErrnoToStatus(errno, "eventfd_write");
-  }
-  return absl::OkStatus();
-}
-
-absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start) {
-  sigset_t blocked;
-  // Fails only for a null set (sigsetops(3)).
-  sigfillset(&blocked);
-  pthread_attr_t attr;
-  // glibc's pthread_attr_init and pthread_attr_destroy always return 0
-  // (glibc 2.41, nptl/pthread_attr_init.c, nptl/pthread_attr_destroy.c).
-  ::pthread_attr_init(&attr);
-  absl::Cleanup destroy = [&attr] { ::pthread_attr_destroy(&attr); };
-  // ENOMEM: the attribute's extension, which holds the mask, is allocated
-  // (glibc 2.41, nptl/pthread_attr_setsigmask.c).
-  if (int rc = ::pthread_attr_setsigmask_np(&attr, &blocked); rc != 0) {
-    return ErrnoToStatus(rc, "pthread_attr_setsigmask_np");
-  }
-  // The attribute's mask is not enough: AddressSanitizer's pthread_create
-  // starts the thread without it (measured: SigBlk 0 in the thread under
-  // --config=asan; the plain and UBSan builds apply it). A thread
-  // inherits its creator's mask, so the creator blocks every signal for
-  // the call and restores its own mask after. A signal arriving between the
-  // block and the restore is not lost: it stays pending (signal(7)) and is
-  // delivered to this thread, the only one that does not block it, at the
-  // restore. Fails only with EINVAL for a bad `how` or set
-  // (pthread_sigmask(3)).
-  absl::StatusOr<sigset_t> creator_mask =
-      pthread_sigmask_old(SIG_BLOCK, blocked);
-  if (!creator_mask.ok()) return creator_mask.status();
-  pthread_t thread{};
-  int rc = ::pthread_create(
-      &thread, &attr,
-      [](void *arg) -> void * {
-        (*static_cast<absl::AnyInvocable<void()> *>(arg))();
-        return nullptr;
-      },
-      &start);
-  pthread_sigmask(SIG_SETMASK, *creator_mask).IgnoreError();
-  if (rc != 0) return ErrnoToStatus(rc, "pthread_create");
-  return thread;
-}
-
-absl::Status pthread_join(pthread_t thread) {
-  if (int rc = ::pthread_join(thread, nullptr); rc != 0) {
-    return ErrnoToStatus(rc, "pthread_join");
   }
   return absl::OkStatus();
 }

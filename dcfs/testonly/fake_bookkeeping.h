@@ -35,7 +35,6 @@ struct FakeBookkeeping final : Bookkeeping {
   // check of Context::open_for_write still compares the right pointer.
   const void *open_for_write_set = nullptr;
   absl::flat_hash_set<Ino> removed;
-  absl::flat_hash_set<Ino> adopted;
   absl::flat_hash_map<Ino, Bookkeeping::SharedFile> shared;
 
   // A copy of `real`, entry by entry.
@@ -49,9 +48,6 @@ struct FakeBookkeeping final : Bookkeeping {
     real.ForEachOpenForWrite([&](Ino id) { copy.open_for_write.insert(id); });
     copy.open_for_write_set = real.OpenForWriteSet();
     real.ForEachRemoved([&](Ino id) { copy.removed.insert(id); });
-    real.ForEachOpenForWrite([&](Ino id) {
-      if (real.IsAdopted(id)) copy.adopted.insert(id);
-    });
     real.ForEachSharedFile([&](Ino id, const Bookkeeping::SharedFile &file) {
       copy.shared[id] = file;
     });
@@ -87,7 +83,6 @@ struct FakeBookkeeping final : Bookkeeping {
   }
   const void *OpenForWriteSet() const override { return open_for_write_set; }
   bool IsRemoved(Ino id) const override { return removed.contains(id); }
-  bool IsAdopted(Ino id) const override { return adopted.contains(id); }
   size_t RemovedEntries() const override { return removed.size(); }
   void ForEachRemoved(absl::FunctionRef<void(Ino)> each) const override {
     for (Ino id : removed) each(id);

@@ -413,6 +413,30 @@ inline constexpr std::string_view kSqlEndHold =
 inline constexpr std::string_view kSqlListHeld =
     "SELECT inode FROM held_inodes ORDER BY inode";
 
+// The start's dead-open rows (RecoverDirty with a dead connection alive;
+// formal/dcfs_steps.tla, DeadOpenRow): every held inode's row a
+// mutation's, every regular file with a mutation's row held, and no copy.
+inline constexpr std::string_view kSqlDeadOpenMark =
+    "INSERT INTO dirty (inode, atime_only, seq) "
+    "SELECT inode, 0, ? FROM held_inodes WHERE true "
+    "ON CONFLICT (inode) DO UPDATE SET atime_only = 0";
+
+inline constexpr std::string_view kSqlDeadOpenHold =
+    "INSERT INTO held_inodes (inode, copied) "
+    "SELECT d.inode, 0 FROM dirty AS d JOIN inodes AS i ON i.id = d.inode "
+    "WHERE d.atime_only = 0 AND (i.mode & ?) = ? "
+    "ON CONFLICT (inode) DO NOTHING";
+
+inline constexpr std::string_view kSqlDeadOpenForgetCopies =
+    "UPDATE held_inodes SET copied = 0 WHERE copied = 1";
+
+// The stop's clear keeps these rows (FinishRun; formal/dcfs_steps.tla,
+// StopKeepsF): a hold with a mutation's row, a writer's or one kept for a
+// dead connection.
+inline constexpr std::string_view kSqlHeldMutationRows =
+    "SELECT h.inode FROM held_inodes AS h JOIN dirty AS d "
+    "ON d.inode = h.inode WHERE d.atime_only = 0 ORDER BY h.inode";
+
 inline constexpr std::string_view kSqlClearSyncedDirty =
     "DELETE FROM dirty WHERE seq <= ?";
 
@@ -514,16 +538,13 @@ inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
 
 inline constexpr std::string_view kSqlListHeldMounts =
-    "SELECT mount_id, connection FROM held_mounts ORDER BY mount_id";
+    "SELECT connection FROM held_mounts ORDER BY connection";
 
 inline constexpr std::string_view kSqlAddHeldMount =
-    "INSERT OR IGNORE INTO held_mounts (mount_id, connection) VALUES (?, ?)";
+    "INSERT OR IGNORE INTO held_mounts (connection) VALUES (?)";
 
 inline constexpr std::string_view kSqlRemoveHeldMount =
-    "DELETE FROM held_mounts WHERE mount_id = ?";
-
-inline constexpr std::string_view kSqlClearHeldMounts =
-    "DELETE FROM held_mounts";
+    "DELETE FROM held_mounts WHERE connection = ?";
 
 // Every table of a database, whatever its schema (migrate.cc's fresh start
 // drops them); SQLite's own (sqlite_sequence) cannot be dropped.
@@ -610,6 +631,10 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlHeldCopy,
     kSqlEndHold,
     kSqlListHeld,
+    kSqlDeadOpenMark,
+    kSqlDeadOpenHold,
+    kSqlDeadOpenForgetCopies,
+    kSqlHeldMutationRows,
     kSqlClearSyncedDirty,
     kSqlMaxDirtySeq,
     kSqlSweepUnlinkedInodes,
@@ -641,7 +666,6 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlListHeldMounts,
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
-    kSqlClearHeldMounts,
     kSqlFsckInspectDirty,
 };
 

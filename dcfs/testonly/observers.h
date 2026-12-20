@@ -163,8 +163,8 @@ class Observers final : public ProtocolEvents {
   void WritesEnded(Context &ctx, Ino id) override {
     for (ProtocolEvents *o : observers_) o->WritesEnded(ctx, id);
   }
-  void AdoptedEnded(Context &ctx, Ino id) override {
-    for (ProtocolEvents *o : observers_) o->AdoptedEnded(ctx, id);
+  void DeadConnectionsGone(Context &ctx) override {
+    for (ProtocolEvents *o : observers_) o->DeadConnectionsGone(ctx);
   }
   void FileOpened(Context &ctx, Ino id, int flags, bool shared,
                   const absl::Status &status, const SharedFd &after) override {

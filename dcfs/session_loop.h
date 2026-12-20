@@ -63,8 +63,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // in poll. SIGHUP, SIGINT and SIGTERM are blocked on this thread while Run
   // runs and read from a signalfd its every poll watches: one ends the loop
   // before any further request is read; a request read ahead is answered
-  // first (docs/design.md, "Shutdown"). Other threads must block them
-  // (syscalls::pthread_create's do). The mask is restored at return.
+  // first (docs/design.md, "Shutdown"). Any other thread must block them
+  // (dcfs makes none). The mask is restored at return.
   absl::Status Run();
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
@@ -87,8 +87,8 @@ class SessionLoop final : public Interrupts, public KernelCache {
 
   // A descriptor to poll beside /dev/fuse while the loop waits for the next
   // request, and what to do when it is readable, between two requests
-  // (DirCacheFS::AdoptedCloses and OnAdoptedCloses, F1555; ScanDone and
-  // OnScanDone, F1596). `fd` must outlive the loop; an invalid one is not
+  // (main.cc's: WritebackWatch::Changes, DirCacheFS::DeadConnectionEvents).
+  // `fd` must outlive the loop; an invalid one is not
   // polled. Each readable one is served, in the order added, before the
   // request that arrived with it.
   void AddOnReadable(const FileDescriptor &fd,

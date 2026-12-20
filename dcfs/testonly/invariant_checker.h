@@ -85,7 +85,13 @@
 //       held_inodes row; one open for writing may have one or not (its
 //       mutation's row stands for it until the last writer leaves).
 //       Checked at every full check, and at a request's end when it changed
-//       a held_inodes row or the holds: one read of the small table.
+//       a held_inodes row or the holds: one read of the small table. Its
+//       dheld clause: an inode kept for a dead connection
+//       (Context::dead_held) that has a row has its held_inodes row and a
+//       mutation's dirty row (formal/dcfs_steps.tla, DeadOpenRow), checked
+//       also when a dirty row changed while any is kept.
+//   dead-conn-unknown  an inode kept for a dead connection has its
+//       attributes unknown (formal/dcfs.tla, DeadConnUnknown).
 //   known-copy-only-when-held  a copy of an inode's attributes exists only
 //       in a row with its held mark (its held_inodes row, the schema's only
 //       place for one: formal/dcfs.tla, KnownCopyOnlyWhenHeld), that row
@@ -389,6 +395,8 @@ class InvariantChecker final : public ProtocolEvents {
   std::vector<InodeId> last_holds_;
   std::vector<InodeId> last_writing_;
   std::vector<InodeId> last_unopened_;
+  // Context::dead_held as HoldsChanged last saw it, sorted.
+  std::vector<InodeId> last_dead_held_;
   // dirty-set: the dirty table as the checker last saw it, each row's
   // atime_only by rowid (its inode), and how many rows have atime_only 0 and
   // 1. Read whole once (ReadDirtyRows: at the first request's end and at

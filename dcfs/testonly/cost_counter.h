@@ -87,7 +87,8 @@ class CostCounter final : public ProtocolEvents {
     // calls (kPinnedRootCall), which read no disk.
     int64_t backing_calls = 0;
     int64_t cache_durable_points = 0;  // ProtocolEvents::CacheMadeDurable hooks
-    int64_t adopted_ended = 0;         // ProtocolEvents::AdoptedEnded hooks
+    // ProtocolEvents::DeadConnectionsGone hooks
+    int64_t dead_connections_gone = 0;
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
     // ... of them, the ones whose CheckRequestEnd has run, by opcode: a
     // request is counted in `requests` at its begin and here after its work.
@@ -134,10 +135,11 @@ class CostCounter final : public ProtocolEvents {
   // its request's end (DirCacheFS::FinishSyncPoint), and the next request's
   // reply would otherwise go out before its count is written.
   void CacheMadeDurable(Context &ctx) override;
-  // Written then too: an adopted open ends between requests, when the
-  // serving thread takes a rescan's result (DirCacheFS::OnScanDone), which
-  // a guest waits for by this count ("adopted_ended <n>").
-  void AdoptedEnded(Context &ctx, Ino id) override;
+  // Written then too: the dead connections' going is seen between
+  // requests, at the session loop's end check after a reply
+  // (DirCacheFS::CheckDeadConnections), which a guest waits for by this
+  // count ("dead_connections_gone <n>").
+  void DeadConnectionsGone(Context &ctx) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
   // written files) are written when it ends, for guest/destroy.sh. That is
   // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:

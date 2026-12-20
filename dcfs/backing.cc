@@ -564,10 +564,10 @@ absl::Status ForgetStale(Context &ctx, InodeId id) {
   return status;
 }
 
-// Whether a dead mount's writable open of `id` is adopted (see
-// Context::adopted).
-bool Adopted(const Context &ctx, InodeId id) {
-  return ctx.adopted != nullptr && ctx.adopted->contains(id);
+// Whether a dead mount may write `id` on the backing alone: kept for a dead
+// connection (Context::dead_held; formal/dcfs_atime.tla, CapFillable).
+bool DeadMountMayWrite(const Context &ctx, InodeId id) {
+  return ctx.dead_held.contains(id);
 }
 
 }  // namespace
@@ -576,7 +576,8 @@ bool MayStoreUnseen(const Context &ctx, InodeId id) {
   return (ctx.open_files != nullptr && ctx.open_files->contains(id)) ||
          (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
          (ctx.written != nullptr && ctx.written->Contains(id)) ||
-         (ctx.removed != nullptr && ctx.removed->Reinstated(id));
+         (ctx.removed != nullptr && ctx.removed->Reinstated(id)) ||
+         ctx.dead_held.contains(id);
 }
 
 namespace {
@@ -722,10 +723,10 @@ struct ChildRecord {
 // Records the xattrs a probe read, or forgets what `id` has where it could
 // not read them whole, so that no stale set stays complete.
 absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
-  // A dead mount's writable open of `id` that this run adopted removes
-  // security.capability on the backing filesystem alone (Context::adopted;
-  // formal/dcfs_borndirty.tla, ChildCap): nothing read now stays true.
-  if (Adopted(ctx, id)) return MarkXattrsUnknown(ctx, id);
+  // A dead mount's write of `id` removes security.capability on the backing
+  // filesystem alone (DeadMountMayWrite; formal/dcfs_borndirty.tla,
+  // ChildCap): nothing read now stays true.
+  if (DeadMountMayWrite(ctx, id)) return MarkXattrsUnknown(ctx, id);
   if (record.xattrs.has_value()) {
     return ReplaceXattrs(ctx, id, *record.xattrs);
   }
@@ -1583,8 +1584,16 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
         DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
     // Model: HeldFill, the hold's end and its record in one step; not
     // clean, HeldFillMark.
+    // Kept for a dead connection (Context::dead_held): the record keeps the
+    // attributes unknown (WriteAttrs: MayStoreUnseen) and the row marked,
+    // with no guard advance, and keeps the held_inodes row, which the
+    // connection's late close needs (formal/dcfs_atime.tla, HeldFillMark's
+    // LastHold; known_bugs/stop_clears_writer_row is the shape of losing
+    // it). DeadGone advances the guard (DirCacheFS::CheckDeadConnections).
+    bool dead_held = ctx.dead_held.contains(id);
     RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
       if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+      if (dead_held) return MarkAtimeRow(ctx, id);
       if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
       return EndHold(ctx, id);
     }));
@@ -1902,10 +1911,10 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
     }
     return absl::OkStatus();
   }
-  // A dead mount's adopted writable open may remove it again on the
-  // backing alone (Context::adopted; formal/dcfs_atime.tla, Phase3Cap):
-  // phase 1 forgot the name, and it stays forgotten.
-  if (Adopted(ctx, id)) return absl::OkStatus();
+  // A dead mount's write may remove it again on the backing alone
+  // (DeadMountMayWrite; formal/dcfs_atime.tla, Phase3Cap): phase 1 forgot
+  // the name, and it stays forgotten.
+  if (DeadMountMayWrite(ctx, id)) return absl::OkStatus();
   if (value.has_value()) return CachedSetXattr(ctx, id, name, *value);
   return CachedRemoveXattr(ctx, id, name);
 }
@@ -3486,83 +3495,6 @@ absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
   return ReadFileBeneath(*fd_, name);
 }
 
-namespace {
-
-// The entries of directory `name` beneath `dir` that are decimal numbers:
-// /proc's processes, a process's descriptors.
-absl::StatusOr<std::vector<int64_t>> NumericEntries(const FileDescriptor &dir,
-                                                    std::string_view name) {
-  ASSIGN_OR_RETURN(FileDescriptor listed,
-                   BackingOpenat(dir, name, O_RDONLY | O_DIRECTORY));
-  // uint64_t elements keep the buffer 8-byte aligned, which the kernel's
-  // linux_dirent64 records rely on.
-  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::vector<int64_t> numbers;
-  while (true) {
-    ASSIGN_OR_RETURN(
-        ssize_t nbytes,
-        BackingGetdents64(listed, buf.data(), buf.size() * sizeof(uint64_t)));
-    if (nbytes == 0) return numbers;
-    const auto *base = reinterpret_cast<const std::byte *>(buf.data());
-    for (ssize_t offset = 0; offset < nbytes;) {
-      const auto *entry =
-          reinterpret_cast<const syscalls::linux_dirent64 *>(base + offset);
-      std::string_view name(entry->d_name);
-      int64_t number = 0;
-      if (absl::SimpleAtoi(name, &number)) numbers.push_back(number);
-      offset += entry->d_reclen;
-    }
-  }
-}
-
-std::string FdEntry(pid_t pid, std::string_view dir, int fd) {
-  return absl::StrCat(pid, "/", dir, "/", fd);
-}
-
-}  // namespace
-
-absl::StatusOr<std::vector<pid_t>> ProcDir::Pids() const {
-  ASSIGN_OR_RETURN(std::vector<int64_t> numbers, NumericEntries(*fd_, "."));
-  return std::vector<pid_t>(numbers.begin(), numbers.end());
-}
-
-absl::StatusOr<std::vector<int>> ProcDir::Fds(pid_t pid) const {
-  ASSIGN_OR_RETURN(std::vector<int64_t> numbers,
-                   NumericEntries(*fd_, absl::StrCat(pid, "/fd")));
-  return std::vector<int>(numbers.begin(), numbers.end());
-}
-
-absl::StatusOr<std::string> ProcDir::FdLink(pid_t pid, int fd) const {
-  // Procfs returns at most PATH_MAX - 1 bytes (fs/proc/base.c:
-  // do_proc_readlink, Linux v7.3), so the buffer never fills.
-  absl::FixedArray<char> buf(PATH_MAX);
-  ASSIGN_OR_RETURN(
-      size_t length,
-      BackingReadlinkat(*fd_, FdEntry(pid, "fd", fd), buf.data(), buf.size()));
-  return std::string(buf.data(), length);
-}
-absl::StatusOr<std::string> ProcDir::FdInfoText(pid_t pid, int fd) const {
-  return ReadFile(FdEntry(pid, "fdinfo", fd));
-}
-
-absl::StatusOr<std::pair<int, std::string>> ProcDir::Handle(pid_t pid,
-                                                            int fd) const {
-  // The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
-  constexpr size_t kMaxHandleBytes = 128;
-  absl::FixedArray<uint64_t> buffer(
-      (sizeof(file_handle) + kMaxHandleBytes + sizeof(uint64_t) - 1) /
-      sizeof(uint64_t));
-  auto *handle = reinterpret_cast<file_handle *>(buffer.data());
-  handle->handle_bytes = kMaxHandleBytes;
-  int mount_id = 0;
-  RETURN_IF_ERROR(BackingNameToHandleAt(*fd_, FdEntry(pid, "fd", fd), *handle,
-                                        mount_id, AT_SYMLINK_FOLLOW));
-  return std::pair<int, std::string>(
-      handle->handle_type,
-      std::string(reinterpret_cast<const char *>(handle->f_handle),
-                  handle->handle_bytes));
-}
-
 absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
   ASSIGN_OR_RETURN(std::string status, ReadFile(TaskEntry(tid, "status")));
   return ParseProcStatus(status);
@@ -3688,7 +3620,7 @@ absl::Status SyncEveryBacking(Context &ctx) {
 
 }  // namespace
 
-absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
+absl::Status SyncBacking(Context &ctx, SyncPointLog log, SyncPointAt at) {
   const absl::Time began = ctx.clock->TimeNow();
   Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
               &ProtocolEvents::SyncEnd);
@@ -3712,16 +3644,27 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
     ctx.events->SyncfsStarting(ctx);
     RETURN_IF_ERROR(SyncEveryBacking(ctx));
     ctx.events->SyncfsDone(ctx);
-    // Open for writing now, or held with no held_inodes row
-    // (Context::unmarked_holds).
+    // At the stop, every hold with a mutation's row (formal/dcfs_steps.tla,
+    // StopKeepsF; known_bugs/stop_clears_writer_row): a writer left at
+    // DESTROY, a file kept for a dead connection, a reader whose file a
+    // mutation marked. The dead mount may still write any of them, so the
+    // stop is not clean and the next start forgets them (RecoverDirty).
     std::vector<InodeId> keep;
+    if (at == SyncPointAt::kStop) {
+      ASSIGN_OR_RETURN(keep, ListHeldMutationRows(ctx));
+    }
+    // And always: open for writing now, held with no held_inodes row
+    // (Context::unmarked_holds), or kept for a dead connection
+    // (Context::dead_held; formal/dcfs_sync.tla, SyncKeepsWriting).
     if (ctx.open_for_write != nullptr) {
-      keep.assign(ctx.open_for_write->begin(), ctx.open_for_write->end());
+      keep.insert(keep.end(), ctx.open_for_write->begin(),
+                  ctx.open_for_write->end());
     }
     if (ctx.unmarked_holds != nullptr) {
       keep.insert(keep.end(), ctx.unmarked_holds->begin(),
                   ctx.unmarked_holds->end());
     }
+    keep.insert(keep.end(), ctx.dead_held.begin(), ctx.dead_held.end());
     int64_t cleared = 0;
     RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
     // Model: SyncClearDirty, or StopClear.
@@ -3809,13 +3752,8 @@ void ProbeRecoveredRows(Context &ctx, std::span<const InodeId> dirty) {
   ctx.events->RecoveryDone(ctx);
 }
 
-// The late close of `id`, a hold the last run left (formal/dcfs_steps.tla,
-// LateClose): the last release that never came, delivered by the start
-// once no open of the crashed run is left (the caller's to know). Its
-// attributes are unknown already: every commit that writes a held_inodes
-// row makes them unknown or finds them so (HoldInode, MarkHeld's callers),
-// and none makes them current while the row stands (KnownCopyOnlyWhenHeld,
-// HeldUnknown). One transaction per hold, after the statx.
+}  // namespace
+
 absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
   // A mutation's row is the recovery's own (RecoverDirty made it unknown, a
   // sync point clears it): the close only ends the hold.
@@ -3867,10 +3805,9 @@ absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
   });
 }
 
-}  // namespace
-
 absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
-                                              std::string_view boot_id) {
+                                              std::string_view boot_id,
+                                              bool dead_connection_lives) {
   // Model: Crash (after an unclean shutdown) and Restart.
   ctx.events->RunStarting(ctx);
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
@@ -3880,19 +3817,32 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
   // the atime-only ones (step 23.8), whose names RecoverDirty keeps.
   ASSIGN_OR_RETURN(std::vector<InodeId> dirty,
                    ListDirty(ctx, /*mutations_only=*/true));
-  ASSIGN_OR_RETURN(int64_t recovered, RecoverDirty(ctx));
-  // The holds the last run left, each closed now: no open of it is left
-  // (a dead connection of this cache that lives keeps them instead, F1630
-  // slice 3b). Through the source's mount fd (Startup registers it first).
-  // A failure fails the start before the boot id below is written, so the
-  // next start still knows whether the machine rebooted
-  // (formal/MC_atime_reboot_crash.cfg).
   const bool rebooted = last_boot_id.has_value() && *last_boot_id != boot_id;
+  // A dead connection of this cache lives (formal/dcfs_steps.tla,
+  // DeadConnectionMayLive): every file open when a run ended may still be
+  // read or written through its dead mount, so RecoverDirty makes each such
+  // row a mutation's with its held_inodes row, durably (DeadOpenRow), and
+  // this run keeps them unknown until every such connection has gone
+  // (Context::dead_held; DirCacheFS::CheckDeadConnections). None of an
+  // earlier boot lives: a connection that seems to (its number's directory
+  // in fusectl) is another mount's, and the held_mounts rows go below.
+  bool dead_open = dead_connection_lives && !rebooted;
+  ASSIGN_OR_RETURN(int64_t recovered, RecoverDirty(ctx, dead_open));
   ASSIGN_OR_RETURN(std::vector<InodeId> held, ListHeld(ctx));
-  for (InodeId id : held) {
-    RETURN_IF_ERROR(LateClose(ctx, id, rebooted))
-        << "the late close of inode " << id << ", held when the last run "
-        << "ended";
+  ctx.dead_held.clear();
+  if (dead_open) {
+    ctx.dead_held.insert(held.begin(), held.end());
+  } else {
+    // Else the holds the last run left, each closed now: no open of it is
+    // left. Through the source's mount fd (Startup registers it first). A
+    // failure fails the start before the boot id below is written, so the
+    // next start still knows whether the machine rebooted
+    // (formal/MC_atime_reboot_crash.cfg).
+    for (InodeId id : held) {
+      RETURN_IF_ERROR(LateClose(ctx, id, rebooted))
+          << "the late close of inode " << id << ", held when the last run "
+          << "ended";
+    }
   }
   // Model: Recover (with its LateClose).
   ctx.events->Recovered(ctx);
@@ -3927,6 +3877,14 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
   RETURN_IF_ERROR(ctx.db.Transaction(
       [&]() -> absl::Status {
         RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));
+        if (rebooted) {
+          // Every row is of an earlier boot (this run's mount comes later).
+          ASSIGN_OR_RETURN(std::vector<uint32_t> mounts,
+                           ListHeldMounts(ctx.db));
+          for (uint32_t number : mounts) {
+            RETURN_IF_ERROR(RemoveHeldMount(ctx.db, number));
+          }
+        }
         return SetBootId(ctx.db, boot_id);
       },
       sqlite3::Durability::kSync));
@@ -3959,7 +3917,7 @@ absl::Status SyncIfOwed(Context &ctx) {
 }  // namespace
 
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
-                     std::string_view boot_id) {
+                     std::string_view boot_id, bool dead_connection_lives) {
   // The source's mount fd, for StartRun's late closes (by handle), before
   // InitRoot registers it: InitRoot keeps this one (MountFds::Insert finds
   // the device there) and closes its own. The caller checked that the
@@ -3968,7 +3926,8 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   ASSIGN_OR_RETURN(DeviceId device, GetSourceDeviceId(ctx.db));
   ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
   RETURN_IF_ERROR(ctx.mounts.Insert(device, std::move(mount)));
-  ASSIGN_OR_RETURN(std::vector<InodeId> recovered, StartRun(ctx, boot_id));
+  ASSIGN_OR_RETURN(std::vector<InodeId> recovered,
+                   StartRun(ctx, boot_id, dead_connection_lives));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
   RETURN_IF_ERROR(StartupPurge(ctx));
   ProbeRecoveredRows(ctx, recovered);
@@ -3981,7 +3940,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
 absl::Status FinishRun(Context &ctx) {
   // Model: BeginShutdown; the sync point below is StopSync and StopClear.
   ctx.events->ShutdownBegin(ctx);
-  RETURN_IF_ERROR(SyncBacking(ctx));
+  RETURN_IF_ERROR(SyncBacking(ctx, SyncPointLog::kInfo, SyncPointAt::kStop));
   RETURN_IF_ERROR(ctx.db.Checkpoint());
   // Model: StopCkpt.
   ctx.events->Checkpointed(ctx);

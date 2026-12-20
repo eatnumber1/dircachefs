@@ -352,10 +352,6 @@ class Bookkeeping {
   virtual size_t OpenForWriteEntries() const = 0;
   virtual void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const = 0;
   virtual const void *OpenForWriteSet() const = 0;
-  // The inodes whose writable open a dead mount holds, adopted by this run
-  // (adopted_; DirCacheFS::Adopt, F1555): open for writing with no
-  // written_ entry, since the kernel holds no nodeid of this run for them.
-  virtual bool IsAdopted(Ino id) const = 0;
 
   // The objects removed while the kernel holds their nodeid (removed_).
   virtual bool IsRemoved(Ino id) const = 0;
@@ -631,12 +627,11 @@ class ProtocolEvents {
   // guard event, like Mutation::End). Not modelled (writable opens are a
   // file's, see formal/README.md); recorded so a trace shows it.
   virtual void WritesEnded(Context &ctx, Ino id) {}
-  // DirCacheFS::EndAdopted: the writable opens of `id` that a dead mount of
-  // an earlier run held, which this run adopted, ended (F1555), on the
-  // serving thread once a rescan's result says so (F1596). Not modelled
-  // (formal/dcfs_atime.tla's FReleaseFrom is the end); counted, so that a
-  // guest test can wait for the result of a rescan it cannot see.
-  virtual void AdoptedEnded(Context &ctx, Ino id) {}
+  // DirCacheFS::CheckDeadConnections: every dead connection of the cache is
+  // gone and the files kept for them are closed (formal/dcfs_steps.tla,
+  // DeadGone). Counted, so that a guest test can wait for a check it
+  // cannot see (it runs at the loop's wake-up after a reply).
+  virtual void DeadConnectionsGone(Context &ctx) {}
 
   // --- Files: the revalidation model (formal/reval.tla) --------------
   //

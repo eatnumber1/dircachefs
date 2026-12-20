@@ -5,7 +5,6 @@
 #include <fcntl.h>
 #include <linux/prctl.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/resource.h>
@@ -27,7 +26,6 @@
 #include <type_traits>
 #include <utility>
 
-#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -372,19 +370,6 @@ absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
 absl::StatusOr<FileDescriptor> eventfd(unsigned int initval);
 absl::StatusOr<uint64_t> eventfd_read(const FileDescriptor &fd);
 absl::Status eventfd_write(const FileDescriptor &fd, uint64_t value);
-
-// pthread_create(3) of a thread that runs `start` and ends, with every
-// signal blocked from its first instruction (pthread_attr_setsigmask_np(3)
-// of a full set, and the caller's own mask full for the call, which
-// AddressSanitizer's thread start needs), so that a signal meant for the
-// process interrupts the thread that waits for it and never this one. `start`
-// is the caller's and must live until pthread_join has returned. EAGAIN when
-// the system has no thread to give (RLIMIT_NPROC, threads-max, no memory for
-// its stack).
-absl::StatusOr<pthread_t> pthread_create(absl::AnyInvocable<void()> &start);
-// pthread_join(3): waits for `thread` to end. EDEADLK for the calling
-// thread itself.
-absl::Status pthread_join(pthread_t thread);
 
 // --- The thin layer of the backing-reaching calls ---------------------------
 //

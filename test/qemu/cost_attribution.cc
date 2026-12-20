@@ -383,7 +383,7 @@ absl::StatusOr<std::optional<std::string>> DaemonCounterKey(
   if ((absl::StartsWith(name, kEnded) && name.size() > kEnded.size()) ||
       (absl::StartsWith(name, kOk) && name.size() > kOk.size()) ||
       name == "lookup_nodes" || name == "root_lookups" ||
-      name == "adopted_ended") {
+      name == "dead_connections_gone") {
     return std::nullopt;
   }
   if (name == "steps" || name == "transactions" ||

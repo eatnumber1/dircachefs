@@ -12,23 +12,22 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
 
 // The schema version this build of dcfs creates. Bump it whenever schema.sql
-// changes: a cache of an older version starts fresh (Migrate), since dcfs
-// keeps no migrations before it ships (russ, 2026-12-10). The history, for
-// reading an old cache: v1 a key/value `meta` table; v2 `cache_state`, the
-// dirty set and explicit dentry states; v3 the readdir indexes; v4 boundary
-// stubs; v5 their nodeids' high-water mark; v6 dirty.atime_only; v7 an
-// unknown birth time stored NULL; v8 `subvolumes` (nodeids derived, but a
-// placeholder's: cache_state.last_placeholder_id) in place of `stubs`, and
-// cache_state.sync_owed; v9 cache_state.subvolume_rows_dropped; v10
-// `held_mounts`; v11 dirty.seq; v12 `held_inodes`.
-inline constexpr int kSchemaVersion = 12;
+// changes: a cache of an older version starts fresh (Migrate): no
+// migrations before dcfs ships (russ, 2026-12-10). The history, for reading
+// an old cache: v1 a key/value `meta` table; v2 `cache_state`, the dirty set
+// and explicit dentry states; v3 the readdir indexes; v4 boundary stubs; v5
+// their nodeids' high-water mark; v6 dirty.atime_only; v7 an unknown birth
+// time stored NULL; v8 `subvolumes` (nodeids derived, but a placeholder's:
+// cache_state.last_placeholder_id) in place of `stubs`, and sync_owed; v9
+// cache_state.subvolume_rows_dropped; v10 `held_mounts`; v11 dirty.seq; v12
+// `held_inodes`; v13 held_mounts by connection number alone.
+inline constexpr int kSchemaVersion = 13;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted
@@ -105,13 +104,12 @@ absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 
-// The held_mounts table (schema.sql; F1555): the dcfs mounts of earlier
-// runs that may still hold writable opens; one more, this run's; one fewer
-// (its connection is gone); none left (a clean stop with no writable open).
-absl::StatusOr<std::vector<HeldMount>> ListHeldMounts(sqlite3::Connection &db);
-absl::Status AddHeldMount(sqlite3::Connection &db, const HeldMount &mount);
-absl::Status RemoveHeldMount(sqlite3::Connection &db, const HeldMount &mount);
-absl::Status ClearHeldMounts(sqlite3::Connection &db);
+// The held_mounts table (schema.sql; row F1630): the FUSE connections of
+// this cache's runs, which may outlive their run; one more, this run's;
+// one fewer (it is gone). Each a single statement.
+absl::StatusOr<std::vector<uint32_t>> ListHeldMounts(sqlite3::Connection &db);
+absl::Status AddHeldMount(sqlite3::Connection &db, uint32_t connection);
+absl::Status RemoveHeldMount(sqlite3::Connection &db, uint32_t connection);
 
 }  // namespace dcfs
 

@@ -17,6 +17,7 @@
 // lists every connection, as /sys/fs/fuse/connections would.
 
 #include <cstdint>
+#include <optional>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -35,15 +36,38 @@ inline constexpr int64_t kFusectlSuperMagic = 0x65735543;
 // fuse_ctl_init; Linux v6.12 and v7.3-rc7).
 absl::StatusOr<FileDescriptor> MountFusectl();
 
-// Whether the FUSE connection numbered `connection` (its mount's device
-// minor: fs/fuse/control.c:fuse_ctl_add_conn) has its directory in
-// `fusectl`. Only ENOENT says it is gone; another error answers true. A
-// number is reused (fs/super.c:get_anon_bdev hands out the lowest free
-// minor), so a later unrelated mount can keep this true: safe, but the
-// distrust need not end. Slice 3 of row F1630 also compares the
-// directory's inode number (get_next_ino), recorded at the dead mount's
-// start (kernel_facts_fusectl_test, AReusedNumberIsANewDirectory).
-bool ConnectionLives(const FileDescriptor &fusectl, uint32_t connection);
+// A FUSE connection of an earlier run of this cache that the start found
+// alive (schema.sql's held_mounts records a run's connection by its number,
+// its mount's device minor, which names its directory in fusectl:
+// fs/fuse/control.c:fuse_ctl_add_conn), with the inode number of that
+// directory as this run's fusectl mount showed it at the start (nullopt if
+// the lookup failed otherwise than with ENOENT).
+struct DeadConnection {
+  uint32_t number = 0;
+  std::optional<uint64_t> directory;
+  bool operator==(const DeadConnection &) const = default;
+};
+
+// The start's look at the connection numbered `number`, through `fusectl`,
+// dcfs's own fusectl mount (MountFusectl; a directory of the same shape, the
+// unit tests' stand-in, reads the same): nullopt if it is gone, else the
+// connection, alive (ConnectionLives says when).
+std::optional<DeadConnection> LookAtConnection(const FileDescriptor &fusectl,
+                                               uint32_t number);
+
+// Whether `connection` still lives, looked at again through `fusectl` by the
+// run that has held that mount since the start read
+// DeadConnection::directory, whose own connection's number is `own`
+// (nullopt before its mount). A connection is named by its number, and
+// lives while its directory is there; it is gone if the directory is not
+// (ENOENT; another error is no evidence), if the number is `own`, or if the
+// directory's inode number changed (the number was reused). Why each, and
+// why no run records an inode number for the next one: the definition. A
+// number reused while no dcfs run was up keeps the files distrusted until
+// that unrelated connection goes: safe, a cost in efficiency only.
+bool ConnectionLives(const FileDescriptor &fusectl,
+                     const DeadConnection &connection,
+                     std::optional<uint32_t> own);
 
 }  // namespace dcfs
 

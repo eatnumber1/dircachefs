@@ -47,7 +47,6 @@
 #include "dcfs/cache_fs_regime.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
-#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fd.h"
@@ -481,51 +480,50 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                         .sqlite_files = std::move(sqlite_files)};
 }
 
-// F1555: this run's mount, which may hold writable opens after it stops or
-// crashes, recorded durably for the next start to look for
-// (DirCacheFS::Adopt): its mount id, the first field of its line in
-// `mountinfo` (TopmostMountEntry at `canonical`, the mount point as
-// mountinfo names it), as fdinfo's mnt_id gives it, and its FUSE
-// connection's number, the minor of its device ("0:N").
-absl::Status RecordHeldMount(sqlite3::Connection &db,
-                             std::string_view mountinfo,
-                             std::string_view canonical) {
+// Row F1630: this run's FUSE connection, which may outlive the run (a
+// program's open file or mapping on its dead mount keeps it), recorded
+// durably for every later start to look at (LiveDeadConnections): its
+// number, the minor of its mount's device ("0:N" in `mountinfo`'s line at
+// `canonical`, the mount point as mountinfo names it: TopmostMountEntry).
+// Returns the number. The row is this run's from then on: a dead connection
+// of an earlier run never has a live run's number (dcfs/fusectl.h,
+// ConnectionLives), and this run looks only at the ones its start found.
+absl::StatusOr<uint32_t> RecordHeldMount(sqlite3::Connection &db,
+                                         std::string_view mountinfo,
+                                         std::string_view canonical) {
   std::optional<MountEntry> entry = TopmostMountEntry(mountinfo, canonical);
-  uint64_t mount_id = 0;
-  uint32_t connection = 0;
+  uint32_t number = 0;
   std::pair<std::string_view, std::string_view> device =
       entry.has_value() ? absl::StrSplit(entry->device, ':')
                         : std::pair<std::string_view, std::string_view>();
   if (!entry.has_value() || entry->fstype != "fuse.dcfs" ||
-      !absl::SimpleAtoi(entry->mount_id, &mount_id) ||
-      !absl::SimpleAtoi(device.second, &connection)) {
+      !absl::SimpleAtoi(device.second, &number)) {
     return FailedPreconditionErrorBuilder()
            << "no fuse.dcfs mount at " << canonical << " in mountinfo";
   }
-  return db.Transaction(
-      [&] {
-        return AddHeldMount(
-            db, HeldMount{.mount_id = mount_id, .connection = connection});
-      },
-      sqlite3::Durability::kSync);
+  RETURN_IF_ERROR(db.Transaction([&] { return AddHeldMount(db, number); },
+                                 sqlite3::Durability::kSync));
+  return number;
 }
 
-// F1555: the held mounts whose FUSE connection still exists: its directory
-// in `fusectl`, the daemon's own fusectl mount (MountFusectl), lives as long
-// as its superblock, which an open file or a mapping pins
-// (kernel_facts_fusectl_test). One whose directory is gone holds nothing
-// and goes without a scan; a reused number costs one scan, which the row's
-// generation keeps from adopting (dcfs/dead_holders.h).
-absl::StatusOr<std::vector<HeldMount>> LiveHeldMounts(
+// Row F1630: the FUSE connections of earlier runs of this cache that still
+// live: each has its directory in `fusectl`, the daemon's own fusectl mount
+// (MountFusectl), as long as its superblock, which an open file or a
+// mapping on its dead mount pins (kernel_facts_fusectl_test). One that is
+// gone is forgotten. Before this run's mount: none of them can be this
+// run's own (LookAtConnection).
+absl::StatusOr<std::vector<DeadConnection>> LiveDeadConnections(
     sqlite3::Connection &db, const FileDescriptor &fusectl) {
-  ASSIGN_OR_RETURN(std::vector<HeldMount> held, ListHeldMounts(db));
-  std::vector<HeldMount> live;
-  for (const HeldMount &mount : held) {
-    if (ConnectionLives(fusectl, mount.connection)) {
-      live.push_back(mount);
+  ASSIGN_OR_RETURN(std::vector<uint32_t> held, ListHeldMounts(db));
+  std::vector<DeadConnection> live;
+  for (uint32_t number : held) {
+    if (std::optional<DeadConnection> connection =
+            LookAtConnection(fusectl, number);
+        connection.has_value()) {
+      live.push_back(*connection);
       continue;
     }
-    RETURN_IF_ERROR(RemoveHeldMount(db, mount));
+    RETURN_IF_ERROR(RemoveHeldMount(db, number));
   }
   return live;
 }
@@ -640,7 +638,13 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Before anything reads the cache: after an unclean shutdown, forget
   // whatever the dirty set says a power loss may have made wrong.
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
-  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id));
+  // Row F1630 (option 1): while a FUSE connection of an earlier run lives,
+  // the files open when that run ended stay unknown (StartRun keeps them,
+  // Context::dead_held), until DirCacheFS sees every such connection gone.
+  ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
+                   LiveDeadConnections(db, fusectl));
+  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id,
+                          /*dead_connection_lives=*/!dead_connections.empty()));
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
   DirCacheFS::Options opts{
@@ -654,11 +658,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   };
 
   DirCacheFS fs(ctx, opts);
-  // F1555: the writable opens dead mounts of earlier runs still hold
-  // become this run's, before it serves (DirCacheFS::Adopt).
-  ASSIGN_OR_RETURN(std::vector<HeldMount> held_mounts,
-                   LiveHeldMounts(db, fusectl));
-  RETURN_IF_ERROR(fs.Adopt(held_mounts, request.dirs.proc));
+  if (!dead_connections.empty()) {
+    fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
+  }
   // What the kernel shows for the mount (mountinfo, df, findmnt): the spec
   // as written, with the type fuse.dcfs. libfuse's own escape for a comma.
   std::string fsname = absl::StrCat(
@@ -763,13 +765,15 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     return daemon_lock.status();
   }
 
-  absl::Status held = RecordHeldMount(db, *mountinfo, *canonical);
+  absl::StatusOr<uint32_t> held = RecordHeldMount(db, *mountinfo, *canonical);
   if (!held.ok()) {
     end_session();
     LOG(ERROR) << "the mount at " << *canonical
                << " is left, dead, for umount: dcfs could not record it";
-    return held;
+    return held.status();
   }
+  // From here a dead connection that shows this run's number has gone.
+  fs.NoteOwnConnection(*held);
 
   // libfuse's loop, plus draining /dev/fuse at an interruption point so that a
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
@@ -780,13 +784,15 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     last_error.reset();
     request.reporter.Ready();
   });
-  // The start's last writes (the adoption, this run's held mount) come
-  // after Startup's full check: the check again, on the state the
-  // first request sees (the checking build's observers; the cost counter
-  // publishes there, so no op's window counts them).
+  // The start's last write (this run's connection) comes after Startup's
+  // full check: the check again, on the state the first request sees (the
+  // checking build's observers; the cost counter publishes there, so no
+  // op's window counts it).
   ctx.events->CheckRunStarted(ctx);
-  loop.AddOnReadable(fs.AdoptedCloses(), [&fs] { fs.OnAdoptedCloses(); });
-  loop.AddOnReadable(fs.ScanDone(), [&fs] { fs.OnScanDone(); });
+  // A dead connection's going only wakes the loop; the end check below
+  // looks (CheckDeadConnections).
+  loop.AddOnReadable(fs.DeadConnectionEvents(),
+                     [&fs] { fs.OnDeadConnectionEvents(); });
   // A setting that cannot be read keeps its last value: the sync points
   // then follow the kernel less closely, which costs spin-ups, not
   // correctness (formal/durability.tla holds whatever the values are).
@@ -798,7 +804,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // A failed fsync of the cache's WAL, in any request or
   // callback, ends the loop with that failure before it serves anything
   // else (formal/durability.tla's `poisoned`).
-  loop.SetEndCheck([&fs] { return fs.CacheFailure(); });
+  // And at each of the loop's wake-ups, between requests, whether the dead
+  // connections of earlier runs are gone yet (row F1630: no timer, the
+  // wake-ups are the requests and the watch above), before the failure is
+  // read: their late close commits.
+  loop.SetEndCheck([&fs] {
+    fs.CheckDeadConnections();
+    return fs.CacheFailure();
+  });
   ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
@@ -807,7 +820,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   // Shutdown order matters: the connection ends first, so that nothing can
   // send a request any more (a caller of the mount gets ENOTCONN), then the
-  // session (DirCacheFS::Destroy, which joins the helper thread), and only
+  // session (DirCacheFS::Destroy, which keeps the open files' holds), and only
   // after that the backing filesystems are synced, the WAL checkpointed,
   // the shutdown marked clean and the cache database closed -- nothing
   // should still be able to write to it once we start closing it. The mount
@@ -825,17 +838,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       LOG(WARNING) << "clean shutdown incomplete, the next start will "
                       "recover the dirty set: "
                    << finish_status;
-    }
-    // F1555: a clean stop with no writable open left leaves no dead mount
-    // anyone writes through, so the next start looks for none.
-    if (finish_status.ok() && !fs.WritersLeft()) {
-      if (absl::Status cleared = db.Transaction(
-              [&] { return ClearHeldMounts(db); }, sqlite3::Durability::kSync);
-          !cleared.ok()) {
-        LOG(WARNING) << "could not forget the held mounts (the next start "
-                        "looks for their writable opens again): "
-                     << cleared;
-      }
     }
   }
   // FinishRun's own fsyncs (its checkpoint, its kSync commit) may have

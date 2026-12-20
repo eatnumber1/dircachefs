@@ -262,19 +262,12 @@ struct Context {
   // takes the inode out of here and records them (FillReleasedAttrs).
   const absl::flat_hash_set<int64_t> *open_files = nullptr;
   // The held inode ids whose held_inodes row could not be written when the
-  // last writer left (DirCacheFS::ReconcileHold), owned by DirCacheFS
+  // last writer left (DirCacheFS::ReconcileHold) or at DESTROY for a writer
+  // left (DirCacheFS::KeepHolds), owned by DirCacheFS
   // likewise; null means none. Their dirty rows outlive a sync point
   // (SyncBacking keeps them, as open_for_write's), so that a hold is never
   // without either, until a later reconcile writes the row.
   const absl::flat_hash_set<int64_t> *unmarked_holds = nullptr;
-  // The inode ids with a writable open that a dead dcfs mount of an earlier
-  // run holds, which this run adopted (DirCacheFS::Adopt; F1555), owned by
-  // DirCacheFS likewise; null means none. Such an open's write removes
-  // security.capability on the backing filesystem alone (the kernel's
-  // file_remove_privs of the FUSE file gets ENOTCONN from the dead mount),
-  // so no xattr of such an inode is recorded (cache::FillXattr,
-  // FillXattrs) until the open ends.
-  const absl::flat_hash_set<int64_t> *adopted = nullptr;
   // The objects DirCacheFS's removed records hold (RemovedIdentities),
   // owned by DirCacheFS likewise; null means none. UpsertInode notes in it
   // the nodeids it gives a row back to.
@@ -282,6 +275,17 @@ struct Context {
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;
+  // The inodes kept for a dead connection (row F1630, option 1;
+  // formal/dcfs_steps.tla's `dheld`): open when an earlier run ended while
+  // a FUSE connection of the cache lives, so a program may read or write
+  // each through the dead mount at any moment (passthrough needs no
+  // daemon). StartRun fills it (DeadOpenRow); DirCacheFS::
+  // CheckDeadConnections empties it once every such connection has gone.
+  // While here, an inode's attributes and xattrs are never recorded
+  // (MayStoreUnseen, CanFillXattrs), no sync point clears its row
+  // (SyncBacking) and no release ends its held_inodes row
+  // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
+  absl::flat_hash_set<int64_t> dead_held;
   FillGuards fills;
   // What the sync points follow (DirCacheFS::MaybeSyncNow, SyncDue).
   WritebackSettings writeback;

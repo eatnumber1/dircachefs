@@ -493,21 +493,6 @@ cc_library(
     ],
 )
 
-# A /proc made of maps, for the scan for a dead mount's writable opens.
-cc_library(
-    name = "fake_proc",
-    testonly = 1,
-    hdrs = ["fake_proc.h"],
-    visibility = ["//dcfs:__pkg__"],
-    deps = [
-        "//dcfs:dead_holders",
-        "//dcfs:status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
 # The runtime invariant checks (step 26.2; docs/design.md, "Runtime
 # invariant checks"): the checks of the testonly observer.
 cc_library(

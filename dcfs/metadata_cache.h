@@ -538,7 +538,9 @@ absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 // one (its copy stays) or has no inodes row (nothing to hold a row for).
 // IsHeld: whether `id` has its held_inodes row.
 absl::Status HoldInode(Context &ctx, InodeId id);
-absl::Status MarkHeld(Context &ctx, InodeId id);
+absl::Status MarkHeld(
+    Context &ctx, InodeId id,
+    sqlite3::Durability durability = sqlite3::Durability::kNormal);
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id);
 
 // `id`'s held_inodes row: nullopt if none; else the copy, as a CachedAttr
@@ -904,6 +906,15 @@ absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids);
 // stands for (formal/dcfs_atime.tla, HeldFillMarkCode: fm.seq advances).
 // The caller: the last release's record (FillReleasedAttrs), unless clean.
 absl::Status MarkAtimeDirty(Context &ctx, InodeId id);
+// MarkAtimeDirty's row alone, with no guard advance: the release of a file
+// kept for a dead connection (Context::dead_held), whose guard DeadGone
+// advances before anything can record it current again (formal/
+// dcfs_atime.tla, HeldFillMarkCode: no touch while `dheld`).
+absl::Status MarkAtimeRow(Context &ctx, InodeId id);
+// Advances the fill guards for `id` (as a mutation's end does): a fill or
+// a sync point whose snapshot came before cannot record it or clear its
+// row. DeadGone's (DirCacheFS::CheckDeadConnections).
+void AdvanceGuard(Context &ctx, InodeId id);
 
 // Whether `id` is in the dirty set (either reason).
 absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
@@ -985,13 +996,22 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // 12.6b): the crashed run's backing changes may not be durable yet, and the
 // start probes the same rows (Startup), so a crash during
 // recovery leaves them all to the next start. Returns how many dirty
-// entries there are.
-absl::StatusOr<int64_t> RecoverDirty(Context &ctx);
+// entries there are. With `dead_open` (a FUSE connection of an earlier run
+// lives), first, in the same transaction, committed durably: every inode
+// with a held_inodes row gets a mutation's row, every regular file with a
+// mutation's row gets a held_inodes row, and no held_inodes row keeps a
+// copy (formal/dcfs_steps.tla, DeadOpenRow; known_bugs/dead_open_unmarked).
+absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open = false);
 
 // The inodes with a held_inodes row, in inode order: at the start, the
 // holds the last run left (a crash, or a stop with files still open),
 // for the late close (StartRun).
 absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx);
+
+// The inodes with both a held_inodes row and a mutation's dirty row, in
+// inode order: the rows the stop's clear keeps (SyncBacking at
+// SyncPointAt::kStop).
+absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx);
 
 // How many rows the dirty table holds, of either kind: a scan of the table,
 // for a log line or recovery's count.

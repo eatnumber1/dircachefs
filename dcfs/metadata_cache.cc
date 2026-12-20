@@ -1672,12 +1672,12 @@ void NoteMutationRow(Context &ctx) {
 
 }  // namespace
 
-absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
+absl::Status MarkAtimeRow(Context &ctx, InodeId id) {
   // A mutation's row stays one (its reason is the stronger), and keeps its
-  // seq: it is still the row a running sync point's snapshot saw, which the
-  // touch below keeps from that sync point. A new row takes the next seq,
-  // past any running snapshot; the advance is also what MaybeSyncNow takes
-  // for a new row after a failed sync point.
+  // seq: it is still the row a running sync point's snapshot saw, which
+  // MarkAtimeDirty's touch keeps from that sync point. A new row takes the
+  // next seq, past any running snapshot; the advance is also what
+  // MaybeSyncNow takes for a new row after a failed sync point.
   RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,
                           static_cast<int64_t>(++ctx.dirty.seq))
                       .status());
@@ -1685,6 +1685,13 @@ absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
   if (ctx.dirty.atime_since == absl::InfiniteFuture()) {
     ctx.dirty.atime_since = ctx.clock->TimeNow();
   }
+  return absl::OkStatus();
+}
+
+void AdvanceGuard(Context &ctx, InodeId id) { Touch(ctx.fills, id); }
+
+absl::Status MarkAtimeDirty(Context &ctx, InodeId id) {
+  RETURN_IF_ERROR(MarkAtimeRow(ctx, id));
   // A sync point whose BeginSync came before this record keeps the row
   // (ClearDirty: CanFill fails): the access time recorded may come from a
   // read after its syncfs began. With a mutation of `id` in flight too: its
@@ -1702,9 +1709,10 @@ absl::Status HoldInode(Context &ctx, InodeId id) {
   });
 }
 
-absl::Status MarkHeld(Context &ctx, InodeId id) {
+absl::Status MarkHeld(Context &ctx, InodeId id,
+                      sqlite3::Durability durability) {
   return ctx.db.Transaction(
-      [&] { return Execute(ctx, kSqlMarkHeld, id).status(); });
+      [&] { return Execute(ctx, kSqlMarkHeld, id).status(); }, durability);
 }
 
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id) {
@@ -1800,10 +1808,11 @@ absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 namespace {
 
-// CanFill, and `id` has no adopted writable open of a dead mount
-// (Context::adopted; formal/dcfs_atime.tla, CapFillable).
+// CanFill, and no dead mount may write `id` on the backing alone: it is not
+// kept for a dead connection (Context::dead_held; formal/dcfs_atime.tla,
+// CapFillable).
 bool CanFillXattrs(const Context &ctx, FillSnapshot snapshot, InodeId id) {
-  if (ctx.adopted != nullptr && ctx.adopted->contains(id)) return false;
+  if (ctx.dead_held.contains(id)) return false;
   return CanFill(ctx, snapshot, id);
 }
 
@@ -2201,15 +2210,41 @@ absl::StatusOr<std::vector<InodeId>> ListHeld(Context &ctx) {
   return held;
 }
 
-absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
+absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHeldMutationRows));
+  std::vector<InodeId> ids;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    ids.push_back(row.Column<int64_t>(0));
+    return absl::OkStatus();
+  }));
+  return ids;
+}
+
+absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
   int64_t count = 0;
-  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(count, CountDirtyRows(ctx));
+  auto recover = [&]() -> absl::Status {
     // The table's clock goes on from the last run's largest seq, so that
     // no row it left is newer than a snapshot of this run (Context::
     // dirty.seq). Read here, at every start, before anything is marked.
     ASSIGN_OR_RETURN(int64_t max_seq, ReadAggregate(ctx, kSqlMaxDirtySeq));
     ctx.dirty.seq = std::max(ctx.dirty.seq, static_cast<uint64_t>(max_seq));
+    if (dead_open) {
+      // The dead-open rows first (DeadOpenRow), so that the recovery below
+      // forgets for them what it forgets for any mutation's row, their
+      // xattrs among them (a dead mount's write removes
+      // security.capability on the backing alone: CapPhase1 keeps only an
+      // absence, and forgetting it too is the safe side). A regular file
+      // alone: only a file is opened through passthrough.
+      RETURN_IF_ERROR(
+          Execute(ctx, kSqlDeadOpenMark, static_cast<int64_t>(++ctx.dirty.seq))
+              .status());
+      RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenHold,
+                              static_cast<int64_t>(S_IFMT),
+                              static_cast<int64_t>(S_IFREG))
+                          .status());
+      RETURN_IF_ERROR(Execute(ctx, kSqlDeadOpenForgetCopies).status());
+    }
+    ASSIGN_OR_RETURN(count, CountDirtyRows(ctx));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
     // ones nothing cached (only a directory has dentries of its own).
@@ -2231,7 +2266,13 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
     // (step 12.6b): the crashed run's backing changes may not be durable
     // yet, and the start's probe (Startup) reads the same rows.
     return absl::OkStatus();
-  }));
+  };
+  // Durably with dead-open rows: a dead holder may write from now on, and
+  // a power loss must not lose the marks that cover it (DeadOpenRow is
+  // committed durably: dcfs_steps.tla's Recover, CommitAfter's DeadOpen).
+  RETURN_IF_ERROR(
+      ctx.db.Transaction(recover, dead_open ? sqlite3::Durability::kSync
+                                            : sqlite3::Durability::kNormal));
   ctx.dirty.durable.clear();
   // Rows left: the next sync point must run (FinishRun, the timer, for a
   // mutation's; an atime-only row waits for one: step 23.8); only its
