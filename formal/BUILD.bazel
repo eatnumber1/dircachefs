@@ -2433,7 +2433,7 @@ tlc_test(
 ]
 
 # kcache_relink_retry_test: a relink retried after EEXIST (two names):
-# 704,519 distinct states, 39 s remotely (2026-12-20).
+# 2,676,225 distinct states, 2 min 45 s remotely (2026-12-20).
 tlc_test(
     name = "kcache_relink_retry_test",
     resources = "default",
@@ -2461,6 +2461,7 @@ KCACHE_KNOWN_BUGS = {
     "kcache_relink_reinstated_current": KCACHE_RECORDS_STALE,
     "kcache_relink_reinstated_by_resolve": KCACHE_RECORDS_STALE,
     "kcache_relink_reinstated_by_readdirplus": KCACHE_RECORDS_STALE,
+    "kcache_relink_unlink_drops_written": KCACHE_RECORDS_STALE,
     "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
     "kcache_writer_attr_timeout": "Invariant KernelServesCurrent is violated",
     "kcache_drop_before_change": "Invariant KernelServesCurrent is violated",

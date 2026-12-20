@@ -494,6 +494,11 @@ CreateFails(n, o) ==
 \* given back there, ResolveReinstates. Its last link only if it has no
 \* other name: a relink retried after EEXIST can give it two.)
 OtherName(o, n) == \E x \in Names \ {n} : bN[x] = o
+\* Whether a removal of o's name n leaves o in written_: while o has
+\* another name (RemoveChild retires only an object with no link left).
+\* known_bugs/kcache_relink_unlink_drops_written overrides it.
+KeepsWrittenCode(o, n) == OtherName(o, n)
+KeepsWritten(o, n) == KeepsWrittenCode(o, n)
 Unlink(n, o) ==
     /\ CanChange
     /\ Walked(n, o) /\ rl[o] # "unrec"
@@ -502,7 +507,7 @@ Unlink(n, o) ==
               [dA EXCEPT ![o] = Unknown],
               [kE EXCEPT ![n] = Neg], [kEV EXCEPT ![n] = FALSE],
               AfterChange(KMark(KBump(KMark(KNow, o, {"T"}), o), D, {"T"}),
-                          {D, o}), IF OtherName(o, n) THEN {} ELSE {o})
+                          {D, o}), IF KeepsWritten(o, n) THEN {} ELSE {o})
 
 \* RENAME of n to m: the moved object's ctime, a replaced one's, D's
 \* modify fields. The kernel marks the moved one's ctime stale (no bump),
@@ -512,6 +517,9 @@ Rename(n, m, o) ==
     /\ CanChange
     /\ n # m /\ Walked(n, o) /\ KValid(m) /\ kE[m] = BEntry(m)
     /\ rl[o] # "unrec" /\ (bN[m] \in Objs => rl[bN[m]] # "unrec")
+    \* (Two names of one object: the kernel's rename does nothing and
+    \* sends nothing, fs/namei.c:vfs_rename's source == target.)
+    /\ bN[m] # o
     /\ LET old == bN[m]
            touched == IF old = NoObj THEN {o} ELSE {o, old}
            K1 == KMark(KMark(KNow, o, {"T"}), D, {"T"})
@@ -524,14 +532,14 @@ Rename(n, m, o) ==
                  [kE EXCEPT ![m] = o, ![n] = NoDentry],
                  [kEV EXCEPT ![m] = kEV[n], ![n] = FALSE],
                  AfterChange(K2, touched \cup {D}),
-                 IF old = NoObj \/ OtherName(old, m) THEN {} ELSE {old})
+                 IF old = NoObj \/ KeepsWritten(old, m) THEN {} ELSE {old})
 
 \* RENAME_EXCHANGE: both ctimes and D's; the kernel marks both and D's
 \* (no bump) and swaps the dentries.
 Exchange(n, m, o, p) ==
     /\ CanChange
     /\ n # m /\ Walked(n, o) /\ Walked(m, p)
-    /\ rl[o] # "unrec" /\ rl[p] # "unrec"
+    /\ rl[o] # "unrec" /\ rl[p] # "unrec" /\ o # p
     /\ Change([bN EXCEPT ![m] = o, ![n] = p],
               [b EXCEPT ![o].T = @ + 1, ![p].T = @ + 1, ![D].T = @ + 1],
               used, [dA EXCEPT ![o] = Unknown, ![p] = Unknown],
@@ -805,7 +813,11 @@ ReinstateKeepsUnknown(o, wr) == ReinstateKeepsUnknownCode(o, wr)
 \* LOOKUP of n, which holds an object a removed record answers for (a
 \* relink whose record failed): the resolve gives the nodeid its row back
 \* (ReinstateInode), the record goes, and the reply carries the record's
-\* fields with the timeout ReplyTimeoutFor gives the row now.
+\* fields. In the code that reply's timeout is always zero (EntryFor runs
+\* while removed_ still holds the record, AttrTimeoutFor; it goes only at
+\* SettleReinstated); the model gives it ReinstatedZero, which may be a
+\* full timeout: more than the code allows, so a superset of its
+\* behaviours.
 \* The roads by which a resolve reaches that holder (LookupOrPopulate:
 \* the name is unknown after the failed record, so CachedLookup misses and
 \* ResolveName or PopulateDirectory reads it, UpsertInode's holder giving

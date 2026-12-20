@@ -52,9 +52,8 @@ VARIABLES
     fgen,   \* the generation its replies carried ("" before the first)
     held,   \* the kernel holds an inode for it (dcfs counted lookups)
     stale,  \* a reopen answered ESTALE: its row must go next
-    retired, \* its row went while the kernel held it, not after a stale or
-            \* mismatched reopen: a removed record answers for it
-            \* (RetireRemoved), which a relink may give its row back
+    retired, \* its row went (a "gone" line) while the kernel held it, not
+             \* after a stale or mismatched reopen (see T_IdReply)
     l       \* the next event
 
 traceVars == <<row, rowBt, gone, fgen, held, stale, retired, l>>
@@ -90,12 +89,19 @@ TraceInit ==
 \* (gone) and the kernel holds no inode for it, a reply begins a new
 \* incarnation with any generation; while the kernel still holds one, only its
 \* own generation is handed out.
-\* (A row that went while the kernel held the nodeid, retired into a
-\* removed record (`retired`), comes back under it with its own generation
-\* when a LINK names the object again ("link") or a resolve of the name a
-\* failed relink gave it reinstates it ("lookup", a READDIRPLUS entry's
-\* too): ident.tla's Relink and RelinkUnrecorded; row F3004. Not after a
-\* stale or mismatched reopen, and not by any other reply.)
+\* (A row that went while the kernel held the nodeid may come back under it
+\* with its own generation, by a LINK ("link") or a resolve ("lookup", a
+\* READDIRPLUS entry's too): a retired object's relink, ident.tla's Relink
+\* and RelinkUnrecorded; row F3004. Not after a stale or mismatched
+\* reopen, and not by any other reply. What this accepts is wider than the
+\* relink: a "gone" line says nothing of its cause (InodeForgotten), so
+\* `retired` is also set by a row invalidated because the backing reused
+\* its inode number (UpsertInode's stale rows) and by a retirement that
+\* kept no removed record (RetiredInMemory keeps one only with a held
+\* descriptor, a row and lookups), after which no relink can come: exact
+\* only once the line says whether a record was kept (row F3008). The
+\* last FORGET and a reset need not clear `retired`: Relinks also needs
+\* `held`, which only a reply sets again, and a reply clears `retired`.)
 Relinks(e) == retired /\ held /\ e.fgen = fgen /\ e.via \in {"link", "lookup"}
 T_IdReply ==
     /\ Ev("reply") /\ ~stale
@@ -107,11 +113,9 @@ T_IdReply ==
     /\ Step
 
 \* A FORGET (or a FORGET_MULTI entry): the lookups left.
-\* (The last FORGET ends a removed record.)
 T_IdForget ==
     /\ Ev("forget") /\ ~stale
-    /\ retired' = (retired /\ ~(Has(E.st, "lk") /\ E.st.lk = 0))
-    /\ UNCHANGED <<gone, fgen, stale>>
+    /\ UNCHANGED <<gone, fgen, stale, retired>>
     /\ Step
 
 \* The abstract identities a resolve line's comparisons stand for.
@@ -148,7 +152,7 @@ T_IdRefresh ==
     /\ Step
 
 \* Its row goes (InodeForgotten): after a stale or mismatched reopen
-\* (ForgetStale), or retired while the kernel holds it (`retired`).
+\* (ForgetStale), or otherwise while the kernel holds it (`retired`).
 T_IdGone ==
     /\ Ev("gone") /\ row /\ ~E.st.row
     /\ gone' = TRUE /\ stale' = FALSE
@@ -161,8 +165,8 @@ T_IdGone ==
 T_IdRun ==
     /\ \/ Ev("destroy") \/ Ev("crash") \/ Ev("restart") \/ Ev("start")
     /\ ~stale
-    /\ held' = FALSE /\ retired' = FALSE
-    /\ UNCHANGED <<gone, fgen, stale>>
+    /\ held' = FALSE
+    /\ UNCHANGED <<gone, fgen, stale, retired>>
     /\ Step
 
 TraceNext == T_IdReply \/ T_IdForget \/ T_IdResolve \/ T_IdRefresh
