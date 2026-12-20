@@ -1,0 +1,10 @@
+{"id":{"started":{}},"started":{"buildToolVersion":"9.2.0","command":"test"}}
+{"id":{"structuredCommandLine":{"commandLineLabel":"canonical"}},"structuredCommandLine":{"commandLineLabel":"canonical","sections":[{"sectionLabel":"command options","optionList":{"option":[{"optionName":"test_tag_filters","optionValue":"-pynfs,-no-remote-exec"},{"optionName":"test_size_filters","optionValue":"small,medium"}]}}]}}
+{"id":{"targetConfigured":{"label":"//tools:graph_diff_test"}},"configured":{"targetKind":"cc_test rule","testSize":"SMALL"}}
+{"id":{"targetConfigured":{"label":"//test/qemu:pynfs_0_test_uml"}},"configured":{"targetKind":"cc_test rule","testSize":"MEDIUM","tag":["cpu:1","pynfs","resources:memory:388"]}}
+{"id":{"targetConfigured":{"label":"//tools:history_gate_lib_test"}},"configured":{"targetKind":"cc_test rule","testSize":"SMALL"}}
+{"id":{"buildFinished":{}},"finished":{"exitCode":{"name":"BUILD_FAILURE","code":1}}}
+{"id":{"targetCompleted":{"label":"//tools:history_gate_lib_test","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"targetCompleted":{"label":"//test/qemu:pynfs_0_test_uml","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"targetCompleted":{"label":"//tools:graph_diff_test","configuration":{"id":"06a0144ee22e739d7fd582a3461ca3041650a7d90716a8da8e9a7666054a6ab5"}}},"aborted":{"reason":"NO_BUILD"}}
+{"id":{"buildMetrics":{}},"lastMessage":true}

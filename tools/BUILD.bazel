@@ -1279,10 +1279,12 @@ cc_test(
     data = [
         "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
         "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
+        "testdata/run_set/bazel_9_2_0_test_filters.jsonl",
     ],
     env = {
         "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
         "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",
+        "RUN_SET_FILTER_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_test_filters.jsonl)",
     },
     deps = [
         ":history_gate_lib",
@@ -1398,6 +1400,7 @@ cc_binary(
         ":history_gate_lib",
         ":process_runner",
         ":unchanged_lines_lib",
+        ":weakens_lines",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1478,6 +1481,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":command_runner",
         ":history_gate_fixtures",
         ":process_runner",
         ":script_test",
@@ -3463,6 +3467,28 @@ qemu_cc_test(
     ],
 )
 
+# The `Weakens:` lines of a commit message, read one way for the weakens check
+# and the history gate (weakens_lines.h).
+cc_library(
+    name = "weakens_lines",
+    srcs = ["weakens_lines.cc"],
+    hdrs = ["weakens_lines.h"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "weakens_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["weakens_lines_test.cc"],
+    deps = [
+        ":weakens_lines",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "weakens",
     srcs = [
@@ -3481,6 +3507,7 @@ cc_library(
         ":command_runner",
         ":test_needs_vocabulary",
         ":weakens_input_keys",
+        ":weakens_lines",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",

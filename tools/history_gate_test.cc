@@ -28,6 +28,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/command_runner.h"
 #include "tools/history_gate_fixtures.h"
 #include "tools/process_runner.h"
 #include "tools/script_test.h"
@@ -270,7 +271,8 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing"}) {
+         {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing",
+          ".runset"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -2019,7 +2021,8 @@ TEST_F(SplitAfterTest, APartThatFindsNoPython3IsNoVerdict) {
   ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/python3"),
                               absl::StrCat("#!", python, R"py(
 import os, sys
-if "--test_tag_filters=-no-remote-exec" in sys.argv:
+if ("--test_tag_filters=-no-remote-exec" in sys.argv
+        and "--nobuild" not in sys.argv):
     os.remove(sys.argv[0])
 os.execv(")py",
                                            python, R"py(", [")py", python,
@@ -2723,7 +2726,7 @@ TEST_F(DiffCoverageTest, AnOutputPathBazelCannotNameIsNoVerdict) {
 // resolves python3 for each run, so the run after it finds none.
 class VanishingPythonTest : public DiffCoverageTest {
  protected:
-  Vars VanishesAfter(std::string_view query) {
+  Vars VanishesAfter(std::string_view query, std::string_view command = "") {
     std::string directory = absl::StrCat(root_, "/vanishing");
     Run("mkdir", {directory});
     // The other programs of the gate and of git's hooks, and not python3.
@@ -2739,18 +2742,20 @@ class VanishingPythonTest : public DiffCoverageTest {
     absl::StatusOr<std::string> python =
         ResolveProgram("python3", ScriptEnv("PATH"));
     EXPECT_THAT(python, IsOk());
-    EXPECT_THAT(ScriptWriteFile(
-                    absl::StrCat(directory, "/python3"),
-                    absl::StrCat("#!", python.value_or(""), R"py(
+    EXPECT_THAT(
+        ScriptWriteFile(
+            absl::StrCat(directory, "/python3"),
+            absl::StrCat("#!", python.value_or(""), R"py(
 import os, sys
 if ")py",
-                                 query, R"py(" in " ".join(sys.argv[1:]):
+                         query, R"py(" in " ".join(sys.argv[1:]) and ")py",
+                         command, R"py(" in " ".join(sys.argv[1:]):
     os.remove(sys.argv[0])
 os.execv(")py",
-                                 python.value_or(""), R"py(", [")py",
-                                 python.value_or(""), R"py("] + sys.argv[1:])
+                         python.value_or(""), R"py(", [")py",
+                         python.value_or(""), R"py("] + sys.argv[1:])
 )py")),
-                IsOk());
+        IsOk());
     Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
     return Dependents("//tools:widget_test", {{"PATH", directory}});
   }
@@ -2775,7 +2780,7 @@ TEST_F(VanishingPythonTest, ACoverageListingThatCannotStartIsNoVerdict) {
 TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
   ChangeWidget();
   Expect(2, "the coverage run gave no verdict (NOT_FOUND", {base_, "HEAD"},
-         VanishesAfter("--build_event_json_file"));
+         VanishesAfter("--build_event_json_file", "coverage"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
@@ -3804,6 +3809,527 @@ TEST_F(PerBuildTest, AnExitOneThatNamesNoBuildIsNoVerdict) {
   Measured({"plain", "asan"});
   Expect(2, "the asan tests gave no verdict at ", {base_, "HEAD"},
          Tests({{"TREE_STATUS", "1"}}));
+}
+
+// The tests the gate runs, before and after the range (history_gate_main.cc,
+// RunSetStage): the tests Bazel lists for `test --nobuild` over AFTER's own
+// patterns and flags at BASE and at TIP, read from its build events. The fake
+// Bazel writes them from the checkout's run_set.txt (a label a line, `!` for
+// one it skips as incompatible), two tests when there is none.
+class RunSetTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("run_set", base_);
+  }
+
+  // The refusal of a range that stops what `lost` says (FormatLostTests).
+  std::string Refusal(std::string_view lost) {
+    return absl::StrCat(
+        "history gate: REFUSED: ", base_, "..", Rev("HEAD"), ": ", lost,
+        "; fix: keep it running, or name its label (//pkg:name) and say what "
+        "stopped running and what runs instead in a `Weakens: WHAT` line in "
+        "the final paragraph of a commit of the range");
+  }
+
+  // The listings of a range in two parts: the remote and the local one, at
+  // BASE and at TIP.
+  static constexpr size_t kListings = 4;
+
+  // //a:u stops running.
+  static constexpr std::string_view kLostU =
+      "1 test the gate runs at BASE no longer runs at TIP:\n  //a:u";
+
+  // The first digits of a commit, as the gate's lines name it.
+  static std::string ShortId(std::string_view id) {
+    return std::string(id.substr(0, kShortIdLength));
+  }
+
+  // The lines of the Bazel invocations of AFTER's tests of the tree (not its
+  // tree checks), as the fake logged them: its remote run (`//...` last) or
+  // its local part (the no-remote-exec tests), as the listing of them
+  // (`--nobuild`) or the run.
+  std::vector<std::string> Runs(bool listing, bool local_part = false) {
+    std::vector<std::string> lines;
+    for (std::string_view line :
+         absl::StrSplit(Log(".argv"), '\n', absl::SkipEmpty())) {
+      bool remote = absl::EndsWith(line, " //...");
+      bool local = absl::StrContains(line, "--test_tag_filters=no-remote-exec");
+      if (absl::StartsWith(line, "test ") &&
+          absl::StrContains(line, "--nobuild") == listing &&
+          (local_part ? local : remote)) {
+        lines.emplace_back(line);
+      }
+    }
+    return lines;
+  }
+
+  // `line` without the flags the listing adds.
+  static std::string WithoutListingFlags(std::string_view line) {
+    std::vector<std::string> kept;
+    for (std::string_view word : absl::StrSplit(line, ' ')) {
+      if (word == "--nobuild" ||
+          absl::StartsWith(word, "--build_event_json_file=")) {
+        continue;
+      }
+      kept.emplace_back(word);
+    }
+    return absl::StrJoin(kept, " ");
+  }
+
+  // A PATH whose git fails, for the gate and not for its tools, a `git log -1
+  // FORMAT COMMIT` whose format holds `needle`, and does everything else.
+  Vars FailingGitLog(std::string_view needle) {
+    std::string directory = absl::StrCat(root_, "/failing_git");
+    Run("mkdir", {"-p", directory});
+    for (std::string_view program : {"rm", "cp", "ps", "sh", "bash", "env",
+                                     "mkdir", "cat", "dirname", "python3"}) {
+      absl::StatusOr<std::string> found =
+          ResolveProgram(program, ScriptEnv("PATH"));
+      EXPECT_THAT(found, IsOk()) << program;
+      if (found.ok()) {
+        Run("ln", {"-sf", *found, absl::StrCat(directory, "/", program)});
+      }
+    }
+    absl::StatusOr<std::string> python =
+        ResolveProgram("python3", ScriptEnv("PATH"));
+    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
+    EXPECT_THAT(python, IsOk());
+    EXPECT_THAT(git, IsOk());
+    EXPECT_THAT(
+        ScriptWriteFile(absl::StrCat(directory, "/git"),
+                        absl::StrCat("#!", python.value_or(""), R"py(
+import os, sys
+# Only the gate's own reading fails, not the tools': they run under their
+# own names.
+parent = open("/proc/%d/comm" % os.getppid()).read().strip()
+if sys.argv[1:3] == ["log", "-1"] and parent == "history_gate" and \
+        ")py",
+                                     needle, R"py(" in sys.argv[3]:
+    sys.exit(1)
+os.execv(")py",
+                                     git.value_or(""), R"py(", [")py",
+                                     git.value_or(""), R"py("] + sys.argv[1:])
+)py")),
+        IsOk());
+    Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+    return {{"PATH", directory}};
+  }
+
+  // A deferred commit (the helper's, on its own branch) that also sets the
+  // tests of the checkout to `tests`.
+  void DeferredCommitWithTests(std::string_view tests) {
+    Branch(absl::StrCat("deferred-", ++deferred_count_), deferred_base_);
+    Append("test/qemu/run-qemu.sh", "# smp\n");
+    Append("more_test.py", "def test_more(self):\n    pass\n");
+    Append("lib.py", "# smp\n");
+    Put("run_set.txt", tests);
+    Commit("smp",
+           absl::StrCat("Local-tests-deferred: smp: one cpu\n", kNoCoAuthor));
+  }
+};
+
+TEST_F(RunSetTest, ATestThatStoppedRunningIsRefusedWithTheText) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", kNoCoAuthor);
+  ForgetLogs();
+  Result run = Refuses(Refusal(kLostU));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: run set "));
+  // BASE's listing at BASE and TIP's at TIP, each in two parts (the remote
+  // part, and the local one).
+  std::vector<std::string> listed =
+      absl::StrSplit(Log(".runset"), '\n', absl::SkipEmpty());
+  ASSERT_EQ(listed.size(), kListings) << Log(".runset");
+  std::string tip = Rev("HEAD");
+  for (size_t n = 0; n < listed.size(); ++n) {
+    EXPECT_TRUE(absl::StartsWith(listed[n], n < kListings / 2 ? base_ : tip))
+        << listed[n];
+  }
+}
+
+TEST_F(RunSetTest, ARenameIsALossToo) {
+  Put("run_set.txt", "//a:t\n//a:u_uml\n");
+  Commit("rename u", kNoCoAuthor);
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, EveryLostTestIsNamedOnALineOfItsOwn) {
+  Put("run_set.txt",
+      "//a:t\n//a:x0\n//a:x1\n//a:x2\n//a:x3\n//a:x4\n//a:x5\n//a:x6\n"
+      "//a:x7\n//a:x8\n//a:x9\n//a:x10\n//a:x11\n");
+  Commit("many tests", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("delete them", kNoCoAuthor);
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr("12 tests the gate runs at BASE no longer run at TIP:\n"
+                        "  //a:x0\n  //a:x1\n  //a:x10\n  //a:x11\n  //a:x2\n"
+                        "  //a:x3\n  //a:x4\n  //a:x5\n  //a:x6\n  //a:x7\n"
+                        "  //a:x8\n  //a:x9; fix:"));
+}
+
+TEST_F(RunSetTest, AWeakensLineThatNamesTheLabelLetsItPassAndSaysSo) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u",
+         absl::StrCat("Weakens: //a:u runs as //a:v now\n", kNoCoAuthor));
+  Result run = Passes();
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat("history gate: run set: //a:u waived by ",
+                                     ShortId(Rev("HEAD")),
+                                     ": Weakens: //a:u runs as //a:v now")));
+}
+
+TEST_F(RunSetTest, ABareTargetNameWaivesNothing) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: u runs as v now\n", kNoCoAuthor));
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, AWeakensLineThatNamesNoLostTestWaivesNothing) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: none: docs\n", kNoCoAuthor));
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, ALongerLabelDoesNotWaiveTheTestItBegins) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: //a:u_uml is gone\n", kNoCoAuthor));
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, TwoTestsOfOneNameAreWaivedOneByOne) {
+  Put("run_set.txt", "//a:t\n//a:u\n//b:u\n");
+  Commit("two u", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop both", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr("1 test the gate runs at BASE no longer runs at TIP:\n"
+                        "  //b:u; fix:"));
+  EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
+}
+
+TEST_F(RunSetTest, EveryWeakensLineOfACommitIsRead) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: none: docs\nWeakens: //a:u is gone\n",
+                                kNoCoAuthor));
+  Passes();
+}
+
+TEST_F(RunSetTest, AWrappedWeakensLineIsReadWhole) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: the test moves:\n //a:u is gone\n",
+                                kNoCoAuthor));
+  Passes();
+}
+
+TEST_F(RunSetTest, AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt) {
+  // The weakens tool reads the final paragraph, which here holds the line and
+  // the trailer; the stage reads it the same way.
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u",
+         absl::StrCat("Some prose about it.\n\nWeakens: //a:u is gone\n",
+                      kNoCoAuthor));
+  Passes();
+}
+
+TEST_F(RunSetTest, AWeakensLineWithNothingOnItsFirstLineWaivesNothing) {
+  // The weakens tool reads what follows `Weakens:` on its own line, and so
+  // does the stage: a label on the wrapped line is no waiver.
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens:\n //a:u is gone\n", kNoCoAuthor));
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, AMessageGitCannotReadIsNoVerdictNotARefusal) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+  Result run = Gate({base_, "HEAD"}, FailingGitLog("--format=%B"));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("cannot read the message of "));
+}
+
+TEST_F(RunSetTest, ATrailerGitCannotReadIsNoVerdictNotAnEmptyOne) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Result run = Gate({base_, "HEAD"}, FailingGitLog("trailers"));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("cannot read the trailers of "));
+}
+
+TEST_F(RunSetTest, AWeakensLineOfABodyParagraphWaivesNothing) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", absl::StrCat("Weakens: //a:u is gone\n\n", kNoCoAuthor));
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, AWeakensLineOfACommitAtOrBeforeBaseWaivesNothing) {
+  Put("run_set.txt", "//a:t\n//a:u\n");
+  Commit("older", absl::StrCat("Weakens: //a:u is gone\n", kNoCoAuthor));
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u", kNoCoAuthor);
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("//a:u; fix:"));
+}
+
+TEST_F(RunSetTest, OnlyTheLossesNoLineNamesAreRefused) {
+  Put("run_set.txt", "//a:v\n");
+  Commit("drop t and u", absl::StrCat("Weakens: //a:t is gone\n", kNoCoAuthor));
+  Result run = Refuses(Refusal(kLostU));
+  EXPECT_THAT(run.out, HasSubstr("run set: //a:t waived by "));
+}
+
+TEST_F(RunSetTest, ChangesThatKeepEveryTestRunningPass) {
+  // A new test, nothing lost.
+  Put("run_set.txt", "//a:t\n//a:u\n//a:new\n");
+  Commit("add a test", kNoCoAuthor);
+  Result run = Passes();
+  EXPECT_THAT(run.out, Not(HasSubstr("run set:")));
+}
+
+TEST_F(RunSetTest, ATestBaseSkippedAsIncompatibleIsNoLossWhenItIsGone) {
+  Put("run_set.txt", "//a:t\n!//a:u\n");
+  Commit("u never runs", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t\n");
+  Commit("delete u", kNoCoAuthor);
+  Expect(0, "PASSED", {base, "HEAD"});
+}
+
+TEST_F(RunSetTest, ATestMadeIncompatibleStopsRunning) {
+  Put("run_set.txt", "//a:t\n!//a:u\n");
+  Commit("u incompatible", kNoCoAuthor);
+  Refuses(Refusal(kLostU));
+}
+
+TEST_F(RunSetTest, ASizeFilterTheTipAddsLosesTheTestsItLeavesOut) {
+  Put("run_set.txt", "//a:t small\n//a:u medium\n");
+  Commit("sizes", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("rc_options.txt", "--test_size_filters=small\n");
+  Commit("only small tests", kNoCoAuthor);
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
+                           "1 test the gate runs at BASE no longer runs at "
+                           "TIP:\n  //a:u; fix:")));
+}
+
+TEST_F(RunSetTest, TheSameFilterAtBaseAndTipLosesNothing) {
+  Put("run_set.txt", "//a:t small\n//a:u medium\n");
+  Put("rc_options.txt", "--test_size_filters=small\n");
+  Commit("only small tests", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t small\n//a:u medium\n//a:v large\n");
+  Commit("another test", kNoCoAuthor);
+  Expect(0, "PASSED", {base, "HEAD"});
+}
+
+TEST_F(RunSetTest, ATagFilterTheTipAddsLosesTheTestsItLeavesOut) {
+  // Under --local AFTER is one run, with no tag filter of its own; in the
+  // other modes its own filters come after the rc file's and win.
+  Put("run_set.txt", "//a:t small fast\n//a:u small slow\n");
+  Commit("tags", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("rc_options.txt", "--test_tag_filters=-slow\n");
+  Commit("no slow tests", kNoCoAuthor);
+  Result run = Gate({"--local", base, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("TIP:\n  //a:u; fix:"));
+  // Not under --local: the remote part's filter is the command's own.
+  Expect(0, "PASSED", {base, "HEAD"});
+}
+
+TEST_F(RunSetTest, ATestMovedToTheLocalPartStillRuns) {
+  // Not deferred: the local part runs the no-remote-exec tests.
+  Put("run_set.txt", "//a:t small\n//a:u small\n");
+  Commit("tests", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("run_set.txt", "//a:t small\n//a:u small no-remote-exec\n");
+  Commit("u runs locally", kNoCoAuthor);
+  Expect(0, "PASSED", {base, "HEAD"});
+}
+
+TEST_F(RunSetTest, ADeferredRangeIsListedUnderTheFilterAfterRunsItWith) {
+  MakeDeferredBase();
+  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << run.out;
+  // One part at each end: the remote one, with the filter, and no local part
+  // (the deferred range leaves the local tests to after landing).
+  std::vector<std::string> listings = Runs(true);
+  ASSERT_EQ(listings.size(), 2u) << Log(".argv");
+  ASSERT_THAT(Runs(true, true), ::testing::IsEmpty());
+  ASSERT_THAT(Runs(false), ::testing::Not(::testing::IsEmpty()));
+  for (const std::string &listing : listings) {
+    EXPECT_THAT(listing, HasSubstr("--test_tag_filters=-no-remote-exec"));
+    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+  }
+}
+
+TEST_F(RunSetTest, ACommitWithTwoDeferredTrailersGivesBothReasons) {
+  MakeDeferredBase();
+  Branch("deferred-two", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# smp\n");
+  Append("more_test.py", "def test_more(self):\n    pass\n");
+  Append("lib.py", "# smp\n");
+  Commit("smp",
+         absl::StrCat("Local-tests-deferred: smp: one cpu\n",
+                      "Local-tests-deferred: smp: two cpus\n", kNoCoAuthor));
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("smp: one cpu\nsmp: two cpus"));
+}
+
+TEST_F(RunSetTest, AMoveToLocalOnlyInADeferredRangeIsALossToName) {
+  MakeDeferredBase();
+  DeferredCommitWithTests("//a:t small\n//a:u small no-remote-exec\n");
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("TIP:\n  //a:u; fix:"));
+}
+
+TEST_F(RunSetTest, ADeferredRangeThatKeepsEveryTestInTheRemotePartPasses) {
+  MakeDeferredBase();
+  DeferredCommitWithTests("//a:t small\n//a:u small\n//a:v small\n");
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << run.out;
+}
+
+TEST_F(RunSetTest, TheListingIsAftersRunsWithTwoFlagsAdded) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Passes();
+  // The remote part at each end, then the local part.
+  std::vector<std::string> remote = Runs(true);
+  std::vector<std::string> local = Runs(true, true);
+  ASSERT_EQ(remote.size(), 2u) << Log(".argv");
+  ASSERT_EQ(local.size(), 2u) << Log(".argv");
+  ASSERT_THAT(Runs(false), ::testing::Not(::testing::IsEmpty()));
+  ASSERT_THAT(Runs(false, true), ::testing::Not(::testing::IsEmpty()));
+  for (const std::string &listing : remote) {
+    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+    EXPECT_THAT(listing, HasSubstr("--nobuild"));
+    EXPECT_THAT(listing, HasSubstr("--build_event_json_file="));
+  }
+  for (const std::string &listing : local) {
+    EXPECT_EQ(WithoutListingFlags(listing), Runs(false, true).front());
+  }
+}
+
+TEST_F(RunSetTest, UnderLocalTheListingIsAftersOneRunAndSaysConfigLocal) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Result run = Gate({"--local", base_, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  std::vector<std::string> listings = Runs(true);
+  ASSERT_EQ(listings.size(), 2u) << Log(".argv");
+  ASSERT_THAT(Runs(true, true), ::testing::IsEmpty());
+  ASSERT_EQ(Runs(false).size(), 1u) << Log(".argv");
+  for (const std::string &listing : listings) {
+    EXPECT_EQ(WithoutListingFlags(listing), Runs(false).front());
+    EXPECT_THAT(listing, HasSubstr("--config=local"));
+  }
+  ExpectEveryBazelLocal();
+}
+
+TEST_F(RunSetTest, AnAnalysisThatFailsAtBaseIsNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, absl::StrCat("cannot list the tests at ", ShortId(base_)),
+         {base_, "HEAD"},
+         {{"FAKE_RUNSET_STATUS", "1"},
+          {"FAKE_RUNSET_OUT", "ERROR: Analysis failed"}});
+}
+
+TEST_F(RunSetTest, AnAnalysisThatFailsAtTipIsNoVerdict) {
+  Change("fail", [&] { Put("listing_fails", "x\n"); });
+  Expect(2, absl::StrCat("cannot list the tests at ", ShortId(Rev("HEAD"))),
+         {base_, "HEAD"});
+}
+
+TEST_F(RunSetTest, AnAnalysisThatFailsInTheLocalPartIsNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, absl::StrCat("cannot list the tests at ", ShortId(base_), "-local"),
+         {base_, "HEAD"}, {{"FAKE_RUNSET_LOCAL", "1"}});
+}
+
+TEST_F(RunSetTest, ATreeWhoseEveryTestIsSkippedIsNoVerdictAtEitherEnd) {
+  // Not a real tree: every loss would read as a pass of nothing.
+  Put("run_set.txt", "!//a:t\n!//a:u\n");
+  Commit("every test skipped", kNoCoAuthor);
+  std::string skipped = Rev("HEAD");
+  Result tip = Gate({base_, "HEAD"});
+  EXPECT_EQ(tip.code, 2) << tip.out;
+  EXPECT_THAT(tip.out, HasSubstr("no test"));
+  Put("run_set.txt", "//a:t\n");
+  Commit("tests again", kNoCoAuthor);
+  Result base = Gate({skipped, "HEAD"});
+  EXPECT_EQ(base.code, 2) << base.out;
+  EXPECT_THAT(base.out, HasSubstr("no test"));
+}
+
+TEST_F(RunSetTest, AMissingEventFileIsNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "cannot read the tests Bazel listed at", {base_, "HEAD"},
+         {{"FAKE_RUNSET_NOFILE", "1"}});
+}
+
+TEST_F(RunSetTest, EventsCutShortAreNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "lastMessage", {base_, "HEAD"}, {{"FAKE_RUNSET_CUT", "1"}});
+}
+
+TEST_F(RunSetTest, FiltersTheGateCannotJudgeAreNoVerdict) {
+  Put("rc_options.txt", "--test_lang_filters=cc\n");
+  Commit("a language filter", kNoCoAuthor);
+  Result run = Gate({base_, "HEAD"});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("test_lang_filters is set"));
+}
+
+TEST_F(RunSetTest, AnyOtherBazelExitIsNoVerdictNamingIt) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "bazel exit 37", {base_, "HEAD"}, {{"FAKE_RUNSET_STATUS", "37"}});
+}
+
+TEST_F(RunSetTest, ARunWithoutAKeyNamesTheRemedy) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+         {{"FAKE_NOKEY", "34"}});
+}
+
+TEST_F(RunSetTest, ABaseWithoutTestRootsNamesItselfNotTip) {
+  Run("git", {"rm", "-q", "tools/test_roots.bzl"});
+  Commit("no roots", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
+  Commit("roots again", kNoCoAuthor);
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat(ShortId(base), " has no test roots")));
+}
+
+TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string tip = Rev("HEAD");
+  // The stray file keeps the gate from putting HEAD back, so it is run by
+  // hand.
+  Result run = Gate({base_, "HEAD"}, {{"FAKE_RUNSET_STRAY", "README.md"}});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
+}
+
+TEST_F(RunSetTest, ASighupWhileTheTestsAreListedPutsTheBranchBack) {
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ExpectSignalEnds("HUP", kSighupExit, {base_, "HEAD"},
+                   {{"FAKE_RUNSET_HANG", "1"}});
 }
 
 }  // namespace

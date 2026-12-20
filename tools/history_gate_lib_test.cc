@@ -4,12 +4,15 @@
 // lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
 // of a failed analysis of the tree under coverage.
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -444,6 +447,279 @@ TEST(TestsInEvents, EventsThatCannotBeReadAreAnError) {
   EXPECT_FALSE(
       TestsInEvents(absl::StrCat(Configured("//a:t"), "{}\n", Finished()))
           .ok());
+}
+
+// The events of a canonical command line holding `options` (`name=value`).
+std::string CommandLine(const std::vector<std::string> &options) {
+  std::vector<std::string> listed;
+  for (const std::string &option : options) {
+    size_t equals = option.find('=');
+    listed.push_back(absl::StrCat(
+        R"({"optionName":")", option.substr(0, equals), R"(","optionValue":")",
+        option.substr(equals + 1), R"("})"));
+  }
+  return Event(absl::StrCat(
+      R"({"id":{"structuredCommandLine":{"commandLineLabel":"canonical"}},)",
+      R"("structuredCommandLine":{"commandLineLabel":"canonical","sections":)",
+      R"([{"sectionLabel":"command options","optionList":{"option":[)",
+      absl::StrJoin(listed, ","), R"(]}}]}})"));
+}
+
+// A configured test of `size` with `tags`.
+std::string TestOf(std::string_view label, std::string_view size,
+                   std::string_view tags = "") {
+  return Event(absl::StrCat(
+      R"({"id":{"targetConfigured":{"label":")", label,
+      R"("}},"configured":{"targetKind":"cc_test rule","testSize":")", size,
+      R"(")", tags.empty() ? "" : absl::StrCat(R"(,"tag":[)", tags, "]"),
+      "}}"));
+}
+
+// What the tests are left by `options`: three tests of different sizes and
+// tags.
+absl::StatusOr<absl::btree_set<std::string>> RunUnder(
+    const std::vector<std::string> &options) {
+  return TestsRunInEvents(
+      absl::StrCat(CommandLine(options), TestOf("//a:s", "SMALL", R"("fast")"),
+                   TestOf("//a:m", "MEDIUM", R"("slow","uml")"),
+                   TestOf("//a:l", "LARGE"), Finished()));
+}
+
+TEST(TestsRunInEvents, LeavesOutWhatTheFiltersOfRealEventsLeaveOut) {
+  // Captured with `--test_tag_filters=-pynfs,-no-remote-exec
+  // --test_size_filters=small,medium`: the tag filter takes out the pynfs
+  // test, which Bazel still configures and does not skip.
+  absl::StatusOr<absl::btree_set<std::string>> tests =
+      TestsRunInEvents(RealEvents("RUN_SET_FILTER_EVENTS"));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//tools:graph_diff_test",
+                                             "//tools:history_gate_lib_test"));
+  absl::StatusOr<absl::btree_set<std::string>> all =
+      TestsInEvents(RealEvents("RUN_SET_FILTER_EVENTS"));
+  ASSERT_TRUE(all.ok()) << all.status();
+  EXPECT_THAT(*all, ::testing::SizeIs(3));
+}
+
+TEST(TestsRunInEvents, SizeFiltersTakeTheIncludedAndLeaveOutTheExcluded) {
+  EXPECT_THAT(*RunUnder({}), ::testing::ElementsAre("//a:l", "//a:m", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=small"}),
+              ::testing::ElementsAre("//a:s"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=small,medium"}),
+              ::testing::ElementsAre("//a:m", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=-large"}),
+              ::testing::ElementsAre("//a:m", "//a:s"));
+}
+
+// Bazel's TestSizeFilterConverter (EnumFilterConverter at 9.2.0,
+// lib/packages): names match without regard to case, a list of only exclusions
+// is every size but those, and a list that leaves no size, an unknown name
+// or an empty entry is an error of the command, not a filter.
+TEST(TestsRunInEvents, SizeFiltersAreBazelsEnumFilter) {
+  EXPECT_THAT(*RunUnder({"test_size_filters=Small"}),
+              ::testing::ElementsAre("//a:s"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=SMALL,Medium"}),
+              ::testing::ElementsAre("//a:m", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=-SMALL,-medium"}),
+              ::testing::ElementsAre("//a:l"));
+  EXPECT_THAT(*RunUnder({"test_size_filters=small,medium,-medium"}),
+              ::testing::ElementsAre("//a:s"));
+  EXPECT_FALSE(RunUnder({"test_size_filters=small,-small"}).ok());
+  EXPECT_FALSE(
+      RunUnder({"test_size_filters=-small,-medium,-large,-enormous"}).ok());
+  EXPECT_FALSE(RunUnder({"test_size_filters=tiny"}).ok());
+  EXPECT_FALSE(RunUnder({"test_size_filters=small,"}).ok());
+}
+
+// Bazel's tagFilter (TargetUtils, with sortTagsBySense of TestTargetUtils, at
+// 9.2.0, lib/packages): `-tag` is excluded, `+tag` and a bare `tag` are
+// required (the `+` is syntax), `manual` bare is no filter, and a test with
+// any required tag, if there are any, and none excluded passes.
+TEST(TestsRunInEvents, TagFiltersAreBazelsTagFilter) {
+  EXPECT_THAT(*RunUnder({"test_tag_filters=+fast"}),
+              ::testing::ElementsAre("//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=+fast,+uml"}),
+              ::testing::ElementsAre("//a:m", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=manual,-slow"}),
+              ::testing::ElementsAre("//a:l", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=manual"}),
+              ::testing::ElementsAre("//a:l", "//a:m", "//a:s"));
+  // Bazel's comma-separated list keeps the empty entries: `,-slow,` is
+  // ["", "-slow", ""], and the empty tag is required, which no test has.
+  EXPECT_THAT(*RunUnder({"test_tag_filters=,-slow,"}), ::testing::IsEmpty());
+  EXPECT_THAT(*RunUnder({"test_tag_filters=-slow,"}), ::testing::IsEmpty());
+  EXPECT_THAT(*RunUnder({"test_tag_filters="}),
+              ::testing::ElementsAre("//a:l", "//a:m", "//a:s"));
+  absl::StatusOr<absl::btree_set<std::string>> manual =
+      TestsRunInEvents(absl::StrCat(CommandLine({"test_tag_filters=+manual"}),
+                                    TestOf("//a:man", "SMALL", R"("manual")"),
+                                    TestOf("//a:s", "SMALL"), Finished()));
+  ASSERT_TRUE(manual.ok()) << manual.status();
+  EXPECT_THAT(*manual, ::testing::ElementsAre("//a:man"));
+  absl::StatusOr<absl::btree_set<std::string>> left_out =
+      TestsRunInEvents(absl::StrCat(CommandLine({"test_tag_filters=-manual"}),
+                                    TestOf("//a:man", "SMALL", R"("manual")"),
+                                    TestOf("//a:s", "SMALL"), Finished()));
+  ASSERT_TRUE(left_out.ok()) << left_out.status();
+  EXPECT_THAT(*left_out, ::testing::ElementsAre("//a:s"));
+}
+
+TEST(TestsRunInEvents, TagFiltersNeedAnIncludedTagAndNoExcludedOne) {
+  EXPECT_THAT(*RunUnder({"test_tag_filters=-slow"}),
+              ::testing::ElementsAre("//a:l", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=fast,uml"}),
+              ::testing::ElementsAre("//a:m", "//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=fast,uml,-slow"}),
+              ::testing::ElementsAre("//a:s"));
+  EXPECT_THAT(*RunUnder({"test_tag_filters=-slow", "test_size_filters=small"}),
+              ::testing::ElementsAre("//a:s"));
+}
+
+// Bazel's tag filter reads Rule.getRuleTags, which for a test also holds the
+// values of its size, timeout, flaky and local attributes; the events carry
+// the tags alone, so a filter that names one of them is not judged.
+TEST(TestsRunInEvents, ATagFilterNamingAnAttributeIsNotJudged) {
+  for (std::string_view value :
+       {"small", "medium", "large", "enormous", "short", "moderate", "long",
+        "eternal", "flaky", "noflaky", "local", "nolocal"}) {
+    for (std::string_view sign : {"", "+", "-"}) {
+      absl::StatusOr<absl::btree_set<std::string>> run =
+          RunUnder({absl::StrCat("test_tag_filters=slow,", sign, value)});
+      ASSERT_FALSE(run.ok()) << sign << value;
+      EXPECT_THAT(run.status().ToString(),
+                  ::testing::HasSubstr(absl::StrCat(sign, value)));
+    }
+  }
+  // A tag that only looks like one is a tag.
+  EXPECT_TRUE(RunUnder({"test_tag_filters=-larger,+shorter,Large"}).ok());
+}
+
+TEST(TestsRunInEvents, TheLastOccurrenceOfAFilterIsTheOneInEffect) {
+  EXPECT_THAT(*RunUnder({"test_size_filters=small", "test_size_filters=large"}),
+              ::testing::ElementsAre("//a:l"));
+  // An empty value is no filter.
+  EXPECT_THAT(*RunUnder({"test_size_filters=small", "test_size_filters="}),
+              ::testing::ElementsAre("//a:l", "//a:m", "//a:s"));
+}
+
+// An event that is not the stream's canonical command line, a command line
+// with no sections, a section that holds no options, and a tag that is no
+// string: each is read as what it is, without a filter.
+TEST(TestsRunInEvents, ReadsOnlyTheCanonicalCommandLineAndWhatItHolds) {
+  std::string other = Event(
+      R"({"id":{"structuredCommandLine":{"commandLineLabel":"original"}},)"
+      R"("structuredCommandLine":{"commandLineLabel":"original",)"
+      R"("sections":[{"sectionLabel":"command options","optionList":)"
+      R"({"option":[{"optionName":"test_size_filters",)"
+      R"("optionValue":"large"}]}}]}})");
+  std::string no_sections =
+      Event(R"({"id":{"structuredCommandLine":{}},"structuredCommandLine":)"
+            R"({"commandLineLabel":"tool"}})");
+  std::string odd_sections =
+      Event(R"({"id":{"structuredCommandLine":{}},"structuredCommandLine":)"
+            R"({"commandLineLabel":"canonical","sections":[7,)"
+            R"({"sectionLabel":"startup options"},{},)"
+            R"({"sectionLabel":"command options"},)"
+            R"({"sectionLabel":"command options","optionList":{"option":[5,)"
+            R"({"optionValue":"4"},{"optionName":"jobs","optionValue":"4"},)"
+            R"({"optionName":"test_size_filters"}]}}]}})");
+  std::string odd_tags =
+      Event(R"({"id":{"targetConfigured":{"label":"//a:odd"}},"configured":)"
+            R"({"testSize":"SMALL","tag":["fast",3]}})");
+  std::string no_list_of_sections =
+      Event(R"({"id":{"structuredCommandLine":{}},"structuredCommandLine":)"
+            R"({"commandLineLabel":"canonical"}})");
+  std::string no_body =
+      Event(R"({"id":{"structuredCommandLine":{}},"structuredCommandLine":3})");
+  absl::StatusOr<absl::btree_set<std::string>> tests =
+      TestsRunInEvents(absl::StrCat(
+          other, no_sections, no_body, no_list_of_sections, odd_sections,
+          TestOf("//a:s", "SMALL"), odd_tags, Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//a:odd", "//a:s"));
+  // Only a canonical line makes the filters known.
+  EXPECT_FALSE(
+      TestsRunInEvents(absl::StrCat(other, no_sections, no_body,
+                                    TestOf("//a:s", "SMALL"), Finished()))
+          .ok());
+}
+
+TEST(TestsRunInEvents, ASkippedTestIsLeftOutToo) {
+  absl::StatusOr<absl::btree_set<std::string>> tests = TestsRunInEvents(
+      absl::StrCat(CommandLine({}), TestOf("//a:s", "SMALL"),
+                   TestOf("//a:never", "SMALL"),
+                   Event(R"({"id":{"targetCompleted":{"label":"//a:never"}},)"
+                         R"("aborted":{"reason":"SKIPPED"}})"),
+                   Finished()));
+  ASSERT_TRUE(tests.ok()) << tests.status();
+  EXPECT_THAT(*tests, ::testing::ElementsAre("//a:s"));
+}
+
+TEST(TestsRunInEvents, FiltersItCannotJudgeAndMissingOnesAreAnError) {
+  EXPECT_FALSE(RunUnder({"test_lang_filters=cc"}).ok());
+  EXPECT_FALSE(RunUnder({"test_timeout_filters=short"}).ok());
+  // Both with an empty value are no filter.
+  EXPECT_TRUE(RunUnder({"test_lang_filters=", "test_timeout_filters="}).ok());
+  // No canonical command line: the filters are not known.
+  EXPECT_FALSE(
+      TestsRunInEvents(absl::StrCat(TestOf("//a:s", "SMALL"), Finished()))
+          .ok());
+  // Events that TestsInEvents refuses.
+  EXPECT_FALSE(
+      TestsRunInEvents(absl::StrCat(CommandLine({}), TestOf("//a:s", "SMALL")))
+          .ok());
+  EXPECT_FALSE(
+      TestsRunInEvents(absl::StrCat(CommandLine({}), Finished())).ok());
+}
+
+TEST(LostTests, AreTheTestsOfBaseThatTipLacks) {
+  EXPECT_THAT(LostTests({"//a:t", "//a:u", "//a:v"}, {"//a:u", "//a:w"}),
+              ::testing::ElementsAre("//a:t", "//a:v"));
+  EXPECT_THAT(LostTests({"//a:t"}, {"//a:t", "//a:new"}), ::testing::IsEmpty());
+}
+
+TEST(WaivingLine, NamesTheWholeLabelAsAWord) {
+  std::vector<std::string> lines = {"nothing here",
+                                    "nfs_test_btrfs runs as nfs_test_btrfs_uml",
+                                    "//test/qemu:nfs_test runs under UML now"};
+  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test", lines), 2u);
+  // A bare target name waives nothing: the tree has several of one name.
+  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs", lines), std::nullopt);
+  EXPECT_EQ(WaivingLine("//x:nfs_test", {"nfs_test, and more"}), std::nullopt);
+  // A longer label does not name its prefix, nor the other way round.
+  EXPECT_EQ(WaivingLine("//test/qemu:nfs", lines), std::nullopt);
+  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs_uml",
+                        {"//test/qemu:nfs_test_btrfs_uml is gone"}),
+            0u);
+  EXPECT_EQ(WaivingLine("//test/qemu:nfs_test_btrfs",
+                        {"//test/qemu:nfs_test_btrfs_uml is gone"}),
+            std::nullopt);
+  // Two tests of one name in two packages: a line names one of them.
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//b:u", {"//a:u is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//x:t", {}), std::nullopt);
+  // A name character beside the label makes it part of another name.
+  EXPECT_EQ(WaivingLine("//x:t", {"//x:t.cc", "//x:t/x", "//x:t-b", "//x:t+b",
+                                  "//x:t:b", "a//x:t"}),
+            std::nullopt);
+  EXPECT_EQ(WaivingLine("//x:t", {"(//x:t)", "//x:t."}), 0u);
+  EXPECT_EQ(WaivingLine("//x:t", {"//x:t."}), 0u);
+  // A full stop that ends a sentence is none; one inside a name is.
+  EXPECT_EQ(WaivingLine("//x:t", {"//x:t.cc", "so //x:t. Next"}), 1u);
+}
+
+TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {
+  EXPECT_EQ(FormatLostTests({"//a:t"}),
+            "1 test the gate runs at BASE no longer runs at TIP:\n  //a:t");
+  EXPECT_EQ(FormatLostTests({"//a:t", "//a:u"}),
+            "2 tests the gate runs at BASE no longer run at TIP:\n  //a:t\n"
+            "  //a:u");
+  std::vector<std::string> many = {"//a:t0", "//a:t1", "//a:t2",  "//a:t3",
+                                   "//a:t4", "//a:t5", "//a:t6",  "//a:t7",
+                                   "//a:t8", "//a:t9", "//a:t10", "//a:t11"};
+  EXPECT_EQ(FormatLostTests(many),
+            "12 tests the gate runs at BASE no longer run at TIP:\n  //a:t0\n"
+            "  //a:t1\n  //a:t2\n  //a:t3\n  //a:t4\n  //a:t5\n  //a:t6\n"
+            "  //a:t7\n  //a:t8\n  //a:t9\n  //a:t10\n  //a:t11");
 }
 
 }  // namespace

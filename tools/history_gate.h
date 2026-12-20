@@ -132,6 +132,32 @@ std::vector<std::string> SlowTests(const std::vector<std::string> &outputs);
 absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
     std::string_view events);
 
+// The tests `bazel test` would run, from the events of its `--nobuild`
+// listing: TestsInEvents less those the filters leave out, which the events do
+// not tell. The filters are read from the canonical command line (rc files
+// expanded) and applied as Bazel 9.2.0 does (TestSizeFilterConverter;
+// TargetUtils.tagFilter over TestTargetUtils.sortTagsBySense). An error as
+// TestsInEvents has them, and for no canonical command line, a size filter
+// that leaves no size, a lang or timeout filter, or a tag filter naming a
+// size, timeout, flaky or local value (Bazel counts those among the tags; the
+// events do not list them).
+absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
+    std::string_view events);
+
+// The tests of `base` that `tip` lacks, in order.
+std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
+                                   const absl::btree_set<std::string> &tip);
+
+// The index of the first of `lines` that names `label`: its whole text
+// (`//pkg:name`), as a word, not part of a longer name. A bare target name
+// names nothing: the tree has several tests of one name in different packages.
+std::optional<size_t> WaivingLine(std::string_view label,
+                                  const std::vector<std::string> &lines);
+
+// `N tests the gate runs at BASE no longer run at TIP:` and each label on a
+// line of its own, all of them: a deleted package names every test.
+std::string FormatLostTests(const std::vector<std::string> &lost);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_HISTORY_GATE_H_

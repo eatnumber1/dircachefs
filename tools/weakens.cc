@@ -34,6 +34,7 @@
 #include "tools/command_runner.h"
 #include "tools/weakens_build.h"
 #include "tools/weakens_input_keys.h"
+#include "tools/weakens_lines.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
 
@@ -3036,26 +3037,8 @@ bool HasLineStarting(std::string_view message, std::string_view prefix) {
 }  // namespace
 
 std::optional<std::string> WeakensWaiver(std::string_view message) {
-  message = absl::StripTrailingAsciiWhitespace(message);
-  std::vector<std::string_view> lines;
-  for (std::string_view line : absl::StrSplit(message, '\n')) {
-    lines.push_back(line);
-  }
-  // The last non-empty line, and the start of the paragraph that holds it.
-  size_t last = lines.size();
-  while (last > 0 && absl::StripAsciiWhitespace(lines[last - 1]).empty()) {
-    --last;
-  }
-  if (last == 0) return std::nullopt;
-  size_t first = last;
-  while (first > 0 && !absl::StripAsciiWhitespace(lines[first - 1]).empty()) {
-    --first;
-  }
-  for (size_t at = first; at < last; ++at) {
-    std::string_view line = lines[at];
-    if (!absl::ConsumePrefix(&line, "Weakens:")) continue;
-    line = absl::StripAsciiWhitespace(line);
-    if (!line.empty()) return std::string(line);
+  for (const WeakensLine &line : WeakensLinesOf(message)) {
+    if (!line.first.empty()) return line.first;
   }
   return std::nullopt;
 }

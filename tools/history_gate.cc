@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -547,14 +548,30 @@ std::vector<std::string> SlowTests(const std::vector<std::string> &outputs) {
 
 namespace {
 
+// A test configured in the events: its size and tags, which the filters of
+// the command read.
+struct ListedTest {
+  std::string size;  // lower case, as `test_size_filters` names it
+  std::vector<std::string> tags;
+};
+
 // What the events read so far hold.
 struct EventsRead {
-  absl::btree_set<std::string> tests;
+  absl::btree_map<std::string, ListedTest> tests;
   absl::btree_set<std::string> skipped;
   bool finished = false;
   // The event that Bazel marks `lastMessage`, which says the stream is whole.
   bool last = false;
+  // The canonical command line was read, with the value of each filter
+  // option in it (the last of its occurrences).
+  bool command_line = false;
+  absl::btree_map<std::string, std::string> filters;
 };
+
+// The options of a command line that filter the tests.
+constexpr std::string_view kFilterOptions[] = {
+    "test_size_filters", "test_tag_filters", "test_lang_filters",
+    "test_timeout_filters"};
 
 // Whether `event` is marked `lastMessage` (the stream's own marker that
 // nothing follows).
@@ -563,8 +580,63 @@ bool IsLastMessage(const simdjson::dom::object &event) {
   return event["lastMessage"].get(last) == simdjson::SUCCESS && last;
 }
 
+// Notes the option `element` if it names a filter of tests.
+void ReadFilterOption(const simdjson::dom::element &element, EventsRead &read) {
+  simdjson::dom::object option;
+  std::string_view name;
+  std::string_view value;
+  if (element.get(option) == simdjson::SUCCESS &&
+      option["optionName"].get(name) == simdjson::SUCCESS &&
+      option["optionValue"].get(value) == simdjson::SUCCESS &&
+      absl::c_linear_search(kFilterOptions, name)) {
+    read.filters[std::string(name)] = std::string(value);
+  }
+}
+
+// Reads the filters of the canonical command line of the stream: the options
+// of its `command options` section named as filters of tests.
+void ReadCommandLine(const simdjson::dom::object &line, EventsRead &read) {
+  std::string_view label;
+  simdjson::dom::array sections;
+  if (line["commandLineLabel"].get(label) != simdjson::SUCCESS ||
+      label != "canonical" ||
+      line["sections"].get(sections) != simdjson::SUCCESS) {
+    return;
+  }
+  read.command_line = true;
+  for (const simdjson::dom::element &element : sections) {
+    simdjson::dom::object section;
+    std::string_view name;
+    simdjson::dom::array options;
+    if (element.get(section) != simdjson::SUCCESS ||
+        section["sectionLabel"].get(name) != simdjson::SUCCESS ||
+        name != "command options" ||
+        section["optionList"]["option"].get(options) != simdjson::SUCCESS) {
+      continue;
+    }
+    for (const simdjson::dom::element &option : options) {
+      ReadFilterOption(option, read);
+    }
+  }
+}
+
+// A target configured with a test size: the test, with its size and tags.
+void ReadConfigured(const simdjson::dom::object &body, std::string_view label,
+                    EventsRead &read) {
+  std::string_view size;
+  if (body["testSize"].get(size) != simdjson::SUCCESS) return;
+  ListedTest &test = read.tests[std::string(label)];
+  test.size = absl::AsciiStrToLower(size);
+  simdjson::dom::array tags;
+  if (body["tag"].get(tags) != simdjson::SUCCESS) return;
+  for (const simdjson::dom::element &element : tags) {
+    std::string_view tag;
+    if (element.get(tag) == simdjson::SUCCESS) test.tags.emplace_back(tag);
+  }
+}
+
 // Reads one event: a target configured with a test size, a target skipped,
-// the end of the build.
+// the end of the build, the command line.
 absl::Status ReadEvent(simdjson::dom::parser &parser, std::string_view line,
                        size_t line_number, EventsRead &read) {
   simdjson::dom::object event;
@@ -581,9 +653,12 @@ absl::Status ReadEvent(simdjson::dom::parser &parser, std::string_view line,
   if (kind == "buildFinished") read.finished = true;
   if (IsLastMessage(event)) read.last = true;
   if (kind == "targetConfigured" &&
-      event["configured"].get(body) == simdjson::SUCCESS &&
-      body["testSize"].error() == simdjson::SUCCESS) {
-    read.tests.emplace(label);
+      event["configured"].get(body) == simdjson::SUCCESS) {
+    ReadConfigured(body, label, read);
+  }
+  if (kind == "structuredCommandLine" &&
+      event["structuredCommandLine"].get(body) == simdjson::SUCCESS) {
+    ReadCommandLine(body, read);
   }
   std::string_view reason;
   if (kind == "targetCompleted" &&
@@ -594,10 +669,9 @@ absl::Status ReadEvent(simdjson::dom::parser &parser, std::string_view line,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
-    std::string_view events) {
+// The events read whole: an error unless the stream is whole and configured a
+// test; the skipped tests are out of `tests`.
+absl::StatusOr<EventsRead> ReadEvents(std::string_view events) {
   EventsRead read;
   simdjson::dom::parser parser;
   size_t line_number = 0;
@@ -619,7 +693,186 @@ absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
     return absl::InvalidArgumentError("the build events list no test");
   }
   for (const std::string &label : read.skipped) read.tests.erase(label);
-  return std::move(read.tests);
+  return read;
+}
+
+// Whether the tags of a test pass `test_tag_filters`, as Bazel's tagFilter
+// (TargetUtils) decides it with sortTagsBySense (TestTargetUtils) at 9.2.0: a
+// `-tag` is excluded, a `+tag` is required (the `+` is syntax), and so is a
+// bare `tag` but `manual`, which is no filter; a test passes if it has none of
+// the excluded tags and, when any is required, at least one of them.
+bool PassesTagFilter(std::string_view filter,
+                     const std::vector<std::string> &tags) {
+  if (filter.empty()) return true;
+  bool any_required = false;
+  bool has_required = false;
+  // The entries are kept as Bazel's comma-separated list keeps them, the
+  // empty ones too: `,-slow` requires the tag "".
+  for (std::string_view entry : absl::StrSplit(filter, ',')) {
+    bool excluded = absl::ConsumePrefix(&entry, "-");
+    bool plus = !excluded && absl::ConsumePrefix(&entry, "+");
+    if (!excluded && !plus && entry == "manual") continue;
+    bool present = absl::c_linear_search(tags, entry);
+    if (excluded && present) return false;
+    if (!excluded) {
+      any_required = true;
+      has_required = has_required || present;
+    }
+  }
+  return !any_required || has_required;
+}
+
+// Whether `test_tag_filters` names a value that Bazel's tag filter finds among
+// the tags of a test rule (Rule.getRuleTags adds the values of its size,
+// timeout, flaky and local attributes), which the events do not list: the first
+// such entry as written, or none.
+std::string_view AttributeTag(std::string_view filter) {
+  constexpr std::string_view kAttributes[] = {
+      "small", "medium",  "large", "enormous", "short", "moderate",
+      "long",  "eternal", "flaky", "noflaky",  "local", "nolocal"};
+  for (std::string_view entry : absl::StrSplit(filter, ',')) {
+    std::string_view value = entry;
+    if (!absl::ConsumePrefix(&value, "-")) absl::ConsumePrefix(&value, "+");
+    if (absl::c_linear_search(kAttributes, value)) return entry;
+  }
+  return "";
+}
+
+// The sizes `test_size_filters` lets through, as Bazel's
+// TestSizeFilterConverter (an EnumFilterConverter, lib/packages, at 9.2.0)
+// reads it: names without regard to case, `-size` excluded, only exclusions
+// meaning every other size; an empty value is no filter (an empty set), and an
+// unknown name, an empty entry or a list that leaves no size is an error of
+// the command.
+absl::StatusOr<absl::btree_set<std::string>> SizesOf(std::string_view filter) {
+  absl::btree_set<std::string> sizes;
+  if (filter.empty()) return sizes;
+  constexpr std::string_view kSizes[] = {"small", "medium", "large",
+                                         "enormous"};
+  absl::btree_set<std::string> excluded;
+  for (std::string_view entry : absl::StrSplit(filter, ',')) {
+    bool minus = absl::ConsumePrefix(&entry, "-");
+    std::string size = absl::AsciiStrToLower(entry);
+    if (!absl::c_linear_search(kSizes, size)) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("the test size filter '", filter, "' names no size"));
+    }
+    (minus ? excluded : sizes).insert(size);
+  }
+  if (sizes.empty()) sizes.insert(std::begin(kSizes), std::end(kSizes));
+  for (const std::string &size : excluded) sizes.erase(size);
+  if (sizes.empty()) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "the test size filter '", filter, "' cannot match any test"));
+  }
+  return sizes;
+}
+
+// The value of the filter option `name`, empty if it has none.
+std::string_view FilterOf(const EventsRead &read, std::string_view name) {
+  auto found = read.filters.find(name);
+  return found == read.filters.end() ? std::string_view() : found->second;
+}
+
+}  // namespace
+
+absl::StatusOr<absl::btree_set<std::string>> TestsInEvents(
+    std::string_view events) {
+  absl::StatusOr<EventsRead> read = ReadEvents(events);
+  if (!read.ok()) return read.status();
+  absl::btree_set<std::string> tests;
+  for (const auto &[label, test] : read->tests) tests.insert(label);
+  return tests;
+}
+
+absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
+    std::string_view events) {
+  absl::StatusOr<EventsRead> read = ReadEvents(events);
+  if (!read.ok()) return read.status();
+  if (!read->command_line) {
+    return absl::InvalidArgumentError(
+        "the build events have no canonical command line, so the filters of "
+        "the tests are not known");
+  }
+  for (std::string_view name : {"test_lang_filters", "test_timeout_filters"}) {
+    if (!FilterOf(*read, name).empty()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat(name,
+                       " is set: the gate does not judge which tests it "
+                       "leaves out"));
+    }
+  }
+  std::string_view attribute =
+      AttributeTag(FilterOf(*read, "test_tag_filters"));
+  if (!attribute.empty()) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "test_tag_filters names '", attribute,
+        "', a value of a test's attributes that the events do not list: the "
+        "gate does not judge which tests it leaves out"));
+  }
+  absl::StatusOr<absl::btree_set<std::string>> sizes =
+      SizesOf(FilterOf(*read, "test_size_filters"));
+  if (!sizes.ok()) return sizes.status();
+  absl::btree_set<std::string> run;
+  for (const auto &[label, test] : read->tests) {
+    if ((sizes->empty() || sizes->contains(test.size)) &&
+        PassesTagFilter(FilterOf(*read, "test_tag_filters"), test.tags)) {
+      run.insert(label);
+    }
+  }
+  return run;
+}
+
+std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
+                                   const absl::btree_set<std::string> &tip) {
+  std::vector<std::string> lost;
+  for (const std::string &label : base) {
+    if (!tip.contains(label)) lost.push_back(label);
+  }
+  return lost;
+}
+
+namespace {
+
+// Whether `c` can be part of a target name or label.
+bool InName(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
+         c == '.' || c == '/' || c == '-' || c == '+' || c == ':';
+}
+
+// Whether `line` holds `word` with no name character on either side; a full
+// stop that ends the sentence is none.
+bool HoldsWord(std::string_view line, std::string_view word) {
+  for (size_t at = line.find(word); at != std::string_view::npos;
+       at = line.find(word, at + 1)) {
+    bool before = at == 0 || !InName(line[at - 1]);
+    size_t end = at + word.size();
+    bool after =
+        end == line.size() || !InName(line[end]) ||
+        (line[end] == '.' &&
+         (end + 1 == line.size() ||
+          absl::ascii_isspace(static_cast<unsigned char>(line[end + 1]))));
+    if (before && after) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::optional<size_t> WaivingLine(std::string_view label,
+                                  const std::vector<std::string> &lines) {
+  for (size_t n = 0; n < lines.size(); ++n) {
+    if (HoldsWord(lines[n], label)) return n;
+  }
+  return std::nullopt;
+}
+
+std::string FormatLostTests(const std::vector<std::string> &lost) {
+  return absl::StrCat(lost.size(),
+                      lost.size() == 1
+                          ? " test the gate runs at BASE no longer runs"
+                          : " tests the gate runs at BASE no longer run",
+                      " at TIP:\n  ", absl::StrJoin(lost, "\n  "));
 }
 
 }  // namespace dcfs
