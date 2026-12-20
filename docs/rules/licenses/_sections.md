@@ -377,15 +377,22 @@ libicu72 72.1-3+deb12u1, libxml2 2.9.14+dfsg-1.3~deb12u6, liblzma5
 Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
 `trixie_guest`, `trixie_xfstests`; nothing uses them until S5 and S7). Their
 `.deb`s are the closure Bazel fetches for each set, listed in
-`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 159, 221
-distinct; 116 are also in the NFS rootfs's `debs.lock`, so 105 are new to
-this file, from 75 source packages). All 221 are in the SBOM
+`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 172, 232
+distinct; 120 are also in the NFS rootfs's `debs.lock`, so 112 are new to
+this file, from 81 source packages). All 232 are in the SBOM
 (`tools/sbom`). Read on 2026-12-15, not from the output base: from each
-source package's `debian/copyright` at the pinned version (75 files, 71 from
+source package's `debian/copyright` at the pinned version (81 files, 77 from
 `metadata.ftp-master.debian.org/changelogs`; brltty, libxcrypt, linux and
 patch from the pinned `.deb` itself, its sha256 checked against the lock,
 since the archive keeps no copy of that version). A source's file is the
-one its binary packages ship, so no binary of the 105 is read apart.
+one its binary packages ship, so no binary of the 112 is read apart.
+  The 13 `.deb`s that `trixie_xfstests` gained on 2026-12-19 (acct, dbench,
+  duperemove, fsverity and libfsverity0, libpopt0, sysvinit-utils, quota,
+  libldap2, libnl-genl-3-200, libsasl2-2, libsasl2-modules-db, libwrap0) add
+  six source packages, read the same way from the ftp-master copy of each
+  `debian/copyright` (acct 6.6.4-8, dbench 4.0-2.1, duperemove 0.11.2-3,
+  fsverity-utils 1.6-1.2, popt 1.19+dfsg-2, sysvinit 3.14-4); the other
+  source packages are in the NFS rootfs's audit.
 
 - **No AGPL, no non-free, no unclear licence.** "noncommercially" in
   libunistring's file belongs to a permissive licence text ("commercially or
@@ -399,7 +406,11 @@ one its binary packages ship, so no binary of the 105 is read apart.
   gzip, make-dfsg, patch, sed (GPL-3+), flex (the FLEX licence), m4 (GPL-3+),
   binutils (GPL-3 with the LGPL parts), elfutils (GPL-3+, LGPL-3+ or
   GPL-2+), busybox (GPL-2), numactl (GPL-2; libnuma LGPL-2.1), fio (GPL-2),
-  psmisc (GPL-2+), util-linux (GPL-2+), acl (GPL-2+), file (BSD-2-Clause
+  psmisc (GPL-2+), util-linux (GPL-2+), acl (GPL-2+), acct (GPL-3, its
+  Debian file; the source says version 2 or later), dbench (GPL-2+), duperemove
+  (GPL-2, GPL-2+ and BSD-2-Clause paragraphs), sysvinit (GPL-2+, with LGPL-2.1+
+  and GPL-3 files; only `sysvinit-utils`, which acct's init script names, is
+  fetched), file (BSD-2-Clause
   alike), perl (GPL-1+ or Artistic).
 - **Libraries (LGPL or permissive; used by the programs above):** glibc
   (LGPL-2.1+), libaio, kmod, libexecs, libusb-1.0, alsa-lib, libnbd,
@@ -414,7 +425,9 @@ one its binary packages ship, so no binary of the 105 is read apart.
   (BSL-1.0), fmtlib (MIT-like with an embedded exception), capstone,
   pcsc-lite, p11-kit, pmdk (BSD-3-clause; one CDDL paragraph), libjpeg-turbo
   (IJG, BSD-3-clause, zlib), libpng1.6, pixman (MIT), jansson and json-c
-  (MIT), liburing (MIT; LGPL-2.1+ or MIT), libzstd and zlib as above.
+  (MIT), liburing (MIT; LGPL-2.1+ or MIT), fsverity-utils (MIT; `fsverity` and
+  libfsverity0), popt (Expat; libpopt0, which dbench links), libzstd and zlib
+  as above.
   libnfs and cryptsetup (GPL-2+ with an OpenSSL exception) carry GPL
   paragraphs for tools; the libraries are LGPL.
 - **MPL-2.0:** nss and nspr (the Mozilla crypto and runtime libraries QEMU's
