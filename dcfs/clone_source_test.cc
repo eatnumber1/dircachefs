@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
@@ -48,6 +49,12 @@ struct Fault {
 };
 Fault g_fault;
 
+// While `g_recording`, the paths BackingOpenat is given and how many times
+// BackingMount is called: what CloneSource calls the backing filesystem's.
+bool g_recording = false;
+std::vector<std::string> g_backing_opens;
+int g_backing_mounts = 0;
+
 // Whether this call of `call` is the one to fail.
 bool FailsNow(std::string_view call) {
   if (g_fault.call != call) return false;
@@ -76,6 +83,7 @@ WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
     "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
+  if (g_recording) g_backing_opens.emplace_back(path);
   if (FailsNow("openat")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
@@ -229,6 +237,7 @@ WrapMount(const void *source, std::string_view target, const void *fstype, uint6
     "viewIcNS2_11char_traitsIcEEEES1_mPKv");
 absl::Status WrapMount(const void *source, std::string_view target,
                        const void *fstype, uint64_t flags, const void *data) {
+  if (g_recording) ++g_backing_mounts;
   if (FailsNow("mount")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
@@ -263,6 +272,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::ElementsAre;
 
 // What a child reports by its exit status.
 constexpr int kAsExpected = 0;
@@ -372,6 +382,27 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
     ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOkAndHolds(child));
     EXPECT_EQ(status, kAsExpected << kExitStatusShift);
   }
+}
+
+// The calls CloneSource makes on the backing filesystem are the opens of
+// SOURCE (where its /proc link says it is) and of the clone's root, and no
+// mount: its /proc, namespace, root and propagation calls are the process's
+// own (docs/style.md 1.6b), which a trace of the backing, a budget of its
+// calls and a fault sweep of it must not see.
+TEST(CloneSourceTest, TheBackingSeesOnlySourceAndItsClone) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       BackingOpenat(DirFd::Cwd(), ::testing::TempDir(),
+                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string source_path,
+                       syscalls::readlink(ProcFdPath(source)));
+  g_backing_opens.clear();
+  g_backing_mounts = 0;
+  g_recording = true;
+  absl::StatusOr<FileDescriptor> clone = CloneSource(source);
+  g_recording = false;
+  ASSERT_THAT(clone, IsOk());
+  EXPECT_THAT(g_backing_opens, ElementsAre(source_path, "."));
+  EXPECT_EQ(g_backing_mounts, 0);
 }
 
 }  // namespace
