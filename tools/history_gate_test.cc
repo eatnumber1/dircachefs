@@ -3827,9 +3827,9 @@ class RunSetTest : public HistoryGateTest {
   std::string Refusal(std::string_view lost) {
     return absl::StrCat(
         "history gate: REFUSED: ", base_, "..", Rev("HEAD"), ": ", lost,
-        "; fix: keep it running, or name its label (//pkg:name) and say what "
-        "stopped running and what runs instead in a `Weakens: WHAT` line in "
-        "the final paragraph of a commit of the range");
+        "; fix: keep it running, or name its label in a `Weakens:` line of the "
+        "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
+        "what stopped running and what runs instead`");
   }
 
   // The listings of a range in two parts: the remote and the local one, at
@@ -3979,6 +3979,13 @@ TEST_F(RunSetTest, AWeakensLineThatNamesTheLabelLetsItPassAndSaysSo) {
               HasSubstr(absl::StrCat("history gate: run set: //a:u waived by ",
                                      ShortId(Rev("HEAD")),
                                      ": Weakens: //a:u runs as //a:v now")));
+}
+
+TEST_F(RunSetTest, TheDocumentedFormWithAColonAfterTheLabelWaives) {
+  Put("run_set.txt", "//a:t\n");
+  Commit("drop u",
+         absl::StrCat("Weakens: //a:u: runs as //a:v now\n", kNoCoAuthor));
+  Passes();
 }
 
 TEST_F(RunSetTest, ABareTargetNameWaivesNothing) {

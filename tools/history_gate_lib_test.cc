@@ -707,6 +707,43 @@ TEST(WaivingLine, NamesTheWholeLabelAsAWord) {
   EXPECT_EQ(WaivingLine("//x:t", {"//x:t.cc", "so //x:t. Next"}), 1u);
 }
 
+// What may follow a whole label for it to count as named: a label has one
+// colon, so one after it is punctuation, as are the others below; a name
+// character, `.x`, `-x` and `/x` continue it.
+TEST(WaivingLine, AWholeLabelFollowedByPunctuationIsNamed) {
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u: it is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"it is gone //a:u:"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u, it is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u; it is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"(//a:u) is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"[//a:u] is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"\"//a:u\" is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"'//a:u' is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"`//a:u` is gone"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u. Next"}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u."}), 0u);
+  EXPECT_EQ(WaivingLine("//a:u", {"it is gone: //a:u"}), 0u);
+}
+
+TEST(WaivingLine, AWholeLabelContinuedByANameCharacterIsNotNamed) {
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u2 is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u_x is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u.x is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u.sh is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u-x is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u/x is gone"}), std::nullopt);
+  // A colon ends a label only before a space or the end of the line.
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u:b is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u::"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u:/x is gone"}), std::nullopt);
+  // What precedes it stays strict: the tail of a longer label is no label.
+  EXPECT_EQ(WaivingLine("//a:u", {"x//a:u is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"///a:u is gone"}), std::nullopt);
+  // Two tests of one name in two packages, and the longer name.
+  EXPECT_EQ(WaivingLine("//b:u", {"//a:u: is gone"}), std::nullopt);
+  EXPECT_EQ(WaivingLine("//a:u", {"//a:u2: is gone"}), std::nullopt);
+}
+
 TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {
   EXPECT_EQ(FormatLostTests({"//a:t"}),
             "1 test the gate runs at BASE no longer runs at TIP:\n  //a:t");

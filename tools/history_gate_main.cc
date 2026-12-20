@@ -2468,9 +2468,9 @@ bool Gate::RunSetStage() {
   if (!unwaived.empty()) {
     refusals_.push_back(absl::StrCat(
         base_, "..", tip_, ": ", dcfs::FormatLostTests(unwaived),
-        "; fix: keep it running, or name its label (//pkg:name) and say what "
-        "stopped running and what runs instead in a `Weakens: WHAT` line in "
-        "the final paragraph of a commit of the range"));
+        "; fix: keep it running, or name its label in a `Weakens:` line of the "
+        "final paragraph of a commit of the range, e.g. `Weakens: //pkg:name: "
+        "what stopped running and what runs instead`"));
   }
   return true;
 }

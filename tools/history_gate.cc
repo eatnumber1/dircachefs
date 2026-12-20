@@ -847,11 +847,15 @@ bool HoldsWord(std::string_view line, std::string_view word) {
        at = line.find(word, at + 1)) {
     bool before = at == 0 || !InName(line[at - 1]);
     size_t end = at + word.size();
-    bool after =
-        end == line.size() || !InName(line[end]) ||
-        (line[end] == '.' &&
-         (end + 1 == line.size() ||
-          absl::ascii_isspace(static_cast<unsigned char>(line[end + 1]))));
+    // A label has one colon, so one after it ends it only before a space or
+    // the end of the line (`//a:u: why`), and a full stop only so.
+    auto ends_sentence = [&](char c) {
+      return line[end] == c &&
+             (end + 1 == line.size() ||
+              absl::ascii_isspace(static_cast<unsigned char>(line[end + 1])));
+    };
+    bool after = end == line.size() || !InName(line[end]) ||
+                 ends_sentence(':') || ends_sentence('.');
     if (before && after) return true;
   }
   return false;
