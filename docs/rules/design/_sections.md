@@ -3230,7 +3230,17 @@ fork):
 
 `SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (libfuse's
 handlers), as do an external unmount and a failed fsync of the cache's
-WAL. Then, in order (`RunDaemon`):
+WAL. While the loop runs (`SessionLoop::Run`) the three signals are
+blocked on its thread, as on every other, and read from a signalfd that
+its every poll watches; libfuse's handlers serve only the start (a signal
+ends the wait for an earlier daemon's lock) and the time after the loop.
+A signal during a request interrupts none of its syscalls: the request is
+answered, and the next poll reports the signal. The loop then reads no
+further request, even one that poll reported with it; a request already
+read ahead at an interruption point has left the kernel, so it is answered
+first. The requests still queued in the kernel stay unread: ending the
+connection (step 1) fails them (`ECONNABORTED`, fs/fuse/dev.c:
+fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
 
 1. end the FUSE connection, so that no request can come any more (a
    caller of the mount that needs the daemon gets `ENOTCONN`; what the

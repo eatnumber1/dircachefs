@@ -277,16 +277,19 @@ int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 // a request.
 int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
   if (timeout < 0 && dcfs::g_signalled_session != nullptr &&
-      dcfs::g_waits_before_term > 0 && --dcfs::g_waits_before_term == 0) {
-    [[gnu::section("dcfs_wrappers"),
-      gnu::used]] static constinit dcfs::WrapperCalls
-        calls asm(
-            "__dcfs_wrapper_calls_"
-            "poll"){dcfs::WrapperScope::kScenario, ""};
-    calls.Fired();
-    if (dcfs::TermBeforeWaitLosesIt()) {
-      errno = EINTR;
-      return -1;
+      dcfs::g_waits_before_term > 0) {
+    dcfs::g_waits_before_term -= 1;
+    if (dcfs::g_waits_before_term == 0) {
+      [[gnu::section("dcfs_wrappers"),
+        gnu::used]] static constinit dcfs::WrapperCalls
+          calls asm(
+              "__dcfs_wrapper_calls_"
+              "poll"){dcfs::WrapperScope::kScenario, ""};
+      calls.Fired();
+      if (dcfs::TermBeforeWaitLosesIt()) {
+        errno = EINTR;
+        return -1;
+      }
     }
   }
   return __real_poll(fds, nfds, timeout);
@@ -578,11 +581,11 @@ TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
   }
 
   Script script;
-  EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
-                      {.handle_signals = true,
-                       .term_before_wait = 1,
-                       .idle_device = true}),
-              IsOk());
+  EXPECT_THAT(
+      RunLoop(
+          script, /*set_callback=*/true,
+          {.handle_signals = true, .term_before_wait = 1, .idle_device = true}),
+      IsOk());
   EXPECT_EQ(g_waits_before_term, 0) << "no wait without a timeout";
   EXPECT_EQ(g_lost_wakeups, 0)
       << "the session exited before the wait: it would have slept";

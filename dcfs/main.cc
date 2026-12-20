@@ -722,6 +722,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   }
   fs.set_session(session);
 
+  // The handlers serve the start and the shutdown: a signal ends the wait
+  // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
+  // the handler has run: libfuse sets no SA_RESTART), and one that comes
+  // after the loop is merely marked. While the loop runs, the signals are
+  // blocked and read from its signalfd instead (SessionLoop::Run).
   if (fuse_set_signal_handlers(session) != 0) {
     fuse_session_destroy(session);
     return InternalErrorBuilder() << "fuse_set_signal_handlers failed";

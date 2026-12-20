@@ -4,6 +4,7 @@
 // others of.
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
+#include <fcntl.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
@@ -104,6 +105,54 @@ TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
   EXPECT_EQ(info.ssi_signo, static_cast<uint32_t>(SIGUSR1));
   EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask(-1, mask)), EINVAL);
   EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, mask), IsOk());
+}
+
+// pthread_sigmask_old changes the mask as pthread_sigmask does and returns
+// the one it replaced; a `how` the kernel does not know is EINVAL.
+TEST(SyscallsWrapperTest, PthreadSigmaskOldReturnsTheReplacedMask) {
+  sigset_t usr1;
+  sigemptyset(&usr1);
+  sigaddset(&usr1, SIGUSR1);
+  ASSERT_OK_AND_ASSIGN(sigset_t before,
+                       syscalls::pthread_sigmask_old(SIG_BLOCK, usr1));
+  absl::Cleanup restore = [&before] {
+    syscalls::pthread_sigmask(SIG_SETMASK, before).IgnoreError();
+  };
+  EXPECT_EQ(sigismember(&before, SIGUSR1), 0);
+  ASSERT_OK_AND_ASSIGN(sigset_t blocked,
+                       syscalls::pthread_sigmask_old(SIG_SETMASK, before));
+  EXPECT_EQ(sigismember(&blocked, SIGUSR1), 1);
+  EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask_old(-1, usr1).status()),
+            EINVAL);
+}
+
+// signalfd_read takes one pending signal and returns its number; a
+// descriptor that is not readable fails with read's errno, and one that is
+// not a signalfd, whose read returns another size, is an error too.
+TEST(SyscallsWrapperTest, SignalfdReadTakesOnePendingSignal) {
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR2);
+  ASSERT_OK_AND_ASSIGN(sigset_t before,
+                       syscalls::pthread_sigmask_old(SIG_BLOCK, mask));
+  FileDescriptor fd;
+  // As in SignalfdReadsABlockedSignal: never unblocked while pending.
+  absl::Cleanup restore = [&] {
+    if (fd.valid() && syscalls::poll(fd, POLLIN, 0).value_or(0) == POLLIN) {
+      syscalls::signalfd_read(fd).IgnoreError();
+    }
+    syscalls::pthread_sigmask(SIG_SETMASK, before).IgnoreError();
+  };
+  ASSERT_OK_AND_ASSIGN(fd, syscalls::signalfd(mask));
+  ASSERT_THAT(syscalls::kill(syscalls::getpid(), SIGUSR2), IsOk());
+  EXPECT_THAT(syscalls::signalfd_read(fd), IsOkAndHolds(SIGUSR2));
+  EXPECT_THAT(syscalls::poll(fd, POLLIN, 0), IsOkAndHolds(0));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor write_only,
+                       BackingOpenat(DirFd::Cwd(), "/dev/null", O_WRONLY));
+  EXPECT_EQ(StatusToErrno(syscalls::signalfd_read(write_only).status()), EBADF);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor counter, syscalls::eventfd(1));
+  EXPECT_FALSE(syscalls::signalfd_read(counter).ok());
 }
 
 // No descriptor number is free under a limit of 0, so the kernel refuses with

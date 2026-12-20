@@ -24,6 +24,9 @@
 // finds a request's own. No thread, no wakeup while idle: draining happens
 // only inside a request.
 
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
+#include <bits/types/sigset_t.h>
+
 #include <cstdint>
 #include <deque>
 #include <utility>
@@ -54,13 +57,14 @@ class SessionLoop final : public Interrupts, public KernelCache {
   SessionLoop &operator=(SessionLoop &&) = delete;
 
   // fuse_session_loop: serves requests until the session exits or the
-  // device is gone (OK), or until something stops it: a refused FUSE_INIT
-  // (an EPROTO status, what libfuse's private se->error says then), a
-  // failed read of the device (its errno), a failed end check
-  // (SetEndCheck: its status). It first makes the session's
-  // descriptor non-blocking, for good (failing with fcntl's errno), so that
-  // no read of the device sleeps: the loop waits for a message only in poll
-  // (session_loop.cc, SetNonBlocking).
+  // device is gone (OK), or until a refused FUSE_INIT (EPROTO), a failed
+  // read of the device (its errno) or a failed end check (its status). The
+  // device is made non-blocking first (fcntl's errno), so the loop waits only
+  // in poll. SIGHUP, SIGINT and SIGTERM are blocked on this thread while Run
+  // runs and read from a signalfd its every poll watches: one ends the loop
+  // before any further request is read; a request read ahead is answered
+  // first (docs/design.md, "Shutdown"). Other threads must block them
+  // (syscalls::pthread_create's do). The mask is restored at return.
   absl::Status Run();
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
@@ -133,11 +137,20 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // Serves each valid one of extras_ readable now, waiting for none: what Run
   // does before a request read ahead (queued_), which no poll reports.
   absl::Status ServeReadyExtras();
-  // Both: a poll(2) of /dev/fuse (if `with_device`) and the valid extras
-  // for up to `timeout`, then each readable extra served: whether /dev/fuse
-  // is readable now (false after a signal, which Run looks at first).
+  // Both: a poll(2) of /dev/fuse (if `with_device`), the valid extras and
+  // signals_ for up to `timeout`, then each readable extra served: whether
+  // /dev/fuse is readable now (false after a signal: a termination signal
+  // has exited the session, which Run looks at first).
   absl::StatusOr<bool> PollAndServeExtras(bool with_device,
                                           absl::Duration timeout);
+  // Reads the pending termination signals from signals_ and exits the
+  // session, as libfuse's handler of them does.
+  void TakeTerminationSignals();
+  // The calling thread's signal mask before Run blocked the termination
+  // signals, which Run restores.
+  sigset_t mask_before_run_{};
+  // A signalfd of the termination signals, while Run runs.
+  FileDescriptor signals_;
   // The requests being served, innermost last (one at a time in the
   // blocking loop; Begin and End pair like a stack).
   std::vector<fuse_req *> serving_;

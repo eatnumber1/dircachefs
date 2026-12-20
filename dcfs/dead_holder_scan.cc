@@ -25,8 +25,9 @@ absl::StatusOr<std::unique_ptr<DeadHolderScan>> DeadHolderScan::Create(
   // The constructor is private.
   std::unique_ptr<DeadHolderScan> scan(new DeadHolderScan(mounts, proc, done));
   scan->body_ = [raw = scan.get()] { raw->Serve(); };
-  // With every signal blocked: the daemon's SIGTERM interrupts the serving
-  // thread's poll (SessionLoop::WaitForRequest).
+  // With every signal blocked: the daemon's SIGTERM must stay pending for
+  // the serving thread's signalfd (SessionLoop::Run), never run libfuse's
+  // handler here.
   ASSIGN_OR_RETURN(scan->thread_, syscalls::pthread_create(scan->body_),
                    _ << "starting the thread that looks for a dead dcfs "
                         "mount's writable opens");

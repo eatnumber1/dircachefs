@@ -451,10 +451,29 @@ absl::Status pthread_sigmask(int how, const sigset_t &set) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<sigset_t> pthread_sigmask_old(int how, const sigset_t &set) {
+  sigset_t old;
+  int rc = ::pthread_sigmask(how, &set, &old);
+  if (rc != 0) {
+    return ErrnoToStatus(rc, absl::StrCat("pthread_sigmask(", how, ")"));
+  }
+  return old;
+}
+
 absl::StatusOr<FileDescriptor> signalfd(const sigset_t &mask) {
   int fd = ::signalfd(-1, &mask, SFD_CLOEXEC);
   if (fd == -1) return ErrnoToStatus(errno, "signalfd");
   return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<int> signalfd_read(const FileDescriptor &fd) {
+  struct signalfd_siginfo info = {};
+  ssize_t n = ::read(FdAccess::Get(fd), &info, sizeof(info));
+  if (n == -1) return ErrnoToStatus(errno, "signalfd read");
+  // A signalfd reads whole structures only (fs/signalfd.c:signalfd_read,
+  // which fails a buffer smaller than one with EINVAL).
+  RET_CHECK_EQ(n, static_cast<ssize_t>(sizeof(info)));
+  return static_cast<int>(info.ssi_signo);
 }
 
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved) {
