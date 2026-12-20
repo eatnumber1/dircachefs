@@ -15,6 +15,9 @@ exports_files([
     "0001-um-stub-static-stack.patch",
     "0002-um-seeded-random.patch",
     "0003-um-no-exec-shield-gap.patch",
+    "0004-um-ext-time-by-events.patch",
+    "0005-um-ext-exact-clock.patch",
+    "0006-um-ext-no-switch-count-jiffies.patch",
     "linux.bzl",
     "required_options.txt",
 ])
@@ -30,10 +33,18 @@ uml_kernel(
         "uml/filesystems.config",
         "uml/needs.config",
     ],
+    # 0004: virtual time moves by events, not by reads of the clock, once
+    # init runs (F1638; test/qemu/README.md, "Disk request counts"). 0005:
+    # the clock source counts nanoseconds, so the coarse clock is the fine one
+    # rounded down to a tick. 0006: the scheduler's clock does not move by a
+    # count of kernel/user switches.
     patches = [
         "0001-um-stub-static-stack.patch",
         "0002-um-seeded-random.patch",
         "0003-um-no-exec-shield-gap.patch",
+        "0004-um-ext-time-by-events.patch",
+        "0005-um-ext-exact-clock.patch",
+        "0006-um-ext-no-switch-count-jiffies.patch",
     ],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],

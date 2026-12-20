@@ -884,10 +884,14 @@ qemu_cc_test(
     uml = True,
     deps = [
         ":time_travel_disk",
+        ":uml_start",
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
     ],
 )
@@ -9035,6 +9039,7 @@ cc_library(
         ":sysrq_dump",
         ":uml_console_lib",
         ":uml_mconsole_lib",
+        ":uml_start",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -9390,6 +9395,7 @@ cc_library(
         ":cut_boot",
         ":skip_check",
         ":uml_boot_marker",
+        ":uml_start",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
     ],
@@ -9905,6 +9911,26 @@ cc_library(
     hdrs = ["uml_boot_marker.h"],
 )
 
+# The virtual instant the UML guest's /init hands over at, and the refusals
+# of a boot past it and of a clock that moves on a read (F1638).
+cc_library(
+    name = "uml_start",
+    testonly = 1,
+    hdrs = ["uml_start.h"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "uml_start_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_start_test.cc"],
+    deps = [
+        ":uml_start",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "uml_verdict_test",
     size = "small",
@@ -9914,6 +9940,7 @@ cc_test(
     deps = [
         ":cut_boot",
         ":skip_check",
+        ":uml_start",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -10015,8 +10042,14 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":uml_boot_marker",
+        ":uml_start",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )

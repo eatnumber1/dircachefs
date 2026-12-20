@@ -130,14 +130,18 @@ http_archive(
 # the same tree's nfs4.1/server41tests/. GPL-2.0, test-only, never linked into
 # a dcfs binary (docs/rules/licenses/gpl-no-linking.md); see
 # third_party/pynfs/README.md for the pin, the licence reading and the map of
-# the suite's locking-group behaviour. The one patch (0001-no-rpc-timeout.patch)
-# takes the 4.0 client's 15 second socket timeout off.
+# the suite's locking-group behaviour. Patch 0001-no-rpc-timeout.patch
+# takes the 4.0 client's 15 second socket timeout off; 0002-unique-owners.patch
+# names its lock owners and verifier by a count, not the time.
 http_archive(
     name = "pynfs",
     build_file = "//third_party/pynfs:BUILD.pynfs",
     integrity = "sha256-DjpKAhA5ou36tIxCqvjpc+MtoG9m9FCL+gi81Kjj8Lg=",
     patch_args = ["-p1"],
-    patches = ["//third_party/pynfs:0001-no-rpc-timeout.patch"],
+    patches = [
+        "//third_party/pynfs:0001-no-rpc-timeout.patch",
+        "//third_party/pynfs:0002-unique-owners.patch",
+    ],
     strip_prefix = "pynfs-pynfs-0.5",
     url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
 )

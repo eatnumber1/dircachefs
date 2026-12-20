@@ -26,6 +26,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/skip_check.h"
+#include "test/qemu/uml_start.h"
 
 namespace dcfs {
 namespace {
@@ -868,6 +869,13 @@ TEST(UmlDiskTest, SizesAreNumbersWithAnOptionalUnit) {
   EXPECT_EQ(ParseUmlSize(""), std::nullopt);
   EXPECT_EQ(ParseUmlSize("M"), std::nullopt);
   EXPECT_EQ(ParseUmlSize("1.5G"), std::nullopt);
+}
+
+// The guest decides it is a time-travel=ext guest by the word the runner puts
+// first on the line (uml_guest.cc, StartAtFixedInstant): one constant.
+TEST(UmlExtTest, TheFirstKernelWordIsTheOneTheGuestLooksFor) {
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock"}).front(),
+              ::testing::StartsWith(kUmlTimeTravelExtWord));
 }
 
 // time-travel=ext: the words of the kernel's command line (row F1540). The

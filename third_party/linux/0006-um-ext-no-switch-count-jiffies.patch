@@ -1,0 +1,87 @@
+UML: in external time travel the scheduler's clock does not move by a count of kernel/user switches.
+
+Linux v6.18, arch/um/os-Linux/skas/process.c, userspace(): in INFCPU and
+EXTERNAL time travel every CONFIG_UML_MAX_USERSPACE_ITERATIONS (default
+10000) kernel/user switches (faults, system calls, signals) of one task add
+a jiffy to tt_extra_sched_jiffies, which sched_clock (arch/um/kernel/time.c)
+adds to jiffies; each tick pays one back. It exists so that a task that
+runs without being scheduled does not starve RCU and the OOM killer's
+bookkeeping of a clock that never moves. How many switches a task makes
+follows the layout and the sanitizer runtime of its binary (page faults
+most: ASan and UBSan), so under time-travel=ext the scheduler's clock, and
+with it the picks it makes between two events, followed a count of what the
+binary did, which is the property 0004 removes from the virtual clock
+itself (F1638). Measured with CONFIG_UML_MAX_USERSPACE_ITERATIONS=0: it
+moves every absolute row of cancel.expected and cancel_inventory.expected
+(the ASan and UBSan builds most), so it is a real input.
+
+In TT_MODE_EXTERNAL, from SYSTEM_RUNNING on, the count is not kept
+(tt_count_userspace_iterations in arch/um/kernel/time.c, declared in
+arch/um/include/shared/kern_util.h and called by the host side of the
+userspace loop: the boot's own, and INFCPU and basic modes, are as upstream,
+and so is the Kconfig default). What the jiffy bought stays where an event
+exists: a task that sleeps, waits for I/O or yields reaches an event, and
+time moves there.
+
+What it did buy, and no longer does (accepted limits; the dump of a hung
+guest names them): with no tick and no extra jiffy update_curr
+(kernel/sched/fair.c, 6.18.68) sees a delta_exec of 0 and pick_eevdf keeps
+the current task, so a task that never blocks or yields is never replaced
+by one that is runnable, and no timer fires while it runs. Three loops hang:
+(1) one on calls that succeed or fail with an errno that is not a retry
+(ENOENT, EINVAL, ESRCH), for which handle_syscall calls schedule() but the
+slice never expires, e.g. `while (access(p, F_OK) != 0);` waiting for a
+CPU-bound thread to create p; (2) one that wakes another task without
+blocking or yielding (futex_wake, a write to a pipe or an eventfd, kill),
+where wakeup preemption's update_curr sees no runtime, e.g. a producer
+writing to a pipe in a loop while the consumer is runnable; (3) the same
+without any errno (a clock_gettime loop waiting for a flag a runnable thread
+sets), which was measured to starve the other thread with the count (the
+default kernel) and without it. A loop on a retry errno (EAGAIN, EINTR, ...)
+or that yields is charged 1000 ns by 0004 and does not hang. Restoring the
+count would bring back an input that follows the binary's layout; such a
+busy-wait is a bug in the test code.
+
+--- a/arch/um/kernel/time.c
++++ b/arch/um/kernel/time.c
+@@ -58,6 +58,20 @@
+ 					* (NSEC_PER_SEC / HZ);
+ }
+ 
++/*
++ * Whether the userspace loop (os-Linux/skas/process.c) counts kernel/user
++ * switches towards a jiffy of sched_clock. In ext mode, from SYSTEM_RUNNING
++ * on, it does not: how many switches a task makes follows the layout and the
++ * sanitizer runtime of its binary, and a scheduling clock that moves by
++ * that count moves the scheduler's picks between events.
++ */
++int tt_count_userspace_iterations(void)
++{
++	return time_travel_mode == TT_MODE_INFCPU ||
++	       (time_travel_mode == TT_MODE_EXTERNAL &&
++		system_state < SYSTEM_RUNNING);
++}
++
+ static void time_travel_set_time(unsigned long long ns)
+ {
+ 	if (unlikely(ns < time_travel_time))
+--- a/arch/um/include/shared/kern_util.h
++++ b/arch/um/include/shared/kern_util.h
+@@ -53,6 +53,7 @@
+  */
+ extern int __uml_cant_sleep(void);
+ extern int get_current_pid(void);
++extern int tt_count_userspace_iterations(void);
+ extern int copy_from_user_proc(void *to, void *from, int size);
+ extern char *uml_strdup(const char *string);
+ 
+--- a/arch/um/os-Linux/skas/process.c
++++ b/arch/um/os-Linux/skas/process.c
+@@ -578,6 +578,7 @@
+ 		    time_travel_mode == TT_MODE_EXTERNAL) {
+ #ifdef CONFIG_UML_MAX_USERSPACE_ITERATIONS
+ 			if (CONFIG_UML_MAX_USERSPACE_ITERATIONS &&
++			    tt_count_userspace_iterations() &&
+ 			    unscheduled_userspace_iterations++ >
+ 			    CONFIG_UML_MAX_USERSPACE_ITERATIONS) {
+ 				tt_extra_sched_jiffies += 1;

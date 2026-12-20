@@ -6,36 +6,57 @@
 // command line) plus a small fixed cost, the same every time, and the timer
 // fires at its own time. The target passes `--time-travel`; without a disk
 // the test fails.
+#include <bits/time.h>
+
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/time_travel_disk.h"
+#include "test/qemu/uml_start.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::IsEmpty;
 
 // The timer thread's sleep.
 constexpr std::int64_t kTimerSeconds = 10;
 constexpr std::int64_t kNsPerSecond = 1'000'000'000;
 constexpr std::int64_t kArmNs = 1'000'000;
+// One tick: HZ is 100 in the UML kernel (arch/um/Kconfig).
+constexpr std::int64_t kTickNs = 10'000'000;
+// The sleeps of the coarse-clock test: a second and k steps of 250 us, 80
+// of them, so wakes fall at every phase of a tick.
+constexpr std::int64_t kPhaseStepNs = 250'000;
+constexpr std::int64_t kPhases = 80;
+// The mount point is the fifth field of a line of mountinfo (proc(5)).
+constexpr std::size_t kMountPointField = 4;
 // The guest time the code around a request costs, measured as 448 ns for a
 // 1 ms write; a request takes its latency plus less than this.
 constexpr std::int64_t kMaxFixedCostNs = 10'000;
-// The clock's granularity, and what a read in task context adds:
-// TIMER_MULTIPLIER (arch/um/include/linux/time-internal.h), with which
-// timer_read (arch/um/kernel/time.c) counts the clock in steps and, under
-// time travel, advances it one step per read.
-constexpr std::int64_t kClockStepNs = 256;
+// What waking from a sleep costs on top of it, measured as 50112 ns for a 1 ms
+// sleep, the same every time.
+constexpr std::int64_t kMaxWakeCostNs = 100'000;
 // The same bound for the timer, which also pays for starting a thread.
 constexpr std::int64_t kMaxTimerCostNs = 1'000'000;
 constexpr std::uint64_t kSecondRequestAt = kRequestBytes;
@@ -43,6 +64,20 @@ constexpr std::uint64_t kSecondRequestAt = kRequestBytes;
 // Whether the target was built for time travel (qemu_cc_test's time_travel
 // passes `--time-travel`): then a guest without a disk is a failure.
 bool built_for_time_travel = false;
+
+// uml_guest sleeps to kUmlStartNs before it starts the guest's init, when the
+// command line has the time-travel=ext word, and leaves where the sleep landed
+// in kUmlStartLandedFile: it must lie in [kUmlStartNs, kUmlStartNs +
+// kUmlStartSlackNs]. A guest that did not recognise itself never slept and
+// left no file, whatever the boot cost.
+TEST(TimeTravelClockTest, TheStartLandedInTheSlackAfterItsInstant) {
+  if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kUmlStartLandedFile));
+  std::int64_t landed = 0;
+  ASSERT_TRUE(absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &landed))
+      << text;
+  EXPECT_THAT(UmlStartLandingRefusal(landed), IsEmpty());
+}
 
 class TimeTravelDiskClockTest : public ::testing::Test {
  protected:
@@ -85,13 +120,9 @@ TEST_F(TimeTravelDiskClockTest, AWriteTakesItsLatencyOfGuestTimeEveryTime) {
   ASSERT_OK_AND_ASSIGN(std::int64_t second, disk_->Write(0));
   ASSERT_OK_AND_ASSIGN(std::int64_t elsewhere, disk_->Write(kSecondRequestAt));
   auto latency = static_cast<std::int64_t>(latencies_.write_ns);
-  // What a request costs beyond its latency is whole clock steps: the
-  // latency is one (kUmlExtDiskLatencies), and each read adds steps
-  // (TimeTravelClockTest). How many depends on the events that fall inside a
-  // read's step, so the cost is exact only boot to boot, which
-  // time_travel_determinism_test holds to.
+  // What a request costs beyond its latency is the same every boot
+  // (time_travel_determinism_test holds to that); here only that it is small.
   for (std::int64_t took : {first, second, elsewhere}) {
-    EXPECT_EQ((took - latency) % kClockStepNs, 0);
     EXPECT_GE(took - latency, 0);
     EXPECT_LT(took - latency, kMaxFixedCostNs);
   }
@@ -119,23 +150,93 @@ TEST_F(TimeTravelDiskClockTest, TheKindsHaveDifferentLatencies) {
 }
 
 // The kernel fact the tests above rely on (Linux v6.18, arch/um/kernel/
-// time.c): under time travel timer_read returns the clock in steps and calls
-// time_travel_update_time_rel(TIMER_MULTIPLIER), which advances the clock
-// with interrupts off and delivers any event due inside the step; when they
-// come back a due tick updates timekeeping, and a ktime_get read in progress
-// retries, costing a second step. So every reading is a multiple of the step,
-// and two back-to-back readings are one step apart, or two when an event
-// fell inside the step: not always exactly one. (Plain `time-travel` reads
-// host time, which is neither.)
-TEST(TimeTravelClockTest, ReadsAreStepsAndBackToBackReadsAreOneOrTwoApart) {
+// time.c, with third_party/linux/0004 and 0005): under time travel=ext a read
+// of the clock does not move it once init runs, and the clock source counts
+// nanoseconds exactly, so two back-to-back readings are equal and a sleep of
+// a span moves the clock by it plus the wake's small fixed cost. (Plain
+// `time-travel` reads host time, which is neither.)
+TEST(TimeTravelClockTest, ReadsDoNotMoveTheClockAndASleepDoes) {
   if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
-  constexpr std::int64_t kMostStepsPerRead = 2;
   ASSERT_OK_AND_ASSIGN(std::int64_t first, GuestNanoseconds());
   ASSERT_OK_AND_ASSIGN(std::int64_t second, GuestNanoseconds());
-  EXPECT_EQ(first % kClockStepNs, 0);
-  EXPECT_EQ(second % kClockStepNs, 0);
-  EXPECT_GT(second - first, 0);
-  EXPECT_LE(second - first, kMostStepsPerRead * kClockStepNs);
+  EXPECT_EQ(second, first);
+  ASSERT_THAT(SleepNanoseconds(kArmNs), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::int64_t third, GuestNanoseconds());
+  EXPECT_GE(third - second, kArmNs);
+  EXPECT_LE(third - second, kArmNs + kMaxWakeCostNs);
+}
+
+// The coarse clock is the fine clock rounded down to a tick at every
+// instant, and the wall clock lies a whole number of ticks from the
+// monotonic one, so a coarse stamp a second after a fine one is in a later
+// second (generic/313). Why, and what failed: third_party/linux/
+// 0005-um-ext-exact-clock.patch and test/qemu/README.md ("The clock's grid").
+TEST(TimeTravelClockTest, TheCoarseClockIsTheFineClockRoundedDownToATick) {
+  if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
+  ASSERT_OK_AND_ASSIGN(struct timespec real0,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
+  ASSERT_OK_AND_ASSIGN(struct timespec mono0,
+                       syscalls::clock_gettime(CLOCK_MONOTONIC));
+  std::int64_t offset = ((real0.tv_sec - mono0.tv_sec) * kNsPerSecond) +
+                        (real0.tv_nsec - mono0.tv_nsec);
+  EXPECT_EQ(offset % kTickNs, 0) << "the wall clock is not on the tick grid";
+  // Sleeps of a second and k * 250 us wake at every phase of a tick, among
+  // them the first few hundred microseconds after a boundary.
+  for (std::int64_t step = 0; step < kPhases; ++step) {
+    ASSERT_THAT(
+        SleepNanoseconds(kNsPerSecond + ((step * kPhaseStepNs) % kTickNs)),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(struct timespec real,
+                         syscalls::clock_gettime(CLOCK_REALTIME));
+    ASSERT_OK_AND_ASSIGN(struct timespec coarse,
+                         syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
+    std::int64_t fine = (real.tv_sec * kNsPerSecond) + real.tv_nsec;
+    std::int64_t rough = (coarse.tv_sec * kNsPerSecond) + coarse.tv_nsec;
+    EXPECT_EQ(rough, fine - (fine % kTickNs)) << "after sleep " << step;
+  }
+}
+
+// A UML guest has one proc mount. uml_guest's /init mounts proc to read the
+// command line, and guest/init mounts it again: proc is get_tree_nodev
+// (Linux v6.18 fs/proc/root.c), so the second mount stacks on the first
+// instead of failing with EBUSY, and every mount-table reader sees two.
+TEST(TimeTravelClockTest, TheGuestHasOneProcMount) {
+  ASSERT_OK_AND_ASSIGN(std::string mounts,
+                       ReadFileToString("/proc/self/mountinfo"));
+  int procs = 0;
+  for (std::string_view line : absl::StrSplit(mounts, '\n')) {
+    // "36 35 0:3 / /proc rw,... - proc proc rw": the mount point is the 5th
+    // field, the file system type the one after the " - ".
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() > kMountPointField &&
+        fields[kMountPointField] == "/proc" &&
+        absl::StrContains(line, " - proc ")) {
+      ++procs;
+    }
+  }
+  EXPECT_EQ(procs, 1) << mounts;
+}
+
+// The sleeper of the test below: sleeps kArmNs, then sets `woke`.
+void SleepThenSet(std::atomic<bool> *woke) {
+  EXPECT_THAT(SleepNanoseconds(kArmNs), IsOk());
+  *woke = true;
+}
+
+// Time moves only by events, so a task that loops on calls that succeed or
+// fail with a non-retry errno makes no time pass: what waits on the clock
+// waits for good, and no tick preempts it (README, "What ext mode
+// guarantees"; measured: a clock_gettime loop starved a runnable thread of
+// 20000 calls until the test's timeout, with and without the iteration count of
+// third_party/linux/0006). A spinner that yields lets a sleeper's timer
+// fire, as sched_yield is charged 1000 ns.
+TEST(TimeTravelClockTest, AYieldingSpinnerLetsASleeperWake) {
+  if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
+  std::atomic<bool> woke = false;
+  std::thread sleeper(SleepThenSet, &woke);
+  while (!woke) std::this_thread::yield();
+  sleeper.join();
+  EXPECT_TRUE(woke);
 }
 
 }  // namespace

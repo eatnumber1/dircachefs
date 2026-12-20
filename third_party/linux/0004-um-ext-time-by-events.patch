@@ -1,0 +1,116 @@
+UML: in external time travel virtual time moves by events, not by counts of reads or retries.
+
+Linux v6.18. Three places advance the virtual clock in proportion to how
+often user space or the kernel does something, and that count follows the
+layout and the sanitizer runtime of the binaries under test, so a one-page
+array in dcfs moved a guest's disk requests (F1638):
+
+arch/um/kernel/time.c, timer_read: each read of the clock source outside an
+interrupt adds TIMER_MULTIPLIER (256 ns). Its comment says why: "so that we
+don't get stuck in loops that expect time to move more than the exact
+requested sleep amount" (python's socket server, bugs.python.org/issue37026).
+In TT_MODE_EXTERNAL the controller moves time, by sleeping and by events, and
+a read does not, from SYSTEM_RUNNING on. Boot keeps the step, and the reason
+is named: the initcall calibrate_xor_blocks (crypto/xor.c, module_init, so a
+device_initcall run from do_initcalls at virtual time 1 ns), whose
+do_xor_speed loops `while ((start = ktime_get()) == t0)` and needs the clock
+to move on a read. Without the step the guest stops there, at 1 ns, with 222
+initcalls started and nothing printed (measured with a host print in
+do_one_initcall and nm of the built vmlinux). CONFIG_MODULES is not set, so
+that code cannot run after SYSTEM_RUNNING (a module's init could; linux.bzl
+fails the build if Kconfig changes the not-set line of uml/base.config). What was shown is this boot
+spin, not that no other path waits for ktime_get with cpu_relax in a loop:
+none ran in the guests measured. The boot's own length follows the initramfs,
+so uml_guest sleeps to a fixed instant before the guest's init runs
+(test/qemu/uml_start.h).
+
+arch/um/kernel/skas/syscall.c, handle_syscall: every system call that
+returns an error adds 1000 ns (time_travel_ndelay, um_udelay(1)) in INFCPU
+and EXTERNAL, so that a user-space loop retrying on EAGAIN does not spin with
+time standing still. An error no retry waits on is no wait: ASan's allocator
+makes a madvise(MADV_NOHUGEPAGE) that fails with EINVAL (no THP in UML) for
+each region it maps, 34 times in one image of dcfs and 27 in another over one
+directory listing, and each cost 1000 ns. In EXTERNAL the delay is charged
+only for the errors that mean "ask again" (EAGAIN, EINTR, EBUSY, ETIMEDOUT,
+EINPROGRESS, EALREADY and the kernel's restart codes): a loop on one ends only
+when something else happens, at a time fixed by an event. The schedule() after
+an error stays. sched_yield keeps its 1000 ns. There is no "only when no
+other task is runnable" condition: whether another task is runnable at that
+instant follows scheduling, and charging only then moved the plain build's
+disk requests under a layout probe (measured, F1638).
+
+Known limit: a user-space loop of calls that succeed or fail with an errno
+that is not a retry, and wait for nothing (0006 says what else hangs)
+(upstream's reason for the step: python.org issue 37026, select(0) while
+deadline - now == 0) now waits for good, as time no longer moves on a read,
+and an exact clock makes a wait of exactly 0 likelier. Nothing in our guests
+does it (the tests that wait use sleeps, poll with timeouts, or yield, and
+sched_yield is charged); a new one that hangs at a fixed virtual time with
+its guest idle-less is this.
+
+The user, 2026-12-19, on F1638: "Ok to keeping the virtual time correct".
+
+--- a/arch/um/kernel/time.c
++++ b/arch/um/kernel/time.c
+@@ -895,7 +895,9 @@
+ 		 * "what do I do next" and onstack event we use to know when
+ 		 * to return from time_travel_update_time().
+ 		 */
+-		if (!irqs_disabled() && !in_interrupt() && !in_softirq() &&
++		if ((time_travel_mode != TT_MODE_EXTERNAL ||
++		     system_state < SYSTEM_RUNNING) &&
++		    !irqs_disabled() && !in_interrupt() && !in_softirq() &&
+ 		    !time_travel_ext_waiting)
+ 			time_travel_update_time_rel(TIMER_MULTIPLIER);
+ 		return time_travel_time / TIMER_MULTIPLIER;
+--- a/arch/um/kernel/skas/syscall.c
++++ b/arch/um/kernel/skas/syscall.c
+@@ -5,6 +5,7 @@
+ 
+ #include <linux/kernel.h>
+ #include <linux/ptrace.h>
++#include <linux/errno.h>
+ #include <linux/seccomp.h>
+ #include <kern_util.h>
+ #include <sysdep/ptrace.h>
+@@ -14,6 +15,29 @@
+ #include <asm/unistd.h>
+ #include <asm/delay.h>
+ 
++/*
++ * Errors that mean "not now, ask again": a loop on one of them ends only when
++ * something else happens, which needs time to pass. A definitive error
++ * (EINVAL, ENOENT, ENOSYS, EPERM, ...) is no more a wait than a success.
++ */
++static bool um_retry_errno(unsigned long ret)
++{
++	switch (-(long)ret) {
++	case EAGAIN:
++	case EINTR:
++	case EBUSY:
++	case ETIMEDOUT:
++	case EINPROGRESS:
++	case EALREADY:
++	case ERESTARTSYS:
++	case ERESTARTNOINTR:
++	case ERESTARTNOHAND:
++	case ERESTART_RESTARTBLOCK:
++		return true;
++	}
++	return false;
++}
++
+ void handle_syscall(struct uml_pt_regs *r)
+ {
+ 	struct pt_regs *regs = container_of(r, struct pt_regs, regs);
+@@ -65,7 +89,9 @@
+ 		if (IS_ERR_VALUE(ret) &&
+ 		    (time_travel_mode == TT_MODE_INFCPU ||
+ 		     time_travel_mode == TT_MODE_EXTERNAL)) {
+-			um_udelay(1);
++			if (time_travel_mode == TT_MODE_INFCPU ||
++			    um_retry_errno(ret))
++				um_udelay(1);
+ 			schedule();
+ 		}
+ 	}

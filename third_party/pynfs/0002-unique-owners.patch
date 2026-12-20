@@ -1,0 +1,94 @@
+The NFSv4.0 and 4.1 clients name their lock owners and client verifiers by count.
+
+pynfs-0.5's 4.0 NFS4Client (nfs4lib.py) names each new lock owner
+b"lockowner_%f" % time.time() and makes the client verifier from
+struct.pack('>d', time.time()). Two lock owners made back to back, as
+LOCK14 and LOCK16 do (owner1 and owner2 lock the same file), get the same
+name when the clock has not moved a microsecond between the two calls, and
+knfsd then sees one lock owner with two open owners and answers
+NFS4ERR_BAD_SEQID. Under a virtual clock that moves only by events (F1638,
+third_party/linux/0004-um-ext-time-by-events.patch) two RPCs take no time,
+so the names collide; before it the clock moved by reads, by accident, enough
+to tell them apart. A name that must be unique is made unique by a count
+(a process-wide itertools.count), and the verifier by the second and a
+count so that a later incarnation of a client of the same name differs.
+
+The 4.1 client (nfs4.1/nfs4client.py) made its verifier from time.time() the
+same way; its tests (RECC1-4, REBT1) are not in today's selection, so this
+is for one rule: a name that must be unique is made so by a count. The
+other time.time() of 4.1's server41tests/environment.py (the test names'
+timestamp, and new_verifier, which already counts up from it under a lock)
+needs no change.
+
+diff -u a/nfs4.0/nfs4lib.py b/nfs4.0/nfs4lib.py
+--- a/nfs4.0/nfs4lib.py
++++ b/nfs4.0/nfs4lib.py
+@@ -27,6 +27,7 @@
+ from __future__ import absolute_import
+ 
+ import time
++import itertools
+ import struct
+ import socket
+ import sys
+@@ -35,6 +36,9 @@
+ from os.path import basename
+ import threading
+ 
++# Names made unique by a count, not by the time.
++_serial = itertools.count(1)
++
+ import rpc.rpc as rpc
+ import rpc.rpc_const as rpc_const
+ import xdrdef.nfs4_const as nfs4_const
+@@ -287,7 +291,8 @@
+         self.nfs4packer = FancyNFS4Packer()
+         self.nfs4unpacker = FancyNFS4Unpacker('')
+         self.homedir = homedir
+-        self.verifier = struct.pack('>d', time.time())
++        self.verifier = struct.pack('>Q', (int(time.time()) << 20) +
++                                    next(_serial))
+         self.id = id
+         self.cbid = 0
+         self.seqid = {}
+@@ -823,7 +828,7 @@
+         file can be either a fh or a path"""
+ 
+         if lockowner is None:
+-            lockowner = b"lockowner_%f" % time.time()
++            lockowner = b"lockowner_%d" % next(_serial)
+         if openseqid is None: openseqid = self.get_seqid(openowner)
+         ops = self.use_obj(file)
+         nfs4_lock_owner = lock_owner4(self.clientid, lockowner)
+diff -u a/nfs4.1/nfs4client.py b/nfs4.1/nfs4client.py
+--- a/nfs4.1/nfs4client.py
++++ b/nfs4.1/nfs4client.py
+@@ -8,6 +8,7 @@
+ import nfs_ops
+ op = nfs_ops.NFS4ops()
+ import time, struct
++import itertools
+ import threading
+ import hmac
+ import inspect
+@@ -26,6 +27,10 @@
+ op4 = nfs_ops.NFS4ops()
+ SHOW_TRAFFIC = 0
+ 
++# Names made unique by a count, not by the time.
++_serial = itertools.count(1)
++
++
+ class NFS4Client(rpc.Client, rpc.Server):
+     def __init__(self, host=b'localhost', port=2049, minorversion=2, ctrl_proc=16, summary=None, secure=False):
+         rpc.Client.__init__(self, NFS4_PROGRAM, NFS_V4)
+@@ -37,7 +42,8 @@
+         self.tag = b"default tag"
+         self.impl_id = nfs_impl_id4(b"citi.umich.edu", b"pynfs X.X",
+                                     nfs4lib.get_nfstime())
+-        self.verifier = struct.pack('>d', time.time())
++        self.verifier = struct.pack('>Q', (int(time.time()) << 20) +
++                                    next(_serial))
+         self.server_address = (host, port)
+         self.c1 = self.connect(self.server_address,secure=secure)
+         self.sessions = {} # XXX Really, this should be per server

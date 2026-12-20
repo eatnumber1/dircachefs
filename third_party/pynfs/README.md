@@ -20,13 +20,21 @@ http_archive(
     build_file = "//third_party/pynfs:BUILD.pynfs",
     integrity = "sha256-DjpKAhA5ou36tIxCqvjpc+MtoG9m9FCL+gi81Kjj8Lg=",
     patch_args = ["-p1"],
-    patches = ["//third_party/pynfs:0001-no-rpc-timeout.patch"],
+    patches = [
+        "//third_party/pynfs:0001-no-rpc-timeout.patch",
+        "//third_party/pynfs:0002-unique-owners.patch",
+    ],
     strip_prefix = "pynfs-pynfs-0.5",
     url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
 )
 ```
 
-The one patch, 0001-no-rpc-timeout.patch, takes the clients' timeouts off: the
+A second patch, 0002-unique-owners.patch, names the 4.0 client's lock owners
+and verifier by a count instead of by `time.time()`: two lock owners made
+back to back got one name when the virtual clock had not moved, and knfsd
+answered NFS4ERR_BAD_SEQID (LOCK14, LOCK16; F1638).
+
+The first patch, 0001-no-rpc-timeout.patch, takes the clients' timeouts off: the
 NFSv4.0 client's 15 second socket timeout (RPCClient's `timeout` default,
 nfs4.0/lib/rpc/rpc.py; the suite's NFS4Client passes none) and the 4.1
 client's two 300 second bounds that the selected tests reach

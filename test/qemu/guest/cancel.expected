@@ -1,5 +1,11 @@
 # Expected numbers of cancel_test_uml, per build, checked by uml_runner
 # against boot 1 of the guest (test/qemu/README.md, "Expected numbers").
+# The requests are those of a device whose segments are one page and whose
+# requests are at most 254 pages (vhost_user_blk.cc, kSizeMax): not what a
+# virtio-blk that merges pages would receive (README.md, "Disk request
+# counts"). clock-at-end and rng-at-end are what the guest prints when it
+# powers off (uml_start.h): the wall clock in nanoseconds and a hash of the
+# first random bytes then.
 # <build> | <step> | <metric> | <value>
 # A step is a TT-LOG step of guest/cancel.sh or diskN-KIND (N: the disk's
 # number, 0 for vda; KIND: its requests' kind), whose metrics are the
@@ -7,72 +13,80 @@
 
 plain | ls-sigint-reads | count | 136
 plain | find-sigkill-reads | count | 5
-plain | full-listing-reads | count | 1389
+plain | full-listing-reads | count | 1392
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 86
-plain | disk1-read | bytes | 5184512
+plain | disk1-read | requests | 108
+plain | disk1-read | bytes | 5168128
 plain | disk2-read | requests | 1786
 plain | disk2-read | bytes | 7305216
-plain | disk1-write | requests | 72
-plain | disk1-write | bytes | 10317824
-plain | disk1-flush | requests | 33
+plain | disk1-write | requests | 77
+plain | disk1-write | bytes | 10313728
+plain | disk1-flush | requests | 31
 plain | disk1-flush | bytes | 0
-plain | disk2-write | requests | 2043
-plain | disk2-write | bytes | 202166272
+plain | disk2-write | requests | 1361
+plain | disk2-write | bytes | 200531968
 plain | disk2-flush | requests | 53
 plain | disk2-flush | bytes | 0
+plain | clock-at-end | ns | 1700000008495168827
+plain | rng-at-end | hash | 8797051086308317399
 
-asan | ls-sigint-reads | count | 139
+asan | ls-sigint-reads | count | 136
 asan | find-sigkill-reads | count | 5
 asan | full-listing-reads | count | 1389
 asan | disk0-read | requests | 1
 asan | disk0-read | bytes | 4096
-asan | disk1-read | requests | 86
-asan | disk1-read | bytes | 5188608
+asan | disk1-read | requests | 87
+asan | disk1-read | bytes | 5168128
 asan | disk2-read | requests | 1786
 asan | disk2-read | bytes | 7305216
-asan | disk1-write | requests | 76
-asan | disk1-write | bytes | 10317824
-asan | disk1-flush | requests | 33
+asan | disk1-write | requests | 78
+asan | disk1-write | bytes | 10264576
+asan | disk1-flush | requests | 31
 asan | disk1-flush | bytes | 0
-asan | disk2-write | requests | 2043
-asan | disk2-write | bytes | 202166272
+asan | disk2-write | requests | 1361
+asan | disk2-write | bytes | 200531968
 asan | disk2-flush | requests | 53
 asan | disk2-flush | bytes | 0
+asan | clock-at-end | ns | 1700000008465168827
+asan | rng-at-end | hash | 9025372193768686995
 
 ubsan | ls-sigint-reads | count | 136
 ubsan | find-sigkill-reads | count | 5
 ubsan | full-listing-reads | count | 1389
 ubsan | disk0-read | requests | 1
 ubsan | disk0-read | bytes | 4096
-ubsan | disk1-read | requests | 84
-ubsan | disk1-read | bytes | 5180416
+ubsan | disk1-read | requests | 88
+ubsan | disk1-read | bytes | 5184512
 ubsan | disk2-read | requests | 1786
 ubsan | disk2-read | bytes | 7305216
-ubsan | disk1-write | requests | 72
-ubsan | disk1-write | bytes | 10293248
-ubsan | disk1-flush | requests | 33
+ubsan | disk1-write | requests | 77
+ubsan | disk1-write | bytes | 10330112
+ubsan | disk1-flush | requests | 31
 ubsan | disk1-flush | bytes | 0
-ubsan | disk2-write | requests | 2043
-ubsan | disk2-write | bytes | 202166272
+ubsan | disk2-write | requests | 1361
+ubsan | disk2-write | bytes | 200531968
 ubsan | disk2-flush | requests | 53
 ubsan | disk2-flush | bytes | 0
+ubsan | clock-at-end | ns | 1700000008465168827
+ubsan | rng-at-end | hash | 2311677847667370414
 
 coverage | ls-sigint-reads | count | 136
 coverage | find-sigkill-reads | count | 5
 coverage | full-listing-reads | count | 1392
 coverage | disk0-read | requests | 1
 coverage | disk0-read | bytes | 4096
-coverage | disk1-read | requests | 113
-coverage | disk1-read | bytes | 5135360
+coverage | disk1-read | requests | 93
+coverage | disk1-read | bytes | 5196800
 coverage | disk2-read | requests | 1786
 coverage | disk2-read | bytes | 7305216
-coverage | disk1-write | requests | 72
-coverage | disk1-write | bytes | 10285056
-coverage | disk1-flush | requests | 34
+coverage | disk1-write | requests | 77
+coverage | disk1-write | bytes | 10321920
+coverage | disk1-flush | requests | 32
 coverage | disk1-flush | bytes | 0
-coverage | disk2-write | requests | 1912
-coverage | disk2-write | bytes | 198483968
-coverage | disk2-flush | requests | 52
+coverage | disk2-write | requests | 1361
+coverage | disk2-write | bytes | 200531968
+coverage | disk2-flush | requests | 53
 coverage | disk2-flush | bytes | 0
+coverage | clock-at-end | ns | 1700000008590997947
+coverage | rng-at-end | hash | 4364862600064332011

@@ -3322,19 +3322,17 @@ xfs and btrfs images differ from one test run to the next, though not from one
 boot to the next. If a verdict ever depends on those bytes, build the images
 once as a Bazel artifact, or patch mkfs. `run-qemu.sh` still formats its disks
 without any of this. The guest's clock
-counts in steps of 256 ns and a read in task context adds one, or two when an
-event falls inside the step (`TIMER_MULTIPLIER`, `timer_read`;
-`time_travel_disk_clock_test`), so the latencies are whole steps (1,048,576,
-2,097,152 and 4,194,304 ns) and a request takes its latency plus whole steps:
-with 1,000,000 and 2,000,000 the same write took 2,000,384 ns once and
-2,000,640 the next. How many steps depends on the events inside the reads, so
-the cost is exact from boot to boot (the determinism test), not promised
-between two requests of one boot.
+counts nanoseconds (patch 0005; it counted steps of 256 ns, `TIMER_MULTIPLIER`,
+`timer_read`) and a read adds nothing once init runs (patch 0004;
+`time_travel_disk_clock_test`). The latencies stay whole multiples of 256 ns
+(1,048,576, 2,097,152 and 4,194,304 ns), and a request takes its latency plus
+the small fixed cost of the code around it, the same every boot (the
+determinism test).
 
 ### Disk request counts
 
 The number of requests a time-travel guest sends its disks is a function of
-dcfs's I/O and of three things of the guest's, which the harness fixes
+dcfs's I/O and of five things of the guest's, which the harness fixes
 (measured 2026-12-19 on `cancel_inventory_test_uml`, plain build, over the
 TT-REQ lines of the guest's boot: a script padded with 4 KiB or 1 MiB of
 comment, of one letter or of random letters, and a guest of 384, 512 or 768
@@ -3342,7 +3340,7 @@ MiB gave the same counts and bytes for every disk):
 
 - Segments. A guest whose block device does not offer virtio-blk's
   `SEG_MAX` takes one segment for a request (Linux v6.18
-  `drivers/block/virtio_blk.c`, `virtblk_probe`), so a request is a run of
+  `drivers/block/virtio_blk.c`, `virtblk_read_limits`), so a request is a run of
   physically contiguous pages and the count follows where the page allocator
   put them. Before the device offered it (`vhost_user_blk.cc`, `kSegMax`, the
   queue's 256 less two, as a default QEMU virtio-blk offers) a script one
@@ -3350,6 +3348,125 @@ MiB gave the same counts and bytes for every disk):
   to its cache disk from 16191 to 16235 requests (the same bytes within
   0.1%). Text of the same size moved nothing: one changed character, one
   added byte, `x` for `y` over 4 KiB gave the same counts.
+- Segment size. With `SEG_MAX` alone, pages that are physically adjacent
+  merge into one segment, so a request of more than 254 pages is possible
+  when enough of them are, and where a request ends follows where the page
+  allocator put its pages (Linux v6.18 `block/blk-merge.c`, `bvec_split_segs`
+  counts a segment for each `max_segment_size` of a contiguous bvec;
+  `ll_new_hw_segment` refuses a merge past `max_segments`;
+  `drivers/block/virtio_blk.c`, `virtblk_read_limits`, takes
+  `max_segment_size` from the DMA limit unless the device offers
+  `SIZE_MAX`). The device offers `SIZE_MAX` of one page (`vhost_user_blk.cc`,
+  `kSizeMax`), so each page is
+  a segment and a request is at most 254 pages: where it ends depends on
+  the sequence of pages written only. The request counts are therefore the
+  requests of this device shape, not what a virtio-blk that merges pages
+  would receive; the regressions they exist to catch (a worse write order,
+  unaligned or smaller writes, read-ahead defeated) change the sequence of
+  pages, so they still change the counts. With the device offering it, a
+  one-page array added to the daemon (and a 150000-byte one) moved the
+  first big writeback's boundary between two requests by a page: the
+  clock, below, was the other lever.
+- The clock. In `time-travel=ext` the guest's virtual clock moved 256 ns
+  on every read of it (Linux v6.18 `arch/um/kernel/time.c`, `timer_read`,
+  `TIMER_MULTIPLIER`), so the instant of a guest event was a function of
+  how many times the kernel had read the clock, which follows page faults,
+  the scheduler and every program's own reads: a one-page array in dcfs
+  moved the requests (F1638; requests 0 to 2971 identical, then a burst
+  53,208 ns earlier). `third_party/linux/0004-um-ext-time-by-events.patch`
+  stops the step in `TT_MODE_EXTERNAL` once `system_state` is
+  `SYSTEM_RUNNING`; during boot it stays, because without it the guest
+  stops at 1 ns of virtual time in the initcall `calibrate_xor_blocks`
+  (`crypto/xor.c`, `module_init`), whose `do_xor_speed` loops
+  `while ((start = ktime_get()) == t0)` and needs the clock to move on a read
+  (found with a host print in `do_one_initcall` and `nm` of the built
+  vmlinux). `CONFIG_MODULES` is not set (`linux.bzl` fails the build when
+  Kconfig changes a line of `uml/base.config`), so that code
+  cannot run after `SYSTEM_RUNNING`; what was shown is this spin, not that no
+  other path waits for `ktime_get` in a loop, and none ran in the guests
+  measured. The boot's length
+  follows the initramfs, so `uml_guest` sleeps to the fixed instant
+  `kUmlStartNs`
+  (`uml_start.h`, 1 s of virtual time, which costs no real time) before the
+  guest's init runs, refuses a boot that ran past it, and checks that a
+  thousand reads of the clock move nothing (`uml_start_test`). The same
+  patch limits the place that moves the clock by a count of user-space
+  events (Linux v6.18 `arch/um/kernel/skas/syscall.c`, `handle_syscall`):
+  each failing system call added 1000 ns, which keeps a loop on EAGAIN from
+  running with time standing still, but ASan's allocator makes a
+  `madvise(MADV_NOHUGEPAGE)` that fails with EINVAL for each region it maps
+  (UML has no THP), 34 times in one image of dcfs and 27 in another over one
+  directory listing. Now only a retry-class error (EAGAIN, EINTR, EBUSY,
+  ETIMEDOUT, EINPROGRESS, EALREADY and the kernel's restart codes) is
+  charged. `sched_yield` keeps its 1000 ns; charging either only when the
+  caller is the only runnable task was measured and dropped, since that
+  follows scheduling (plain's disk requests moved under a layout probe).
+  Linux v6.18.68 charges `sched_yield` 1000 ns of virtual time in
+  `handle_syscall` (`time_travel_ndelay`): it is no jiffy of the scheduler's
+  clock.
+- The scheduler's clock. `arch/um/os-Linux/skas/process.c`, `userspace`, adds
+  a jiffy to `tt_extra_sched_jiffies`, which `sched_clock` reads, every
+  `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (10000) kernel/user switches of a
+  task: a count of faults, calls and signals, which follows the binary's
+  layout and the sanitizer runtime (the same principle as the clock's read
+  step). `third_party/linux/0006-um-ext-no-switch-count-jiffies.patch` does
+  not keep it in `TT_MODE_EXTERNAL` once `SYSTEM_RUNNING`; INFCPU, basic mode
+  and the Kconfig default are upstream's. The count is a real input:
+  with it off (as CONFIG=0, measured before the patch) every absolute row
+  of both `.expected` files moved, the ASan and UBSan builds most.
+  With it every submit time, the wall clock and the random bytes of two
+  images agree at every step of the inventory (measured with a
+  per-step print); the last two are pinned as the rows `clock-at-end` and
+  `rng-at-end` of the `.expected` files, which the guest prints when it
+  powers off (`uml_start.h`, `UmlEndPinLines`).
+- The clock's grid. `third_party/linux/0005-um-ext-exact-clock.patch`: the
+  clock source counted 256 ns units (3.90625 MHz), so the timekeeper's
+  chunk, one tick (10 ms) of units, was 39,063 units, 10.000128 ms, and the
+  grid of `CLOCK_REALTIME_COARSE` slid 12.8 us a second off the wall clock's.
+  A read within that slip after a tick's boundary found the coarse clock a
+  chunk behind (13 ms at 12.003 s), and xfstests generic/313 (write, `sleep(1)`,
+  truncate, compare seconds: a fine stamp, then a coarse one) failed when its
+  write fell in the first fraction of a second: on real hardware about one
+  run in a hundred, under the exact clock a function of the image. In
+  `TT_MODE_EXTERNAL` the clock source now counts nanoseconds (boot's step per
+  read is still 256 ns, of a nanosecond clock), the chunk is exactly a tick,
+  and `CLOCK_REALTIME_COARSE` is `CLOCK_REALTIME` rounded down to 10 ms at
+  every instant (`time_travel_disk_clock_test`), so a coarse stamp a second
+  or more after a fine one is in a later second. Every row of both expected
+  files moved with it (the guest's clock and so its phases), re-measured in
+  all four builds.
+- What ext mode guarantees, and what it does not. Virtual time moves by
+  events only: an idle guest jumps to the next event, a charged retry delay
+  or a yield moves it a little, and nothing else does (not a read, not a
+  count of switches, not work). So: a sleep ends at its instant plus the
+  task's timer slack (50 us), `CLOCK_REALTIME_COARSE` is
+  `CLOCK_REALTIME` rounded down to 10 ms, and the guest's start lands in
+  `[kUmlStartNs, kUmlStartNs + kUmlStartSlackNs]` (refused otherwise, and
+  refused for anything the guest could not read). Known limits: (1) a task
+  that loops on calls that succeed or fail with a
+  non-retry errno (ENOENT, EINVAL, ESRCH), or that wakes another task
+  without blocking or yielding (`futex_wake`, a write to a pipe or an
+  eventfd, `kill`), makes no time pass and is preempted by no tick: with no
+  runtime to account, `update_curr` sees 0 and `pick_eevdf` keeps the current
+  task, so the other tasks and every timer starve (a `clock_gettime` loop
+  starved a runnable thread for the whole timeout, with the switch count of
+  0006 and without it; `while (access(p, F_OK) != 0);` waiting for a
+  CPU-bound thread to create `p` and a producer that writes to a pipe in a
+  loop while the consumer is runnable hang the same way; upstream's step on a
+  read hid the wait on a deadline, python.org issue 37026, `select(0)` while
+  `deadline - now == 0`). Nothing in our guests does it, and a new target
+  that hangs at a fixed virtual time is this: it is a bug in the test code,
+  and the dump of the hung guest names it. A loop on a retry errno (EAGAIN,
+  EINTR, ...) or that yields is charged 1000 ns and does not hang.
+  (2) The guest's random
+  stream is one stream: a tmpfs inode takes a draw (`shmem_get_inode`,
+  `get_random_u32` for `i_generation`), so does an ext4 inode, and dcfs
+  stores ext4's `i_generation` as `backing_gen`, whose varint width follows
+  the draw: one more tmpfs file anywhere before a backing inode's creation
+  moves the bytes dcfs writes by a few, and so can the cut of a writeback.
+  That is a change in what the guest does (it moved when `guest/init` put
+  the cost counters in `/run` instead of `/tmp`), not in layout, and the rows
+  rightly move with it.
 - Dirty thresholds. `vm.dirty_bytes` and `vm.dirty_background_bytes` are fixed
   in every quiet `time-travel=ext` guest by the kernel's command line
   (`sysctl.vm.*` words, `UmlExtKernelWords` in `uml_verdict.cc`; Linux v6.18
@@ -3368,6 +3485,44 @@ MiB gave the same counts and bytes for every disk):
 
 What stays is what dcfs does: its allocation and the order in which it
 iterates a hash table on an I/O path, which are its own I/O.
+
+How a row may move, and the acceptance procedure. A row moves when dcfs's
+I/O moves it, and for no other reason: not for a larger or smaller binary, a
+moved static, or another file in the initramfs, except one open residual in
+the asan build (below). To check that, boot images that differ only in
+layout, none of which changes what the guest does: (1) a 150000-byte
+`[[gnu::used, gnu::retain]] static const char kProbe[150000] = {1};` at the
+end of `dcfs/subprocess.cc`; (2) the same, 4096 bytes, at the end of
+`dcfs/main.cc`; (3) a comment line of 4000 bytes at the end of `guest/init`.
+(Not `DCFS_COUNTERS_DIR` moved to `/run/cost-counters`, the old third probe:
+it puts files on the rootfs instead of tmpfs, so the guest takes one random
+draw fewer, ext4's `i_generation` of every later inode moves, dcfs stores it
+as `backing_gen`, and a varint two bytes longer moves the bytes it writes: a
+changed guest, not a layout.) Run `cancel_test_uml` and
+`cancel_inventory_test_uml` with `--cache_test_results=no --runs_per_test=2`
+in the four builds (plain, `--config=asan`, `--config=ubsan`,
+`bazel coverage`) with and without the edits (never commit the edits).
+Measured 2026-12-20 on this branch over main 4f3e09869 with the three
+together: plain, ubsan and coverage hold in both tests, and clock-at-end and
+rng-at-end hold in all four builds. Under asan alone, `disk1-write` requests
+still move by a few with probes (1) and (2): 78 against 80 in
+`cancel_test_uml` and 848 against 840 in `cancel_inventory_test_uml` (probe
+(3) alone holds). On main 4f3e09869 without this branch the same probes move
+asan more: 76 against 82 and 838 against 810 requests, and 28584960 against
+28593152 bytes read from disk 1 in the inventory. The daemon is not the
+cause: an `strace -f` of its `pread64`, `pwrite64`, `preadv`, `pwritev`,
+`fsync`, `fdatasync`, `ftruncate` and `fallocate` from mount to end (13970
+lines, 7192 of them `pwrite64`) is byte-identical between the probed and
+the unprobed image, so the cut is below the daemon, in the guest's
+writeback or scheduling under asan; open (row F4004). Someone who sees asan
+move by a few requests must not hunt a daemon I/O change, and a real asan
+change must not pass as this residual: take the same trace (the daemon
+under `strace -f -s 0 -e trace=pread64,pwrite64,...` with its `-o` on tmpfs,
+printed at the end of the script; not `-k`) of the image before and after
+the change: if the daemon's calls differ, the change is the daemon's; if
+they are identical, it is this residual. What 0004 to 0006 left out of
+this: the scheduler's count of 0006 moves the absolute rows, but removing
+it alone left a residual of two requests in asan, so it is not the cause.
 
 ### The request log
 

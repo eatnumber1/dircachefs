@@ -36,6 +36,7 @@
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/uml_boot_marker.h"
+#include "test/qemu/uml_start.h"
 
 namespace dcfs {
 namespace {
@@ -319,7 +320,7 @@ std::vector<std::string> UmlExtKernelWords(
   // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
   constexpr int kVirtioBlock = 2;
   std::vector<std::string> words = {
-      absl::StrCat("time-travel=ext:", time_travel_socket)};
+      absl::StrCat(kUmlTimeTravelExtWord, time_travel_socket)};
   for (const std::string &socket : vhost_user_sockets) {
     words.push_back(
         absl::StrCat("virtio_uml.device=", socket, ":", kVirtioBlock));

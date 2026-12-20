@@ -35,7 +35,7 @@ constexpr int kFeatureIndirectDesc = 28;
 constexpr int kFeatureBlkFlush = 9;
 constexpr int kFeatureBlkSize = 6;
 // Without SEG_MAX the guest's virtio_blk allows one segment for a request
-// (Linux v6.18 drivers/block/virtio_blk.c, virtblk_probe: "if (err ||
+// (Linux v6.18 drivers/block/virtio_blk.c, virtblk_read_limits: "if (err ||
 // !sg_elems) sg_elems = 1"), so a request is a run of contiguous pages and
 // request counts follow the page allocator (README.md, "Disk request
 // counts"). seg_max is the queue size less two, as a default QEMU virtio-blk
@@ -44,12 +44,21 @@ constexpr int kFeatureBlkSize = 6;
 // guest's: virtio_uml gives it 256 entries (a guest's
 // /sys/block/vdb/mq/0/nr_tags reads 256).
 constexpr int kFeatureBlkSegMax = 2;
+// VIRTIO_BLK_F_SIZE_MAX: one page, so pages never merge into a segment
+// because they are physically adjacent, and a request is at most seg_max
+// pages: where it ends follows the sequence of pages written, not where the
+// allocator put them (Linux v6.18 virtio_blk.c, virtblk_read_limits;
+// blk-merge.c, bvec_split_segs, ll_new_hw_segment). The request counts in
+// guest/*.expected are those of this device shape (README.md, "Disk request
+// counts").
+constexpr int kFeatureBlkSizeMax = 1;
+constexpr std::uint32_t kSizeMax = 4096;
 constexpr std::uint32_t kQueueSize = 256;
 constexpr std::uint32_t kSegMax = kQueueSize - 2;
 constexpr std::uint64_t kOfferedFeatures =
     Bit(kFeatureProtocolFeatures) | Bit(kFeatureVersion1) |
     Bit(kFeatureIndirectDesc) | Bit(kFeatureBlkFlush) | Bit(kFeatureBlkSize) |
-    Bit(kFeatureBlkSegMax);
+    Bit(kFeatureBlkSegMax) | Bit(kFeatureBlkSizeMax);
 // VHOST_USER_PROTOCOL_F_* (vhost_user.h): no MQ, one queue.
 constexpr int kProtocolReplyAck = 3;
 constexpr int kProtocolSlaveReq = 5;
@@ -85,6 +94,7 @@ constexpr std::uint32_t kMaxQueueSize = 32768;
 // struct virtio_blk_config up to blk_size: capacity (u64 at 0), size_max,
 // seg_max (u32 at 12), geometry, blk_size (u32 at 20).
 constexpr std::size_t kBlkConfigBytes = 24;
+constexpr std::size_t kBlkConfigSizeMaxOffset = 8;
 constexpr std::size_t kBlkConfigSegMaxOffset = 12;
 constexpr std::size_t kBlkConfigBlkSizeOffset = 20;
 
@@ -386,6 +396,7 @@ absl::Status VhostUserBlk::GetConfig(const VhostUserMessage &message) {
   }
   std::vector<std::byte> config(kBlkConfigBytes);
   StoreLe<std::uint64_t>(config, 0, store_->size_bytes() / kBlkSectorBytes);
+  StoreLe<std::uint32_t>(config, kBlkConfigSizeMaxOffset, kSizeMax);
   StoreLe<std::uint32_t>(config, kBlkConfigSegMaxOffset, kSegMax);
   StoreLe<std::uint32_t>(config, kBlkConfigBlkSizeOffset,
                          static_cast<std::uint32_t>(kBlkSectorBytes));

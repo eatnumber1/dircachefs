@@ -67,6 +67,7 @@
 #include "test/qemu/uml_console.h"
 #include "test/qemu/uml_images.h"
 #include "test/qemu/uml_mconsole.h"
+#include "test/qemu/uml_start.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace {
@@ -798,6 +799,11 @@ std::vector<std::string> KernelCommand(const Options &options,
         dcfs::UmlExtKernelWords(kTimeTravelSocket, VhostUserSockets(options),
                                 options.seed, cut_boot, noisy);
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
+    // A target with expected numbers has the guest log its clock and a hash
+    // of its random bytes when it powers off (uml_start.h, UmlEndPinLines).
+    if (!options.expect_file.empty()) {
+      kernel_words.emplace_back(dcfs::kUmlEndPinsWord);
+    }
   }
   std::vector<std::string> guest_words = dcfs::UmlGuestWords(
       options.e2e_script, rootfs_letter, options.append, options.filter_word);
