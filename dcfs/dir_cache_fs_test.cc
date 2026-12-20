@@ -447,6 +447,13 @@ int &StatxFailure() {
   return err;
 }
 
+// If nonzero, the next O_PATH reopen of a descriptor (ReopenFd's openat of
+// /proc/self/fd/N) fails with this errno (once).
+int &PathReopenFailure() {
+  static int err = 0;
+  return err;
+}
+
 // The harness's cache database while a test runs (Start to TearDown), for
 // NoTransactionAt.
 ::sqlite3 *&HarnessDb() {
@@ -987,6 +994,12 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(ap, mode_t);
     va_end(ap);
   }
+  if ((flags & O_PATH) != 0 && absl::StartsWith(path, "/proc/self/fd/")) {
+    if (int err = std::exchange(dcfs::PathReopenFailure(), 0); err != 0) {
+      errno = err;
+      return -1;
+    }
+  }
   if (dcfs::OnProcfs(dirfd)) {
     return __real_openat64(dirfd, path, flags, mode);
   }
@@ -1369,6 +1382,7 @@ class DirCacheFSTest : public ::testing::Test {
     FakeInodeNumbers().clear();
     NotATime() = FakeNotATime();
     StatxFailure() = 0;
+    PathReopenFailure() = 0;
     StatxHook() = {};
     GetxattrSizedHook() = {};
     ListxattrSizedHook() = {};
@@ -6539,6 +6553,82 @@ TEST_F(DirCacheFSTest, ALookupAfterAnUnrecordedRelinkKeepsTheNodeid) {
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(attr.fuse_gen, linked.generation);
+  // A relinked object is a written file (formal/kcache.tla's
+  // RelinkWritten): its row unknown until its last FORGET, so a store
+  // through a mapping that outlived its writer (here a write behind dcfs
+  // stands in for it) is what a stat serves.
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
+  AppendToFile(Path("t"), "stored");
+  auto [getattr, served] = Getattr(tmp.id);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(served.size, 6u);
+}
+
+// The other roads by which a request resolves the name a failed record
+// left unknown (phase 1 left it so: LookupOrPopulate goes to the backing)
+// and so gives the object its row back (UpsertInode's reinstatement): a
+// RENAME of the name, here while a writer reopened
+// through the record's descriptor is open. The row comes back unknown and
+// dirty for a mutation, the object a written file once settled, and a stat
+// after more writes serves the current size.
+class UnrecordedRelinkRoadTest : public DirCacheFSTest {
+ protected:
+  // A removed O_TMPFILE file, reopened for writing, linked as "t" with the
+  // record failing; returns its id and the writer's handle.
+  // The checker's findings are recorded, not fatal (main's code has one:
+  // the writer of a reinstated object not in written_), and each test
+  // expects none.
+  std::pair<InodeId, uint64_t> RelinkUnrecorded() {
+    checker_->RecordViolations(true);
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    EXPECT_EQ(tmp.reply.error, 0);
+    EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Retired: removed.
+    auto [rw, rw_fh] = Open(tmp.id, O_RDWR);
+    EXPECT_EQ(rw.error, 0);
+    StatxFailure() = EIO;
+    EXPECT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+    EXPECT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+    return {tmp.id, rw_fh};
+  }
+};
+
+TEST_F(UnrecordedRelinkRoadTest, ARenameOfTheNameGivesTheRowBackWritten) {
+  Start();
+  auto [id, rw_fh] = RelinkUnrecorded();
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());  // The link's marks cleared.
+  ASSERT_EQ(Rename(kRootInode, "t", kRootInode, "u").error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(id)) << "settled";
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(Dirty(), Contains(id));
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(id));
+  AppendToFile(Path("u"), "written");
+  auto [getattr, served] = Getattr(id);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(served.size, 7u);
+  EXPECT_EQ(Release(id, rw_fh).error, 0);
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// The same LOOKUP after a sync point has cleared the link's mark of the
+// parent: the row it gives back is dirty for a mutation all the same (a
+// relinked object's row is a created one's: ReinstateInode), since a power
+// loss may keep the row and lose the link; the start then checks it.
+TEST_F(DirCacheFSTest, ALookupAfterAnUnrecordedRelinkMarksTheRowDirty) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), IsEmpty());
+  auto [lookup, entry] = Lookup(kRootInode, "t");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_EQ(entry.nodeid, static_cast<uint64_t>(tmp.id));
+  EXPECT_THAT(Dirty(), Contains(tmp.id));
 }
 
 // The same LOOKUP when the transaction that gave the row back is rolled
@@ -6630,6 +6720,11 @@ TEST_F(DirCacheFSTest, AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow) {
               Not(Contains(std::make_tuple(Ino{tmp.id}, LifetimeStep::kLookup,
                                            /*removed=*/true))));
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  // A written file (formal/kcache.tla's RelinkWritten): unknown, and in
+  // written_, though the listing's entry read it.
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
 }
 
 // The request-end read of the put-back row failing (a fault after the
@@ -6712,6 +6807,129 @@ TEST_F(DirCacheFSTest, DestroyAfterAnUnrecordedRelinkGivesItsRowBack) {
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(attr.fuse_gen, linked.generation);
+  // Unknown: a written file (formal/kcache.tla's RelinkKeepsUnknown), and
+  // a mapping may outlive the dead mount.
+  EXPECT_FALSE(attr.valid);
+}
+
+// A removed object (an O_TMPFILE file whose last open went) opened for
+// writing again through a descriptor that pinned it, and linked while that
+// writer is open: a write after the link is what a stat by the new name
+// serves (formal/known_bugs/kcache_relink_writer_untracked). The checker's
+// writable-open finding on main's code is recorded, not fatal, so that the
+// size is the assertion that fails there.
+TEST_F(DirCacheFSTest, ARelinkWithAWriterOpenServesTheWritesAfterIt) {
+  Start();
+  checker_->RecordViolations(true);
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  auto [rw, rw_fh] = Open(tmp.id, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  auto [link, linked] = LinkEntry(tmp.id, kRootInode, "named");
+  ASSERT_EQ(link.error, 0);
+  AppendToFile(Path("named"), "written after the link");
+  ASSERT_OK_AND_ASSIGN(struct stat st,
+                       BackingFstatat(DirFd::Cwd(), Path("named")));
+  ASSERT_EQ(st.st_size, 22);
+  auto [lookup, entry] = Lookup(kRootInode, "named");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.attr.size, 22u);
+  EXPECT_EQ(Release(tmp.id, rw_fh).error, 0);
+  EXPECT_THAT(checker_->violations(), IsEmpty());
+}
+
+// The relink, traced (lifetimes too): an O_TMPFILE file, its retirement at
+// its last release, a reopen of the removed object through the descriptor
+// that pinned it, and a link naming it again (formal/lifetime.tla's Relink
+// step validates it).
+TEST_F(DirCacheFSTest, ARelinkOfAReopenedRemovedObjectIsTraced) {
+  Start();
+  StartTrace();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  auto [ro, ro_fh] = Open(tmp.id, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  EXPECT_EQ(Release(tmp.id, ro_fh).error, 0);
+}
+
+// The same link with no writer open: a store through a mapping that
+// outlived the writer (a write behind dcfs stands in for it) is what a
+// stat serves (formal/known_bugs/kcache_relink_mapping_untracked).
+TEST_F(DirCacheFSTest, ARelinkWithNoWriterServesAStoreThroughAMapping) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  AppendToFile(Path("named"), "stored");
+  auto [getattr, served] = Getattr(tmp.id);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(served.size, 6u);
+}
+
+// The relinked object's last FORGET reconciles it (it is a written file):
+// the row records what the backing has then, through the descriptor the
+// removed record held.
+TEST_F(DirCacheFSTest, ARelinkedObjectsLastForgetRecordsIt) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  AppendToFile(Path("named"), "stored");
+  Forget(tmp.id, fs_->bookkeeping().Lookups(tmp.id).value_or(0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_TRUE(attr.valid);
+  EXPECT_EQ(attr.st.st_size, 6);
+}
+
+// The relinked object holds no descriptor until its FORGET when the written
+// files hold as many as they may, or when the reopen of the record's
+// descriptor fails (logged at WARNING): a stat serves a store all the same
+// (the row is unknown), and the last FORGET leaves the row unknown, as for
+// any written file it cannot reconcile, with nothing logged at ERROR.
+class RelinkHoldsNoDescriptorTest : public DirCacheFSTest {
+ protected:
+  // `no_room`: Options::max_held_fds is 0, so no reopen is tried; else
+  // the reopen is tried and fails. Either way the next O_PATH reopen is
+  // armed to fail, which tells the two apart.
+  void ServesAndForgetsUnknown(bool no_room) {
+    Start();
+    Created tmp = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(tmp.reply.error, 0);
+    ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+    AllLogCapture log;
+    PathReopenFailure() = EIO;
+    ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+    EXPECT_EQ(PathReopenFailure(), no_room ? EIO : 0)
+        << (no_room ? "a reopen was tried" : "no reopen was tried");
+    PathReopenFailure() = 0;
+    EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not hold relinked"),
+              no_room ? 0 : 1)
+        << log.Dump();
+    AppendToFile(Path("named"), "stored");
+    auto [getattr, served] = Getattr(tmp.id);
+    ASSERT_EQ(getattr.error, 0);
+    EXPECT_EQ(served.size, 6u);
+    Forget(tmp.id, fs_->bookkeeping().Lookups(tmp.id).value_or(0));
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+    EXPECT_FALSE(attr.valid);
+    EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
+  }
+};
+
+TEST_F(RelinkHoldsNoDescriptorTest, WithNoRoomForOne) {
+  options_.max_held_fds = 0;
+  ServesAndForgetsUnknown(/*no_room=*/true);
+}
+
+TEST_F(RelinkHoldsNoDescriptorTest, WhenItsReopenFails) {
+  ServesAndForgetsUnknown(/*no_room=*/false);
 }
 
 // The same FORGET when the record's statx fails: the row cannot come back,
@@ -6763,6 +6981,65 @@ TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesEexist) {
 // Whether the backing has an entry at `path`, by fstatat, not statx.
 bool BackingHas(const std::string &path) {
   return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+}
+
+// After that EEXIST the kernel's inode is still linkable (vfs_link clears
+// I_LINKABLE only on success), so a program may LINK it again. To another
+// name: the backing makes a second name (the first stays, as the EEXIST
+// said), and the record, now with times to reply, gives the row back with
+// both names counted, unknown, a written file.
+TEST_F(DirCacheFSTest, ALinkRetriedToAnotherNameAfterEexistMakesASecondName) {
+  Start();
+  NotATime().mtime = true;
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  NotATime().mtime = false;
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, -EEXIST);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  auto [retry, entry] = LinkEntry(tmp.id, kRootInode, "t2");
+  ASSERT_EQ(retry.error, 0);
+  EXPECT_TRUE(BackingHas(Path("t")));
+  EXPECT_TRUE(BackingHas(Path("t2")));
+  EXPECT_EQ(entry.nodeid, static_cast<uint64_t>(tmp.id));
+  EXPECT_EQ(entry.attr.nlink, 2u);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(attr.st.st_nlink, 2u);
+  // An unlink of one of the two names leaves it a written file (the
+  // model's known_bugs/kcache_relink_unlink_drops_written forgets it): a
+  // store after it is what a stat serves.
+  ASSERT_EQ(Unlink(kRootInode, "t").error, 0);
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  AppendToFile(Path("t2"), "stored");
+  auto [getattr, served] = Getattr(tmp.id);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(served.size, 6u);
+}
+
+// The same retry to the same name: the backing refuses it (EEXIST, the
+// reply), and the name's resolution after the failure gives the object its
+// row back under its nodeid, unknown and dirty, a written file.
+TEST_F(DirCacheFSTest, ALinkRetriedToTheSameNameAfterEexistGivesTheRowBack) {
+  Start();
+  NotATime().mtime = true;
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  NotATime().mtime = false;
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, -EEXIST);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  EXPECT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, -EEXIST);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_EQ(attr.st.st_nlink, 1u);
+  EXPECT_THAT(Dirty(), Contains(tmp.id));
 }
 
 // A statx hook (StatxHook) that fails every statx from the first one at
@@ -18036,7 +18313,12 @@ class CrashIteration : public FaultIteration {
     Release(tmp.id, tmp.fh);  // closed with no name: retired
     StatxFailure() = EIO;     // the link's record fails
     Link(tmp.id, kRootInode, "t");
-    L(kRootInode, "t");
+    // The lookup gives the row back: a written file's, unknown
+    // (formal/kcache.tla's RelinkKeepsUnknown).
+    if (L(kRootInode, "t") == tmp.id) {
+      absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, tmp.id);
+      EXPECT_TRUE(attr.ok() && !attr->valid) << "a relinked object's row";
+    }
   }
 
   // A sync point with a mkdir between its snapshot and its clear (the
