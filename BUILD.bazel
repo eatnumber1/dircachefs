@@ -17,7 +17,6 @@ exports_files([
     ".github/ci/filter_lcov.sh",  # .github/ci/coverage.sh
     ".github/ci/noisy.sh",  # //tools:noisy_verdicts_test
     ".github/ci/prepare.sh",
-    ".github/ci/trim-disk-cache.sh",  # //tools:trim_disk_cache_test
     ".github/workflows/ci.yml",  # //tools:ci_disk_cache_test, history_gate_test, noisy_verdicts_test
     ".github/workflows/mutation.yml",  # //tools:ci_disk_cache_test
     ".gitignore",  # //tools:gitignore_test

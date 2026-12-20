@@ -17,7 +17,7 @@ does between its tests and the save.
 
 Two things keep it from happening again, and this checks both:
 
-  * a job that saves a disk cache trims it first (.github/ci/trim-disk-cache.sh);
+  * a job that saves a disk cache trims it first (//tools:trim_disk_cache);
   * every disk-cache key lives under one versioned prefix, so that an entry
     that grew too big is abandoned by bumping the version, since this
     repository's entries cannot be deleted from a lane.
@@ -35,8 +35,10 @@ PREPARE = []  # set from the command line: prepare=<path>
 PREFIX = "bazel-disk-v2-"
 # The script's two arguments: the directory and the limit that prepare.sh puts
 # in the environment (DCFS_DISK_CACHE_MAX_BYTES).
-TRIM_ARGS = (r'trim-disk-cache\.sh\s+"\$HOME/\.cache/bazel-disk-cache"\s+'
+TRIM_ARGS = (r'"\$RUNNER_TEMP/trim_disk_cache"\s+"\$HOME/\.cache/bazel-disk-cache"\s+'
              r'"\$DCFS_DISK_CACHE_MAX_BYTES"')
+BUILD_TRIM = "bazel build //tools:trim_disk_cache"
+COPY_TRIM = 'cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"'
 TRIM_OUTCOME = " && steps.trim.outcome == 'success'"
 
 
@@ -91,6 +93,23 @@ def saves(text):
     ]
 
 
+def build_problems(all_steps, save, where):
+    """What is wrong with how the job builds the trim program: before its
+    tests, and copied out of bazel-bin, which a test run's --config may
+    re-point."""
+    job = [s for s in all_steps if s["job"] == save["job"]]
+    built = [i for i, s in enumerate(job) if BUILD_TRIM in s["body"]]
+    if not built:
+        return [f"{where}: the job never builds the trim program"]
+    if COPY_TRIM not in job[built[0]]["body"]:
+        return [f"{where}: the build step does not copy the program out of "
+                "bazel-bin"]
+    tests = [i for i, s in enumerate(job) if "ci_test_driver" in s["body"]]
+    if not tests or built[0] > tests[0]:
+        return [f"{where}: the trim program is built after the tests"]
+    return []
+
+
 def problems(text):
     """What is wrong with the trim before each disk-cache save, as strings."""
     out = []
@@ -104,15 +123,18 @@ def problems(text):
         before = [
             s
             for s in all_steps[: all_steps.index(save)]
-            if s["job"] == save["job"] and "trim-disk-cache.sh" in s["body"]
+            if s["job"] == save["job"]
+            and re.search(r'"\$RUNNER_TEMP/trim_disk_cache" +"', s["body"])
         ]
         if not before:
             out.append(f"{where}: saves its disk cache untrimmed")
             continue
         trim = before[-1]
         run = trim["body"].split("run:", 1)[-1]
-        if "./.github/ci/trim-disk-cache.sh" not in run:
-            out.append(f"{where}: the trim step does not run the script")
+        if "bazel build" in run:
+            out.append(f"{where}: the trim step builds: at the end of a job "
+                       "the runner is too full for the gate to run an action")
+        out.extend(build_problems(all_steps, save, where))
         if not re.search(TRIM_ARGS, run):
             out.append(f"{where}: the trim step does not pass the cache "
                        "directory and $DCFS_DISK_CACHE_MAX_BYTES")
@@ -137,12 +159,18 @@ GOOD = """\
 jobs:
   fast:
     steps:
+      - name: Build the disk-cache trim
+        run: |
+          bazel build //tools:trim_disk_cache
+          cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
+      - name: Test
+        run: exec bazel run //tools:ci_test_driver -- --config=fast
       - name: Trim the Bazel disk cache
         id: trim
         if: ${{ !cancelled() }}
         run: |
           bazel shutdown
-          ./.github/ci/trim-disk-cache.sh "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+          "$RUNNER_TEMP/trim_disk_cache" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
       - name: Save Bazel caches
         if: ${{ !cancelled() && steps.trim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
@@ -233,10 +261,28 @@ class CiDiskCacheTest(unittest.TestCase):
             "actions/cache/save@", "actions/cache@"),
             "the combined actions/cache saves in its post step")
 
-    def test_a_trim_step_that_does_not_run_the_script_is_rejected(self):
+    def test_a_job_that_never_builds_the_program_is_rejected(self):
+        self.assertRejected(GOOD.replace(BUILD_TRIM, "true"),
+                            "never builds the trim program")
+
+    def test_a_program_built_after_the_tests_is_rejected(self):
+        build, test = GOOD.split("      - name: Test\n")
+        test, rest = test.split("      - name: Trim the Bazel disk cache\n")
+        head, build = build.split("      - name: Build the disk-cache trim\n")
+        swapped = (head + "      - name: Test\n" + test +
+                   "      - name: Build the disk-cache trim\n" + build +
+                   "      - name: Trim the Bazel disk cache\n" + rest)
+        self.assertRejected(swapped, "built after the tests")
+
+    def test_a_program_not_copied_out_of_bazel_bin_is_rejected(self):
+        self.assertRejected(GOOD.replace(COPY_TRIM, "true"),
+                            "does not copy the program out of bazel-bin")
+
+    def test_a_trim_step_that_builds_is_rejected(self):
         self.assertRejected(GOOD.replace(
-            "./.github/ci/trim-disk-cache.sh", "./trim-disk-cache.sh"),
-            "the trim step does not run the script")
+            "          bazel shutdown\n",
+            "          bazel build //tools:trim_disk_cache\n"
+            "          bazel shutdown\n"), "the trim step builds")
 
     def test_a_trim_step_that_does_not_shut_bazel_down_is_rejected(self):
         self.assertRejected(GOOD.replace("bazel shutdown", "true"),

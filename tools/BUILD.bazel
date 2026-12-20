@@ -466,6 +466,7 @@ SHIPPED_BINARIES = [
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:repro_date_fixture",
+    "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
     "//tools:weakens_input_keys_gen",
     "//tools:weakens_tool",
@@ -1527,25 +1528,53 @@ cc_binary(
     srcs = ["failing_program.cc"],
 )
 
-# Self-check of .github/ci/trim-disk-cache.sh, which keeps the CI disk cache
-# inside what a hosted runner can restore (run 40418654162).
+# Trims CI's disk cache before every save, keeping the lightest actions
+# (trim_disk_cache.h; run 50621104275 lost its compiles and lint to a trim by
+# age).
+cc_library(
+    name = "trim_disk_cache_lib",
+    srcs = ["trim_disk_cache.cc"],
+    hdrs = ["trim_disk_cache.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "trim_disk_cache",
+    srcs = ["trim_disk_cache_main.cc"],
+    deps = [
+        ":trim_disk_cache_lib",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Self-check of the trim over a fake disk cache.
 cc_test(
     name = "trim_disk_cache_test",
     size = "small",
     timeout = "short",
     srcs = ["trim_disk_cache_test.cc"],
-    data = [
-        ":failing_program",
-        "//:.github/ci/trim-disk-cache.sh",
-    ],
-    env = {
-        "FAILING_PROGRAM": "$(rootpath :failing_program)",
-        "TRIM_SH": "$(rootpath //:.github/ci/trim-disk-cache.sh)",
-    },
+    data = [":trim_disk_cache"],
+    env = {"TRIM_DISK_CACHE": "$(rootpath :trim_disk_cache)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
+        ":trim_disk_cache_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

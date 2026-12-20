@@ -13,7 +13,6 @@
 .github/ci/osv.sh
 .github/ci/prepare.sh
 .github/ci/profile.sh
-.github/ci/trim-disk-cache.sh
 third_party/act/act.sh.tpl
 third_party/debian/scripts/lock_debs.sh
 third_party/debian/scripts/ownership_test.sh

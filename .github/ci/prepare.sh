@@ -147,7 +147,7 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
 	# not measured), and GitHub's repository-wide quota is
 	# 10 GB for every cache together. Bazel applies this only while its
 	# server idles for 5 minutes, which no job does before it saves, so the
-	# workflow's trim step applies the same limit (trim-disk-cache.sh).
+	# workflow's trim step applies the same limit (//tools:trim_disk_cache).
 	echo "build --experimental_disk_cache_gc_max_size=${DISK_CACHE_MAX_GIB}G"
 	# Logs, not a terminal: one progress line every 30 s, no colors.
 	echo "common --color=no --curses=no --show_progress_rate_limit=30"

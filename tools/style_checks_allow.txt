@@ -998,11 +998,6 @@ tools/test_scope_test.cc|BuildFiles|raw_syscall|3
 tools/test_scope_test.cc|TEST|raw_syscall|1
 tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
 tools/tree_files_test.cc|SetUp|raw_syscall|2
-tools/trim_disk_cache_test.cc|ExpectAbsent|raw_syscall|1
-tools/trim_disk_cache_test.cc|ExpectPresent|raw_syscall|1
-tools/trim_disk_cache_test.cc|SetUp|raw_syscall|1
-tools/trim_disk_cache_test.cc|TEST_F|raw_syscall|2
-tools/trim_disk_cache_test.cc|UseCache|raw_syscall|1
 # raw_syscall in third_party/debian: the text scan never read this package
 # (host tools of the Debian closure: std::filesystem, access, execve). The
 # matcher judges every C++ file of ours that a build compiles, so these are the

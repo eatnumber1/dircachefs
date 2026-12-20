@@ -249,6 +249,10 @@ add its row here.
 | `tools/fake_curl.cc` | `actions =` | tools/fake_curl.cc runs only as the child that stands for curl in buildbuddy_log_test (RunProgram gives the child an environment of its own, which carries no profile file), so no profile of it reaches the report; the test judges what it records and prints |
 | `tools/fake_curl.cc` | `std::string page = absl::StrContains(` | tools/fake_curl.cc runs only as the child that stands for curl in buildbuddy_log_test (RunProgram gives the child an environment of its own, which carries no profile file), so no profile of it reaches the report; the test judges what it records and prints |
 | `tools/fake_curl.cc` | `O_WRONLY \| O_CREAT` | tools/fake_curl.cc runs only as the child that stands for curl in buildbuddy_log_test (RunProgram gives the child an environment of its own, which carries no profile file), so no profile of it reaches the report; the test judges what it records and prints |
+| `tools/trim_disk_cache.cc` | `while (true) {` | the never-taken branch is the false side of the `while (true)`, which `true` has not; each loop (getdents64 of a directory, read of a file) is left only by its return at the end of the data |
+| `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(auto count,` | getdents64(2) on a directory just opened with O_DIRECTORY fails only for an I/O error or a removed directory, which a fake tree on a local file system does not produce, and no fault fake of the Backing* calls reaches a tool's test |
+| `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(struct stat info,` | fstatat(2) of a name just listed in the same directory fails only if the entry is deleted between the listing and the call, which nothing in the trim does and the tests cannot interleave |
+| `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(size_t count, BackingRead(fd, chunk.data(), chunk.size()));` | read(2) of a regular file just opened for reading fails only for an I/O error, which a fake tree on a local file system does not produce |
 
 ## Known coverage artifacts
 

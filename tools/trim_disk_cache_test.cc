@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of .github/ci/trim-disk-cache.sh (TRIM_SH): over a disk cache
-// whose entries have known sizes and mtimes, the least recently used files go
-// first until the cache fits the limit, Bazel's own order
-// (DiskCacheGarbageCollector: oldest mtime first, ties by path); a cache under
-// the limit, an empty one and a missing one are left alone; the bound is the
-// blocks the files occupy. CI's disk cache grew to 8.30 GB compressed (run
-// 40418654162) because the flag that trims it only acts while Bazel idles.
+// Self-check of tools/trim_disk_cache.h over a fake disk cache: ac/ entries
+// that are ActionResult messages naming cas/ blobs of known sizes and mtimes.
+// The lightest actions are kept while they fit, whatever their age; among
+// equal weights the newest; a blob shared by kept actions counts once; the
+// blobs of dropped actions and blobs nobody names go. CI's disk cache kept
+// what the last run wrote last (the tests and the guest images) and lost its
+// compiles and lint (run 50621104275), which a trim by mtime alone does.
+#include "tools/trim_disk_cache.h"
+
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -24,210 +31,519 @@
 namespace dcfs {
 namespace {
 
-namespace fs = std::filesystem;
-
 using ::absl_testing::IsOk;
 
 // Seconds from the epoch of 2026-01-01 00:00:00 UTC.
 constexpr int64_t kJan1 = 1767225600;
 constexpr int64_t kDay = 86400;
-constexpr int64_t kNoon = 43200;
-// Two nanosecond parts of one second, the second the later.
-// The size of an entry in units, the limit of the over-limit test (four
-// entries are 40 units), an entry far over any limit, the count of 1-byte
-// files of the blocks test, and the bytes of the smallest unit.
-constexpr int64_t kEntry = 10;
-constexpr int64_t kOverLimit = 25;
-constexpr int64_t kLargeEntry = 100;
-constexpr int kSmallFiles = 5;
+constexpr size_t kHashLength = 64;
+constexpr size_t kPrefixLength = 2;
 constexpr int64_t kBlockBytes = 512;
-constexpr int64_t kEarlierNs = 100000000;
-constexpr int64_t kLaterNs = 900000000;
+// Protocol buffer tags of length-delimited fields and the digest's size field.
+constexpr char kSizeTag = 0x10;
+constexpr char kOutputFilesTag = 0x12;
+constexpr char kOutputDirectoriesTag = 0x1a;
+constexpr char kStdoutTag = 0x32;
+constexpr char kStderrTag = 0x42;
+constexpr char kDigestFieldTag = 0x12;
+constexpr char kTreeDigestTag = 0x1a;
+constexpr char kHashTag = 0x0a;
+constexpr char kTreeRootTag = 0x0a;
+constexpr char kTreeChildrenTag = 0x12;
+constexpr char kFixed64Tag = 0x79;
+constexpr char kFixed32Tag = 0x7d;
+constexpr size_t kFixed64Bytes = 8;
+constexpr size_t kFixed32Bytes = 4;
+constexpr char kDirectoryFilesTag = 0x0a;
+constexpr char kRootIgnoresModes[] = "root ignores file modes";
+constexpr mode_t kNoAccess = 0;
+constexpr mode_t kReadOnlyDirectory = 0555;
+constexpr mode_t kUsualDirectory = 0755;
+constexpr mode_t kUsualFile = 0644;
+// The file type of a FIFO (S_IFIFO) in a mode.
+constexpr mode_t kFifoType = 010000;
+constexpr mode_t kFifoMode = kFifoType | kUsualFile;
+constexpr int64_t kSmall = 2;
+constexpr int64_t kLarge = 20;
+constexpr int64_t kEntryUnits = 1;
+// The newest action (21 units with its entry) fits with one small action (24)
+// and not with both (27): a trim by age keeps it and the newer small one and
+// drops the oldest.
+constexpr int64_t kRoomForTheLargeOne = 25;
+// Room for one small blob and not for an action that names one.
+constexpr int64_t kTooLittle = 3;
+
+// A length-delimited field with the one-byte tag.
+std::string Delimited(char tag, std::string_view payload) {
+  return absl::StrCat(std::string(1, tag),
+                      std::string(1, static_cast<char>(payload.size())),
+                      payload);
+}
+
+// A Digest message of the hash `name` (a letter, repeated) and a size.
+std::string DigestOf(char name) {
+  return absl::StrCat(Delimited(kHashTag, std::string(kHashLength, name)),
+                      std::string(1, kSizeTag), std::string(1, '\x01'));
+}
+
+std::string HashOf(char name) {
+  std::string hash(kHashLength, name);
+  return hash;
+}
 
 class TrimDiskCacheTest : public ::testing::Test {
  protected:
-  // The script bounds the blocks the files occupy (512-byte units), since a
-  // restore needs that much disk, not the files' apparent sizes. `unit_` is
-  // what a 1-byte file occupies on this file system (a block: 512 bytes or
-  // more); the sizes and limits below count units, so that they mean the same
+  // `unit_` is what a 1-byte file occupies on this file system (a block: 512
+  // bytes or more); sizes and limits count units, so that they mean the same
   // on any file system.
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("work"));
-    std::string probe = absl::StrCat(work_, "/probe");
+    ASSERT_OK_AND_ASSIGN(cache_, ScriptNewDirectory("cache"));
+    std::string probe = absl::StrCat(cache_, "/probe");
     ASSERT_THAT(ScriptWriteFile(probe, "x"), IsOk());
     ASSERT_OK_AND_ASSIGN(unit_, ScriptDiskBytes(probe));
-    ASSERT_GE(unit_, kBlockBytes)
-        << "a 1-byte file occupies " << unit_ << " bytes";
-    fs::remove(probe);
+    ASSERT_GE(unit_, kBlockBytes);
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), probe, 0), IsOk());
   }
 
-  // A file of `units` units under the cache at `mtime` (seconds from the
-  // epoch), so that it occupies exactly units * unit_ bytes.
-  void MakeEntry(std::string_view name, int64_t units, int64_t mtime) {
-    std::string path = absl::StrCat(cache_, "/", name);
-    ASSERT_THAT(ScriptWriteFile(path, std::string(units * unit_, 'x')), IsOk());
+  std::string Path(std::string_view sub, std::string_view hash) {
+    return absl::StrCat(cache_, "/", sub, "/", hash.substr(0, kPrefixLength),
+                        "/", hash);
+  }
+
+  static void Write(const std::string &path, std::string_view content,
+                    int64_t mtime) {
+    ASSERT_THAT(ScriptWriteFile(path, content), IsOk());
     ASSERT_THAT(ScriptSetModificationTime(path, mtime), IsOk());
   }
 
-  void UseCache(std::string_view name) {
-    cache_ = absl::StrCat(work_, "/", name);
-    fs::create_directories(cache_);
+  // A blob named `name` (a letter) of `units` units.
+  void Blob(char name, int64_t units) {
+    Write(Path("cas", HashOf(name)), std::string(units * unit_, 'x'), kJan1);
   }
 
-  // Runs the script over the cache with the limit in units.
-  ScriptOutcome Trim(int64_t limit_units) {
-    absl::StatusOr<ScriptOutcome> run =
-        RunScript(ScriptPathFromEnv("TRIM_SH"),
-                  {cache_, absl::StrCat(limit_units * unit_)});
-    EXPECT_THAT(run, ::absl_testing::IsOk());
-    EXPECT_EQ(run->exit_code, 0) << run->output;
-    return *run;
+  // An action named `name` whose result is the message `result`.
+  void Action(char name, std::string_view result, int64_t age_days) {
+    Write(Path("ac", HashOf(name)), result, kJan1 + (age_days * kDay));
   }
 
-  void ExpectPresent(std::string_view name) {
-    EXPECT_TRUE(fs::exists(absl::StrCat(cache_, "/", name)))
-        << name << " was deleted";
+  // An action `name` naming one output file blob `blob`.
+  void FileAction(char name, char blob, int64_t age_days) {
+    Action(
+        name,
+        Delimited(kOutputFilesTag, Delimited(kDigestFieldTag, DigestOf(blob))),
+        age_days);
   }
 
-  void ExpectAbsent(std::string_view name) {
-    EXPECT_FALSE(fs::exists(absl::StrCat(cache_, "/", name)))
-        << name << " was kept";
+  absl::StatusOr<TrimDiskCacheReport> Trim(int64_t limit_units) {
+    return TrimDiskCache(cache_, limit_units * unit_);
   }
 
-  std::string work_;
+  bool Has(std::string_view sub, char name) {
+    return BackingFstatat(DirFd::Cwd(), Path(sub, HashOf(name)), 0).ok();
+  }
+
+  // Root reads and deletes whatever the modes say: the tests that rest on a
+  // mode do not run as root.
+  static bool RunsAsRoot() { return syscalls::geteuid() == 0; }
+
+  static void SetMode(const std::string &path, mode_t mode) {
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), path, mode, 0), IsOk());
+  }
+
   std::string cache_;
   int64_t unit_ = 0;
 };
 
-// Over the limit: 40 units in four entries, limit 25. The two oldest go (40 ->
-// 30 -> 20); the a-before-b tie of mtimes is broken by path.
-TEST_F(TrimDiskCacheTest, TheOldestEntriesGoFirstTiesByPath) {
-  UseCache("over");
-  MakeEntry("cas/aa/old", kEntry, kJan1);
-  MakeEntry("cas/bb/tie-b", kEntry, kJan1 + kDay);
-  MakeEntry("cas/aa/tie-a", kEntry, kJan1 + kDay);
-  MakeEntry("ac/cc/new", kEntry, kJan1 + (2 * kDay));
-  Trim(kOverLimit);
-  ExpectAbsent("cas/aa/old");
-  ExpectAbsent("cas/aa/tie-a");
-  ExpectPresent("cas/bb/tie-b");
-  ExpectPresent("ac/cc/new");
+// The newest action has the large blob: a trim by age keeps it and loses the
+// oldest small action; this one keeps both small ones, as the next run's
+// compiles and lint are the small outputs.
+TEST_F(TrimDiskCacheTest, SmallActionsSurviveALargeNewerOne) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  Blob('b', kSmall);
+  FileAction('B', 'b', 1);
+  Blob('c', kLarge);
+  FileAction('C', 'c', 2);
+  ASSERT_OK_AND_ASSIGN(TrimDiskCacheReport report, Trim(kRoomForTheLargeOne));
+  EXPECT_TRUE(Has("ac", 'A') && Has("cas", 'a'));
+  EXPECT_TRUE(Has("ac", 'B') && Has("cas", 'b'));
+  EXPECT_FALSE(Has("ac", 'C'));
+  EXPECT_FALSE(Has("cas", 'c'));
+  EXPECT_EQ(report.kept_actions, 2);
+  EXPECT_EQ(report.removed_actions, 1);
+  EXPECT_EQ(report.removed_files, 2);
+  EXPECT_EQ(report.kept_bytes, 2 * (kSmall + kEntryUnits) * unit_);
 }
 
-TEST_F(TrimDiskCacheTest, AtTheLimitNothingGoes) {
-  UseCache("exact");
-  MakeEntry("cas/aa/x", kEntry, kJan1);
-  MakeEntry("cas/bb/y", kEntry, kJan1 + kDay);
-  Trim(2 * kEntry);
-  ExpectPresent("cas/aa/x");
-  ExpectPresent("cas/bb/y");
+// Equal weights: the least recently stored or read goes first, ties by path.
+TEST_F(TrimDiskCacheTest, EqualActionsLoseTheOldestFirstTiesByPath) {
+  Blob('a', kSmall);
+  Blob('b', kSmall);
+  Blob('c', kSmall);
+  Blob('d', kSmall);
+  FileAction('A', 'a', 0);
+  FileAction('B', 'b', 1);
+  FileAction('C', 'c', 1);
+  FileAction('D', 'd', 2);
+  ASSERT_THAT(Trim(2 * (kSmall + kEntryUnits)), IsOk());
+  EXPECT_FALSE(Has("ac", 'A'));
+  EXPECT_FALSE(Has("ac", 'C'));
+  EXPECT_TRUE(Has("ac", 'B'));
+  EXPECT_TRUE(Has("ac", 'D'));
 }
 
-// A hit refreshes the mtime (Bazel's DiskCacheClient.refresh), so an old file
-// that was read last survives.
-TEST_F(TrimDiskCacheTest, AHitRefreshesTheMtimeSoTheFileSurvives) {
-  UseCache("refreshed");
-  MakeEntry("cas/aa/hit", kEntry, kJan1);
-  MakeEntry("cas/bb/miss", kEntry, kJan1 + kDay);
-  ASSERT_THAT(
-      ScriptSetModificationTime(absl::StrCat(cache_, "/cas/aa/hit"), -1),
-      IsOk());
-  Trim(kEntry);
-  ExpectPresent("cas/aa/hit");
-  ExpectAbsent("cas/bb/miss");
+// Two kept actions naming one blob pay for it once.
+TEST_F(TrimDiskCacheTest, ASharedBlobCountsOnce) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  FileAction('B', 'a', 1);
+  ASSERT_OK_AND_ASSIGN(TrimDiskCacheReport report,
+                       Trim(kSmall + (2 * kEntryUnits)));
+  EXPECT_EQ(report.kept_actions, 2);
+  EXPECT_TRUE(Has("cas", 'a'));
 }
 
-// The directories Bazel keeps beside the entries (its GC lock, scratch) are
-// not entries and are not counted.
-TEST_F(TrimDiskCacheTest, OtherDirectoriesAreNotCounted) {
-  UseCache("others");
-  MakeEntry("cas/aa/x", kEntry, kJan1);
-  MakeEntry("gc/lock", kLargeEntry, kJan1);
-  Trim(kEntry);
-  ExpectPresent("cas/aa/x");
-  ExpectPresent("gc/lock");
+// A blob no entry names, and the blobs of a dropped action, are deleted even
+// when the cache is under the limit's room for them.
+TEST_F(TrimDiskCacheTest, BlobsNobodyKeepsAreDeleted) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  Blob('z', kSmall);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("cas", 'a'));
+  EXPECT_FALSE(Has("cas", 'z'));
 }
 
-// The bound is the blocks the files occupy, not their apparent sizes: five
-// 1-byte files add up to 5 bytes, far under a limit of two units, but occupy
-// five units, so the three oldest go.
-TEST_F(TrimDiskCacheTest, TheBoundIsTheBlocksTheFilesOccupy) {
-  UseCache("small");
-  for (int n = 1; n <= kSmallFiles; ++n) {
-    std::string name = absl::StrCat("cas/aa/small-", n);
-    ASSERT_THAT(ScriptWriteFile(absl::StrCat(cache_, "/", name), "x"), IsOk());
-    ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/", name),
-                                          kJan1 + (n * kDay) + kNoon),
-                IsOk());
-  }
-  Trim(2);
-  ExpectAbsent("cas/aa/small-1");
-  ExpectAbsent("cas/aa/small-2");
-  ExpectAbsent("cas/aa/small-3");
-  ExpectPresent("cas/aa/small-4");
-  ExpectPresent("cas/aa/small-5");
+TEST_F(TrimDiskCacheTest, UnderTheLimitNothingOfAnActionGoes) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  ASSERT_OK_AND_ASSIGN(TrimDiskCacheReport report, Trim(kLarge));
+  EXPECT_EQ(report.removed_files, 0);
+  EXPECT_TRUE(Has("ac", 'A') && Has("cas", 'a'));
 }
 
-// A stage of the trim that fails fails the trim, and nothing is deleted: a
-// sort without room for its temporary files must not look like a trim that
-// found nothing to do (a failed trim blocks the save). A program of its own
-// that fails (FAILING_PROGRAM) stands in for sort.
-TEST_F(TrimDiskCacheTest, AFailingSortFailsTheTrimAndDeletesNothing) {
-  UseCache("failing_sort");
-  MakeEntry("cas/aa/old", kEntry, kJan1);
-  MakeEntry("cas/bb/new", kEntry, kJan1 + kDay);
-  std::string fake_bin = absl::StrCat(work_, "/fake-bin");
-  fs::create_directories(fake_bin);
-  fs::copy_file(ScriptPathFromEnv("FAILING_PROGRAM"),
-                absl::StrCat(fake_bin, "/sort"));
-  std::vector<std::pair<std::string, std::string>> environment = {
-      {"PATH", absl::StrCat(fake_bin, ":", ScriptEnv("PATH"))}};
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       RunScript(ScriptPathFromEnv("TRIM_SH"),
-                                 {cache_, absl::StrCat(kEntry * unit_)},
-                                 {.environment = environment}));
-  EXPECT_NE(run.exit_code, 0) << "a failed sort left the trim a success";
-  ExpectPresent("cas/aa/old");
-  ExpectPresent("cas/bb/new");
+// stdout and stderr are blobs of the action.
+TEST_F(TrimDiskCacheTest, StdoutAndStderrBlobsBelongToTheAction) {
+  Blob('o', kSmall);
+  Blob('e', kSmall);
+  Action('A',
+         absl::StrCat(Delimited(kStdoutTag, DigestOf('o')),
+                      Delimited(kStderrTag, DigestOf('e'))),
+         0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("cas", 'o') && Has("cas", 'e'));
+  ASSERT_THAT(Trim(kTooLittle), IsOk());
+  EXPECT_FALSE(Has("cas", 'o') || Has("cas", 'e') || Has("ac", 'A'));
 }
 
-// Two entries of one second whose paths and nanoseconds disagree: the order
-// is the mtime's, to the nanosecond, and the path breaks only a tie.
-TEST_F(TrimDiskCacheTest, TheNanosecondsOrderEntriesOfOneSecond) {
-  UseCache("nanoseconds");
-  MakeEntry("cas/aa/newer", kEntry, kJan1);
-  MakeEntry("cas/bb/older", kEntry, kJan1);
-  ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/cas/aa/newer"),
-                                        kJan1, kLaterNs),
+// An output directory is a tree blob naming file blobs: all belong to it.
+TEST_F(TrimDiskCacheTest, AnOutputDirectoryKeepsItsTreeAndFiles) {
+  std::string file_node =
+      Delimited(kDirectoryFilesTag, Delimited(kDigestFieldTag, DigestOf('f')));
+  Write(Path("cas", HashOf('t')), Delimited(kTreeRootTag, file_node), kJan1);
+  Blob('f', kSmall);
+  Action('A',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('t'))),
+         0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("cas", 't') && Has("cas", 'f'));
+  ASSERT_THAT(Trim(kTooLittle), IsOk());
+  EXPECT_FALSE(Has("cas", 't') || Has("cas", 'f') || Has("ac", 'A'));
+}
+
+// An entry whose result is not read in full names outputs unknown: it goes,
+// and its real blobs with it, so that no later hit finds outputs missing.
+TEST_F(TrimDiskCacheTest, AnEntryNotReadInFullGoesWithItsBlobs) {
+  Action('A', std::string(unit_, '\xff'), 0);
+  // A good OutputFile, then a field whose length runs past the end.
+  Blob('a', kSmall);
+  Action(
+      'B',
+      absl::StrCat(
+          Delimited(kOutputFilesTag, Delimited(kDigestFieldTag, DigestOf('a'))),
+          std::string(1, kOutputFilesTag), std::string(1, '\x7f'), "xy"),
+      1);
+  // A malformed Digest inside a good OutputFile.
+  Action('C',
+         Delimited(kOutputFilesTag,
+                   Delimited(kDigestFieldTag, std::string(1, '\xff'))),
+         2);
+  ASSERT_OK_AND_ASSIGN(TrimDiskCacheReport report, Trim(kLarge));
+  EXPECT_EQ(report.kept_actions, 0);
+  EXPECT_FALSE(Has("ac", 'A') || Has("ac", 'B') || Has("ac", 'C'));
+  EXPECT_FALSE(Has("cas", 'a'));
+}
+
+// An action whose output blob is gone would hit with the output missing: it
+// goes. The empty digest has no blob and is not missing.
+TEST_F(TrimDiskCacheTest, AnActionNamingAnAbsentBlobGoes) {
+  FileAction('A', 'a', 0);
+  Blob('b', kSmall);
+  FileAction('B', 'b', 1);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("ac", 'A'));
+  EXPECT_TRUE(Has("ac", 'B') && Has("cas", 'b'));
+}
+
+TEST_F(TrimDiskCacheTest, TheEmptyDigestNeedsNoBlob) {
+  std::string empty(
+      "\x0a\x40"
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  Action('A', Delimited(kOutputFilesTag, Delimited(kDigestFieldTag, empty)), 0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("ac", 'A'));
+}
+
+// A fixed64 field with too few bytes is malformed even where, were the bytes
+// taken anyway, the next bytes of the buffer would parse as a field whose
+// length is exactly what remains: that must still drop the action.
+TEST_F(TrimDiskCacheTest, ATruncatedFixedFieldIsNotSkippedIntoWhatFollows) {
+  // 2^64 - 16 as a varint.
+  std::string huge = "\xf0\xff\xff\xff\xff\xff\xff\xff\xff\x01";
+  std::string filler =
+      absl::StrCat("xyz", std::string(1, kOutputFilesTag), huge);
+  constexpr char kUnknownFieldTag = 0x4a;
+  std::string digest = absl::StrCat(std::string(1, kFixed64Tag), "abc");
+  std::string output_file = absl::StrCat(Delimited(kDigestFieldTag, digest),
+                                         Delimited(kUnknownFieldTag, filler));
+  Action('A', Delimited(kOutputFilesTag, output_file), 0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("ac", 'A'));
+}
+
+// A named tree that is gone, or is no tree, leaves the action's files unknown.
+TEST_F(TrimDiskCacheTest, AMissingOrUnreadableTreeDropsTheAction) {
+  Blob('f', kSmall);
+  Action('A',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('t'))),
+         0);
+  Write(Path("cas", HashOf('u')), std::string(1, '\xff'), kJan1);
+  Action('B',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('u'))),
+         1);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("ac", 'A') || Has("ac", 'B'));
+  EXPECT_FALSE(Has("cas", 'u'));
+}
+
+// The Directories of a tree other than its root (Tree.children) hold files
+// of the output directory too.
+TEST_F(TrimDiskCacheTest, AnOutputDirectoryKeepsTheFilesOfItsChildren) {
+  std::string root = Delimited(
+      kTreeRootTag,
+      Delimited(kDirectoryFilesTag, Delimited(kDigestFieldTag, DigestOf('f'))));
+  std::string child = Delimited(
+      kTreeChildrenTag,
+      Delimited(kDirectoryFilesTag, Delimited(kDigestFieldTag, DigestOf('g'))));
+  Write(Path("cas", HashOf('t')), absl::StrCat(root, child), kJan1);
+  Blob('f', kSmall);
+  Blob('g', kSmall);
+  Action('A',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('t'))),
+         0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("cas", 'f') && Has("cas", 'g') && Has("ac", 'A'));
+}
+
+// Fixed-width fields of other messages are skipped, not mistaken for a
+// malformed result.
+TEST_F(TrimDiskCacheTest, FixedWidthFieldsAreSkipped) {
+  Blob('a', kSmall);
+  Action('A',
+         absl::StrCat(
+             std::string(1, kFixed64Tag), std::string(kFixed64Bytes, '\0'),
+             std::string(1, kFixed32Tag), std::string(kFixed32Bytes, '\0'),
+             Delimited(kOutputFilesTag,
+                       Delimited(kDigestFieldTag, DigestOf('a')))),
+         0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("ac", 'A') && Has("cas", 'a'));
+}
+
+// A fixed-width field cut short is a malformed result.
+TEST_F(TrimDiskCacheTest, ATruncatedFixedWidthFieldDropsTheAction) {
+  Action('A', absl::StrCat(std::string(1, kFixed64Tag), "abc"), 0);
+  Action('B', absl::StrCat(std::string(1, kFixed32Tag), "ab"), 1);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("ac", 'A') || Has("ac", 'B'));
+}
+
+// Equal weights in one second: the nanoseconds order them, not the path
+// (A sorts first, and is the older).
+TEST_F(TrimDiskCacheTest, TheNanosecondsOrderActionsOfOneSecond) {
+  Blob('a', kSmall);
+  Blob('b', kSmall);
+  FileAction('A', 'a', 0);
+  FileAction('B', 'b', 0);
+  ASSERT_THAT(ScriptSetModificationTime(Path("ac", HashOf('A')), kJan1, 1),
               IsOk());
-  ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/cas/bb/older"),
-                                        kJan1, kEarlierNs),
+  ASSERT_THAT(ScriptSetModificationTime(Path("ac", HashOf('B')), kJan1, 2),
               IsOk());
-  Trim(kEntry);
-  ExpectAbsent("cas/bb/older");
-  ExpectPresent("cas/aa/newer");
+  ASSERT_THAT(Trim(kSmall + kEntryUnits), IsOk());
+  EXPECT_FALSE(Has("ac", 'A'));
+  EXPECT_TRUE(Has("ac", 'B'));
 }
 
-// An empty cache and a missing one are fine (the first run of a key).
+// A cache that cannot be read is an error, not a trim that found nothing: the
+// caller must not save it. ac is a file here, not a directory.
+TEST_F(TrimDiskCacheTest, AnUnreadableCacheIsAnError) {
+  Write(absl::StrCat(cache_, "/ac"), "x", kJan1);
+  EXPECT_FALSE(Trim(kLarge).ok());
+}
+
+// Only ac/ and cas/ are the cache's entries.
+TEST_F(TrimDiskCacheTest, OtherDirectoriesAreLeftAlone) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  Write(absl::StrCat(cache_, "/gc/lock"), std::string(kLarge * unit_, 'x'),
+        kJan1);
+  ASSERT_THAT(Trim(kTooLittle), IsOk());
+  EXPECT_TRUE(
+      BackingFstatat(DirFd::Cwd(), absl::StrCat(cache_, "/gc/lock"), 0).ok());
+}
+
+// A missing cache and an empty one are fine (the first run of a key).
 TEST_F(TrimDiskCacheTest, AnEmptyCacheAndAMissingOneAreFine) {
-  UseCache("empty");
-  Trim(kEntry);
-  cache_ = absl::StrCat(work_, "/missing");
-  Trim(kEntry);
+  ASSERT_THAT(Trim(1), IsOk());
+  EXPECT_THAT(TrimDiskCache(absl::StrCat(cache_, "/missing"), 1), IsOk());
 }
 
-// Arguments are required and the limit is a number. An empty DIR is a usage
-// error (exit 2), not "no cache here": it would otherwise look under /ac and
-// /cas.
-TEST_F(TrimDiskCacheTest, MisuseIsRefused) {
-  std::string script = ScriptPathFromEnv("TRIM_SH");
-  UseCache("empty");
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome none, RunScript(script, {}));
-  EXPECT_NE(none.exit_code, 0) << "no arguments passed";
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome lots, RunScript(script, {cache_, "lots"}));
-  EXPECT_NE(lots.exit_code, 0) << "a non-numeric limit passed";
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome blank, RunScript(script, {"", "10"}));
-  EXPECT_EQ(blank.exit_code, 2) << "an empty DIR exited " << blank.exit_code;
+// Fields a result has that name no blob are passed over: a path, a field of
+// the wrong wire type where a message is expected, an exit code, raw stdout.
+TEST_F(TrimDiskCacheTest, FieldsThatNameNoBlobArePassedOver) {
+  Blob('a', kSmall);
+  Blob('o', kSmall);
+  std::string output_file = absl::StrCat(
+      Delimited(kHashTag, "path"), std::string("\x10\x05"),
+      Delimited(kDigestFieldTag,
+                absl::StrCat(std::string("\x08\x01"), DigestOf('a'))));
+  Action(
+      'A',
+      absl::StrCat(std::string("\x20\x00", 2), Delimited('\x2a', "raw"),
+                   Delimited(kOutputFilesTag, output_file),
+                   Delimited(kStdoutTag, absl::StrCat(std::string("\x08\x01"),
+                                                      DigestOf('o')))),
+      0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("ac", 'A') && Has("cas", 'a') && Has("cas", 'o'));
+}
+
+// A tree's fields that are no root or child, and a directory's that are no
+// file, name no blobs.
+TEST_F(TrimDiskCacheTest, TreeFieldsThatAreNoFilesArePassedOver) {
+  std::string directory = absl::StrCat(
+      std::string("\x08\x01"), Delimited('\x12', "subdirectory"),
+      Delimited(kDirectoryFilesTag, Delimited(kDigestFieldTag, DigestOf('f'))));
+  Write(Path("cas", HashOf('t')),
+        absl::StrCat(std::string("\x18\x01"), Delimited('\x1a', "other"),
+                     Delimited(kTreeRootTag, directory)),
+        kJan1);
+  Blob('f', kSmall);
+  Action('A',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('t'))),
+         0);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_TRUE(Has("ac", 'A') && Has("cas", 't') && Has("cas", 'f'));
+}
+
+// A length that never ends, and a wire type no field of the messages has,
+// make a result unreadable.
+TEST_F(TrimDiskCacheTest, AMalformedLengthOrWireTypeDropsTheAction) {
+  Action('A', std::string("\x12\xff"), 0);
+  Action('B', std::string("\x0b"), 1);
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("ac", 'A') || Has("ac", 'B'));
+}
+
+// Entries that are no regular file and no directory (a symlink, a FIFO) are
+// not the cache's and are left alone.
+TEST_F(TrimDiskCacheTest, SymlinksAndFifosAreLeftAlone) {
+  Blob('a', kSmall);
+  std::string link = absl::StrCat(cache_, "/cas/aa/link");
+  std::string fifo = absl::StrCat(cache_, "/cas/aa/fifo");
+  ASSERT_THAT(BackingSymlinkat("nowhere", DirFd::Cwd(), link), IsOk());
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), fifo, kFifoMode, 0), IsOk());
+  ASSERT_THAT(Trim(kLarge), IsOk());
+  EXPECT_FALSE(Has("cas", 'a'));
+  EXPECT_TRUE(BackingFstatat(DirFd::Cwd(), link, AT_SYMLINK_NOFOLLOW).ok());
+  EXPECT_TRUE(BackingFstatat(DirFd::Cwd(), fifo, AT_SYMLINK_NOFOLLOW).ok());
+}
+
+// What it cannot read it fails on, and the caller does not save.
+TEST_F(TrimDiskCacheTest, AnEntryItCannotReadIsAnError) {
+  if (RunsAsRoot()) GTEST_SKIP() << kRootIgnoresModes;
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  SetMode(Path("ac", HashOf('A')), kNoAccess);
+  EXPECT_FALSE(Trim(kLarge).ok());
+  SetMode(Path("ac", HashOf('A')), kUsualFile);
+}
+
+TEST_F(TrimDiskCacheTest, ATreeItCannotReadIsAnError) {
+  if (RunsAsRoot()) GTEST_SKIP() << kRootIgnoresModes;
+  Write(Path("cas", HashOf('t')), "x", kJan1);
+  Action('A',
+         Delimited(kOutputDirectoriesTag,
+                   Delimited(kTreeDigestTag, DigestOf('t'))),
+         0);
+  SetMode(Path("cas", HashOf('t')), kNoAccess);
+  EXPECT_FALSE(Trim(kLarge).ok());
+  SetMode(Path("cas", HashOf('t')), kUsualFile);
+}
+
+TEST_F(TrimDiskCacheTest, ABlobDirectoryThatIsNoDirectoryIsAnError) {
+  Write(absl::StrCat(cache_, "/cas"), "x", kJan1);
+  EXPECT_FALSE(Trim(kLarge).ok());
+}
+
+// A file it cannot delete fails the trim: an action's entry, and a blob.
+TEST_F(TrimDiskCacheTest, AFileItCannotDeleteIsAnError) {
+  if (RunsAsRoot()) GTEST_SKIP() << kRootIgnoresModes;
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  std::string entries = absl::StrCat(cache_, "/ac/", HashOf('A').substr(0, 2));
+  SetMode(entries, kReadOnlyDirectory);
+  EXPECT_FALSE(Trim(1).ok());
+  SetMode(entries, kUsualDirectory);
+  Blob('z', kSmall);
+  std::string blobs = absl::StrCat(cache_, "/cas/", HashOf('z').substr(0, 2));
+  SetMode(blobs, kReadOnlyDirectory);
+  EXPECT_FALSE(Trim(kLarge).ok());
+  SetMode(blobs, kUsualDirectory);
+}
+
+// The program: arguments are required, the limit is a number, and a trim
+// prints what it kept.
+TEST_F(TrimDiskCacheTest, TheProgramTrimsAndRefusesMisuse) {
+  std::string program = ScriptPathFromEnv("TRIM_DISK_CACHE");
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome none, RunScript(program, {}));
+  EXPECT_EQ(none.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome lots,
+                       RunScript(program, {cache_, "lots"}));
+  EXPECT_EQ(lots.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome blank, RunScript(program, {"", "10"}));
+  EXPECT_EQ(blank.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome negative,
+                       RunScript(program, {cache_, "-1"}));
+  EXPECT_EQ(negative.exit_code, 2);
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       RunScript(program, {cache_, std::to_string(unit_)}));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_THAT(run.output, ::testing::HasSubstr("removed 1 actions, 2 files"));
+  EXPECT_FALSE(Has("ac", 'A'));
+  // A cache it cannot read fails the trim.
+  Write(absl::StrCat(cache_, "/unreadable/ac"), "x", kJan1);
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome failed,
+      RunScript(program, {absl::StrCat(cache_, "/unreadable"), "1"}));
+  EXPECT_EQ(failed.exit_code, 1);
 }
 
 }  // namespace
