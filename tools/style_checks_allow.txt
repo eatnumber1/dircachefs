@@ -515,7 +515,7 @@ dcfs/testonly/files.h|ListTree|misc-no-recursion|1
 dcfs/testonly/files.h|RemoveAll|const_local_value|1
 dcfs/testonly/invariant_checker.cc|HasDirtyRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|HasMutationRow|capturing_mutating_lambda|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|4
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|readability-function-cognitive-complexity|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|status_uninitialized|3

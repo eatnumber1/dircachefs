@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -42,6 +43,37 @@ namespace {
 // The prefix of every statement the checker runs (InvariantChecker::
 // kSqlMarker, which the cost counter leaves out).
 inline constexpr auto kCheckerSql = FixedString("/*invariant-checker*/ ");
+
+// The keys of the hash table `table` (a set's elements, a map's keys), in
+// ascending order. The checker's walks issue its SQL in this order: an absl
+// hash table is seeded with the address of a static, so its own order
+// follows the binary's layout, and the checker's reads would then fill
+// SQLite's page cache differently in two builds of the same daemon. The
+// same helper is dir_cache_fs.cc's SortedKeys, kept in step with it.
+template <typename Table>
+std::vector<typename Table::key_type> SortedKeys(const Table &table) {
+  std::vector<typename Table::key_type> keys;
+  keys.reserve(table.size());
+  for (const auto &entry : table) {
+    if constexpr (requires { entry.first; }) {
+      keys.push_back(entry.first);
+    } else {
+      keys.push_back(entry);
+    }
+  }
+  absl::c_sort(keys);
+  return keys;
+}
+
+// The ids that `for_all` passes to its argument, in ascending order: the
+// bookkeeping's own walks follow its hash tables, which are not in order.
+template <typename ForAll>
+std::vector<InodeId> CollectSorted(ForAll for_all) {
+  std::vector<InodeId> ids;
+  for_all([&](InodeId id) { ids.push_back(id); });
+  absl::c_sort(ids);
+  return ids;
+}
 
 // The invariants' names, as a violation reports them (see the header).
 constexpr std::string_view kNoTransactionAtBackingCall =
@@ -212,7 +244,7 @@ absl::Status NoTransaction(Context &ctx, std::string_view invariant) {
 
 // dirty-set: every inode with a mutation in flight has its dirty row.
 absl::Status InFlightAreDirty(Context &ctx) {
-  for (const auto &[id, count] : ctx.fills.inflight) {
+  for (InodeId id : SortedKeys(ctx.fills.inflight)) {
     ASSIGN_OR_RETURN(bool dirty, HasDirtyRow(ctx, id));
     if (!dirty) {
       return Violation(kDirtySet, "inode ", id,
@@ -387,7 +419,7 @@ absl::Status InvariantChecker::SeeDirtyChanges(
   // Known again only once every changed row is read again (the rowids are
   // out of dirty_ already): a failure part way forces a full read.
   dirty_rows_known_ = false;
-  for (int64_t inode : changed) {
+  for (int64_t inode : SortedKeys(changed)) {
     ForgetDirtyRow(inode);
     ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
                      ctx.db.Prepared(kCheckerSql +
@@ -714,13 +746,13 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
   for (const auto *rows : {&inodes, &dirty, &directories, &symlinks}) {
     for (int64_t id : *rows) interest.insert(id);
   }
-  for (int64_t rowid : dentries) {
+  for (int64_t rowid : SortedKeys(dentries)) {
     RETURN_IF_ERROR(CheckDentry(ctx, rowid, interest));
   }
-  for (int64_t rowid : subvolumes) {
+  for (int64_t rowid : SortedKeys(subvolumes)) {
     RETURN_IF_ERROR(CheckSubvolume(ctx, rowid));
   }
-  for (int64_t rowid : xattrs) {
+  for (int64_t rowid : SortedKeys(xattrs)) {
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
         ctx.db.Prepared(kCheckerSql + FixedString("SELECT inode FROM xattrs "
@@ -731,7 +763,7 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
       return absl::OkStatus();
     }));
   }
-  for (InodeId id : interest) {
+  for (InodeId id : SortedKeys(interest)) {
     RETURN_IF_ERROR(CheckInode(ctx, fs, id, inodes.contains(id)));
   }
   if (fs != nullptr) {
@@ -826,7 +858,7 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
     for (InodeId id : *ctx.open_for_write) interest.insert(id);
   }
   // (Every row's columns were checked above.)
-  for (InodeId id : interest) {
+  for (InodeId id : SortedKeys(interest)) {
     RETURN_IF_ERROR(CheckInode(ctx, fs, id, /*row_changed=*/false));
   }
   if (fs != nullptr) {
@@ -977,12 +1009,12 @@ absl::Status InvariantChecker::CheckBookkeeping(
                          auto contains, auto each) -> absl::Status {
     absl::Status found;
     if (interest == nullptr || entries <= limit) {
-      for_all([&](InodeId id) {
+      for (InodeId id : CollectSorted(for_all)) {
         if (found.ok()) found = each(id);
-      });
+      }
       return found;
     }
-    for (InodeId id : *interest) {
+    for (InodeId id : SortedKeys(*interest)) {
       if (contains(id)) {
         RETURN_IF_ERROR(each(id));
       }
@@ -1021,12 +1053,13 @@ absl::Status InvariantChecker::CheckBookkeeping(
   // removed-record.
   if (interest == nullptr || fs.RemovedEntries() <= kRecountLimit) {
     absl::Status found;
-    fs.ForEachRemoved([&](InodeId id) {
+    for (InodeId id :
+         CollectSorted([&](auto each) { fs.ForEachRemoved(each); })) {
       if (found.ok()) found = CheckRemoved(fs, id);
-    });
+    }
     RETURN_IF_ERROR(found);
   } else {
-    for (InodeId id : *interest) {
+    for (InodeId id : SortedKeys(*interest)) {
       if (fs.IsRemoved(id)) {
         RETURN_IF_ERROR(CheckRemoved(fs, id));
       }
@@ -1073,12 +1106,17 @@ absl::Status InvariantChecker::CheckBookkeeping(
   };
   if (interest == nullptr) {
     absl::Status found;
-    fs.ForEachSharedFile([&](InodeId id, const Bookkeeping::SharedFile &) {
+    for (InodeId id : CollectSorted([&](auto each) {
+           fs.ForEachSharedFile(
+               [&](InodeId id, const Bookkeeping::SharedFile &) { each(id); });
+         })) {
       if (found.ok()) found = check_shared(id);
-    });
+    }
     RETURN_IF_ERROR(found);
   } else {
-    for (InodeId id : *interest) RETURN_IF_ERROR(check_shared(id));
+    for (InodeId id : SortedKeys(*interest)) {
+      RETURN_IF_ERROR(check_shared(id));
+    }
   }
   return absl::OkStatus();
 }
