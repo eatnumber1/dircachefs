@@ -39,6 +39,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -59,9 +60,6 @@ using ::testing::Not;
 
 // Where an administrator mounts fusectl (Documentation/filesystems/fuse.rst).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
-// fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v7.3-rc7),
-// which no uapi header carries.
-constexpr int64_t kFusectlSuperMagic = 0x65735543;
 // chosen: a page of events; inotify(7) needs room for one event with its
 // name only, and a connection's name is a decimal number.
 constexpr size_t kEventBuffer = 4096;

@@ -78,6 +78,7 @@ GUEST_LIMITS = {
     "//dcfs:fuse_ops_test": ("short", 134, 3.9, 8.3, "2026-12-19", "plain"),
     "//dcfs:fuse_request_channel_test": ("short", 131, 3.6, 9.8, "2026-12-19", "plain"),
     "//dcfs:fuse_request_test": ("short", 132, 3.95, 10.8, "2026-12-19", "plain"),
+    "//dcfs:fusectl_test": ("short", 8, 4.2, 8.1, "2026-12-20", "plain"),
     "//dcfs:instance_lock_test": ("short", 99, 4.1, 10.4, "2026-12-19", "plain"),
     "//dcfs:interruption_point_test": ("short", 105, 4.1, 20.3, "2026-12-19", "plain"),
     "//dcfs:kernel_release_test": ("short", 99, 3.6, 11.1, "2026-12-19", "plain"),

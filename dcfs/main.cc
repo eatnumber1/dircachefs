@@ -2,7 +2,6 @@
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#include <sys/statfs.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -54,6 +53,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
@@ -510,52 +510,18 @@ absl::Status RecordHeldMount(sqlite3::Connection &db,
       sqlite3::Durability::kSync);
 }
 
-// fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.18),
-// which no uapi header carries.
-constexpr int64_t kFusectlSuperMagic = 0x65735543;
-constexpr std::string_view kFuseConnections = "/sys/fs/fuse/connections";
-
-// fusectl at /sys/fs/fuse/connections, where a start tells whether a dead
-// mount of an earlier run still has open files (LiveHeldMounts), or nullopt
-// when fusectl is not mounted there: then the start does not look for them
-// (russ, 2026-12-16, row F1561: "If fusectl is not mounted, skip the scan
-// and document the risk", "And log"). By path: at startup, before the
-// mount.
-std::optional<FileDescriptor> OpenFuseConnections() {
-  absl::StatusOr<FileDescriptor> connections =
-      BackingOpenat(DirFd::Cwd(), kFuseConnections, O_PATH | O_DIRECTORY);
-  absl::StatusOr<struct statfs> fs =
-      connections.ok() ? BackingFstatfs(*connections)
-                       : absl::StatusOr<struct statfs>(connections.status());
-  if (!fs.ok() || fs->f_type != kFusectlSuperMagic) return std::nullopt;
-  return *std::move(connections);
-}
-
 // F1555: the held mounts whose FUSE connection still exists: its directory
-// under `connections` (fusectl) lives as long as its superblock, which an
-// open file pins (fuse_ctl_add_conn, fuse_conn_destroy, Linux v6.18;
-// kernel_facts_dead_mount_test). One whose directory is gone holds nothing
+// in `fusectl`, the daemon's own fusectl mount (MountFusectl), lives as long
+// as its superblock, which an open file or a mapping pins
+// (kernel_facts_fusectl_test). One whose directory is gone holds nothing
 // and goes without a scan; a reused number costs one scan, which the row's
-// generation keeps from adopting (dcfs/dead_holders.h). Without fusectl
-// none is looked for, with a WARNING (README, "Limitations").
+// generation keeps from adopting (dcfs/dead_holders.h).
 absl::StatusOr<std::vector<HeldMount>> LiveHeldMounts(
-    sqlite3::Connection &db, const std::optional<FileDescriptor> &connections) {
-  if (!connections.has_value()) {
-    LOG(WARNING) << "fusectl is not mounted at " << kFuseConnections
-                 << ": the look for writers left open on a dead dcfs mount "
-                    "of an earlier run is skipped, so such a writer's later "
-                    "writes can leave the cache stale; mount fusectl (mount "
-                    "-t fusectl fusectl "
-                 << kFuseConnections << ") to close this";
-    RETURN_IF_ERROR(ClearHeldMounts(db));
-    return std::vector<HeldMount>();
-  }
+    sqlite3::Connection &db, const FileDescriptor &fusectl) {
   ASSIGN_OR_RETURN(std::vector<HeldMount> held, ListHeldMounts(db));
   std::vector<HeldMount> live;
   for (const HeldMount &mount : held) {
-    absl::StatusOr<struct stat> dir =
-        BackingFstatat(*connections, absl::StrCat(mount.connection));
-    if (dir.ok() || StatusToErrno(dir.status()) != ENOENT) {
+    if (ConnectionLives(fusectl, mount.connection)) {
       live.push_back(mount);
       continue;
     }
@@ -614,7 +580,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " mount_options=" << absl::StrJoin(mount_opts->options, ",")
             << " foreground=" << options.foreground;
 
-  std::optional<FileDescriptor> fuse_connections = OpenFuseConnections();
+  // Held for the whole run and never unmounted: the descriptor's close at
+  // exit drops the detached mount (dcfs/fusectl.h). Made first, so that a
+  // start that cannot make it leaves nothing (russ, 2026-12-19, row F1630:
+  // "We should fail to start if fusectl is not mounted").
+  ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(PreparedDaemon prepared, PrepareDaemon(args, cache_db));
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
@@ -687,7 +657,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // F1555: the writable opens dead mounts of earlier runs still hold
   // become this run's, before it serves (DirCacheFS::Adopt).
   ASSIGN_OR_RETURN(std::vector<HeldMount> held_mounts,
-                   LiveHeldMounts(db, fuse_connections));
+                   LiveHeldMounts(db, fusectl));
   RETURN_IF_ERROR(fs.Adopt(held_mounts, request.dirs.proc));
   // What the kernel shows for the mount (mountinfo, df, findmnt): the spec
   // as written, with the type fuse.dcfs. libfuse's own escape for a comma.

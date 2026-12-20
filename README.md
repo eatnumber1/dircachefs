@@ -102,6 +102,15 @@ The repository carries forward the history of a 2023 experiment called
   backing filesystem"). Yama's `ptrace_scope` 3, or another security
   module, can refuse even root's `process_vm_readv`; a privileged caller
   then gets `EPERM`.
+- **fusectl, which dcfs mounts for itself.** At its start dcfs mounts the
+  FUSE control filesystem detached (`fsopen`, `fsconfig`, `fsmount`: no
+  mount point, in no mount table) and holds it for its whole run; through
+  it the start tells whether the dead mount of an earlier run still has
+  its FUSE connection (row F1630). Whether `/sys/fs/fuse/connections` is
+  mounted does not matter. fusectl comes with `CONFIG_FUSE_FS` (the fuse
+  module registers it) and needs `CAP_SYS_ADMIN`; if the mount fails, dcfs
+  does not start, and says which call failed and why
+  (`dcfs/fusectl.h`; `kernel_facts_fusectl_test`).
 - **A backing filesystem that supports file handles
   (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
   btrfs are all tested (step 5.2: every e2e test runs on all three). ext4
@@ -916,10 +925,10 @@ next start finds those opens in `/proc` and treats them as its own until
 their last close, so what it serves of those files is what the backing
 filesystem holds. That look costs one read of a `/proc` file per open
 descriptor on the machine, and is made only when the dead mount still has
-open files (its FUSE connection is still under `/sys/fs/fuse/connections`).
-Without fusectl mounted there the look is skipped, with a warning (see
-"Limitations"). If that look fails (`/proc` cannot be listed), dcfs
-refuses to start rather than serve files a dead mount may be writing; with
+open files (its FUSE connection is still in fusectl, which dcfs mounts
+for itself: see "Requirements"). If that look fails (`/proc` cannot be
+listed), dcfs refuses to start rather than serve files a dead mount may be
+writing; with
 `nofail` in fstab that takes this one mount down, not the boot. On a system
 where `/etc/mtab` is a regular file rather than a link to
 `/proc/self/mounts`, the line libfuse added there when dcfs mounted stays
@@ -1076,7 +1085,6 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `inode N: out-of-band change on the backing filesystem (unsupported): ...; adopting the new attributes` | Something changed the backing tree behind dcfs and dcfs read the new state. Find the writer and stop it; to resynchronise everything, see "After an out-of-band change". |
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
-| WARNING `fusectl is not mounted at ... skipped ...` | See "Limitations". |
 | WARNING `FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH) ...` | The kernel lacks the option dcfs reads a shutdown's flag with; the ioctl is not forwarded. Build the kernel with it to forward `FS_IOC_SHUTDOWN`; nothing else needs it. |
 | WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | ext4 may show stale blocks of a file after a crash, and recovery can keep a commit the crash had lost. Mount it `data=ordered`, or move `dcfs.cache_db`. |
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
@@ -1905,23 +1913,14 @@ recovery protocol, concurrency, and the test strategy.
   descriptor was closed. While the file is still open for writing,
   attributes are current. Fixing this fully needs a kernel
   change (docs/design.md, "mmap after close").
-- **Without fusectl, a writer left on a dead mount is not taken in.** dcfs
-  looks for files still open for writing on the dead mount of an earlier
-  run only where fusectl is mounted at `/sys/fs/fuse/connections`
-  (systemd's `sys-fs-fuse-connections.mount` mounts it whenever the fuse
-  module loads). Without it the start skips that look and says so in a
-  warning; such a writer's writes after the restart can then leave the
-  cache stale (its size, times, `security.capability`), and a power loss
-  can lose them while dcfs keeps what it read, as before F1555. Mount
-  fusectl (`mount -t fusectl fusectl /sys/fs/fuse/connections`) to close
-  it.
 - **After a poisoned cache, a writer left on the dead mount is not taken
   in.** When dcfs discards its cache after a failed fsync of the WAL (see
   "What the log messages mean"), the record of its own mount, and of the
   dead mounts it had taken in, goes aside with the database, so the next
-  start does not look for their writable opens: their writes can leave the
-  new cache stale, as without fusectl above (row F1607). Restart the
-  programs that held files open for writing through the dead mount.
+  start does not look for their writable opens: their writes (size, times,
+  `security.capability`) can leave the new cache stale (row F1607).
+  Restart the programs that held files open for writing through the dead
+  mount.
 - **NFS handles do not survive deleting the cache database.** They fail
   with `ESTALE`, never by resolving to a different file. Handles do survive
   restarts of dcfs, and crashes, but a power loss can lose those of rows

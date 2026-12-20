@@ -3785,6 +3785,7 @@ kernel_facts_test(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:fusectl",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
@@ -8060,6 +8061,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:fusectl",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",

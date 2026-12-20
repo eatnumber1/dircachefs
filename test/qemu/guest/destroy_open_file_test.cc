@@ -51,6 +51,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -144,9 +145,6 @@ std::string Capability(std::string_view path) {
 // does not mount it, as a machine without systemd may not. dcfs's start
 // does not read it: it mounts fusectl for itself (dcfs/fusectl.h).
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
-
-// fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.18).
-constexpr int64_t kFusectlSuperMagic = 0x65735543;
 
 absl::StatusOr<bool> FusectlMountedAtSys() {
   absl::StatusOr<FileDescriptor> dir =

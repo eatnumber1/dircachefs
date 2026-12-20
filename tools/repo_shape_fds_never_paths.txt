@@ -24,7 +24,6 @@
 # The daemon's startup, before fuse_session_mount (PrepareDaemon).
 # shrink-only: bars:2
 dcfs/dir_cache_fs.cc | DirCacheFS::Adopt | startup only, before dcfs serves: inotify_add_watch of the /proc/self/fd path of a held O_PATH fd of each adopted inode (inotify has no descriptor form; F1555)
-dcfs/main.cc | OpenFuseConnections | startup: opens fusectl at /sys/fs/fuse/connections before fuse_session_mount (F1561), as umount.fuse.dcfs does
 dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes dcfs.cache_db's directory before fuse_session_mount (the rule's item 1)
 dcfs/main.cc | OpenHardenedCacheFile | startup: opens dcfs.cache_db and its -wal and -shm files (the rule's item 1)
 dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1) and /proc/sys/fs/nr_open (RaiseFileLimit)

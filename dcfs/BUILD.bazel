@@ -26,6 +26,7 @@ MAIN_DEPS = [
     ":cache_fs_regime",
     ":dead_holders",
     ":clone_source",
+    ":fusectl",
     ":protocol_events",
     ":interrupts",
     ":kernel_cache",
@@ -2610,6 +2611,55 @@ tla_trace_test(
     initramfs = ":dir_cache_fs_crash_during_recovery_test.cpio.gz",
     lock = False,
     unit = True,
+)
+
+# dcfs's own detached fusectl mount (fusectl.h, row F1630): main's.
+cc_library(
+    name = "fusectl",
+    visibility = ["//test/qemu:__pkg__"],
+    srcs = ["fusectl.cc"],
+    hdrs = ["fusectl.h"],
+    deps = [
+      ":backing_syscalls",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+# MountFusectl's mount, and its answer when each of its calls fails, failed
+# on demand by their mangled names; ConnectionLives of a connection of the
+# test's own before and after its unmount, and when the lookup fails.
+wrapped_qemu_cc_test(
+    name = "fusectl_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = ["fusectl_test.cc"],
+    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
+      "_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_" +
+      "traitsIcEEEEj",
+      "_ZN4dcfs8syscalls8fsconfigERKNS_14FileDescriptorEj",
+      "_ZN4dcfs8syscalls7fsmountERKNS_14FileDescriptorEjj",
+      "_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+      "char_traitsIcEEEEi",
+    ]],
+    deps = [
+      "//dcfs/testonly:wrapper_calls",
+      ":backing_syscalls",
+      ":fusectl",
+      ":status",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
 )
 
 # The clone of SOURCE's mount that dcfs reads the backing tree through

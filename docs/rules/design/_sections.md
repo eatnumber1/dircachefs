@@ -1579,11 +1579,16 @@ file", `formal/dcfs.tla`):
   read, which touches no other filesystem; a walk through
   `/proc/PID/fd/N` could block on a 9p or NFS server, so only a
   descriptor on a held mount gets one), and runs only while a dead
-  connection still has open files. Without fusectl there (russ,
-  2026-12-16, row F1561) the start skips the look, clears the held mounts
-  and logs a WARNING: a writer left open on a dead mount is then not
-  adopted, and its writes after the restart can leave the cache stale, as
-  before F1555 (`formal/limitations/dead_writers_no_fusectl`). What
+  connection still has open files. The connection's directory is looked
+  up in fusectl, which dcfs mounts for itself, detached (`fsopen`,
+  `fsconfig`, `fsmount`), first thing at its start, and holds for the run
+  without unmounting it; a start that cannot make that mount refuses to
+  start, naming the call and its errno (`dcfs/fusectl.h`; russ,
+  2026-12-19, row F1630: "We should fail to start if fusectl is not
+  mounted", superseding row F1561's skip). There is one fusectl
+  superblock, so the mount lists every connection; a connection's
+  directory goes only with its FUSE superblock, which an attached mount,
+  an open file or a mapping pins (`kernel_facts_fusectl_test`). What
   this does not reach (README "Limitations"): a holder `/proc` does not
   show (a process of an ancestor pid namespace), and a writable shared
   mapping whose descriptor is closed (its file is the backing file, which

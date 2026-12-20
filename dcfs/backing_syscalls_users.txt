@@ -10,7 +10,9 @@
 //dcfs:device_id
 //dcfs:file_handle
 
-# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the dcfs.mountpoints directories of the source's root
+# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the dcfs.mountpoints directories of the source's root; fusectl (main's, row F1630) fstatat's a connection's number in the daemon's own fusectl mount
+//dcfs:fusectl
+//dcfs:fusectl_test_bin
 //dcfs:main
 //dcfs:main_static
 //dcfs:main_static_hold
