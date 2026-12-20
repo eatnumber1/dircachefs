@@ -384,7 +384,7 @@ Four more `apt.install` dependency sets, each an explicit package list
   with it.
 - `trixie_guest` (34): what the guest runs: `busybox-static`, `e2fsprogs`,
   `xfsprogs`, `btrfs-progs`, `strace`, `dmsetup`.
-- `trixie_xfstests` (144): the xfstests userland, by Debian names: `acl`, `attr`, `bash`, `bc`, `bsdextrautils` (hexdump),
+- `trixie_xfstests` (159): the xfstests userland, by Debian names: `acl`, `attr`, `bash`, `bc`, `bsdextrautils` (hexdump),
   `debianutils` (which), `dmsetup`, `file`, `fio`, `gawk`, `libaio1t64`,
   `libcap2-bin`, `mount`, `numactl`, `perl`, `procps`, `psmisc`,
   `util-linux` (losetup, lsblk, findmnt, flock, fstrim, setarch),
@@ -425,7 +425,7 @@ from the listed packages' `:data` alone.
 ### Locks and the SBOM
 
 `trixie_host.lock` (174 `.deb`s), `trixie_guest.lock` (64) and
-`trixie_xfstests.lock` (159) list, as `debs.lock` does for the NFS rootfs,
+`trixie_xfstests.lock` (172) list, as `debs.lock` does for the NFS rootfs,
 every `.deb` Bazel fetches for the set: the listed packages and everything
 `depends_on` reaches, python3 included (`scripts/lock_debs.sh
 MODULE.bazel.lock <set>`). `version_check_trixie_*_test` (`version_check.sh`,

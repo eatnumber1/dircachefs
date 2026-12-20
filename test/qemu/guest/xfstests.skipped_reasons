@@ -10,9 +10,8 @@
 # 398 of about 571 listed tests a file system match; at four emulated seconds
 # each they were a third of the shards' time.
 #
-# Not here, on purpose: a tool or program the image lacks (godown, the quota
-# tools, fsverity, dbench), a kernel option that is off
-# (loop, overlay, user namespaces), a device or size the harness
+# Not here, on purpose: a tool or program the image lacks, a kernel option
+# that is off (loop, overlay, user namespaces), a device or size the harness
 # does not give, and what dcfs itself might answer one day (fiemap, collapse
 # and insert range, creation time). Those keep running until each is settled.
 ^Reflink not supported by (scratch|test) filesystem type: fuse$
@@ -32,3 +31,5 @@
 ^(write atomic not supported by this block device|multi-block atomic writes not supported by this filesystem)$
 ^mount /backing/scratch/fs with dax(=always)? failed$
 ^this test requires a zoned block device$
+^disk quotas not supported by this filesystem type: fuse$
+^No verity support for fuse$

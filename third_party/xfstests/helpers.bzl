@@ -4,7 +4,7 @@
 # The src/ programs built from one file (src/Makefile's TARGETS and
 # LINUX_TARGETS) that need no library beyond libc. godown uses the one XFS
 # ioctl the shim declares for it, FS_IOC_SHUTDOWN (row F1442). Left out: the
-# XFS-only ones (alloc, fault, t_open_tmpfiles and unwritten_sync, which use
+# XFS-only ones (alloc, fault and unwritten_sync, which use
 # XFS ioctls our shim does not declare; xfsctl, bstat, bulkstat_*, stale_handle,
 # attr-list-by-handle-cursor-test, t_immutable's libacl and libhandle,
 # test-nextquota, loggen, xfsfind), those that need libuuid (fake-dump-rootino,
@@ -36,7 +36,7 @@ XFSTESTS_HELPERS = [
     "t_mmap_dio",
     "t_mmap_cow_memory_failure", "t_mmap_cow_race", "t_mmap_fallocate",
     "t_mmap_stale_pmd", "t_mmap_write_ro", "t_mmap_writev",
-    "t_mmap_writev_overlap", "t_mtab", "t_ofd_locks",
+    "t_mmap_writev_overlap", "t_mtab", "t_ofd_locks", "t_open_tmpfiles",
     "t_readdir_1", "t_readdir_2", "t_readdir_3", "t_reflink_read_race",
     "t_rename_overwrite", "t_stripealign", "t_truncate_cmtime", "testx",
     "trunc", "truncate", "truncfile", "unlink-fsync", "unwritten_mmap",

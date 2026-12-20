@@ -53,7 +53,7 @@ generic/076 require /backing/scratch/fs to be local device
 generic/077 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/079 /xfstests/src/t_immutable not built
 generic/081 require /backing/scratch/fs to be valid block disk
-generic/082 Quota user tools not installed
+generic/082 disk quotas not supported by this filesystem type: fuse
 generic/083 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/085 require /backing/scratch/fs to be valid block disk
 generic/090 require /backing/scratch/fs to be valid block disk
@@ -146,7 +146,7 @@ generic/213 Test device is too small (N KiB)
 generic/216 Reflink not supported by scratch filesystem type: fuse
 generic/217 Reflink not supported by scratch filesystem type: fuse
 generic/218 Reflink not supported by scratch filesystem type: fuse
-generic/219 Quota user tools not installed
+generic/219 disk quotas not supported by this filesystem type: fuse
 generic/220 Reflink not supported by scratch filesystem type: fuse
 generic/222 Reflink not supported by scratch filesystem type: fuse
 generic/223 can't mkfs fuse with geometry
@@ -155,18 +155,17 @@ generic/225 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/226 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/227 Reflink not supported by scratch filesystem type: fuse
 generic/229 Reflink not supported by scratch filesystem type: fuse
-generic/230 Quota user tools not installed
-generic/231 Quota user tools not installed
-generic/232 Quota user tools not installed
-generic/233 Quota user tools not installed
-generic/234 Quota user tools not installed
-generic/235 Quota user tools not installed
+generic/230 disk quotas not supported by this filesystem type: fuse
+generic/231 disk quotas not supported by this filesystem type: fuse
+generic/232 disk quotas not supported by this filesystem type: fuse
+generic/233 disk quotas not supported by this filesystem type: fuse
+generic/234 disk quotas not supported by this filesystem type: fuse
+generic/235 disk quotas not supported by this filesystem type: fuse
 generic/238 Reflink not supported by scratch filesystem type: fuse
 generic/240 fs block size must be larger than the device block size. fs block size: N, device block size: N
-generic/241 dbench not found
 generic/242 Reflink not supported by scratch filesystem type: fuse
 generic/243 Reflink not supported by scratch filesystem type: fuse
-generic/244 Quota user tools not installed
+generic/244 disk quotas not supported by this filesystem type: fuse
 generic/250 require /backing/scratch/fs to be valid block disk
 generic/252 require /backing/scratch/fs to be valid block disk
 generic/253 Reflink not supported by scratch filesystem type: fuse
@@ -182,7 +181,7 @@ generic/266 Reflink not supported by scratch filesystem type: fuse
 generic/267 Reflink not supported by scratch filesystem type: fuse
 generic/268 Reflink not supported by scratch filesystem type: fuse
 generic/269 Filesystem fuse not supported in _scratch_mkfs_sized
-generic/270 Quota user tools not installed
+generic/270 disk quotas not supported by this filesystem type: fuse
 generic/271 Reflink not supported by scratch filesystem type: fuse
 generic/272 Reflink not supported by scratch filesystem type: fuse
 generic/273 Filesystem fuse not supported in _scratch_mkfs_sized
@@ -191,7 +190,7 @@ generic/275 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/276 Reflink not supported by scratch filesystem type: fuse
 generic/278 Reflink not supported by scratch filesystem type: fuse
 generic/279 Reflink not supported by scratch filesystem type: fuse
-generic/280 Quota user tools not installed
+generic/280 disk quotas not supported by this filesystem type: fuse
 generic/281 Reflink not supported by scratch filesystem type: fuse
 generic/282 Reflink not supported by scratch filesystem type: fuse
 generic/283 Reflink not supported by scratch filesystem type: fuse
@@ -256,14 +255,14 @@ generic/372 Reflink not supported by scratch filesystem type: fuse
 generic/373 Reflink not supported by scratch filesystem type: fuse
 generic/374 Dedupe not supported by scratch filesystem type: fuse
 generic/376 require /backing/scratch/fs to be valid block disk
-generic/379 Quota user tools not installed
-generic/380 Quota user tools not installed
-generic/381 Quota user tools not installed
-generic/382 Quota user tools not installed
-generic/383 Quota user tools not installed
-generic/384 Quota user tools not installed
-generic/385 Quota user tools not installed
-generic/386 Quota user tools not installed
+generic/379 disk quotas not supported by this filesystem type: fuse
+generic/380 disk quotas not supported by this filesystem type: fuse
+generic/381 disk quotas not supported by this filesystem type: fuse
+generic/382 disk quotas not supported by this filesystem type: fuse
+generic/383 disk quotas not supported by this filesystem type: fuse
+generic/384 disk quotas not supported by this filesystem type: fuse
+generic/385 disk quotas not supported by this filesystem type: fuse
+generic/386 disk quotas not supported by this filesystem type: fuse
 generic/387 Reflink not supported by scratch filesystem type: fuse
 generic/388 require /backing/scratch/fs to be local device
 generic/390 fuse does not support freezing
@@ -273,7 +272,7 @@ generic/396 No encryption support for fuse
 generic/397 No encryption support for fuse
 generic/398 No encryption support for fuse
 generic/399 No encryption support for fuse
-generic/400 Quota user tools not installed
+generic/400 disk quotas not supported by this filesystem type: fuse
 generic/402 filesystem fuse timestamp bounds are unknown
 generic/404 xfs_io finsert failed (old kernel/wrong fs?)
 generic/405 require /backing/scratch/fs to be valid block disk
@@ -337,7 +336,7 @@ generic/501 Reflink not supported by scratch filesystem type: fuse
 generic/502 require /backing/scratch/fs to be valid block disk
 generic/503 xfs_io fcollapse failed (old kernel/wrong fs?)
 generic/505 fuse does not support shutdown
-generic/506 Quota user tools not installed
+generic/506 disk quotas not supported by this filesystem type: fuse
 generic/507 fuse does not support shutdown
 generic/508 fuse does not support shutdown
 generic/509 require /backing/scratch/fs to be valid block disk
@@ -355,7 +354,6 @@ generic/526 require /backing/scratch/fs to be valid block disk
 generic/527 require /backing/scratch/fs to be valid block disk
 generic/528 inode creation time not supported by this filesystem
 generic/530 fuse does not support shutdown
-generic/531 /xfstests/src/t_open_tmpfiles not built
 generic/534 require /backing/scratch/fs to be valid block disk
 generic/535 require /backing/scratch/fs to be valid block disk
 generic/536 fuse does not support shutdown
@@ -375,40 +373,40 @@ generic/554 swapfiles are not supported
 generic/556 fuse does not support casefold feature
 generic/557 require /backing/scratch/fs to be valid block disk
 generic/558 fuse does not have a fixed number of inodes available
-generic/559 duperemove utility required, skipped this test
-generic/560 duperemove utility required, skipped this test
-generic/561 duperemove utility required, skipped this test
+generic/559 Dedupe not supported by scratch filesystem type: fuse
+generic/560 Dedupe not supported by scratch filesystem type: fuse
+generic/561 Dedupe not supported by scratch filesystem type: fuse
 generic/562 Reflink not supported by scratch filesystem type: fuse
 generic/563 require /backing/scratch/fs to be valid block disk
-generic/566 Quota user tools not installed
+generic/566 disk quotas not supported by this filesystem type: fuse
 generic/569 swapfiles are not supported
-generic/572 fsverity utility required, skipped this test
-generic/573 fsverity utility required, skipped this test
-generic/574 fsverity utility required, skipped this test
-generic/575 fsverity utility required, skipped this test
-generic/576 fsverity utility required, skipped this test
-generic/577 fsverity utility required, skipped this test
+generic/572 No verity support for fuse
+generic/573 No verity support for fuse
+generic/574 No verity support for fuse
+generic/575 No verity support for fuse
+generic/576 No verity support for fuse
+generic/577 No verity support for fuse
 generic/578 xfs_io fiemap failed (old kernel/wrong fs?)
-generic/579 fsverity utility required, skipped this test
+generic/579 No verity support for fuse
 generic/580 No encryption support for fuse
 generic/581 No encryption support for fuse
 generic/582 No encryption support for fuse
 generic/583 No encryption support for fuse
 generic/584 No encryption support for fuse
-generic/587 Quota user tools not installed
+generic/587 disk quotas not supported by this filesystem type: fuse
 generic/588 Reflink not supported by scratch filesystem type: fuse
 generic/589 require /backing/scratch/fs to be local device
 generic/590 This test requires at least NGB free on /mnt/scratch to run
 generic/592 No encryption support for fuse
 generic/593 No encryption support for fuse
-generic/594 setquota doesn't support project quota (-P)
+generic/594 disk quotas not supported by this filesystem type: fuse
 generic/595 No encryption support for fuse
-generic/596 accton utility required, skipped this test
+generic/596 BSD process accounting support unavailable
 generic/599 fuse does not support shutdown
-generic/600 Quota user tools not installed
-generic/601 Quota user tools not installed
+generic/600 disk quotas not supported by this filesystem type: fuse
+generic/601 disk quotas not supported by this filesystem type: fuse
 generic/602 No encryption support for fuse
-generic/603 setquota doesn't support project quota (-P)
+generic/603 disk quotas not supported by this filesystem type: fuse
 generic/605 qemu: mount /backing/scratch/fs with dax=always failed || uml: Kernel does not report huge page size
 generic/606 mount /backing/scratch/fs with dax=always failed
 generic/607 xfs_io chattr +x failed (old kernel/wrong fs?)
@@ -421,8 +419,8 @@ generic/620 require /backing/scratch/fs to be valid block disk
 generic/621 No encryption support for fuse
 generic/622 fuse does not support shutdown
 generic/623 xfs_io shutdown failed (old kernel/wrong fs?)
-generic/624 fsverity utility required, skipped this test
-generic/625 fsverity utility required, skipped this test
+generic/624 No verity support for fuse
+generic/625 No verity support for fuse
 generic/626 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/627 require /backing/scratch/fs to be valid block disk
 generic/628 Reflink not supported by scratch filesystem type: fuse
@@ -465,14 +463,14 @@ generic/674 Dedupe not supported by scratch filesystem type: fuse
 generic/675 Reflink not supported by scratch filesystem type: fuse
 generic/677 require /backing/scratch/fs to be valid block disk
 generic/679 xfs_io fiemap failed (old kernel/wrong fs?)
-generic/681 Quota user tools not installed
-generic/682 Quota user tools not installed
+generic/681 disk quotas not supported by this filesystem type: fuse
+generic/682 disk quotas not supported by this filesystem type: fuse
 generic/686 xfs_io finsert failed (old kernel/wrong fs?)
 generic/687 xfs_io fcollapse failed (old kernel/wrong fs?)
 generic/689 idmapped mounts not support by fuse
 generic/690 require /backing/scratch/fs to be valid block disk
-generic/691 Quota user tools not installed
-generic/692 fsverity utility required, skipped this test
+generic/691 disk quotas not supported by this filesystem type: fuse
+generic/692 No verity support for fuse
 generic/693 No encryption support for fuse
 generic/694 This test requires at least NGB free on /mnt/test to run
 generic/695 require /backing/scratch/fs to be valid block disk
@@ -523,7 +521,7 @@ generic/751 Cannot find debugfs on /sys/kernel/debug
 generic/752 xfs_io exchangerange not supported on fuse
 generic/753 require /backing/scratch/fs to be valid block disk
 generic/757 This test requires a valid $LOGWRITES_DEV
-generic/762 Quota user tools not installed
+generic/762 disk quotas not supported by this filesystem type: fuse
 generic/764 require /backing/scratch/fs to be valid block disk
 generic/765 write atomic not supported by this block device
 generic/766 fuse does not support shutdown
@@ -546,7 +544,7 @@ generic/784 require /backing/scratch/fs to be valid block disk
 generic/785 require /backing/scratch/fs to be valid block disk
 generic/786 Require fcntl setdeleg support
 generic/787 Require fcntl setdeleg support
-generic/788 fsverity utility required, skipped this test
+generic/788 No verity support for fuse
 generic/789 require /backing/scratch/fs to be valid block disk
 generic/790 require /backing/scratch/fs to be valid block disk
 generic/791 require /backing/scratch/fs to be valid block disk

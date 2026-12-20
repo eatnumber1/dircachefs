@@ -53,7 +53,10 @@ const std::set<std::string> &NotNeeded() {
       // Package management: nothing here installs a package.
       "dpkg", "debconf", "tar", "libacl1", "libmount1",
       // dash's postinst (update-shells); nothing here installs a package.
-      "debianutils"};
+      "debianutils",
+      // acct's init script (/etc/init.d/acct) sources it; nothing here runs
+      // an init script, and accton is run by name.
+      "lsb-base", "sysvinit-utils"};
   return kNotNeeded;
 }
 
