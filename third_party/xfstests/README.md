@@ -122,7 +122,7 @@ quotas, idmapped mounts: README.md's limitations); the rest is the runtime:
 | Not run | Reason | What would bring them back |
 |---|---|---|
 | 76 | `dmsetup`: the dm-flakey, dm-error and dm-thin tests put device-mapper targets under the scratch device, which a FUSE scratch file system cannot sit on | nothing: they cannot apply |
-| 32 | `src/godown` is not built (it uses XFS ioctls our shim does not declare) | nothing: dcfs has no shutdown ioctl |
+| 32 | `src/godown` was not built; it is since row F1442 (dcfs forwards `FS_IOC_SHUTDOWN`), and on ext4 and xfs 15 of the shutdown tests run; the others stop at another reason in `xfstests.<fstype>.notrun` (fiemap, a local or log device, log state, btime, a sized scratch). On btrfs all stop at "fuse does not support shutdown": the guest kernel's btrfs has no `FS_IOC_SHUTDOWN` (natively "btrfs does not support shutdown") | a kernel whose btrfs has the ioctl |
 | 31 | quota tools (`quota`, `setquota`) | `quota` from Debian; dcfs has no quotas, so they would be "not run" anyway |
 | 27 | xfstests cannot make a sized scratch file system for `FSTYP=fuse` (`_scratch_mkfs_sized`; generic/427 is one of them since the aio-dio-eof-race program is built) | nothing in this repository |
 | 98 | the scratch device must be a block disk (`require /backing/scratch/fs to be valid block disk`, 94; `... to be local device`, 4); generic/299, 300, 627 and 703 are four of them since libaio and liburing are built | nothing: a directory under dcfs is not a block device (`guest/xfstests.skipped_reasons`) |

@@ -22,19 +22,19 @@ generic/038 This test requires at least NGB free on /mnt/scratch to run
 generic/039 require /backing/scratch/fs to be valid block disk
 generic/040 require /backing/scratch/fs to be valid block disk
 generic/041 require /backing/scratch/fs to be valid block disk
-generic/042 src/godown executable not found
-generic/043 src/godown executable not found
-generic/044 src/godown executable not found
-generic/045 src/godown executable not found
-generic/046 src/godown executable not found
-generic/047 src/godown executable not found
-generic/048 src/godown executable not found
-generic/049 src/godown executable not found
-generic/050 src/godown executable not found
-generic/051 src/godown executable not found
-generic/052 src/godown executable not found
-generic/054 src/godown executable not found
-generic/055 src/godown executable not found
+generic/042 fuse does not support shutdown
+generic/043 fuse does not support shutdown
+generic/044 fuse does not support shutdown
+generic/045 fuse does not support shutdown
+generic/046 fuse does not support shutdown
+generic/047 fuse does not support shutdown
+generic/048 fuse does not support shutdown
+generic/049 fuse does not support shutdown
+generic/050 fuse does not support shutdown
+generic/051 fuse does not support shutdown
+generic/052 fuse does not support shutdown
+generic/054 fuse does not support shutdown
+generic/055 fuse does not support shutdown
 generic/056 require /backing/scratch/fs to be valid block disk
 generic/057 require /backing/scratch/fs to be valid block disk
 generic/058 xfs_io fiemap failed (old kernel/wrong fs?)
@@ -267,7 +267,7 @@ generic/386 Quota user tools not installed
 generic/387 Reflink not supported by scratch filesystem type: fuse
 generic/388 require /backing/scratch/fs to be local device
 generic/390 fuse does not support freezing
-generic/392 src/godown executable not found
+generic/392 fuse does not support shutdown
 generic/395 No encryption support for fuse
 generic/396 No encryption support for fuse
 generic/397 No encryption support for fuse
@@ -284,7 +284,7 @@ generic/413 qemu: mount /backing/scratch/fs with dax failed || uml: Kernel does 
 generic/414 Reflink not supported by scratch filesystem type: fuse
 generic/415 Reflink not supported by scratch filesystem type: fuse
 generic/416 Filesystem fuse not supported in _scratch_mkfs_sized
-generic/417 src/godown executable not found
+generic/417 fuse does not support shutdown
 generic/419 No encryption support for fuse
 generic/421 No encryption support for fuse
 generic/425 xfs_io fiemap -a failed (old kernel/wrong fs?)
@@ -304,14 +304,14 @@ generic/457 Reflink not supported by scratch filesystem type: fuse
 generic/458 Reflink not supported by scratch filesystem type: fuse
 generic/459 require /backing/scratch/fs to be valid block disk
 generic/460 This test requires at least NGB free on /mnt/scratch to run
-generic/461 src/godown executable not found
+generic/461 fuse does not support shutdown
 generic/462 mount /backing/scratch/fs with dax failed
 generic/463 Reflink not supported by test filesystem type: fuse
 generic/466 require /backing/scratch/fs to be valid block disk
-generic/468 src/godown executable not found
+generic/468 fuse does not support shutdown
 generic/470 This test requires a valid $LOGWRITES_DEV
 generic/472 swapfiles are not supported
-generic/474 src/godown executable not found
+generic/474 fuse does not support shutdown
 generic/475 require /backing/scratch/fs to be valid block disk
 generic/479 require /backing/scratch/fs to be valid block disk
 generic/480 require /backing/scratch/fs to be valid block disk
@@ -336,10 +336,10 @@ generic/500 require /backing/scratch/fs to be valid block disk
 generic/501 Reflink not supported by scratch filesystem type: fuse
 generic/502 require /backing/scratch/fs to be valid block disk
 generic/503 xfs_io fcollapse failed (old kernel/wrong fs?)
-generic/505 src/godown executable not found
+generic/505 fuse does not support shutdown
 generic/506 Quota user tools not installed
-generic/507 src/godown executable not found
-generic/508 src/godown executable not found
+generic/507 fuse does not support shutdown
+generic/508 fuse does not support shutdown
 generic/509 require /backing/scratch/fs to be valid block disk
 generic/510 require /backing/scratch/fs to be valid block disk
 generic/511 Filesystem fuse not supported in _scratch_mkfs_sized
@@ -354,11 +354,11 @@ generic/520 require /backing/scratch/fs to be valid block disk
 generic/526 require /backing/scratch/fs to be valid block disk
 generic/527 require /backing/scratch/fs to be valid block disk
 generic/528 inode creation time not supported by this filesystem
-generic/530 src/godown executable not found
+generic/530 fuse does not support shutdown
 generic/531 /xfstests/src/t_open_tmpfiles not built
 generic/534 require /backing/scratch/fs to be valid block disk
 generic/535 require /backing/scratch/fs to be valid block disk
-generic/536 src/godown executable not found
+generic/536 fuse does not support shutdown
 generic/538 Need device logical block size(N) < fs block size(N)
 generic/540 Reflink not supported by scratch filesystem type: fuse
 generic/541 Reflink not supported by scratch filesystem type: fuse
@@ -404,7 +404,7 @@ generic/593 No encryption support for fuse
 generic/594 setquota doesn't support project quota (-P)
 generic/595 No encryption support for fuse
 generic/596 accton utility required, skipped this test
-generic/599 src/godown executable not found
+generic/599 fuse does not support shutdown
 generic/600 Quota user tools not installed
 generic/601 Quota user tools not installed
 generic/602 No encryption support for fuse
@@ -419,7 +419,7 @@ generic/614 test requires delayed allocation buffered writes
 generic/619 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/620 require /backing/scratch/fs to be valid block disk
 generic/621 No encryption support for fuse
-generic/622 src/godown executable not found
+generic/622 fuse does not support shutdown
 generic/623 xfs_io shutdown failed (old kernel/wrong fs?)
 generic/624 fsverity utility required, skipped this test
 generic/625 fsverity utility required, skipped this test
@@ -428,14 +428,14 @@ generic/627 require /backing/scratch/fs to be valid block disk
 generic/628 Reflink not supported by scratch filesystem type: fuse
 generic/629 require /backing/scratch/fs to be valid block disk
 generic/630 Dedupe not supported by scratch filesystem type: fuse
-generic/635 src/godown executable not found
+generic/635 fuse does not support shutdown
 generic/636 swapfiles are not supported
 generic/640 require /backing/scratch/fs to be valid block disk
 generic/641 swapfiles are not supported
 generic/643 swapfiles are not supported
 generic/644 idmapped mounts not support by fuse
 generic/645 idmapped mounts not support by fuse
-generic/646 src/godown executable not found
+generic/646 fuse does not support shutdown
 generic/648 Reflink not supported by scratch filesystem type: fuse
 generic/649 Reflink not supported by test filesystem type: fuse
 generic/651 Reflink not supported by scratch filesystem type: fuse
@@ -483,7 +483,7 @@ generic/701 This test requires at least NGB free on /mnt/test to run
 generic/702 Reflink not supported by scratch filesystem type: fuse
 generic/703 require /backing/scratch/fs to be valid block disk
 generic/704 scsi_debug module not found
-generic/705 src/godown executable not found
+generic/705 fuse does not support shutdown
 generic/709 xfs_io exchangerange not supported on fuse
 generic/710 xfs_io exchangerange not supported on fuse
 generic/711 xfs_io swapext not supported on fuse
@@ -508,7 +508,7 @@ generic/731 require /backing/test/fs to be valid block disk
 generic/733 Reflink not supported by scratch filesystem type: fuse
 generic/734 Reflink not supported by test filesystem type: fuse
 generic/735 xfs_io finsert failed (old kernel/wrong fs?)
-generic/737 src/godown executable not found
+generic/737 fuse does not support shutdown
 generic/738 fuse does not support freezing
 generic/739 No encryption support for fuse
 generic/740 require /backing/scratch/fs to be valid block disk
@@ -526,7 +526,7 @@ generic/757 This test requires a valid $LOGWRITES_DEV
 generic/762 Quota user tools not installed
 generic/764 require /backing/scratch/fs to be valid block disk
 generic/765 write atomic not supported by this block device
-generic/766 src/godown executable not found
+generic/766 fuse does not support shutdown
 generic/767 scsi_debug module not found
 generic/768 require /backing/scratch/fs to be valid block disk
 generic/769 require /backing/scratch/fs to be valid block disk
