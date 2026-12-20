@@ -4561,5 +4561,118 @@ TEST_F(HostSanitizersTest, ASigintWhileTheTestsRunEndsTheGate) {
                    {{"FAKE_HOSTSAN_HANG", "1"}});
 }
 
+// After each build's tests the whole tree is built under it: Bazel's analysis
+// sees no link failure, and a library one build alone compiles breaks another
+// unseen.
+class HostSanitizerBuildsTest : public HostSanitizersTest {
+ protected:
+  std::string Unbuilt(std::string_view build, std::string_view targets) {
+    return absl::StrCat(
+        "history gate: REFUSED: the tree does not build under ", build, " at ",
+        Short(), ": ", targets, " (https://x.example/invocation/7)",
+        "; fix: run `bazel build --config=", build,
+        " --keep_going //...` and make it build; if it fails on main too, "
+        "that is a red build on main, and is fixed first (AGENTS.md)\n");
+  }
+};
+
+TEST_F(HostSanitizerBuildsTest, BothBuildsBuildTheWholeTreeAfterTheirTests) {
+  Result run = Passes();
+  std::string log = Log(".hostsan");
+  for (std::string_view build : {"asan", "ubsan"}) {
+    EXPECT_THAT(
+        log, HasSubstr(absl::StrCat("build --keep_going "
+                                    "--ui_event_filters=+info,+error,+warning "
+                                    "--config=remote --config=",
+                                    build,
+                                    " --remote_download_outputs=minimal -- "
+                                    "//...\n")));
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: host "
+                                                "sanitizers: ",
+                                                build, ": the tree builds\n")));
+    EXPECT_THAT(run.out, ::testing::ContainsRegex(absl::StrCat(
+                             "history gate: time: host sanitizer builds ",
+                             build, " [0-9]+ s")));
+  }
+  // asan's tests, asan's build, ubsan's tests, ubsan's build.
+  size_t asan_tests = log.find(HostRun("asan"));
+  size_t asan_build = log.find("--config=asan --remote_download");
+  size_t ubsan_tests = log.find(HostRun("ubsan"));
+  size_t ubsan_build = log.find("--config=ubsan --remote_download");
+  EXPECT_LT(asan_tests, asan_build);
+  EXPECT_LT(asan_build, ubsan_tests);
+  EXPECT_LT(ubsan_tests, ubsan_build);
+}
+
+TEST_F(HostSanitizerBuildsTest, ATreeThatDoesNotBuildUnderAsanIsRefused) {
+  Refuses(Unbuilt("asan", "//x:lib"),
+          Invocation({{"FAKE_HOSTSAN_BUILD_FAIL", "asan"}}));
+  // ubsan was still built, and AFTER did not run.
+  EXPECT_THAT(Log(".hostsan"), HasSubstr("--config=ubsan --remote_download"));
+  EXPECT_THAT(Log(), Not(HasSubstr("every_test")));
+}
+
+TEST_F(HostSanitizerBuildsTest, ATreeThatDoesNotBuildUnderUbsanIsRefused) {
+  Result run = Refuses(Unbuilt("ubsan", "//x:lib"),
+                       Invocation({{"FAKE_HOSTSAN_BUILD_FAIL", "ubsan"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("does not build under asan")));
+}
+
+// Only the first few failed targets are named, and how many more.
+TEST_F(HostSanitizerBuildsTest, ManyBrokenTargetsAreCappedAndCounted) {
+  Result run = Refuses(
+      Unbuilt("asan", "//x:a, //x:b, //x:c, //x:d, //x:e and 2 more"),
+      Invocation({{"FAKE_HOSTSAN_BUILD_FAIL", "asan"},
+                  {"FAKE_HOSTSAN_BUILD_TARGETS",
+                   "//x:a //x:b //x:c //x:d //x:e //x:f //x:g"},
+                  {"FAKE_HOSTSAN_BUILD_OUT", "a line of no interest"}}));
+}
+
+TEST_F(HostSanitizerBuildsTest, AFailedBuildAndAFailedTestAreEachRefused) {
+  Result run =
+      Refuses(Failed("asan", kTestA),
+              Invocation({{"FAKE_HOSTSAN_FAIL", absl::StrCat(kTestA, "@asan")},
+                          {"FAKE_HOSTSAN_BUILD_FAIL", "asan"}}));
+  EXPECT_THAT(run.out, HasSubstr(Unbuilt("asan", "//x:lib")));
+}
+
+// Any other exit of the build, or a failure that names no target, is no
+// verdict.
+TEST_F(HostSanitizerBuildsTest, AnyOtherExitOfTheBuildIsNoVerdict) {
+  Expect(2, "the build of the tree under asan gave no verdict at ",
+         {base_, "HEAD"}, {{"FAKE_HOSTSAN_BUILD_STATUS", "7"}});
+  Expect(2, "the build of the tree under asan gave no verdict at ",
+         {base_, "HEAD"}, {{"FAKE_HOSTSAN_BUILD_STATUS", "1"}});
+}
+
+TEST_F(HostSanitizerBuildsTest, ABuildWithNoKeyNamesTheRemedy) {
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+         {{"FAKE_HOSTSAN_BUILD_STATUS", "1"},
+          {"FAKE_HOSTSAN_BUILD_OUT",
+           "ERROR: PERMISSION_DENIED: Missing API "
+           "key"}});
+}
+
+TEST_F(HostSanitizerBuildsTest, LocalBuildsHereAndDownloadsWhatItBuilds) {
+  Succeeds({"--local", base_, "HEAD"});
+  EXPECT_THAT(Log(".hostsan"),
+              HasSubstr("build --keep_going "
+                        "--ui_event_filters=+info,+error,+warning "
+                        "--config=local --config=asan -- //...\n"));
+  ExpectEveryBazelLocal();
+}
+
+// CI's modes build none of it: the sanitizer jobs of CI do.
+TEST_F(HostSanitizerBuildsTest, CiModesBuildNoneOfIt) {
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  Succeeds({"--pushed", base_, "HEAD"});
+  EXPECT_THAT(Log(".hostsan"), Not(HasSubstr("build ")));
+}
+
+TEST_F(HostSanitizerBuildsTest, ASigtermWhileTheTreeBuildsEndsTheGate) {
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   {{"FAKE_HOSTSAN_BUILD_HANG", "1"}});
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -591,6 +591,8 @@ class Gate {
   bool PerBuildTests();
   bool HostSanitizers();
   bool RunHostSanitizer(const PerBuild &build);
+  bool RunHostSanitizerTests(const PerBuild &build);
+  bool BuildUnderSanitizer(const PerBuild &build);
   bool RefuseHostSanitizer(const PerBuild &build, int code,
                            const std::string &output);
   bool PerBuildSet(
@@ -2329,7 +2331,7 @@ bool Gate::RefuseHostSanitizer(const PerBuild &build, int code,
 // The host tests under one sanitizer build: the tests Bazel runs under it in
 // the host packages (its own listing, as AFTER's run set is made), then one
 // run of them. False once the gate ended.
-bool Gate::RunHostSanitizer(const PerBuild &build) {
+bool Gate::RunHostSanitizerTests(const PerBuild &build) {
   std::string name(build.name);
   std::vector<std::string> patterns(kHostPackages.begin(), kHostPackages.end());
   absl::btree_set<std::string> tests;
@@ -2372,6 +2374,77 @@ bool Gate::RunHostSanitizer(const PerBuild &build) {
   return RefuseHostSanitizer(build, code, output);
 }
 
+// The whole tree built under one sanitizer build: `bazel build --keep_going
+// //...` with the flags of the tests. The analysis the stages before it make
+// (--nobuild) sees no link failure, and a library only one build compiles
+// (an msan-only one) breaks another build unseen. Bazel's cache makes the
+// targets that did not change free. A failed build is a refusal naming the
+// first few targets; any other exit is no verdict. False once the gate ended.
+bool Gate::BuildUnderSanitizer(const PerBuild &build) {
+  std::string name(build.name);
+  std::int64_t started = Monotonic();
+  std::vector<std::string> argv = {
+      "python3",
+      "-I",
+      absl::StrCat(scratch_, "/agents/bazel_gate.py"),
+      "bazel",
+      "build",
+      "--keep_going",
+      "--ui_event_filters=+info,+error,+warning"};
+  for (std::string &flag :
+       AfterFlags("whole", false, {std::string(build.flag)})) {
+    argv.push_back(std::move(flag));
+  }
+  // Nothing of the tree is read here: the outputs stay on BuildBuddy.
+  if (!local_) argv.emplace_back("--remote_download_outputs=minimal");
+  argv.insert(argv.end(), {"--", "//..."});
+  std::string output;
+  int code = 0;
+  if (!RunBazelWatched(argv,
+                       absl::StrCat("the build of the tree under ", name,
+                                    " gave no verdict at ", Short(tip_)),
+                       &output, &code)) {
+    return false;
+  }
+  StageTime(absl::StrCat("host sanitizer builds ", name),
+            Monotonic() - started);
+  if (code == 0) {
+    Say(absl::StrCat("history gate: host sanitizers: ", name,
+                     ": the tree builds"));
+    return true;
+  }
+  if (!NoKey(output)) return false;
+  std::vector<std::string> broken = dcfs::FailedBuilds(output);
+  if (code != kBazelBuildFailed || broken.empty()) {
+    return Die(absl::StrCat("the build of the tree under ", name,
+                            " gave no verdict at ", Short(tip_), " (",
+                            ExitReason(code, output), ")"));
+  }
+  for (const std::string &line : SplitLines(output)) {
+    if (dcfs::IsShownLine(line)) Warn(line);
+  }
+  std::string link = dcfs::InvocationLink(output);
+  size_t shown = std::min(broken.size(), kBuildFailuresShown);
+  std::string more = broken.size() > shown
+                         ? absl::StrCat(" and ", broken.size() - shown, " more")
+                         : "";
+  broken.resize(shown);
+  refusals_.push_back(absl::StrCat(
+      "the tree does not build under ", name, " at ", Short(tip_), ": ",
+      absl::StrJoin(broken, ", "), more,
+      link.empty() ? "" : absl::StrCat(" (", link, ")"),
+      "; fix: run `bazel build --config=", name,
+      " --keep_going //...` and make it build; if it fails on main too, that "
+      "is a red build on main, and is fixed first (AGENTS.md)"));
+  return true;
+}
+
+// The host tests under one sanitizer build, then the build of the tree under
+// it. False once the gate ended.
+bool Gate::RunHostSanitizer(const PerBuild &build) {
+  return RunHostSanitizerTests(build) && BuildUnderSanitizer(build);
+}
+
 // The host tests under ASan and UBSan (the header): a failure that only a
 // sanitizer shows reaches main unseen otherwise (russ, 2026-12-20: "Yes, host
 // tests under both"). The whole host set runs every time: Bazel's cache serves
@@ -2379,8 +2452,10 @@ bool Gate::RunHostSanitizer(const PerBuild &build) {
 // no choice of rdeps can miss one. It runs after the per-build tests and
 // before AFTER, so that a sanitizer failure refuses before the long run, on
 // every range and with --local; a deferred range leaves out its no-remote-exec
-// tests as AFTER does. CI's modes leave it to CI's own sanitizer jobs. Each
-// build runs, and every failure is one refusal.
+// tests as AFTER does. After each build's tests the whole tree is built under
+// it (BuildUnderSanitizer). kHostSanitizers is the list of builds. CI's modes
+// leave it to CI's own sanitizer jobs. Each build runs, and every failure is
+// one refusal.
 bool Gate::HostSanitizers() {
   if (!mode_.empty()) {
     Say("history gate: host sanitizers: not run in CI's modes; the asan and "
