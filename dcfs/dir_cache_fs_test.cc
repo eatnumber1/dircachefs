@@ -10764,6 +10764,79 @@ TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   Forget(f, 1);
 }
 
+// Identity (formal/ident.tla, OneObjectOneNodeid): the backing reuses an
+// inode number for another object (here the row's recorded generation is
+// made not the object's, as in the test above, so the inode number stays
+// the same) while the kernel still holds the
+// nodeid. UpsertInode invalidates the old row; a LOOKUP of the name then
+// hands out a new nodeid and generation, never the held pair, and the held
+// nodeid answers ESTALE. The identity trace cannot tell this from a
+// removed file regaining its name (its "gone" line has no cause: row
+// F3008), so this test is what fails if the stale row were reused.
+TEST_F(DirCacheFSTest, AReusedInodeNumberNeverGetsTheHeldNodeidAgain) {
+  WriteFile(Path("f"), "old");
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  ASSERT_NE(attr.backing_gen, 0u) << "ext4 reports generations";
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_gen = ",
+                                    attr.backing_gen + 1, " WHERE id = ", f)),
+              IsOk());
+  // Nothing cached answers the name: the next LOOKUP asks the backing.
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE dentries SET state = 'unknown', inode = NULL "
+                  "WHERE parent = ",
+                  kRootInode, " AND name = CAST('f' AS BLOB)")),
+              IsOk());
+
+  auto [again, again_entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_NE(again_entry.nodeid, entry.nodeid);
+  EXPECT_NE(again_entry.generation, entry.generation);
+  EXPECT_EQ(Getattr(static_cast<InodeId>(again_entry.nodeid)).second.size, 3u)
+      << "the new object's attributes";
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
+  Forget(f, 1);
+  Forget(static_cast<InodeId>(again_entry.nodeid), 1);
+}
+
+// ... and the same after a retirement that keeps no removed record: an
+// rmdir of a directory the kernel holds whose descriptor could not be
+// opened (HoldForRemoval) deletes the row and keeps nothing
+// (RetiredInMemory). The kernel's nodeid answers ESTALE, and a new
+// directory under the name (which on ext4 takes the removed one's inode
+// number) is handed a new nodeid and generation.
+TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheNodeidOutAgain) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "d");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId d = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, d));
+  OpenByHandleFailures() = {EIO};
+  AllLogCapture capture;
+  ASSERT_EQ(Send(FUSE_RMDIR, kRootInode, NameBody("d")).error, 0);
+  OpenByHandleFailures().clear();
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "cannot be held"), 1)
+      << capture.Dump();
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(d)) << "no record was kept";
+  EXPECT_THAT(GetAttr(ctx_, d).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  auto [made, made_id] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(made.error, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, made_id));
+  ASSERT_EQ(row.backing_ino, before.backing_ino)
+      << "ext4 reuses the freed inode number";
+  EXPECT_NE(made_id, d);
+  EXPECT_NE(row.fuse_gen, before.fuse_gen);
+  EXPECT_EQ(Getattr(d).first.error, -ESTALE);
+  Forget(d, 1);
+  Forget(made_id, 1);
+}
+
 // An unlinked file the kernel holds two lookups of is answered from its
 // removed record until both are forgotten, one at a time.
 TEST_F(DirCacheFSTest, RemovedFileIsServedUntilItsLastForget) {
