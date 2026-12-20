@@ -41,7 +41,14 @@ What is here:
 - `shim/xfs/xfs.h` and `shim/xfs/xqm.h` (`//third_party/xfstests:xfs_shim`):
   our own stand-ins for xfsprogs' `<xfs/xfs.h>`, which `fsstress.c` and
   `fsx.c` need for the XFS ioctl structures, `xfsctl()` and `getopt_long`, and
-  `<xfs/xqm.h>`, which `src/feature.c` takes the quota flags from.
+  `<xfs/xqm.h>`, which `src/feature.c` takes the quota flags from, and
+  `<xfs/handle.h>` and `<xfs/jdm.h>` with `jdm_stub.c`: the two libhandle
+  calls of `src/t_immutable.c`, which only an XFS file system reaches.
+- `//third_party/xfstests:dev_files`: the static libraries (libacl, libattr,
+  gdbm and its ndbm compatibility library) and headers that link
+  `src/t_immutable` and `src/dbtest`, taken from the Debian -dev packages of
+  the `trixie_xfstests_build` set (`third_party/debian`). The set has a tree
+  of its own, so none of it is in the guest image.
 
 ## The runtime (step 17.1)
 
@@ -123,12 +130,12 @@ quotas, idmapped mounts: README.md's limitations); the rest is the runtime:
 |---|---|---|
 | 76 | `dmsetup`: the dm-flakey, dm-error and dm-thin tests put device-mapper targets under the scratch device, which a FUSE scratch file system cannot sit on | nothing: they cannot apply |
 | 32 | `src/godown` was not built; it is since row F1442 (dcfs forwards `FS_IOC_SHUTDOWN`), and on ext4 and xfs 15 of the shutdown tests run; the others stop at another reason in `xfstests.<fstype>.notrun` (fiemap, a local or log device, log state, btime, a sized scratch). On btrfs all stop at "fuse does not support shutdown": the guest kernel's btrfs has no `FS_IOC_SHUTDOWN` (natively "btrfs does not support shutdown") | a kernel whose btrfs has the ioctl |
-| 31 | quota tools (`quota`, `setquota`) | `quota` from Debian; dcfs has no quotas, so they would be "not run" anyway |
+| 31 | `disk quotas not supported by this filesystem type: fuse`: the quota tools are installed (`quota` from Debian), and xfstests then stops at the file system type | nothing: dcfs has no quotas |
 | 27 | xfstests cannot make a sized scratch file system for `FSTYP=fuse` (`_scratch_mkfs_sized`; generic/427 is one of them since the aio-dio-eof-race program is built) | nothing in this repository |
 | 98 | the scratch device must be a block disk (`require /backing/scratch/fs to be valid block disk`, 94; `... to be local device`, 4); generic/299, 300, 627 and 703 are four of them since libaio and liburing are built | nothing: a directory under dcfs is not a block device (`guest/xfstests.skipped_reasons`) |
-| 11 | `fsverity` | the tool; dcfs has no verity |
-| 3 | `duperemove` | the tool; dcfs has no dedupe |
-| 4 | `t_open_tmpfiles`, `t_immutable` (libacl and libhandle), `dbtest` (gdbm): not built; `dbench` (1) | the libraries and the tool as Bazel builds |
+| 11 | `No verity support for fuse`: `fsverity` is installed | nothing: dcfs has no verity |
+| 3 | `Dedupe not supported by scratch filesystem type: fuse`: `duperemove` is installed | nothing: FUSE cannot forward the dedupe ioctls |
+| 1 | `accton` (generic/596): installed, but the guest kernel has no `CONFIG_BSD_PROCESS_ACCT` | the kernel option |
 
 python3 (24 MB) is left out: only `xfs_scrub_all` and generic/746 (which is not
 run on a FUSE file system anyway) use it.

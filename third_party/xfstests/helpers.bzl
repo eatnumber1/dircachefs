@@ -2,14 +2,15 @@
 """The xfstests src/ programs built for the guest (step 17.1)."""
 
 # The src/ programs built from one file (src/Makefile's TARGETS and
-# LINUX_TARGETS) that need no library beyond libc. godown uses the one XFS
-# ioctl the shim declares for it, FS_IOC_SHUTDOWN (row F1442). Left out: the
-# XFS-only ones (alloc, fault and unwritten_sync, which use
-# XFS ioctls our shim does not declare; xfsctl, bstat, bulkstat_*, stale_handle,
-# attr-list-by-handle-cursor-test, t_immutable's libacl and libhandle,
-# test-nextquota, loggen, xfsfind), those that need libuuid (fake-dump-rootino,
-# uuid_ioctl), liburing and btrfs headers (btrfs_encoded_*), OpenSSL
-# (fscrypt-crypt-util), gdbm (dbtest) and libbtrfsutil (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
+# LINUX_TARGETS) that need no library beyond libc, the shim's stand-ins and
+# //third_party/xfstests:dev_files (dbtest, t_immutable). godown and
+# t_open_tmpfiles use the one XFS ioctl the shim declares for them,
+# FS_IOC_SHUTDOWN (row F1442). Left out: the XFS-only ones (alloc, fault,
+# unwritten_sync, xfsctl, bstat, bulkstat_*, stale_handle,
+# attr-list-by-handle-cursor-test, test-nextquota, loggen, xfsfind), those that
+# need libuuid (fake-dump-rootino, uuid_ioctl), liburing and btrfs headers
+# (btrfs_encoded_*), OpenSSL (fscrypt-crypt-util) and libbtrfsutil
+# (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
 # src/vfs/ is built too (XFSTESTS_VFS_HELPERS below), without libcap.
 XFSTESTS_HELPERS = [
     "af_unix", "allocstale", "append_reader", "append_writer",
@@ -17,7 +18,7 @@ XFSTESTS_HELPERS = [
     "deduperace", "detached_mounts_propagation", "devzero", "dio-append-buf-fault",
     "dio-buf-fault", "dio-interleaved", "dio-invalidate-cache",
     "dio-write-fsync-same-fd", "dio-writeback-race", "dirhash_collide",
-    "dirperf", "dirstress", "e4compact", "ext4_resize", "feature",
+    "dbtest", "dirperf", "dirstress", "e4compact", "ext4_resize", "feature",
     "fiemap-fault", "fiemap-tester", "fill", "fill2", "fs-monitor", "fs_perms",
     "fstest", "fsync-err", "fsync-tester", "ftrunc", "genhashnames", "godown",
     "getdevicesize", "getpagesize", "holes", "holetest", "itrash",
@@ -32,7 +33,8 @@ XFSTESTS_HELPERS = [
     "t_attr_corruption", "t_create_long_dirs", "t_create_short_dirs",
     "t_dir_offset", "t_dir_offset2", "t_dir_type", "t_encrypted_d_revalidate",
     "t_enospc", "t_ext4_dax_inline_corruption", "t_ext4_dax_journal_corruption",
-    "t_futimens", "t_get_file_time", "t_getcwd", "t_holes", "t_mmap_collision",
+    "t_futimens", "t_get_file_time", "t_getcwd", "t_holes", "t_immutable",
+    "t_mmap_collision",
     "t_mmap_dio",
     "t_mmap_cow_memory_failure", "t_mmap_cow_race", "t_mmap_fallocate",
     "t_mmap_stale_pmd", "t_mmap_write_ro", "t_mmap_writev",

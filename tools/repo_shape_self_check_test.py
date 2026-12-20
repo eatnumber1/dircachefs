@@ -119,6 +119,7 @@ ONE_COPY_FILES = {
     "third_party/debian/trixie_guest.lock": "bash_5.2.15-2_amd64.deb 00\n",
     "third_party/debian/trixie_python.lock": "bash_5.2.15-2_amd64.deb 00\n",
     "third_party/debian/trixie_xfstests.lock": "bash_5.2.15-2_amd64.deb 00\n",
+    "third_party/debian/trixie_xfstests_build.lock": "bash_5.2.15-2_amd64.deb 00\n",
     # third_party_readmes wants one in every third_party/ directory.
     "third_party/debian/README.md": "# Debian\n",
     "dcfs/shipped_deps.txt": "# linked\nsqlite3+\n",
@@ -4554,7 +4555,8 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
               "bash_5.2.37-2_amd64.deb 00\n")
         self.only("third_party/debian", "bash at 2 versions",
                   "5.2.15-2 in debs.lock, trixie_host.lock, "
-                  "trixie_python.lock, trixie_xfstests.lock", "5.2.37-2 in trixie_guest.lock")
+                  "trixie_python.lock, trixie_xfstests.lock, "
+                  "trixie_xfstests_build.lock", "5.2.37-2 in trixie_guest.lock")
 
     def test_an_overlay_and_a_stub_are_pins_that_need_a_row(self):
         # llvm_configure lays the overlay over the llvm-raw source, and

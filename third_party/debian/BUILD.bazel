@@ -11,7 +11,7 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_file", "debian_tree")
-load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_XFSTESTS")
+load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_XFSTESTS", "TRIXIE_XFSTESTS_BUILD")
 load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "PYTHON_PATH", "trixie_host_tools", "trixie_python_tool")
 
 tree_files()
@@ -293,6 +293,7 @@ exports_files([
     "trixie_host.lock",
     "trixie_python.lock",
     "trixie_xfstests.lock",
+    "trixie_xfstests_build.lock",
 ])
 
 # Every .deb the SBOM covers, one line each: the SBOM's input
@@ -306,6 +307,7 @@ genrule(
         "trixie_host.lock",
         "trixie_python.lock",
         "trixie_xfstests.lock",
+        "trixie_xfstests_build.lock",
     ],
     outs = ["sbom_debs.lock"],
     cmd = "cat $(SRCS) | LC_ALL=C sort -u > $@",
@@ -343,6 +345,7 @@ genrule(
         "trixie_host",
         "trixie_python",
         "trixie_xfstests",
+        "trixie_xfstests_build",
     ]
 ]
 
@@ -465,6 +468,14 @@ debian_tree(
 debian_tree(
     name = "trixie_xfstests_tree",
     debs = ["@trixie_xfstests//%s:data" % p for p in TRIXIE_XFSTESTS],
+    visibility = ["//visibility:public"],
+)
+
+# The static libraries and headers of two xfstests programs (BUILD.xfstests):
+# a tree of its own, so that none of it is in the image of trixie_xfstests_tree.
+debian_tree(
+    name = "trixie_xfstests_build_tree",
+    debs = ["@trixie_xfstests_build//%s:data" % p for p in TRIXIE_XFSTESTS_BUILD],
     visibility = ["//visibility:public"],
 )
 

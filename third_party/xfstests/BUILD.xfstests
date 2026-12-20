@@ -200,8 +200,20 @@ cc_library(
 _HELPER_COPTS = {
     "punch-alternating": ["-include", "sys/vfs.h"],
     "unwritten_mmap": ["-include", "errno.h"],
+    "dbtest": ["-DHAVE_GDBM_NDBM_H=1"],
     "preallo_rw_pattern_reader": ["-include", "stdio.h"],
     "preallo_rw_pattern_writer": ["-include", "stdio.h"],
+}
+
+# The helpers that link the static libraries of the Debian -dev packages
+# (//third_party/xfstests:dev_files): dbtest, gdbm's ndbm, and t_immutable,
+# libacl, with the stand-in for its libhandle calls.
+_HELPER_DEV_DEPS = {
+    "dbtest": ["@dircachefs//third_party/xfstests:gdbm_compat_static"],
+    "t_immutable": [
+        "@dircachefs//third_party/xfstests:acl_static",
+        "@dircachefs//third_party/xfstests:jdm_stub",
+    ],
 }
 
 # The helpers that need libaio or liburing (feature asks both what the kernel
@@ -226,7 +238,7 @@ _HELPER_ASYNC_DEPS = {
         ":headers",
         ":libtest",
         "@dircachefs//third_party/xfstests:xfs_shim",
-    ] + _HELPER_ASYNC_DEPS.get(name, []),
+    ] + _HELPER_ASYNC_DEPS.get(name, []) + _HELPER_DEV_DEPS.get(name, []),
 ) for name in XFSTESTS_HELPERS]
 
 # src/aio-dio-regress/ and ltp/aio-stress: the asynchronous I/O tests and

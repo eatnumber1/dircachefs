@@ -830,6 +830,7 @@ py_test(
         "//third_party/debian:trixie_host.lock",
         "//third_party/debian:trixie_python.lock",
         "//third_party/debian:trixie_xfstests.lock",
+        "//third_party/debian:trixie_xfstests_build.lock",
         "//tools/sbom:debian_sources.tsv",
         "//tools/sbom:pins.json",
         "//tools/style_matchers:matchers",

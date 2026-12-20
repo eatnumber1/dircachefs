@@ -56,7 +56,12 @@ const std::set<std::string> &NotNeeded() {
       "debianutils",
       // acct's init script (/etc/init.d/acct) sources it; nothing here runs
       // an init script, and accton is run by name.
-      "lsb-base", "sysvinit-utils"};
+      "lsb-base", "sysvinit-utils",
+      // trixie_xfstests_build links static libraries: the shared ones, and
+      // the C library's headers, are the toolchain's sysroot's.
+      "libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
+      "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
+      "libgcc-s1", "linux-libc-dev", "rpcsvc-proto"};
   return kNotNeeded;
 }
 
@@ -81,7 +86,8 @@ Lists ListsIn(std::string_view text, std::string_view before,
               std::string_view after) {
   Lists lists;
   for (std::string_view name :
-       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests"}) {
+       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests",
+        "trixie_xfstests_build"}) {
     std::string marker = absl::StrCat(before, name, after);
     size_t at = text.find(marker);
     if (at == std::string_view::npos) continue;
@@ -147,7 +153,7 @@ class TrixieListsTest : public testing::Test {
 
 TEST_F(TrixieListsTest, EachSetIsInMODULEWithoutTransitiveDependencies) {
   Lists in_module = ListsIn(module_, R"(dependency_set = ")", R"(",)");
-  EXPECT_THAT(in_module, testing::SizeIs(4));
+  EXPECT_THAT(in_module, testing::SizeIs(5));
   size_t installs = 0;
   size_t at = 0;
   while ((at = module_.find(R"(dependency_set = "trixie_)", at)) !=
@@ -158,14 +164,15 @@ TEST_F(TrixieListsTest, EachSetIsInMODULEWithoutTransitiveDependencies) {
     at = end;
     ++installs;
   }
-  EXPECT_EQ(installs, 4u);
+  EXPECT_EQ(installs, 5u);
 }
 
 TEST_F(TrixieListsTest, TheListsOfMODULEAndOfTheBzlAreTheSame) {
   Lists in_module = ListsIn(module_, R"(dependency_set = ")", R"(",)");
   Lists in_bzl;
   for (const std::string &name :
-       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests"}) {
+       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests",
+        "trixie_xfstests_build"}) {
     std::string constant = name;
     for (char &c : constant) c = absl::ascii_toupper(c);
     in_bzl[name] = QuotedNames(bzl_, bzl_.find(constant + " = ["));

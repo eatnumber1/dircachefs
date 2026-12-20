@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_import", "cc_library")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -15,6 +15,8 @@ cc_library(
     name = "xfs_shim",
     testonly = 1,
     hdrs = [
+        "shim/xfs/handle.h",
+        "shim/xfs/jdm.h",
         "shim/xfs/xfs.h",
         "shim/xfs/xqm.h",
     ],
@@ -40,3 +42,63 @@ cc_library(
     alwayslink = True,
 )
 
+
+# The libhandle calls of src/t_immutable.c, which a FUSE file system never
+# reaches (shim/xfs/handle.h).
+cc_library(
+    name = "jdm_stub",
+    testonly = 1,
+    srcs = ["shim/jdm_stub.c"],
+    visibility = ["//visibility:public"],
+    deps = [":xfs_shim"],
+)
+
+# The static libraries and headers of t_immutable (libacl, libattr) and of
+# dbtest (gdbm's ndbm), taken from the Debian -dev packages of
+# trixie_xfstests_build (third_party/debian): they compile and link the two
+# programs and go into no image.
+_DEV_INCLUDES = [
+    "acl/libacl.h",
+    "attr/attributes.h",
+    "attr/error_context.h",
+    "attr/libattr.h",
+    "gdbm.h",
+    "gdbm-ndbm.h",
+    "ndbm.h",
+    "sys/acl.h",
+]
+
+_DEV_LIBS = [
+    "libacl.a",
+    "libattr.a",
+    "libgdbm.a",
+    "libgdbm_compat.a",
+]
+
+genrule(
+    name = "dev_files",
+    testonly = 1,
+    srcs = ["//third_party/debian:trixie_xfstests_build_tree"],
+    outs = ["dev/include/" + h for h in _DEV_INCLUDES] +
+           ["dev/lib/" + l for l in _DEV_LIBS],
+    cmd = "T=$(location //third_party/debian:trixie_xfstests_build_tree); " +
+          "".join(["mkdir -p $(@D)/dev/include/%s && cp $$T/usr/include/%s $(@D)/dev/include/%s; " % (
+              h.rpartition("/")[0] or ".", h, h) for h in _DEV_INCLUDES]) +
+          "mkdir -p $(@D)/dev/lib; " +
+          "".join(["cp $$T/usr/lib/x86_64-linux-gnu/%s $(@D)/dev/lib/%s; " % (l, l) for l in _DEV_LIBS]),
+)
+
+[cc_import(
+    name = name,
+    testonly = 1,
+    hdrs = ["dev/include/" + h for h in hdrs],
+    includes = ["dev/include"],
+    static_library = "dev/lib/lib%s.a" % lib,
+    visibility = ["//visibility:public"],
+    deps = deps,
+) for name, lib, hdrs, deps in [
+    ("attr_static", "attr", ["attr/attributes.h", "attr/error_context.h", "attr/libattr.h"], []),
+    ("acl_static", "acl", ["acl/libacl.h", "sys/acl.h"], [":attr_static"]),
+    ("gdbm_static", "gdbm", ["gdbm.h"], []),
+    ("gdbm_compat_static", "gdbm_compat", ["gdbm-ndbm.h", "ndbm.h"], [":gdbm_static"]),
+]]

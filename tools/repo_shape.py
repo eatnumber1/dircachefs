@@ -4949,14 +4949,16 @@ ONE_COPY_INPUTS = (
     "third_party/debian/trixie_host.lock",
     "third_party/debian/trixie_guest.lock",
     "third_party/debian/trixie_python.lock",
-    "third_party/debian/trixie_xfstests.lock", ONE_COPY_CLOSURE_PATH)
+    "third_party/debian/trixie_xfstests.lock",
+    "third_party/debian/trixie_xfstests_build.lock", ONE_COPY_CLOSURE_PATH)
 # The .deb locks of the rootfs and of the trixie sets (F1338): each source
 # package is one provider, at one version across all of them.
 ONE_COPY_DEB_LOCKS = (
     "third_party/debian/debs.lock", "third_party/debian/trixie_host.lock",
     "third_party/debian/trixie_guest.lock",
     "third_party/debian/trixie_python.lock",
-    "third_party/debian/trixie_xfstests.lock")
+    "third_party/debian/trixie_xfstests.lock",
+    "third_party/debian/trixie_xfstests_build.lock")
 LINKED = "linked"
 OUTSIDE = "outside"
 UNIVERSES = (LINKED, OUTSIDE)

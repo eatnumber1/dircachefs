@@ -5,7 +5,6 @@
 # A reason that differs between the QEMU and UML guests is listed for each:
 # "generic/NNN qemu: <reason> || uml: <reason>"; the run of each gives its own.
 generic/009 xfs_io fiemap failed (old kernel/wrong fs?)
-generic/010 /xfstests/src/dbtest not built
 generic/012 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/015 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/016 xfs_io fiemap failed (old kernel/wrong fs?)
@@ -51,7 +50,6 @@ generic/072 xfs_io fcollapse failed (old kernel/wrong fs?)
 generic/073 require /backing/scratch/fs to be valid block disk
 generic/076 require /backing/scratch/fs to be local device
 generic/077 Filesystem fuse not supported in _scratch_mkfs_sized
-generic/079 /xfstests/src/t_immutable not built
 generic/081 require /backing/scratch/fs to be valid block disk
 generic/082 disk quotas not supported by this filesystem type: fuse
 generic/083 Filesystem fuse not supported in _scratch_mkfs_sized

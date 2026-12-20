@@ -395,3 +395,12 @@ TRIXIE_PYTHON = [
     "readline-common",
     "zlib1g",
 ]
+
+# The static libraries and headers that build t_immutable and dbtest of
+# xfstests (//third_party/xfstests); no tree of this set goes into an image.
+TRIXIE_XFSTESTS_BUILD = [
+    "libacl1-dev",
+    "libattr1-dev",
+    "libgdbm-compat-dev",
+    "libgdbm-dev",
+]

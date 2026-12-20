@@ -21,7 +21,8 @@ mkdir -p osv
 # locks (//third_party/debian:sbom_debs builds the same file for sbom_test).
 cat third_party/debian/debs.lock third_party/debian/trixie_host.lock \
   third_party/debian/trixie_guest.lock third_party/debian/trixie_python.lock \
-  third_party/debian/trixie_xfstests.lock |
+  third_party/debian/trixie_xfstests.lock \
+  third_party/debian/trixie_xfstests_build.lock |
   LC_ALL=C sort -u >osv/debs.lock
 python3 tools/sbom/sbom.py generate --out-dir osv --debs-lock osv/debs.lock
 python3 tools/sbom/sbom.py git-roots --sbom osv/shipped.cdx.json --out-dir osv/shipped-git

@@ -617,7 +617,21 @@ trixie.install(
     include_transitive = False,
     suites = ["trixie", "trixie-updates", "trixie-security"],
 )
-use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests")
+# The libraries and headers that compile and link two xfstests programs
+# (src/t_immutable, src/dbtest) statically: nothing of this set is in a guest
+# image (third_party/xfstests/README.md).
+trixie.install(
+    dependency_set = "trixie_xfstests_build",
+    packages = [
+        "libacl1-dev",
+        "libattr1-dev",
+        "libgdbm-compat-dev",
+        "libgdbm-dev",
+    ],
+    include_transitive = False,
+    suites = ["trixie", "trixie-updates", "trixie-security"],
+)
+use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests", "trixie_xfstests_build")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling
