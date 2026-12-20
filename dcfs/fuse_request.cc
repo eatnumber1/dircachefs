@@ -151,21 +151,53 @@ absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
   return st;
 }
 
+namespace {
+
+// The open reply `fi` stands for: its handle, and its backing id when it
+// names one (libfuse's fill_open: FOPEN_PASSTHROUGH for a positive id). The
+// other open flags of a fuse_file_info (direct_io, keep_cache, cache_readdir,
+// nonseekable, noflush, parallel_direct_writes) become FOPEN_* bits in
+// libfuse and none is carried by OpenReply, because no caller sets one:
+// DirCacheFS sets fh, backing_id and keep_cache = 0, and Opendir replies the
+// fuse_file_info libfuse zeroed before it passed it on
+// (lib/fuse_lowlevel.c:_do_opendir). A caller that did set one would lose it
+// silently, so that is refused, until the types change (F440 slice b) and
+// the question cannot be asked.
+absl::StatusOr<OpenReply> ToOpenReply(const fuse_file_info &fi) {
+  RET_CHECK(!fi.direct_io && !fi.keep_cache && !fi.cache_readdir &&
+            !fi.nonseekable && !fi.noflush && !fi.parallel_direct_writes)
+      << "an open flag OpenReply does not carry";
+  OpenReply open{.fh = fi.fh};
+  if (fi.backing_id > 0) open.backing_id = fi.backing_id;
+  return open;
+}
+
+// `param` as an entry. Its timeouts are doubles of seconds, which dcfs
+// fills only with zero and infinity (absl::ToDoubleSeconds of
+// kKernelCacheTimeout or a writer's zero), which absl::Seconds turns back
+// exactly.
+EntryReply ToEntryReply(const fuse_entry_param &param) {
+  return {.nodeid = param.ino,
+          .generation = param.generation,
+          .attr = param.attr,
+          .entry_timeout = absl::Seconds(param.entry_timeout),
+          .attr_timeout = absl::Seconds(param.attr_timeout)};
+}
+
+}  // namespace
+
 absl::Status FuseRequest::ReplyOpen(const fuse_file_info &fi) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st =
-      ReplyOutcomeToStatus(-fuse_reply_open(*req_, &fi), "fuse_reply_open");
-  req_ = std::nullopt;
-  return st;
+  ASSIGN_OR_RETURN(OpenReply open, ToOpenReply(fi));
+  return SendBody(EncodeOpen(open), "fuse_reply_buf (open)");
 }
 
 absl::Status FuseRequest::ReplyCreate(const fuse_entry_param &entry,
                                       const fuse_file_info &fi) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_create(*req_, &entry, &fi),
-                                         "fuse_reply_create");
-  req_ = std::nullopt;
-  return st;
+  ASSIGN_OR_RETURN(OpenReply open, ToOpenReply(fi));
+  return SendBody(EncodeCreate(ToEntryReply(entry), open),
+                  "fuse_reply_buf (create)");
 }
 
 absl::Status FuseRequest::ReplyWrite(size_t count) {

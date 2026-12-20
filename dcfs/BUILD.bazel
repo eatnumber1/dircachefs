@@ -1159,6 +1159,7 @@ wrapped_qemu_cc_test(
     linkopts = [
       "-Wl,--wrap=fuse_reply_none",
       "-Wl,--wrap=fuse_reply_err",
+      "-Wl,--wrap=fuse_reply_buf",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",

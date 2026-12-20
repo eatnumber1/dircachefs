@@ -190,8 +190,56 @@ TEST(FuseRequestTest, AnUnrepliedRequestIsAnsweredWithEcommAndLogged) {
                                 "Replying to FuseRequest in destructor")));
 }
 
+// The body of every fuse_reply_buf call (the --wrap fake below).
+std::vector<std::string> &BufReplies() {
+  static std::vector<std::string> replies;
+  return replies;
+}
+
+// An open reply is fuse_open_out (fh, open_flags, backing_id) sent as one
+// body of fuse_reply_buf, with FOPEN_PASSTHROUGH for a backing id.
+TEST(FuseRequestTest, ReplyOpenSendsItsBodyThroughFuseReplyBuf) {
+  BufReplies().clear();
+  FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+  fuse_file_info fi = {};
+  fi.fh = 7;
+  fi.backing_id = 3;
+  ASSERT_TRUE(req.ReplyOpen(fi).ok());
+  ASSERT_EQ(BufReplies().size(), 1u);
+  EXPECT_EQ(BufReplies()[0].size(), 16u);
+  EXPECT_TRUE(req.replied());
+}
+
+// OpenReply carries a handle and a backing id and no other open flag; a
+// fuse_file_info with one set is refused before anything is sent, and the
+// request stays unspent for the failure reply the handler sends.
+TEST(FuseRequestTest, ReplyOpenRefusesAnOpenFlagItDoesNotCarry) {
+  BufReplies().clear();
+  ErrnoReplies().clear();
+  FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+  fuse_file_info fi = {};
+  fi.direct_io = 1;
+  EXPECT_FALSE(req.ReplyOpen(fi).ok());
+  EXPECT_FALSE(req.ReplyCreate(fuse_entry_param{}, fi).ok());
+  EXPECT_TRUE(BufReplies().empty());
+  EXPECT_FALSE(req.replied());
+  ASSERT_TRUE(req.ReplyErrno(EIO).ok());
+}
+
 }  // namespace
 }  // namespace dcfs
+
+extern "C" int __wrap_fuse_reply_buf(fuse_req_t, const char *buf,
+                                     size_t size) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fuse_reply_buf"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  dcfs::BufReplies().emplace_back(buf == nullptr ? "" : buf, size);
+  return 0;
+}
 
 extern "C" void __wrap_fuse_reply_none(fuse_req_t) {
   [[gnu::section("dcfs_wrappers"),
