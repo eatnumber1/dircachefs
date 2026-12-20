@@ -16,9 +16,9 @@ test shows its time). Bazel's `timeout` is not configurable, so one class
 serves every build and is sized from the slowest. A test that a build does
 not run (incompatible, or outside `--config=presubmit` for coverage) is sized
 from the builds that ran it. The class is the smallest whose limit, as
-the guest has it (run-qemu.sh: Bazel's limit less the smaller of 60 s and a
-quarter of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s; a
-_uml test has Bazel's whole limit, since uml_runner has none of its own), is at
+the guest has it (pressure_probe --guest-limit, which run-qemu.sh and
+uml_runner both use: Bazel's limit less the smaller of 60 s and a quarter
+of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s), is at
 least twice the longest run. UNMEASURED is the tests with no usable
 measurement, which have the class eternal: no observation, fewer than five
 uncached runs, an xfstests shard (cases landed after the measurement), or no
@@ -182,7 +182,7 @@ GUEST_LIMITS = {
     "//test/qemu:fault_cache_test_ext4": ("short", 165, 6.5, 19.5, "2026-12-19", "plain"),
     "//test/qemu:fault_cache_test_xfs": ("short", 165, 7.6, 21.4, "2026-12-19", "plain"),
     "//test/qemu:fault_freeze_test_btrfs_uml": ("moderate", 16, 15.9, 38, "2026-12-19", "coverage"),
-    "//test/qemu:fault_freeze_test_ext4_uml": ("short", 16, 15.5, 26.7, "2026-12-19", "asan"),
+    "//test/qemu:fault_freeze_test_ext4_uml": ("moderate", 16, 15.5, 26.7, "2026-12-19", "asan"),
     "//test/qemu:fault_freeze_test_xfs_uml": ("moderate", 16, 16.75, 48.1, "2026-12-19", "asan"),
     "//test/qemu:fault_lookup_test_btrfs": ("moderate", 148, 6.9, 57.1, "2026-12-19", "plain"),
     "//test/qemu:fault_lookup_test_ext4": ("moderate", 148, 6.75, 33.1, "2026-12-19", "plain"),
@@ -295,7 +295,7 @@ GUEST_LIMITS = {
     "//test/qemu:pynfs_0_test_uml": ("moderate", 35, 36.5, 44.6, "2026-12-19", "plain"),
     "//test/qemu:pynfs_1_test_uml": ("short", 35, 18.4, 22.5, "2026-12-19", "coverage"),
     "//test/qemu:pynfs_2_test_uml": ("short", 35, 18.4, 22.3, "2026-12-19", "plain"),
-    "//test/qemu:pynfs_3_test_uml": ("short", 34, 18.5, 23.1, "2026-12-19", "coverage"),
+    "//test/qemu:pynfs_3_test_uml": ("moderate", 34, 18.5, 23.1, "2026-12-19", "coverage"),
     "//test/qemu:pynfs_rpc_timeout_call_thread_test": ("moderate", 96, 8.35, 26.8, "2026-12-19", "plain"),
     "//test/qemu:pynfs_rpc_timeout_test": ("short", 96, 7.8, 16.7, "2026-12-19", "plain"),
     "//test/qemu:quiet_kernel_test": ("moderate", 165, 16.6, 44.6, "2026-12-19", "plain"),
@@ -583,6 +583,10 @@ UNMEASURED = [
     "//test/qemu:stress_random_test_ext4",
     "//test/qemu:stress_random_test_xfs",
     "//test/qemu:sync_point_cost_test",
+    "//test/qemu:sysrq_hang_ext_test_uml",
+    "//test/qemu:sysrq_hang_test_uml",
+    "//test/qemu:sysrq_spin_test",
+    "//test/qemu:sysrq_spin_test_uml",
     "//test/qemu:xfstests_10_native_test_btrfs",
     "//test/qemu:xfstests_10_native_test_ext4",
     "//test/qemu:xfstests_10_native_test_xfs",

@@ -503,13 +503,33 @@ names the build that gave it.
 
 `run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less the
 smaller of 60 s and a quarter of it, for the teardown and the log
-collection: short (60 s) gives 45 s, moderate (300 s) 240 s, long (900 s)
-840 s and eternal (3600 s) 3540 s, which a manual run, with no Bazel
-limit, has too. So the order is the sysrq dump (10 s before the guest's
-end, for a boot of more than 20 s), the guest's kill, Bazel's. A boot of a
-test of several (`--boots`, `--power-cut`) has what is left of that one
-limit. `TIMEOUT=<seconds>` in the environment overrides it (the harness's
-own tests). A `_uml` test has Bazel's whole limit: `uml_runner` has none.
+collection (`pressure_probe --guest-limit`, `GuestLimitSeconds`, the one
+rule, which `uml_runner` calls too): short (60 s) gives 45 s, moderate
+(300 s) 240 s, long (900 s) 840 s and eternal (3600 s) 3540 s, which a
+manual run, with no Bazel limit, has too. So the order is the sysrq dump
+(10 s before the guest's end, for a boot of more than 20 s), the guest's
+kill, Bazel's. A boot of a test of several (`--boots`, `--power-cut`) has
+what is left of that one limit. `TIMEOUT=<seconds>` in the environment
+overrides it (the harness's
+own tests). `uml_runner` has the same limit (`--limit` overrides it): a
+guest still running at it is HANG-SUSPECTED, as a QEMU guest is, and only
+then does the runner ask the guest kernel, through its management console
+(`uml_mconsole.h`), for every task's state and stack, read the console to
+the dump's end line and kill the guest. Nothing is asked before the limit, so
+a guest that ends in time never has sysrq output in its dmesg, and is judged
+as it would be with no limit. `sysrq_hang_test_uml`, `sysrq_spin_test_uml`
+and `sysrq_hang_ext_test_uml` (the last in `time-travel=ext`, the mode of the
+cancel tests) hang on purpose and pass on a whole dump.
+
+Known gap: a guest blocked in `time_travel_ext_req` or
+`time_travel_ext_wait` while the controller is silent cannot answer the
+console. The kernel polls the controller with SIGIO deferred
+(`arch/um/kernel/time.c`, `time_travel_handle_message`), so the request
+waits and no dump comes; the run ends as before, without stacks, when the
+console ends or Bazel kills it. The design, to build when an F3000 hang shows
+it: at the limit the runner signals `uml_time_travel_host` to grant the guest
+a RUN, and sends the request after. It cannot help if the host is itself the
+one blocked.
 
 A test with no usable measurement has the class `eternal` and is in
 `UNMEASURED`, which `guest_limits_unmeasured.txt` mirrors and only shrinks:

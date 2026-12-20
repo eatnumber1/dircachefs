@@ -8,9 +8,11 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -60,8 +62,17 @@ constexpr int kCannotRun = 127;
 
 // A limit this long or shorter has no keys sent and no note: its verdict is
 // the kill's, as it was. A longer one has the keys ten seconds before it.
-constexpr absl::Duration kNoDumpLimit = absl::Seconds(20);
 constexpr absl::Duration kBeforeLimit = absl::Seconds(10);
+// The guest's limit is Bazel's less the smaller of 60 s and a quarter of it
+// (russ, 2026-12-19: "Limit class, sizes kept", test/qemu/guest_limits.bzl); a
+// run Bazel did not start has the eternal class's 3600 s.
+constexpr int64_t kTeardownMarginSeconds = 60;
+constexpr int64_t kMarginDivisor = 4;
+constexpr int64_t kDefaultBazelLimitSeconds = 3600;
+// The dump of a guest past its limit is read for the margin between the limit
+// and Bazel's less this slack, and for this long at the least.
+constexpr int64_t kDumpSlackSeconds = 5;
+constexpr int64_t kMinimumDumpReadSeconds = 1;
 
 // What the printer says on its socket once it has tried for a session of its
 // own.
@@ -276,6 +287,23 @@ std::string_view SysrqReply(char key) {
     default:
       return "";
   }
+}
+
+int64_t DumpReadSeconds(std::string_view test_timeout) {
+  int64_t bazel = 0;
+  if (!absl::SimpleAtoi(test_timeout, &bazel) || bazel < 0) {
+    bazel = kDefaultBazelLimitSeconds;
+  }
+  return std::max(bazel - GuestLimitSeconds(test_timeout) - kDumpSlackSeconds,
+                  kMinimumDumpReadSeconds);
+}
+
+int64_t GuestLimitSeconds(std::string_view test_timeout) {
+  int64_t seconds = 0;
+  if (!absl::SimpleAtoi(test_timeout, &seconds) || seconds < 0) {
+    seconds = kDefaultBazelLimitSeconds;
+  }
+  return seconds - std::min(kTeardownMarginSeconds, seconds / kMarginDivisor);
 }
 
 absl::Duration SysrqWait(absl::Duration limit) {

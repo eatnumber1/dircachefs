@@ -832,12 +832,17 @@ void UmlVerdict::FeedCutLine(std::string_view line) {
   if (line == kUmlCutArmedMarker && first_failure_.empty()) armed_ = true;
 }
 
+void UmlVerdict::FeedRunLine(std::string_view line) {
+  if (absl::StrContains(line, "[ RUN      ]")) saw_run_ = true;
+}
+
 void UmlVerdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
   if (line == kUmlBootMarker) ++boots_;
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
   if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
   if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
+  FeedRunLine(line);
   FeedCutLine(line);
   if (absl::StartsWith(line, "TT-LOG ")) time_log_.emplace_back(line);
   if (absl::StartsWith(line, "MEM total=")) saw_mem_ = true;
@@ -883,6 +888,70 @@ void UmlVerdict::FeedCoverageLine(std::string_view line) {
   if (lost_profile_.empty() && absl::StrContains(line, "LLVM Profile Error")) {
     lost_profile_ = std::string(line);
   }
+}
+
+std::string UmlVerdict::HangFailureReason(bool require_run) const {
+  std::string start = StartFailureReason();
+  if (!start.empty()) return start;
+  if (!first_failure_.empty()) {
+    return absl::StrCat("kernel failure in the guest: ", first_failure_);
+  }
+  if (!invariant_.empty()) {
+    return absl::StrCat("dcfs invariant violated: ", invariant_);
+  }
+  if (require_run && !saw_run_) {
+    return "the guest hung before its test ran (no [ RUN ] line)";
+  }
+  return "";
+}
+
+std::string UmlLimitRefusal(std::string_view limit_text,
+                            std::int64_t default_seconds,
+                            std::int64_t *seconds) {
+  *seconds = default_seconds;
+  if (!limit_text.empty() &&
+      (!absl::SimpleAtoi(limit_text, seconds) || *seconds < 1)) {
+    return absl::StrCat("--limit '", limit_text, "' is not a count of seconds");
+  }
+  return "";
+}
+
+std::string UmlExpectHangRefusal(bool expect_hang, int boots,
+                                 std::int64_t limit_seconds,
+                                 std::int64_t minimum_seconds) {
+  if (expect_hang && boots > 1) {
+    return "--expect-hang is for a guest booted once";
+  }
+  if (expect_hang && limit_seconds <= minimum_seconds) {
+    return absl::StrCat("--expect-hang needs a limit over ", minimum_seconds,
+                        " s");
+  }
+  return "";
+}
+
+std::string UmlEndedReason(bool expect_hang, std::string_view reason) {
+  if (expect_hang && reason.empty()) {
+    return "the guest ended before its limit (--expect-hang)";
+  }
+  return std::string(reason);
+}
+
+std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
+                          std::string_view send_error,
+                          std::string_view dump_problem,
+                          std::int64_t limit_seconds) {
+  std::vector<std::string_view> problems;
+  std::string guest = verdict.HangFailureReason(expect_hang);
+  if (!guest.empty()) problems.push_back(guest);
+  if (!send_error.empty()) {
+    problems.push_back(send_error);
+  } else if (!dump_problem.empty()) {
+    problems.push_back(dump_problem);
+  }
+  std::string joined = absl::StrJoin(problems, "; ");
+  if (expect_hang) return joined;
+  return absl::StrCat("HANG-SUSPECTED (guest limit ", limit_seconds, " s",
+                      joined.empty() ? "" : absl::StrCat("; ", joined), ")");
 }
 
 std::string UmlVerdict::FailureReason(int wait_status) const {

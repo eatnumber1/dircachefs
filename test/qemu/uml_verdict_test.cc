@@ -32,12 +32,17 @@ namespace {
 
 using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::std::literals::string_view_literals::operator""sv;
 
 constexpr int kExitedZero = 0;
+constexpr std::int64_t kDefaultLimit = 3540;
+constexpr std::int64_t kLimit = 45;
+constexpr std::int64_t kMinimum = 20;
+constexpr std::int64_t kOverMinimum = 21;
 constexpr int kExitedThree = 3 << 8;
 constexpr int kKilledByTerm = SIGTERM;
 
@@ -90,6 +95,106 @@ TEST(UmlVerdictTest, ALostProfileMidLineIsNamed) {
       "dcfs: mounted LLVM Profile Error: Failed to write file";
   verdict.Feed(kLine);
   EXPECT_EQ(verdict.LostProfile(), kLine);
+}
+
+// A guest that hung as meant (--expect-hang): its test started, and nothing
+// failed before the limit. A shell test prints no [ RUN ] line, so the
+// line is required only when it is asked for.
+TEST(UmlVerdictTest, AHangAsMeantHasItsTestsRunLineAndNoFailure) {
+  UmlVerdict verdict;
+  verdict.Feed("UML-GUEST-INIT");
+  EXPECT_THAT(verdict.HangFailureReason(true),
+              HasSubstr("before its test ran"));
+  EXPECT_THAT(verdict.HangFailureReason(false), IsEmpty());
+  verdict.Feed("[ RUN      ] SysrqHangGuest.WaitsForASignalNobodySends");
+  EXPECT_THAT(verdict.HangFailureReason(true), IsEmpty());
+}
+
+TEST(UmlVerdictTest, AHangWithAKernelFailureOrInvariantIsNoHangAsMeant) {
+  for (bool require_run : {true, false}) {
+    UmlVerdict verdict;
+    verdict.Feed("[ RUN      ] A.B");
+    verdict.Feed("Kernel panic - not syncing: boom");
+    EXPECT_THAT(verdict.HangFailureReason(require_run),
+                HasSubstr("kernel failure"));
+    UmlVerdict violated;
+    violated.Feed("[ RUN      ] A.B");
+    violated.Feed("DCFS-INVARIANT-VIOLATION x");
+    EXPECT_THAT(violated.HangFailureReason(require_run),
+                HasSubstr("invariant"));
+  }
+}
+
+TEST(UmlVerdictTest, TheLimitIsACountOfSeconds) {
+  std::int64_t seconds = 0;
+  EXPECT_THAT(UmlLimitRefusal("", kDefaultLimit, &seconds), IsEmpty());
+  EXPECT_EQ(seconds, kDefaultLimit);
+  EXPECT_THAT(UmlLimitRefusal("60", kDefaultLimit, &seconds), IsEmpty());
+  EXPECT_EQ(seconds, 60);
+  for (std::string_view bad : {"abc", "0", "-5", "1.5"}) {
+    EXPECT_THAT(UmlLimitRefusal(bad, kDefaultLimit, &seconds),
+                HasSubstr("is not a count of seconds"))
+        << bad;
+  }
+}
+
+TEST(UmlVerdictTest, AnExpectedHangNeedsOneBootAndADump) {
+  EXPECT_THAT(UmlExpectHangRefusal(true, 1, kOverMinimum, kMinimum), IsEmpty());
+  EXPECT_THAT(UmlExpectHangRefusal(false, 2, kMinimum, kMinimum), IsEmpty());
+  EXPECT_THAT(UmlExpectHangRefusal(true, 2, kOverMinimum, kMinimum),
+              HasSubstr("booted once"));
+  EXPECT_THAT(UmlExpectHangRefusal(true, 1, kMinimum, kMinimum),
+              HasSubstr("limit over 20 s"));
+}
+
+// A guest that ended before its limit passes or fails as it always did; with
+// --expect-hang it fails, passing included.
+TEST(UmlVerdictTest, AGuestThatEndedIsJudgedAsEverUnlessAHangWasExpected) {
+  EXPECT_THAT(UmlEndedReason(false, ""), IsEmpty());
+  EXPECT_EQ(UmlEndedReason(false, "no MEM line"), "no MEM line");
+  EXPECT_THAT(UmlEndedReason(true, ""), HasSubstr("ended before its limit"));
+  EXPECT_EQ(UmlEndedReason(true, "no MEM line"), "no MEM line");
+}
+
+// A guest still running at its limit never passes unless a hang was expected
+// and the dump is whole.
+TEST(UmlVerdictTest, AGuestAtItsLimitIsHungAndPassesOnlyAsMeant) {
+  UmlVerdict ran;
+  ran.Feed("[ RUN      ] A.B");
+  EXPECT_EQ(UmlHangReason(ran, false, "", "", kLimit),
+            "HANG-SUSPECTED (guest limit 45 s)");
+  EXPECT_THAT(UmlHangReason(ran, true, "", "", kLimit), IsEmpty());
+  EXPECT_THAT(
+      UmlHangReason(ran, true, "", "the dump lacks a call trace", kLimit),
+      Eq("the dump lacks a call trace"));
+  EXPECT_THAT(
+      UmlHangReason(ran, false, "", "the dump lacks a call trace", kLimit),
+      Eq("HANG-SUSPECTED (guest limit 45 s; the dump lacks a call "
+         "trace)"));
+}
+
+TEST(UmlVerdictTest, AFailedSendIsNotHiddenAndHidesNoDumpProblem) {
+  UmlVerdict ran;
+  ran.Feed("[ RUN      ] A.B");
+  EXPECT_EQ(
+      UmlHangReason(ran, true, "no dump: gone", "the dump lacks x", kLimit),
+      "no dump: gone");
+  EXPECT_EQ(UmlHangReason(ran, false, "no dump: gone", "", kLimit),
+            "HANG-SUSPECTED (guest limit 45 s; no dump: gone)");
+}
+
+// A kernel failure printed before the dump is not lost to the hang, and a
+// shell test, which prints no [ RUN ] line, is no worse off for it.
+TEST(UmlVerdictTest, AKernelFailureBeforeTheDumpIsInTheHangReason) {
+  UmlVerdict failed;
+  failed.Feed("Kernel panic - not syncing: boom");
+  EXPECT_THAT(UmlHangReason(failed, false, "", "", kLimit),
+              AllOf(HasSubstr("HANG-SUSPECTED"), HasSubstr("kernel failure")));
+  UmlVerdict shell;
+  EXPECT_EQ(UmlHangReason(shell, false, "", "", kLimit),
+            "HANG-SUSPECTED (guest limit 45 s)");
+  EXPECT_THAT(UmlHangReason(shell, true, "", "", kLimit),
+              HasSubstr("before its test ran"));
 }
 
 TEST(UmlVerdictTest, OutOfMemoryFails) {

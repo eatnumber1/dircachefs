@@ -904,7 +904,6 @@ test/qemu/uml_runner.cc|BootAndStream|raw_syscall|7
 test/qemu/uml_runner.cc|ExecUml|raw_syscall|7
 test/qemu/uml_runner.cc|ReadFile|raw_syscall|1
 test/qemu/uml_runner.cc|RunBoot|raw_syscall|2
-test/qemu/uml_runner.cc|StreamConsole|raw_syscall|3
 test/qemu/uml_runner.cc|WriteInitrd|raw_syscall|1
 test/qemu/uml_runner.cc|main|raw_syscall|1
 test/qemu/uml_verdict.cc|CopyBytes|raw_syscall|1

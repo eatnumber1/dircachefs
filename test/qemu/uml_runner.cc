@@ -8,7 +8,7 @@
 // --needs, --provides[-ext] refuse a test whose needs uml_provides.txt lacks.
 // --time-travel adds `time-travel`; --time-travel=ext with --time-travel-host
 // runs the disk on the host program (uml_time_travel_host.h), --boots N boots
-// N times and compares the TT-LOG lines. No time limit: Bazel's guards a hang.
+// N times and compares TT-LOG lines. --limit, --expect-hang: uml_mconsole.h.
 #include <fcntl.h>
 #include <linux/prctl.h>
 // include-cleaner attributes CLOCK_MONOTONIC to this header,
@@ -50,6 +50,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
@@ -62,7 +63,10 @@
 #include "test/qemu/gtest_filter_word.h"
 #include "test/qemu/request_schedule.h"
 #include "test/qemu/skip_check.h"
+#include "test/qemu/sysrq_dump.h"
+#include "test/qemu/uml_console.h"
 #include "test/qemu/uml_images.h"
+#include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace {
@@ -93,10 +97,6 @@ constexpr mode_t kImageMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 // (init/initramfs.c, unpack_to_rootfs) reads a cpio archive after a
 // compressed one only where it starts aligned, and skips the zeros between.
 constexpr std::size_t kCpioAlignment = 4;
-
-// How much of the console is read at once: 64 KiB, the default capacity of
-// the pipe the console is (pipe(7)).
-constexpr std::size_t kConsoleReadBytes = 65536;
 
 // The environment a program runs in, one "NAME=value" string for each
 // variable. main copies it from its envp and passes it down, so no function
@@ -130,6 +130,16 @@ struct Options {
   std::string kernel, initramfs, e2e_script, rootfs, append;
   // GuestFilterWord of TESTBRIDGE_TEST_ONLY (`bazel test --test_filter`).
   std::string filter_word;
+  // --limit: the guest's limit in seconds, "" for Bazel's (UmlGuestLimit).
+  std::string limit_text;
+  // The limit, and when it passes (a reading of CLOCK_MONOTONIC as a
+  // duration).
+  absl::Duration limit;
+  absl::Duration limit_at = absl::InfiniteDuration();
+  // How long a guest past its limit is read for its dump (DumpReadSeconds).
+  absl::Duration dump_wait = absl::ZeroDuration();
+  // --expect-hang: the guest hangs on purpose (a hang as meant passes).
+  bool expect_hang = false;
   std::string scripts;
   bool time_travel = false;
   // --time-travel=ext: the kernel's `time-travel=ext:` with the disk behind
@@ -241,6 +251,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--mkfs-xfs-options", &options->mkfs_xfs_options},
       {"--mkfs-btrfs", &options->mkfs_btrfs},
       {"--mem", &options->mem},
+      {"--limit", &options->limit_text},
       {"--guest-init", &options->guest_init},
       {"--guest-wrapper", &options->guest_wrapper},
       {"--label", &options->label},
@@ -303,6 +314,8 @@ bool TakeSwitch(Options *options, const std::vector<std::string> &arguments,
     options->time_travel = true;
   } else if (argument == "--unseeded") {
     options->unseeded = true;
+  } else if (argument == "--expect-hang") {
+    options->expect_hang = true;
   } else if (argument == "--time-travel=ext") {
     options->time_travel = true;
     options->time_travel_ext = true;
@@ -384,9 +397,9 @@ bool CheckNeeds(const Options &options) {
 
 // What the UML child does, in the child: standard input is /dev/null, and
 // standard output and error are the console pipe's write end; the working
-// directory is `directory` when it is not empty (the relative names of the
-// time-travel sockets are in it). Returns only when it could not exec, with
-// the status to exit with.
+// directory is `directory` (where the management console's and the
+// time-travel sockets are, by relative names). Returns only when it could
+// not exec, with the status to exit with.
 int ExecUml(const std::vector<std::string> &args,
             const std::vector<std::string> &env, const int pipe_fds[2],
             pid_t parent, const std::string &directory) {
@@ -394,8 +407,7 @@ int ExecUml(const std::vector<std::string> &args,
   if (getppid() != parent) return 1;
   int null = open("/dev/null", O_RDONLY);
   if (null < 0 || dup2(null, 0) < 0 || dup2(pipe_fds[1], 1) < 0 ||
-      dup2(pipe_fds[1], 2) < 0 ||
-      (!directory.empty() && !dcfs::syscalls::chdir(directory).ok())) {
+      dup2(pipe_fds[1], 2) < 0 || !dcfs::syscalls::chdir(directory).ok()) {
     return kStreamSetupFailed;
   }
   close(pipe_fds[0]);
@@ -404,42 +416,14 @@ int ExecUml(const std::vector<std::string> &args,
   return kExecFailed;
 }
 
-// Copies the console from `console` to standard output as it comes and feeds
-// its lines to `verdict`, until the console ends or the guest restarts
-// itself; the latter kills UML (`pid`): it re-executes itself in the same
-// process, with the same pipe and disks, and would go on to a second run.
-void StreamConsole(int console, pid_t pid, UmlVerdict *verdict) {
-  std::string pending;
-  char buffer[kConsoleReadBytes];
-  ssize_t count = 0;
-  while (!verdict->Rebooted() &&
-         ((count = read(console, buffer, sizeof buffer)) > 0 ||
-          (count < 0 && errno == EINTR))) {
-    if (count <= 0) continue;
-    if (write(1, buffer, count) < 0) {
-      // The reader of our output is gone: the verdict is still ours.
-    }
-    pending.append(buffer, count);
-    std::size_t newline = 0;
-    while ((newline = pending.find('\n')) != std::string::npos) {
-      verdict->Feed(std::string_view(pending).substr(0, newline));
-      pending.erase(0, newline + 1);
-    }
-  }
-  if (verdict->Rebooted()) {
-    kill(pid, SIGKILL);
-  } else if (!pending.empty()) {
-    verdict->Feed(pending);
-  }
-}
-
 // Runs UML in `environment` with the console on a pipe, copies it to standard
 // output as it comes and feeds it to `verdict`. A guest that restarts itself
 // (its /init ran twice) is killed. Returns UML's wait status, or -1. UML runs
-// in `directory` (ExecUml).
+// in `directory` (ExecUml), where its management console is; `watch` is the
+// limit of the guest and the dump of it if it passes it (StreamUmlConsole).
 int BootAndStream(const std::vector<std::string> &argv,
                   const Environment &environment, UmlVerdict *verdict,
-                  const std::string &directory) {
+                  dcfs::UmlLimitWatch *watch, const std::string &directory) {
   int pipe_fds[2];
   if (pipe(pipe_fds) != 0) return -1;
   // UML calls setsid(), so a child outliving a killed runner would run on:
@@ -449,7 +433,9 @@ int BootAndStream(const std::vector<std::string> &argv,
   if (pid == 0) _exit(ExecUml(argv, environment, pipe_fds, parent, directory));
   close(pipe_fds[1]);
   if (pid < 0) return -1;
-  StreamConsole(pipe_fds[0], pid, verdict);
+  dcfs::BorrowedFd console(pipe_fds[0]);
+  StreamUmlConsole(console.get(), verdict, watch,
+                   [pid] { dcfs::syscalls::kill(pid, SIGKILL).IgnoreError(); });
   close(pipe_fds[0]);
   int status = 0;
   return waitpid(pid, &status, 0) == pid ? status : -1;
@@ -796,6 +782,10 @@ std::vector<std::string> KernelCommand(const Options &options,
       "rdinit=/init", "con0=fd:0,fd:1",
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
+  // The management console's socket, for the dump of a hung guest.
+  for (std::string &word : dcfs::UmlMconsoleWords()) {
+    command.push_back(std::move(word));
+  }
   std::vector<std::string> kernel_words = dcfs::UmlKernelWords(
       options.time_travel && !options.time_travel_ext, noisy);
   if (options.time_travel_ext) {
@@ -923,6 +913,21 @@ std::string WithCoverage(const Options &options, const std::string &directory,
   return reason.empty() ? problem : reason;
 }
 
+// Why a boot failed, "" for a pass: a guest that ended is judged as ever
+// (UmlEndedReason), one still running at its limit is a hang (UmlHangReason).
+std::string BootFailureReason(const Options &options, const UmlVerdict &verdict,
+                              const dcfs::UmlLimitWatch &watch, int status,
+                              std::optional<int> host_status) {
+  if (!watch.expired) {
+    return dcfs::UmlEndedReason(
+        options.expect_hang,
+        dcfs::UmlBootFailureReason(verdict, status, host_status));
+  }
+  return dcfs::UmlHangReason(verdict, options.expect_hang, watch.send_error,
+                             watch.dump.Problem(),
+                             absl::ToInt64Seconds(options.limit));
+}
+
 // One boot of the guest in `directory` (made here; `work` holds the formatted
 // images): its disks and initramfs,
 // then, for time-travel=ext, the host, then the kernel. `boot` is its number
@@ -972,8 +977,10 @@ std::optional<std::string> RunBoot(
       dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
   UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
                                                 : dcfs::UmlMode::kShell);
-  int status = BootAndStream(command, environment, &verdict,
-                             options.time_travel_ext ? directory : "");
+  dcfs::UmlLimitWatch watch = {.directory = directory,
+                               .limit_at = options.limit_at,
+                               .dump_wait = options.dump_wait};
+  int status = BootAndStream(command, environment, &verdict, &watch, directory);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();
   skips->insert(skips->end(), verdict.Skips().begin(), verdict.Skips().end());
@@ -990,8 +997,9 @@ std::optional<std::string> RunBoot(
   // A host that cut the power as scheduled left the images of `directory` as
   // the cut kept them, for the next boot.
   *cut = dcfs::UmlHostCut(host_status);
-  return WithCoverage(options, directory, guest_disks->coverage, boot, verdict,
-                      dcfs::UmlBootFailureReason(verdict, status, host_status));
+  return WithCoverage(
+      options, directory, guest_disks->coverage, boot, verdict,
+      BootFailureReason(options, verdict, watch, status, host_status));
 }
 
 // What fails a run of boots that each passed (`cuts` and `time_logs` per
@@ -1096,6 +1104,29 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
   return 0;
 }
 
+// Sets the guest's limit and when it passes (CLOCK_MONOTONIC now, plus the
+// limit), or says why it cannot.
+bool SetLimit(Options *options, std::string_view test_timeout) {
+  std::int64_t seconds = 0;
+  std::string refusal = dcfs::UmlLimitRefusal(
+      options->limit_text, dcfs::GuestLimitSeconds(test_timeout), &seconds);
+  if (!refusal.empty()) return Fail(refusal);
+  options->limit = absl::Seconds(seconds);
+  options->dump_wait = absl::Seconds(dcfs::DumpReadSeconds(test_timeout));
+  std::printf(
+      "uml_runner: guest limit %d s (TEST_TIMEOUT '%s', --limit '%s')\n",
+      static_cast<int>(seconds), std::string(test_timeout).c_str(),
+      options->limit_text.c_str());
+  absl::StatusOr<timespec> now = dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
+  if (!now.ok()) return Fail(now.status().ToString());
+  absl::Duration start = absl::DurationFromTimespec(*now);
+  options->limit_at = start + options->limit;
+  refusal = dcfs::UmlExpectHangRefusal(
+      options->expect_hang, options->boot_count, seconds,
+      absl::ToInt64Seconds(dcfs::kNoDumpLimit));
+  return refusal.empty() || Fail(refusal);
+}
+
 }  // namespace
 
 int main(int argc, char **argv, char **envp) {
@@ -1124,6 +1155,7 @@ int main(int argc, char **argv, char **envp) {
     return Fail(filter_word.status().ToString()), 2;
   }
   options.filter_word = *filter_word;
+  if (!SetLimit(&options, get("TEST_TIMEOUT").value_or(""))) return 2;
   options.coverage_dir = get("COVERAGE_DIR").value_or("");
   options.coverage_name = get("TEST_TARGET").value_or("test");
 

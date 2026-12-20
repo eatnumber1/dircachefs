@@ -527,21 +527,21 @@ def kernel_refusal(name, kernel, uml):
         )
     return None
 
-def expect_hang_refusal(name, kill_on, uml, env):
+def expect_hang_refusal(name, kill_on, env):
     """Why qemu_cc_test(name, expect_hang = True) refuses this call, or None.
 
-    The dump of the hung guest's tasks (test/qemu/sysrq_dump.h) is made by a
-    normal QEMU boot with a limit over 20 s: kill mode has none, a UML guest
-    has no sysrq, and a limit of 20 s or less has no keys. A test that cannot
-    get the dump can never pass.
+    The dump of the hung guest's tasks (test/qemu/sysrq_dump.h, and for UML
+    test/qemu/uml_mconsole.h) is made by a normal boot with a limit over 20 s:
+    kill mode has none, and a limit of 20 s or less has no keys. A test that
+    cannot get the dump can never pass.
     """
     limit = env.get("TIMEOUT", "0")
-    if kill_on or uml or not limit.isdigit() or int(limit) <= 20:
+    if kill_on or not limit.isdigit() or int(limit) <= 20:
         return refusal(
-            ("qemu_cc_test(%s): expect_hang needs a normal QEMU boot (no " +
-             "kill_on, no uml) and env TIMEOUT over 20 s: a boot without " +
+            ("qemu_cc_test(%s): expect_hang needs a normal boot (no " +
+             "kill_on) and env TIMEOUT over 20 s: a boot without " +
              "the dump of its tasks cannot pass") % name,
-            "drop kill_on and uml, and set env TIMEOUT to a number of " +
+            "drop kill_on, and set env TIMEOUT to a number of " +
             "seconds over 20",
             "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: expect_hang\"",
         )

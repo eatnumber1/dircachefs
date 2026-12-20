@@ -389,13 +389,47 @@ qemu_cc_test(
 # A guest that hangs on purpose, with a short limit: the run passes if the
 # limit killed it and the log has the kernel's dump of its tasks, which
 # run-qemu.sh has the real guest kernel print through the console's BREAK and
-# sysrq keys (sysrq_dump.h) before the kill.
+# sysrq keys (sysrq_dump.h) before the kill, and uml_runner through the UML
+# guest's management console (uml_mconsole.h).
 qemu_cc_test(
     name = "sysrq_hang_test",
     size = "small",
     srcs = ["sysrq_hang_guest.cc"],
     env = {"TIMEOUT": "60"},
     expect_hang = True,
+    uml = True,
+    deps = [
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A guest that spins in user space instead of waiting for a signal: the kernel
+# still answers the dump (its handler runs in interrupt context).
+qemu_cc_test(
+    name = "sysrq_spin_test",
+    size = "small",
+    srcs = ["sysrq_spin_guest.cc"],
+    env = {"TIMEOUT": "60"},
+    expect_hang = True,
+    uml = True,
+    deps = [
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The same guest in time-travel=ext mode, where the guest may be waiting for
+# the time-travel controller when the dump is asked for (cancel_test_uml and
+# cancel_inventory_test_uml run so).
+qemu_cc_test(
+    name = "sysrq_hang_ext_test",
+    size = "small",
+    srcs = ["sysrq_hang_guest.cc"],
+    env = {"TIMEOUT": "60"},
+    expect_hang = True,
+    time_travel = "ext",
+    uml = True,
     deps = [
         "//dcfs:syscalls_process",
         "@absl//absl/status",
@@ -8892,6 +8926,9 @@ cc_library(
         ":gtest_filter_word",
         ":request_schedule",
         ":skip_check",
+        ":sysrq_dump",
+        ":uml_console_lib",
+        ":uml_mconsole_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -8957,6 +8994,52 @@ cc_test(
     ],
     env = {
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "UML_RUNNER": "$(rootpath :uml_runner_main)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "fake_uml_console",
+    testonly = 1,
+    srcs = ["fake_uml_console.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# uml_runner's limit and the dump of a hung guest, with a fake kernel
+# (fake_uml_console).
+cc_test(
+    name = "uml_runner_hang_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["uml_runner_hang_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":fake_uml_console",
+        ":uml_runner_main",
+    ],
+    env = {
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "FAKE_UML_CONSOLE": "$(rootpath :fake_uml_console)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -9726,6 +9809,81 @@ cc_test(
         ":cut_boot",
         ":skip_check",
         ":uml_verdict_lib",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The dump of a hung UML guest's tasks through its management console
+# (uml_mconsole.h).
+cc_library(
+    name = "uml_mconsole_lib",
+    testonly = 1,
+    srcs = ["uml_mconsole.cc"],
+    hdrs = ["uml_mconsole.h"],
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The runner's reading of a UML guest's console, up to its limit, and the dump
+# of a guest that passes it (uml_console.h).
+cc_library(
+    name = "uml_console_lib",
+    testonly = 1,
+    srcs = ["uml_console.cc"],
+    hdrs = ["uml_console.h"],
+    deps = [
+        ":uml_mconsole_lib",
+        ":uml_verdict_lib",
+        "//dcfs:syscalls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "uml_console_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_console_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":sysrq_dump",
+        ":uml_console_lib",
+        ":uml_verdict_lib",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "uml_mconsole_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_mconsole_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":uml_mconsole_lib",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

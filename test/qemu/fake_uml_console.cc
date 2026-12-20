@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A stand-in for a UML kernel that hangs (uml_runner_hang_test): it prints its
+// test's gtest line and serves the management console's socket `mc/mconsole`
+// of its working directory as the kernel does for the requests of
+// uml_mconsole.h: it prints the lines the kernel prints for `sysrq 9`, `w` and
+// `t`, and what `log` is given. The socket is bound before the first line, so
+// a runner that has seen the line has a console to ask. With FAKE_UML_FINISH
+// it ends as a passing guest at once; with FAKE_UML_SILENT it never answers.
+#include <sys/types.h>
+
+#include <cstddef>
+#include <cstring>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/syscalls_extra.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
+
+namespace {
+
+constexpr std::size_t kHeaderBytes = 12;
+constexpr std::size_t kDatagramBytes = 1024;
+constexpr mode_t kDirectoryMode = 0700;
+constexpr std::string_view kLogPrefix = "log ";
+
+void Say(const dcfs::BorrowedFd &out, std::string_view text) {
+  std::string line = absl::StrCat(text, "\n");
+  static_cast<void>(dcfs::syscalls::write(out.get(), line.data(), line.size()));
+}
+
+// What the kernel prints for `command`, one line to a call of Say.
+void Answer(const dcfs::BorrowedFd &out, std::string_view command) {
+  if (command == "sysrq 9") Say(out, "sysrq: Loglevel set to 9");
+  if (command == "sysrq w") Say(out, "sysrq: Show Blocked State");
+  if (command == "sysrq t") {
+    Say(out, "sysrq: Show State");
+    Say(out, "task:fake_hang state:S stack:0 pid:1");
+    Say(out, "Call Trace:");
+  }
+  if (command.starts_with(kLogPrefix)) {
+    command.remove_prefix(kLogPrefix.size());
+    Say(out, command.substr(0, command.find('\n')));
+  }
+}
+
+// Binds the management console's socket in the working directory.
+absl::StatusOr<dcfs::FileDescriptor> BindConsole() {
+  if (absl::Status made = dcfs::syscalls::mkdir("mc", kDirectoryMode);
+      !made.ok()) {
+    return made;
+  }
+  return dcfs::BindUnixDatagram("mc/mconsole");
+}
+
+// Never answers: the guest is blocked, and is killed.
+absl::Status Silent() {
+  while (true) {
+    absl::Status paused = dcfs::syscalls::pause();
+    if (!absl::IsAborted(paused) && !paused.ok()) return paused;
+  }
+}
+
+// Answers the requests, for ever: the guest hangs, and is killed.
+absl::Status Serve(const dcfs::FileDescriptor &socket) {
+  dcfs::BorrowedFd out(1);
+  while (true) {
+    char datagram[kDatagramBytes];
+    absl::StatusOr<std::size_t> got =
+        dcfs::syscalls::read(socket, datagram, sizeof datagram);
+    if (!got.ok()) return got.status();
+    if (*got < kHeaderBytes) return absl::DataLossError("a short request");
+    Answer(out, std::string_view(datagram + kHeaderBytes, *got - kHeaderBytes));
+  }
+}
+
+}  // namespace
+
+int main() {
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::FileDescriptor> socket =
+      environment.ok() ? BindConsole() : environment.status();
+  dcfs::BorrowedFd out(1);
+  Say(out, "[ RUN      ] FakeHang.WaitsToBeKilled");
+  if (socket.ok() && environment->Get("FAKE_UML_FINISH").has_value()) {
+    Say(out, "MEM total=1 used=1");
+    Say(out, "DCFS-TEST-EXIT=0");
+    return 0;
+  }
+  absl::Status served = socket.status();
+  if (socket.ok()) {
+    served = environment->Get("FAKE_UML_SILENT").has_value() ? Silent()
+                                                             : Serve(*socket);
+  }
+  absl::FPrintF(stderr, "fake_uml_console: %s\n", served.ToString());
+  return 1;
+}

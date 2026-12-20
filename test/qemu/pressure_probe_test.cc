@@ -223,6 +223,24 @@ TEST_F(PressureRunTest, EpochIsWholeSeconds) {
   EXPECT_GT(whole, kAfter2001);
 }
 
+// --guest-limit is Bazel's limit less the smaller of 60 s and a quarter of it,
+// the class limits of test/qemu/guest_limits.bzl as the guest has them
+// (short 45, moderate 240, long 840, eternal 3540 s); a run Bazel did not start
+// has the eternal class's.
+TEST_F(PressureRunTest, GuestLimitIsBazelsLessItsMargin) {
+  for (auto [bazel, guest] :
+       {std::pair<std::string_view, std::string_view>{"60", "45\n"},
+        {"300", "240\n"},
+        {"900", "840\n"},
+        {"3600", "3540\n"},
+        {"", "3540\n"},
+        {"soon", "3540\n"}}) {
+    Outcome outcome = Probe({"--guest-limit", std::string(bazel)});
+    EXPECT_EQ(outcome.exit_code, 0) << bazel << ": " << outcome.err;
+    EXPECT_EQ(outcome.out, guest) << bazel;
+  }
+}
+
 // An argument after the clock's mode makes it no mode at all.
 TEST_F(PressureRunTest, AnExtraArgumentToTheClockIsNotAMode) {
   for (std::string_view mode : {"--now", "--epoch"}) {

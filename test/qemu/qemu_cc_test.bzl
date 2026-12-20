@@ -206,9 +206,12 @@ def qemu_cc_test(
             its limit): the run passes if the time limit passed (run-qemu.sh's
             `timed-out`), the kernel's dump of the guest's tasks came after it,
             and the log as of the limit has the test's gtest line and no
-            kernel failure or dcfs invariant violation. Refused with kill_on
-            or uml, and with a TIMEOUT of 20 s or less (expect_hang_refusal):
-            such a boot has no dump.
+            kernel failure or dcfs invariant violation. With `uml`, the same
+            of the `<name>_uml` target, whose limit is that TIMEOUT too
+            (uml_runner --limit --expect-hang; the dump comes through the
+            guest's management console, uml_mconsole.h). Refused with kill_on,
+            and with a TIMEOUT of 20 s or less (expect_hang_refusal): such a
+            boot has no dump.
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
@@ -537,7 +540,7 @@ def qemu_cc_test(
     if kill_on:
         kill_args = ["--kill-on", kill_on]
     if expect_hang:
-        refusal = expect_hang_refusal(name, kill_on, uml, env)
+        refusal = expect_hang_refusal(name, kill_on, env)
         if refusal:
             fail(refusal)
     hang_env = {"DCFS_EXPECT_HANG": "1"} if expect_hang else {}
@@ -578,13 +581,20 @@ def qemu_cc_test(
         )
 
     if uml:
+        # The one variable of a hung guest's `env` the runner honours, as its
+        # --limit.
+        uml_env = {
+            k: v
+            for k, v in env.items()
+            if not (expect_hang and k == "TIMEOUT")
+        }
         refusal = uml_refusal(
             name,
             cpus,
             flight_check,
             kill_on,
             rootfs,
-            env,
+            uml_env,
             flight_recorder,
             cost_attribution,
         )
@@ -607,4 +617,6 @@ def qemu_cc_test(
             modules = modules_archive,
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,
+            expect_hang = expect_hang,
+            limit = env.get("TIMEOUT") if expect_hang else None,
         )

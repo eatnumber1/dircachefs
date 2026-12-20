@@ -17,6 +17,14 @@ dcfs/subprocess.cc|ReadSome|thin_syscall_twin|1
 # syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
 dcfs/syscalls_test.cc|TEST|thin_syscall_twin|4
 test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1
+# uml_mconsole_test reads the datagrams a fake management console receives.
+test/qemu/uml_mconsole_test.cc|TEST|thin_syscall_twin|1
+# fake_uml_console writes its console pipe and reads its management socket.
+test/qemu/fake_uml_console.cc|Say|thin_syscall_twin|1
+test/qemu/fake_uml_console.cc|Serve|thin_syscall_twin|1
+# uml_console reads the guest's console pipe and echoes it.
+test/qemu/uml_console.cc|Announce|thin_syscall_twin|1
+test/qemu/uml_console.cc|CopyChunk|thin_syscall_twin|2
 # The QEMU boot init runs these on the guest's own devices and pseudo-
 # filesystems, not on a backing filesystem; row F1543 decides each.
 third_party/linux/qemu_boot_init.cc|CheckDmTarget|thin_syscall_twin|1

@@ -684,6 +684,10 @@ int BootCheck(const std::string &mem, const std::string &log) {
   return kExitNoVerdict;
 }
 
+// --guest-limit TEST_TIMEOUT: the guest's time limit in seconds
+// (GuestLimitSeconds), which run-qemu.sh takes for its own.
+constexpr size_t kGuestLimitArgc = 3;
+
 // --now: the wall clock as seconds since the epoch and nine decimals, the form
 // of `date +%s.%N`; --epoch: its whole seconds, that of `date +%s`.
 int Now(bool whole) {
@@ -710,6 +714,10 @@ std::optional<int> RunStateModes(const Environment &env, std::string_view mode,
                                  std::span<const std::string_view> args) {
   if ((mode == "--now" || mode == "--epoch") && args.size() == 2) {
     return Now(mode == "--epoch");
+  }
+  if (mode == "--guest-limit" && args.size() == kGuestLimitArgc) {
+    absl::PrintF("%d\n", dcfs::GuestLimitSeconds(args[2]));
+    return 0;
   }
   if (mode == "--begin" && args.size() == kBeginArgc) {
     return Begin(env, std::string(args[2]));
@@ -848,5 +856,6 @@ int main(int argc, char **argv, char **envp) {
       "STATE TEXT | --taskset SYSFS LOG | --shard unit=0|1 | --boot-line LINE "
       "| "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch | "
+      "--guest-limit TEST_TIMEOUT | "
       "--failed-status STATE < LOG | --sysrq-at LIMIT COMMAND...");
 }

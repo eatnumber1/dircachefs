@@ -281,7 +281,9 @@ def uml_test_target(
         cov_objects = [],
         modules = None,
         expected_skips = {},
-        expected_skips_asan = {}):
+        expected_skips_asan = {},
+        expect_hang = False,
+        limit = None):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     `env` is the environment of the runner on the host: uml_runner reads
@@ -294,8 +296,12 @@ def uml_test_target(
     line, the verdict ALL-TESTS-PASSED or TEST-FAILED) may have a `rootfs`
     image, which becomes the next disk after `disks`, and `cmdline` words.
 
-    The limit is Bazel's: the runner has none, so a run that reaches it
-    shows as a Bazel timeout, not as HANG-SUSPECTED.
+    The guest's limit is uml_runner --limit, else the one rule of
+    run-qemu.sh's (pressure_probe --guest-limit: Bazel's TEST_TIMEOUT, from
+    the timeout class of test/qemu/guest_limits.bzl, less a margin). A guest that reaches it
+    is asked for the state and stack of every task through its management
+    console (test/qemu/uml_mconsole.h) shortly before, and the run is
+    HANG-SUSPECTED, as a QEMU guest's is (sysrq_dump.h).
 
     Args:
         label_name: the QEMU target's name. Its rows of test_needs.txt are
@@ -344,6 +350,11 @@ def uml_test_target(
             runner's --expected-skips= is always passed, and a run whose
             skipped checks, over all its boots, are not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
+        expect_hang: the guest hangs on purpose (uml_runner --expect-hang): the
+            run passes if it hung as meant and its dump is whole. Needs a
+            `limit` over 20 s.
+        limit: the guest's limit in seconds (uml_runner --limit), or None for
+            Bazel's.
     """
     refusal = expected_skips_refusal(
         "uml_test_target",
@@ -357,6 +368,8 @@ def uml_test_target(
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
         for d in disks
     ]
+    limit_args = ["--limit", str(limit)] if limit else []
+    hang_args = ["--expect-hang"] if expect_hang else []
     e2e_args = ["--e2e", e2e_script] if e2e_script else []
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
@@ -466,7 +479,7 @@ def uml_test_target(
             seed,
             schedule,
             request_log,
-        ) + expect_args + coverage_args(cov_objects) + e2e_args + rootfs_args +
+        ) + expect_args + limit_args + hang_args + coverage_args(cov_objects) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
             mem,

@@ -305,20 +305,14 @@ case " $* " in
 	fi
 	;;
 esac
-# The guest's time limit: Bazel's TEST_TIMEOUT, in seconds, from the target's
-# `timeout` class (test/qemu/guest_limits.bzl: short 60, moderate 300, long
-# 900, eternal 3600; russ, 2026-12-19: "Limit class, sizes kept"), less a
-# margin for the teardown and the log collection, the smaller of 60 s and a
-# quarter of it: 45, 240, 840 and 3540 s. So a short limit leaves the guest
-# most of its time, and the order is the sysrq dump (10 s before the guest's
-# end), the guest's kill, then Bazel's. A manual run, with no TEST_TIMEOUT,
+# The guest's time limit: Bazel's TEST_TIMEOUT from the target's `timeout`
+# class (test/qemu/guest_limits.bzl; russ, 2026-12-19: "Limit class, sizes
+# kept") less a margin, by the one rule of pressure_probe --guest-limit
+# (sysrq_dump.h; uml_runner uses it too): 45, 240, 840 and 3540 s. The sysrq
+# dump comes 10 s before the guest's end, the kill, then Bazel's. A manual run
 # has 3540 s. A boot of several has what is left of that limit
 # (run_deadline). An explicit TIMEOUT beats all (the harness's own tests).
-TIMEOUT_SECS=3540
-case "${TEST_TIMEOUT:-}" in
-'' | *[!0-9]*) ;;
-*) TIMEOUT_SECS=$((TEST_TIMEOUT - (TEST_TIMEOUT / 4 < 60 ? TEST_TIMEOUT / 4 : 60))) ;;
-esac
+TIMEOUT_SECS=$("$PRESSURE_PROBE" --guest-limit "${TEST_TIMEOUT:-}")
 # The boots of one test have one limit between them, not a share each (row
 # F1500: a share failed a slow boot while the test had time left): the parent
 # says when the guests' time ends (Bazel's limit less the teardown's, as for

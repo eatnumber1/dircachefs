@@ -12,6 +12,7 @@
 // The dump is in the test's output, not in the log. Notes beside `timed-out`
 // (symlinks): .at the log's size at the limit, .dump the dump came after it,
 // .hung the verdict was HANG-SUSPECTED; --begin forgets them (a boot's own).
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,27 @@ std::string_view SysrqReply(char key);
 // verdict is the kill's, as it was for the boots of --boots and --power-cut
 // that have little time left.
 absl::Duration SysrqWait(absl::Duration limit);
+
+// The guest's time limit, in seconds, from Bazel's TEST_TIMEOUT
+// (`test_timeout`, the target's `timeout` class: test/qemu/guest_limits.bzl)
+// less a margin for the teardown and the log collection, the smaller of 60 s
+// and a quarter of it, so that the dump (SysrqWait), the guest's kill and
+// Bazel's come in that order. 3540 s, the margin of 3600, for no or a
+// non-numeric TEST_TIMEOUT (a manual run). run-qemu.sh asks for it through
+// `pressure_probe --guest-limit`, uml_runner calls it: the one rule.
+int64_t GuestLimitSeconds(std::string_view test_timeout);
+
+// How long a guest past its limit is read for its dump, in seconds: the margin
+// between the limit (GuestLimitSeconds) and Bazel's (`test_timeout`) less a
+// few seconds, so that the run ends its own way before Bazel stops it. That
+// clock decides how much of the dump is kept, never the verdict, which is the
+// limit's.
+int64_t DumpReadSeconds(std::string_view test_timeout);
+
+// A boot of this many seconds or less has no dump before its end (SysrqWait),
+// and a hang expected of one cannot be dumped as meant (--expect-hang, and
+// expect_hang_refusal in refusals.bzl).
+inline constexpr absl::Duration kNoDumpLimit = absl::Seconds(20);
 
 // Forgets the notes of an earlier boot beside `timed_out` (--begin).
 // A note that cannot be removed is an error (a stale one would cut this

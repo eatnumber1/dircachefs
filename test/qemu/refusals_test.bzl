@@ -1058,20 +1058,19 @@ def _host_sh_env_impl(ctx):
 def _expect_hang_impl(ctx):
     env = unittest.begin(ctx)
     refused = (
-        "qemu_cc_test(c): expect_hang needs a normal QEMU boot (no " +
-        "kill_on, no uml) and env TIMEOUT over 20 s: a boot without the " +
-        "dump of its tasks cannot pass; fix: drop kill_on and uml, and " +
+        "qemu_cc_test(c): expect_hang needs a normal boot (no " +
+        "kill_on) and env TIMEOUT over 20 s: a boot without the " +
+        "dump of its tasks cannot pass; fix: drop kill_on, and " +
         "set env TIMEOUT to a number of seconds over 20; see " +
         "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: expect_hang\""
     )
-    asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "21"}))
-    asserts.equals(env, None, expect_hang_refusal("c", None, False, {"TIMEOUT": "120"}))
-    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "20"}))
-    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "2.5"}))
-    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {"TIMEOUT": "abc"}))
-    asserts.equals(env, refused, expect_hang_refusal("c", None, False, {}))
-    asserts.equals(env, refused, expect_hang_refusal("c", "marker", False, {"TIMEOUT": "21"}))
-    asserts.equals(env, refused, expect_hang_refusal("c", None, True, {"TIMEOUT": "21"}))
+    asserts.equals(env, None, expect_hang_refusal("c", None, {"TIMEOUT": "21"}))
+    asserts.equals(env, None, expect_hang_refusal("c", None, {"TIMEOUT": "120"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, {"TIMEOUT": "20"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, {"TIMEOUT": "2.5"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, {"TIMEOUT": "abc"}))
+    asserts.equals(env, refused, expect_hang_refusal("c", None, {}))
+    asserts.equals(env, refused, expect_hang_refusal("c", "marker", {"TIMEOUT": "21"}))
     return unittest.end(env)
 
 def _kernel_impl(ctx):

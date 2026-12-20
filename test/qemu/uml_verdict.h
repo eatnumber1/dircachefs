@@ -243,6 +243,36 @@ std::string UmlBootsDifference(
     const std::vector<std::vector<std::string>> &requests,
     const std::vector<std::vector<std::string>> &logs, bool compare_requests);
 
+// "" when uml_runner's --limit (`limit_text`, empty for `default_seconds`,
+// the limit of Bazel's class) is a count of seconds, which `*seconds` is,
+// else why not.
+std::string UmlLimitRefusal(std::string_view limit_text,
+                            std::int64_t default_seconds,
+                            std::int64_t *seconds);
+
+// "" when --expect-hang (`expect_hang`) means something, else why not: it
+// needs a guest booted once (`boots`) and a limit of more than
+// `minimum_seconds` (kNoDumpLimit), as qemu_cc_test's expect_hang does.
+std::string UmlExpectHangRefusal(bool expect_hang, int boots,
+                                 std::int64_t limit_seconds,
+                                 std::int64_t minimum_seconds);
+
+// How a boot that ended before its limit failed ("" for a pass), given
+// `reason`, UmlBootFailureReason's. With --expect-hang a pass is a failure:
+// the guest did not hang.
+std::string UmlEndedReason(bool expect_hang, std::string_view reason);
+
+// How a boot still running at its limit failed, killed there: never "" unless
+// the hang was expected (--expect-hang) and as meant. The problems are those
+// of `verdict` (HangFailureReason: a kernel failure before the dump is not
+// lost, and the test's [ RUN ] line is required only for an expected hang),
+// `send_error` (the dump could not be asked for) and `dump_problem`
+// (UmlHangDump::Problem, for a dump that was asked for), in that order.
+std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
+                          std::string_view send_error,
+                          std::string_view dump_problem,
+                          std::int64_t limit_seconds);
+
 // "" when uml_runner's --schedule (`schedule`, empty for none) means
 // something: only a time-travel=ext guest has a controller to schedule.
 std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
@@ -358,12 +388,22 @@ class UmlVerdict {
   // Failure"), TEST-FAILED or exit line.
   std::string CutFailureReason() const;
 
+  // "" for a guest that hung as meant, as of the limit (the console before
+  // the dump): it did not restart or run out of memory, and showed no kernel
+  // failure or dcfs invariant violation (run-qemu.sh's DCFS_EXPECT_HANG rule,
+  // HungAsExpected); with `require_run` (a unit guest hung on purpose), also
+  // gtest's "[ RUN      ]" line. A shell test prints none, so it asks
+  // without. Else why not.
+  std::string HangFailureReason(bool require_run) const;
+
  private:
   // FailureReason's first checks, which a cut boot shares: a restart, out
   // of memory.
   std::string StartFailureReason() const;
   // The part of Feed that only CutFailureReason reads.
   void FeedCutLine(std::string_view line);
+  // The part of Feed that only HangFailureReason reads.
+  void FeedRunLine(std::string_view line);
   // The part of Feed that only Skips reads.
   void FeedSkipLine(std::string_view line);
   // The part of Feed that only the COST check reads.
@@ -382,6 +422,7 @@ class UmlVerdict {
   bool armed_ = false;
   std::vector<std::string> time_log_;
   SkipReport skips_;
+  bool saw_run_ = false;
   bool saw_passed_ = false;
   bool saw_failed_ = false;
   int boots_ = 0;

@@ -136,6 +136,10 @@
 //test/qemu:stress_random_test_ext4
 //test/qemu:stress_random_test_xfs
 //test/qemu:sync_point_cost_test
+//test/qemu:sysrq_hang_ext_test_uml
+//test/qemu:sysrq_hang_test_uml
+//test/qemu:sysrq_spin_test
+//test/qemu:sysrq_spin_test_uml
 //test/qemu:xfstests_10_native_test_btrfs
 //test/qemu:xfstests_10_native_test_ext4
 //test/qemu:xfstests_10_native_test_xfs
