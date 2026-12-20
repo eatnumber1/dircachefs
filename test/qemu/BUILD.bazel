@@ -7027,6 +7027,7 @@ xfstests_test(
     guest_script = "guest/xfstests.sh",
     time_travel = "ext",
     uml = True,
+    uml_sanitizers = True,
 )
 
 # generic/192 under time-travel=ext (row F1540). Its verdict is a wall-clock gap
@@ -7042,6 +7043,7 @@ xfstests_test(
     guest_script = "guest/xfstests.sh",
     time_travel = "ext",
     uml = True,
+    uml_sanitizers = True,
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(

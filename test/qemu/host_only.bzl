@@ -36,7 +36,10 @@ HOST_ONLY_CC_COMPATIBLE = []
 # it has no QEMU target) contributes its coverage as a QEMU guest does (rows
 # F1598, F1540; uml_runner's --cov-* flags), so it runs under `bazel coverage`
 # but not in the sanitizer builds, which have their own UML targets
-# (NOT_COVERAGE_COMPATIBLE).
+# (NOT_COVERAGE_COMPATIBLE) when they run a dcfs daemon (`sanitizers = True`).
+# One that runs no dcfs has nothing for ASan or UBSan to find in the guest
+# (dirty_pin_test, time_travel_mounted_*_test, the native pjdfstest shards: a
+# test of the kernel, the disk model and the guest's clock), so it has none.
 UML_COVERAGE_COMPATIBLE = select({
     "//test/qemu:asan_build": ["@platforms//:incompatible"],
     "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
