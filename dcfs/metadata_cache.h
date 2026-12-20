@@ -541,6 +541,12 @@ absl::Status HoldInode(Context &ctx, InodeId id);
 absl::Status MarkHeld(Context &ctx, InodeId id);
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id);
 
+// `id`'s held_inodes row: nullopt if none; else the copy, as a CachedAttr
+// whose `valid` says whether there is one (only then do its attributes
+// mean anything), with the inode's identity. For the last release's
+// clean compare (FillReleasedAttrs: ReleaseClean).
+absl::StatusOr<std::optional<CachedAttr>> HeldCopy(Context &ctx, InodeId id);
+
 // Ends `id`'s hold: deletes its held_inodes row, if any (EndHeld). In the
 // caller's transaction, the one that records the last release.
 absl::Status EndHold(Context &ctx, InodeId id);

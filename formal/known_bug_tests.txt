@@ -40,7 +40,6 @@ unmapped: atime_matrix_sync_clears_held_mark
 unmapped: atime_matrix_sync_drops_pending
 unmapped: atime_matrix_sync_not_durable
 unmapped: atime_matrix_sync_not_durable_backward
-unmapped: atime_release_always_clean
 unmapped: attr_change_end_skipped
 unmapped: bad_time_recorded
 unmapped: bad_time_recorded_file
@@ -259,3 +258,4 @@ held_mark_cold_unknown_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AColdOpenOf
 held_mark_writer_leaves_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AWriterLeavingWhileAReaderHoldsWritesTheHeldRow
 relink_held_unmarked | //dcfs:dir_cache_fs_test AtimeTest.ARemovedFileHeldForReadingThatIsLinkedGetsItsHold
 relink_held_mark_unheld | //dcfs:dir_cache_fs_test AtimeTest.ARelinkedHeldFileEndsItsHoldAtItsLastRelease
+atime_release_always_clean | //dcfs:dir_cache_fs_test AtimeTest.ALastReleaseThatFindsTheCopyRecordsClean

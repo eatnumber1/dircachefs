@@ -260,7 +260,9 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
 // no longer has `id`). In one transaction: the attributes (as WriteAttrs:
 // kept unknown while MayStoreUnseen, or with no link left) if CanFill
 // holds for the snapshot taken before the statx, else the attributes
-// marked unknown; the row dirty, atime only, with a guard touch
+// marked unknown; unless the statx is what the cold open copied into the
+// held_inodes row (ReleaseClean: then nothing else), the row dirty, atime
+// only, with a guard touch
 // (MarkAtimeDirty: the backing filesystem writes the access time back
 // lazily, so only a later sync point's syncfs makes it durable); and the
 // held_inodes row deleted (cache::EndHold). A failed statx records the

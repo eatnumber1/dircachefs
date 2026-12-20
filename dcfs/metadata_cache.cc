@@ -1712,6 +1712,17 @@ absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id) {
   return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
+absl::StatusOr<std::optional<CachedAttr>> HeldCopy(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHeldCopy, id));
+  CachedAttr copy;
+  ASSIGN_OR_RETURN(bool found,
+                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                     return DecodeAttr(row, 0, copy);
+                   }));
+  if (!found) return std::nullopt;
+  return copy;
+}
+
 absl::Status EndHold(Context &ctx, InodeId id) {
   return Execute(ctx, kSqlEndHold, id).status();
 }

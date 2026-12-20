@@ -397,6 +397,15 @@ inline constexpr std::string_view kSqlIsHeld =
 inline constexpr std::string_view kSqlForgetHeldCopy =
     "UPDATE held_inodes SET copied = 0 WHERE inode = ?";
 
+// cache::HeldCopy: the copy as DecodeAttr reads a row (copied in
+// attrs_valid's place), the identity columns the inode's own.
+inline constexpr std::string_view kSqlHeldCopy =
+    "SELECT h.copied, i.fuse_gen, i.device_id, i.backing_ino, "
+    "i.backing_gen, h.mode, h.nlink, h.uid, h.gid, h.rdev, h.size, "
+    "h.blocks, h.blksize, h.atime_s, h.atime_ns, h.mtime_s, h.mtime_ns, "
+    "h.ctime_s, h.ctime_ns, h.btime_s, h.btime_ns FROM held_inodes AS h "
+    "JOIN inodes AS i ON i.id = h.inode WHERE h.inode = ?";
+
 inline constexpr std::string_view kSqlEndHold =
     "DELETE FROM held_inodes WHERE inode = ?";
 
@@ -604,6 +613,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkHeld,
     kSqlIsHeld,
     kSqlForgetHeldCopy,
+    kSqlHeldCopy,
     kSqlEndHold,
     kSqlLeftHoldsDirty,
     kSqlLeftHoldsEnd,

@@ -119,13 +119,16 @@ chmod sql_txns 3
 read backing 7
 read procfd 1
 read sync 0
-read sql_stmts 21
+# Row F1630: the last release reads its hold's copy of the attributes to
+# decide whether its record is clean (cache::HeldCopy; 21 before).
+read sql_stmts 22
 read sql_txns 2
 
 held-stat backing 8
 held-stat procfd 1
 held-stat sync 0
-held-stat sql_stmts 21
+# As read's (21 before).
+held-stat sql_stmts 22
 held-stat sql_txns 2
 
 # Step 25.28b: the periodic sync point, after a mutation: syncfs, the

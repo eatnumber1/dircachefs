@@ -1475,7 +1475,11 @@ file", `formal/dcfs.tla`):
   in one transaction that also deletes the `held_inodes` row, records the
   attributes its `statx` read (unknown if a mutation of the file began or
   ended since its snapshot or is in flight, if a time is no time, or if
-  the file has no link left or was written in this run), marks the row
+  the file has no link left or was written in this run). If they are
+  exactly what the cold open copied (`ReleaseClean`: nothing read or
+  changed the file while it was held, as for an open that reads nothing,
+  `lsattr`'s), that is all: the row is what it was, durable or dirty for
+  its own reason. Otherwise it marks the row
   dirty with the reason `atime_only` (a mutation's row stays one) and
   touches the inode's fill guard, so that a sync point that began before
   keeps the row and a mutation in flight does not record attributes read

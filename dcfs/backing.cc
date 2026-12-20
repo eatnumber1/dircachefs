@@ -1492,6 +1492,64 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
   }());
 }
 
+namespace {
+
+// Whether `held` (cache::HeldCopy's answer) is a held_inodes row with a copy
+// that `stx` matches (SameAttrs).
+bool FindsTheCopy(const std::optional<CachedAttr> &held,
+                  const struct statx &stx) {
+  if (!held.has_value()) return false;
+  return held->valid && SameAttrs(*held, stx);
+}
+
+// What the last release's record of `id` does with its statx `stx`
+// (FillReleasedAttrs): writes it (`fill`), which records it current
+// (`recorded`), and leaves the row clean (`clean`).
+struct ReleaseRecord {
+  bool fill = false;
+  bool recorded = false;
+  bool clean = false;
+};
+
+// Decided with no syscall before the record's transaction, so as in it.
+// `stx` is null if the statx failed (the caller reports it): nothing to
+// record.
+ReleaseRecord DecideReleaseRecord(Context &ctx, InodeId id,
+                                  FillSnapshot snapshot,
+                                  const struct statx *stx) {
+  if (stx == nullptr) return {};
+  ReleaseRecord record;
+  // A mutation of `id` began or ended since the snapshot, or is in flight:
+  // what was read may predate it, and the attributes stay unknown, as the
+  // hold kept them.
+  record.fill = CanFill(ctx, snapshot, id);
+  if (!record.fill && VLOG_IS_ON(1)) {
+    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
+    // a VLOG as a const local (tools/style_checks_allow.txt).
+    LOG(INFO) << "inode " << id
+              << ": not caching attributes read at its last release "
+                 "concurrently with a mutation of it";
+  }
+  record.recorded = record.fill && StatxTimesAreTimes(*stx) &&
+                    !MayStoreUnseen(ctx, id) && stx->stx_nlink > 0;
+  if (!record.recorded) return record;
+  // Clean if the statx is what the cold open found current (ReleaseClean,
+  // CloseClean): nothing changed while the file was held, so the row is
+  // what it was, durable or dirty for its own reason. A copy that cannot
+  // be read (a corrupt held_inodes row) is no copy.
+  absl::StatusOr<std::optional<CachedAttr>> held = HeldCopy(ctx, id);
+  if (!held.ok()) {
+    LOG(WARNING) << "Release: could not read the copy of inode " << id
+                 << "'s attributes its open kept; recording them dirty: "
+                 << held.status();
+    return record;
+  }
+  record.clean = FindsTheCopy(*held, *stx);
+  return record;
+}
+
+}  // namespace
+
 absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
                                const FileDescriptor &fd,
                                struct statx *fetched) {
@@ -1521,28 +1579,17 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
-    // Decided with no syscall before the transaction, so as in it. A
-    // mutation of `id` began or ended since the snapshot, or is in flight:
-    // what was read may predate it, and the attributes stay unknown, as the
-    // hold kept them.
-    bool fill = stx.ok() && CanFill(ctx, snapshot, id);
-    bool recorded = fill && StatxTimesAreTimes(*stx) &&
-                    !MayStoreUnseen(ctx, id) && stx->stx_nlink > 0;
-    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
-    // a VLOG as a const local (tools/style_checks_allow.txt).
-    if (stx.ok() && !fill && VLOG_IS_ON(1)) {
-      LOG(INFO) << "inode " << id
-                << ": not caching attributes read at its last release "
-                   "concurrently with a mutation of it";
-    }
-    // Model: HeldFillMark, the hold's end and its record in one step.
+    ReleaseRecord record =
+        DecideReleaseRecord(ctx, id, snapshot, stx.ok() ? &*stx : nullptr);
+    // Model: HeldFill, the hold's end and its record in one step; not
+    // clean, HeldFillMark.
     RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-      if (fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
-      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
+      if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+      if (!record.clean) RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));
       return EndHold(ctx, id);
     }));
     // Model: the last release's commit (FR_fill).
-    ctx.events->AttrsFilled(ctx, id, recorded);
+    ctx.events->AttrsFilled(ctx, id, record.recorded);
     return absl::OkStatus();
   }());
 }
