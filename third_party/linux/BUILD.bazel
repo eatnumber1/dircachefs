@@ -144,7 +144,12 @@ cc_binary(
     name = "qemu_boot_init",
     testonly = 1,
     srcs = ["qemu_boot_init.cc"],
-    features = ["fully_static_link"],
+    # As qemu_cc_test's binaries: the asan runtime needs _DYNAMIC, which a
+    # fully static link lacks.
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
     linkstatic = True,
     deps = [
         "//dcfs:status",
@@ -322,8 +327,12 @@ cc_binary(
     name = "uml_smoke_init",
     testonly = 1,
     srcs = ["uml_smoke_init.cc"],
-    # No dynamic loader in the guest's root (as qemu_cc_test's binaries).
-    features = ["fully_static_link"],
+    # No dynamic loader in the guest's root (as qemu_cc_test's binaries), but
+    # under asan: its runtime needs _DYNAMIC, which a fully static link lacks.
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
     linkstatic = True,
 )
 
