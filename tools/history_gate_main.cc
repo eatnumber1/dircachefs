@@ -2289,8 +2289,12 @@ bool Gate::PerBuildTests() {
 bool Gate::RefuseHostSanitizer(const PerBuild &build, int code,
                                const std::string &output) {
   std::string name(build.name);
-  std::string run = absl::StrCat("bazel test ", build.flag, " ",
-                                 absl::StrJoin(kHostPackages, " "));
+  // --build_tests_only: the gate runs the tests it listed, and a wildcard
+  // would also build the packages' other targets, some of which do not build
+  // under a sanitizer (//tools/dedup's IR reports under asan).
+  std::string run =
+      absl::StrCat("bazel test ", build.flag, " --build_tests_only ",
+                   absl::StrJoin(kHostPackages, " "));
   std::string link = dcfs::InvocationLink(output);
   std::string link_text = link.empty() ? "" : absl::StrCat(" (", link, ")");
   std::string where = absl::StrCat(" under ", name, " at ", Short(tip_));

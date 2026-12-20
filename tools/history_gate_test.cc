@@ -4372,7 +4372,7 @@ class HostSanitizersTest : public HistoryGateTest {
     return absl::StrCat(
         "history gate: REFUSED: host tests fail under ", build, " at ", Short(),
         ": ", test, " (https://x.example/invocation/7)",
-        "; fix: run `bazel test --config=", build, " ", kSet,
+        "; fix: run `bazel test --config=", build, " --build_tests_only ", kSet,
         "` and fix the change; if the test fails under ", build,
         " on main too, that is a red test on main, and is fixed first "
         "(AGENTS.md)\n");
@@ -4442,8 +4442,9 @@ TEST_F(HostSanitizersTest, ABuildThatFailsUnderAConfigIsRefused) {
   Refuses(absl::StrCat("history gate: REFUSED: the build of the host tests "
                        "fails under ubsan at ",
                        Short(), ": //x:lib (https://x.example/invocation/7)",
-                       "; fix: make `bazel test --config=ubsan ", kSet,
-                       "` build at TIP\n"),
+                       "; fix: make `bazel test --config=ubsan "
+                       "--build_tests_only ",
+                       kSet, "` build at TIP\n"),
           Invocation({{"FAKE_HOSTSAN_BUILD", "ubsan"},
                       {"FAKE_HOSTSAN_OUT", "a line of no interest"}}));
 }
