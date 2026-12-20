@@ -33,6 +33,10 @@
 # in 128 MiB sections (three sections cover 288 to 384 MiB, four 385 to 512).
 # The 3-CPU boot at 384 MiB reads the same as the 2-CPU one at 320: the guest
 # of that boot sees `nproc` 2.
+# The 1984 MiB boot (2026-12-20, the sanitizer xfstests guests) freed 28292K
+# of initrd, 44K more than the header, as the image had grown: its reserved K
+# is the measured 90576K less those 44K, so that the same header serves every
+# line. Its page count is the same either way.
 # Measurements of boots, not a list of tolerated findings.
 # shrink-only: no
 256 1 Memory: 200092K/261752K available (11822K kernel code, 2287K rwdata, 7348K rodata, 1320K init, 344K bss, 59172K reserved, 0K cma-reserved)
@@ -49,3 +53,4 @@
 896 2 Memory: 843268K/917112K available (11822K kernel code, 2287K rwdata, 7348K rodata, 1320K init, 344K bss, 70752K reserved, 0K cma-reserved)
 1024 1 Memory: 972752K/1048184K available (11822K kernel code, 2287K rwdata, 7348K rodata, 1320K init, 344K bss, 72612K reserved, 0K cma-reserved)
 1024 2 Memory: 972292K/1048184K available (11822K kernel code, 2287K rwdata, 7348K rodata, 1320K init, 344K bss, 72800K reserved, 0K cma-reserved)
+1984 1 Memory: 1937840K/2031224K available (11822K kernel code, 2287K rwdata, 7348K rodata, 1320K init, 344K bss, 90532K reserved, 0K cma-reserved)

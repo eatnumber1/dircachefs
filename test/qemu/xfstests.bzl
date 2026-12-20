@@ -52,6 +52,7 @@ def xfstests_test(
         guest_script,
         tags = [],
         mem = 1024,
+        asan_mem = 1984,
         cpus = 1,
         sanitized = False,
         **kwargs):
@@ -64,6 +65,8 @@ def xfstests_test(
         guest_script: the guest/xfstests*.sh script.
         tags: more tags (the slow and native variants add `manual`).
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
+        asan_mem: guest RAM in MiB for --config=asan/ubsan builds (measured:
+            README.md, "Guest memory").
         cpus: the guest's vCPUs: one, or two for the shard that runs
             generic/650, which hot-plugs CPU 1 (BUILD.bazel).
         sanitized: the guest's dcfs is built under ASan and UBSan whatever
@@ -77,6 +80,7 @@ def xfstests_test(
         cpus = cpus,
         guest_script = guest_script,
         mem = mem,
+        asan_mem = asan_mem,
         modules = _KERNEL_MODULES,
         rootfs = "//test/qemu:xfstests_rootfs",
         size = "enormous",
