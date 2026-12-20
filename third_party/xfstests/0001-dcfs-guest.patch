@@ -139,3 +139,21 @@ diff -u -r a/tests/generic/417 b/tests/generic/417
  
  	echo "godown"
  	_scratch_shutdown -v -f >> $seqres.full
+diff -u -r a/tests/generic/705 b/tests/generic/705
+--- a/tests/generic/705
++++ b/tests/generic/705
+@@ -31,7 +31,13 @@
+ echo "Check file's (di_size > 0) extents"
+ for f in $(find $SCRATCH_MNT -type f -size +0);do
+ 	# Check if the file has any extent
++	# dcfs: FIEMAP does not pass through FUSE (fs/fuse has no ->fiemap:
++	# filefrag on the mount says "0 extents found" of any file), so ask
++	# the backing filesystem, at the same path below SCRATCH_DEV (a
++	# directory of its native mount while dcfs runs over it).
++	b=$f
++	[ -d "$SCRATCH_DEV" ] && b=$SCRATCH_DEV${f#$SCRATCH_MNT}
++	$FILEFRAG_PROG -v $b > $tmp.filefrag
+-	$FILEFRAG_PROG -v $f > $tmp.filefrag
+ 	if grep -Eq ': 0 extents found' $tmp.filefrag;then
+ 		echo " - $f get no extents, but its di_size > 0"
+ 		cat $tmp.filefrag

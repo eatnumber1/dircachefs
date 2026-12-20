@@ -36,7 +36,13 @@ What is here:
   through a FIFO) that all its files are created and unlinked before it shuts
   the filesystem down, not a fixed three seconds, which a slow run outlasted:
   the shutdown then caught a file created and not yet unlinked, real on the
-  backing, which the next round found ("already exists").
+  backing, which the next round found ("already exists"); and generic/705
+  runs `filefrag` on the backing file (the same path below `SCRATCH_DEV`, the
+  directory of the native mount dcfs serves, which the mount wrapper mounts
+  again after the shutdown), not on the dcfs mount: FUSE has no `->fiemap`, so
+  `filefrag` there says "0 extents found" of every file, and the test, which
+  checks the extents of the files with a size after the shutdown, failed
+  whenever a slow run (a sanitizer build) had some persisted before it.
 
 - `BUILD.xfstests`: the Bazel overlay for `@xfstests`. The autoconf build is
   not used; `config.h` is written by hand for Linux and glibc. `ltp/fsstress.c`
