@@ -264,13 +264,16 @@ TEST_F(StageMainTest, ATreeItCannotStageIsARefusalWithAFixAndExit127) {
 }
 
 // Whether a run ended before the launcher's main, for want of descriptors, in
-// a sanitizer build's runtime: the loader's own refusal, or the sanitizer's
-// failed CHECK of a pipe it opens at start-up.
+// a sanitizer build's runtime: the loader's own refusal to load the launcher
+// (its message names the launcher), or the sanitizer's failed CHECK of a pipe
+// it opens at start-up.
 bool RuntimeRanOutOfDescriptors(const ProgramRun &run) {
   if (!WIFEXITED(run.wait_status)) return false;
   return (WEXITSTATUS(run.wait_status) == kNotRun &&
-          absl::StrContains(run.output,
-                            "error while loading shared libraries")) ||
+          absl::StartsWith(run.output,
+                           absl::StrCat(kLauncher,
+                                        ": error while loading shared "
+                                        "libraries"))) ||
          (WEXITSTATUS(run.wait_status) != 0 &&
           absl::StrContains(run.output, "Sanitizer: CHECK failed") &&
           absl::StrContains(run.output, "pipe(fds)"));
