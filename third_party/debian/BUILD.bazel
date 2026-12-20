@@ -475,6 +475,7 @@ debian_tree(
 # a tree of its own, so that none of it is in the image of trixie_xfstests_tree.
 debian_tree(
     name = "trixie_xfstests_build_tree",
+    testonly = True,
     debs = ["@trixie_xfstests_build//%s:data" % p for p in TRIXIE_XFSTESTS_BUILD],
     visibility = ["//visibility:public"],
 )

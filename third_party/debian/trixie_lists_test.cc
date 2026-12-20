@@ -53,16 +53,27 @@ const std::set<std::string> &NotNeeded() {
       // Package management: nothing here installs a package.
       "dpkg", "debconf", "tar", "libacl1", "libmount1",
       // dash's postinst (update-shells); nothing here installs a package.
-      "debianutils",
-      // acct's init script (/etc/init.d/acct) sources it; nothing here runs
-      // an init script, and accton is run by name.
-      "lsb-base", "sysvinit-utils",
-      // trixie_xfstests_build links static libraries: the shared ones, and
-      // the C library's headers, are the toolchain's sysroot's.
-      "libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
-      "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
-      "libgcc-s1", "linux-libc-dev", "rpcsvc-proto"};
+      "debianutils"};
   return kNotNeeded;
+}
+
+// Left out of one set only, so that another set gaining one of them as a
+// dependency still fails here.
+const std::set<std::string> &NotNeededIn(const std::string &set) {
+  static const std::map<std::string, std::set<std::string>> kNotNeededIn = {
+      // acct's init script (/etc/init.d/acct) sources them; nothing here
+      // runs an init script, and accton is run by name.
+      {"trixie_xfstests", {"lsb-base", "sysvinit-utils"}},
+      // The -dev packages link static libraries into two test-only
+      // programs: the shared libraries, and the C library's headers, are the
+      // toolchain's sysroot's.
+      {"trixie_xfstests_build",
+       {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
+        "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
+        "libgcc-s1", "linux-libc-dev", "rpcsvc-proto"}}};
+  static const std::set<std::string> kNone;
+  auto found = kNotNeededIn.find(set);
+  return found == kNotNeededIn.end() ? kNone : found->second;
 }
 
 // The quoted names in `text` between the first `open` after `from` and the
@@ -191,7 +202,8 @@ TEST_F(TrixieListsTest, EveryDependencyIsListedOrNotNeeded) {
       std::vector<std::string> missing;
       for (const std::string &dependency : found->second) {
         if (!packages.contains(dependency) &&
-            !NotNeeded().contains(dependency)) {
+            !NotNeeded().contains(dependency) &&
+            !NotNeededIn(set).contains(dependency)) {
           missing.push_back(dependency);
         }
       }

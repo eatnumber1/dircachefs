@@ -407,12 +407,12 @@ one its binary packages ship, so no binary of the 116 is read apart.
   gzip, make-dfsg, patch, sed (GPL-3+), flex (the FLEX licence), m4 (GPL-3+),
   binutils (GPL-3 with the LGPL parts), elfutils (GPL-3+, LGPL-3+ or
   GPL-2+), busybox (GPL-2), numactl (GPL-2; libnuma LGPL-2.1), fio (GPL-2),
-  psmisc (GPL-2+), util-linux (GPL-2+), acl (GPL-2+), acct (GPL-3, its
-  Debian file; the source says version 2 or later), dbench (GPL-2+), duperemove
-  (GPL-2, GPL-2+ and BSD-2-Clause paragraphs), sysvinit (GPL-2+, with LGPL-2.1+
-  and GPL-3 files; only `sysvinit-utils`, which acct's init script names, is
-  fetched), file (BSD-2-Clause
-  alike), perl (GPL-1+ or Artistic).
+  psmisc (GPL-2+), util-linux (GPL-2+), acl (GPL-2+), acct (GPL-2.0-or-later,
+  as its source says; the Debian file's header says "GPL-3"), dbench (GPL-2+),
+  duperemove (GPL-2, GPL-2+ and BSD-2-Clause paragraphs), sysvinit (GPL-2+,
+  with LGPL-2.1+ and GPL-3 files; only `sysvinit-utils`, which acct's init
+  script names, is fetched), file (BSD-2-Clause alike), perl (GPL-1+ or
+  Artistic).
 - **Libraries (LGPL or permissive; used by the programs above):** glibc
   (LGPL-2.1+), libaio, kmod, libexecs, libusb-1.0, alsa-lib, libnbd,
   libnfs, usbredir, vdeplug4, libnl3 (LGPL-2.1), libcacard, libxcrypt

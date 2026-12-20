@@ -343,7 +343,6 @@ generic/520 require /backing/scratch/fs to be valid block disk
 generic/526 require /backing/scratch/fs to be valid block disk
 generic/527 require /backing/scratch/fs to be valid block disk
 generic/528 inode creation time not supported by this filesystem
-generic/530 /xfstests/src/t_open_tmpfiles not built
 generic/534 require /backing/scratch/fs to be valid block disk
 generic/535 require /backing/scratch/fs to be valid block disk
 generic/536 Filesystem fuse not supported in _scratch_mkfs_sized

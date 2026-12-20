@@ -4,13 +4,12 @@
 # The src/ programs built from one file (src/Makefile's TARGETS and
 # LINUX_TARGETS) that need no library beyond libc, the shim's stand-ins and
 # //third_party/xfstests:dev_files (dbtest, t_immutable). godown and
-# t_open_tmpfiles use the one XFS ioctl the shim declares for them,
-# FS_IOC_SHUTDOWN (row F1442). Left out: the XFS-only ones (alloc, fault,
-# unwritten_sync, xfsctl, bstat, bulkstat_*, stale_handle,
-# attr-list-by-handle-cursor-test, test-nextquota, loggen, xfsfind), those that
-# need libuuid (fake-dump-rootino, uuid_ioctl), liburing and btrfs headers
-# (btrfs_encoded_*), OpenSSL (fscrypt-crypt-util) and libbtrfsutil
-# (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
+# t_open_tmpfiles use the shim's FS_IOC_SHUTDOWN (row F1442). Left out: the
+# XFS-only ones (alloc, fault, unwritten_sync, xfsctl, bstat, bulkstat_*,
+# stale_handle, attr-list-by-handle-cursor-test, test-nextquota, loggen,
+# xfsfind), those that need libuuid (fake-dump-rootino, uuid_ioctl), liburing
+# and btrfs headers (btrfs_encoded_*), OpenSSL (fscrypt-crypt-util) and
+# libbtrfsutil (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
 # src/vfs/ is built too (XFSTESTS_VFS_HELPERS below), without libcap.
 XFSTESTS_HELPERS = [
     "af_unix", "allocstale", "append_reader", "append_writer",
