@@ -2984,7 +2984,11 @@ tla_trace_log_test(
 # equivalent. MC_atime.cfg with the View as it is, without FSnapView,
 # without IdleView, without CrashImage, and with no VIEW (the ground truth
 # for the distinct-state count), each at 1 and 4 TLC workers. Manual: run
-# them by name, with --runs_per_test=3 --nocache_test_results.
+# them by name, with --runs_per_test=3 --nocache_test_results. No VIEW
+# runs at 4 workers only: without a VIEW TLC's distinct count is exact
+# whatever the workers, so its 1-worker run would test TLC, not the view,
+# and it does not finish in the eternal class (4 workers: 74,981,211
+# distinct states in 2241 s, remote, 2026-12-20).
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
@@ -3012,6 +3016,7 @@ tla_trace_log_test(
         1,
         4,
     ]
+    if (variant, workers) != ("noview", 1)
 ]
 
 

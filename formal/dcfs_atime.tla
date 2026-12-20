@@ -144,6 +144,21 @@ FRead ==
 \*   before the reads seen here); kept unknown if another hold began
 \*   (LastHold). HeldFillMark is that record;
 \*   known_bugs/atime_held_fill_no_touch overrides it.
+\*   While a dead connection's hold is kept (fm.dheld) the guard does not
+\*   advance: nothing records F's attributes as current then (FAttrs,
+\*   HeldUnknown), a sync point keeps F's row (dcfs_sync.tla,
+\*   SyncKeepsWriting), and the hold ends only where no snapshot taken
+\*   during it can record afterwards: DeadGone advances the guard
+\*   (dcfs_steps.tla); a stop clears dheld (StopClear) only after every
+\*   request is idle (BeginShutdown) and then resets memory (StopFlag); a
+\*   crash or a power loss resets fm to NoF and every slot; and no request
+\*   step runs outside mode "up". So no reader sees the touch. With it,
+\*   each open and release during a dead hold advanced the clock without
+\*   end (nothing forces DeadGone), and the configurations that keep the
+\*   clock raw (view_bisect/*.cfg) never finished. MC_atime.cfg's distinct
+\*   count was measured the same without it (2,365,569, 2026-12-20); the
+\*   View alone does not show that (FSnapView, MC.tla, tells a snapshot
+\*   equal to the clock from one behind it).
 \* ReleaseClean is the test; known_bugs/atime_release_always_clean
 \* overrides it. (A writable release is a release too: a writable open
 \* clears fKnown, FOpenW.) The record that ends the hold deletes F's
@@ -165,7 +180,8 @@ HeldFillMarkCode(r, ok) ==
                        EXCEPT !.fattrBad = ok /\ r.rdBad]
               ELSE [FRecord(dbCur, r, FALSE)
                        EXCEPT !.fDirty = AtimeDirty(dbCur)], FALSE)
-    /\ fm' = [fm EXCEPT !.held = @ - 1, !.seq = @ + 1,
+    /\ fm' = [fm EXCEPT !.held = @ - 1,
+                        !.seq = IF fm.dheld THEN @ ELSE @ + 1,
                         !.lost = IF LastHold THEN FALSE ELSE @]
 HeldFillMark(r, ok) == HeldFillMarkCode(r, ok)
 ReleaseCleanCode(r) ==
