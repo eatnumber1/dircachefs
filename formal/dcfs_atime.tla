@@ -594,7 +594,10 @@ MaxRetires == 2
 \*   normal durability: F keeps its name in the model, so a crash image
 \*   with F's old row and a later write of F would be one the code cannot
 \*   reach (the start sweeps a row with nlink 0 and no name:
-\*   ForgetUnnamedRows, lifetime.tla's AfterSweep). TLC finds that image
+\*   ForgetUnnamedRows, lifetime.tla's AfterSweep; a sweep that fails is
+\*   only logged and the start goes on, backing.cc:StartRun, but the row
+\*   it leaves is unknown, so nothing is served from it: the premise is
+\*   "the sweep ran, or the row is unknown anyway"). TLC finds that image
 \*   with this delete at normal durability (ClearedMeansSynced: the old
 \*   clean row beside a later write), which the model cannot rule out
 \*   without the sweep and F's name.

@@ -463,17 +463,20 @@ Link(i, n) ==
 \* nodeid out; or the record fails: the removed record stays and notes the
 \* name (removed_.NoteNamed), and the reply hands the nodeid out ("entry",
 \* the row's last attributes with no timeout) or is EEXIST
-\* (LinkNotCompleted, no lookup counted).
+\* (LinkNotCompleted, no lookup counted). The kernel clears I_LINKABLE
+\* only on success (fs/namei.c:vfs_link), so after EEXIST the object,
+\* named once on the backing, may be LINKed again: LinkRemoved again (the
+\* record, noted named, is still there), a second name.
 RelinkRemoved(i, n) ==
     /\ Up /\ st[i].rec /\ st[i].k < MaxLookups
-    /\ bName[n] = None /\ obj[i] \in lnkO /\ ~Named(obj[i])
+    /\ bName[n] = None /\ obj[i] \in lnkO
     /\ bName' = [bName EXCEPT ![n] = obj[i]]
-    /\ lnkO' = lnkO \ {obj[i]}
     /\ \E how \in {"recorded", "entry", "eexist"}, w \in RelinkWr(st[i]) :
-         st' = [st EXCEPT ![i] = CASE how = "recorded" ->
-                                        AfterLookup(Reinstate(@, w), obj[i])
-                                   [] how = "entry" -> AfterLookup(@, obj[i])
-                                   [] OTHER -> @]
+         /\ st' = [st EXCEPT ![i] = CASE how = "recorded" ->
+                                          AfterLookup(Reinstate(@, w), obj[i])
+                                     [] how = "entry" -> AfterLookup(@, obj[i])
+                                     [] OTHER -> @]
+         /\ lnkO' = IF how = "eexist" THEN lnkO ELSE lnkO \ {obj[i]}
     /\ UNCHANGED <<obj, nextId, subVars, bState, pend, run, clean, crashVars,
                    forgetErr>>
 
@@ -528,13 +531,19 @@ MayForgetS(s, n) ==
     /\ n = s.k => s.op = 0
 MayForget(i, n) == MayForgetS(st[i], n)
 
+\* I_LINKABLE is the kernel inode's: an object whose nodeid the kernel no
+\* longer holds (its last FORGET) loses it; a later lookup makes a new
+\* inode, with the object's link count.
+LinkableKept ==
+    lnkO' = {o \in lnkO : \E i \in Ids : obj[i] = o /\ st'[i].k > 0}
+
 \* FORGET (DirCacheFS::Forget).
 Forget(i, n) ==
     /\ Up /\ MayForget(i, n)
     /\ st' = [st EXCEPT ![i] = AfterForgetNamed(@, n, n, Named(obj[i]))]
     /\ forgetErr' = (forgetErr \/ st[i].lk < n)
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
-                   lnkO>>
+    /\ LinkableKept
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
     /\ Freed(bState)
 
 \* FORGET_MULTI (DirCacheFS::ForgetMulti): f[i] lookups of each nodeid i in
@@ -548,8 +557,8 @@ ForgetMulti(f) ==
                                       i \in Ids /\ Named(obj[i]))
                 ELSE st[i]]
     /\ forgetErr' = (forgetErr \/ \E i \in DOMAIN f : st[i].lk < Counted(f[i]))
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
-                   lnkO>>
+    /\ LinkableKept
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
     /\ Freed(bState)
 
 \* DESTROY (DirCacheFS::Destroy), then FinishRun: the kernel let go of
@@ -569,8 +578,8 @@ Destroy ==
     /\ run' = "down"
     /\ clean' = (~BugWritableOpenUnclean \/
                  ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row))
-    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr,
-                   lnkO>>
+    /\ lnkO' = {}
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr>>
     /\ Freed(bState)
 
 \* The daemon crashes, possibly between a removal's syscall and its phase
@@ -587,7 +596,8 @@ Crash ==
     \* probes a superset, and a probe deletes only rows of freed objects.
     /\ cut' = IF pend.id # 0 THEN pend.id ELSE cut
     /\ queued' = {}
-    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr, lnkO>>
+    /\ lnkO' = {}
+    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr>>
     /\ Freed(bState)
 
 \* The next start (StartRun): at every start, the sweep of unnamed rows

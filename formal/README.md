@@ -3437,10 +3437,10 @@ workers; a loaded machine takes up to three times as long).
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_lifetime.cfg` | `lifetime_test` (medium) | names a, b (o1, o2), o3 to create, 2 row ids, lookups to 2, 2 opens per nodeid, 1 crash; every property | 286,376 (2026-12-20, with the relink; 317,992 before, when a link of an unlinked non-O_TMPFILE object, which the kernel refuses, was a step) | ~12 s |
-| `MC_lifetime_destroy_opens.cfg` | `lifetime_destroy_opens_test` (medium) | as above with 1 open per nodeid and `DestroyWithOpens`; every property | 75,845 (2026-12-20, with the relink and without the kernel-refused link; 107,281 before) | ~3 s |
+| `MC_lifetime.cfg` | `lifetime_test` (medium) | names a, b (o1, o2), o3 to create, 2 row ids, lookups to 2, 2 opens per nodeid, 1 crash; every property | 362,988 (2026-12-20, with the relink, its failed record and its retry, and without a link of an unlinked non-O_TMPFILE object, which the kernel refuses; 317,992 before) | ~9 s |
+| `MC_lifetime_destroy_opens.cfg` | `lifetime_destroy_opens_test` (medium) | as above with 1 open per nodeid and `DestroyWithOpens`; every property | 94,029 (2026-12-20, with the relink and without the kernel-refused link; 107,281 before) | ~3 s |
 | `MC_lifetime_stubs.cfg` | `lifetime_stubs_test` (medium) | 1 row id; the subvolumes of tree ids 1 and 2 at names 1 and 2, deleted and made again by the host (on tree id 3, with a new uuid) while dcfs runs or not, and a remount between runs that may hand a deleted one's tree id out again (`OutOfBand`; `ReferencedServed` then excludes subvolumes, whose answer once deleted is `ESTALE`). Run of 2026-12-15 on BuildBuddy's remote executors (`--config=remote`), when the stub counter gave way to derived nodeids; 344,314 on 2026-12-20, with the relink and without the kernel-refused link | 401,602 | 21 s |
-| `MC_lifetime_recovery.cfg` | `lifetime_recovery_test` (medium) | as `MC_lifetime.cfg` with 1 lookup and 1 open per nodeid and 2 crashes (one can come during the start's probe: steps 12.6, 12.6b); every property, `RecoveryIdempotent` included (every configuration checks it) | 24,290 (2026-12-20, with the relink; 23,082 before) | ~1 s |
+| `MC_lifetime_recovery.cfg` | `lifetime_recovery_test` (medium) | as `MC_lifetime.cfg` with 1 lookup and 1 open per nodeid and 2 crashes (one can come during the start's probe: steps 12.6, 12.6b); every property, `RecoveryIdempotent` included (every configuration checks it) | 23,994 (2026-12-20, with the relink; 23,082 before) | ~1 s |
 
 Coverage (`-coverage 1`): on `MC_lifetime.cfg` every action fires except
 the subvolumes' (no `SubNames` there); `MC_lifetime_stubs.cfg` takes
@@ -3519,9 +3519,14 @@ DESTROY do too (`AfterForgetNamed`, `AfterDestroy`).
 `trace_tests/life_relink.log` is the code fix's
 `ARelinkOfAReopenedRemovedObjectIsTraced`; before this step the model
 rejected its link line (event 4). `IdentTrace.tla` likewise lets a nodeid
-whose row went while the kernel held it be handed out again with its own
-generation (`trace_tests/ident_relink.log`; another generation is still
-rejected, `ident_relink_other_generation.log`).
+whose row was retired while the kernel held it (`retired`: not after a
+stale or mismatched reopen) be handed out again with its own generation,
+by a link or a resolve only (`trace_tests/ident_relink.log`; rejected:
+another generation, `ident_relink_other_generation.log`; a stale reopen's
+row, `ident_stale_then_same_generation.log`; a create's reply,
+`ident_relink_by_create.log`). A retried LINK after EEXIST (the kernel's
+inode still `I_LINKABLE`) is `RelinkRemoved` again; `LinkableKept`
+drops `I_LINKABLE` with the kernel's inode at the last FORGET.
 
 | Line | From | Model step (`LifetimeTrace.tla`) |
 |---|---|---|
@@ -5334,7 +5339,17 @@ concurrent, and no configuration can show it.
    last FORGET too (current: nothing can store after it). The rule is the
    same there; on main the resolve records the row current with no
    `written_` entry (`known_bugs/kcache_relink_reinstated_current`, red
-   with no mapping at all).
+   with no mapping at all). Every resolve the code makes of the name
+   reaches that holder (`LookupOrPopulate` misses the name, which the
+   failed link's phase 1 left unknown): a LOOKUP, an unlink's or
+   rename's own resolve, a populate of D (a READDIRPLUS's included, while
+   the kernel's dentry is still valid): `ResolveReinstates`, one known bug
+   per road. A LINK that replies EEXIST after its linkat
+   (`LinkNotCompleted`) leaves the name on the backing and the kernel's
+   inode `I_LINKABLE` (`vfs_link` clears it only on success), so a
+   retried LINK makes a second name (`RetriedName`;
+   `MC_kcache_relink_retry.cfg`): the rule holds there; the EEXIST itself
+   is a code finding (row F3004).
 
 The model has no entry invalidation (`notify_inval_entry`,
 `notify_delete`): every name change goes through the kernel, which updates
@@ -5352,8 +5367,9 @@ empty, so no element of either is special).
 |---|---|---|---|---|
 | `MC_kcache.cfg` | `kcache_test` (largest class, eternal timeout: 3 min 2 s) | the code as it is, every fix, against every gap: 2 names, 3 objects, 4 changes, nothing expires; every invariant | 3,393,029 | 32 |
 | `MC_kcache_expiring.cfg` | `kcache_expiring_test` (default class, 2 min 35 s) | the same with any timeout ending at any step, 2 objects, 3 changes: dcfs sends no finite timeout but zero (`kKernelCacheTimeout`), so this shows only that no fix needs the cache to be kept | 1,532,034 | 26 |
-| `MC_kcache_relink.cfg` | `kcache_relink_test` (default class, large, eternal timeout: 7 min 54 s with the executors shared, 2026-12-20) | the code with the relink's rule (gap 5), the failed-record road included: `Relinks`, 1 name, 2 objects, 4 changes; every invariant and `MappedTracked`. With 2 names (and an earlier form of the rule) it took 13 min 31 s | 4,803,295 | 31 |
-| `MC_kcache_relink_reach_*.cfg` | `kcache_relink_reach_{mapped,reinstated}_test` (small) | each its witness: a relinked object with a mapping that outlived its open (7 states), a row given back by a resolve after a failed record (7) | | |
+| `MC_kcache_relink.cfg` | `kcache_relink_test` (default class, large, eternal timeout: 10 min 34 s with the executors shared, 2026-12-20) | the code with the relink's rule (gap 5), the failed-record road and every resolve that ends it included: `Relinks`, 1 name, 2 objects, 4 changes; every invariant and `MappedTracked`. With 2 names (and an earlier form of the rule) it took 13 min 31 s | 5,513,189 | 30 |
+| `MC_kcache_relink_retry.cfg` | `kcache_relink_retry_test` (medium, long timeout: 39 s) | the same with 2 names and 1 object: a relink retried after EEXIST gives the object a second name | 704,519 | 25 |
+| `MC_kcache_relink_reach_*.cfg` | `kcache_relink_reach_{mapped,reinstated,twonames}_test` (small) | each its witness: a relinked object with a mapping that outlived its open (7 states), a row given back by a resolve after a failed record (7), an object with two names after a retried relink (8) | | |
 
 `Relinks` is FALSE in the two configurations above and in every known
 bug before gap 5's, so their variables `pin` and `lnk` stay constant and
@@ -5399,5 +5415,6 @@ second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_map_store_after_close` | gap 4, every fix but `unknown_until_forget` (before 26.40b) | 8: lookup, create, writable open, mmap, release (dcfs records the fields), getattr (cached), a store |
 | `known_bugs/kcache_relink_writer_untracked` | gap 5: the code on main, with no mapping at all (`Gaps = {}`); expected `DcfsRecordsCurrent` | 8: lookup (negative), tmpfile, its `O_PATH` descriptor, the release (retired), a writable open of the removed object, the link (its row recorded current with the writer open), a passthrough write |
 | `known_bugs/kcache_relink_reinstated_current` | gap 5 on the other road: the relink's record fails, and the resolve that gives the row back records it current with no `written_` entry (main's `ReinstateInode`), with no mapping at all; expected `DcfsRecordsCurrent` | 9: lookup, tmpfile, `O_PATH`, release (retired), writable open of the removed object, the link whose record fails (EEXIST), the lookup (row back current), a passthrough write |
+| `known_bugs/kcache_relink_reinstated_by_resolve`, `_by_readdirplus` | the same on the other roads: an unlink's or rename's own resolve, and a READDIRPLUS's populate (which installs the entry's attributes), each main's `ReinstateInode`; expected `DcfsRecordsCurrent` | 9: as above, the reinstatement by `ResolveReinstates` |
 | `known_bugs/kcache_relink_mapping_untracked` | gap 5 tracking the relinked object only if a writer is open at the link (a half fix) | 8: lookup, tmpfile, mmap, its `O_PATH` descriptor, the release (retired; the mapping outlives it), the link (recorded current, full timeout), a store |
 

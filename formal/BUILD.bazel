@@ -2399,7 +2399,7 @@ tlc_test(
 )
 
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
-# and the fixes", 5): 4,803,295 distinct states, 7 min 54 s remotely with
+# and the fixes", 5): 5,513,189 distinct states, 10 min 34 s remotely with
 # the executors shared (2026-12-20), hence the eternal timeout.
 tlc_test(
     name = "kcache_relink_test",
@@ -2428,8 +2428,21 @@ tlc_test(
     for witness, invariant in {
         "mapped": "RelinkMappedUnreached",
         "reinstated": "ReinstatedUnreached",
+        "twonames": "TwoNamesUnreached",
     }.items()
 ]
+
+# kcache_relink_retry_test: a relink retried after EEXIST (two names):
+# 704,519 distinct states, 39 s remotely (2026-12-20).
+tlc_test(
+    name = "kcache_relink_retry_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_kcache_relink_retry.cfg",
+    spec = "MCkcache.tla",
+    srcs = ["kcache.tla"],
+)
 
 # Its known bugs: the code before a104c9078 (no drop after a chattr), before
 # audit-races F1b (a writer's attributes kept), before kcache-drops (each
@@ -2446,6 +2459,8 @@ KCACHE_KNOWN_BUGS = {
     "kcache_relink_writer_untracked": KCACHE_RECORDS_STALE,
     "kcache_relink_mapping_untracked": KCACHE_SERVES_STALE,
     "kcache_relink_reinstated_current": KCACHE_RECORDS_STALE,
+    "kcache_relink_reinstated_by_resolve": KCACHE_RECORDS_STALE,
+    "kcache_relink_reinstated_by_readdirplus": KCACHE_RECORDS_STALE,
     "kcache_setflags_no_drop": "Invariant KernelServesCurrent is violated",
     "kcache_writer_attr_timeout": "Invariant KernelServesCurrent is violated",
     "kcache_drop_before_change": "Invariant KernelServesCurrent is violated",
@@ -2999,6 +3014,20 @@ IDENT_TRACE_TESTS = {
         "ident_relink_other_generation",
         None,
         "\"via\":\"link\"",
+    ),
+    # Synthetic: the same-generation reply after a row went is a relink's
+    # only: after a stale reopen made the row go, a reply with the old
+    # generation while the kernel holds the nodeid is rejected, and so is
+    # one after a retirement by any reply but a link or a resolve.
+    "ident_stale_then_same_generation": (
+        "ident_stale_then_same_generation",
+        None,
+        "\"i\":5,",
+    ),
+    "ident_relink_by_create": (
+        "ident_relink_by_create",
+        None,
+        "\"via\":\"create\"",
     ),
     # Synthetic: an attribute refresh keeps a known birth time, or learns
     # one; a refresh that loses it must be rejected (ident:KnownBtimeKept).

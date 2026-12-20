@@ -33,7 +33,9 @@
 (*  - One directory D (an inode the kernel always holds) whose names are  *)
 (*    `Names`; objects never reused (ident.tla's; the handle-open test,   *)
 (*    test/qemu/guest/handle_open_test.cc, checks the kernel's side); no  *)
-(*    hard links. The link count is the kernel's own (drop_nlink).        *)
+(*    hard links but the second name a relink retried after EEXIST gives  *)
+(*    (Relink's RetriedName). The link count is the kernel's own          *)
+(*    (drop_nlink).                                                       *)
 (*  - Attribute fields in three groups, by how the kernel marks them      *)
 (*    stale: "A" the access time (fuse_invalidate_atime), "T" the modify  *)
 (*    group (mtime, ctime, size, blocks: FUSE_STATX_MODSIZE; a ctime-only *)
@@ -56,7 +58,9 @@
 (*    FORGET reaches dcfs in the same step (it can come later:            *)
 (*    handle_open_test's wait; that delays only ReconcileWritten).        *)
 (*  - One writable passthrough open per object; one mapping.             *)
-(*  - Not modelled: readdir, readdirplus, the lockless revalidation of an *)
+(*  - Not modelled: readdir, readdirplus (but as a populate that gives a  *)
+(*    removed object's row back, ResolveReinstates), the lockless         *)
+(*    revalidation of an                                                  *)
 (*    entry racing a rename, xattr values and ACLs, RENAME_WHITEOUT,     *)
 (*    out-of-band changes.                                                *)
 (*                                                                         *)
@@ -360,7 +364,8 @@ StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pn, lk, rf) ==
        /\ kt' = [i \in Inodes |-> Held(i, e, w, m, K.fly, pn) /\ K.t[i]]
        /\ fly' = K.fly
        /\ wOpen' = w /\ mapped' = m /\ changes' = ch /\ early' = ea
-       /\ pin' = pn /\ lnk' = lk
+       \* (I_LINKABLE is the kernel inode's: it goes with the inode.)
+       /\ pin' = pn /\ lnk' = [o \in Objs |-> lk[o] /\ o \notin gone]
 
 StepE(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea) ==
     StepR(bn, bb, us, da, wr, e, ev, K, w, m, ch, ea, pin, lnk, rl)
@@ -485,15 +490,19 @@ CreateFails(n, o) ==
 \* UNLINK of n: o's ctime and D's modify fields change. The kernel marks
 \* D's stale, o's ctime stale with a bump (fuse_entry_unlinked), and leaves
 \* an expired negative dentry.
+\* (Its resolve first: an object a removed record answers for has its row
+\* given back there, ResolveReinstates. Its last link only if it has no
+\* other name: a relink retried after EEXIST can give it two.)
+OtherName(o, n) == \E x \in Names \ {n} : bN[x] = o
 Unlink(n, o) ==
     /\ CanChange
-    /\ Walked(n, o)
+    /\ Walked(n, o) /\ rl[o] # "unrec"
     /\ ChangeRemoving([bN EXCEPT ![n] = NoObj],
               [b EXCEPT ![o].T = @ + 1, ![D].T = @ + 1], used,
               [dA EXCEPT ![o] = Unknown],
               [kE EXCEPT ![n] = Neg], [kEV EXCEPT ![n] = FALSE],
               AfterChange(KMark(KBump(KMark(KNow, o, {"T"}), o), D, {"T"}),
-                          {D, o}), {o})
+                          {D, o}), IF OtherName(o, n) THEN {} ELSE {o})
 
 \* RENAME of n to m: the moved object's ctime, a replaced one's, D's
 \* modify fields. The kernel marks the moved one's ctime stale (no bump),
@@ -502,6 +511,7 @@ Unlink(n, o) ==
 Rename(n, m, o) ==
     /\ CanChange
     /\ n # m /\ Walked(n, o) /\ KValid(m) /\ kE[m] = BEntry(m)
+    /\ rl[o] # "unrec" /\ (bN[m] \in Objs => rl[bN[m]] # "unrec")
     /\ LET old == bN[m]
            touched == IF old = NoObj THEN {o} ELSE {o, old}
            K1 == KMark(KMark(KNow, o, {"T"}), D, {"T"})
@@ -513,13 +523,15 @@ Rename(n, m, o) ==
                  [x \in Objs |-> IF x \in touched THEN Unknown ELSE dA[x]],
                  [kE EXCEPT ![m] = o, ![n] = NoDentry],
                  [kEV EXCEPT ![m] = kEV[n], ![n] = FALSE],
-                 AfterChange(K2, touched \cup {D}), touched \ {o})
+                 AfterChange(K2, touched \cup {D}),
+                 IF old = NoObj \/ OtherName(old, m) THEN {} ELSE {old})
 
 \* RENAME_EXCHANGE: both ctimes and D's; the kernel marks both and D's
 \* (no bump) and swaps the dentries.
 Exchange(n, m, o, p) ==
     /\ CanChange
     /\ n # m /\ Walked(n, o) /\ Walked(m, p)
+    /\ rl[o] # "unrec" /\ rl[p] # "unrec"
     /\ Change([bN EXCEPT ![m] = o, ![n] = p],
               [b EXCEPT ![o].T = @ + 1, ![p].T = @ + 1, ![D].T = @ + 1],
               used, [dA EXCEPT ![o] = Unknown, ![p] = Unknown],
@@ -728,9 +740,14 @@ OpenWRemoved(o) ==
 \* stale (fuse_dir_changed) and sets o's ctime in its own cache
 \* (fuse_update_ctime_in_cache, no stale mark: the reply's ctime here);
 \* dcfs drops D's (DropKernelAttrs of newparent).
+\* (Also of an object a failed relink named and its EEXIST left
+\* I_LINKABLE: the kernel clears it only when the link succeeds,
+\* fs/namei.c:vfs_link, so a retried LINK reaches LinkRemoved again, whose
+\* linkat makes a second name: RetriedName.)
+RetriedName(o) == rl[o] = "unrec"
 Relink(n, o) ==
     /\ Relinks /\ CanChange
-    /\ lnk[o] /\ ~Named(o) /\ (pin[o] \/ wOpen[o])
+    /\ lnk[o] /\ (~Named(o) \/ RetriedName(o)) /\ (pin[o] \/ wOpen[o])
     /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj
     /\ LET wr == RelinkWritten(o)
            bb == [b EXCEPT ![o] = Changed(o, {"T"}), ![D].T = @ + 1]
@@ -754,10 +771,14 @@ Relink(n, o) ==
 \* the removed object may have set, stands for no row), written_ as it
 \* was. The reply is the row's last attributes with no timeout, or, for a
 \* row with no times, EEXIST (LinkNotCompleted), which drops o's
-\* attributes and makes the kernel drop its negative dentry of n.
+\* attributes and makes the kernel drop its negative dentry of n; the name
+\* stays on the backing though the reply is an error, and the kernel's
+\* inode stays I_LINKABLE (an error leaves it: vfs_link), so the client
+\* may LINK it again (Relink, RelinkRecordFails: RetriedName).
 RelinkRecordFails(n, o) ==
     /\ Relinks /\ CanChange
-    /\ lnk[o] /\ ~Named(o) /\ (pin[o] \/ wOpen[o]) /\ Removed(o)
+    /\ lnk[o] /\ (~Named(o) \/ RetriedName(o)) /\ (pin[o] \/ wOpen[o])
+    /\ Removed(o)
     /\ KValid(n) /\ kE[n] = Neg /\ bN[n] = NoObj
     /\ LET bb == [b EXCEPT ![o] = Changed(o, {"T"}), ![D].T = @ + 1]
            KD == KMark(KNow, D, {"T"})
@@ -770,7 +791,7 @@ RelinkRecordFails(n, o) ==
                   AfterChange(IF eexist THEN KDrop(KD, o)
                               ELSE KInstall(KD, o, b[o], TRUE), {D}),
                   wOpen, mapped, changes + 1, early, pin,
-                  [lnk EXCEPT ![o] = FALSE], [rl EXCEPT ![o] = "unrec"])
+                  [lnk EXCEPT ![o] = eexist], [rl EXCEPT ![o] = "unrec"])
 
 \* The rule at the later resolve that gives the row back
 \* (UpsertInode's holder, ReinstateInode): the relink's.
@@ -785,18 +806,44 @@ ReinstateKeepsUnknown(o, wr) == ReinstateKeepsUnknownCode(o, wr)
 \* relink whose record failed): the resolve gives the nodeid its row back
 \* (ReinstateInode), the record goes, and the reply carries the record's
 \* fields with the timeout ReplyTimeoutFor gives the row now.
+\* The roads by which a resolve reaches that holder (LookupOrPopulate:
+\* the name is unknown after the failed record, so CachedLookup misses and
+\* ResolveName or PopulateDirectory reads it, UpsertInode's holder giving
+\* the row back): a LOOKUP of the name, an unlink's or rename's own
+\* resolve of it (RemoveChild, Rename), and a populate of D, which a
+\* READDIRPLUS makes while the kernel's dentry is still valid and whose
+\* entry installs the attributes. known_bugs/kcache_relink_reinstated_*
+\* take one road each.
+ReinstateRoads == {"lookup", "resolve", "readdirplus"}
+\* dcfs's record and written_ entry after the reinstatement, and the zero
+\* timeout of its reply.
+ReinstatedRec(o) ==
+    IF ReinstateKeepsUnknown(o, ReinstateWritten(o)) THEN Unknown ELSE b[o]
+ReinstatedZero(o) ==
+    (wOpen[o] \/ (Fix("unknown_until_forget") /\ ReinstateWritten(o)))
+    /\ ~BugWriterAttrTimeout
 LookupReinstates(n) ==
+    /\ "lookup" \in ReinstateRoads
     /\ ~KValid(n) /\ bN[n] \in Objs /\ rl[bN[n]] = "unrec"
-    /\ LET o == bN[n]
-           wr == ReinstateWritten(o)
-           rec == IF ReinstateKeepsUnknown(o, wr) THEN Unknown ELSE b[o]
-           z == (wOpen[o] \/ (Fix("unknown_until_forget") /\ wr))
-                /\ ~BugWriterAttrTimeout
-       IN StepR(bN, b, used, [dA EXCEPT ![o] = rec],
-                [written EXCEPT ![o] = wr],
-                [kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
-                KInstall(KNow, o, b[o], z), wOpen, mapped, changes, early,
-                pin, lnk, [rl EXCEPT ![o] = "reinstated"])
+    /\ LET o == bN[n] IN
+       StepR(bN, b, used, [dA EXCEPT ![o] = ReinstatedRec(o)],
+             [written EXCEPT ![o] = ReinstateWritten(o)],
+             [kE EXCEPT ![n] = o], [kEV EXCEPT ![n] = TRUE],
+             KInstall(KNow, o, b[o], ReinstatedZero(o)), wOpen, mapped,
+             changes, early, pin, lnk, [rl EXCEPT ![o] = "reinstated"])
+\* The other roads: an unlink's or rename's resolve (no reply of o's
+\* attributes: the request goes on to its phase 1, a step of its own
+\* here), or a READDIRPLUS's populate, whose entry the kernel installs
+\* (fuse_direntplus_link, fuse_change_attributes) for the inode it holds.
+ResolveReinstates(o) ==
+    /\ rl[o] = "unrec" /\ Named(o)
+    /\ \E road \in ReinstateRoads \ {"lookup"} :
+         StepR(bN, b, used, [dA EXCEPT ![o] = ReinstatedRec(o)],
+               [written EXCEPT ![o] = ReinstateWritten(o)], kE, kEV,
+               IF road = "readdirplus"
+               THEN KInstall(KNow, o, b[o], ReinstatedZero(o)) ELSE KNow,
+               wOpen, mapped, changes, early, pin, lnk,
+               [rl EXCEPT ![o] = "reinstated"])
 
 \* With BugDropBeforeChange, "drop_at_open"'s drop is made as a step of its
 \* own, before the open changes dcfs's state (OpenW then requires it), and
@@ -821,6 +868,7 @@ Next ==
           \/ Tmpfile(o) \/ Pin(o) \/ Unpin(o) \/ OpenWRemoved(o)
     \/ \E n \in Names, o \in Objs : Relink(n, o) \/ RelinkRecordFails(n, o)
     \/ \E n \in Names : LookupReinstates(n)
+    \/ \E o \in Objs : ResolveReinstates(o)
 
 Spec == Init /\ [][Next]_vars
 
@@ -857,6 +905,10 @@ MappedTracked ==
 RelinkMappedUnreached ==
     ~\E o \in Objs : rl[o] = "linked" /\ Named(o) /\ mapped[o] = Outlived
 ReinstatedUnreached == ~\E o \in Objs : rl[o] = "reinstated"
+\* ... and an object with two names, a relink retried after EEXIST
+\* (MC_kcache_relink_retry.cfg, which has two names).
+TwoNamesUnreached ==
+    ~\E o \in Objs, n, m \in Names : n # m /\ bN[n] = o /\ bN[m] = o
 
 \* (Why the relink's rule needs no flag: an object a LINK may still name,
 \* lnk, was made by Tmpfile, the only step that sets lnk, in the same step

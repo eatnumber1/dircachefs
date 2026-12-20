@@ -52,9 +52,12 @@ VARIABLES
     fgen,   \* the generation its replies carried ("" before the first)
     held,   \* the kernel holds an inode for it (dcfs counted lookups)
     stale,  \* a reopen answered ESTALE: its row must go next
+    retired, \* its row went while the kernel held it, not after a stale or
+            \* mismatched reopen: a removed record answers for it
+            \* (RetireRemoved), which a relink may give its row back
     l       \* the next event
 
-traceVars == <<row, rowBt, gone, fgen, held, stale, l>>
+traceVars == <<row, rowBt, gone, fgen, held, stale, retired, l>>
 
 E == Events[l]
 Ev(name) == l <= NumEvents /\ E.ev = name
@@ -76,6 +79,7 @@ TraceInit ==
     /\ rowBt \in {"known", "unknown"}
     /\ Has(Log[1].st, "bt") => rowBt = Log[1].st.bt
     /\ gone = FALSE /\ fgen = "" /\ held = FALSE /\ stale = FALSE
+    /\ retired = FALSE
     /\ l = 1
 
 \* An entry reply (LOOKUP, a READDIRPLUS entry, LOOKUP of "." or "..",
@@ -86,22 +90,27 @@ TraceInit ==
 \* (gone) and the kernel holds no inode for it, a reply begins a new
 \* incarnation with any generation; while the kernel still holds one, only its
 \* own generation is handed out.
-\* (A row that went while the kernel still holds the nodeid, a removed
-\* object's, comes back under it with its own generation when a LINK
-\* names the object again or a resolve of that name gives the row back:
-\* ident.tla's Relink and RelinkUnrecorded; row F3004.)
+\* (A row that went while the kernel held the nodeid, retired into a
+\* removed record (`retired`), comes back under it with its own generation
+\* when a LINK names the object again ("link") or a resolve of the name a
+\* failed relink gave it reinstates it ("lookup", a READDIRPLUS entry's
+\* too): ident.tla's Relink and RelinkUnrecorded; row F3004. Not after a
+\* stale or mismatched reopen, and not by any other reply.)
+Relinks(e) == retired /\ held /\ e.fgen = fgen /\ e.via \in {"link", "lookup"}
 T_IdReply ==
     /\ Ev("reply") /\ ~stale
-    /\ Target \/ ~gone \/ (held /\ E.fgen = fgen)
+    /\ Target \/ ~gone \/ Relinks(E)
     /\ E.st.row /\ E.fgen # ""
     /\ fgen = "" \/ fgen = E.fgen \/ (gone /\ ~held)
-    /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE
+    /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE /\ retired' = FALSE
     /\ UNCHANGED stale
     /\ Step
 
 \* A FORGET (or a FORGET_MULTI entry): the lookups left.
+\* (The last FORGET ends a removed record.)
 T_IdForget ==
     /\ Ev("forget") /\ ~stale
+    /\ retired' = (retired /\ ~(Has(E.st, "lk") /\ E.st.lk = 0))
     /\ UNCHANGED <<gone, fgen, stale>>
     /\ Step
 
@@ -123,7 +132,7 @@ T_IdResolve ==
     /\ IF E.outcome = "stale_handle" THEN TRUE
        ELSE (E.outcome = "served") = Served(E)
     /\ stale' = (E.outcome # "served")
-    /\ UNCHANGED <<gone, fgen, held>>
+    /\ UNCHANGED <<gone, fgen, held, retired>>
     /\ Step
 
 (***************************************************************************)
@@ -135,13 +144,15 @@ T_IdRefresh ==
     /\ Ev("refresh") /\ ~stale /\ row
     /\ Has(E.st, "bt")  \* a refresh line exists to carry it
     /\ rowBt = "known" => E.st.bt = "known"
-    /\ UNCHANGED <<gone, fgen, held, stale>>
+    /\ UNCHANGED <<gone, fgen, held, stale, retired>>
     /\ Step
 
-\* Its row goes (InodeForgotten).
+\* Its row goes (InodeForgotten): after a stale or mismatched reopen
+\* (ForgetStale), or retired while the kernel holds it (`retired`).
 T_IdGone ==
     /\ Ev("gone") /\ row /\ ~E.st.row
     /\ gone' = TRUE /\ stale' = FALSE
+    /\ retired' = (~stale /\ held)
     /\ UNCHANGED <<fgen, held>>
     /\ Step
 
@@ -150,7 +161,7 @@ T_IdGone ==
 T_IdRun ==
     /\ \/ Ev("destroy") \/ Ev("crash") \/ Ev("restart") \/ Ev("start")
     /\ ~stale
-    /\ held' = FALSE
+    /\ held' = FALSE /\ retired' = FALSE
     /\ UNCHANGED <<gone, fgen, stale>>
     /\ Step
 

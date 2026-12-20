@@ -19,4 +19,6 @@ EXTENDS kcache
 
 WrittenAsItWas(o) == written[o]
 RecordsCurrent(o, wr) == FALSE
+\* The road (ReinstateRoads): a LOOKUP of the name.
+LookupRoad == {"lookup"}
 =============================================================================
