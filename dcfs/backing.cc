@@ -573,10 +573,13 @@ bool Adopted(const Context &ctx, InodeId id) {
 // Whether the kernel may change `id` with no request: a writable dcfs open
 // of it is outstanding (Context::open_for_write), or one was during this
 // run and its last FORGET has not come, so a MAP_SHARED mapping may still
-// store to it (Context::written).
+// store to it (Context::written), or it is a removed object that got its
+// row back in this request (a written file: ReinstateInode), before the
+// settle puts it in written (RemovedIdentities::Reinstated).
 bool MayStoreUnseen(const Context &ctx, InodeId id) {
   return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
-         (ctx.written != nullptr && ctx.written->Contains(id));
+         (ctx.written != nullptr && ctx.written->Contains(id)) ||
+         (ctx.removed != nullptr && ctx.removed->Reinstated(id));
 }
 
 // Records `stx` as `id`'s attributes -- current, unless the kernel may
@@ -2922,11 +2925,10 @@ absl::StatusOr<struct statx> RecordRelinked(
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
                                    record.backing_gen));
+    // (ReinstateInode marks the row dirty, as a created row is:
+    // RecordNewChild; a power loss that keeps this transaction and loses
+    // the link must not serve the row.)
     RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
-    // Dirty as a created row is (RecordNewChild): a power loss that keeps
-    // this transaction and loses the link must not serve the row.
-    const InodeId ids[] = {id};
-    RETURN_IF_ERROR(MarkDirty(ctx, ids));
     if (mutation.Owns(newparent)) {
       RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
         return LinkDentry(ctx, newparent, newname, id);
@@ -2954,11 +2956,8 @@ absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
                                    record.backing_gen));
-    RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
-    // Dirty as RecordRelinked's row: a power loss that keeps this
-    // transaction and loses the link must not serve the row.
-    InodeId ids[] = {id};
-    return MarkDirty(ctx, ids);
+    // (Dirty as RecordRelinked's row: ReinstateInode.)
+    return RecordXattrs(ctx, id, record);
   });
 }
 

@@ -252,8 +252,13 @@ void Rename(fuse_req_t req, fuse_ino_t parent, const char *name,
 void Link(fuse_req_t req, fuse_ino_t ino, fuse_ino_t newparent,
           const char *newname) {
   // The link of an unnamed O_TMPFILE file is, to the new parent, a create
-  // (the protocol events' kLinkTmpfile).
-  const bool unnamed = FsOf(req).IsUnnamedTmpfile(ino);
+  // (the protocol events' kLinkTmpfile), retired or not: a removed object
+  // the kernel sends a LINK of is one (vfs_link refuses any other inode
+  // with no link left before FUSE sees it: I_LINKABLE). The op names the
+  // request to the protocol events and the log only.
+  DirCacheFS &fs = FsOf(req);
+  const bool unnamed =
+      fs.IsUnnamedTmpfile(ino) || fs.bookkeeping().IsRemoved(ToIno(ino));
   Serve(req,
         {.op = unnamed ? Op::kLinkTmpfile : Op::kLink,
          .ino = ToIno(ino),

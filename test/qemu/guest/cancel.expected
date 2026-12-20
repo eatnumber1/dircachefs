@@ -40,7 +40,7 @@ asan | disk1-read | requests | 87
 asan | disk1-read | bytes | 5168128
 asan | disk2-read | requests | 1786
 asan | disk2-read | bytes | 7305216
-asan | disk1-write | requests | 78
+asan | disk1-write | requests | 77
 asan | disk1-write | bytes | 10264576
 asan | disk1-flush | requests | 31
 asan | disk1-flush | bytes | 0
@@ -88,5 +88,5 @@ coverage | disk2-write | requests | 1361
 coverage | disk2-write | bytes | 200531968
 coverage | disk2-flush | requests | 53
 coverage | disk2-flush | bytes | 0
-coverage | clock-at-end | ns | 1700000008593095099
+coverage | clock-at-end | ns | 1700000008577366459
 coverage | rng-at-end | hash | 4364862600064332011

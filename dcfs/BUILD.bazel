@@ -3010,6 +3010,7 @@ cc_library(
       ":protocol_events",
       ":sqlite",
       ":written_files",
+      "@absl//absl/algorithm:container",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/random:bit_gen_ref",

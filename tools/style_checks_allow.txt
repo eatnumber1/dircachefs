@@ -66,7 +66,6 @@ dcfs/backing.cc|RecordChild|const_local_value|3
 dcfs/backing.cc|RecordChild|readability-function-cognitive-complexity|1
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordNewChild|const_local_value|3
-dcfs/backing.cc|RecordRelinked|const_local_value|1
 dcfs/backing.cc|RecordTmpfile|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordTmpfile|const_local_value|2
 dcfs/backing.cc|RefreshAttrs|const_local_value|1

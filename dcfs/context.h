@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/random/bit_gen_ref.h"
@@ -205,6 +206,12 @@ class RemovedIdentities {
     return std::exchange(reinstated_, {});
   }
   bool AnyReinstated() const { return !reinstated_.empty(); }
+  // Whether `id` got its row back and the settle has not come yet: a
+  // relinked object is a written file (ReinstateInode), not yet back in
+  // DirCacheFS::written_ until then. A request reinstates a few at most.
+  bool Reinstated(int64_t id) const {
+    return absl::c_linear_search(reinstated_, id);
+  }
 
  private:
   absl::flat_hash_map<std::pair<DeviceId, uint64_t>, Holder> holders_;

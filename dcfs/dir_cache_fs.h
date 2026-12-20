@@ -1247,6 +1247,12 @@ class DirCacheFS : private Bookkeeping {
   // ForgetRecord's for a `named` record: gives `id` its row back
   // (RecordNamedRemoved) unless it has one; a failure is logged at ERROR.
   void RecordNamedRow(InodeId id, const Removed &removed);
+  // Removed object `id` has its row back (a link, a resolve's settle),
+  // before its record goes: a written file again (written_), holding an
+  // O_PATH descriptor of the record's object if there is room, so that
+  // its last FORGET reconciles it. (Its hold's row, if any, came with the
+  // row: cache::ReinstateInode.)
+  void NoteRowBack(InodeId id, const Removed &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).

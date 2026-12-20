@@ -984,7 +984,16 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   RETURN_IF_ERROR(BindHandle(*insert, 6, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 8, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
-  return NoteUncachedTimes(ctx, id, stx);
+  // A relinked object is a written file, always (only an O_TMPFILE file,
+  // born with a writable open, can get a name back: fs/namei.c:vfs_link's
+  // I_LINKABLE; formal/kcache.tla, RelinkWritten): a writer of it, or a
+  // mapping that outlived one, may store to it with no request, so its
+  // attributes are unknown until its last FORGET reconciles them
+  // (RelinkKeepsUnknown), and its row is a mutation's dirty row, as a
+  // created object's is (formal/dcfs.tla's "frelink").
+  RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+  InodeId ids[] = {id};
+  return MarkDirty(ctx, ids);
 }
 
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,

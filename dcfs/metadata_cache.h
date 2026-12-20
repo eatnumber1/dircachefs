@@ -649,9 +649,11 @@ absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name);
 // Step 23.9: puts back the row of a removed object (DeleteInode'd, its
 // nodeid `id` and FUSE generation `fuse_gen` still held by the kernel) that
 // was linked into a name again: the backing identity `handle`, `stx` and
-// `backing_gen`, attributes current. Inside the caller's transaction (the
-// caller links the name and marks the row dirty in it). A row already
-// there for `id` or for the same backing identity is a constraint error.
+// `backing_gen`, its attributes unknown and its row dirty for a mutation
+// (a relinked object is a written file: the definition says why). Inside
+// the caller's transaction (the caller links the name in it). A row
+// already there for `id` or for the same backing identity is a constraint
+// error.
 absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
                             const FileHandle &handle, const struct statx &stx,
                             uint64_t backing_gen);

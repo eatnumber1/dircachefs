@@ -2832,9 +2832,11 @@ void DirCacheFS::SettleReinstated() {
   for (InodeId id : identities.TakeReinstated()) {
     // Noted twice (a row given back, rolled back and given back again in
     // one request), and let go at the first.
-    if (!removed_.Contains(id)) continue;
+    auto removed = removed_.Find(id);
+    if (removed == removed_.end()) continue;
     absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
     if (row.ok()) {
+      NoteRowBack(id, removed->second);
       removed_.Erase(id);
       tmpfiles_.erase(id);
       continue;
@@ -2847,6 +2849,35 @@ void DirCacheFS::SettleReinstated() {
     LOG(ERROR) << "could not read whether inode " << id
                << " got its row back from its removed record: " << row.status();
     identities.NoteReinstated(id);
+  }
+}
+
+void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
+  // Its row came back unknown (ReinstateInode: a relinked object is a
+  // written file); its last FORGET reconciles it. A removed object has no
+  // written_ entry until here (RetiredInMemory takes it, BeginWriting adds
+  // none), so it holds no descriptor.
+  written_.Add(id);
+  if (!written_.HasRoom()) return;
+  // Through an O_PATH descriptor of the object the record holds, as a
+  // written file's last release keeps one (design.md "mmap after close"):
+  // replies until the FORGET read it with no reopen by handle, and the
+  // FORGET reconciles it to its current attributes. Without one (no room,
+  // or the reopen failed), the FORGET leaves it unknown and dirty.
+  BackingCall("ReopenFd");
+  absl::StatusOr<FileDescriptor> path_fd =
+      ReopenFd(removed.fd, O_PATH | O_CLOEXEC);
+  if (!path_fd.ok()) {
+    LOG(WARNING) << "could not hold relinked inode " << id
+                 << " until its FORGET: " << path_fd.status();
+    return;
+  }
+  // Hold refuses only an inode with no entry, one that holds a descriptor,
+  // or no room, each excluded above: a refusal is a broken invariant,
+  // logged (as Release's NoteReleased), not replied, the link having
+  // happened.
+  if (absl::Status held = written_.Hold(id, *std::move(path_fd)); !held.ok()) {
+    LOG(ERROR) << "NoteRowBack: " << held;
   }
 }
 
@@ -2941,6 +2972,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET).
   if (relinked.ok()) {
+    NoteRowBack(src, removed->second);
     removed_.Erase(src);
     tmpfiles_.erase(src);
   } else {
