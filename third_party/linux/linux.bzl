@@ -399,17 +399,27 @@ def linux_kernel(
         outs = [name + ".toolenv"],
         cmd = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
                (setup + "\n" if setup else "") +
+               # ld.so and readlink print real paths, and Bazel keeps a
+               # repository's files wherever --repo_contents_cache says, not
+               # under external/REPO; write each back under external/REPO so
+               # that "declared" does not depend on that cache's location.
+               'map=\n' +
+               'for d in "$$exec_root"/external/*; do\n' +
+               '  map="$$map"$$\'\\n\'"s|^$$(readlink -f "$$d")/|$$d/|"\n' +
+               'done\n' +
                '{\n' +
                _SHEBANGS +
                'for tool in %s; do\n' % " ".join(_USED + extra_used) +
                '  echo "used $$tool $$(type -P "$$tool" || true)"\n' +
                'done\n' +
                '(IFS=:; for dir in $$PATH; do\n' +
-               '  echo "path $$(readlink -f "$$dir")"\n' +
+               '  echo "$$(readlink -f "$$dir")/" |\n' +
+               '    sed -e "$$map" -e "s|^|path |" -e "s|/$$||"\n' +
                'done)\n' +
                'for exe in clang ld.lld; do\n' +
                '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
-               '    sed -n "s|.*calling init: \\(/.*\\)|loaded $$exe \\1|p"\n' +
+               '    sed -n "s|.*calling init: \\(/.*\\)|\\1|p" |\n' +
+               '    sed -e "$$map" -e "s|^|loaded $$exe |"\n' +
                'done\n' +
                'for tool in %s; do\n' % " ".join([t for t in _ABSENT if t not in extra_used]) +
                '  if command -v "$$tool" >/dev/null; then\n' +
