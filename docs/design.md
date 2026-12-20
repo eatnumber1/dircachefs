@@ -1303,7 +1303,7 @@ forget the ones that are not. The comment at `LogRefusedBoundary()` in
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 10. All tables are
+`dcfs/schema.sql` is the full definition, schema version 13. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
 transaction, keeps one of this version, and refuses a version newer than the
 build's. A cache of an older version is not upgraded: dcfs keeps no
@@ -1323,7 +1323,8 @@ with nullable `btime_*`); version 8 replaced `stubs` with `subvolumes` (a
 nodeid derived from the tree id, not handed out), `last_stub_id` with
 `cache_state.last_placeholder_id`, and added `cache_state.sync_owed`;
 version 9 added `cache_state.subvolume_rows_dropped`; version 10 the
-`held_mounts` table.
+`held_mounts` table; version 11 `dirty.seq`; version 12 the `held_inodes`
+table; version 13 keyed `held_mounts` by the connection's number alone.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -1494,20 +1495,33 @@ must not vanish with it.
 
 `atime_only` (step 23.8, schema v6): 1 for a row that stands only for a
 regular file's access time, which the backing filesystem changes on its own
-reads (see [Access times](#access-times)): a cold read-only open's row, and
-any record of the attributes of a file dcfs holds open. A mutation's phase 1
+reads (see [Access times](#access-times)): a last release's record that
+found the file read or changed, or a late close's that did, and this
+run's last release of a file kept for a dead connection. A mutation's phase 1
 sets it to 0. Recovery makes only such a row's attributes unknown
 (`RecoverDirty`); only rows with 0 make a sync point run.
 
+### `held_inodes`
+
+`inode` (primary key, a foreign key to `inodes`, deleted with it),
+`copied`, and a copy of the attribute columns. One row per regular file
+dcfs holds a passthrough descriptor of, whose attributes are therefore
+unknown on read, and per file kept for a dead connection: written by a
+cold read-only open (with a copy of the attributes if they were current,
+`copied` 1), by a last writer leaving a reader behind, at `DESTROY` for a
+writer left, and by a start that finds a connection alive (no copy);
+deleted by the last release's record or the late close. See
+[Access times](#access-times).
+
 ### `held_mounts`
 
-`mount_id` (primary key: the mount id, mountinfo's first field) and
-`connection` (the FUSE connection's number, under
-`/sys/fs/fuse/connections`). The dcfs mounts of this cache's runs that may
-still hold writable opens: a run adds its own once mounted, and a clean stop
-with no writable open left empties the table. The next start looks in
-`/proc` for the writable opens of the mounts listed and adopts them
-(`DirCacheFS::Adopt`; `dcfs/dead_holders.h`).
+`connection` (primary key): the number of a FUSE connection of one of
+this cache's runs (the minor of its mount's device, its directory's name
+in fusectl), which may outlive its run while a program holds a file open
+or mapped on the dead mount. A run adds its own once mounted, before it
+serves; a row goes when a start or a run finds its connection gone, when
+a start keeps no file for it, and after a reboot. See "The dead
+connection" under [Access times](#access-times).
 
 ### Completeness flags, summarized
 
@@ -2349,25 +2363,27 @@ after its request's reply, and SQLite's checkpoint after a commit that
 stands, so those requests' replies are their own. The session loop serves
 nothing after that request (`SessionLoop::SetEndCheck`, main.cc), the
 stop's order runs (the FUSE connection aborted, then the session
-destroyed, whose `DESTROY` only joins the helper thread:
-`DirCacheFS::Discard`), with no clean shutdown, and the connection closes
-without SQLite's checkpoint on close. Then, with the instance lock still
-held, dcfs renames `dcfs.db`, `dcfs.db-wal` and `dcfs.db-shm` to
-`*.poisoned`, the database first, over an older set (russ: "Maybe rename
-it to a .poisoned file for forensics at a later time"), logs where they
-went, and ends with exit status 32: a failed `Status` returned up to and
-out of `main()` (russ, 2026-12-17: "because the runtime state of the
-program isn't corrupt (e.g. we're still the right user) we can do this by
-returning all the way up to and from main(). So no _Exit or exit() call.
-Only a chain of failed Status."). A failed rename is logged, and nothing
+destroyed, whose `DESTROY` records nothing: `fuse_ops.cc`'s `Destroy`
+returns at once on a storage failure), with no clean shutdown, and the
+connection closes without SQLite's checkpoint on close. Then, with the
+instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
+`dcfs.db-shm` to `*.poisoned`, the database first, over an older set
+(russ: "Maybe rename it to a .poisoned file for forensics at a later
+time"), logs where they went, and ends with exit status 32: a failed
+`Status` returned up to and out of `main()` (russ, 2026-12-17: "because
+the runtime state of the program isn't corrupt (e.g. we're still the
+right user) we can do this by returning all the way up to and from
+main(). So no _Exit or exit() call. Only a chain of failed Status."). A
+failed rename is logged, and nothing
 more is tried. There is no reinitialisation in the process: the kernel
 holds inode numbers that live in the database. The next start finds no
 database and makes a fresh one (the first mount's path), which syncs the
 backing before it caches anything, as every fresh database does: the
 dirty marks of the backing's changes went aside with the old one
 (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
-Writers the dead mount still holds are not taken in by that start (row
-F1607; README, "Limitations"). A power loss
+Files the dead mount still holds open are not kept unknown by that start,
+whose database has no `held_mounts` row (row F1607; README,
+"Limitations"). A power loss
 before the rename is an ordinary one: recovery stops at the gap, which
 lies after the last durable point that succeeded, and nothing after the
 failure was promised durable. `formal/durability.tla` models it
@@ -2483,9 +2499,10 @@ readdirs per directory, except a lookup that revalidates a positive cached
 entry (row F1076).
 
 Within one thread, nothing can interleave with a request, so today every
-request sees the cache in a consistent state between its own steps. The
-one other thread, the adoption's scans of `/proc` (F1596, "Access times"),
-touches no dcfs state: it reads `/proc` and hands back what it found.
+request sees the cache in a consistent state between its own steps. dcfs
+starts no other thread: what a dead connection of an earlier run needs is
+looked at between requests, on the same thread ("The dead connection",
+under "Access times").
 
 **No interim compromises toward the coroutine design** (russ, 2026-09-27,
 when the project was planned): the code today is simple, synchronous and
@@ -2525,9 +2542,10 @@ btrfs alike):
   dirty set is cleared. **Shutdown** by `SIGTERM` with nothing held completes
   within a moment, the last sync point included, and is recorded as clean.
   With a mutation held the signal waits behind it; after the thaw the mutation
-  completes, and the shutdown is clean whether or not the client's `RELEASE`
-  of the created file came before the loop ended: `DESTROY` ends the writes
-  of a file still open (F1555; see [Access times](#access-times)).
+  completes. The shutdown is clean if the client's `RELEASE` of the created
+  file came before the loop ended; if not, the file is a writer left at
+  `DESTROY`, whose row the stop keeps, so the shutdown is not clean (see
+  [Access times](#access-times)).
 
 For the cancellation phase (22): an interruption point is before a backing
 syscall, so a request held inside one cannot be interrupted, and with one
@@ -3000,18 +3018,22 @@ file", `formal/dcfs.tla`):
   since the last sync point, when it is next looked at.
 - At `DESTROY` with files still open (a `SIGTERM`, a lazy unmount), the
   kernel sends no more requests: each such file's attributes stay unknown
-  and it keeps its `held_inodes` row (one open for writing gets one, with
-  no copy), for the next start; for each file open for writing dcfs makes
-  the phase 1 of a write (`DestroyPhase1`: its `security.capability` unknown
-  unless held absent; its attributes are unknown already, as
-  `BeginWriting`'s phase 1 left them) and ends its writes (`EndWriting`).
-  It stops counting them as open, so that the shutdown's sync point clears
-  their rows and the shutdown is clean (the lifetime model's
-  `DestroyWithOpens` and `DestroyRecordsClean`; `dcfs_steps.tla`'s
-  `DestroyWriting`; `destroy_open_file_test`). If that phase 1 fails, the
-  file stays open for writing and its row dirty, and the next start
-  recovers it. Passthrough reads and writes go on without the daemon: the
-  FUSE write path checks no connection
+  and it keeps its `held_inodes` row, for the next start. A file still
+  open for writing has its writes ended for this run (`EndWriting`; no
+  phase 1) and gets a `held_inodes` row with no copy beside its mutation's
+  dirty row, durably unless that row is known durable already
+  (`DirCacheFS::KeepHolds`; `dcfs_steps.tla`'s `DestroyWriting`). The
+  stop's sync point then keeps every row that has both a `held_inodes`
+  row and a mutation's mark (a writer left, or a reader whose file a
+  mutation marked: `SyncPointAt::kStop`, `ListHeldMutationRows`;
+  `StopKeepsF`), so a stop with a writer left is not clean, and the next
+  start forgets the file's attributes and xattrs (`RecoverDirty`): the dead
+  mount may still write it (`DeadConnectionTest.TheStopKeepsAWritersRow`,
+  `destroy_open_file_test`'s `TheShutdownWithAWriterLeftIsNotClean`). A
+  writer whose `held_inodes` row cannot be written keeps its mutation's
+  row through that sync point all the same (`Context::unmarked_holds`;
+  `TheStopKeepsAWritersRowWhoseHoldFailed`). Passthrough reads and writes
+  go on without the daemon: the FUSE write path checks no connection
   (`fs/fuse/file.c:fuse_file_write_iter`,
   `fs/fuse/passthrough.c:fuse_passthrough_write_iter`, Linux v6.18 and
   v7.3-rc7), and a write's `file_remove_privs` of the FUSE file reads the
@@ -3023,108 +3045,105 @@ file", `formal/dcfs.tla`):
   `DeadMountFactsTest`). A read the kernel still makes after that moves the
   access time on the backing alone; the attributes being unknown, the next
   start reads them afresh when asked.
-- Every start delivers the close of each hold the last run left (a
-  crash, or a stop with files still open), the late close
-  (`dcfs_steps.tla`, `LateClose`; `StartRun`, after
-  `cache::RecoverDirty`), one transaction per hold, before the start
-  writes the boot id (so a start that fails here keeps the last one:
-  `AtimeTest.AStartWhoseLateCloseFailsKeepsTheLastBootId`). On the same
-  boot it is a statx by handle recorded as the last release would have
-  (clean if it is what the open copied, else current and dirty, atime
-  only: `AtimeTest.AHoldACrashEndedIsClosedCleanWhenNothingChanged`,
-  `AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead`); the statx may
+- A start that finds no FUSE connection of an earlier run alive (below)
+  delivers the close of each hold the last run left (a crash, or a stop
+  with files still open), the late close (`dcfs_steps.tla`, `LateClose`;
+  `StartRun`, after `cache::RecoverDirty`), one transaction per hold,
+  before the start writes the boot id (so a start that fails here keeps
+  the last one: `AtimeTest.AStartWhoseLateCloseFailsKeepsTheLastBootId`).
+  On the same boot it is a `statx` by handle (an `open_by_handle_at` and a
+  `statx` per held file) recorded as the last release would have: clean
+  if it is what the open copied, else current and dirty, atime only, and
+  a mark after a clean shutdown sets `clean_shutdown` to 0 in the same
+  commit (`AtimeTest.AHoldACrashEndedIsClosedCleanWhenNothingChanged`,
+  `AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead`); the `statx` may
   read the disk, if the dead mount's holder has exited and the inode was
   evicted. After a power loss (the boot id changed) the backing is all
-  on its disk: the hold ends with the attributes unknown, no dirty mark
-  and no backing call
+  on its disk: the hold ends with nothing read, the attributes unknown
+  and the row as dirty as it was
   (`AtimeTest.AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead`).
-  A mutation's row, or a file with no link left, only ends its hold. A
-  file a dead connection still holds is covered as on main before: the
-  row is dirty until the first sync point of the new run.
+  That rests on the backing filesystem honouring flushes, a kernel fact
+  not yet pinned by a test (row F3012); the model's `PowerLoss` says what
+  survives. A mutation's row, or a file with no link left, only ends its
+  hold.
 - A last release whose record does not commit (the cache disk failing)
   does not end the hold: the file stays in `Context::open_files`, so no
   record makes its attributes current until a later last release
   records, and its `held_inodes` row, which the rollback kept, ends at
-  the next start.
-- Writes go on too, and the next start takes them in (F1555;
-  `dcfs/dead_holders.h`; `dcfs_steps.tla`'s `Adopt` and `DeadWrite`,
-  `MC_cap_dead.cfg`). A run records its mount (its mount id, from
-  mountinfo, in `held_mounts`) before it serves; a clean stop with no
-  writable open left empties the table, so the next start looks for
-  nothing. Otherwise (a writable open left, or a crash) the next start
-  first drops each held mount whose FUSE connection's directory under
-  `/sys/fs/fuse/connections` is gone (the directory lives exactly as long
-  as the
-  superblock, which an open file pins: `fuse_ctl_add_conn`,
-  `fuse_conn_destroy`; `FindTheWriterTest`), and only if one is left,
-  before it serves, scans `/proc` for descriptors whose fdinfo names a
-  held mount and allows writing, and decodes the nodeid and generation
-  from the handle of `/proc/PID/fd/N` (`name_to_handle_at`: no FUSE
-  request; `fuse_encode_fh`). A later mount may have the id again once
-  the held one is gone; the row's generation tells its opens apart (one
-  chance in 2^32 for another dcfs's FUSE handle, and adopting one only
-  keeps a row unknown for a while). An inode whose row reads wrong
-  (content `GetAttr` rejects, a corrupt time) is adopted too, with an
-  `ERROR`: its generation cannot be compared, and the adoption's phase 1
-  is an `UPDATE` that never decodes it, so the start goes on, as it does
-  past such a row elsewhere (`ProbeRecoveredRows`). An error that also
-  fails that phase 1's write (a persistent I/O error of the cache disk)
-  fails the start, as any failed phase 1 of the adoption does: the open's
-  writes would be unseen otherwise. Each
-  such inode with its row (and its generation) becomes a writable open of
-  this run (`DirCacheFS::Adopt`): `BeginWriting`'s phase 1, in
-  `open_for_write_`, so its attributes stay unknown and sync points keep
-  its row, and no xattr of it is recorded while it lasts
-  (`Context::adopted`: its writes remove `security.capability` on the
-  backing alone). An inotify watch for `IN_CLOSE_WRITE` on its backing
-  object then sees the open's last close (the close of its passthrough
-  backing file, in the close: `kernel_facts_dead_mount_test`,
-  `FindTheWriterTest`); the scan comes again once the watches are there,
-  so a close between the scan and its watch is not lost, and again at
-  each close event, since the event says that an open ended, not which.
-  An inode no scan finds any more ends as a last writable release does
-  (`EndWriting`, its attributes recorded afresh). `SessionLoop` polls the
-  watches' descriptor beside `/dev/fuse`, between requests: no timer.
-  The scans after the start's first run on one helper thread
-  (`dcfs/dead_holder_scan.h`, F1596), never the serving thread: reading
-  another process's `/proc` can wait for a lock that process holds while
-  it waits for this daemon (an epoll's `ep->mtx` across `ep_insert`'s
-  `FUSE_POLL`; on Linux v7.2, `exec_update_lock` across a close-on-exec
-  file's `FUSE_FLUSH`; `rtnl_lock` in `tun_chr_show_fdinfo`). The thread
-  touches nothing of dcfs but its inputs and its result, which an eventfd
-  `SessionLoop` also polls hands back; the serving thread applies it
-  against the state then (an inode still adopted, this run's own
-  writable open keeping the writes going), for the closes seen before
-  the scan began. A close seen while a scan runs waits for the next one:
-  one scan at a time, one pending set of closes. `Destroy` waits for the
-  running scan and makes one for the closes still pending, after
-  `AbortConnection` has failed every request a lock holder could wait
-  for; the thread is joined when `DirCacheFS` goes. The model splits a
-  holder's last close from the open's end (`DeadClose`,
-  `ScanSeesNoHolder`). The scan is not exact: it lists `/proc` once and
-  then reads each process's descriptors, so it misses a holder that forks
-  and closes while it runs (the child is not in its list), a descriptor
-  in flight in an `SCM_RIGHTS` message, and a thread-group leader that
-  has exited while its threads live; the open then ends while it is
-  still written (`formal/limitations/scan_misses_a_holder`, row F1605). A
-  scan costs one procfs open per descriptor on the machine (the fdinfo
-  read, which touches no other filesystem; a walk through
-  `/proc/PID/fd/N` could block on a 9p or NFS server, so only a
-  descriptor on a held mount gets one), and runs only while a dead
-  connection still has open files. The connection's directory is looked
-  up in fusectl, which dcfs mounts for itself, detached (`fsopen`,
-  `fsconfig`, `fsmount`), first thing at its start, and holds for the run
-  without unmounting it; a start that cannot make that mount refuses to
-  start, naming the call and its errno (`dcfs/fusectl.h`; russ,
-  2026-12-19, row F1630: "We should fail to start if fusectl is not
-  mounted", superseding row F1561's skip). There is one fusectl
-  superblock, so the mount lists every connection; a connection's
-  directory goes only with its FUSE superblock, which an attached mount,
-  an open file or a mapping pins (`kernel_facts_fusectl_test`). What
-  this does not reach (README "Limitations"): a holder `/proc` does not
-  show (a process of an ancestor pid namespace), and a writable shared
-  mapping whose descriptor is closed (its file is the backing file, which
-  no fdinfo of the dead mount names), as after an unmount.
+  the next start. A hold whose `held_inodes` row cannot be written keeps
+  its dirty row through every sync point until a later reconcile writes
+  it (`Context::unmarked_holds`): a failed step never ends the hold.
+- **The dead connection** (row F1630, option 1; `dcfs_steps.tla`'s
+  `DeadOpenRow`, `DeadGone`, `StopKeepsF`; russ, 2026-12-19). A program
+  that held a file open when a run stopped or crashed goes on reading and
+  writing it through that run's dead mount, with no daemon. dcfs does not
+  look for those programs; while any FUSE connection of an earlier run of
+  the cache lives, it keeps every file that was open when a run ended
+  unknown, and it starts no thread for it.
+  - Each run records its connection's number durably in `held_mounts`
+    once mounted, before it serves (`main.cc`, `RecordHeldMount`; the
+    minor of its mount's device, the name of its directory in fusectl).
+    The connection's directory is looked up in fusectl, which dcfs mounts
+    for itself, detached (`fsopen`, `fsconfig`, `fsmount`), first thing at
+    its start, and holds for the run; a start that cannot make that mount
+    refuses to start, naming the call and its errno (`dcfs/fusectl.h`;
+    russ, 2026-12-19: "We should fail to start if fusectl is not
+    mounted"). The directory exists exactly as long as the connection's
+    superblock, which an attached mount, an open file or a mapping pins
+    (`fuse_ctl_add_conn`, `fuse_conn_destroy`;
+    `kernel_facts_fusectl_test`).
+  - A connection is named by its number alone. A number can be reused by
+    a later connection, and two such reuses are known for certain: this
+    run's own mount got the number (a live superblock never shares one),
+    or, within one run, the directory's inode number changed since the
+    start looked (this run's fusectl mount pins fusectl's one superblock,
+    so a new inode is a new directory: `AReusedNumberIsANewDirectory`).
+    The inode number cannot be stored for a later run: fusectl has one
+    superblock (`fs/fuse/control.c`, `fuse_control_sb`), killed with its
+    last mount, and the next mount makes every directory again with a new
+    inode number (`ARemountedFusectlRenumbersALiveConnection`;
+    `destroy_open_file_test`'s `WithoutFusectlAtSysTheStartStillKeeps`).
+    A number another connection reused, unseen, only keeps the files
+    unknown longer: an efficiency cost, never a wrong answer (row F3001).
+  - Before `Startup`, the start looks up each recorded number
+    (`LiveDeadConnections`) and forgets the gone ones. With one alive,
+    `RecoverDirty` gives every hold a mutation's row, every regular file
+    with a mutation's row a `held_inodes` row, and drops every copy, in
+    one durable commit (`DeadOpenRow`), and the start keeps those files
+    (`Context::dead_held`) instead of closing them late. While kept, no
+    record makes their attributes current (`MayStoreUnseen`: the
+    checker's `DeadConnUnknown`), no xattr is recorded (`CanFillXattrs`:
+    a dead mount's write removes `security.capability` on the backing
+    alone; `CapFillable`), every sync point keeps their rows
+    (`SyncKeepsWriting`), their attribute timeout is zero, and this run's
+    own last release marks the row atime-dirty and keeps the
+    `held_inodes` row (`HeldFillMark`'s `LastHold`).
+  - `DirCacheFS::CheckDeadConnections` looks again at each of the session
+    loop's end checks (twice a request: after its wait and after the
+    request), one `fstatat` per tracked connection in the fusectl mount
+    and no backing I/O; an inotify `IN_DELETE` watch on the mount (sent
+    from Linux 6.17 on, not by 6.12) only wakes the loop. No timer: a
+    going is noticed at the next wake-up. When the last tracked
+    connection has gone (which connection held which file is not
+    recorded), each kept file's guard is advanced and, unless this run
+    holds it now, its late close is made (`DeadGone`; on a mutation's row
+    the close only ends the hold). A late close that fails keeps the file
+    kept and is made again at each end check, logged once.
+  - Nothing is tracked, and the rows of the connections found alive go at
+    once, when the start kept no file; after a reboot every row goes in
+    the commit that records the boot id, since no connection of an
+    earlier boot lives (`AStartThatKeepsNoFileTracksNoConnection`,
+    `AStartAfterARebootTracksNoConnection`).
+  - Known gaps. A program whose only hold is a writable shared mapping
+    whose descriptor is closed leaves no `held_inodes` row: the start sees
+    it only while its writable open's dirty row stands, so after a sync
+    point (a `SIGTERM` stop's included) a store through the mapping goes
+    unseen (row F3014; `destroy_open_file_test`'s `AMapping...` cases). A
+    poisoned cache's fresh database has no `held_mounts` rows, so files
+    the dead mount still holds are not kept (row F1607). A lazy late
+    close on the same boot, which would keep the `held_inodes` row past
+    the start and compare at the file's first fill, so that a start
+    reads nothing of the backing, is not built (row F3010).
 
 **Directories and symlinks: stamped in the cache only.** A listing and a
 symlink's target are served from the cache, so the backing filesystem's
@@ -4243,8 +4262,7 @@ and the caller's umask alongside (`fuse_ctx::umask`), and `AsCaller` makes
 that the process umask around the backing syscall, so the backing
 filesystem applies it, or the default ACL instead, exactly as for a local
 create. The umask is per process, not per thread, which is fine while dcfs
-serves requests on one thread (its helper thread, `DeadHolderScan`, reads
-`/proc` and creates nothing); worker threads will need
+serves requests on one thread and starts no other; worker threads will need
 `unshare(CLONE_FS)`, as virtiofsd does. Outside a switch dcfs's umask is
 0 (set at startup), so the
 umask it inherited never alters a mode on the backing filesystem.
@@ -4881,9 +4899,13 @@ fork):
 8. Refuse a database built for a different filesystem
    (`source_device_id`), or for a different directory on the same one (the
    root row's inode number, generation and handle).
-9. Read the boot id; `StartRun`: recover the dirty set if the last
-   run was not clean or anything is dirty, then durably record
-   `clean_shutdown = 0` and the boot id.
+9. Read the boot id, and look up in fusectl (which dcfs mounted for
+   itself first thing, before step 2) each FUSE connection `held_mounts`
+   records, forgetting the gone ones; `StartRun`: recover the dirty set if
+   the last run was not clean or anything is dirty, keep the files open
+   when a run ended if a connection lives on the same boot, else close
+   each hold late, then durably record `clean_shutdown = 0` and the boot
+   id (and, after a reboot, drop every `held_mounts` row).
 10. `InitRoot`: refresh the root row's handle and attributes and
     register the source descriptor as the source filesystem's mount fd.
 11. `StartupPurge`: forget any non-source `filesystems` row. Nothing
@@ -4891,9 +4913,9 @@ fork):
     the end of "Boundary stubs"). The plan said this would go with
     `--source`; it stays until a reviewed change deletes it. Then the
     names of `dcfs.mountpoints`, checked on the backing before step 6, are
-    noted in the cache (`dcfs/mountpoints.h`), and the writable opens that
-    dead dcfs mounts of earlier runs still hold become this run's
-    (`DirCacheFS::Adopt`, F1555; "Access times").
+    noted in the cache (`dcfs/mountpoints.h`), and the live connections
+    are handed to `DirCacheFS::KeepForDeadConnections` ("The dead
+    connection", under "Access times").
 12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
     `allow_other` is always on"), plus `dcfs.fuse_opt`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`;
@@ -4928,16 +4950,17 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
 1. end the FUSE connection, so that no request can come any more (a
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
    kernel cached still answers, below); remove the signal handlers and
-   destroy the session (`DirCacheFS::Destroy`, which joins the helper
-   thread). dcfs does not unmount (below): the mount stays, dead, until
-   the administrator's `umount`, said at INFO, or at ERROR if dcfs never
-   served it;
+   destroy the session (`DirCacheFS::Destroy`, which keeps the holds of
+   the files still open). dcfs does not unmount (below): the mount stays,
+   dead, until the administrator's `umount`, said at INFO, or at ERROR if
+   dcfs never served it;
 2. `FinishRun`, unless the cache's storage failed: a sync point
    (`syncfs`, empty the dirty set), a `TRUNCATE` WAL checkpoint, and, if
    the dirty set is then empty, `clean_shutdown = 1` committed durably. A
    failure is logged and leaves the flag at 0, so the next start recovers.
-   After a clean finish with no writable open left, the held mounts are
-   forgotten (F1555);
+   The sync point keeps the rows of files still open with a mutation's
+   mark (a writer left), so such a stop is not clean ("Access times");
+   this run's `held_mounts` row stays, for the next start to look at;
 3. set a poisoned cache aside (`DiscardIfPoisoned`) and close the
    database;
 4. if the mount is gone, remove the lock file's name in `/run/dcfs`; then

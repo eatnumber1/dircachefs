@@ -742,7 +742,7 @@ bind) and, booted under systemd from fstab lines like those above,
   stay until the next sync point's `syncfs`, as after any forgetting, so
   nothing a crash could lose is dropped. A writer that a dead dcfs mount
   still holds open below the name (see "Shutdown, crashes and restarts")
-  is not adopted: it writes to the raw directory, outside dcfs's view.
+  writes to the raw directory, outside dcfs's view.
 - **Make the directory before the first mount with the option**: through
   dcfs (`mkdir /srv/disk1/.snapraid`), or natively. Made natively while
   dcfs serves the root from its cache without it, which is what the tool's
@@ -983,20 +983,29 @@ unmounts itself: the mount stays, dead
 (`Transport endpoint is not connected`), until you unmount it
 (`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.
 dcfs ends its FUSE connection before its last work, so requests to the
-dead mount fail at once instead of waiting. A file still open for
-writing, or for reading, does not keep the shutdown from being clean: dcfs
-leaves the attributes of every file still open unknown, and the next start
-reads them afresh. A program can go on writing
-through such an open on the dead mount (the writes need no daemon); the
-next start finds those opens in `/proc` and treats them as its own until
-their last close, so what it serves of those files is what the backing
-filesystem holds. That look costs one read of a `/proc` file per open
-descriptor on the machine, and is made only when the dead mount still has
-open files (its FUSE connection is still in fusectl, which dcfs mounts
-for itself: see "Requirements"). If that look fails (`/proc` cannot be
-listed), dcfs refuses to start rather than serve files a dead mount may be
-writing; with
-`nofail` in fstab that takes this one mount down, not the boot. On a system
+dead mount fail at once instead of waiting. A program can go on reading
+and writing a file it still has open through the dead mount (that needs
+no daemon). A file still open only for reading does not keep the shutdown
+from being clean: dcfs leaves its attributes unknown, and the next start
+reads them afresh. A file still open for writing does: the shutdown is
+recorded as not clean, and the next start treats that file as one open at
+a crash (below), forgetting what it cached of it. A shutdown that is not
+clean costs the next start its recovery: everything changed since the
+last sync point is forgotten and re-read from the backing filesystem when
+next asked for (below).
+
+Until every program that had a file open through an old mount has closed
+it, the files that were open when that mount's run ended are not cached:
+each `stat` of one reads the backing filesystem, so what dcfs serves is
+what the backing holds, even while a program writes it through the dead
+mount. dcfs tells that such a program is left by looking up the old
+mount's FUSE connection in fusectl, which it mounts for itself (see
+"Requirements"): one lookup per old connection twice a request, and no
+other cost, until the last one is gone, which the next request after it
+notices; then those files are cached again. After a reboot no old
+connection is left, and nothing is looked up. A program whose only hold
+is a writable shared mapping whose descriptor it closed is not seen this
+way ([Limitations](#limitations)). On a system
 where `/etc/mtab` is a regular file rather than a link to
 `/proc/self/mounts`, the line libfuse added there when dcfs mounted stays
 after dcfs exits.
@@ -1027,8 +1036,8 @@ before the crash. Everything that needs the daemon (a name it never saw, an
 open, a directory listing, `statfs`) fails with `ENOTCONN`
 (`DeadMountFactsTest` in `kernel_facts_dead_mount_test`). Unmount the dead
 mount (`umount -l <mountpoint>`) and mount dcfs again; the next start
-looks for files the dead mount still holds open for writing
-([Limitations](#limitations) says when it cannot). `mount.dcfs` does not unmount
+keeps the files the dead mount still holds open uncached until those
+programs close them (above). `mount.dcfs` does not unmount
 it for you. When dcfs is mounted over its own source this is mandatory, since
 dcfs would otherwise try to open the dead mount as its source.
 
@@ -1983,11 +1992,12 @@ recovery protocol, concurrency, and the test strategy.
   as they were at `close()`, and NFS clients, which detect changes through
   ctime, may serve stale data. A mapping that is still writing when dcfs
   is unmounted keeps writing to the backing file afterwards, and the next
-  run does not know. A file still open for writing on a dead mount is
-  found by the next start and served as open (above), but not when the
-  process holding it is outside the `/proc` dcfs reads (an ancestor pid
-  namespace), nor when it is only a writable shared mapping whose
-  descriptor was closed. While the file is still open for writing,
+  run does not know. A file still open on a dead mount is kept uncached
+  by the next start (above), but not when it is only a writable shared
+  mapping whose descriptor was closed: the next start sees such a file
+  only if no sync point came between that close and the end of the run,
+  and a `SIGTERM` stop is itself one (row F3014). While the file is still
+  open for writing,
   attributes are current. Fixing this fully needs a kernel
   change (docs/design.md, "mmap after close"). Such a mapping can also
   write after a read-only remount of dcfs (see "Remounting").
@@ -2003,14 +2013,14 @@ recovery protocol, concurrency, and the test strategy.
   writes to the backing file directly and nothing waits. Closing it needs
   the kernel (an fsync of each file waits for its WRITEs:
   `fuse_sync_writes`); `formal/limitations/app_sync_queued_writes.cfg`.
-- **After a poisoned cache, a writer left on the dead mount is not taken
-  in.** When dcfs discards its cache after a failed fsync of the WAL (see
-  "What the log messages mean"), the record of its own mount, and of the
-  dead mounts it had taken in, goes aside with the database, so the next
-  start does not look for their writable opens: their writes (size, times,
+- **After a poisoned cache, a file left open on the dead mount is cached
+  again at once.** When dcfs discards its cache after a failed fsync of
+  the WAL (see "What the log messages mean"), the record of its own
+  mount's FUSE connection, and of the earlier ones it was still watching,
+  goes aside with the database, so the next start does not know the
+  files open through them: their writes (size, times,
   `security.capability`) can leave the new cache stale (row F1607).
-  Restart the programs that held files open for writing through the dead
-  mount.
+  Restart the programs that held files open through the dead mount.
 - **NFS handles do not survive deleting the cache database.** They fail
   with `ESTALE`, never by resolving to a different file. Handles do survive
   restarts of dcfs, and crashes, but a power loss can lose those of rows
@@ -2189,10 +2199,10 @@ recovery protocol, concurrency, and the test strategy.
   filesystem: it survives a restart of dcfs and is lost when the cache is
   wiped (the backing filesystem's older one comes back), and a directory's
   own `noatime` flag is not taken into account. After a power loss while a
-  file was open and had been read, dcfs may serve the access time from
-  before those reads until the file is next opened and closed (the open's
-  record of it may not have reached the cache's disk, as with the handles
-  recorded since the database's last durable commit). `st_blocks` can lag
+  file was open, the next start leaves its attributes unknown and reads
+  nothing; the first stat then shows what the backing filesystem kept,
+  which may be the access time from before the last reads (the backing
+  filesystem had not written theirs back). `st_blocks` can lag
   behind delayed allocation until the file's attributes are next refreshed
   (not while the file is open).
 - **Under atime or relatime, a read can spin the backing disk up later.**

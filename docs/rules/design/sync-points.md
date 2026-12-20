@@ -264,25 +264,27 @@ after its request's reply, and SQLite's checkpoint after a commit that
 stands, so those requests' replies are their own. The session loop serves
 nothing after that request (`SessionLoop::SetEndCheck`, main.cc), the
 stop's order runs (the FUSE connection aborted, then the session
-destroyed, whose `DESTROY` only joins the helper thread:
-`DirCacheFS::Discard`), with no clean shutdown, and the connection closes
-without SQLite's checkpoint on close. Then, with the instance lock still
-held, dcfs renames `dcfs.db`, `dcfs.db-wal` and `dcfs.db-shm` to
-`*.poisoned`, the database first, over an older set (russ: "Maybe rename
-it to a .poisoned file for forensics at a later time"), logs where they
-went, and ends with exit status 32: a failed `Status` returned up to and
-out of `main()` (russ, 2026-12-17: "because the runtime state of the
-program isn't corrupt (e.g. we're still the right user) we can do this by
-returning all the way up to and from main(). So no _Exit or exit() call.
-Only a chain of failed Status."). A failed rename is logged, and nothing
+destroyed, whose `DESTROY` records nothing: `fuse_ops.cc`'s `Destroy`
+returns at once on a storage failure), with no clean shutdown, and the
+connection closes without SQLite's checkpoint on close. Then, with the
+instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
+`dcfs.db-shm` to `*.poisoned`, the database first, over an older set
+(russ: "Maybe rename it to a .poisoned file for forensics at a later
+time"), logs where they went, and ends with exit status 32: a failed
+`Status` returned up to and out of `main()` (russ, 2026-12-17: "because
+the runtime state of the program isn't corrupt (e.g. we're still the
+right user) we can do this by returning all the way up to and from
+main(). So no _Exit or exit() call. Only a chain of failed Status."). A
+failed rename is logged, and nothing
 more is tried. There is no reinitialisation in the process: the kernel
 holds inode numbers that live in the database. The next start finds no
 database and makes a fresh one (the first mount's path), which syncs the
 backing before it caches anything, as every fresh database does: the
 dirty marks of the backing's changes went aside with the old one
 (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
-Writers the dead mount still holds are not taken in by that start (row
-F1607; README, "Limitations"). A power loss
+Files the dead mount still holds open are not kept unknown by that start,
+whose database has no `held_mounts` row (row F1607; README,
+"Limitations"). A power loss
 before the rename is an ordinary one: recovery stops at the gap, which
 lies after the last durable point that succeeded, and nothing after the
 failure was promised durable. `formal/durability.tla` models it
