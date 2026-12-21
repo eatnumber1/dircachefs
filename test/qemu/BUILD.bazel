@@ -8652,6 +8652,28 @@ qemu_cc_test(
     ],
 )
 
+# The dcfs mount carries the backing mount's nosuid, nodev and noexec
+# (russ, 2026-12-21), not libfuse's forced nosuid,nodev.
+qemu_cc_test(
+    name = "mount_flags_mirror_test",
+    size = "small",
+    srcs = ["guest/mount_flags_mirror_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Whether an ELF64 file has a PT_INTERP header (chrooted_daemon_test).
 cc_library(
     name = "elf_interpreter",

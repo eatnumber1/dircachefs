@@ -1535,6 +1535,24 @@ qemu_cc_test(
     ],
 )
 
+# The dcfs mount's nosuid, nodev and noexec, which are the backing mount's.
+cc_library(
+    name = "mount_flags",
+    hdrs = ["mount_flags.h"],
+    srcs = ["mount_flags.cc"],
+)
+
+cc_test(
+    name = "mount_flags_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mount_flags_test.cc"],
+    deps = [
+      ":mount_flags",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "mount_options",
     hdrs = ["mount_options.h"],

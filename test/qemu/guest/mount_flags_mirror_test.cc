@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The dcfs mount carries the backing mount's nosuid, nodev and noexec, set
+// when the backing mount has them and absent when it has not (russ,
+// 2026-12-21: "yes we should mirror the backing's no-suid no-dev and
+// no-exec"), not libfuse's forced nosuid,nodev. dcfs reads the flags from
+// its clone of the backing mount, which has the mount's flags at clone time
+// (kernel_facts_clone_test.cc, TheCloneHasTheSourcesMountFlagsAtCloneTime).
+// Observed in the mount table (proc_pid_mountinfo(5): the per-mount options
+// are the sixth field).
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/proc_file.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::UnorderedElementsAreArray;
+
+// guest/init made /mnt.
+constexpr std::string_view kMnt = "/mnt";
+
+// The fields of a mountinfo line (proc_pid_mountinfo(5)): the mount point is
+// the fifth, the per-mount options the sixth.
+constexpr size_t kMountPointField = 4;
+constexpr size_t kOptionsField = 5;
+
+// The nosuid, nodev and noexec among the per-mount options of the topmost
+// mount at `mountpoint`.
+absl::StatusOr<std::vector<std::string>> StrictFlagsOf(
+    std::string_view mountpoint) {
+  absl::StatusOr<std::string> table = ReadMountinfo();
+  if (!table.ok()) return table.status();
+  std::vector<std::string> flags;
+  bool found = false;
+  for (std::string_view line : absl::StrSplit(*table, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() <= kOptionsField ||
+        fields[kMountPointField] != mountpoint) {
+      continue;
+    }
+    found = true;  // The last such line is the topmost mount.
+    flags.clear();
+    for (std::string_view option : absl::StrSplit(fields[kOptionsField], ',')) {
+      if (option == "nosuid" || option == "nodev" || option == "noexec") {
+        flags.emplace_back(option);
+      }
+    }
+  }
+  if (!found) {
+    return absl::NotFoundError(absl::StrCat("no mount at ", mountpoint));
+  }
+  return flags;
+}
+
+// A backing mount (SOURCE bound onto itself) with `flags` (a MS_NOSUID, ...
+// mask), then a dcfs mount over it: the dcfs mount has the same three flags.
+void ExpectMirrored(std::string_view name, uint64_t flags,
+                    const std::vector<std::string> &expected) {
+  std::string src = absl::StrCat(TestTmp(), "/", name);
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(BackingMount(src.c_str(), src, nullptr, MS_BIND, nullptr),
+              IsOk());
+  ASSERT_THAT(BackingMount(nullptr, src, nullptr, MS_REMOUNT | MS_BIND | flags,
+                           nullptr),
+              IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                         DcfsMount::Start({.source = src,
+                                           .mountpoint = std::string(kMnt),
+                                           .cache_db = absl::StrCat(
+                                               TestTmp(), "/", name, ".db")}));
+    EXPECT_THAT(StrictFlagsOf(kMnt),
+                absl_testing::IsOkAndHolds(UnorderedElementsAreArray(expected)))
+        << name;
+    EXPECT_THAT(mount->Unmount(), IsOk());
+  }
+  EXPECT_THAT(BackingUmount2(src, 0), IsOk());
+}
+
+TEST(MountFlagsMirrorTest, ABackingWithNoneGivesNone) {
+  ExpectMirrored("plain", 0, {});
+}
+
+TEST(MountFlagsMirrorTest, ABackingWithAllThreeGivesAllThree) {
+  ExpectMirrored("strict", MS_NOSUID | MS_NODEV | MS_NOEXEC,
+                 {"nosuid", "nodev", "noexec"});
+}
+
+TEST(MountFlagsMirrorTest, AMixedBackingGivesTheSameMix) {
+  ExpectMirrored("mixed", MS_NODEV | MS_NOEXEC, {"nodev", "noexec"});
+  ExpectMirrored("suidonly", MS_NOSUID, {"nosuid"});
+}
+
+}  // namespace
+}  // namespace dcfs

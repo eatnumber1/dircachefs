@@ -159,6 +159,7 @@
 //test/qemu:remount_ro_durable_test_ext4_bin
 //test/qemu:remount_ro_durable_test_xfs_bin
 //test/qemu:mem_sampler_test_bin
+//test/qemu:mount_flags_mirror_test_bin
 //test/qemu:poison_cache_test_bin
 //test/qemu:kernel_cache_test_bin
 //test/qemu:fault_disk
