@@ -79,6 +79,13 @@ TEST(SplitHelperOptionsTest, AQuotedContextLosesItsQuotes) {
   EXPECT_THAT(
       SplitHelperOptions(Strings{R"(dcfs.context="")"}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("needs a label")));
+  // Only a pair of quotes around the whole value is dropped; a quote left
+  // inside is the label's, which ChooseContext refuses.
+  for (std::string_view odd : {R"("a)", R"(a")", R"(")"}) {
+    EXPECT_THAT(SplitHelperOptions(Strings{absl::StrCat("dcfs.context=", odd)}),
+                IsOkAndHolds(Field(&HelperOptions::context, Optional(Eq(odd)))))
+        << odd;
+  }
 }
 
 TEST(ParseHelperArgsTest, OptionsMayComeBeforeThePositionals) {

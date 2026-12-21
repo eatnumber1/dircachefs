@@ -126,16 +126,27 @@ TEST(ChooseContextTest, ABadLabelIsRefusedBeforeTheModulesAreRead) {
 
 TEST(ExplainContextFailureTest, TheKernelsRefusalNamesTheOption) {
   absl::Status kernel = absl::InvalidArgumentError("mount(2): EINVAL");
-  absl::Status unknown = ExplainContextFailure(kernel, SelinuxState::kUnknown);
+  absl::Status unknown = ExplainContextFailure(
+      kernel, ContextChoice{.option = "x", .state = SelinuxState::kUnknown});
   EXPECT_THAT(unknown, StatusIs(absl::StatusCode::kInvalidArgument,
                                 AllOf(HasSubstr("dcfs.context"),
                                       HasSubstr("mount(2): EINVAL"),
                                       HasSubstr("could not be confirmed"))));
-  absl::Status active = ExplainContextFailure(kernel, SelinuxState::kActive);
+  absl::Status active = ExplainContextFailure(
+      kernel, ContextChoice{.option = "x", .state = SelinuxState::kActive});
   EXPECT_THAT(active,
               StatusIs(absl::StatusCode::kInvalidArgument,
                        AllOf(HasSubstr("dcfs.context"),
                              Not(HasSubstr("could not be confirmed")))));
+}
+
+// A mount without dcfs.context fails as it is: nothing of the label.
+TEST(ExplainContextFailureTest, NoContextLeavesTheFailureAlone) {
+  absl::Status kernel = absl::InvalidArgumentError("mount(2): EINVAL");
+  absl::Status unchanged = ExplainContextFailure(kernel, std::nullopt);
+  EXPECT_THAT(unchanged, StatusIs(absl::StatusCode::kInvalidArgument,
+                                  AllOf(HasSubstr("mount(2): EINVAL"),
+                                        Not(HasSubstr("dcfs.context")))));
 }
 
 }  // namespace

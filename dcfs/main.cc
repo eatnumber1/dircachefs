@@ -362,8 +362,7 @@ struct MountChoice {
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags flags;
   // dcfs.context as libfuse is given it, and whether SELinux is active.
-  std::optional<std::string> context_option;
-  SelinuxState selinux = SelinuxState::kUnknown;
+  std::optional<ContextChoice> context;
 };
 
 // The mount's nosuid, nodev and noexec: the backing's (russ, 2026-12-21:
@@ -387,10 +386,7 @@ absl::StatusOr<MountChoice> ChooseMount(const FileDescriptor &source_fd,
   absl::StatusOr<std::optional<ContextChoice>> context = ChooseContext(
       options.context, [] { return ReadProcFile(kActiveSecurityModules); });
   if (!context.ok()) return MarkUsageError(context.status());
-  if (context->has_value()) {
-    choice.context_option = std::move((*context)->option);
-    choice.selinux = (*context)->state;
-  }
+  choice.context = *std::move(context);
   return choice;
 }
 
@@ -405,8 +401,7 @@ struct PreparedDaemon {
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
   // dcfs.context as libfuse is given it, and whether SELinux is active.
-  std::optional<std::string> context_option;
-  SelinuxState selinux = SelinuxState::kUnknown;
+  std::optional<ContextChoice> context;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
 };
@@ -534,8 +529,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                         .source_fd = std::move(source_fd),
                         .backing_stack_depth = backing_stack_depth,
                         .mount_flags = choice.flags,
-                        .context_option = std::move(choice.context_option),
-                        .selinux = choice.selinux,
+                        .context = std::move(choice.context),
                         .instance_lock = *std::move(instance_lock),
                         .sqlite_files = std::move(sqlite_files)};
 }
@@ -653,9 +647,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   HeldSourceMount held_source = std::move(prepared.held_source);
   FileDescriptor source_fd = std::move(prepared.source_fd);
   MountFlags mount_flags = prepared.mount_flags;
-  std::optional<std::string> prepared_context =
-      std::move(prepared.context_option);
-  SelinuxState selinux = prepared.selinux;
+  std::optional<ContextChoice> context = std::move(prepared.context);
   StackDepth backing_stack_depth = prepared.backing_stack_depth;
   InstanceLock instance_lock = std::move(prepared.instance_lock);
   // Outlives `db`, declared after it.
@@ -737,9 +729,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       "-o", absl::StrJoin(opts.mount_options, ","),
       "-o", fsname,
       "-o", "subtype=dcfs"};
-  if (prepared_context.has_value()) {
+  if (context.has_value()) {
     fuse_option_list.emplace_back("-o");
-    fuse_option_list.push_back(*prepared_context);
+    fuse_option_list.push_back(context->option);
   }
   if (options.read_only) {
     fuse_option_list.emplace_back("-o");
@@ -803,8 +795,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     fuse_session_destroy(session);
     absl::Status failed = InternalErrorBuilder()
                           << "fuse_session_mount(" << mountpoint << ") failed";
-    return prepared_context.has_value() ? ExplainContextFailure(failed, selinux)
-                                        : failed;
+    return ExplainContextFailure(failed, context);
   }
   // dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
   // leave a dead mount."): the administrator's umount ends a mount. Never

@@ -51,12 +51,13 @@ absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
     const std::optional<std::string> &label,
     absl::FunctionRef<absl::StatusOr<std::string>()> read_active_modules);
 
-// `mount_failure`, an error, as it is when it is the mount of a dcfs.context:
-// the kernel refused it (an unknown `context` is EINVAL where SELinux is not
-// active), so it names dcfs.context, and says that SELinux could not be
-// confirmed active when `state` is kUnknown.
+// `mount_failure`, an error from the mount, as it is for the choice `context`
+// (none: the mount had no dcfs.context, and the failure is as it is): the
+// kernel refused the mount (an unknown `context` is EINVAL where SELinux is
+// not active), so it names dcfs.context, and says that SELinux could not be
+// confirmed active when the state is kUnknown.
 absl::Status ExplainContextFailure(const absl::Status &mount_failure,
-                                   SelinuxState state);
+                                   const std::optional<ContextChoice> &context);
 
 }  // namespace dcfs
 
