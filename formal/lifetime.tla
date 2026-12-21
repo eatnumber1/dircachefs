@@ -551,7 +551,13 @@ Forget(i, n) ==
     /\ Freed(bState)
 
 \* FORGET_MULTI (DirCacheFS::ForgetMulti): f[i] lookups of each nodeid i in
-\* its domain (the kernel names each nodeid once), in one step.
+\* its domain, in one step. The kernel may name a nodeid twice in one batch
+\* (each forget it queues is its own entry of the FIFO fuse_dequeue_forget
+\* takes a batch from, fs/fuse/dev.c, Linux v7.3-rc7 and v6.12: a dentry
+\* revalidation's forget, fs/fuse/dir.c:fuse_dentry_revalidate, beside the
+\* inode's eviction's, fs/fuse/inode.c:fuse_evict_inode); dcfs takes such
+\* entries off one after the other, which is this step and a Forget of the
+\* nodeid, with no step of the kernel's between (row F3027).
 Counted(n) == IF BugForgetMultiCountsOne THEN 1 ELSE n
 ForgetMulti(f) ==
     /\ Up /\ \A i \in DOMAIN f : MayForget(i, f[i])
