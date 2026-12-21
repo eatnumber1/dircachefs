@@ -313,8 +313,8 @@ struct GetattrRequest {
 };
 // The attributes a SETATTR changes: the kernel's FATTR_* bits that libfuse
 // passes on (lib/fuse_lowlevel.c:_do_setattr, libfuse 3.18.2), and one flag
-// for the bits it passes on that name none of them. FATTR_FH is
-// SetattrRequest::fh, and FATTR_LOCKOWNER is dropped, as libfuse drops it.
+// for any other bit. FATTR_FH is SetattrRequest::fh, and FATTR_LOCKOWNER is
+// dropped, as libfuse drops it.
 struct AttrChanges {
   bool mode = false;
   bool uid = false;
@@ -326,10 +326,12 @@ struct AttrChanges {
   bool mtime_now = false;
   bool ctime = false;
   bool kill_suidgid = false;
-  // A valid bit set that none of the above names, which libfuse passes on
-  // too (FUSE_SET_ATTR_KILL_SGID, bit 12; the kernel sends no such bit). It
-  // changes nothing dcfs makes, yet the request is not one that sets nothing:
-  // no chown(-1, -1) runs for it (dcfs::SetsNothing).
+  // A valid bit set that none of the above names, nor FATTR_FH or
+  // FATTR_LOCKOWNER: libfuse's FUSE_SET_ATTR_KILL_SGID (bit 12), which it
+  // passes on, and any bit above FATTR_KILL_SUIDGID (bit 11), which it masks
+  // off; no kernel sends one today (include/uapi/linux/fuse.h, Linux
+  // v7.3-rc7). It changes nothing dcfs makes, yet the request is not one
+  // that sets nothing: no chown(-1, -1) runs for it (dcfs::SetsNothing).
   bool unnamed_bits = false;
 };
 struct SetattrRequest {
@@ -535,13 +537,12 @@ enum class SessionState { kAwaitingInit, kInitialized };
 
 // Decodes one message as /dev/fuse delivers it: fuse_in_header, the opcode
 // header, the payload, consecutive. The result points into `message`.
-// Refused with EIO (ProducedErrnoToStatus): a message shorter than its
-// header or whose header's len is not its size, a nonzero total_extlen (dcfs
-// grants no extension), an opcode header shorter or longer than its struct,
-// a name without its NUL, trailing bytes after the last name, a WRITE or
-// IOCTL whose size is not its payload's, a SETXATTR whose value size is not
-// the rest, a BATCH_FORGET whose count is not its array's, and an opcode
-// `state` does not allow.
+// Refused with EIO (ProducedErrnoToStatus): a header's len not the size, a
+// nonzero total_extlen (dcfs grants none), an opcode header cut short or,
+// before a name or data, grown (with nothing after it, growth is a later
+// kernel's, read by its prefix), a name without its NUL, bytes after the
+// last name, a WRITE, IOCTL, SETXATTR or BATCH_FORGET whose sizes disagree
+// with its payload, and an opcode `state` does not allow.
 absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
     std::span<const char> message, SessionState state);
 

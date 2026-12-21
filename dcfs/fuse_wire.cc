@@ -183,6 +183,19 @@ class ArgReader {
     return Prefix<T>(sizeof(T));
   }
 
+  // The opcode header `T` of a request that has nothing after it, whole,
+  // and whatever follows it ignored: a later kernel's growth of `T` at its
+  // end, which the kernel sends to a daemon of any minor where nothing
+  // follows the struct (fuse_read_in grew at 7.9 with no
+  // FUSE_COMPAT_*_IN_SIZE: include/uapi/linux/fuse.h, Linux v7.3-rc7), and
+  // whose prefix libfuse 3.18.2 reads.
+  template <typename T>
+  absl::StatusOr<T> LastStruct() {
+    ASSIGN_OR_RETURN(T value, Struct<T>());
+    rest_ = {};
+    return value;
+  }
+
   // The first `size` bytes of `T` (an opcode header the kernel sends cut
   // short), the rest of it zero.
   template <typename T>
@@ -243,6 +256,16 @@ absl::StatusOr<RequestBody> Ended(const ArgReader &reader, T value) {
   return RequestBody(std::move(value));
 }
 
+// The FATTR_* bits AttrChanges names one by one.
+constexpr uint32_t kNamedAttrBits = FATTR_MODE | FATTR_UID | FATTR_GID |
+                                    FATTR_SIZE | FATTR_ATIME | FATTR_MTIME |
+                                    FATTR_ATIME_NOW | FATTR_MTIME_NOW |
+                                    FATTR_CTIME | FATTR_KILL_SUIDGID;
+// The valid bits that are no change: FATTR_FH is SetattrRequest::fh, and
+// FATTR_LOCKOWNER is dropped, as libfuse drops it
+// (lib/fuse_lowlevel.c:_do_setattr, libfuse 3.18.2).
+constexpr uint32_t kNoChangeAttrBits = FATTR_FH | FATTR_LOCKOWNER;
+
 AttrChanges ToAttrChanges(uint32_t valid) {
   return {.mode = (valid & FATTR_MODE) != 0,
           .uid = (valid & FATTR_UID) != 0,
@@ -253,7 +276,8 @@ AttrChanges ToAttrChanges(uint32_t valid) {
           .atime_now = (valid & FATTR_ATIME_NOW) != 0,
           .mtime_now = (valid & FATTR_MTIME_NOW) != 0,
           .ctime = (valid & FATTR_CTIME) != 0,
-          .kill_suidgid = (valid & FATTR_KILL_SUIDGID) != 0};
+          .kill_suidgid = (valid & FATTR_KILL_SUIDGID) != 0,
+          .unnamed_bits = (valid & ~(kNamedAttrBits | kNoChangeAttrBits)) != 0};
 }
 
 // INIT comes before any version is agreed, so a kernel newer than the
@@ -292,7 +316,7 @@ absl::StatusOr<RequestBody> DecodeBatchForget(ArgReader &reader,
 }
 
 absl::StatusOr<RequestBody> DecodeSetattr(ArgReader &reader) {
-  ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_setattr_in>());
+  ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_setattr_in>());
   SetattrRequest request = {.changes = ToAttrChanges(in.valid),
                             .mode = in.mode,
                             .uid = in.uid,
@@ -305,7 +329,7 @@ absl::StatusOr<RequestBody> DecodeSetattr(ArgReader &reader) {
                             .ctime = in.ctime,
                             .ctimensec = in.ctimensec};
   if ((in.valid & FATTR_FH) != 0) request.fh = in.fh;
-  return Ended(reader, request);
+  return RequestBody(request);
 }
 
 absl::StatusOr<RequestBody> DecodeTmpfile(ArgReader &reader) {
@@ -330,31 +354,28 @@ absl::StatusOr<RequestBody> DecodeRename(ArgReader &reader, uint64_t newdir,
 }
 
 absl::StatusOr<RequestBody> DecodeRelease(ArgReader &reader) {
-  ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_release_in>());
-  return Ended(
-      reader,
-      ReleaseRequest{
-          .fh = in.fh,
-          .flags = in.flags,
-          .flush = (in.release_flags & FUSE_RELEASE_FLUSH) != 0,
-          .flock_unlock = (in.release_flags & FUSE_RELEASE_FLOCK_UNLOCK) != 0,
-          .lock_owner = in.lock_owner});
+  ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_release_in>());
+  return RequestBody(ReleaseRequest{
+      .fh = in.fh,
+      .flags = in.flags,
+      .flush = (in.release_flags & FUSE_RELEASE_FLUSH) != 0,
+      .flock_unlock = (in.release_flags & FUSE_RELEASE_FLOCK_UNLOCK) != 0,
+      .lock_owner = in.lock_owner});
 }
 
 absl::StatusOr<RequestBody> DecodeCopyFileRange(ArgReader &reader,
                                                 CopyWidth width) {
-  ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_copy_file_range_in>());
+  ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_copy_file_range_in>());
   bool wide = width == CopyWidth::kWide;
-  return Ended(reader,
-               CopyFileRangeRequest{
-                   .fh_in = in.fh_in,
-                   .off_in = static_cast<int64_t>(in.off_in),
-                   .nodeid_out = in.nodeid_out,
-                   .fh_out = in.fh_out,
-                   .off_out = static_cast<int64_t>(in.off_out),
-                   .length = wide ? in.len : std::min(in.len, kNarrowCopyLimit),
-                   .flags = in.flags,
-                   .width = width});
+  return RequestBody(CopyFileRangeRequest{
+      .fh_in = in.fh_in,
+      .off_in = static_cast<int64_t>(in.off_in),
+      .nodeid_out = in.nodeid_out,
+      .fh_out = in.fh_out,
+      .off_out = static_cast<int64_t>(in.off_out),
+      .length = wide ? in.len : std::min(in.len, kNarrowCopyLimit),
+      .flags = in.flags,
+      .width = width});
 }
 
 absl::StatusOr<RequestBody> DecodeSetxattr(ArgReader &reader) {
@@ -390,38 +411,41 @@ absl::StatusOr<RequestBody> DecodeIoctl(ArgReader &reader) {
 
 // One opcode's arguments, as fs/fuse of Linux v7.3-rc7 and v6.12 sends
 // them: the opcode header (none for the opcodes that take a name or
-// nothing), then the names, each with its NUL, or the data.
+// nothing), then the names, each with its NUL, or the data. What follows
+// the last argument of a request that ends with its opcode header, or has
+// no arguments, is a later kernel's growth of it and ignored
+// (ArgReader::LastStruct); after a name or data, bytes are refused.
 absl::StatusOr<RequestBody> DecodeBody(ArgReader &reader, uint32_t opcode) {
   switch (opcode) {
     case FUSE_INIT:
       return DecodeInit(reader);
     case FUSE_DESTROY:
-      return Ended(reader, DestroyRequest{});
+      return RequestBody(DestroyRequest{});
     case FUSE_FORGET: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_forget_in>());
-      return Ended(reader, ForgetRequest{.nlookup = in.nlookup});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_forget_in>());
+      return RequestBody(ForgetRequest{.nlookup = in.nlookup});
     }
     case FUSE_BATCH_FORGET:
       return DecodeBatchForget(reader, opcode);
     case FUSE_INTERRUPT: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_interrupt_in>());
-      return Ended(reader, InterruptRequest{.target = in.unique});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_interrupt_in>());
+      return RequestBody(InterruptRequest{.target = in.unique});
     }
     case FUSE_GETATTR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_getattr_in>());
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_getattr_in>());
       GetattrRequest request;
       if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) request.fh = in.fh;
-      return Ended(reader, request);
+      return RequestBody(request);
     }
     case FUSE_SETATTR:
       return DecodeSetattr(reader);
     case FUSE_READLINK:
-      return Ended(reader, ReadlinkRequest{});
+      return RequestBody(ReadlinkRequest{});
     case FUSE_STATFS:
-      return Ended(reader, StatfsRequest{});
+      return RequestBody(StatfsRequest{});
     case FUSE_ACCESS: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_access_in>());
-      return Ended(reader, AccessRequest{.mask = in.mask});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_access_in>());
+      return RequestBody(AccessRequest{.mask = in.mask});
     }
     case FUSE_LOOKUP: {
       ASSIGN_OR_RETURN(std::string_view name, reader.Name());
@@ -480,74 +504,69 @@ absl::StatusOr<RequestBody> DecodeBody(ArgReader &reader, uint32_t opcode) {
     case FUSE_TMPFILE:
       return DecodeTmpfile(reader);
     case FUSE_OPEN: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_open_in>());
-      return Ended(reader, OpenRequest{.flags = in.flags});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_open_in>());
+      return RequestBody(OpenRequest{.flags = in.flags});
     }
     case FUSE_OPENDIR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_open_in>());
-      return Ended(reader, OpendirRequest{.flags = in.flags});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_open_in>());
+      return RequestBody(OpendirRequest{.flags = in.flags});
     }
     case FUSE_READ: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_read_in>());
-      return Ended(reader, ReadRequest{.fh = in.fh,
-                                       .offset = in.offset,
-                                       .size = in.size,
-                                       .flags = in.flags});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_read_in>());
+      return RequestBody(ReadRequest{.fh = in.fh,
+                                     .offset = in.offset,
+                                     .size = in.size,
+                                     .flags = in.flags});
     }
     case FUSE_READDIR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_read_in>());
-      return Ended(
-          reader,
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_read_in>());
+      return RequestBody(
           ReaddirRequest{.fh = in.fh, .offset = in.offset, .size = in.size});
     }
     case FUSE_READDIRPLUS: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_read_in>());
-      return Ended(reader,
-                   ReaddirplusRequest{
-                       .fh = in.fh, .offset = in.offset, .size = in.size});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_read_in>());
+      return RequestBody(ReaddirplusRequest{
+          .fh = in.fh, .offset = in.offset, .size = in.size});
     }
     case FUSE_WRITE:
       return DecodeWrite(reader);
     case FUSE_RELEASE:
       return DecodeRelease(reader);
     case FUSE_RELEASEDIR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_release_in>());
-      return Ended(reader, ReleasedirRequest{.fh = in.fh, .flags = in.flags});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_release_in>());
+      return RequestBody(ReleasedirRequest{.fh = in.fh, .flags = in.flags});
     }
     case FUSE_FSYNC: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_fsync_in>());
-      return Ended(reader,
-                   FsyncRequest{.fh = in.fh,
-                                .datasync = (in.fsync_flags &
-                                             FUSE_FSYNC_FDATASYNC) != 0});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_fsync_in>());
+      return RequestBody(FsyncRequest{
+          .fh = in.fh,
+          .datasync = (in.fsync_flags & FUSE_FSYNC_FDATASYNC) != 0});
     }
     case FUSE_FSYNCDIR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_fsync_in>());
-      return Ended(reader,
-                   FsyncdirRequest{.fh = in.fh,
-                                   .datasync = (in.fsync_flags &
-                                                FUSE_FSYNC_FDATASYNC) != 0});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_fsync_in>());
+      return RequestBody(FsyncdirRequest{
+          .fh = in.fh,
+          .datasync = (in.fsync_flags & FUSE_FSYNC_FDATASYNC) != 0});
     }
     case FUSE_FLUSH: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_flush_in>());
-      return Ended(reader,
-                   FlushRequest{.fh = in.fh, .lock_owner = in.lock_owner});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_flush_in>());
+      return RequestBody(
+          FlushRequest{.fh = in.fh, .lock_owner = in.lock_owner});
     }
     case FUSE_IOCTL:
       return DecodeIoctl(reader);
     case FUSE_FALLOCATE: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_fallocate_in>());
-      return Ended(reader, FallocateRequest{.fh = in.fh,
-                                            .offset = in.offset,
-                                            .length = in.length,
-                                            .mode = in.mode});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_fallocate_in>());
+      return RequestBody(FallocateRequest{.fh = in.fh,
+                                          .offset = in.offset,
+                                          .length = in.length,
+                                          .mode = in.mode});
     }
     case FUSE_LSEEK: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_lseek_in>());
-      return Ended(reader,
-                   LseekRequest{.fh = in.fh,
-                                .offset = static_cast<int64_t>(in.offset),
-                                .whence = in.whence});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_lseek_in>());
+      return RequestBody(LseekRequest{.fh = in.fh,
+                                      .offset = static_cast<int64_t>(in.offset),
+                                      .whence = in.whence});
     }
     case FUSE_COPY_FILE_RANGE:
       return DecodeCopyFileRange(reader, CopyWidth::kNarrow);
@@ -561,8 +580,8 @@ absl::StatusOr<RequestBody> DecodeBody(ArgReader &reader, uint32_t opcode) {
       return Ended(reader, GetxattrRequest{.name = name, .size = in.size});
     }
     case FUSE_LISTXATTR: {
-      ASSIGN_OR_RETURN(auto in, reader.Struct<fuse_getxattr_in>());
-      return Ended(reader, ListxattrRequest{.size = in.size});
+      ASSIGN_OR_RETURN(auto in, reader.LastStruct<fuse_getxattr_in>());
+      return RequestBody(ListxattrRequest{.size = in.size});
     }
     case FUSE_REMOVEXATTR: {
       ASSIGN_OR_RETURN(std::string_view name, reader.Name());
