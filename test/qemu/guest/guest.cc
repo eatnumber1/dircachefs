@@ -239,6 +239,9 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   for (const std::string &flag : spec.flags) {
     absl::StrAppend(&options, ",dcfs.", flag);
   }
+  for (const std::string &flag : spec.generic_flags) {
+    absl::StrAppend(&options, ",", flag);
+  }
   std::vector<std::string> argv = spec.run_under;
   if (argv.empty()) argv.emplace_back("mount.dcfs");
   argv.emplace_back("-o");

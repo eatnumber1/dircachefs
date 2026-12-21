@@ -23,6 +23,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -138,6 +139,64 @@ TEST(SplitHelperOptionsTest, RemountRoAndDcfsRoBothSetReadOnly) {
       SplitHelperOptions(Strings{"remount", "dcfs.ro"}),
       IsOkAndHolds(AllOf(Field(&HelperOptions::read_only, true),
                          Field(&HelperOptions::native_options, IsEmpty()))));
+}
+
+// russ, 2026-12-21: "the mount helper may apply mount's generic flags to
+// make our mount stricter, yes." A first mount takes nosuid, nodev and
+// noexec, and suid, dev and exec, as requests (the last of each wins, as
+// libmount's and the kernel's order does); they are no option of an
+// underlying mount to refuse.
+TEST(SplitHelperOptionsTest, TheGenericFlagsAreRequests) {
+  absl::StatusOr<HelperOptions> split = SplitHelperOptions(
+      Strings{"nosuid", "dev", "noexec", "dcfs.cache_db=/c.db"});
+  ASSERT_THAT(split, absl_testing::IsOk());
+  EXPECT_EQ(split->mount_flags.nosuid, FlagRequest::kStricter);
+  EXPECT_EQ(split->mount_flags.nodev, FlagRequest::kLooser);
+  EXPECT_EQ(split->mount_flags.noexec, FlagRequest::kStricter);
+  EXPECT_THAT(split->native_options, IsEmpty());
+
+  absl::StatusOr<HelperOptions> last =
+      SplitHelperOptions(Strings{"nosuid", "suid", "exec", "noexec"});
+  ASSERT_THAT(last, absl_testing::IsOk());
+  EXPECT_EQ(last->mount_flags.nosuid, FlagRequest::kLooser);
+  EXPECT_EQ(last->mount_flags.nodev, FlagRequest::kUnasked);
+  EXPECT_EQ(last->mount_flags.noexec, FlagRequest::kStricter);
+}
+
+// What libmount adds for `user` is stricter flags, which are requests too.
+TEST(SplitHelperOptionsTest, WhatLibmountAddsForUserIsStricter) {
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{"rw", "user", "noexec", "nosuid", "nodev"});
+  ASSERT_THAT(split, absl_testing::IsOk());
+  EXPECT_EQ(split->mount_flags.nosuid, FlagRequest::kStricter);
+  EXPECT_EQ(split->mount_flags.nodev, FlagRequest::kStricter);
+  EXPECT_EQ(split->mount_flags.noexec, FlagRequest::kStricter);
+}
+
+// A remount changes only dcfs.ro: the flags, like every option of the
+// underlying mount, are ignored with the warning.
+TEST(SplitHelperOptionsTest, ARemountIgnoresTheGenericFlags) {
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{"remount", "nosuid", "exec"});
+  ASSERT_THAT(split, absl_testing::IsOk());
+  EXPECT_THAT(split->native_options, ElementsAre("nosuid", "exec"));
+  EXPECT_EQ(split->mount_flags.nosuid, FlagRequest::kUnasked);
+  EXPECT_EQ(split->mount_flags.noexec, FlagRequest::kUnasked);
+}
+
+// `ro` of a first mount is dcfs.ro: the same MS_RDONLY, in the stricter
+// direction, and the other of the two cannot loosen it.
+TEST(SplitHelperOptionsTest, RoOfAFirstMountIsDcfsRo) {
+  EXPECT_THAT(
+      SplitHelperOptions(Strings{"ro"}),
+      IsOkAndHolds(AllOf(Field(&HelperOptions::read_only, true),
+                         Field(&HelperOptions::native_options, IsEmpty()))));
+  EXPECT_THAT(SplitHelperOptions(Strings{"ro", "dcfs.ro=false"}),
+              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro", "rw"}),
+              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
+  EXPECT_THAT(SplitHelperOptions(Strings{"rw"}),
+              IsOkAndHolds(Field(&HelperOptions::read_only, false)));
 }
 
 TEST(SplitHelperOptionsTest, UnknownDcfsOptionNamesItself) {
@@ -277,9 +336,9 @@ TEST(SplitHelperOptionsTest, CacheDirIsNotYetSupported) {
 // own, and a remount cannot change it: say so rather than drop `ro` and mount
 // read-write.
 TEST(SplitHelperOptionsTest, BindRefusesNativeOptionsNamingThem) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"ro", "noatime"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"vers=4.2", "noatime"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       AllOf(HasSubstr("ro"), HasSubstr("noatime"),
+                       AllOf(HasSubstr("vers=4.2"), HasSubstr("noatime"),
                              HasSubstr("dcfs does not make"))));
   EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro"}),
               IsOkAndHolds(Field(&HelperOptions::read_only, true)));
@@ -300,8 +359,8 @@ TEST(SplitHelperOptionsTest, BindAcceptsWhatLibmountAdds) {
 TEST(SplitHelperOptionsTest, BindStillRefusesOthersByName) {
   EXPECT_THAT(SplitHelperOptions(Strings{"rw", "ro", "nofail", "noatime"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       AllOf(HasSubstr("ro, noatime"), Not(HasSubstr("nofail")),
-                             Not(HasSubstr("rw")))));
+                       AllOf(HasSubstr("noatime"), Not(HasSubstr("nofail")),
+                             Not(HasSubstr("rw")), Not(HasSubstr("ro,")))));
 }
 
 // libmount merges fstab's options into a remount, so a native option there

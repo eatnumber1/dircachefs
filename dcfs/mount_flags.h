@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "absl/status/statusor.h"
+
 namespace dcfs {
 
 // The per-mount flags the dcfs mount takes from the backing mount (russ,
@@ -20,9 +22,31 @@ struct MountFlags {
   bool noexec = false;
 };
 
+// What the administrator asked of one flag, as the mount helper reads
+// mount(8)'s options: `nosuid` is stricter than the backing may be, `suid`
+// looser.
+enum class FlagRequest { kUnasked, kStricter, kLooser };
+
+struct MountFlagRequest {
+  FlagRequest nosuid = FlagRequest::kUnasked;
+  FlagRequest nodev = FlagRequest::kUnasked;
+  FlagRequest noexec = FlagRequest::kUnasked;
+};
+
 // The flags of a mount from its statvfs(3) f_flag (ST_NOSUID, ST_NODEV,
 // ST_NOEXEC).
 MountFlags MountFlagsOf(const struct statvfs &vfs);
+
+// The flags the dcfs mount gets when the backing mount has `backing` and the
+// administrator asked `request` (russ, 2026-12-21: "the mount helper may
+// apply mount's generic flags to make our mount stricter, yes."): each flag
+// is set if the backing has it or the administrator asked for it, so the
+// mount is never looser than the backing. A request for the looser one
+// (suid, dev or exec) where the backing has the flag is an InvalidArgument
+// that names it: libmount adds none of those on its own
+// (mount_dcfs_systemd.sh pins it), so it was typed.
+absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
+                                        const MountFlagRequest &request);
 
 // The arguments that give libfuse's mount exactly `flags`: for each of the
 // three, the no- spelling when set and the plain one (suid, dev, exec) when

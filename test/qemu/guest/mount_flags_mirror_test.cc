@@ -69,23 +69,31 @@ absl::StatusOr<std::vector<std::string>> StrictFlagsOf(
   return flags;
 }
 
-// A backing mount (SOURCE bound onto itself) with `flags` (a MS_NOSUID, ...
-// mask), then a dcfs mount over it: the dcfs mount has the same three flags.
-void ExpectMirrored(std::string_view name, uint64_t flags,
-                    const std::vector<std::string> &expected) {
-  std::string src = absl::StrCat(TestTmp(), "/", name);
+// SOURCE bound onto itself with `flags` (a MS_NOSUID, ... mask): a backing
+// mount of its own, which dcfs's clone shows.
+void BindBackingWith(const std::string &src, uint64_t flags) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(BackingMount(src.c_str(), src, nullptr, MS_BIND, nullptr),
               IsOk());
   ASSERT_THAT(BackingMount(nullptr, src, nullptr, MS_REMOUNT | MS_BIND | flags,
                            nullptr),
               IsOk());
+}
+
+// A backing mount with `flags`, then a dcfs mount over it that mount(8)'s
+// `generic_flags` ask more of: the dcfs mount has `expected`.
+void ExpectMirrored(std::string_view name, uint64_t flags,
+                    const std::vector<std::string> &generic_flags,
+                    const std::vector<std::string> &expected) {
+  std::string src = absl::StrCat(TestTmp(), "/", name);
+  BindBackingWith(src, flags);
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                         DcfsMount::Start({.source = src,
-                                           .mountpoint = std::string(kMnt),
-                                           .cache_db = absl::StrCat(
-                                               TestTmp(), "/", name, ".db")}));
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DcfsMount> mount,
+        DcfsMount::Start({.source = src,
+                          .mountpoint = std::string(kMnt),
+                          .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+                          .generic_flags = generic_flags}));
     EXPECT_THAT(StrictFlagsOf(kMnt),
                 absl_testing::IsOkAndHolds(UnorderedElementsAreArray(expected)))
         << name;
@@ -95,17 +103,46 @@ void ExpectMirrored(std::string_view name, uint64_t flags,
 }
 
 TEST(MountFlagsMirrorTest, ABackingWithNoneGivesNone) {
-  ExpectMirrored("plain", 0, {});
+  ExpectMirrored("plain", 0, {}, {});
 }
 
 TEST(MountFlagsMirrorTest, ABackingWithAllThreeGivesAllThree) {
-  ExpectMirrored("strict", MS_NOSUID | MS_NODEV | MS_NOEXEC,
+  ExpectMirrored("strict", MS_NOSUID | MS_NODEV | MS_NOEXEC, {},
                  {"nosuid", "nodev", "noexec"});
 }
 
 TEST(MountFlagsMirrorTest, AMixedBackingGivesTheSameMix) {
-  ExpectMirrored("mixed", MS_NODEV | MS_NOEXEC, {"nodev", "noexec"});
-  ExpectMirrored("suidonly", MS_NOSUID, {"nosuid"});
+  ExpectMirrored("mixed", MS_NODEV | MS_NOEXEC, {}, {"nodev", "noexec"});
+  ExpectMirrored("suidonly", MS_NOSUID, {}, {"nosuid"});
+}
+
+// russ, 2026-12-21: "the mount helper may apply mount's generic flags to
+// make our mount stricter, yes." A permissive backing, a stricter request:
+// the dcfs mount has the request's flags, and the backing's where it is
+// stricter than the request.
+TEST(MountFlagsMirrorTest, AStricterRequestOnAPermissiveBacking) {
+  ExpectMirrored("ask", 0, {"nosuid", "noexec"}, {"nosuid", "noexec"});
+  ExpectMirrored("askmore", MS_NODEV, {"nosuid", "noexec"},
+                 {"nosuid", "nodev", "noexec"});
+}
+
+// A request for suid, dev or exec cannot loosen the backing's: where the
+// backing has the flag, the helper refuses it by name and mounts nothing;
+// where it has not, the request is the backing's own.
+TEST(MountFlagsMirrorTest, ALooserRequestIsRefusedByName) {
+  std::string src = absl::StrCat(TestTmp(), "/loose");
+  BindBackingWith(src, MS_NOSUID);
+  absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
+      DcfsMount::Start({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/loose.db"),
+                        .generic_flags = {"suid"}});
+  EXPECT_THAT(mount, absl_testing::StatusIs(
+                         testing::_, testing::HasSubstr("suid is refused")));
+  EXPECT_THAT(StrictFlagsOf(kMnt),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(BackingUmount2(src, 0), IsOk());
+  ExpectMirrored("looseok", 0, {"suid", "dev", "exec"}, {});
 }
 
 }  // namespace

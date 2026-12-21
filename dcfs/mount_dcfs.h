@@ -19,6 +19,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/mount_flags.h"
 
 namespace dcfs {
 
@@ -130,6 +131,11 @@ struct HelperOptions {
   // dcfs.ro, or in a remount the last of ro and rw: the dcfs mount, not the
   // backing one.
   bool read_only = false;
+  // nosuid, nodev, noexec and their opposites, the last of each: what
+  // mount(8)'s generic flags ask of the dcfs mount (a first mount only; a
+  // remount ignores them, as it ignores every option of the underlying
+  // mount).
+  MountFlagRequest mount_flags;
   bool foreground = false;  // dcfs.foreground
   bool remount = false;     // the remount option: only the dcfs mount changes
   // dcfs.cache_db (step 15.3 derives a default from the instance identity).

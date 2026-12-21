@@ -1541,6 +1541,11 @@ cc_library(
     name = "mount_flags",
     hdrs = ["mount_flags.h"],
     srcs = ["mount_flags.cc"],
+    deps = [
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
 )
 
 cc_test(
@@ -1550,6 +1555,8 @@ cc_test(
     srcs = ["mount_flags_test.cc"],
     deps = [
       ":mount_flags",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
     ],
 )
@@ -1577,6 +1584,7 @@ cc_library(
     hdrs = ["mount_dcfs.h"],
     deps = [
       ":exit_status",
+      ":mount_flags",
       ":mounts_below",
       ":status",
       "@absl//absl/algorithm:container",
@@ -1996,6 +2004,7 @@ qemu_cc_test(
     srcs = ["mount_dcfs_test.cc"],
     deps = [
       ":mount_dcfs",
+      ":mount_flags",
       ":status",
       "@absl//absl/flags:commandlineflag",
       "@absl//absl/flags:reflection",

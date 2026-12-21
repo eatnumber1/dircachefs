@@ -419,8 +419,8 @@ fi
 
 # --- native options are refused (decision 6) ----------------------------
 
-wrapper -o "ro,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
-if [ "$WRC" -eq 1 ] && grep -q 'ro' "$OUT" && nothing_left "$MNT"; then
+wrapper -o "noatime,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
+if [ "$WRC" -eq 1 ] && grep -q 'noatime' "$OUT" && nothing_left "$MNT"; then
 	pass bind-refuses-native-options
 else
 	fail bind-refuses-native-options "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
