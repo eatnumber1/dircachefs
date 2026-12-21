@@ -149,11 +149,16 @@ cc_library(
 # What the lifetime table may depend on, besides Abseil: nothing that makes
 # a system call, opens a database or reads a clock (lifetime_table.h's
 # promise). //tools:lifetime_table_deps_test holds it to
-# lifetime_table_deps.txt.
+# lifetime_table_deps.txt. Only Abseil and what Abseil itself depends on
+# are left out, by the canonical name the query prints (@@abseil-cpp+):
+# any other repository (@sqlite, @libfuse) shows as its own labels. If
+# that name changes, Abseil's labels show and the test fails: it never
+# passes quietly.
 genquery(
     name = "lifetime_table_deps",
-    expression = "kind(rule, deps(//dcfs:lifetime_table)) except " +
-                 "kind(rule, filter('^@', deps(//dcfs:lifetime_table)))",
+    expression = "let all = deps(//dcfs:lifetime_table) in " +
+                 "kind(rule, $all except " +
+                 "deps(filter('^@@abseil-cpp[+]//', $all)))",
     opts = [
         "--output=label",
         "--noimplicit_deps",

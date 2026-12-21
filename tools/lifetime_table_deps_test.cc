@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lifetime table's dependencies (//dcfs:lifetime_table_deps, a genquery
-// of every rule of this repository it depends on, $LIFETIME_TABLE_DEPS)
+// of every rule it depends on but Abseil's, $LIFETIME_TABLE_DEPS)
 // against dcfs/lifetime_table_deps.txt ($LIFETIME_TABLE_GOLDEN):
 // dcfs/lifetime_table.h promises no system call, no database and no clock,
 // and a new dependency is how one would arrive.

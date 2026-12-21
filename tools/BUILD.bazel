@@ -671,8 +671,8 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# //dcfs:lifetime_table_deps (the rules of this repository the lifetime
-# table depends on) against dcfs/lifetime_table_deps.txt: the table makes no
+# //dcfs:lifetime_table_deps (the rules the lifetime table depends on,
+# Abseil's left out) against dcfs/lifetime_table_deps.txt: the table makes no
 # system call, opens no database and reads no clock.
 cc_test(
     name = "lifetime_table_deps_test",
