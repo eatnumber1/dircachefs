@@ -19,7 +19,7 @@
 // the nearest edge not yet taken until none is reachable.
 //
 // What validating the log against formal/LifetimeTrace.tla (//formal:
-// life_walk_test) then proves: every step the table takes from every state
+// life_walk_*_test) then proves: every step the table takes from every state
 // it reaches here is a step of lifetime.tla's per-nodeid operators (the ones
 // its actions apply), for what the table projects (lk, rec, wr: Of), so the
 // model's invariants hold of the table's choices within the bounds. With the
@@ -93,7 +93,7 @@ struct LifetimeWalk {
 // checks.
 absl::StatusOr<LifetimeWalk> WalkLifetimes(const LifetimeWalkOptions &options);
 
-// The walks //formal:life_walk_test validates, in its log's order: a cap of
+// The walks //formal:life_walk_*_test validate, in their log's order: a cap of
 // one held descriptor (the hold opened or failed) from nodeid 2, then a cap
 // of none (every hold at the cap) from the next nodeid. Both caps, because
 // the model leaves the hold free (a release's heldOk) and the table decides

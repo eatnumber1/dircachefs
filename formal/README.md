@@ -3724,6 +3724,39 @@ than the last process's of that database, kept in the guest's /tmp), and a
 second begin of a trace within one run fails the run: the recorder begins
 each trace once per process.
 
+### The lifetime table's walk
+
+`dcfs/lifetime_table.h` decides what DirCacheFS keeps for each nodeid
+(lookups, written files and their held descriptors, removed records) with no
+I/O: each input returns the effects the shell must carry out (row F2004,
+slice 1; DirCacheFS does not use it yet). `dcfs/testonly/lifetime_walk.h`
+drives one nodeid's table through every state it reaches with two lookups
+and two opens, inside a fake of the kernel, the database and the backing
+filesystem that offers each request only where `LifetimeTrace.tla`'s step
+for it is enabled and answers each hold both ways, at a cap of one held
+descriptor and of none; a covering walk takes every edge once and writes the
+recorder's lines (`dcfs/testonly/life_lines.h`). Run of 2026-12-21: 105
+states and 714 edges at cap 1, 83 and 536 at cap 0; 356 traces, 3,660
+events, all valid, in `//formal:life_walk_{0..7}_test` (34 to 50 s each,
+nearly all of it one JVM start per trace). The variants whose bug is a
+decision of the table's must reject it, each at a named event:
+`life_walk_drops_held_test`, `life_walk_drops_rec_test`,
+`life_walk_counted_as_one_test`, `life_walk_relink_untracked_test`.
+
+What that proves: every step the table takes from every state it reaches
+within those bounds is a step of `lifetime.tla`'s per-nodeid operators, for
+what the table projects (`lk`, `rec`, `wr`: `LifetimeTable::Of`, the
+projection the recorder's lines carry). What it does not: larger bounds;
+several nodeids at once (the cap they share, a batch of several, DESTROY's
+order across them); the shell that will call the table and its effects'
+executors; failures the model has no step for (a failed `HoldForRemoval`, a
+failed read of a reinstated row); and the fake itself beyond what each
+line's `row`, `nl0` and the kernel's count let the spec check. The walk's own
+checks (`//dcfs/testonly:lifetime_walk_test`): no input the fake offers is
+refused, every input kind a model step makes is given, every descriptor
+given to the table comes back once in an effect where the table stops
+keeping it, and two walks are byte for byte the same.
+
 ## The identity model
 
 `ident.tla` is a fourth, separate model, of identity: what a nodeid and its

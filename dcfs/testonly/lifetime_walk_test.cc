@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lifetime table's walk (lifetime_walk.h): its own checks pass at both
 // caps, each reaches the branches it is there for, and it is the same
-// walk every time (its log is what //formal:life_walk_test validates, and
+// walk every time (its log is what //formal:life_walk_*_test validate, and
 // a Bazel action's output must not vary). Prints the walk's size.
 #include "dcfs/testonly/lifetime_walk.h"
 
