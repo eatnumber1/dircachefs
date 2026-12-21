@@ -2125,18 +2125,24 @@ attribute): only the views with the first `FSnapView` varied; without it,
 or with the corrected one, every count was the same at 1 and 4 workers
 over three runs each.
 
-Two of the bisection's views run at 4 workers only (`BUILD.bazel`,
-`_ONE_WORKER_LEFT_OUT`). No target compares a run's distinct count with
-its twin's (the targets have no `expect_output`; the counts above were
-compared by hand), so a run's verdict is its invariants and action
-properties on the states it reaches. A `VIEW` only merges fingerprints:
-every state and transition TLC checks under one is a real one of `Spec`.
-`MC_atime_noview.cfg` has `MC_atime_onlyfsnap.cfg`'s constants,
-invariants (and `FSnapNotAhead`) and action properties, with no `VIEW`,
-so `atime_view_noview_w4_test` checks every state and transition the
-1-worker run of `ViewOnlyFSnap` would; that run took 2831 s of its
-3600 s (row F3015). Without a `VIEW` the count is exact whatever the
-workers, so no-`VIEW`'s 1-worker run would test TLC, not the view.
+The bisection's question is answered, so its variant views (without
+`FSnapView`, with it over the raw clock, without `IdleView`, without
+`CrashImage`, and `FSnapView` alone) and their ten runs at 1 and 4
+workers were removed (2026-12-20). They had become stale besides: they
+copied the 2026-10 shape of `View`, before `ViewWith`, `OptImage` and
+`DownImage`. Each run's verdict was its invariants and action properties
+on the states it reached, and a `VIEW` only merges fingerprints: every
+state and transition TLC checks under one is a real one of `Spec`.
+`MC_atime_noview.cfg` had each variant's constants, invariants (and
+`FSnapNotAhead`) and action properties, with no `VIEW`, so
+`atime_view_noview_w4_test` checks every state and transition any of
+them checked. What stays: `atime_view_view_w1_test` and `_w4_test`
+(`View` itself, with `KnownCopyOnlyWhenHeld`, which the no-`VIEW` run
+lacks; under a `VIEW` that merged states that are not equivalent, the
+two worker counts would be different explorations), and
+`atime_view_noview_w4_test` (at 4 workers only: without a `VIEW` the
+count is exact whatever the workers, and the 1-worker run did not
+finish in 3600 s).
 
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),

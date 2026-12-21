@@ -3150,22 +3150,11 @@ tla_trace_log_test(
 # are not equivalent), not a number to paste.
 VIEW_DISTINCT_STATES = 2365351
 
-# Step 23.8b: which component of MC.tla's View merges states that are not
-# equivalent. MC_atime.cfg with the View as it is, without FSnapView,
-# without IdleView, without CrashImage, and with no VIEW (the ground truth
-# for the distinct-state count), each at 1 and 4 TLC workers. Manual: run
-# them by name, with --runs_per_test=3 --nocache_test_results. These run
-# at 4 workers only (formal/README.md, on `view_bisect/`):
-_ONE_WORKER_LEFT_OUT = [
-    # No VIEW: TLC's distinct count is exact whatever the workers, and the
-    # 1-worker run does not finish in the eternal class (4 workers:
-    # 74,981,211 distinct states in 2241 s, remote, 2026-12-20).
-    "noview",
-    # Row F3015: 2831 s of 3600 s at 1 worker (its 4-worker twin 698 s),
-    # and the no-VIEW run checks every state and transition it checks.
-    "onlyfsnap",
-]
-
+# Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
+# MC.tla's View at 1 and 4 TLC workers, and with no VIEW (the ground truth;
+# at 4 workers only: without a VIEW the count is exact whatever the
+# workers). Manual: the formal gate stage runs them when a model file they
+# depend on changes, and the daily job runs every manual test.
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
@@ -3181,20 +3170,11 @@ _ONE_WORKER_LEFT_OUT = [
         workers = workers,
         expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
     )
-    for variant in [
-        "view",
-        "nofsnap",
-        "fsnaprawseq",
-        "onlyfsnap",
-        "noidle",
-        "noimage",
-        "noview",
+    for variant, workers in [
+        ("view", 1),
+        ("view", 4),
+        ("noview", 4),
     ]
-    for workers in [
-        1,
-        4,
-    ]
-    if workers != 1 or variant not in _ONE_WORKER_LEFT_OUT
 ]
 
 

@@ -6,12 +6,3 @@
 # second. A row whose pair is no longer subsumed is refused.
 # Format: TEST SUBSUMING_TEST
 # shrink-only: lines
-//formal:atime_view_fsnaprawseq_w1_test //formal:atime_view_noview_w4_test
-//formal:atime_view_fsnaprawseq_w4_test //formal:atime_view_noview_w4_test
-//formal:atime_view_nofsnap_w1_test //formal:atime_view_noview_w4_test
-//formal:atime_view_nofsnap_w4_test //formal:atime_view_noview_w4_test
-//formal:atime_view_noidle_w1_test //formal:atime_view_noview_w4_test
-//formal:atime_view_noidle_w4_test //formal:atime_view_noview_w4_test
-//formal:atime_view_noimage_w1_test //formal:atime_view_noview_w4_test
-//formal:atime_view_noimage_w4_test //formal:atime_view_noview_w4_test
-//formal:atime_view_onlyfsnap_w4_test //formal:atime_view_noview_w4_test
