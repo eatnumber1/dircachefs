@@ -459,6 +459,14 @@ int &PathReopenFailure() {
   return err;
 }
 
+// If nonzero, the next reopen of a descriptor that may write (ReopenFd's
+// openat of /proc/self/fd/N with O_WRONLY or O_RDWR) fails with this errno
+// (once).
+int &WriteReopenFailure() {
+  static int err = 0;
+  return err;
+}
+
 // The harness's cache database while a test runs (Start to TearDown), for
 // NoTransactionAt.
 ::sqlite3 *&HarnessDb() {
@@ -1020,6 +1028,13 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
       return -1;
     }
   }
+  if ((flags & O_ACCMODE) != O_RDONLY &&
+      absl::StartsWith(path, "/proc/self/fd/")) {
+    if (int err = std::exchange(dcfs::WriteReopenFailure(), 0); err != 0) {
+      errno = err;
+      return -1;
+    }
+  }
   if (dcfs::OnProcfs(dirfd)) {
     return __real_openat64(dirfd, path, flags, mode);
   }
@@ -1339,6 +1354,7 @@ class DirCacheFSTest : public ::testing::Test {
     NotATime() = FakeNotATime();
     StatxFailure() = 0;
     PathReopenFailure() = 0;
+    WriteReopenFailure() = 0;
     StatxHook() = {};
     GetxattrSizedHook() = {};
     ListxattrSizedHook() = {};
@@ -5269,6 +5285,14 @@ void ReadBacking(const std::string &path, int flags = O_RDONLY) {
   ASSERT_THAT(BackingRead(fd, &c, 1), IsOkAndHolds(1)) << path;
 }
 
+// Matches SharedFileOf's result: a shared backing file that counts `refs`
+// opens, `writable_refs` of them writable.
+auto SharedFileCounting(int refs, int writable_refs) {
+  return Optional(
+      AllOf(Field(&Bookkeeping::SharedFile::refs, refs),
+            Field(&Bookkeeping::SharedFile::writable_refs, writable_refs)));
+}
+
 class AtimeTest : public DirCacheFSTest {
  protected:
   // A file "f" with contents, its atime two days old and its mtime three:
@@ -5476,6 +5500,42 @@ TEST_F(AtimeTest, AnOpenJoiningAHoldWithNoRowWritesIt) {
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_EQ(Release(f, joined_fh).error, 0);
   EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A read-only CREATE of a name a hard link made behind dcfs's back (an
+// out-of-band change, unsupported; row F3013) joins the hold of the file's
+// open as an OPEN joining it does: its held_inodes row written, or, while
+// that write is refused, the create fails after its record (EEXIST, as
+// CreatedButNotCompleted) and gives back its reference, leaving the
+// reader's open as it was.
+TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
+  MakeOldFile();
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  EXPECT_EQ(Create(kRootInode, "g", O_RDONLY | O_CREAT).reply.error, -EEXIST);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
+  EXPECT_TRUE(ctx_.open_files->contains(f)) << "the reader's hold";
+
+  Created joined = Create(kRootInode, "g", O_RDONLY | O_CREAT);
+  ASSERT_EQ(joined.reply.error, 0);
+  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(2, 0));
+  EXPECT_EQ(Release(f, joined.fh).error, 0);
+  EXPECT_EQ(Release(f, ro_fh).error, 0);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
 }
 
 // The writer leaving a reader whose held_inodes row cannot be written (its
@@ -14282,6 +14342,48 @@ TEST_F(DirCacheFSDeathTest, SharedFileWithMoreWritableRefsThanRefs) {
           "'s shared backing file has refs 1 and writable_refs 2"));
 }
 
+// open-count, recorded at a request's end over a tampered copy of the
+// bookkeeping (two read-only opens of f): a shared backing file counting
+// one open fewer than the kernel holds (row F3013's join that counted
+// nothing), open files whose shared backing file is gone (its undo that
+// erased the other opens' entry), and a shared backing file no open file
+// counts.
+TEST_F(DirCacheFSTest, OpenCountComparesTheSharedFileWithTheOpenFiles) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  checker_->RecordViolations(true);
+  struct Case {
+    absl::AnyInvocable<void(FakeBookkeeping &)> tamper;
+    std::string violation;
+  };
+  std::string shared =
+      absl::StrCat("open-count: inode ", f, "'s shared backing file has refs ");
+  Case cases[] = {
+      {.tamper = [&](FakeBookkeeping &book) { book.shared.at(f).refs = 1; },
+       .violation = absl::StrCat(shared,
+                                 "1 and writable_refs 0 but the kernel holds "
+                                 "2 open files, 0 writable, 0 more opening")},
+      {.tamper = [&](FakeBookkeeping &book) { book.shared.erase(f); },
+       .violation =
+           absl::StrCat("open-count: inode ", f,
+                        " has 2 open files but no shared backing file")},
+      {.tamper = [&](FakeBookkeeping &book) { book.open_files.clear(); },
+       .violation = absl::StrCat(shared,
+                                 "2 and writable_refs 0 but the kernel holds "
+                                 "0 open files, 0 writable, 0 more opening")},
+  };
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.violation);
+    checker_->TamperBookkeeping(std::move(c.tamper));
+    EXPECT_EQ(Getattr(f).first.error, 0);
+    EXPECT_THAT(checker_->violations(), Contains(HasSubstr(c.violation)));
+  }
+  checker_->TamperBookkeeping({});
+}
+
 TEST_F(DirCacheFSDeathTest, WritableSharedFileNotOpenForWriting) {
   WriteFile(Path("f"));
   Start();
@@ -16587,6 +16689,140 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   EXPECT_THAT(Passthrough().closed, testing::IsEmpty());
   ASSERT_EQ(Release(f, second_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(id));
+}
+
+// An out-of-band change (unsupported: docs/design.md, "Out-of-band change
+// detection"; row F3013): a hard link made behind dcfs to a file an open
+// holds. In-band a CREATE never names an existing object (Create's comment
+// cites the kernel). A CREATE without O_EXCL of the link's name warns once
+// and joins the open as an OPEN does, leaving it intact: one shared backing
+// file counting both opens, with the one passthrough registration, which
+// the reply carries and the last release, not the first, closes. The
+// release of the open that made the shared file comes first, and the
+// create's open still writes through it.
+TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  ASSERT_EQ(Passthrough().asked, 1);
+  int registered = Passthrough().next_id - 1;
+
+  Created created;
+  {
+    WarningCapture capture;
+    created = Create(kRootInode, "g", O_RDWR | O_CREAT);
+    EXPECT_THAT(capture.lines,
+                Contains(HasSubstr(absl::StrCat(
+                             "inode ", f,
+                             ": out-of-band change on the backing filesystem "
+                             "(unsupported): the created name g in directory "
+                             "1 is a link, made behind dcfs, to a file dcfs "
+                             "has open; joining its opens")))
+                    .Times(1));
+  }
+  ASSERT_EQ(created.reply.error, 0);
+  EXPECT_EQ(created.id, f);
+  EXPECT_EQ(created.backing_id, registered);
+  EXPECT_EQ(Passthrough().asked, 1) << "no registration of its own";
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(2, 1));
+
+  ASSERT_EQ(Release(f, reader_fh).error, 0);
+  EXPECT_THAT(Passthrough().closed, IsEmpty());
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 1));
+  EXPECT_EQ(Write(f, created.fh, "x", 0).error, 0);
+  ASSERT_EQ(Release(f, created.fh).error, 0);
+  EXPECT_THAT(Passthrough().closed, ElementsAre(registered));
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_EQ(ReadWholeFile(Path("f")), "x");
+}
+
+// ... and joins it as a writable OPEN does when the shared backing file
+// is read-only (an append-only file, which dcfs's O_RDWR open of it may
+// not write: MakeBackingFile's fallback): a descriptor of the create's
+// mode (O_APPEND) becomes the inode's write descriptor, through which dcfs
+// serves the writes the kernel does not pass through (here every one: no
+// passthrough). If that descriptor cannot be had (its reopen fails), the
+// create fails after its record (EEXIST, CreatedButNotCompleted) having
+// counted nothing, and the other open goes on.
+TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateWritesAnAppendOnlyOpenFile) {
+  WriteFile(Path("f"));
+  // Before the flag: the kernel refuses a link of an append-only file
+  // (fs/namei.c:vfs_link, Linux v7.3-rc7).
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  int append_only = flags | FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+  // The test directory's removal needs the flag gone.
+  absl::Cleanup unflag = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  };
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+
+  WriteReopenFailure() = EMFILE;
+  EXPECT_EQ(Create(kRootInode, "g", O_WRONLY | O_APPEND | O_CREAT).reply.error,
+            -EEXIST);
+  EXPECT_EQ(WriteReopenFailure(), 0) << "the reopen was tried";
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
+  EXPECT_FALSE(ctx_.open_for_write->contains(f));
+
+  Created created = Create(kRootInode, "g", O_WRONLY | O_APPEND | O_CREAT);
+  ASSERT_EQ(created.reply.error, 0);
+  EXPECT_EQ(Write(f, created.fh, "x", 0).error, 0);
+  EXPECT_EQ(Release(f, created.fh).error, 0);
+  EXPECT_EQ(Release(f, reader_fh).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "x");
+}
+
+// The same out-of-band link's CREATE failing after it recorded the object
+// (here a writable one whose phase 1, BeginWriting, the cache refuses: the
+// reply is EEXIST) gives back only what it took: the other open keeps its
+// shared backing file, its passthrough registration, its hold and the
+// hold's held_inodes row, and its release ends them.
+TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  ASSERT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  int registered = Passthrough().next_id - 1;
+  // BeginWriting is the only writer of an unknown xattr row here.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
+                       "xattrs WHEN NEW.state = 'unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+
+  EXPECT_EQ(Create(kRootInode, "g", O_RDWR | O_CREAT).reply.error, -EEXIST);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
+  EXPECT_EQ(Passthrough().asked, 1) << "no registration of its own";
+  EXPECT_THAT(Passthrough().closed, IsEmpty());
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
+  EXPECT_TRUE(ctx_.open_files->contains(f)) << "the reader's hold";
+  EXPECT_FALSE(ctx_.open_for_write->contains(f));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
+
+  EXPECT_EQ(Release(f, reader_fh).error, 0);
+  EXPECT_THAT(Passthrough().closed, ElementsAre(registered));
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
 // The lines DirCacheFS logs about passthrough while it lives, at any severity.

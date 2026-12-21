@@ -85,6 +85,7 @@ constexpr std::string_view kTriState = "tri-state";
 constexpr std::string_view kIdentity = "identity";
 constexpr std::string_view kDirtySet = "dirty-set";
 constexpr std::string_view kWritableOpen = "writable-open";
+constexpr std::string_view kOpenCount = "open-count";
 constexpr std::string_view kHeldUnknown = "held-unknown";
 constexpr std::string_view kDeadConnUnknown = "dead-conn-unknown";
 constexpr std::string_view kKnownCopyOnlyWhenHeld = "known-copy-only-when-held";
@@ -1306,6 +1307,98 @@ absl::Status InvariantChecker::CheckBookkeeping(
   } else {
     for (InodeId id : SortedKeys(*interest)) {
       RETURN_IF_ERROR(check_shared(id));
+    }
+  }
+  return CheckOpenCount(fs);
+}
+
+namespace {
+
+// The open files the kernel holds of an inode (open-count).
+struct OpenFiles {
+  int all = 0;
+  int writable = 0;
+};
+
+// Whether a request of `op` adds an open file at its reply.
+bool OpensAFile(Op op) {
+  return op == Op::kOpen || op == Op::kCreate || op == Op::kTmpfile;
+}
+
+// Each inode's open files (Bookkeeping::ForEachOpenFile).
+absl::flat_hash_map<InodeId, OpenFiles> OpenFilesOf(const Bookkeeping &fs) {
+  absl::flat_hash_map<InodeId, OpenFiles> opens;
+  for (InodeId id : CollectSorted([&](auto each) {
+         fs.ForEachOpenFile(
+             [&](Ino ino, bool) { each(static_cast<InodeId>(ino)); });
+       })) {
+    ++opens[id].all;
+  }
+  for (InodeId id : CollectSorted([&](auto each) {
+         fs.ForEachOpenFile([&](Ino ino, bool writable) {
+           if (writable) each(static_cast<InodeId>(ino));
+         });
+       })) {
+    ++opens[id].writable;
+  }
+  return opens;
+}
+
+// The inodes with a shared backing file, in order.
+std::vector<InodeId> SharedFileIds(const Bookkeeping &fs) {
+  return CollectSorted([&](auto each) {
+    fs.ForEachSharedFile([&](Ino ino, const Bookkeeping::SharedFile &) {
+      each(static_cast<InodeId>(ino));
+    });
+  });
+}
+
+// open-count for `id`: `shared` counts its open files `counted`, and up to
+// `opening` more (the opens in flight).
+absl::Status CheckCounted(InodeId id, const OpenFiles &counted,
+                          const Bookkeeping::SharedFile &shared, int opening) {
+  if (shared.refs < counted.all || shared.refs > counted.all + opening ||
+      shared.writable_refs < counted.writable ||
+      shared.writable_refs > counted.writable + opening) {
+    return Violation(kOpenCount, "inode ", id, "'s shared backing file has ",
+                     "refs ", shared.refs, " and writable_refs ",
+                     shared.writable_refs, " but the kernel holds ",
+                     counted.all, " open files, ", counted.writable,
+                     " writable, ", opening, " more opening");
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
+  // Every request's end, not only the interest's inodes: a request may
+  // count an open in another inode's entry (a CREATE that joins, row
+  // F3013), and the walk is of the open files, a few in any test.
+  //
+  // An OPEN, CREATE or TMPFILE counts its reference before its waits (its
+  // BeginWriting, its hold) and adds its open file only at its reply, so a
+  // request that ends inside one (the harness runs requests inside others'
+  // syscalls) may see an entry count one open more than the open files:
+  // at most one more per such request in flight around the one ending (the
+  // innermost frame; none at a full check with no request in flight).
+  int opening = 0;
+  for (size_t i = 0; i + 1 < frames_.size(); ++i) {
+    if (OpensAFile(frames_[i].op)) ++opening;
+  }
+  absl::flat_hash_map<InodeId, OpenFiles> opens = OpenFilesOf(fs);
+  for (InodeId id : SortedKeys(opens)) {
+    std::optional<Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
+    if (!shared.has_value()) {
+      return Violation(kOpenCount, "inode ", id, " has ", opens[id].all,
+                       " open files but no shared backing file");
+    }
+    RETURN_IF_ERROR(CheckCounted(id, opens[id], *shared, opening));
+  }
+  for (InodeId id : SharedFileIds(fs)) {
+    std::optional<Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
+    if (!opens.contains(id) && shared.has_value()) {
+      RETURN_IF_ERROR(CheckCounted(id, OpenFiles{}, *shared, opening));
     }
   }
   return absl::OkStatus();

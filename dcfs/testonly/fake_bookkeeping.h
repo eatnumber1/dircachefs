@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -36,6 +38,8 @@ struct FakeBookkeeping final : Bookkeeping {
   const void *open_for_write_set = nullptr;
   absl::flat_hash_set<Ino> removed;
   absl::flat_hash_map<Ino, Bookkeeping::SharedFile> shared;
+  // Each open file: its inode, and whether it may write.
+  std::vector<std::pair<Ino, bool>> open_files;
 
   // A copy of `real`, entry by entry.
   static FakeBookkeeping CopyOf(const Bookkeeping &real) {
@@ -50,6 +54,9 @@ struct FakeBookkeeping final : Bookkeeping {
     real.ForEachRemoved([&](Ino id) { copy.removed.insert(id); });
     real.ForEachSharedFile([&](Ino id, const Bookkeeping::SharedFile &file) {
       copy.shared[id] = file;
+    });
+    real.ForEachOpenFile([&](Ino id, bool writable) {
+      copy.open_files.emplace_back(id, writable);
     });
     return copy;
   }
@@ -96,6 +103,9 @@ struct FakeBookkeeping final : Bookkeeping {
       absl::FunctionRef<void(Ino, const Bookkeeping::SharedFile &)> each)
       const override {
     for (const auto &[id, file] : shared) each(id, file);
+  }
+  void ForEachOpenFile(absl::FunctionRef<void(Ino, bool)> each) const override {
+    for (const auto &[id, writable] : open_files) each(id, writable);
   }
 };
 

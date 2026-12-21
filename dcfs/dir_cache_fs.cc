@@ -5071,4 +5071,9 @@ void DirCacheFS::ForEachSharedFile(
   }
 }
 
+void DirCacheFS::ForEachOpenFile(
+    absl::FunctionRef<void(Ino, bool writable)> each) const {
+  for (const auto &[handle, file] : open_files_) each(file.ino, file.writable);
+}
+
 }  // namespace dcfs

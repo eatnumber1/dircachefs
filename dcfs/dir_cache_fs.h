@@ -393,6 +393,8 @@ class DirCacheFS : private Bookkeeping {
   void ForEachSharedFile(
       absl::FunctionRef<void(Ino, const Bookkeeping::SharedFile &)> each)
       const override;
+  void ForEachOpenFile(
+      absl::FunctionRef<void(Ino, bool writable)> each) const override;
 
   // The runtime invariant checks' hook (ProtocolEvents::BackingCall), called
   // right before each backing.h helper that takes only a descriptor

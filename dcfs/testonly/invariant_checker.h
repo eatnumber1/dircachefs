@@ -77,6 +77,13 @@
 //       a sync point keeps it), and is in DirCacheFS::written_ (its last
 //       FORGET reconciles it) unless it is a removed object; a BackingFile
 //       with writable opens is open for writing; refs >= writable_refs.
+//   open-count  every inode's BackingFile counts exactly the open files the
+//       kernel holds of it (DirCacheFS::open_files_: OPEN, CREATE and
+//       TMPFILE replies not yet released) in refs, and the writable ones in
+//       writable_refs, or up to one more for each OPEN, CREATE or
+//       TMPFILE in flight around the request ending (it counts before its
+//       waits and adds its open file at its reply); an open file has one
+//       (row F3013). Checked at every request's end, over every inode.
 //   held-unknown  an inode dcfs holds open (Context::open_files) has its
 //       attributes unknown (formal/dcfs.tla, HeldUnknown: unknown on read).
 //   held-row  a held_inodes row exists only for an inode this run's opens
@@ -306,6 +313,8 @@ class InvariantChecker final : public ProtocolEvents {
                                 bool destroyed);
   // removed-record, for the removed record of `id`.
   absl::Status CheckRemoved(const Bookkeeping &fs, InodeId id);
+  // open-count, over every open file and shared backing file.
+  absl::Status CheckOpenCount(const Bookkeeping &fs);
 
   // Whether `id` is open for writing (Context::open_for_write), as the
   // checks see it: not if the open is older than the run (see

@@ -362,6 +362,12 @@ class Bookkeeping {
   virtual std::optional<SharedFile> SharedFileOf(Ino id) const = 0;
   virtual void ForEachSharedFile(
       absl::FunctionRef<void(Ino, const SharedFile &)> each) const = 0;
+
+  // The open files the kernel holds (open_files_: each OPEN, CREATE or
+  // TMPFILE replied and not yet released): each one's inode, and whether
+  // it may write.
+  virtual void ForEachOpenFile(
+      absl::FunctionRef<void(Ino, bool writable)> each) const = 0;
 };
 
 // A step of a nodeid's lifetime (ProtocolEvents::LifetimeChanged).
