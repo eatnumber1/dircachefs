@@ -67,8 +67,9 @@ TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
       IsOkAndHolds(Field(&HelperArgs::options,
                          ElementsAre(R"(dcfs.context="a:s0:c1,c2")", "ro"))));
   // Only a quote right after the `=` opens one: a quote inside a value (a
-  // cache path with one) is the value's, and its commas still split. libmount
-  // gives such an option up altogether, so this is for a direct call.
+  // cache path with one) is the value's, and its commas still split. mount(8)
+  // drops such an option and the rest of the line before the helper runs
+  // (mount_libmount_options_test), so this is for a direct call.
   EXPECT_THAT(
       ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
                               R"(dcfs.cache_db=/c/a"b,dcfs.foreground)"}),
