@@ -3335,7 +3335,12 @@ COVERAGE_TIERS = {
     "rename2_small": ("medium", "long"),
     # Row F1513: F's setattrs, whose phase 3 (FileSetPhase3Stat, FileSetEnd)
     # no other report reaches; 466,188 distinct states, 30 s (2026-12-13).
-    "atime_concurrent": ("medium", "long"),
+    # Since the dead connection (F1630) 2,228,178 distinct states: 412 s on
+    # a remote executor, against 193 s for atime_concurrent_test in the same
+    # run (2026-12-20), and past "long"'s 900 s on a 4-vCPU GitHub runner
+    # (CI run 50696102686), so at least 2.2 times slower there. Large: at
+    # 3 times, 1236 s, 2.9x inside "eternal"'s 3600 s.
+    "atime_concurrent": ("large", "eternal"),
     # Row F1513: the phase-3 failures of a create, an unlink and an
     # attribute change (CreatePhase3Failed, UnlinkPhase3Failed,
     # AttrChangePhase3Failed), which no other report reaches.

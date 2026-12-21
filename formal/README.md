@@ -1239,8 +1239,8 @@ is in `nolock_small`'s report). `rename2_small_nolock_coverage_test` and
 do it for the two small two-directory configurations: the refresh of E
 in a rename's phase 3 across D and E (`RenameDirStatE`) and a
 rename's failures, with lookups overlapping it in the first and E's sync
-point and recovery in the second. `atime_concurrent_coverage_test` and
-`phase3_fail_coverage_test` (medium, row F1513) do it for
+point and recovery in the second. `atime_concurrent_coverage_test`
+(large) and `phase3_fail_coverage_test` (medium), row F1513, do it for
 `MC_atime_concurrent.cfg` (F's setattrs' phase 3, `FileSetPhase3Stat` and
 `FileSetEnd`) and `MC_phase3_fail.cfg` (`CreatePhase3Failed`,
 `UnlinkPhase3Failed`, `AttrChangePhase3Failed`), which no other report
