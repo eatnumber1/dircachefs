@@ -3869,7 +3869,10 @@ ir_modules(
 filegroup(
     name = "all_cxx_sources",
     srcs = glob(["*.cc", "*.h"]),
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//formal:__pkg__",
+        "//tools:__pkg__",
+    ],
 )
 
 # Reads, under --config=msan, what the kernel wrote through the calls MSan does

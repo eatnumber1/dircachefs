@@ -626,6 +626,7 @@ CFG_UNKNOWN_KEYWORD_RE = re.compile(r"^[A-Z][A-Z_]{3,}$")
 OUTCOME_ATTRS = ("expect_violation", "expect_deadlock", "tlc_args",
                  "expect_output")
 SUBSUMED_KNOWN = "tools/subsumed_tlc_known.txt"
+UNNAMED_KNOWN = "tools/model_code_ops_unnamed.txt"
 
 
 def parse_cfg(text):
@@ -1241,6 +1242,103 @@ class SubsumedTlcTest(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
+CODE_OP_RE = re.compile(r"^([A-Za-z0-9_]*Code)\b[^\n=]*==", re.M)
+MODELS_RE = re.compile(r"^\\\*\s*Models:\s*(\S+)\s+(\S+)\s*$")
+
+
+def code_operators(tla_text):
+    """The `...Code` operators defined at the start of a line of
+    `tla_text`, each with the (file, function) pairs of the `\\* Models:`
+    lines in the comment block directly above it, as a list of
+    (operator, [(file, function), ...])."""
+    lines = tla_text.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        m = CODE_OP_RE.match(line)
+        if not m:
+            continue
+        models = []
+        j = i - 1
+        while j >= 0 and lines[j].startswith("\\*"):
+            mm = MODELS_RE.match(lines[j])
+            if mm:
+                models.append((mm.group(1), mm.group(2)))
+            j -= 1
+        found.append((m.group(1), models))
+    return found
+
+
+def defines_function(source, name):
+    """True when `source` has a definition of `name`: a line that starts at
+    column 0 (the repo's style puts a definition's name there or after its
+    return type) with `Class::Method(` (a qualified `name`) or `Name(`,
+    not a `return`, a statement or an assignment. A call site, indented
+    or after `=`, is not one; not a C++ parser."""
+    pattern = (r"^(?!return\b)(?:[A-Za-z_][^\n;=(]*[\s*&])?"
+               + re.escape(name) + r"\s*\(")
+    return re.search(pattern, source, re.M) is not None
+
+
+def check_code_models(tlas, sources, unnamed_text):
+    """Problems with the `...Code` operators of the models `tlas` (path to
+    text): one that names no dcfs function and is not a row of
+    `unnamed_text` (tools/model_code_ops_unnamed.txt), one whose named file
+    or function is not in `sources` (path to text), and a row of the list
+    that is stale, malformed or repeated."""
+    problems = []
+    unnamed = set()
+    for line in unnamed_text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        if not re.fullmatch(r"\S+\.tla:\w+", line):
+            problems.append(f"{UNNAMED_KNOWN}: the row `{line}` is not "
+                            "FILE:OPERATOR; fix: write "
+                            "`formal/FILE.tla:OPERATOR`")
+        elif line in unnamed:
+            problems.append(f"{UNNAMED_KNOWN}: the row `{line}` stands "
+                            "twice; fix: delete one")
+        else:
+            unnamed.add(line)
+    seen = set()
+    for path in sorted(tlas):
+        for op, models in code_operators(tlas[path]):
+            key = f"{path}:{op}"
+            seen.add(key)
+            if not models:
+                if key not in unnamed:
+                    problems.append(
+                        f"{key} names no function: it models a step of "
+                        "dcfs; fix: add a comment line directly above it, "
+                        "`\\* Models: dcfs/FILE.cc Class::Method`, or list "
+                        f"`{key}` in {UNNAMED_KNOWN} with a Grows line"
+                    )
+                continue
+            if key in unnamed:
+                problems.append(
+                    f"{UNNAMED_KNOWN}: the row `{key}` names a function "
+                    "now; fix: delete the row"
+                )
+            for file, func in models:
+                if file not in sources:
+                    problems.append(
+                        f"{key} models {func} in {file}, which is not a "
+                        "dcfs source file; fix: correct the path in its "
+                        "`\\* Models:` line"
+                    )
+                elif not defines_function(sources[file], func):
+                    problems.append(
+                        f"{key} models {func}, which {file} does not "
+                        "define (renamed?); fix: correct the name in its "
+                        "`\\* Models:` line"
+                    )
+    for key in sorted(unnamed - seen):
+        problems.append(
+            f"{UNNAMED_KNOWN}: the row `{key}` is no longer an operator "
+            "of the models; fix: delete the row"
+        )
+    return problems
+
+
 class UnitChecksTest(unittest.TestCase):
     """Self-checks for each structural predicate on synthetic inputs."""
 
@@ -1626,6 +1724,129 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
         self.assertEqual([], problems)
 
 
+class CodeOperatorsTest(unittest.TestCase):
+    """Each model operator named `...Code` models a step of dcfs's C++ and
+    says which: a comment line `\\* Models: dcfs/FILE.cc Class::Method`
+    directly above it. The named file must exist and define the name; an
+    operator that names none is a row of tools/model_code_ops_unnamed.txt,
+    which only shrinks."""
+
+    SOURCES = {"dcfs/a.cc": "int A::Run(int x) {\n  return x;\n}\n"}
+    NAMED = "\\* Models: dcfs/a.cc A::Run\nFooCode(x) == x\n"
+    UNNAMED = "\\* A comment.\nFooCode(x) == x\n"
+    HEADER = "# shrink-only: lines\n"
+
+    def check(self, tla, known=""):
+        return check_code_models(
+            {"formal/m.tla": tla}, self.SOURCES, self.HEADER + known
+        )
+
+    def test_an_operator_naming_an_existing_function_passes(self):
+        self.assertEqual(self.check(self.NAMED), [])
+
+    def test_a_bare_function_name_is_found_by_its_call_form(self):
+        sources = {"dcfs/b.cc": "static int Helper(int x) { return x; }\n"}
+        tla = "\\* Models: dcfs/b.cc Helper\nBarCode == TRUE\n"
+        self.assertEqual(
+            check_code_models({"formal/m.tla": tla}, sources, ""), []
+        )
+
+    def test_an_operator_naming_none_fails_with_the_fix(self):
+        problems = self.check(self.UNNAMED)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("formal/m.tla:FooCode names no function", problems[0])
+        self.assertIn("Models:", problems[0])
+        self.assertIn(UNNAMED_KNOWN, problems[0])
+
+    def test_a_listed_unnamed_operator_passes(self):
+        self.assertEqual(
+            self.check(self.UNNAMED, "formal/m.tla:FooCode\n"), []
+        )
+
+    def test_a_missing_function_fails_naming_it(self):
+        tla = "\\* Models: dcfs/a.cc A::Gone\nFooCode == TRUE\n"
+        problems = self.check(tla)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("formal/m.tla:FooCode", problems[0])
+        self.assertIn("A::Gone", problems[0])
+        self.assertIn("dcfs/a.cc", problems[0])
+
+    def test_a_missing_file_fails_naming_it(self):
+        tla = "\\* Models: dcfs/zz.cc A::Run\nFooCode == TRUE\n"
+        problems = self.check(tla)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("dcfs/zz.cc", problems[0])
+
+    def test_a_named_operator_that_is_also_listed_is_stale(self):
+        problems = self.check(self.NAMED, "formal/m.tla:FooCode\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("names a function now", problems[0])
+
+    def test_a_stale_list_line_fails(self):
+        problems = self.check(self.NAMED, "formal/m.tla:GoneCode\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("formal/m.tla:GoneCode", problems[0])
+        self.assertIn("no longer", problems[0])
+
+    def test_a_malformed_or_repeated_list_line_fails(self):
+        row = "formal/m.tla:FooCode\n"
+        problems = self.check(self.UNNAMED, row + row)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("twice", problems[0])
+        problems = self.check(self.UNNAMED, "FooCode\n")
+        self.assertTrue(any("FILE:OPERATOR" in p for p in problems))
+
+    def test_a_models_line_must_be_in_the_block_above(self):
+        tla = "\\* Models: dcfs/a.cc A::Run\n\nFooCode == TRUE\n"
+        self.assertEqual(len(self.check(tla)), 1)
+
+    def test_several_models_lines_are_each_checked(self):
+        two = ("\\* Models: dcfs/a.cc A::Run\n"
+               "\\* Models: dcfs/a.cc A::%s\nFooCode == TRUE\n")
+        self.assertEqual(self.check(two % "Run"), [])
+        problems = self.check(two % "Gone")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("A::Gone", problems[0])
+
+    def test_a_call_site_is_not_a_definition(self):
+        sources = {"dcfs/c.cc": "int B::Other() {\n  return Helper(1);\n}\n"
+                                "void D() {\n  Helper(2);\n"
+                                "  x = Q::Go(1);\n}\n"}
+        for name in ("Helper", "Q::Go"):
+            tla = f"\\* Models: dcfs/c.cc {name}\nBarCode == TRUE\n"
+            problems = check_code_models({"formal/m.tla": tla}, sources, "")
+            self.assertEqual(len(problems), 1, (name, problems))
+            self.assertIn("does not define", problems[0])
+
+    def test_a_definition_after_its_return_type_is_found(self):
+        sources = {"dcfs/c.cc": "absl::Status\nQ::Go(int x) {\n}\n"
+                                "static int Helper(int x) {\n}\n"}
+        for name in ("Helper", "Q::Go"):
+            tla = f"\\* Models: dcfs/c.cc {name}\nBarCode == TRUE\n"
+            self.assertEqual(
+                check_code_models({"formal/m.tla": tla}, sources, ""), []
+            )
+
+    def test_a_new_code_operator_beside_a_listed_one_is_refused(self):
+        tla = self.UNNAMED + "\\* Other.\nNewCode == TRUE\n"
+        problems = self.check(tla, "formal/m.tla:FooCode\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("formal/m.tla:NewCode names no function", problems[0])
+
+    def test_the_real_operators_name_functions_or_are_listed(self):
+        tlas = {}
+        for path in ARGS["files"].split():
+            if path.endswith(".tla"):
+                tlas[path] = read_text(path)
+        sources = {}
+        for path in ARGS["sources"].split():
+            sources[path] = read_text(path)
+        problems = check_code_models(
+            tlas, sources, read_text(ARGS["unnamed"])
+        )
+        self.assertEqual(problems, [])
+
+
 if __name__ == "__main__":
     argv = [sys.argv[0]]
     for arg in sys.argv[1:]:
@@ -1639,6 +1860,8 @@ if __name__ == "__main__":
             "measured",
             "subsumed",
             "runs",
+            "sources",
+            "unnamed",
         ):
             ARGS[k] = v
         else:

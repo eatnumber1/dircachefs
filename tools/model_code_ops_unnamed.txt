@@ -1,0 +1,32 @@
+# The model operators named `...Code` that name no dcfs function yet
+# (formal/dcfs_modules_test.py, CodeOperatorsTest). An operator that models
+# a step of the C++ names it in a comment line directly above its
+# definition: `\* Models: dcfs/FILE.cc Class::Method`. A row is deleted when
+# its operator names one; a row whose operator is gone or names one is
+# refused. Judged by Main and the models' owner.
+# Format: formal/FILE.tla:OPERATOR
+# shrink-only: lines
+formal/dcfs_atime.tla:OpenMarkCode
+formal/dcfs_atime.tla:WriterLeavesMarkCode
+formal/dcfs_atime.tla:HeldFillMarkCode
+formal/dcfs_atime.tla:ReleaseCleanCode
+formal/dcfs_atime.tla:FillFCode
+formal/dcfs_atime.tla:CapPhase1Code
+formal/dcfs_atime.tla:CapFillableCode
+formal/dcfs_atime.tla:Phase3CapCode
+formal/dcfs_atime.tla:WritingFillCode
+formal/dcfs_atime.tla:RelinkHeldMarkCode
+formal/dcfs_atime.tla:RelinkWrittenBitCode
+formal/dcfs_atime.tla:DestroyReinstatesCode
+formal/dcfs_borndirty.tla:ChildCapCode
+formal/dcfs_ns_reads.tla:RDFromCode
+formal/dcfs_steps.tla:LateCloseCode
+formal/dcfs_steps.tla:DeadOpenRowCode
+formal/dcfs_steps.tla:StopKeepsFCode
+formal/instance.tla:RunsCode
+formal/kcache.tla:KeepsWrittenCode
+formal/kcache.tla:RelinkWrittenCode
+formal/kcache.tla:RelinkKeepsUnknownCode
+formal/kcache.tla:ReinstateWrittenCode
+formal/kcache.tla:ReinstateKeepsUnknownCode
+formal/lifetime.tla:RelinkWrCode

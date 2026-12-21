@@ -45,6 +45,13 @@ exports_files(
     visibility = ["//formal:__pkg__"],
 )
 
+# The model Code operators that name no dcfs function yet, read by
+# //formal:dcfs_modules_test.
+exports_files(
+    ["model_code_ops_unnamed.txt"],
+    visibility = ["//formal:__pkg__"],
+)
+
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
 # //test/qemu:handles_test / test/qemu/guest/handles.sh), which is where the
