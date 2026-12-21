@@ -125,6 +125,10 @@ struct KindLines {
   int64_t gone = 0;       // the gone lines that ended a trace
   int64_t after_end = 0;  // of a trace that had ended: not checked
   int64_t untraced = 0;   // of no trace begun yet: not checked
+  // Later begin lines of a directory's or nodeid's trace that has begun (a
+  // later daemon process's, which knows nothing of the traces begun before
+  // it): dropped, and no event.
+  int64_t repeats = 0;
 };
 
 struct TraceSplit {

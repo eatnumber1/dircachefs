@@ -154,8 +154,15 @@ def _tla_trace_test_impl(ctx):
             "run_qemu=" + sp(ctx.file._run_qemu),
         ] + ["guest_arg=" + a for a in qemu_args] + (
             ["allow_cuts=" + ",".join(ctx.attr.allow_cuts)] if ctx.attr.allow_cuts else []
+        ) + (
+            [
+                "cut_list=" + sp(ctx.file.cut_list),
+                "cut_list_suite=" + ctx.attr.cut_list_suite,
+            ] if ctx.file.cut_list else []
         ),
     )
+    if bool(ctx.file.cut_list) != bool(ctx.attr.cut_list_suite):
+        fail("%s: cut_list and cut_list_suite go together" % ctx.label.name)
 
     files = [
         options_file,
@@ -181,7 +188,7 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._dcfs_tla
+    ] + ctx.files._dcfs_tla + ([ctx.file.cut_list] if ctx.file.cut_list else [])
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     deps = [
         ctx.attr._validate,
@@ -258,6 +265,16 @@ _tla_trace_test = rule(
         ),
         "root_cuts": attr.string_list(
             doc = "The cut categories `root` may end at (default: none).",
+        ),
+        "cut_list": attr.label(
+            allow_single_file = True,
+            doc = "The list of the cuts guest runs end at " +
+                  "(test/qemu/trace_cuts.txt): the run's cuts must be " +
+                  "exactly the lines of `cut_list_suite` in it " +
+                  "(tools/trace_validate.h, CheckCutList).",
+        ),
+        "cut_list_suite": attr.string(
+            doc = "The suite whose lines of `cut_list` the run's cuts are.",
         ),
         "expect_reject": attr.string(
             doc = "The fault-injection test: the trace " +

@@ -179,23 +179,28 @@ std::vector<std::string> TaggedLines(std::string_view serial,
 struct KindState {
   std::map<std::string, std::string> file_of;  // key -> file name
   std::map<std::string, std::string> db;       // key -> latest state
+  std::map<std::string, int> segments;         // key -> a file's segments
+  // key -> the key of its current segment: the key itself, or (a file's
+  // later segments) `<key>.<n>`.
+  std::map<std::string, std::string> segment_key;
   std::set<std::string> done;
 };
 
 // Whether `p` ends its trace: a cut or gone line of a directory's, a cut line
-// of a file's. Notes the end.
+// of a file's. Notes the end, and the events its trace had before it.
 bool EndsTrace(Kind kind, const Parsed &p, const std::string &key,
-               KindState *state,
-               std::vector<std::pair<std::string, std::string>> *ends) {
+               KindState *state, const std::map<std::string, std::string> &files,
+               TraceSplit *split, KindLines *count) {
   bool cut = absl::StrContains(p.json, kCut);
   bool gone = absl::StrContains(p.json, kGone);
-  if (kind == Kind::kDirectory && (cut || gone)) {
-    ends->emplace_back(key, p.json);
-  } else if (kind == Kind::kFile && cut) {
-    ends->emplace_back(absl::StrCat("reval/", key), p.json);
-  } else {
-    return false;
-  }
+  const bool ends = (kind == Kind::kDirectory && (cut || gone)) ||
+                    (kind == Kind::kFile && cut);
+  if (!ends) return false;
+  split->ends.emplace_back(
+      absl::StrCat(SpecOf(kind).prefix, state->segment_key.at(key)), p.json);
+  split->end_events.push_back(NewlineCount(files.at(state->file_of.at(key))) -
+                              kHeaderLines);
+  ++(cut ? count->cuts : count->gone);
   state->done.insert(key);
   return true;
 }
@@ -212,36 +217,69 @@ std::string WithDb(std::string_view json, const std::string &key,
                       "}");
 }
 
-// Starts the trace of `key` at its begin line, unless it has started.
-void BeginTrace(Kind kind, const Parsed &p, const std::string &key,
+// Starts the trace of `key` at its begin line, unless it has started; whether
+// it did. A file's trace starts again, as a new segment `<key>.<n>`, at
+// every later begin: the recorder writes a file's begin once in a process
+// (TraceRecorder::FileOpened), where reval.tla's Init holds (no shared fd),
+// so a second one is a later daemon process's, after a crash or a stop
+// reval.tla has no step for; what came before is a prefix of a behavior and
+// is checked as one.
+bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
                 KindState *state, std::map<std::string, std::string> *files) {
-  if (state->file_of.contains(key)) return;
-  std::string name = absl::StrCat(Safe(p.trace), "@", p.dir, ".jsonl");
+  std::string segment = key;
+  std::string stem = absl::StrCat(Safe(p.trace), "@", p.dir);
+  if (state->file_of.contains(key)) {
+    if (kind != Kind::kFile) return false;
+    const int n = ++state->segments[key];
+    absl::StrAppend(&segment, ".", n);
+    absl::StrAppend(&stem, ".", n);
+    state->done.erase(key);
+  } else {
+    state->segments[key] = 1;
+  }
+  std::string name = absl::StrCat(stem, ".jsonl");
   state->file_of[key] = name;
+  state->segment_key[key] = segment;
   absl::StrAppend(&(*files)[name], p.json, "\n");
   if (kind == Kind::kDirectory) state->db[key] = DbOf(p.json);
+  return true;
 }
 
-// Splits the lines of one kind into trace files, by file name. A file's name
-// is `<trace>@<dir>.jsonl` with the trace made safe.
+// Splits the lines of one kind into trace files, by file name, counting where
+// the lines went (`split->kinds`). A file's name is `<trace>@<dir>.jsonl`
+// with the trace made safe (a file's later segments: `<trace>@<dir>.<n>`).
 void SplitKind(Kind kind, const std::vector<std::string> &lines,
-               std::map<std::string, std::string> *files,
-               std::vector<std::pair<std::string, std::string>> *ends) {
+               std::map<std::string, std::string> *files, TraceSplit *split) {
   KindSpec spec = SpecOf(kind);
+  KindLines &count = split->kinds[std::string(spec.module)];
+  count.lines = std::ssize(lines);
   KindState state;
   for (const std::string &line : lines) {
     Parsed p = Parse(line, spec.tag);
     std::string key = absl::StrCat(p.trace, "@", p.dir);
-    if (state.done.contains(key)) continue;
-    if (absl::StrContains(p.json, kBegin)) {
-      BeginTrace(kind, p, key, &state, files);
+    const bool begin = absl::StrContains(p.json, kBegin);
+    if (state.done.contains(key) && !(begin && kind == Kind::kFile)) {
+      ++count.after_end;
+      continue;
+    }
+    if (begin) {
+      if (BeginTrace(kind, p, key, &state, files)) {
+        ++count.begins;
+        ++count.traced;
+      } else {
+        ++count.repeats;
+      }
       continue;
     }
     auto file = state.file_of.find(key);
-    if (file == state.file_of.end()) continue;
-    if (EndsTrace(kind, p, key, &state, ends)) continue;
+    if (file == state.file_of.end()) {
+      ++count.untraced;
+      continue;
+    }
+    if (EndsTrace(kind, p, key, &state, *files, split, &count)) continue;
     if (kind == Kind::kDirectory) p.json = WithDb(p.json, key, &state);
     absl::StrAppend(&(*files)[file->second], p.json, "\n");
+    ++count.traced;
   }
 }
 
@@ -434,6 +472,8 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
       {"reject_trace", &options->reject_trace},
       {"reject_event", &options->reject_event},
       {"expect_failure", &options->expect_failure},
+      {"cut_list", &options->cut_list},
+      {"cut_list_suite", &options->cut_list_suite},
   };
   size_t equals = line.find('=');
   if (equals == std::string_view::npos) {
@@ -519,6 +559,10 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
   if (!options.launcher.empty() && options.run_qemu.empty()) {
     return InvalidArgumentErrorBuilder() << "a launcher needs run_qemu";
   }
+  if (options.cut_list.empty() != options.cut_list_suite.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "cut_list and cut_list_suite go together";
+  }
   return options;
 }
 
@@ -538,10 +582,10 @@ TraceSplit SplitTraces(std::string_view serial) {
   split.reval_line_count = std::ssize(reval);
   split.life_line_count = std::ssize(life);
   split.ident_line_count = std::ssize(ident);
-  SplitKind(Kind::kDirectory, split.trace_lines, &directories, &split.ends);
-  SplitKind(Kind::kFile, reval, &files, &split.ends);
-  SplitKind(Kind::kNodeId, life, &nodeids, &split.ends);
-  SplitKind(Kind::kIdentity, ident, &identities, &split.ends);
+  SplitKind(Kind::kDirectory, split.trace_lines, &directories, &split);
+  SplitKind(Kind::kFile, reval, &files, &split);
+  SplitKind(Kind::kNodeId, life, &nodeids, &split);
+  SplitKind(Kind::kIdentity, ident, &identities, &split);
   auto add = [&split](Kind kind, const std::map<std::string, std::string> &m) {
     KindSpec spec = SpecOf(kind);
     for (const auto &[file, contents] : m) {
@@ -746,6 +790,11 @@ TraceTally::TraceTally(std::string reject_trace, std::string reject_event,
 std::string TraceTally::Add(const TraceFile &file, int tlc_status,
                             std::string_view output) {
   int64_t events = NewlineCount(file.contents) - kHeaderLines;
+  KindTally &kind = kinds_[file.module];
+  ++kind.traces;
+  kind.events += events;
+  kind.tlc_seconds += TlcSeconds(output);
+  kind.states += TlcStates(output);
   if (events == 0) {
     ++empty_;
     return "";
@@ -762,6 +811,8 @@ std::string TraceTally::Add(const TraceFile &file, int tlc_status,
     // counts the steps it matched in a trace it then could not explain.
     AddCoverage(output, coverage_);
     ++valid_;
+    ++kind.valid;
+    kind.validated += events;
     return absl::StrCat(kName, "valid: ", file.name, " (", events,
                         " events, TLC ", TlcTime(output), ")\n");
   }
@@ -828,20 +879,173 @@ bool TraceTally::Passed(int bad_cuts, std::string *out) const {
   return true;
 }
 
-std::string TraceTally::Table(const TraceSplit & /*split*/) const { return ""; }
-
-int64_t TlcSeconds(std::string_view /*output*/) { return 0; }
-
-int64_t TlcStates(std::string_view /*output*/) { return 0; }
-
-std::vector<std::string> CutLines(const TraceSplit & /*split*/,
-                                  std::string_view /*suite*/) {
-  return {};
+std::string TraceTally::Table(const TraceSplit &split) const {
+  std::string out = absl::StrCat(
+      kName,
+      "table: of each kind, where its lines went, its traces and events, the "
+      "share of its events checked, and TLC's time and states:\n",
+      absl::StrFormat("  %-14s %7s %6s %6s %7s %9s %5s %9s %8s %6s %6s %9s\n",
+                      "kind", "lines", "traces", "valid", "events", "validated",
+                      "cuts", "after-cut", "untraced", "share", "tlc-s",
+                      "states"));
+  for (const auto &[module, lines] : split.kinds) {
+    auto found = kinds_.find(module);
+    const KindTally tally = found == kinds_.end() ? KindTally{} : found->second;
+    const int64_t events = lines.traced - lines.begins;
+    // Every event the run recorded in a trace: those in the traces' files,
+    // each cut (the step the model lacks) and what came after one. Lines
+    // before any begin of their key are of no trace; a gone line loses
+    // nothing.
+    const int64_t recorded = events + lines.cuts + lines.after_end;
+    // chosen: per mille, printed as a percentage with one decimal.
+    constexpr int64_t kPerMille = 1000;
+    constexpr int64_t kTenthsPerPercent = 10;
+    const int64_t share =
+        recorded == 0 ? 0 : tally.validated * kPerMille / recorded;
+    absl::StrAppend(
+        &out,
+        absl::StrFormat("  %-14s %7d %6d %6d %7d %9d %5d %9d %8d %4d.%d%% %6d "
+                        "%9d\n",
+                        module, lines.lines, lines.begins, tally.valid, events,
+                        tally.validated, lines.cuts, lines.after_end,
+                        lines.untraced, share / kTenthsPerPercent,
+                        share % kTenthsPerPercent,
+                        tally.tlc_seconds, tally.states));
+  }
+  return out;
 }
 
-CutCheck CheckCutList(const TraceSplit & /*split*/, std::string_view /*suite*/,
-                      std::string_view /*listed*/) {
-  return {};
+namespace {
+
+// The number `text` starts with, its digits run together (TLC may group
+// them with commas); nullopt if it does not start with a digit.
+std::optional<int64_t> LeadingNumber(std::string_view text) {
+  std::string digits;
+  for (char c : text) {
+    if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+      digits.push_back(c);
+    } else if (c != ',' || digits.empty()) {
+      break;
+    }
+  }
+  int64_t value = 0;
+  if (digits.empty() || !absl::SimpleAtoi(digits, &value)) return std::nullopt;
+  return value;
+}
+
+}  // namespace
+
+int64_t TlcSeconds(std::string_view output) {
+  // chosen: the factors of TLC's units.
+  constexpr int64_t kSecondsPerMinute = 60;
+  constexpr int64_t kSecondsPerHour = 3600;
+  int64_t seconds = 0;
+  for (std::string_view line : Lines(output)) {
+    if (!absl::ConsumePrefix(&line, "Finished in ")) continue;
+    size_t at = line.rfind(" at (");
+    if (at != std::string_view::npos) line = line.substr(0, at);
+    seconds = 0;
+    for (std::string_view word : absl::StrSplit(line, ' ', absl::SkipEmpty())) {
+      std::optional<int64_t> n = LeadingNumber(word);
+      if (!n.has_value()) continue;
+      if (absl::EndsWith(word, "min")) {
+        seconds += *n * kSecondsPerMinute;
+      } else if (absl::EndsWith(word, "h")) {
+        seconds += *n * kSecondsPerHour;
+      } else if (absl::EndsWith(word, "s") && !absl::EndsWith(word, "ms")) {
+        seconds += *n;
+      }
+    }
+  }
+  return seconds;
+}
+
+int64_t TlcStates(std::string_view output) {
+  int64_t states = 0;
+  for (std::string_view line : Lines(output)) {
+    // The summary line, "N states generated, M distinct states found, ...";
+    // not a progress line ("Progress(3) at ...: N states generated (...)").
+    if (!absl::StrContains(line, " states generated, ")) continue;
+    if (std::optional<int64_t> n = LeadingNumber(line)) states = *n;
+  }
+  return states;
+}
+
+namespace {
+
+// The why of a cut line, as the line spells it: the JSON string after
+// `"why":"`, up to its closing quote.
+std::string WhyOf(std::string_view json) {
+  size_t at = json.rfind(kWhy);
+  if (at == std::string_view::npos) return "";
+  std::string_view rest = json.substr(at + kWhy.size());
+  size_t end = 0;
+  while (end < rest.size() && rest[end] != '"') {
+    end += rest[end] == '\\' ? 2 : 1;
+  }
+  return std::string(rest.substr(0, std::min(end, rest.size())));
+}
+
+// A run's cuts: (list line, where it fell), in the order of the list lines.
+std::vector<std::pair<std::string, std::string>> CutsOf(
+    const TraceSplit &split, std::string_view suite) {
+  std::vector<std::pair<std::string, std::string>> cuts;
+  std::map<std::string, int> seen;
+  for (size_t i = 0; i < split.ends.size(); ++i) {
+    const auto &[key, json] = split.ends[i];
+    if (!absl::StrContains(json, kCut)) continue;
+    std::string_view kind =
+        absl::StartsWith(key, SpecOf(Kind::kFile).prefix) ? "file" : "dir";
+    std::string what = absl::StrCat(suite, " ", kind, " ", WhyOf(json));
+    std::string line = absl::StrCat(what, " #", ++seen[what]);
+    cuts.emplace_back(line, absl::StrCat(key, " after ", split.end_events[i],
+                                         " events: ", json));
+  }
+  // The #n of a line counts its kind and why in the order the cuts came
+  // in, which may not be the order of the lines.
+  absl::c_sort(cuts);
+  return cuts;
+}
+
+}  // namespace
+
+std::vector<std::string> CutLines(const TraceSplit &split,
+                                  std::string_view suite) {
+  std::vector<std::string> lines;
+  for (auto &[line, where] : CutsOf(split, suite)) {
+    lines.push_back(std::move(line));
+  }
+  return lines;
+}
+
+CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
+                      std::string_view listed) {
+  CutCheck check;
+  std::multiset<std::string> expected;
+  const std::string prefix = absl::StrCat(suite, " ");
+  for (std::string_view line : Lines(listed)) {
+    if (absl::StartsWith(line, prefix)) expected.emplace(line);
+  }
+  absl::StrAppend(&check.report, kName, "the cuts of ", suite,
+                  " (test/qemu/trace_cuts.txt), and where each fell:\n");
+  for (const auto &[line, where] : CutsOf(split, suite)) {
+    absl::StrAppend(&check.report, "  ", line, ": ", where, "\n");
+    auto found = expected.find(line);
+    if (found != expected.end()) {
+      expected.erase(found);
+      continue;
+    }
+    absl::StrAppend(&check.report, kName, "CUT NOT LISTED: ", line,
+                    " (a new cut: list it with a Grows: trailer, or fix "
+                    "what made it)\n");
+    ++check.bad_cuts;
+  }
+  for (const std::string &line : expected) {
+    absl::StrAppend(&check.report, kName, "LISTED CUT NOT REACHED: ", line,
+                    " (delete the line: the list only shrinks)\n");
+    ++check.bad_cuts;
+  }
+  return check;
 }
 
 }  // namespace dcfs

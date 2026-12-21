@@ -4209,6 +4209,7 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
         "@re2//:re2",
     ],
 )
