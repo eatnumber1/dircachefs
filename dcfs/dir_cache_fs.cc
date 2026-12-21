@@ -2302,8 +2302,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   req.ReplyNone();
 }
 
-absl::Status DirCacheFS::Readlink(FuseRequest &req, fuse_ino_t ino) {
-  InodeId id = static_cast<InodeId>(ino);
+absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
   if (IsStub(id)) return RefuseStub(req, id, "readlink");
   if (auto it = removed_.Find(id); it != removed_.end()) {
     BackingCall("ReadSymlinkFd");
@@ -2331,9 +2330,8 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, fuse_ino_t ino) {
   return req.ReplyReadlink(real_target);
 }
 
-absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
+absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode, dev_t rdev) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
   if (IsStub(parent)) return RefuseStub(req, parent, "mknod");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
@@ -2352,9 +2350,8 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
   return ReplyEntry(req, *entry);
 }
 
-absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
+absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
                                std::string_view name, mode_t mode) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
   if (IsStub(parent)) return RefuseStub(req, parent, "mkdir");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
@@ -2381,16 +2378,14 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
 // those names behind the kernel's back, so there is nothing left for dcfs
 // to invalidate in the kernel.
 
-absl::Status DirCacheFS::Unlink(FuseRequest &req, fuse_ino_t parent_ino,
+absl::Status DirCacheFS::Unlink(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
-  return RemoveChild(req, static_cast<InodeId>(parent_ino), name,
-                     /*is_dir=*/false);
+  return RemoveChild(req, parent, name, /*is_dir=*/false);
 }
 
-absl::Status DirCacheFS::Rmdir(FuseRequest &req, fuse_ino_t parent_ino,
+absl::Status DirCacheFS::Rmdir(FuseRequest &req, InodeId parent,
                                std::string_view name) {
-  return RemoveChild(req, static_cast<InodeId>(parent_ino), name,
-                     /*is_dir=*/true);
+  return RemoveChild(req, parent, name, /*is_dir=*/true);
 }
 
 absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
@@ -2494,8 +2489,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
 }
 
 absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
-                                 fuse_ino_t parent_ino, std::string_view name) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
+                                 InodeId parent, std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
@@ -2514,11 +2508,9 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
   return ReplyEntry(req, *entry);
 }
 
-absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
-                                std::string_view name, fuse_ino_t newparent_ino,
+absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
+                                std::string_view name, InodeId newparent,
                                 std::string_view newname, unsigned int flags) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
-  InodeId newparent = static_cast<InodeId>(newparent_ino);
   // The kernel's own check (fs/namei.c:6288-6293, Linux v7.3-rc7,
   // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2): RENAME_EXCHANGE
   // excludes the other two; anything unknown is refused. RENAME_WHITEOUT
@@ -2947,11 +2939,8 @@ absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
   return CreatedButNotCompleted(newparent, newname, why);
 }
 
-absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
-                              fuse_ino_t newparent_ino,
+absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
                               std::string_view newname) {
-  InodeId src = static_cast<InodeId>(ino);
-  InodeId newparent = static_cast<InodeId>(newparent_ino);
   // A stub, or into one: across the boundary (the kernel links no
   // directory anyway, so only a forged request gets here).
   if (IsStub(src)) return RefuseStub(req, src, "link", EXDEV);
@@ -4025,8 +4014,7 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, fuse_ino_t ino,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Statfs(FuseRequest &req, fuse_ino_t ino) {
-  InodeId id = static_cast<InodeId>(ino);
+absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
   // StatFilesystem() calls GetAttr() itself (it isn't a
   // DirCacheFS method and so can't use RequireAttr()); check here first so
   // a stale nodeid comes back ESTALE rather than whatever plain NotFound
@@ -4040,10 +4028,9 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, fuse_ino_t ino) {
   return req.ReplyStatfs(st);
 }
 
-absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
+absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
                                   std::string_view name, std::string_view value,
                                   int flags) {
-  InodeId id = static_cast<InodeId>(ino);
   if (IsStub(id)) return RefuseStub(req, id, "setxattr");
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
@@ -4141,9 +4128,8 @@ absl::Status ReplyXattr(FuseRequest &req, size_t size, size_t length,
 // backing are (getxattr(2): "there is a possibility that the attribute value
 // may change between the two calls"), and the program asks again. A removed
 // object has no cache: its descriptor answers the request once.
-absl::Status DirCacheFS::Getxattr(FuseRequest &req, fuse_ino_t ino,
+absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
                                   std::string_view name, size_t size) {
-  InodeId id = static_cast<InodeId>(ino);
   // Establishes the row exists (ESTALE via RequireAttr() if not) before
   // treating a NotFound from GetXattr() below as "no such xattr"
   // (ENODATA): that call's own NotFound doesn't distinguish a missing row
@@ -4270,9 +4256,7 @@ absl::StatusOr<TrustedNamesListedTo> TrustedNamesListedToCaller(
 // (TrustedNamesListedBy), and, for a type dcfs does not know, by the
 // backing, as the caller. A removed object's names are listed as the
 // caller, through its descriptor.
-absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
-                                   size_t size) {
-  InodeId id = static_cast<InodeId>(ino);
+absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
   // See Getxattr(): establishes the row exists (ESTALE via RequireAttr()
   // if not) before relying on ListXattrs()'s own NotFound, which
   // only ever means a missing row here (unlike GetXattr(), it has no
@@ -4324,9 +4308,8 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   return ReplyXattr(req, size, buf.size(), buf);
 }
 
-absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
+absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
                                      std::string_view name) {
-  InodeId id = static_cast<InodeId>(ino);
   if (IsStub(id)) return RefuseStub(req, id, "removexattr");
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
@@ -4381,7 +4364,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::Access(FuseRequest &req, fuse_ino_t ino, int mask) {
+absl::Status DirCacheFS::Access(FuseRequest &req, InodeId ino, int mask) {
   // Init() refuses a mount without default_permissions, under which the
   // kernel never sends ACCESS (fuse_permission, fs/fuse/dir.c). Should one
   // arrive anyway, deny it: dcfs checks nothing itself, and ENOSYS would
@@ -4391,7 +4374,7 @@ absl::Status DirCacheFS::Access(FuseRequest &req, fuse_ino_t ino, int mask) {
   LOG_EVERY_N_SEC(ERROR, 60)
       << "ACCESS received: default_permissions is not in effect; denying "
          "(nodeid "
-      << ino << ", mask " << mask << ")";
+      << static_cast<uint64_t>(ino) << ", mask " << mask << ")";
   return req.ReplyErrno(EACCES);
 }
 
@@ -5000,8 +4983,8 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
   return absl::OkStatus();
 }
 
-bool DirCacheFS::IsUnnamedTmpfile(fuse_ino_t ino) const {
-  return tmpfiles_.contains(static_cast<InodeId>(ino));
+bool DirCacheFS::IsUnnamedTmpfile(InodeId id) const {
+  return tmpfiles_.contains(id);
 }
 
 bool DirCacheFS::HasOpenFiles(InodeId id) const {

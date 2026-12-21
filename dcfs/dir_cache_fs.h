@@ -172,21 +172,19 @@ class DirCacheFS : private Bookkeeping {
   void Forget(FuseRequest &req, InodeId id, uint64_t nlookup);
   void ForgetMulti(FuseRequest &req, std::span<const ForgetOne> forgets);
 
-  absl::Status Readlink(FuseRequest &req, fuse_ino_t ino);
-  absl::Status Mknod(FuseRequest &req, fuse_ino_t parent, std::string_view name,
+  absl::Status Readlink(FuseRequest &req, InodeId id);
+  absl::Status Mknod(FuseRequest &req, InodeId parent, std::string_view name,
                      mode_t mode, dev_t rdev);
-  absl::Status Mkdir(FuseRequest &req, fuse_ino_t parent, std::string_view name,
+  absl::Status Mkdir(FuseRequest &req, InodeId parent, std::string_view name,
                      mode_t mode);
-  absl::Status Unlink(FuseRequest &req, fuse_ino_t parent,
-                      std::string_view name);
-  absl::Status Rmdir(FuseRequest &req, fuse_ino_t parent,
-                     std::string_view name);
-  absl::Status Symlink(FuseRequest &req, std::string_view link,
-                       fuse_ino_t parent, std::string_view name);
-  absl::Status Rename(FuseRequest &req, fuse_ino_t parent,
-                      std::string_view name, fuse_ino_t newparent,
-                      std::string_view newname, unsigned int flags);
-  absl::Status Link(FuseRequest &req, fuse_ino_t ino, fuse_ino_t newparent,
+  absl::Status Unlink(FuseRequest &req, InodeId parent, std::string_view name);
+  absl::Status Rmdir(FuseRequest &req, InodeId parent, std::string_view name);
+  absl::Status Symlink(FuseRequest &req, std::string_view link, InodeId parent,
+                       std::string_view name);
+  absl::Status Rename(FuseRequest &req, InodeId parent, std::string_view name,
+                      InodeId newparent, std::string_view newname,
+                      unsigned int flags);
+  absl::Status Link(FuseRequest &req, InodeId src, InodeId newparent,
                     std::string_view newname);
 
   absl::Status Open(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
@@ -208,21 +206,20 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Fsyncdir(FuseRequest &req, fuse_ino_t ino, int datasync,
                         fuse_file_info &fi);
 
-  absl::Status Statfs(FuseRequest &req, fuse_ino_t ino);
+  absl::Status Statfs(FuseRequest &req, InodeId id);
 
-  absl::Status Setxattr(FuseRequest &req, fuse_ino_t ino, std::string_view name,
+  absl::Status Setxattr(FuseRequest &req, InodeId id, std::string_view name,
                         std::string_view value, int flags);
-  absl::Status Getxattr(FuseRequest &req, fuse_ino_t ino, std::string_view name,
+  absl::Status Getxattr(FuseRequest &req, InodeId id, std::string_view name,
                         size_t size);
-  absl::Status Listxattr(FuseRequest &req, fuse_ino_t ino, size_t size);
-  absl::Status Removexattr(FuseRequest &req, fuse_ino_t ino,
-                           std::string_view name);
+  absl::Status Listxattr(FuseRequest &req, InodeId id, size_t size);
+  absl::Status Removexattr(FuseRequest &req, InodeId id, std::string_view name);
 
   // The mount is started with -o default_permissions (Init() refuses it
   // otherwise), so the kernel checks permissions itself against the cached
   // attributes Getattr/Lookup report and never sends ACCESS. One arriving
   // anyway is denied (EACCES) and logged at ERROR: fail closed.
-  absl::Status Access(FuseRequest &req, fuse_ino_t ino, int mask);
+  absl::Status Access(FuseRequest &req, InodeId ino, int mask);
 
   absl::Status Create(FuseRequest &req, fuse_ino_t parent,
                       std::string_view name, mode_t mode, fuse_file_info &fi);
@@ -271,10 +268,10 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Tmpfile(FuseRequest &req, fuse_ino_t parent, mode_t mode,
                        fuse_file_info &fi);
 
-  // Whether `ino` is an unnamed file Tmpfile made and nothing has linked
+  // Whether `id` is an unnamed file Tmpfile made and nothing has linked
   // yet: a LINK of it is, to its new parent, a create (fuse_ops.cc reports
   // it as one to the protocol events: the model's "linkcreate").
-  bool IsUnnamedTmpfile(fuse_ino_t ino) const;
+  bool IsUnnamedTmpfile(InodeId id) const;
 
   // Called at the start of every request (see fuse_ops.cc): once the
   // kernel's writeback period (Context::writeback) has passed since the

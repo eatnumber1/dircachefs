@@ -3568,7 +3568,7 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   StartTrace();
   Created tmp = Tmpfile(d, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  EXPECT_TRUE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  EXPECT_TRUE(fs_->IsUnnamedTmpfile(tmp.id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_FALSE(attr.valid);  // Open for writing, and nlink 0.
   EXPECT_THAT(Dirty(), Contains(tmp.id));
@@ -3576,9 +3576,9 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "taken")));
 
   EXPECT_EQ(Link(tmp.id, d, "taken").error, -EEXIST);
-  EXPECT_TRUE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  EXPECT_TRUE(fs_->IsUnnamedTmpfile(tmp.id));
   EXPECT_EQ(Link(tmp.id, d, "named").error, 0);
-  EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  EXPECT_FALSE(fs_->IsUnnamedTmpfile(tmp.id));
   ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(Cached(d, "named"),
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
@@ -3599,7 +3599,7 @@ TEST_F(DirCacheFSTest, TmpfileNeverLinkedLeavesNoRow) {
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
   EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  EXPECT_FALSE(fs_->IsUnnamedTmpfile(tmp.id));
   auto [getattr, attr] = Getattr(tmp.id);
   ASSERT_EQ(getattr.error, 0);
   EXPECT_EQ(attr.nlink, 0u);
@@ -8167,7 +8167,7 @@ TEST_F(DirCacheFSTest, ALookupAfterAnUnrecordedRelinkKeepsTheNodeid) {
   EXPECT_EQ(entry.generation, linked.generation);
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id))
       << "the row answers for it again";
-  EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
+  EXPECT_FALSE(fs_->IsUnnamedTmpfile(tmp.id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(attr.fuse_gen, linked.generation);

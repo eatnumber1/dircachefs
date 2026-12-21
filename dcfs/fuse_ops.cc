@@ -249,35 +249,37 @@ void Setattr(fuse_req_t req, fuse_ino_t ino, struct stat *attr, int to_set,
 
 void Readlink(fuse_req_t req, fuse_ino_t ino) {
   Serve(req, {.op = Op::kReadlink, .ino = ToIno(ino)},
-        [&](DirCacheFS &fs, FuseRequest &fr) { return fs.Readlink(fr, ino); });
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Readlink(fr, ToInodeId(ino));
+        });
 }
 
 void Mknod(fuse_req_t req, fuse_ino_t parent, const char *name, mode_t mode,
            dev_t rdev) {
   Serve(req, {.op = Op::kMknod, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Mknod(fr, parent, name, mode, rdev);
+          return fs.Mknod(fr, ToInodeId(parent), name, mode, rdev);
         });
 }
 
 void Mkdir(fuse_req_t req, fuse_ino_t parent, const char *name, mode_t mode) {
   Serve(req, {.op = Op::kMkdir, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Mkdir(fr, parent, name, mode);
+          return fs.Mkdir(fr, ToInodeId(parent), name, mode);
         });
 }
 
 void Unlink(fuse_req_t req, fuse_ino_t parent, const char *name) {
   Serve(req, {.op = Op::kUnlink, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Unlink(fr, parent, name);
+          return fs.Unlink(fr, ToInodeId(parent), name);
         });
 }
 
 void Rmdir(fuse_req_t req, fuse_ino_t parent, const char *name) {
   Serve(req, {.op = Op::kRmdir, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Rmdir(fr, parent, name);
+          return fs.Rmdir(fr, ToInodeId(parent), name);
         });
 }
 
@@ -285,7 +287,7 @@ void Symlink(fuse_req_t req, const char *link, fuse_ino_t parent,
              const char *name) {
   Serve(req, {.op = Op::kSymlink, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Symlink(fr, link, parent, name);
+          return fs.Symlink(fr, link, ToInodeId(parent), name);
         });
 }
 
@@ -299,7 +301,8 @@ void Rename(fuse_req_t req, fuse_ino_t parent, const char *name,
          .newname = newname,
          .flags = flags},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Rename(fr, parent, name, newparent, newname, flags);
+          return fs.Rename(fr, ToInodeId(parent), name, ToInodeId(newparent),
+                           newname, flags);
         });
 }
 
@@ -311,15 +314,15 @@ void Link(fuse_req_t req, fuse_ino_t ino, fuse_ino_t newparent,
   // with no link left before FUSE sees it: I_LINKABLE). The op names the
   // request to the protocol events and the log only.
   DirCacheFS &fs = FsOf(req);
-  const bool unnamed =
-      fs.IsUnnamedTmpfile(ino) || fs.bookkeeping().IsRemoved(ToIno(ino));
+  const bool unnamed = fs.IsUnnamedTmpfile(ToInodeId(ino)) ||
+                       fs.bookkeeping().IsRemoved(ToIno(ino));
   Serve(req,
         {.op = unnamed ? Op::kLinkTmpfile : Op::kLink,
          .ino = ToIno(ino),
          .newparent = ToIno(newparent),
          .newname = newname},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Link(fr, ino, newparent, newname);
+          return fs.Link(fr, ToInodeId(ino), ToInodeId(newparent), newname);
         });
 }
 
@@ -406,43 +409,45 @@ void Fsyncdir(fuse_req_t req, fuse_ino_t ino, int datasync,
 
 void Statfs(fuse_req_t req, fuse_ino_t ino) {
   Serve(req, {.op = Op::kStatfs, .ino = ToIno(ino)},
-        [&](DirCacheFS &fs, FuseRequest &fr) { return fs.Statfs(fr, ino); });
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Statfs(fr, ToInodeId(ino));
+        });
 }
 
 void Setxattr(fuse_req_t req, fuse_ino_t ino, const char *name,
               const char *value, size_t size, int flags) {
   Serve(req, {.op = Op::kSetxattr, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Setxattr(fr, ino, name, std::string_view(value, size),
-                             flags);
+          return fs.Setxattr(fr, ToInodeId(ino), name,
+                             std::string_view(value, size), flags);
         });
 }
 
 void Getxattr(fuse_req_t req, fuse_ino_t ino, const char *name, size_t size) {
   Serve(req, {.op = Op::kGetxattr, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Getxattr(fr, ino, name, size);
+          return fs.Getxattr(fr, ToInodeId(ino), name, size);
         });
 }
 
 void Listxattr(fuse_req_t req, fuse_ino_t ino, size_t size) {
   Serve(req, {.op = Op::kListxattr, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Listxattr(fr, ino, size);
+          return fs.Listxattr(fr, ToInodeId(ino), size);
         });
 }
 
 void Removexattr(fuse_req_t req, fuse_ino_t ino, const char *name) {
   Serve(req, {.op = Op::kRemovexattr, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Removexattr(fr, ino, name);
+          return fs.Removexattr(fr, ToInodeId(ino), name);
         });
 }
 
 void Access(fuse_req_t req, fuse_ino_t ino, int mask) {
   Serve(req, {.op = Op::kAccess, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Access(fr, ino, mask);
+          return fs.Access(fr, ToInodeId(ino), mask);
         });
 }
 
