@@ -21,6 +21,17 @@ code, not as rules. Each item below links the rule files it replaces.
    ([warnings are errors](docs/rules/style/warnings-are-errors.md)).
 4. No test is weakened to make it pass or run faster
    ([test weakening](docs/rules/process/test-weakening.md)).
+   Deleting a test or check, or narrowing it to fewer builds, needs no
+   ruling from russ when its `Weakens:` line names the check that
+   subsumes it and shows one of: the same verdict by construction (the
+   remaining check runs the same code on the same inputs at least as
+   often in the gate); the same verdict by measurement (every run on
+   record agrees, and a deliberate break the removed check catches is
+   caught by the remaining one too); or its subject deleted in the same
+   range. Main judges it. russ is asked when the check is not fully
+   subsumed, when it is the last check of its kind (of a build, a file
+   system, a kernel or a tool), or when product behaviour goes (russ,
+   2026-12-20: "Adopt as written").
 5. A red test on main is fixed first
    ([broken main](docs/rules/process/broken-main-blocks-merges.md)).
 6. No design or model may rest its correctness on anything finishing
