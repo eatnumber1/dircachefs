@@ -1872,7 +1872,19 @@ but the trace does not follow one yet).
   writable open) a file's at that `open`, `generation_moves` (a lookup
   gives its row a new generation) an identity's at its next `reply`.
   `//test/qemu:trace_daemon_unfaulted_test` runs the same driver on the
-  unfaulted daemon, whose every trace must be valid.
+  unfaulted daemon, whose every trace must be valid. The driver drops the
+  caches twice and waits, with no timer, until the daemon holds no lookup
+  (`lookup_nodes` 0), so every FORGET comes before f's next lookup. Twice
+  is enough (Linux v7.3-rc7): a dentry referenced since the last pass
+  survives one pass with its reference bit cleared and the next frees it
+  (`fs/dcache.c:dentry_lru_isolate`, `DCACHE_REFERENCED`); a parent whose
+  last reference a child's kill drops is killed with it
+  (`fs/dcache.c:dentry_kill`); and a FUSE inode is evicted, its FORGET
+  queued, with its last dentry (`fs/fuse/inode.c`: `drop_inode` is
+  `inode_just_drop`). A pass skips an unused dentry only when the trylock
+  of its `d_lock` fails (`LRU_SKIP`), and nothing else in this guest takes
+  these: an argument about this guest, not a construction, until the UML
+  runs of row F4018 repeat exactly.
 - Test first: fault builds. Each `//dcfs:trace_fault_<fault>_test` runs one
   scenario of the harness in a build with a fault (a link-time `--wrap`
   fake in `dcfs/testonly/`, listed in `dcfs/BUILD.bazel`'s
