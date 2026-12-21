@@ -137,7 +137,7 @@ class FuseRequest {
   absl::Status ReplyReadlink(std::string_view target);
 
   absl::Status ReplyOpen(const OpenReply &open);
-  absl::Status ReplyCreate(const EntryReply &entry, const fuse_file_info &fi);
+  absl::Status ReplyCreate(const EntryReply &entry, const OpenReply &open);
   absl::Status ReplyWrite(size_t count);
   // An lseek's resulting offset.
   absl::Status ReplyLseek(off_t offset);

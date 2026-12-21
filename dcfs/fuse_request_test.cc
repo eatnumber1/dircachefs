@@ -248,20 +248,19 @@ TEST(FuseRequestTest, ReplyErrnoZeroIsAnEmptySuccessNotAnError) {
   EXPECT_THAT(ErrnoReplies(), ::testing::ElementsAre(ENOENT));
 }
 
-// OpenReply carries a handle and a backing id and no other open flag, so
-// ReplyOpen cannot be asked for one; CREATE's reply still takes libfuse's
-// fuse_file_info, and one with a flag set is refused before anything is sent,
-// the request staying unspent for the failure reply the handler sends.
-TEST(FuseRequestTest, ReplyCreateRefusesAnOpenFlagItDoesNotCarry) {
+// A create reply is the entry then the open part, one body of
+// fuse_reply_buf; OpenReply carries a handle and a backing id and no other
+// open flag, so neither reply can be asked for one.
+TEST(FuseRequestTest, ReplyCreateSendsItsBodyThroughFuseReplyBuf) {
   BufReplies().clear();
-  ErrnoReplies().clear();
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
-  fuse_file_info fi = {};
-  fi.direct_io = 1;
-  EXPECT_FALSE(req.ReplyCreate(EntryReply{}, fi).ok());
-  EXPECT_TRUE(BufReplies().empty());
-  EXPECT_FALSE(req.replied());
-  ASSERT_TRUE(req.ReplyErrno(EIO).ok());
+  EntryReply entry = MakeEntryParam(2, S_IFREG);
+  OpenReply open{.fh = kHandle, .backing_id = kBackingId};
+  ASSERT_TRUE(req.ReplyCreate(entry, open).ok());
+  WireBytes<kFuseCreateOutSize> expected = EncodeCreate(entry, open);
+  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(std::string(std::string_view(
+                                expected.data(), expected.size()))));
+  EXPECT_TRUE(req.replied());
 }
 
 }  // namespace

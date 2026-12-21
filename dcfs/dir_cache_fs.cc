@@ -4428,11 +4428,11 @@ absl::Status DirCacheFS::Access(FuseRequest &req, InodeId ino, int mask) {
   return req.ReplyErrno(EACCES);
 }
 
-absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
-                                std::string_view name, mode_t mode,
-                                fuse_file_info &fi) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
+absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
+                                const CreateRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "create");
+  std::string_view name = request.name;
+  int open_flags = static_cast<int>(request.flags);
 
   // Phase 2 here also creates the new file, with the caller's exact flags
   // (so O_TRUNC/O_EXCL/the requested access mode all apply as the caller
@@ -4457,14 +4457,14 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   // in ctx.dirty.durable (RecordNewChild put it there: born dirty in the
   // same commit as the row), and with a WAL fsync only if a sync point in
   // the gap emptied that set.
-  bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
+  bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(NewChild child,
                    CreateChild(
                        parent, name,
                        [&](const FileDescriptor &parent_fd) -> absl::Status {
                          return CreateAt(ctx_, caller, parent_fd, name,
-                                         fi.flags, mode)
+                                         open_flags, request.mode)
                              .status();
                        },
                        writable));
@@ -4486,7 +4486,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
                     "joining its opens";
   }
   absl::StatusOr<CountedOpen> counted =
-      CountCreatedOpen(child.id, fi.flags, joins);
+      CountCreatedOpen(child.id, open_flags, joins);
   if (!counted.ok()) {
     return CreatedButNotCompleted(parent, name, counted.status());
   }
@@ -4507,18 +4507,18 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
     return CreatedButNotCompleted(parent, name, entry.status());
   }
 
-  if (counted->backing_id > 0) fi.backing_id = counted->backing_id;
-  fi.keep_cache = 0;
+  OpenReply opened;
+  if (counted->backing_id > 0) opened.backing_id = counted->backing_id;
 
   uint64_t handle = next_handle_++;
   open_files_.emplace(handle, OpenFile{.ino = child.id, .writable = writable});
-  fi.fh = handle;
+  opened.fh = handle;
 
-  RETURN_IF_ERROR(req.ReplyCreate(*entry, fi));
+  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   ++lookups_[child.id];
   // The revalidation model's OpenF (formal/reval.tla), of a new file or of
   // one it joins.
-  ctx_.events->FileOpened(ctx_, child.id, fi.flags, /*shared=*/joins,
+  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/joins,
                           absl::OkStatus(), SharedFdOf(child.id));
   // The lifetime model's Create (formal/lifetime.tla); for a join of an
   // out-of-band link, a step the model does not have (no change behind
@@ -4964,22 +4964,22 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
-absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
-                                 mode_t mode, fuse_file_info &fi) {
-  const InodeId parent = static_cast<InodeId>(parent_ino);
+absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
+                                 const TmpfileRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "tmpfile");
+  int open_flags = static_cast<int>(request.flags);
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   TmpfileAt(ctx_, caller, parent_fd, fi.flags, mode));
+  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, caller, parent_fd,
+                                                open_flags, request.mode));
   ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, parent, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
   int backing_id = RegisterBackingFile(fd);
-  const bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
+  const bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   backing_files_.emplace(child.id,
                          BackingFile{.fd = std::move(fd),
                                      .backing_id = backing_id,
@@ -5011,14 +5011,14 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
     undo();
     return entry.status();
   }
-  if (backing_id > 0) fi.backing_id = backing_id;
-  fi.keep_cache = 0;
+  OpenReply opened;
+  if (backing_id > 0) opened.backing_id = backing_id;
   uint64_t handle = next_handle_++;
   open_files_.emplace(handle, OpenFile{.ino = child.id, .writable = writable});
-  fi.fh = handle;
-  RETURN_IF_ERROR(req.ReplyCreate(*entry, fi));
+  opened.fh = handle;
+  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
   ++lookups_[child.id];
-  ctx_.events->FileOpened(ctx_, child.id, fi.flags, /*shared=*/false,
+  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,
                           absl::OkStatus(), SharedFdOf(child.id));
   // The lifetime model's Tmpfile (formal/lifetime.tla).
   NoteLifetime(child.id, LifetimeStep::kTmpfile);

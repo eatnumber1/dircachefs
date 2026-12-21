@@ -224,8 +224,11 @@ class DirCacheFS : private Bookkeeping {
   // anyway is denied (EACCES) and logged at ERROR: fail closed.
   absl::Status Access(FuseRequest &req, InodeId ino, int mask);
 
-  absl::Status Create(FuseRequest &req, fuse_ino_t parent,
-                      std::string_view name, mode_t mode, fuse_file_info &fi);
+  // The umask the request carries is applied by the backing create, from the
+  // Credentials FuseRequest::Caller builds (Credentials::umask), not read
+  // here.
+  absl::Status Create(FuseRequest &req, InodeId parent,
+                      const CreateRequest &request);
 
   absl::Status Fallocate(FuseRequest &req, InodeId id,
                          const FallocateRequest &request);
@@ -266,8 +269,8 @@ class DirCacheFS : private Bookkeeping {
   // filesystem changes neither its entries nor its attributes. If it is
   // linked into a name (Link), it gets a dentry; if not, its last release
   // retires its row (nlink 0, the row-lifetime rule).
-  absl::Status Tmpfile(FuseRequest &req, fuse_ino_t parent, mode_t mode,
-                       fuse_file_info &fi);
+  absl::Status Tmpfile(FuseRequest &req, InodeId parent,
+                       const TmpfileRequest &request);
 
   // Whether `id` is an unnamed file Tmpfile made and nothing has linked
   // yet: a LINK of it is, to its new parent, a create (fuse_ops.cc reports

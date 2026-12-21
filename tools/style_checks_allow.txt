@@ -150,7 +150,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexit
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|2
+dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Write|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1

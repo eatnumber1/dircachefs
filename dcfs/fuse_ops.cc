@@ -481,7 +481,11 @@ void Create(fuse_req_t req, fuse_ino_t parent, const char *name, mode_t mode,
             fuse_file_info *fi) {
   Serve(req, {.op = Op::kCreate, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Create(fr, parent, name, mode, *fi);
+          return fs.Create(fr, ToInodeId(parent),
+                           {.name = name,
+                            .flags = FlagsOf(*fi),
+                            .mode = mode,
+                            .umask = fuse_req_ctx(req)->umask});
         });
 }
 
@@ -575,7 +579,10 @@ void Tmpfile(fuse_req_t req, fuse_ino_t parent, mode_t mode,
              fuse_file_info *fi) {
   Serve(req, {.op = Op::kTmpfile, .ino = ToIno(parent)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Tmpfile(fr, parent, mode, *fi);
+          return fs.Tmpfile(fr, ToInodeId(parent),
+                            {.flags = FlagsOf(*fi),
+                             .mode = mode,
+                             .umask = fuse_req_ctx(req)->umask});
         });
 }
 
