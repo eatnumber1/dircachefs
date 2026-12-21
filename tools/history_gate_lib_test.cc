@@ -269,38 +269,6 @@ TEST(FirstErrors, AnErrorWhoseStackEndsTheOutputHasNoMessage) {
               ::testing::ElementsAre("/w/BUILD:1:1: in rule //a:t:"));
 }
 
-// The builds a file of expected numbers has rows for (test/qemu/README.md,
-// "Expected numbers": `<build> | <step> | <metric> | <value>`).
-TEST(ExpectedBuilds, AreTheDistinctFirstFieldsOfTheRowsInOrder) {
-  EXPECT_THAT(ExpectedBuilds("# header | with | bars | here\n"
-                             "\n"
-                             "plain | a | count | 1\n"
-                             "plain | b | count | 2\n"
-                             "ubsan | a | count | 1\n"
-                             "asan|a|count|1\n"
-                             "coverage | a | count | 1\n"),
-              ::testing::ElementsAre("plain", "ubsan", "asan", "coverage"));
-}
-
-TEST(ExpectedBuilds, ARowWithNoBuildIsNoBuild) {
-  EXPECT_THAT(ExpectedBuilds(" | a | count | 1\n | b | count | 2\n"),
-              ::testing::IsEmpty());
-}
-
-TEST(ExpectedBuilds, ATextWithNoRowsHasNoBuilds) {
-  EXPECT_THAT(ExpectedBuilds(""), ::testing::IsEmpty());
-  EXPECT_THAT(ExpectedBuilds("# only a comment\nfree text\n"),
-              ::testing::IsEmpty());
-}
-
-TEST(LabelFile, IsThePathOfTheFileTheLabelNames) {
-  EXPECT_EQ(LabelFile("//test/qemu:guest/cancel.expected"),
-            "test/qemu/guest/cancel.expected");
-  EXPECT_EQ(LabelFile("//:x.expected"), "x.expected");
-  EXPECT_EQ(LabelFile("a/b:c"), "a/b/c");
-  EXPECT_EQ(LabelFile("//a/b"), "a/b");
-}
-
 // What Bazel 9.2.0 wrote on 2026-12-19 for `bazel test --nobuild
 // --build_event_json_file=F` over this tree's test roots and `//...`, cut to
 // the events of four targets (a test, a test it skipped as incompatible, that

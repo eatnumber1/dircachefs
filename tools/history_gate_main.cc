@@ -52,7 +52,7 @@
 //     the range changed (every manual one if a BUILD file or .bzl under
 //     formal/, a file of third_party/tlaplus/ or the pin of the TLC jar in
 //     MODULE.bazel changed); AFTER leaves out the manual ones. Right after
-//     the per-build stage, before AFTER; a failure refuses the range;
+//     diff coverage, before AFTER; a failure refuses the range;
 //   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
 //     they need no build of the product, and one that fails refuses the
 //     range, with all their failures, before the whole tree runs;
@@ -213,31 +213,11 @@ constexpr char kNothingToRun[] =
 constexpr char kUnchangedTool[] = "unchanged_lines";
 // What DiffCoverageSkip answers for a file that no Bazel target names.
 constexpr char kNoTarget[] = "no Bazel target names it";
-// A build whose rows of expected numbers the gate can run, under the name its
-// rows carry (test/qemu/qemu_test.bzl, `--build`): `bazel test` with the
-// flag of the build, or `bazel coverage` as CI runs it (coverage.sh
-// --config=presubmit). The order is the order they run in.
-struct PerBuild {
-  std::string_view name;
-  std::string_view flag;  // empty: bazel coverage
-};
-constexpr auto kPerBuilds =
-    std::to_array<PerBuild>({{.name = "asan", .flag = "--config=asan"},
-                             {.name = "ubsan", .flag = "--config=ubsan"},
-                             {.name = "msan", .flag = "--config=msan"},
-                             {.name = "coverage", .flag = ""}});
 // The manual formal tests the formal stage leaves out by name, one row each
 // (`target | reason`): a test whose run takes so much of its timeout that a
 // verdict would depend on executor load, until its model is split or bounded.
 // A list that only shrinks; the stage refuses a row for a test that is none.
 constexpr char kUnboundedList[] = "tools/formal_stage_unbounded.txt";
-// The queries of the stage: every source file of expected numbers, and (per
-// file) the tests that name it directly (`uml_expect` puts it in the test's
-// data; a depth of 1, since the file is also under a guest tree's glob, whose
-// users are not its tests). Bazel sees the targets macros make, which BUILD
-// text hides.
-constexpr char kExpectFilesQuery[] =
-    R"(filter("\.expected$", kind("source file", //...:*)))";
 constexpr int kNoRefusal = -1;
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
@@ -585,7 +565,6 @@ class Gate {
   bool RunBazelWatched(const std::vector<std::string> &argv,
                        std::string_view no_verdict, std::string *output,
                        int *code);
-  bool PerBuildTests();
   bool FormalModels();
   bool FormalQuery(std::string *expression);
   bool ListManualFormal(const std::string &expression,
@@ -599,22 +578,6 @@ class Gate {
   bool RefuseFormal(int code, const std::string &output);
   bool FormalLabels(const std::vector<std::string> &files,
                     std::set<std::string> *labels);
-  bool PerBuildSet(
-      std::vector<std::pair<std::string, std::vector<std::string>>> *builds,
-      std::map<std::string, std::vector<std::string>> *files);
-  bool ExpectedFile(const std::string &label, std::string *path,
-                    std::vector<std::string> *named);
-  // Files whose coverage run comes only from `cost` or `max` rows.
-  std::set<std::string> cost_only_coverage_;
-  bool FileTests(const std::string &label,
-                 std::map<std::string, std::set<std::string>> *tests,
-                 std::map<std::string, std::vector<std::string>> *files);
-  bool ExplainNoTests(const std::string &name,
-                      const std::vector<std::string> &targets, bool *explained);
-  bool AllFiltered(const std::vector<std::string> &targets, bool *filtered);
-  bool CoverageSet(const std::vector<std::string> &targets,
-                   const std::vector<std::string> &files,
-                   std::vector<std::string> *run);
   bool CoverageRunSet(const std::vector<std::string> &candidates,
                       std::vector<std::string> *run,
                       std::vector<std::string> *dropped);
@@ -624,21 +587,7 @@ class Gate {
       const std::vector<std::string> &flags) const;
   bool NarrowToCoverageRun(const std::string &file,
                            std::vector<std::string> *tests);
-  bool ExecutePerBuild(const PerBuild &build,
-                       const std::vector<std::string> &targets,
-                       std::string *output, int *code);
-  bool RefusePerBuild(const PerBuild &build,
-                      const std::vector<std::string> &targets,
-                      const std::vector<std::string> &files, int code,
-                      const std::string &output);
-  bool JudgePerBuild(const PerBuild &build,
-                     const std::vector<std::string> &targets,
-                     const std::vector<std::string> &files, int code,
-                     const std::string &output);
   bool TestStages();
-  bool RunPerBuild(const PerBuild &build,
-                   const std::vector<std::string> &targets,
-                   const std::vector<std::string> &files);
   bool CoverageAnalysis();
   void RefuseFailedCoverage(const std::vector<std::string> &judged,
                             const std::vector<std::string> &tests,
@@ -1939,259 +1888,16 @@ std::vector<std::string> Gate::TreeTargets() const {
   return targets;
 }
 
-// Rows named cost and max are checked in every build (uml_runner): `named`
-// gets the builds the UML tests are compatible with, which leaves out msan.
-void AddCostBuilds(std::vector<std::string> *named) {
-  for (std::string_view each : {"asan", "ubsan", "coverage"}) {
-    if (!absl::c_linear_search(*named, each)) named->emplace_back(each);
-  }
-}
-
-// The builds that the rows of the file `label` are for, besides plain, which
-// AFTER runs: the builds kPerBuilds runs. A build it does not run refuses the
-// range, naming the file. False once a failure ended the gate.
-bool Gate::ExpectedFile(const std::string &label, std::string *path,
-                        std::vector<std::string> *named) {
-  *path = dcfs::LabelFile(label);
-  absl::StatusOr<std::string> text = ReadFile(*path);
-  if (!text.ok()) {
-    return Die(absl::StrCat("cannot read ", *path, " at ", Short(tip_), " (",
-                            text.status().ToString(),
-                            "); fix: run the gate again"));
-  }
-  std::vector<std::string> rows = dcfs::ExpectedBuilds(*text);
-  Say(rows.empty()
-          ? absl::StrCat("history gate: per-build tests: ", *path,
-                         " holds no row of the form `build | step | metric | "
-                         "value`: nothing run for it")
-          : absl::StrCat("history gate: per-build tests: ", *path,
-                         " has rows for: ", absl::StrJoin(rows, ", ")));
-  for (const std::string &build : rows) {
-    if (build == "plain") continue;
-    if (build == "cost" || build == "max") {
-      AddCostBuilds(named);
-      continue;
-    }
-    if (absl::c_none_of(kPerBuilds, [&](const PerBuild &known) {
-          return known.name == build;
-        })) {
-      refusals_.push_back(absl::StrCat(
-          *path, " has rows for the build ", build,
-          ", which the gate has no way to run (it runs plain, cost, max, "
-          "asan, ubsan, msan and coverage); fix: delete those rows, or teach "
-          "tools/history_gate_main.cc (kPerBuilds) to run that build"));
-      continue;
-    }
-    if (!absl::c_linear_search(*named, build)) named->push_back(build);
-  }
-  if (!absl::c_linear_search(rows, "coverage") &&
-      (absl::c_linear_search(rows, "cost") ||
-       absl::c_linear_search(rows, "max"))) {
-    cost_only_coverage_.insert(*path);
-  }
-  return true;
-}
-
-// The builds `label`'s file has rows for and the tests that name it directly,
-// added to `tests` (per build) and `files`. A file with rows and no test
-// refuses the range. False once a failure ended the gate.
-bool Gate::FileTests(const std::string &label,
-                     std::map<std::string, std::set<std::string>> *tests,
-                     std::map<std::string, std::vector<std::string>> *files) {
-  std::string path;
-  std::vector<std::string> named;
-  if (!ExpectedFile(label, &path, &named)) return false;
-  if (named.empty()) return true;
-  absl::StatusOr<std::string> users = BazelOutput(
-      {"query", "--output=label",
-       absl::StrCat("kind(\".*_test rule\", rdeps(//..., ", label, ", 1))")});
-  if (!users.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat(
-        "the tests of a file of expected numbers cannot be listed at TIP (",
-        label, ": ", users.status().ToString(), "); fix: run the gate again"));
-  }
-  std::vector<std::string> using_tests = NonBlankLines(*users);
-  if (using_tests.empty()) {
-    refusals_.push_back(absl::StrCat(
-        path, " has rows for ", absl::StrJoin(named, ", "),
-        " but no test names it directly, so nothing runs them; fix: name "
-        "it in the data of the test that holds it (uml_expect), or delete "
-        "the rows"));
-    return true;
-  }
-  for (const std::string &build : named) {
-    (*tests)[build].insert(using_tests.begin(), using_tests.end());
-    (*files)[build].push_back(path);
-  }
-  return true;
-}
-
-// The builds that the files of expected numbers at TIP have rows for, each
-// with the tests that name a file with rows for it (`builds`, in kPerBuilds'
-// order), and the files of each build (`files`). False once a failure ended
-// the gate.
-bool Gate::PerBuildSet(
-    std::vector<std::pair<std::string, std::vector<std::string>>> *builds,
-    std::map<std::string, std::vector<std::string>> *files) {
-  absl::StatusOr<std::string> listed =
-      BazelOutput({"query", "--output=label", kExpectFilesQuery});
-  if (!listed.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat("the files of expected numbers cannot be listed "
-                     "at TIP (",
-                     listed.status().ToString(), "); fix: run the gate again"));
-  }
-  std::map<std::string, std::set<std::string>> tests;
-  for (const std::string &label : NonBlankLines(*listed)) {
-    if (!FileTests(label, &tests, files)) return false;
-  }
-  for (const PerBuild &known : kPerBuilds) {
-    auto found = tests.find(std::string(known.name));
-    if (found == tests.end()) continue;
-    builds->emplace_back(
-        std::string(known.name),
-        std::vector<std::string>(found->second.begin(), found->second.end()));
-  }
-  return true;
-}
-
-// The flags of a coverage run of tests (diff coverage's and the per-build
-// stage's), and of the listing that tells what it would run, besides CI's own
-// (CoverageArguments): the tests', and the tag filter of a deferred range.
-// The one list, so that the listing and the run cannot differ.
+// The flags of a coverage run of tests (diff coverage's), and of the listing
+// that tells what it would run, besides CI's own (CoverageArguments): the
+// tests', and the tag filter of a deferred range. The one list, so that the
+// listing and the run cannot differ.
 std::vector<std::string> Gate::CoverageTestFlags() const {
   std::vector<std::string> flags = {"--test_summary=short",
                                     "--test_output=errors",
                                     "--ui_event_filters=+info,+error,+warning"};
   flags.insert(flags.end(), filter_flags_.begin(), filter_flags_.end());
   return flags;
-}
-
-// Runs `targets` under `build`: `output` and `code` are Bazel's. False once
-// the gate ended.
-bool Gate::ExecutePerBuild(const PerBuild &build,
-                           const std::vector<std::string> &targets,
-                           std::string *output, int *code) {
-  if (build.flag.empty()) {
-    // The flags CI's coverage job reads its report with (coverage.sh
-    // --config=presubmit), the tests' own, and the tag filter of a deferred
-    // range.
-    return RunCoverage(targets, CoverageTestFlags(), output, code);
-  }
-  std::vector<std::string> argv =
-      BazelTestArguments("per-build", true, targets, {std::string(build.flag)});
-  return RunBazelWatched(
-      argv,
-      absl::StrCat("the ", build.name, " tests gave no verdict at ",
-                   Short(tip_)),
-      output, code);
-}
-
-// Whether every one of `targets` is tagged no-remote-exec, which is what
-// leaves a deferred range's run with nothing (`filtered`). False once a
-// failure ended the gate.
-bool Gate::AllFiltered(const std::vector<std::string> &targets,
-                       bool *filtered) {
-  absl::StatusOr<std::string> tagged =
-      BazelOutput({"query", "--output=label",
-                   absl::StrCat("attr(tags, 'no-remote-exec', set(",
-                                absl::StrJoin(targets, " "), "))")});
-  if (!tagged.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat(
-        "the tags of the tests of a per-build run cannot be read at TIP (",
-        tagged.status().ToString(), "); fix: run the gate again"));
-  }
-  std::vector<std::string> names = NonBlankLines(*tagged);
-  *filtered = absl::c_all_of(targets, [&](const std::string &target) {
-    return absl::c_linear_search(names, target);
-  });
-  return true;
-}
-
-// Bazel's exit 4 of a run of `targets` under `name`, in a deferred range:
-// `explained` once every target is filtered out (said). False once the gate
-// ended.
-bool Gate::ExplainNoTests(const std::string &name,
-                          const std::vector<std::string> &targets,
-                          bool *explained) {
-  bool filtered = false;
-  if (!AllFiltered(targets, &filtered)) return false;
-  if (!filtered) return true;
-  *explained = true;
-  Say(absl::StrCat("history gate: per-build tests: ", name,
-                   ": ran nothing: the tag filter of a deferred range left "
-                   "no test to run"));
-  return true;
-}
-
-// Judges a run of `targets` under `build` that did not pass: nothing to run
-// (said), a refusal for what failed (pushed to refusals_), or no verdict.
-// False once the gate ended.
-bool Gate::JudgePerBuild(const PerBuild &build,
-                         const std::vector<std::string> &targets,
-                         const std::vector<std::string> &files, int code,
-                         const std::string &output) {
-  std::string name(build.name);
-  if (!NoKey(output)) return false;
-  // Bazel's exit 4 is explained only by a deferred range's tag filter, which
-  // leaves out the no-remote-exec tests; with none, a run that found no test
-  // is no verdict.
-  if (code == kBazelNoTests && !filter_flags_.empty()) {
-    bool explained = false;
-    if (!ExplainNoTests(name, targets, &explained)) return false;
-    if (explained) return true;
-  }
-  return RefusePerBuild(build, targets, files, code, output);
-}
-
-// A run under `build` that failed (`code`, `output`): a refusal for the tests
-// that failed or the build that broke (pushed to refusals_), or no verdict.
-// False once the gate ended.
-bool Gate::RefusePerBuild(const PerBuild &build,
-                          const std::vector<std::string> &targets,
-                          const std::vector<std::string> &files, int code,
-                          const std::string &output) {
-  std::string name(build.name);
-  std::string command = build.flag.empty()
-                            ? "bazel coverage --config=presubmit"
-                            : absl::StrCat("bazel test ", build.flag);
-  std::string link = dcfs::InvocationLink(output);
-  std::string link_text = link.empty() ? "" : absl::StrCat(" (", link, ")");
-  std::string where = absl::StrCat(" in the ", name, " build at ", Short(tip_));
-  std::string joined_files = absl::StrJoin(files, ", ");
-  std::string run = absl::StrCat(command, " ", absl::StrJoin(targets, " "));
-  if (code == kBazelTestsFailed) {
-    std::vector<std::string> failed = dcfs::FailedTargets(output);
-    if (failed.empty()) failed.emplace_back("a test of the set");
-    for (const std::string &target : failed) ShowFailureLog(target, output);
-    refusals_.push_back(absl::StrCat(
-        "the tests that hold the ", name, " rows of ", joined_files, " fail",
-        where, ": ", absl::StrJoin(failed, ", "), link_text,
-        "; fix: if the change moved dcfs's I/O, measure the ", name,
-        " rows: run `", run,
-        "` and paste the + lines of its failure over the rows of ",
-        joined_files,
-        " (test/qemu/README.md, \"Expected numbers\"); otherwise fix the "
-        "change"));
-    return true;
-  }
-  std::vector<std::string> broken = dcfs::FailedBuilds(output);
-  if (code != kBazelBuildFailed || broken.empty()) {
-    return Die(absl::StrCat("the ", name, " tests gave no verdict at ",
-                            Short(tip_), " (", ExitReason(code, output), ")"));
-  }
-  for (const std::string &line : SplitLines(output)) {
-    if (dcfs::IsShownLine(line)) Warn(line);
-  }
-  broken.resize(std::min(broken.size(), kBuildFailuresShown));
-  refusals_.push_back(absl::StrCat(
-      "the build of the tests that hold the ", name, " rows of ", joined_files,
-      " fails", where, ": ", absl::StrJoin(broken, ", "), link_text,
-      "; fix: make `", run, "` build at TIP"));
-  return true;
 }
 
 // Of `candidates`, the tests that CI's coverage run holds, in `run`; the
@@ -2232,92 +1938,6 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
     } else {
       dropped->push_back(absl::StrCat(target, " (incompatible with coverage)"));
     }
-  }
-  return true;
-}
-
-// The tests of `targets` that CI's coverage run holds, in `run`: the rest
-// refuse the range, since nobody measures their coverage rows (`files`).
-bool Gate::CoverageSet(const std::vector<std::string> &targets,
-                       const std::vector<std::string> &files,
-                       std::vector<std::string> *run) {
-  std::vector<std::string> dropped;
-  run->clear();
-  if (!CoverageRunSet(targets, run, &dropped)) {
-    return false;
-  }
-  if (dropped.empty()) return true;
-  // Rows of cost and max ask for no coverage run of a test it cannot run.
-  if (absl::c_all_of(files, [&](const std::string &file) {
-        return cost_only_coverage_.contains(file);
-      })) {
-    return true;
-  }
-  refusals_.push_back(absl::StrCat(
-      "the coverage rows of ", absl::StrJoin(files, ", "),
-      " are held by tests that CI's coverage run does not run: ",
-      absl::StrJoin(dropped, ", "),
-      "; fix: delete the coverage rows, or make the test small or medium "
-      "and compatible with coverage so that CI measures them"));
-  return true;
-}
-
-// Runs `targets` under `build` and judges the run: a pass (one Bazel serves
-// from its cache is one), a refusal for what failed, or no verdict. False
-// once the gate ended.
-bool Gate::RunPerBuild(const PerBuild &build,
-                       const std::vector<std::string> &targets,
-                       const std::vector<std::string> &files) {
-  std::int64_t started = Monotonic();
-  std::string output;
-  int code = 0;
-  if (!ExecutePerBuild(build, targets, &output, &code)) return false;
-  StageTime(absl::StrCat("per-build tests ", build.name),
-            Monotonic() - started);
-  if (code != 0) return JudgePerBuild(build, targets, files, code, output);
-  Say(absl::StrCat("history gate: per-build tests: ", build.name,
-                   " passed: ", absl::StrJoin(targets, ", ")));
-  return true;
-}
-
-// The tests that hold exact numbers for a build (the header): under each
-// build with rows besides plain, which AFTER runs, the tests that name the
-// file of its rows. The set comes from Bazel at TIP: the files of expected
-// numbers that tests name, the builds their rows are for, and the tests of
-// each file. Every build runs, and every failure is one refusal. The stage
-// runs on every range and with --local; a deferred range leaves out its
-// no-remote-exec tests as AFTER does (filter_flags_), and CI's modes, which
-// run no AFTER, leave it to the jobs that run asan, ubsan, msan and coverage.
-bool Gate::PerBuildTests() {
-  if (!mode_.empty()) {
-    Say("history gate: per-build tests: not run in CI's modes; asan, ubsan, "
-        "msan and coverage run the tests");
-    return true;
-  }
-  std::int64_t started = Monotonic();
-  // The checkout is at TIP (TestStages).
-  std::vector<std::pair<std::string, std::vector<std::string>>> builds;
-  std::map<std::string, std::vector<std::string>> files;
-  if (!PerBuildSet(&builds, &files)) return false;
-  if (builds.empty() && refusals_.empty()) {
-    Say("history gate: per-build tests: ran nothing: no test of the tree "
-        "names a file of expected numbers (uml_expect) with rows of a build "
-        "other than plain, which AFTER runs");
-  }
-  for (const auto &[name, targets] : builds) {
-    const PerBuild &build = *absl::c_find_if(
-        kPerBuilds, [&](const PerBuild &known) { return known.name == name; });
-    std::vector<std::string> run = targets;
-    if (build.flag.empty() && !CoverageSet(targets, files[name], &run)) {
-      return false;
-    }
-    if (run.empty()) continue;
-    if (!RunPerBuild(build, run, files[name])) return false;
-  }
-  StageTime("per-build tests", Monotonic() - started);
-  if (!refusals_.empty()) {
-    FlushRefusals();
-    return false;
   }
   return true;
 }
@@ -2663,8 +2283,7 @@ bool Gate::CoverageAnalysis() {
 }
 
 // The stages that run tests, after the range checks: the analysis of the tree
-// under coverage, diff coverage, the per-build tests, the formal models and
-// AFTER. A refusal of
+// under coverage, diff coverage, the formal models and AFTER. A refusal of
 // diff coverage ends the run before the tests.
 bool Gate::TestStages() {
   // Every stage after this one reads the tree at TIP, and none leaves another
@@ -2675,7 +2294,7 @@ bool Gate::TestStages() {
     FlushRefusals();
     return false;
   }
-  return PerBuildTests() && FormalModels() && After();
+  return FormalModels() && After();
 }
 
 // The tests of the events in `text` (a file that could not be read is its
