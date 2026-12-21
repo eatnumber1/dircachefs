@@ -48,6 +48,8 @@ absl::StatusOr<uint64_t> TimeFlags(std::string_view times) {
       flags |= MS_NODIRATIME;
     } else if (option == "lazytime") {
       flags |= MS_LAZYTIME;
+    } else if (option == "nosuid") {
+      flags |= MS_NOSUID;
     } else if (option != "diratime") {
       return InvalidArgumentErrorBuilder()
              << "DCFS_XFSTESTS_TIMES: unknown option " << option;

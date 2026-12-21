@@ -303,23 +303,22 @@ MOUNT_WRAPPER = """#!/bin/sh
 # of FSTYP (`mount -t fuse DEV DIR`, which has no helper) or with options of
 # their own. dcfs needs a cache database for every mount (dcfs.cache_db, until
 # plan step 15.3's default) and the tests make device nodes and setuid
-# files, which libfuse mounts refuse by default (README.md: nosuid,nodev
-# unless dcfs.fuse_opt=suid and =dev), so this adds all of them (the last two
-# unless the test asks for nosuid), the database named after the source
-# directory (guest/xfstests.sh), and calls the helper that serves every FUSE
-# mount of this guest.
+# files, which work on a dcfs mount whose backing mount allows them (dcfs
+# mirrors the backing's nosuid, nodev and noexec, russ, 2026-12-21), so this
+# names the database after the source directory (guest/xfstests.sh), and
+# calls the helper that serves every FUSE mount of this guest.
 # dcfs refuses the options of a native mount, since it makes none (step 15.11),
-# and the guest's native mount is the script's (guest/xfstests.sh): nosuid is
-# only the FUSE mount's (above) and goes no further, and the timestamp
-# options (generic/003 and 120 mount with access time ones, generic/622 with
-# lazytime) are the backing file system's, so this passes them, or relatime
-# and diratime (what it was made with) when the test gives none, to the
-# helper (guest/xfstests_mount_wrapper.cc), which
-# mounts the backing file system again with them before dcfs starts. `ro` is
-# dcfs.ro, dcfs's own way to mount read-only.
+# and the guest's native mount is the script's (guest/xfstests.sh): nosuid
+# (generic tests mount with it) and the timestamp options (generic/003 and
+# 120 mount with access time ones, generic/622 with lazytime) are the
+# backing file system's, so this passes them, or relatime and diratime (what
+# it was made with) when the test gives none, to the helper
+# (guest/xfstests_mount_wrapper.cc), which mounts the backing file system
+# again with them before dcfs starts. `ro` is dcfs.ro, dcfs's own way to
+# mount read-only.
 type=""
 prev=""
-fuse_opts=",dcfs.fuse_opt=suid,dcfs.fuse_opt=dev"
+nosuid=""
 dev=""
 dir=""
 remount=0
@@ -333,7 +332,7 @@ for arg in "$@"; do
 	-t) type=$arg ;;
 	-o)
 		case ",$arg," in *,remount,*) remount=1 ;; esac
-		case ",$arg," in *,nosuid,*) fuse_opts="" ;; esac
+		case ",$arg," in *,nosuid,*) nosuid=,nosuid ;; esac
 		for o in $(echo "$arg" | tr , ' '); do
 			case "$o" in
 			noatime | relatime | strictatime) atime=$o ;;
@@ -380,11 +379,11 @@ fuse | fuse.dcfs | dcfs)
 				set -- "$@" "$a"
 			fi
 		done
-		export DCFS_XFSTESTS_TIMES="$atime,$diratime$lazytime"
+		export DCFS_XFSTESTS_TIMES="$atime,$diratime$lazytime$nosuid"
 		# No retry and no wait for the previous daemon: umount(8) runs
 		# umount.fuse.dcfs (step 15.6b), which returns when the daemon has exited.
 		db=/cache/$(echo "${dev#/}" | tr / _).db
-		opts="dcfs.cache_db=$db$fuse_opts"
+		opts="dcfs.cache_db=$db"
 		exec /bin/mount -t fuse.dcfs -o "$opts" "$@"
 	fi
 	;;
