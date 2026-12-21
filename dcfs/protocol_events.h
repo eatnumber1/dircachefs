@@ -53,14 +53,14 @@
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
 #include "dcfs/escape.h"
+// Ino, Lifetime and LifetimeStep are this interface's as much as the
+// lifetime table's; they live apart so that the table needs none of this
+// header's dependencies.
+#include "dcfs/lifetime.h"  // IWYU pragma: export
 
 namespace dcfs {
 
 struct Context;
-
-// An InodeId (not included here: metadata_cache.h includes
-// context.h, which includes this file).
-using Ino = int64_t;
 
 // The FUSE operation a request frame serves.
 enum class Op {
@@ -293,16 +293,7 @@ struct SharedFd {
   int writable_refs = 0;              // ... that may write
 };
 
-// What dcfs keeps for a nodeid, as a step of its lifetime left it. For the
-// lifetime model (formal/lifetime.tla).
-struct Lifetime {
-  enum class Written { kNo, kNoFd, kHeld };
-  uint64_t lookups = 0;  // the kernel's lookups dcfs counted (lookups_)
-  bool removed = false;  // a removed record answers for it (removed_)
-  Written written = Written::kNo;  // written_: no entry, one without or
-                                   // with a held descriptor
-  int refs = 0;                    // its open files (BackingFile::refs)
-};
+// What dcfs keeps for a nodeid now (Lifetime: dcfs/lifetime.h).
 using LifetimeFn = absl::FunctionRef<Lifetime()>;
 
 // DirCacheFS's in-memory bookkeeping, read-only, as the runtime invariant
@@ -368,21 +359,6 @@ class Bookkeeping {
   // it may write.
   virtual void ForEachOpenFile(
       absl::FunctionRef<void(Ino, bool writable)> each) const = 0;
-};
-
-// A step of a nodeid's lifetime (ProtocolEvents::LifetimeChanged).
-enum class LifetimeStep {
-  kLookup,    // an entry reply handed it out (arg: unused)
-  kCreated,   // a CREATE made it, open (arg: 1 if the open may write)
-  kTmpfile,   // a TMPFILE made it, open for writing
-  kOpened,    // an OPEN of it succeeded (arg: 1 if it may write)
-  kReleased,  // a RELEASE of an open of it ended (arg: 1 if it could write)
-  kForgot,    // a FORGET of it (arg: its nlookup)
-  kForgotInBatch,  // an entry of a FORGET_MULTI (arg: its nlookup)
-  kRemoved,        // phase 3 of an unlink, rmdir or rename that removed one of
-                   // its names ended (arg: 1 if HoldForRemoval held it)
-  kProbed,         // a start probed its recovered row by handle
-                   // (Startup; arg: 1 if the row went)
 };
 
 // What OpenNode found when it reopened a row's handle, for the identity

@@ -105,6 +105,7 @@ cc_library(
     hdrs = ["protocol_events.h"],
     deps = [
       ":escape",
+      ":lifetime",
       "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
@@ -116,6 +117,14 @@ cc_library(
 cc_library(
     name = "version",
     hdrs = ["version.h"],
+)
+
+# A nodeid's lifetime: what dcfs keeps for it and the steps that change it
+# (formal/lifetime.tla), apart from the protocol events that report them.
+cc_library(
+    name = "lifetime",
+    hdrs = ["lifetime.h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
 )
 
 cc_library(

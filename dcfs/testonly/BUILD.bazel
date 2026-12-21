@@ -441,7 +441,7 @@ cc_library(
     srcs = ["life_lines.cc"],
     hdrs = ["life_lines.h"],
     deps = [
-        "//dcfs:protocol_events",
+        "//dcfs:lifetime",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-#include "dcfs/protocol_events.h"
+#include "dcfs/lifetime.h"
 
 namespace dcfs {
 
