@@ -64,6 +64,15 @@ TEST(TimeFlagsTest, EachWordIsItsFlag) {
   EXPECT_THAT(TimeFlags(""), IsOkAndHolds(uint64_t{0}));
 }
 
+// A test that mounts dcfs with nosuid gets it through the backing, which dcfs
+// mirrors (russ, 2026-12-21: "yes we should mirror the backing's no-suid
+// no-dev and no-exec").
+TEST(TimeFlagsTest, NosuidIsTheBackingsFlag) {
+  EXPECT_THAT(TimeFlags("nosuid"), IsOkAndHolds(uint64_t{MS_NOSUID}));
+  EXPECT_THAT(TimeFlags("relatime,diratime,nosuid"),
+              IsOkAndHolds(uint64_t{MS_RELATIME | MS_NOSUID}));
+}
+
 TEST(TimeFlagsTest, WordsCombine) {
   EXPECT_THAT(TimeFlags("noatime,nodiratime,lazytime"),
               IsOkAndHolds(uint64_t{MS_NOATIME | MS_NODIRATIME | MS_LAZYTIME}));
