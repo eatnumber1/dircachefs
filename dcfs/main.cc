@@ -672,10 +672,17 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::string fsname = absl::StrCat(
       "fsname=",
       absl::StrReplaceAll(args.spec, {{"\\", "\\\\"}, {",", "\\,"}}));
+  // The mount's nosuid, nodev and noexec: the backing's, and the ones mount(8)
+  // asked for besides (russ, 2026-12-21). A request looser than the backing
+  // is a usage error, before anything is mounted (InitRoot read the
+  // backing's, in Startup).
+  absl::StatusOr<MountFlags> mount_flags =
+      ApplyRequest(ctx.source_mount_flags, options.mount_flags);
+  if (!mount_flags.ok()) return MarkUsageError(mount_flags.status());
   // The backing mount's nosuid, nodev and noexec, first, so that a
   // dcfs.fuse_opt=suid (still passed through) clears the flag as before.
   std::vector<std::string> fuse_option_list = {
-      "-o", absl::StrJoin(LibfuseMountFlags(ctx.source_mount_flags), ","),
+      "-o", absl::StrJoin(LibfuseMountFlags(*mount_flags), ","),
       "-o", absl::StrJoin(opts.mount_options, ","),
       "-o", fsname,
       "-o", "subtype=dcfs"};

@@ -29,6 +29,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/exit_status.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/status.h"
 
@@ -275,6 +276,16 @@ absl::StatusOr<HelperArgs> ParseHelperArgsImpl(
   return parsed;
 }
 
+// The request in `flags` that the mount(8) option `option` (nosuid, suid,
+// nodev, dev, noexec or exec) is about, or null for another option.
+FlagRequest *GenericFlagRequest(MountFlagRequest &flags,
+                                std::string_view option) {
+  if (option == "nosuid" || option == "suid") return &flags.nosuid;
+  if (option == "nodev" || option == "dev") return &flags.nodev;
+  if (option == "noexec" || option == "exec") return &flags.noexec;
+  return nullptr;
+}
+
 absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
     std::span<const std::string> options) {
   HelperOptions split;
@@ -282,6 +293,7 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
   // The read-only flag after the last of ro, rw and dcfs.ro, in order: what a
   // remount applies.
   std::optional<bool> ordered_read_only;
+  bool ro_named = false;
   for (const std::string &option : options) {
     if (option.empty()) continue;
     if (option == "remount") {
@@ -301,6 +313,12 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
       // acts on it (a first mount keeps dcfs.ro whatever rw follows); a bind
       // mount refuses ro as a native option below.
       if (option == "ro" || option == "rw") ordered_read_only = option == "ro";
+      if (option == "ro") ro_named = true;
+      if (FlagRequest *request =
+              GenericFlagRequest(split.mount_flags, option)) {
+        *request = option.starts_with("no") ? FlagRequest::kStricter
+                                            : FlagRequest::kLooser;
+      }
       split.native_options.push_back(option);
       continue;
     }
@@ -357,6 +375,21 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
   }
   if (split.remount && ordered_read_only.has_value()) {
     split.read_only = *ordered_read_only;
+  }
+  if (split.remount) {
+    // A remount changes only dcfs.ro: the generic flags stay among the
+    // options of the underlying mount it ignores with a warning.
+    split.mount_flags = {};
+  } else {
+    // russ, 2026-12-21: "the mount helper may apply mount's generic flags
+    // to make our mount stricter, yes." A first mount takes them as
+    // requests (ApplyRequest), and ro as dcfs.ro, the same MS_RDONLY in the
+    // stricter direction: none is an option of the underlying mount.
+    if (ro_named) split.read_only = true;
+    std::erase_if(split.native_options, [](const std::string &option) {
+      MountFlagRequest unused;
+      return option == "ro" || GenericFlagRequest(unused, option) != nullptr;
+    });
   }
   if (bare_allow_other.has_value() && !split.remount) {
     return AllowOtherRefused(*bare_allow_other);

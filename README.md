@@ -293,7 +293,14 @@ It spins the disks up once, and it also warms the kernel's caches.
 
 Options prefixed `dcfs.` configure dcfs (`dcfs.ro` makes the dcfs mount
 read-only). An unknown `dcfs.` option is an error. Native options are
-refused: dcfs makes no underlying mount to give them to.
+refused: dcfs makes no underlying mount to give them to. The exceptions are
+mount(8)'s generic flags, which make the dcfs mount stricter than the backing
+mount (russ, 2026-12-21: "the mount helper may apply mount's generic flags to
+make our mount stricter, yes."): `nosuid`, `nodev` and `noexec` are set on
+the dcfs mount if the backing mount has them or the line asks for them, and
+`ro` is `dcfs.ro`. A `suid`, `dev` or `exec` where the backing mount has the
+opposite is refused by name: the dcfs mount is never looser than the backing.
+A remount changes only the dcfs mount's read-only state and ignores them.
 
 | Option | Default | Meaning |
 |---|---|---|
