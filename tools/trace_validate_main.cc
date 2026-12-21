@@ -23,8 +23,6 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -75,8 +73,6 @@ absl::StatusOr<std::string> SerialLog(const TraceValidateOptions &options,
                                       Transcript *say, bool *failed) {
   if (options.log.empty()) {
     std::vector<std::string> argv = dcfs::GuestArgv(options, cwd);
-    // Measured for the table's reader only: no verdict depends on it.
-    const absl::Time start = absl::Now();
     ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                      dcfs::RunProgram(argv[0], argv, dcfs::Capture::kOutput));
     if (run.wait_status != 0) {
@@ -84,9 +80,7 @@ absl::StatusOr<std::string> SerialLog(const TraceValidateOptions &options,
       *failed = true;
       return std::string();
     }
-    say->Say(absl::StrCat(dcfs::kTraceValidateName, "the guest run passed (",
-                          absl::ToInt64Seconds(absl::Now() - start),
-                          " s of wall time)\n"));
+    say->Say(absl::StrCat(dcfs::kTraceValidateName, "the guest run passed\n"));
   }
   return dcfs::ReadSerialLog(options, cwd, undeclared);
 }
@@ -194,8 +188,6 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
 
   ASSIGN_OR_RETURN(TraceTally tally, TraceTally::Create(options.reject_trace,
                                                         options.reject_event));
-  // Measured for the table's reader only, as the guest's time.
-  const absl::Time tlc_start = absl::Now();
   for (const TraceFile &file : split.files) {
     if (absl::c_count(file.contents, '\n') < 2) {
       say->Say(tally.Add(file, 0, ""));
@@ -203,10 +195,6 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
     }
     RETURN_IF_ERROR(CheckOne(options, cwd, work, file, &tally, say));
   }
-  say->Say(absl::StrCat(dcfs::kTraceValidateName, "TLC on ",
-                        split.files.size(), " traces took ",
-                        absl::ToInt64Seconds(absl::Now() - tlc_start),
-                        " s of wall time\n"));
 
   std::string root_contents;
   std::string root_name = dcfs::RootFileName(options.root);
@@ -215,13 +203,21 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
       root_contents = file.contents;
     }
   }
-  dcfs::CutCheck cuts = dcfs::CheckCuts(split, options.allow_cuts, options.root,
+  // With a cut list, the categories allowed are the ones it lists for the
+  // suite (the rule takes no allow_cuts beside it), and CheckCutList checks
+  // the cuts themselves.
+  std::string listed;
+  std::string allow_cuts = options.allow_cuts;
+  if (!options.cut_list.empty()) {
+    ASSIGN_OR_RETURN(
+        listed, dcfs::ReadFileToString(dcfs::Absolute(cwd, options.cut_list)));
+    allow_cuts = dcfs::ListedCategories(listed, options.cut_list_suite);
+  }
+  dcfs::CutCheck cuts = dcfs::CheckCuts(split, allow_cuts, options.root,
                                         options.root_cuts, root_contents);
   say->Say(cuts.report);
   int bad_cuts = cuts.bad_cuts;
   if (!options.cut_list.empty()) {
-    ASSIGN_OR_RETURN(std::string listed, dcfs::ReadFileToString(dcfs::Absolute(
-                                             cwd, options.cut_list)));
     dcfs::CutCheck list =
         dcfs::CheckCutList(split, options.cut_list_suite, listed);
     say->Say(list.report);

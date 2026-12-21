@@ -1065,6 +1065,17 @@ TEST(CheckCutListTest, TheRunsCutsMustBeExactlyTheListedOnes) {
                         "boundary: y #1"));
 }
 
+TEST(ListedCategoriesTest, AreTheCategoriesOfTheSuitesLines) {
+  EXPECT_EQ(ListedCategories("# x: y\n"
+                             "s dir link: a #1\n"
+                             "s dir link: a #2\n"
+                             "s file failed: b #1\n"
+                             "other dir boundary: c #1\n",
+                             "s"),
+            "failed,link");
+  EXPECT_EQ(ListedCategories("", "s"), "");
+}
+
 TEST(TlcOutputTest, ReadsItsSecondsAndItsStatesGenerated) {
   EXPECT_EQ(TlcSeconds("Finished in 01s at (2026-12-17 00:00:00)\n"), 1);
   EXPECT_EQ(TlcSeconds("Finished in 01min 05s at (x)\n"), 65);

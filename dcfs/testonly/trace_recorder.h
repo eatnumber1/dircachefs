@@ -115,20 +115,12 @@ class TraceRecorder final : public ProtocolEvents {
     // One recorder sees every step of its traces (a test that installs
     // it).
     kOneRecorder,
-    // It is one daemon process of a guest boot (main_recorder.cc): each of
-    // the boot's daemon processes makes its own recorder, and they all
-    // append to one file, a killed one's lines included. So:
-    //  - The traces are named `<trace>.<cache database's file name without
-    //    ".db">`, fixed at the first RunStarting (before which the daemon
-    //    records no step): a boot may use several cache databases, each
-    //    with a root of nodeid 1.
-    //  - At each RunStarting, every nodeid with a row is taken to be one an
-    //    earlier process may have begun a trace of: the run's lines go to
-    //    it, and its later steps are written whether or not this process
-    //    began its trace (the splitter, tools/trace_validate.cc, drops the
-    //    lines of a nodeid whose trace no process began, and a second
-    //    begin). Directories need no such rule: the run's lines go to every
-    //    directory already.
+    // One daemon process of a guest boot (main_recorder.cc), whose daemon
+    // processes all append to one file. The traces are named
+    // `<trace>.<cache database file without ".db">` at the first
+    // RunStarting (a boot may use several databases); at each RunStarting
+    // every nodeid with a row is carried_
+    // (formal/README.md:trace-validation-of-nodeids).
     kDaemonProcess,
   };
 

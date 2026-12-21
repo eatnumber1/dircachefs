@@ -10,6 +10,7 @@ load(
     ":refusals.bzl",
     "atime_property_refusal",
     "atime_result_refusal",
+    "tla_trace_cut_list_refusal",
     "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
 )
@@ -46,6 +47,45 @@ def _timeout_impl(ctx):
 
 _timeout_test = unittest.make(_timeout_impl)
 
+def _cut_list_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(
+        env,
+        None,
+        tla_trace_cut_list_refusal("t", True, "s", False),
+    )
+    asserts.equals(
+        env,
+        None,
+        tla_trace_cut_list_refusal("t", False, "", True),
+    )
+    together = (
+        "tla_trace_test(t): cut_list and cut_list_suite go together; fix: " +
+        "set both (the list and the suite whose lines in it are the run's " +
+        "cuts) or neither; see formal/trace.bzl, " +
+        "\"tla_trace_test: cut_list\""
+    )
+    asserts.equals(
+        env,
+        together,
+        tla_trace_cut_list_refusal("t", True, "", False),
+    )
+    asserts.equals(
+        env,
+        together,
+        tla_trace_cut_list_refusal("t", False, "s", False),
+    )
+    asserts.equals(
+        env,
+        "tla_trace_test(t): allow_cuts beside a cut list; fix: delete " +
+        "allow_cuts: a cut list allows the categories it lists; see " +
+        "formal/trace.bzl, \"tla_trace_test: cut_list\"",
+        tla_trace_cut_list_refusal("t", True, "s", True),
+    )
+    return unittest.end(env)
+
+_cut_list_test = unittest.make(_cut_list_impl)
+
 def _atime_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, None, atime_property_refusal("a", "P", ["P", "Q"]))
@@ -74,6 +114,7 @@ _atime_test = unittest.make(_atime_impl)
 _TESTS = {
     "guest_script": _guest_script_test,
     "timeout": _timeout_test,
+    "cut_list": _cut_list_test,
     "atime": _atime_test,
 }
 

@@ -18,7 +18,12 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
-load(":refusals.bzl", "tla_trace_guest_script_refusal", "tla_trace_timeout_refusal")
+load(
+    ":refusals.bzl",
+    "tla_trace_cut_list_refusal",
+    "tla_trace_guest_script_refusal",
+    "tla_trace_timeout_refusal",
+)
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -161,8 +166,14 @@ def _tla_trace_test_impl(ctx):
             ] if ctx.file.cut_list else []
         ),
     )
-    if bool(ctx.file.cut_list) != bool(ctx.attr.cut_list_suite):
-        fail("%s: cut_list and cut_list_suite go together" % ctx.label.name)
+    refusal = tla_trace_cut_list_refusal(
+        ctx.label.name,
+        bool(ctx.file.cut_list),
+        ctx.attr.cut_list_suite,
+        bool(ctx.attr.allow_cuts),
+    )
+    if refusal:
+        fail(refusal)
 
     files = [
         options_file,
@@ -188,7 +199,9 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._dcfs_tla + ([ctx.file.cut_list] if ctx.file.cut_list else [])
+    ] + ctx.files._dcfs_tla + (
+        [ctx.file.cut_list] if ctx.file.cut_list else []
+    )
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     deps = [
         ctx.attr._validate,
@@ -392,6 +405,10 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
       cpus: the guest's vCPUs.
       guest_script: (in kwargs) the guest/*.sh script to run; required
           unless `unit = True`.
+      cut_list: (in kwargs) test/qemu/trace_cuts.txt, whose lines of
+          `cut_list_suite` (in kwargs, required with it) must be exactly the
+          run's cuts (tools/trace_validate.h, CheckCutList); the categories
+          it lists are the ones allowed, so no `allow_cuts` beside it.
       **kwargs: the rest of _tla_trace_test's attributes and the test's.
     """
     refusal = tla_trace_timeout_refusal(name, "timeout" in kwargs)

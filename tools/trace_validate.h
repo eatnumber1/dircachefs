@@ -197,6 +197,11 @@ std::vector<std::string> CutLines(const TraceSplit &split,
 CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
                       std::string_view listed);
 
+// The categories of the cuts `listed` holds for `suite`, comma-separated
+// (CheckCuts's allow_cuts): a run with a cut list allows the categories it
+// lists, and CheckCutList checks the cuts themselves.
+std::string ListedCategories(std::string_view listed, std::string_view suite);
+
 // What `Add` found for each trace of a run, and what the run must show.
 class TraceTally {
  public:

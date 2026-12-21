@@ -6,7 +6,6 @@
 #include <fcntl.h>     // O_ACCMODE, O_APPEND
 #include <linux/fs.h>  // FS_IOC_*, FS_*_FL
 
-#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +24,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
@@ -1637,7 +1637,7 @@ void TraceRecorder::RunStarting(Context &ctx) {
         ctx.db.Prepared("SELECT id FROM inodes");
     CHECK_OK(rows.status());
     CHECK_OK((*rows)->ForEachRow([&](sqlite3::Statement &row) {
-      const Ino id = row.Column<int64_t>(0);
+      Ino id = row.Column<int64_t>(0);
       if (!IsStub(id)) carried_.insert(id);
       return absl::OkStatus();
     }));
@@ -2037,20 +2037,19 @@ std::string TraceRecorder::DatabaseTraceName(Context &ctx) const {
   absl::StatusOr<sqlite3::Statement *> list = ctx.db.Prepared(
       "SELECT file FROM pragma_database_list WHERE name = 'main'");
   CHECK_OK(list.status());
-  std::string file;
-  CHECK_OK((*list)->ForEachRow([&](sqlite3::Statement &row) {
-    file = row.Column<std::string>(0);
-    return absl::OkStatus();
-  }));
+  absl::StatusOr<bool> row = (*list)->Step();
+  CHECK_OK(row.status());
+  CHECK(*row) << "no main database";  // SQLite lists "main" always.
+  std::string file = (*list)->Column<std::string>(0);
+  CHECK_OK((*list)->Reset());
   // The daemon's cache database is a file ("" names an in-memory one).
   CHECK(!file.empty()) << "a daemon's cache database has no file name";
   std::string_view name = file;
   name = name.substr(name.rfind('/') + 1);
   absl::ConsumeSuffix(&name, ".db");
   // A trace name has no spaces (the line's fields are space-separated).
-  std::string spelled(name);
-  std::replace(spelled.begin(), spelled.end(), ' ', '_');
-  return absl::StrCat(base_trace_, ".", spelled);
+  return absl::StrCat(base_trace_, ".",
+                      absl::StrReplaceAll(name, {{" ", "_"}}));
 }
 
 bool TraceRecorder::LifeWritten(Ino id) const {
@@ -2076,8 +2075,7 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
   // A trace begins with no lookup of the nodeid counted (the model's
   // initial state); one first seen with lookups counted is not traced,
   // unless an earlier daemon process may have begun it (carried_).
-  const bool begins =
-      (step == LifetimeStep::kLookup || creates) && kept.lookups == 1;
+  bool begins = (step == LifetimeStep::kLookup || creates) && kept.lookups == 1;
   if (!lives_.contains(id) && !begins && !LifeWritten(id)) return;
   if (!lives_.contains(id) && begins) {
     lives_.insert(id);
@@ -2205,7 +2203,7 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
   // As the lifetime traces: at the reply dcfs counts first (the kernel held
   // no inode for it before), the row as it was (a created nodeid had none);
   // and on, for a nodeid an earlier daemon process may have begun.
-  const bool begins = reply && kept.lookups == 1;
+  bool begins = reply && kept.lookups == 1;
   if (!idents_.contains(id) && !begins && !IdentWritten(id)) return;
   if (!idents_.contains(id) && begins) {
     idents_.insert(id);

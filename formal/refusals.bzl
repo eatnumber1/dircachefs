@@ -35,6 +35,24 @@ def tla_trace_timeout_refusal(name, has_timeout):
         )
     return None
 
+def tla_trace_cut_list_refusal(name, has_cut_list, suite, has_allow_cuts):
+    """Why tla_trace_test(name) refuses its cut list attributes, or None."""
+    if has_cut_list != bool(suite):
+        return refusal(
+            "tla_trace_test(%s): cut_list and cut_list_suite go together" %
+            name,
+            "set both (the list and the suite whose lines in it are the " +
+            "run's cuts) or neither",
+            "formal/trace.bzl, \"tla_trace_test: cut_list\"",
+        )
+    if has_cut_list and has_allow_cuts:
+        return refusal(
+            "tla_trace_test(%s): allow_cuts beside a cut list" % name,
+            "delete allow_cuts: a cut list allows the categories it lists",
+            "formal/trace.bzl, \"tla_trace_test: cut_list\"",
+        )
+    return None
+
 def atime_property_refusal(name, prop, properties):
     """Why atime_run(name) refuses a recorded violated property, or None."""
     if prop not in properties:

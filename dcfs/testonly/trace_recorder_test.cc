@@ -1213,9 +1213,9 @@ std::vector<std::string> Evs(const std::vector<std::string> &lines) {
   constexpr std::string_view kEvKey = R"("ev":")";
   std::vector<std::string> evs;
   for (const std::string &line : lines) {
-    const size_t at = line.find(kEvKey);
+    size_t at = line.find(kEvKey);
     if (at == std::string::npos) continue;
-    const size_t start = at + kEvKey.size();
+    size_t start = at + kEvKey.size();
     evs.push_back(line.substr(start, line.find('"', start) - start));
   }
   return evs;
@@ -1226,15 +1226,11 @@ class DaemonProcessTest : public TraceRecorderTest {
   void SetUp() override {
     TraceRecorderTest::SetUp();
     // A cache database in a file, as the daemon's (its name names the
-    // traces): "cache.db".
+    // traces): beside the trace file, "<path_>_cache.db".
     ASSERT_OK_AND_ASSIGN(
-        db_, sqlite3::ConnectionFactory{
-                 .path = absl::StrCat(std::getenv("TEST_TMPDIR"), "/",
-                                      ::testing::UnitTest::GetInstance()
-                                          ->current_test_info()
-                                          ->name(),
-                                      "_cache.db")}
-                 .Open());
+        db_,
+        sqlite3::ConnectionFactory{.path = absl::StrCat(path_, "_cache.db")}
+            .Open());
     ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
                                           .fstype = 0xEF53,
                                           .backing_ino = 2}),
@@ -1258,12 +1254,10 @@ class DaemonProcessTest : public TraceRecorderTest {
   // The lines of kind `tag` (DCFS-LIFE, ...) of `id` in this database's
   // traces.
   std::vector<std::string> Of(std::string_view tag, InodeId id) {
-    return LinesWithPrefix(absl::StrCat(tag, " test.", Base(), "_cache ", id,
-                                        " "));
-  }
-
-  static std::string Base() {
-    return ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    std::string_view base = path_;
+    base = base.substr(base.rfind('/') + 1);
+    return LinesWithPrefix(
+        absl::StrCat(tag, " test.", base, "_cache ", id, " "));
   }
 };
 
@@ -1286,6 +1280,8 @@ TEST_F(DaemonProcessTest, ALineBeforeTheRunsStartStopsTheDaemon) {
   TraceRecorder recorder(fd_, "test", /*files=*/false, /*lifetimes=*/true,
                          /*identities=*/false, /*directories=*/true,
                          TraceRecorder::Recording::kDaemonProcess);
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
   EXPECT_DEATH(Step(recorder, ctx_, f, LifetimeStep::kLookup, 0, Kept(1)),
                "a trace line before the run's start");
 }
@@ -1302,10 +1298,10 @@ TEST_F(DaemonProcessTest, ALaterProcessContinuesTheNodeidsTheKilledOneTraced) {
   StartProcess(/*clean=*/false);  // The first was killed.
   Step(*recorder_, ctx_, f, LifetimeStep::kOpened, 0, Kept(0, 1));
   Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1, 1));
-  EXPECT_THAT(Evs(Of("DCFS-LIFE", f)),
-              ::testing::ElementsAre("restart", "start", "begin", "lookup",
-                                     "crash", "start", "open", "begin",
-                                     "lookup"));
+  EXPECT_THAT(
+      Evs(Of("DCFS-LIFE", f)),
+      ::testing::ElementsAre("restart", "start", "begin", "lookup", "crash",
+                             "start", "open", "begin", "lookup"));
   EXPECT_THAT(Evs(Of("DCFS-IDENT", f)),
               ::testing::ElementsAre("restart", "start", "begin", "reply",
                                      "crash", "start", "begin", "reply"));

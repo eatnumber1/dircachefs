@@ -189,12 +189,13 @@ struct KindState {
 // Whether `p` ends its trace: a cut or gone line of a directory's, a cut line
 // of a file's. Notes the end, and the events its trace had before it.
 bool EndsTrace(Kind kind, const Parsed &p, const std::string &key,
-               KindState *state, const std::map<std::string, std::string> &files,
+               KindState *state,
+               const std::map<std::string, std::string> &files,
                TraceSplit *split, KindLines *count) {
   bool cut = absl::StrContains(p.json, kCut);
   bool gone = absl::StrContains(p.json, kGone);
-  const bool ends = (kind == Kind::kDirectory && (cut || gone)) ||
-                    (kind == Kind::kFile && cut);
+  bool ends = (kind == Kind::kDirectory && (cut || gone)) ||
+              (kind == Kind::kFile && cut);
   if (!ends) return false;
   split->ends.emplace_back(
       absl::StrCat(SpecOf(kind).prefix, state->segment_key.at(key)), p.json);
@@ -230,7 +231,7 @@ bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
   std::string stem = absl::StrCat(Safe(p.trace), "@", p.dir);
   if (state->file_of.contains(key)) {
     if (kind != Kind::kFile) return false;
-    const int n = ++state->segments[key];
+    int n = ++state->segments[key];
     absl::StrAppend(&segment, ".", n);
     absl::StrAppend(&stem, ".", n);
     state->done.erase(key);
@@ -248,6 +249,36 @@ bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
 // Splits the lines of one kind into trace files, by file name, counting where
 // the lines went (`split->kinds`). A file's name is `<trace>@<dir>.jsonl`
 // with the trace made safe (a file's later segments: `<trace>@<dir>.<n>`).
+// Takes one line of a kind (SplitKind), counting where it went.
+void SplitLine(Kind kind, Parsed p, KindState *state,
+               std::map<std::string, std::string> *files, TraceSplit *split,
+               KindLines *count) {
+  std::string key = absl::StrCat(p.trace, "@", p.dir);
+  bool begin = absl::StrContains(p.json, kBegin);
+  if (state->done.contains(key) && (!begin || kind != Kind::kFile)) {
+    ++count->after_end;
+    return;
+  }
+  if (begin) {
+    if (BeginTrace(kind, p, key, state, files)) {
+      ++count->begins;
+      ++count->traced;
+    } else {
+      ++count->repeats;
+    }
+    return;
+  }
+  auto file = state->file_of.find(key);
+  if (file == state->file_of.end()) {
+    ++count->untraced;
+    return;
+  }
+  if (EndsTrace(kind, p, key, state, *files, split, count)) return;
+  if (kind == Kind::kDirectory) p.json = WithDb(p.json, key, state);
+  absl::StrAppend(&(*files)[file->second], p.json, "\n");
+  ++count->traced;
+}
+
 void SplitKind(Kind kind, const std::vector<std::string> &lines,
                std::map<std::string, std::string> *files, TraceSplit *split) {
   KindSpec spec = SpecOf(kind);
@@ -255,31 +286,7 @@ void SplitKind(Kind kind, const std::vector<std::string> &lines,
   count.lines = std::ssize(lines);
   KindState state;
   for (const std::string &line : lines) {
-    Parsed p = Parse(line, spec.tag);
-    std::string key = absl::StrCat(p.trace, "@", p.dir);
-    const bool begin = absl::StrContains(p.json, kBegin);
-    if (state.done.contains(key) && !(begin && kind == Kind::kFile)) {
-      ++count.after_end;
-      continue;
-    }
-    if (begin) {
-      if (BeginTrace(kind, p, key, &state, files)) {
-        ++count.begins;
-        ++count.traced;
-      } else {
-        ++count.repeats;
-      }
-      continue;
-    }
-    auto file = state.file_of.find(key);
-    if (file == state.file_of.end()) {
-      ++count.untraced;
-      continue;
-    }
-    if (EndsTrace(kind, p, key, &state, *files, split, &count)) continue;
-    if (kind == Kind::kDirectory) p.json = WithDb(p.json, key, &state);
-    absl::StrAppend(&(*files)[file->second], p.json, "\n");
-    ++count.traced;
+    SplitLine(kind, Parse(line, spec.tag), &state, files, split, &count);
   }
 }
 
@@ -890,27 +897,25 @@ std::string TraceTally::Table(const TraceSplit &split) const {
                       "states"));
   for (const auto &[module, lines] : split.kinds) {
     auto found = kinds_.find(module);
-    const KindTally tally = found == kinds_.end() ? KindTally{} : found->second;
-    const int64_t events = lines.traced - lines.begins;
+    KindTally tally = found == kinds_.end() ? KindTally{} : found->second;
+    int64_t events = lines.traced - lines.begins;
     // Every event the run recorded in a trace: those in the traces' files,
     // each cut (the step the model lacks) and what came after one. Lines
     // before any begin of their key are of no trace; a gone line loses
     // nothing.
-    const int64_t recorded = events + lines.cuts + lines.after_end;
+    int64_t recorded = events + lines.cuts + lines.after_end;
     // chosen: per mille, printed as a percentage with one decimal.
     constexpr int64_t kPerMille = 1000;
     constexpr int64_t kTenthsPerPercent = 10;
-    const int64_t share =
-        recorded == 0 ? 0 : tally.validated * kPerMille / recorded;
+    int64_t share = recorded == 0 ? 0 : tally.validated * kPerMille / recorded;
     absl::StrAppend(
-        &out,
-        absl::StrFormat("  %-14s %7d %6d %6d %7d %9d %5d %9d %8d %4d.%d%% %6d "
-                        "%9d\n",
-                        module, lines.lines, lines.begins, tally.valid, events,
-                        tally.validated, lines.cuts, lines.after_end,
-                        lines.untraced, share / kTenthsPerPercent,
-                        share % kTenthsPerPercent,
-                        tally.tlc_seconds, tally.states));
+        &out, absl::StrFormat(
+                  "  %-14s %7d %6d %6d %7d %9d %5d %9d %8d %4d.%d%% %6d "
+                  "%9d\n",
+                  module, lines.lines, lines.begins, tally.valid, events,
+                  tally.validated, lines.cuts, lines.after_end, lines.untraced,
+                  share / kTenthsPerPercent, share % kTenthsPerPercent,
+                  tally.tlc_seconds, tally.states));
   }
   return out;
 }
@@ -933,28 +938,31 @@ std::optional<int64_t> LeadingNumber(std::string_view text) {
   return value;
 }
 
-}  // namespace
-
-int64_t TlcSeconds(std::string_view output) {
+// The seconds one word of TLC's time stands for ("05s", "01min", "02h"); 0
+// for any other word (TLC's milliseconds, under a second, count as 0).
+int64_t WordSeconds(std::string_view word) {
   // chosen: the factors of TLC's units.
   constexpr int64_t kSecondsPerMinute = 60;
   constexpr int64_t kSecondsPerHour = 3600;
+  std::optional<int64_t> n = LeadingNumber(word);
+  if (!n.has_value()) return 0;
+  if (absl::EndsWith(word, "min")) return *n * kSecondsPerMinute;
+  if (absl::EndsWith(word, "h")) return *n * kSecondsPerHour;
+  if (absl::EndsWith(word, "s") && !absl::EndsWith(word, "ms")) return *n;
+  return 0;
+}
+
+}  // namespace
+
+int64_t TlcSeconds(std::string_view output) {
   int64_t seconds = 0;
   for (std::string_view line : Lines(output)) {
     if (!absl::ConsumePrefix(&line, "Finished in ")) continue;
     size_t at = line.rfind(" at (");
     if (at != std::string_view::npos) line = line.substr(0, at);
-    seconds = 0;
+    seconds = 0;  // The last such line counts.
     for (std::string_view word : absl::StrSplit(line, ' ', absl::SkipEmpty())) {
-      std::optional<int64_t> n = LeadingNumber(word);
-      if (!n.has_value()) continue;
-      if (absl::EndsWith(word, "min")) {
-        seconds += *n * kSecondsPerMinute;
-      } else if (absl::EndsWith(word, "h")) {
-        seconds += *n * kSecondsPerHour;
-      } else if (absl::EndsWith(word, "s") && !absl::EndsWith(word, "ms")) {
-        seconds += *n;
-      }
+      seconds += WordSeconds(word);
     }
   }
   return seconds;
@@ -1022,7 +1030,7 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
                       std::string_view listed) {
   CutCheck check;
   std::multiset<std::string> expected;
-  const std::string prefix = absl::StrCat(suite, " ");
+  std::string prefix = absl::StrCat(suite, " ");
   for (std::string_view line : Lines(listed)) {
     if (absl::StartsWith(line, prefix)) expected.emplace(line);
   }
@@ -1046,6 +1054,23 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
     ++check.bad_cuts;
   }
   return check;
+}
+
+std::string ListedCategories(std::string_view listed, std::string_view suite) {
+  std::set<std::string> categories;
+  std::string prefix = absl::StrCat(suite, " ");
+  for (std::string_view line : Lines(listed)) {
+    if (!absl::ConsumePrefix(&line, prefix)) continue;
+    // `<kind> <category>: ...`: the word after the kind, up to its colon.
+    size_t space = line.find(' ');
+    if (space == std::string_view::npos) continue;
+    std::string_view why = line.substr(space + 1);
+    size_t colon = why.find(':');
+    if (colon != std::string_view::npos) {
+      categories.emplace(why.substr(0, colon));
+    }
+  }
+  return absl::StrJoin(categories, ",");
 }
 
 }  // namespace dcfs
