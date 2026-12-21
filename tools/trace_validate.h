@@ -275,11 +275,13 @@ class TraceTally {
 // Everything the run is judged by besides TLC's verdicts (tally.Passed):
 // the split's problems, the cuts and the root (CheckCuts, its categories
 // the cut list's if there is one), the cut list (CheckCutList), from its
-// text ("" when the options name none) and the root trace's file; and, for
-// a daemon's run (TraceSplit::daemon), a valid trace of every kind the
-// daemon's recorder writes (dcfs/testonly/main_recorder.cc: all four), so a
-// guest that stops writing a kind fails. Exact counts of each kind wait for
-// guest runs that repeat exactly (row F3024).
+// text ("" when the options name none) and the root trace's file; and the
+// declaration TraceValidateOptions::daemon against the log both ways: a
+// declared daemon's run needs a line with a run number (TraceSplit::daemon)
+// and a valid trace of every kind its recorder writes
+// (dcfs/testonly/main_recorder.cc: all four), so a guest that stops
+// writing a kind fails; a log with run numbers needs the declaration. Exact
+// counts of each kind wait for guest runs that repeat exactly (row F3024).
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
                   std::string_view cut_list, std::string_view root_contents);

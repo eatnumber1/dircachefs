@@ -1190,6 +1190,23 @@ TEST(CheckRunTest, ADeclaredDaemonsRunWithoutRunNumbersFails) {
             4);
 }
 
+// The other direction: a log whose lines carry run numbers (a daemon's) under
+// a target that does not declare daemon would be held to nothing, so it
+// fails; the declaration is checked against the log both ways.
+TEST(CheckRunTest, AnUndeclaredDaemonsRunFails) {
+  TraceSplit stamped =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":1,"ev":"lookup"})"
+                  "\n");
+  TraceValidateOptions undeclared;
+  CutCheck check = CheckRun(stamped, ValidOf({"Trace"}), undeclared, "", "");
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: UNDECLARED DAEMON: lines carry run "
+                        "numbers but the target does not declare daemon"));
+}
+
 TEST(ParseOptionsTest, ReadsDaemon) {
   constexpr std::string_view kBase =
       "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
@@ -1246,6 +1263,7 @@ TEST(CheckRunTest, ListsAndProblemsEachFailTheRun) {
   TraceValidateOptions options;
   options.cut_list = "cuts.txt";
   options.cut_list_suite = "s";
+  options.daemon = true;  // the lines carry run numbers
   constexpr std::string_view kCuts = "s dir link: x at /d #1\n";
   EXPECT_EQ(CheckRun(split, tally, options, kCuts, "").bad_cuts, 0);
   // A listed cut the run did not reach.

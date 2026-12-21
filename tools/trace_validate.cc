@@ -1162,6 +1162,12 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
   // The daemon's recorder stamps every line with its run and writes all
   // four kinds (dcfs/testonly/main_recorder.cc), and every traced guest
   // suite makes each (formal/README.md:how-much-of-the-guests-runs-is-checked).
+  if (split.daemon && !options.daemon) {
+    absl::StrAppend(&check.report, kName,
+                    "UNDECLARED DAEMON: lines carry run numbers but the target "
+                    "does not declare daemon\n");
+    ++check.bad_cuts;
+  }
   if (options.daemon) {
     if (!split.daemon) {
       absl::StrAppend(&check.report, kName,
