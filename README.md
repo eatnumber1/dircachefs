@@ -380,7 +380,11 @@ they are when dcfs starts: set when the backing mount has them, absent when it
 has not (russ, 2026-12-21: "yes we should mirror the backing's no-suid
 no-dev and no-exec"). A backing mounted without `nosuid` and `nodev` gives a
 dcfs mount on which setuid binaries and device nodes work, as they do on the
-backing; before, dcfs always mounted `nosuid,nodev`. To make them stricter,
+backing; before, dcfs always mounted `nosuid,nodev`. `nosuid` also disables
+file capabilities (the kernel does not honour a `security.capability` at
+exec on a `nosuid` mount, security/commoncap.c), so over a backing mounted
+without `nosuid` the dcfs mount honours set-id bits, device nodes and file
+capabilities, as the backing does. To make them stricter,
 mount the backing stricter (a later bind remount of it is not seen: stop dcfs
 and start it again).
 
