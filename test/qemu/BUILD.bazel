@@ -10156,7 +10156,6 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
     ],
 )
 
@@ -10516,11 +10515,10 @@ cc_binary(
         ":environment_of_this_process",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
-        "//dcfs/testonly:files",
-        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 
@@ -10540,9 +10538,11 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:syscalls",
+        "//dcfs/testonly:files",
         "//tools:script_test",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )

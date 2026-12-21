@@ -60,7 +60,7 @@ def _host_sh_test_impl(ctx):
     marker = ctx.attr._tools[DefaultInfo].files.to_list()[0]
     environment["DCFS_HOST_TOOLS"] = marker.short_path
     # The marker itself, which the tools' runfiles do not hold: the launcher
-    # resolves it when the directory it names is too deep for a #! line.
+    # stats it, and refuses a test whose runfiles lack it.
     runfiles = ctx.runfiles(files = ctx.files.data + ctx.files.srcs + [marker])
     runfiles = runfiles.merge_all([
         ctx.attr._launcher[DefaultInfo].default_runfiles,

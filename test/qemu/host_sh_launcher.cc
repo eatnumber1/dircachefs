@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The program of a host_sh_test (host_sh.bzl, row F1523): PATH is the
-// directory of the declared host tools alone, and SHELL is that directory's sh
+// The program of a host_sh_test (host_sh.bzl, row F1523): PATH is a short
+// link to the directory of the declared host tools, alone, and SHELL is that
+// link's sh
 // (a Debian dash): tar --to-command runs $SHELL, and a login shell may put the
 // machine's PATH back. Usage: host_sh_launcher SCRIPT [ARG...]. DCFS_HOST_TOOLS
 // names a file of that directory; without it the launcher exits 2. The
 // script's exit status is the launcher's, since sh replaces it.
 #include <sys/stat.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -14,15 +16,12 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/files.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -30,57 +29,67 @@ namespace {
 
 constexpr int kUsageExit = 2;
 constexpr int kNotRunExit = 127;
-constexpr size_t kShebangLimit = 255;
-constexpr size_t kShebangOverhead = 5;  // The two bytes of the marker and /sh.
+// Where the short names of the tools' directories live, under a directory of
+// the user's own: the path a script's `#!` line names, which the kernel reads
+// only up to BINPRM_BUF_SIZE (256, linux/binfmts.h) bytes.
+constexpr std::string_view kLinkParent = "/tmp/dcfs-host-tools-";
+constexpr mode_t kParentMode = 0700;
+constexpr mode_t kUnsafeMode = 022;  // Group and other may write.
+constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
+constexpr uint64_t kFnvPrime = 1099511628211ULL;
 
 int Fail(const std::string &message, int code) {
   (void)std::fprintf(stderr, "host_sh_launcher: %s\n", message.c_str());
   return code;
 }
 
-// The names in `directory` that host_tools did not declare there: anything
-// but APPLETS, a name it lists, and a NAME.cfg beside a listed name. Bazel
-// does not remove an output an earlier build declared, so a real tools
-// directory may keep an applet that is no longer one.
-absl::StatusOr<std::vector<std::string>> Undeclared(
-    const std::string &directory) {
-  absl::StatusOr<std::string> listed =
-      dcfs::ReadFileToString(absl::StrCat(directory, "/APPLETS"));
-  if (!listed.ok()) return listed.status();
-  absl::flat_hash_set<std::string> declared = {"APPLETS"};
-  for (std::string_view name :
-       absl::StrSplit(*listed, '\n', absl::SkipEmpty())) {
-    declared.insert(std::string(name));
-    declared.insert(absl::StrCat(name, ".cfg"));
+// A name for `directory` that is as short as any other and the same on every
+// run (FNV-1a, 64 bits): absl's hash is seeded per process.
+std::string ShortName(std::string_view directory) {
+  uint64_t hash = kFnvOffset;
+  for (char c : directory) {
+    hash = (hash ^ static_cast<unsigned char>(c)) * kFnvPrime;
   }
-  absl::StatusOr<std::vector<std::string>> names =
-      dcfs::ListDirectory(directory);
-  if (!names.ok()) return names.status();
-  std::vector<std::string> undeclared;
-  for (const std::string &name : *names) {
-    if (!declared.contains(name)) undeclared.push_back(name);
-  }
-  return undeclared;
+  return absl::StrFormat("%016x", hash);
 }
 
-// The directory of the real path of `tools`, the one the staged links name,
-// for when the staged directory is too long for a #! line: refused when it
-// holds anything host_tools did not declare.
-absl::StatusOr<std::string> RealDirectory(const std::string &tools) {
-  // main has stat'd `tools`, so it resolves; realpath fails only as stat would.
-  absl::StatusOr<std::string> real = dcfs::syscalls::realpath(tools);
-  if (!real.ok()) return real.status();
-  std::string directory = real->substr(0, real->rfind('/'));
-  absl::StatusOr<std::vector<std::string>> undeclared = Undeclared(directory);
-  if (!undeclared.ok()) return undeclared.status();
-  if (!undeclared->empty()) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("the tools directory ", directory,
-                     " holds names APPLETS does not declare: ",
-                     absl::StrJoin(*undeclared, " "),
-                     "; fix: bazel clean, which removes them"));
+// A link to `directory` at a path that does not grow with it, since the
+// kernel reads a #! line only so far and a sandbox or a deep output base
+// makes the directory's own path long: PATH, and so every `#!$PATH/sh` a
+// script writes, is that link. The link's parent is the user's own and
+// closed to others, so no one else can put a different directory behind it;
+// a symlink in its place is refused, not followed. Links accumulate, one per
+// distinct directory, and are never removed: a link whose directory is gone
+// dangles, which harms nothing. Under Bazel's sandbox /tmp is each action's
+// own, so nothing outlives a test there.
+absl::StatusOr<std::string> ShortLink(const std::string &directory) {
+  std::string parent = absl::StrCat(kLinkParent, dcfs::syscalls::geteuid());
+  // An existing parent is the answer too; the checks below judge what is there.
+  (void)dcfs::syscalls::mkdir(parent, kParentMode);
+  absl::StatusOr<struct stat> made = dcfs::syscalls::stat(parent);
+  if (!made.ok()) return made.status();
+  // stat follows a symlink, which readlink alone says is one.
+  if (dcfs::syscalls::readlink(parent).ok() || !S_ISDIR(made->st_mode) ||
+      made->st_uid != dcfs::syscalls::geteuid() ||
+      (made->st_mode & kUnsafeMode) != 0) {
+    return absl::FailedPreconditionError(absl::StrCat(
+        parent, " is not a directory of this user's alone; fix: ", "remove ",
+        parent, " (another user or a stale run made it)"));
   }
-  return directory;
+  std::string link = absl::StrCat(parent, "/", ShortName(directory));
+  // The name is the directory's hash, so what the link says is a function of
+  // its name: symlink(2) makes it whole or not at all, and a run that loses
+  // the race to another run of the same directory finds the same target. A
+  // link that says another directory is a hash collision, refused.
+  absl::Status made_link = dcfs::syscalls::symlink(directory, link);
+  absl::StatusOr<std::string> current = dcfs::syscalls::readlink(link);
+  if (!current.ok()) return made_link.ok() ? current.status() : made_link;
+  if (*current != directory) {
+    return absl::FailedPreconditionError(absl::StrCat(link, " names ", *current,
+                                                      ", not ", directory,
+                                                      "; fix: remove ", link));
+  }
+  return link;
 }
 
 }  // namespace
@@ -111,19 +120,12 @@ int main(int argc, char **argv) {
   }
   std::string directory = tools->substr(0, tools->rfind('/'));
 
-  // The line a script written for this sh begins with (its interpreter is
-  // DIRECTORY/sh) is read by the kernel only up to BINPRM_BUF_SIZE (256,
-  // linux/binfmts.h) bytes. A sandbox stages the tools as links under its own,
-  // longer directory; the directory the files are in is then the one used.
-  if (directory.size() + kShebangOverhead > kShebangLimit) {
-    absl::StatusOr<std::string> real = RealDirectory(*tools);
-    if (!real.ok()) return Fail(absl::StrCat(real.status()), kUsageExit);
-    directory = *std::move(real);
-  }
-  if (directory.size() + kShebangOverhead > kShebangLimit) {
-    return Fail("the tools directory is too long for a #! line: " + directory,
-                kUsageExit);
-  }
+  // The directory itself may be long (a sandbox stages the tools under its
+  // own directory, and an output base can be deep), so PATH names a short
+  // link to it.
+  absl::StatusOr<std::string> link = ShortLink(directory);
+  if (!link.ok()) return Fail(absl::StrCat(link.status()), kUsageExit);
+  directory = *std::move(link);
 
   std::vector<std::string> args = {"sh"};
   for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
