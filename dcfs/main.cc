@@ -699,10 +699,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // The handlers serve the start and the shutdown: a signal ends the wait
   // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
   // the handler has run: no SA_RESTART), and one that comes after the loop
-  // is merely marked. While the loop runs, the signals are blocked and read
-  // from its signalfd instead (SessionLoop::Run). Put back to SIG_DFL by
-  // end_session, as libfuse's were, or when a start that fails before it
-  // returns.
+  // is merely marked. While the loop runs, those given a handler are
+  // blocked and read from its signalfd instead (SessionLoop::Run). Put back to
+  // SIG_DFL by end_session, as libfuse's were, or when a start that fails
+  // before it returns.
   TerminationFlag termination;
   std::optional<TerminationSignals> handlers =
       TerminationSignals::Install(termination);

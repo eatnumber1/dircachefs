@@ -78,10 +78,9 @@ TerminationSignals::~TerminationSignals() {
   for (int sig : installed_) syscalls::sigaction(sig, SIG_DFL).IgnoreError();
   // sigemptyset(3) fails only for a null set.
   sigemptyset(&flag_->signals_);
-  // g_flag is flag_ (Install's compare-exchange set it, and no other
-  // installation changes it while this one lives), so this clears it.
-  TerminationFlag *mine = flag_;
-  g_flag.compare_exchange_strong(mine, nullptr, std::memory_order_relaxed);
+  // g_flag is flag_: Install's compare-exchange set it, and no other
+  // installation changes it while this one lives.
+  g_flag.store(nullptr, std::memory_order_relaxed);
 }
 
 }  // namespace dcfs
