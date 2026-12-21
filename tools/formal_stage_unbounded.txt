@@ -3,7 +3,6 @@
 # timeout that a verdict on it would be decided by executor load. The stage
 # subtracts these from the tests a change to a model reaches, and says so; it
 # refuses a row that names no manual formal test. A row goes when its model
-# is split or bounded. The list only shrinks.
+# is split or bounded, or its test removed. The list only shrinks.
 # Format: target | row and measurement.
 # shrink-only: bars:1
-//formal:atime_view_onlyfsnap_w1_test | F3015: ran 2831 s of its 3600 s (78.6%), 2026-12-20

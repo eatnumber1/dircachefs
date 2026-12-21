@@ -2125,6 +2125,19 @@ attribute): only the views with the first `FSnapView` varied; without it,
 or with the corrected one, every count was the same at 1 and 4 workers
 over three runs each.
 
+Two of the bisection's views run at 4 workers only (`BUILD.bazel`,
+`_ONE_WORKER_LEFT_OUT`). No target compares a run's distinct count with
+its twin's (the targets have no `expect_output`; the counts above were
+compared by hand), so a run's verdict is its invariants and action
+properties on the states it reaches. A `VIEW` only merges fingerprints:
+every state and transition TLC checks under one is a real one of `Spec`.
+`MC_atime_noview.cfg` has `MC_atime_onlyfsnap.cfg`'s constants,
+invariants (and `FSnapNotAhead`) and action properties, with no `VIEW`,
+so `atime_view_noview_w4_test` checks every state and transition the
+1-worker run of `ViewOnlyFSnap` would; that run took 2831 s of its
+3600 s (row F3015). Without a `VIEW` the count is exact whatever the
+workers, so no-`VIEW`'s 1-worker run would test TLC, not the view.
+
 The view also forgets the copy of F's attributes in its `held_inodes` row
 (`fKnown`) where nothing will read it: a mutation's row (`CrashImage`),
 every state a crash may leave (`OptImage`), and the down state after a
