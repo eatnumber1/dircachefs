@@ -1690,7 +1690,10 @@ cc_test(
 # library's, over a Host; the system's host and the binary come after.
 cc_library(
     name = "ci_driver",
-    srcs = ["ci_test_driver.cc"],
+    srcs = [
+        "ci_test_driver.cc",
+        "ci_test_weights.h",
+    ],
     hdrs = ["ci_test_driver.h"],
     deps = [
         "//dcfs:status",

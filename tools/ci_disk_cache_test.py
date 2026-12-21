@@ -946,23 +946,33 @@ class KernelCacheTest(unittest.TestCase):
             self.assertEqual(len(found), (count or [1])[0], (what, found))
             self.assertTrue([f for f in found if message in f], (what, found))
 
-def after_fast():
-    return "!cancelled() && (needs.fast.result == 'success' || " \
-           "needs.fast.result == 'failure')"
+def after_kernels():
+    return "!cancelled() && (needs.kernels.result == 'success' || " \
+           "needs.kernels.result == 'failure')"
 
 
-# The event conditions that two of the jobs after `fast` carry already.
-EVENT_IFS = {
-    "history": "github.event_name == 'push' || "
-               "github.event_name == 'pull_request'",
+# The jobs that start when the kernel cache is saved, not when `fast` ends:
+# run 50861432183 had them all wait 164 minutes for `fast`, 49.5 of them its
+# kernel build; the `kernels` job builds only that, and ends in about ten
+# minutes when the cache hits. They run when it fails, too (they build the
+# kernels they need themselves).
+AFTER_KERNELS_JOBS = ("fast", "presubmit", "full", "xfstests", "asan", "ubsan",
+                      "msan")
+# Jobs that need no kernel cache and wait for nothing, with their conditions
+# (the weekly schedule runs none of them).
+INDEPENDENT_JOBS = {
+    "kernels": "github.event_name != 'schedule'",
+    "coverage": "github.event_name != 'schedule'",
+    "reproducible": "github.event_name != 'schedule'",
+    "history": "!cancelled() && (github.event_name == 'push' || "
+               "github.event_name == 'pull_request')",
 }
-AFTER_FAST_JOBS = ("presubmit", "coverage", "reproducible",
-                   "history", "full", "xfstests", "asan", "ubsan", "msan")
 
 
 def job_conditions(text):
-    """For each job whose `needs` is `fast`, its job-level `if:` (None when
-    absent), as the text inside `${{ }}`."""
+    """For each job whose `needs` is `kernels`, its job-level `if:` (None when
+    absent), as the text inside `${{ }}`; and for the others, the same under
+    the key of the job with the needs in a tuple."""
     out = {}
     job = None
     in_jobs = False
@@ -977,53 +987,72 @@ def job_conditions(text):
         elif job and line.startswith("    if: "):
             m = re.match(r"    if: \$\{\{ (.*) \}\}$", line)
             out[job]["if"] = m.group(1) if m else line
-    return {j: c["if"] for j, c in out.items() if c["needs"] == "fast"}
+    job_conditions.all = out
+    return {j: c["if"] for j, c in out.items() if c["needs"] == "kernels"}
 
 
-def after_fast_problems(text):
+def after_kernels_problems(text):
     out = []
     conds = job_conditions(text)
-    if sorted(conds) != sorted(AFTER_FAST_JOBS):
-        out.append(f"jobs needing fast are {sorted(conds)}, not "
-                   f"{sorted(AFTER_FAST_JOBS)}")
+    if sorted(conds) != sorted(AFTER_KERNELS_JOBS):
+        out.append(f"jobs needing kernels are {sorted(conds)}, not "
+                   f"{sorted(AFTER_KERNELS_JOBS)}")
     for job, cond in conds.items():
-        event = EVENT_IFS.get(job)
-        want = after_fast() + (f" && ({event})" if event else "")
-        if cond != want:
-            out.append(f"job {job}: if is {cond!r}, not {want!r}")
+        if cond != after_kernels():
+            out.append(f"job {job}: if is {cond!r}, not {after_kernels()!r}")
+    for job, want in INDEPENDENT_JOBS.items():
+        found = job_conditions.all.get(job)
+        if not found:
+            out.append(f"no job {job}")
+        elif found["needs"] is not None:
+            out.append(f"job {job} waits for {found['needs']}")
+        elif found["if"] != want:
+            out.append(f"job {job}: if is {found['if']!r}, not {want!r}")
     return out
 
 
-def runs(cond, fast_result, event="push"):
-    """Evaluate a job condition for fast's result and the event name."""
+def runs(cond, kernels_result, event="push"):
+    """Evaluate a job condition for the kernels job's result and the event."""
     expr = (cond.replace("!cancelled()", "True")
             .replace("&&", " and ").replace("||", " or ")
-            .replace("needs.fast.result", repr(fast_result))
+            .replace("needs.kernels.result", repr(kernels_result))
             .replace("github.event_name", repr(event)))
     return eval(expr, {"__builtins__": {}})  # pylint: disable=eval-used
 
 
-class AfterRedFastTest(unittest.TestCase):
+class AfterKernelsTest(unittest.TestCase):
     """Run 50674309721: fast failed on 7 tests and ten jobs were skipped,
-    because `needs: fast` alone runs a job only when fast succeeded. They need
-    fast for its saved disk cache, which is saved when its tests failed."""
+    because `needs: fast` alone runs a job only when fast succeeded; so a job
+    that needs `kernels` runs when it fails as well."""
 
-    def test_every_job_after_fast_runs_when_fast_fails(self):
+    def test_every_job_after_the_kernels_runs_when_they_fail(self):
         for path in WORKFLOWS[:1]:
-            self.assertEqual(after_fast_problems(read(path)), [], path)
+            self.assertEqual(after_kernels_problems(read(path)), [], path)
+
+    def test_no_job_waits_for_fast(self):
+        text = read(WORKFLOWS[0])
+        job_conditions(text)
+        self.assertEqual([j for j, c in job_conditions.all.items()
+                          if c["needs"] == "fast"], [])
+        self.assertNotIn("needs.fast.", text)
 
     def test_a_job_with_no_condition_is_rejected(self):
-        text = "jobs:\n  asan:\n    needs: fast\n    steps:\n"
-        self.assertTrue(after_fast_problems(text))
+        text = "jobs:\n  asan:\n    needs: kernels\n    steps:\n"
+        self.assertTrue(after_kernels_problems(text))
+
+    def test_a_job_waiting_for_fast_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "  coverage:\n", "  coverage:\n    needs: fast\n", 1)
+        self.assertTrue(after_kernels_problems(text))
 
     def test_the_condition_is_the_one_for_success_and_failure(self):
         for event in ("push", "pull_request", "schedule", "workflow_dispatch"):
             for result, expect in (("success", True), ("failure", True),
                                    ("skipped", False), ("cancelled", False)):
-                self.assertEqual(runs(after_fast(), result, event), expect)
+                self.assertEqual(runs(after_kernels(), result, event), expect)
 
     def test_the_weekly_schedule_skips_the_jobs(self):
-        # fast is skipped on the schedule (its own if:), and `skipped` is
+        # kernels is skipped on the schedule (its own if:), and `skipped` is
         # neither success nor failure.
         conds = job_conditions(read(WORKFLOWS[0]))
         self.assertTrue(conds)
@@ -1031,11 +1060,14 @@ class AfterRedFastTest(unittest.TestCase):
             self.assertFalse(runs(cond, "skipped", "schedule"), job)
             self.assertFalse(runs(cond, "cancelled", "push"), job)
             self.assertTrue(runs(cond, "failure", "push"), job)
+        for job, cond in INDEPENDENT_JOBS.items():
+            self.assertFalse(runs(cond, "skipped", "schedule"), job)
+            self.assertTrue(runs(cond, "skipped", "push"), job)
 
-    def test_event_conditions_are_kept(self):
-        conds = job_conditions(read(WORKFLOWS[0]))
-        self.assertFalse(runs(conds["history"], "failure", "schedule"))
-        self.assertTrue(runs(conds["history"], "failure", "pull_request"))
+    def test_history_runs_for_a_pull_request_only_besides_a_push(self):
+        cond = INDEPENDENT_JOBS["history"]
+        self.assertTrue(runs(cond, "skipped", "pull_request"))
+        self.assertFalse(runs(cond, "skipped", "workflow_dispatch"))
 
 
 # The nightly mutation sweep (russ, 2026-12-21: "Nightly, exhaustive
@@ -1095,7 +1127,7 @@ def nightly_problems(text):
         if not cond or f"github.event.schedule == '{WEEKLY_CRON}'" \
                 not in cond.group(1):
             out.append(f"weekly job {job} does not test for the weekly cron")
-    for job in ("fast", "osv", "badges"):
+    for job in ("kernels", "osv", "badges"):
         block = job_block(text, job) or ""
         cond = re.search(r"^    if: (.*)$", block, re.M)
         text_if = cond.group(1) if cond else ""

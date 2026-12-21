@@ -6,6 +6,7 @@
 // (the goldens were written by running that script over the same cases).
 #include "tools/ci_test_driver.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -16,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/syscalls.h"
@@ -124,6 +126,42 @@ TEST(CiTestDriverTest, EveryCaseDoesWhatItsGoldenSays) {
     EXPECT_EQ(CiGolden(test_case, host.Finish(exit_code)), *golden)
         << test_case.name;
   }
+}
+
+// The three long tests of the table (tools/ci_test_weights.h) sit at positions
+// 0, 3 and 6 of the sorted listing: dealt by position they would all be shard
+// 0's (966 s of 972), dealt by weight each shard gets one. The run before
+// this change dealt presubmit's shards 2253 s, 3590 s and 2606 s (serial test
+// time, run 50861432183).
+TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
+  constexpr int kShards = 3;
+  constexpr size_t kTargets = 7;
+  CiCanned canned;
+  canned.labels_of_size = {
+      {"small",
+       {"//formal:kcache_expiring_test", "//g:f1", "//g:f2",
+        "//test/qemu:trace_removed_test", "//test/qemu:trace_s1",
+        "//test/qemu:trace_s2", "//test/qemu:trace_write_test"}}};
+  std::vector<std::string> longs = {"//formal:kcache_expiring_test",
+                                    "//test/qemu:trace_removed_test",
+                                    "//test/qemu:trace_write_test"};
+  size_t dealt = 0;
+  for (int index = 0; index < kShards; ++index) {
+    ScriptedHost host(canned);
+    std::vector<std::string> args = {
+        absl::StrCat("--shard=", index, "/", kShards), "--sizes=small",
+        "--list"};
+    int exit_code = DriveCiTest(args, {.kvm = true, .profile = ""}, host);
+    ASSERT_EQ(exit_code, 0);
+    std::string out = host.Finish(exit_code).out;
+    size_t heavy = 0;
+    for (const std::string &label : longs) {
+      if (absl::StrContains(out, label + "\n")) ++heavy;
+    }
+    EXPECT_EQ(heavy, 1u) << "shard " << index << ":\n" << out;
+    dealt += std::ranges::count(out, '\n');
+  }
+  EXPECT_EQ(dealt, kTargets) << "every target is dealt to exactly one shard";
 }
 
 // The outcome of the driver on `args` over a host with `faults`.

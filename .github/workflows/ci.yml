@@ -30,7 +30,7 @@
 # commit and restore the newest entry of the same job ("restore-keys"), and
 # the cache is saved even when tests fail (the kernel build takes half an
 # hour). A job with no cache of its own starts from the newest cache of any
-# job ("bazel-disk-v2-"), so presubmit and full start from what fast built.
+# job ("bazel-disk-v2-"), so a job with no cache of its own starts from the newest of any job.
 #
 # Disk: a hosted runner has ~14 GB free, and run 40426289656 filled it in a cold
 # `fast` (the test step died with "No space left on device" before the trim).
@@ -91,8 +91,9 @@
 # key take the job's config, never a test-only one (`--config=fast` is defined
 # for `test` only). On a miss only the jobs that compute a key of their own
 # build all six and save it, right after the build and only if it succeeded:
-# `fast` (the plain key, which asan and ubsan share: their action keys for the
-# kernels equal the plain ones, measured) and `coverage` (its options change
+# `kernels` (the plain key, which asan and ubsan share: their action keys for
+# the kernels equal the plain ones, measured; the job does nothing else, so
+# the jobs that run tests wait for it, not for `fast`'s tests) and `coverage` (its options change
 # every action key, so `.bazelrc` names them one config, `coverage_build`).
 # Every other job, on a miss, skips the build and the save and lets its Test
 # step build just the kernels it needs, as before. `history` builds the
@@ -209,8 +210,79 @@ env:
   DCFS_KERNEL_TARGETS: //third_party/linux:uml_6_18 //third_party/linux:qemu_6_18 //third_party/linux:qemu_6_18_no_nfs //third_party/linux:qemu_6_18_failslab //third_party/linux:qemu_6_12 //third_party/linux:qemu_latest
 
 jobs:
-  fast:
+  kernels:
+    # Builds the kernel cache (the plain key, which asan and ubsan share) and
+    # nothing else, so that the jobs that run tests start when it is saved, not
+    # when `fast` has finished its own tests: run 50861432183 had them wait
+    # 164 minutes (49.5 of them the kernel build) for caches that `fast` had
+    # saved at minute 50 or earlier. On a hit (the kernel key is unchanged
+    # since an earlier push) this job ends in about ten minutes and nothing
+    # is built. coverage, history and reproducible need none of it.
     if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    # Only to end a hung job: the build took 34 to 60 minutes cold.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        id: repocache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-
+      - name: Restore the extracted LLVM toolchain
+        id: llvmcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+      - name: Save the kernel cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: ${{ steps.kernels.outputs.cache-primary-key }}
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: ${{ steps.repocache.outputs.cache-primary-key }}
+      - name: Save the extracted LLVM toolchain
+        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: ${{ steps.llvmcache.outputs.cache-primary-key }}
+
+  fast:
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     # Small tests: `bazel test --config=fast //...` (about a minute with KVM, once built).
     runs-on: ubuntu-24.04
     # A limit only to end a hung job, never a verdict on a slow one (russ,
@@ -375,8 +447,8 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -503,8 +575,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ github.event_name != 'schedule' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -659,8 +730,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ github.event_name != 'schedule' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -989,7 +1059,7 @@ jobs:
     # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
     # a push that rewrote main is refused.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-24.04
     # Limit = 2x the cold estimate. Measured on run 49463938087: the tools
     # built 83 s, the range checks 8 s, the tree checks 1114 s, about 20 min.
@@ -997,7 +1067,6 @@ jobs:
     # C++ (a coverage build of those files' tests, guest ones included),
     # estimated like the coverage job's own build at about 30 min cold.
     timeout-minutes: 100
-    needs: fast
     env:
       BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       TIP: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
@@ -1085,8 +1154,8 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1239,8 +1308,8 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-${{ matrix.backing }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1331,8 +1400,8 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1441,8 +1510,8 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1549,8 +1618,8 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
-    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
-    needs: fast
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)

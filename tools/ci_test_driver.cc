@@ -25,6 +25,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
+#include "tools/ci_test_weights.h"
 
 namespace dcfs {
 namespace {
@@ -248,10 +249,22 @@ bool IsNumber(std::string_view text) {
   return !text.empty() && std::ranges::all_of(text, absl::ascii_isdigit);
 }
 
-// The labels of shard `index` of `count`, dealt out as the script it replaced
-// dealt them: sorted (small, medium, large, enormous, then by label, without
-// duplicates) and dealt by position modulo `count`, so every target is in
-// exactly one shard, the order is stable, and each size is spread evenly.
+// The seconds a test is counted for in the balance of the shards.
+int TestSeconds(std::string_view label) {
+  const auto *found = std::ranges::find_if(
+      kTestSeconds,
+      [label](const auto &entry) { return entry.first == label; });
+  return found == std::end(kTestSeconds) ? kDefaultTestSeconds : found->second;
+}
+
+// The labels of shard `index` of `count`: the unique targets sorted (small,
+// medium, large, enormous, then by label), then dealt longest first (the
+// sort by weight is stable, so equal weights stay in that order) each to the
+// shard with the least seconds so far, the lowest index on a tie. Every target
+// is in exactly one shard and the order is stable. Equal weights come out as
+// the position modulo `count`, as the script this replaced dealt them; the
+// weights (tools/ci_test_weights.h) make the shards' serial times equal where
+// a few tests take most of it (3590 s against 2253 s dealt by position).
 // The exit status of a command that cannot deal (2 for a `shard` that is no
 // I/N, 1 for an unknown size), with the reason written, else 0.
 int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
@@ -280,9 +293,23 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
     }
   }
   if (unknown) return 1;
-  uint64_t position = 0;
+  std::vector<const std::string *> order;
+  order.reserve(sorted.size());
+  for (const auto &entry : sorted) order.push_back(&entry.second);
+  std::ranges::stable_sort(order,
+                           [](const std::string *a, const std::string *b) {
+                             return TestSeconds(*a) > TestSeconds(*b);
+                           });
+  std::vector<int64_t> seconds(count, 0);
+  std::set<const std::string *> mine;
+  for (const std::string *label : order) {
+    size_t lightest = static_cast<size_t>(std::ranges::min_element(seconds) -
+                                          seconds.begin());
+    seconds[lightest] += TestSeconds(*label);
+    if (lightest == index) mine.insert(label);
+  }
   for (const auto &entry : sorted) {
-    if (position++ % count == index) targets.push_back(entry.second);
+    if (mine.contains(&entry.second)) targets.push_back(entry.second);
   }
   return 0;
 }
