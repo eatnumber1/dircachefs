@@ -73,6 +73,9 @@
 //test/qemu:kernel_facts_btrfs_dio_lib
 //test/qemu:kernel_facts_btrfs_subvol_lib
 //test/qemu:kernel_facts_clone_lib
+//test/qemu:kernel_facts_fuse_requests_test_6_12_bin
+//test/qemu:kernel_facts_fuse_requests_test_bin
+//test/qemu:kernel_facts_fuse_requests_test_latest_bin
 //dcfs:subprocess
 //dcfs:subprocess_test_bin
 //test/qemu:kernel_facts_lib
