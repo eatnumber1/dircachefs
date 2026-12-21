@@ -200,12 +200,32 @@ absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args) {
 
 namespace {
 
+// The options of a -o list: split at the commas outside double quotes, as
+// libmount and the kernel's SELinux parser read them, so that the MLS range of
+// a dcfs.context label keeps its comma. An unbalanced quote keeps the rest in
+// its option.
+std::vector<std::string_view> SplitOptions(std::string_view list) {
+  std::vector<std::string_view> options;
+  size_t start = 0;
+  bool quoted = false;
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (list[i] == '"') {
+      quoted = !quoted;
+    } else if (list[i] == ',' && !quoted) {
+      options.push_back(list.substr(start, i - start));
+      start = i + 1;
+    }
+  }
+  options.push_back(list.substr(start));
+  return options;
+}
+
 absl::StatusOr<HelperArgs> ParseHelperArgsImpl(
     std::span<const std::string> args) {
   HelperArgs parsed;
   std::vector<std::string> positionals;
   auto add_options = [&parsed](std::string_view list) {
-    for (std::string_view option : absl::StrSplit(list, ',')) {
+    for (std::string_view option : SplitOptions(list)) {
       if (!option.empty()) parsed.options.emplace_back(option);
     }
   };
@@ -348,7 +368,12 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
       if (!value.has_value() || value->empty()) {
         return BadOption(option, "needs a label");
       }
-      split.context = std::string(*value);
+      std::string_view label = *value;
+      if (label.size() >= 2 && label.front() == '"' && label.back() == '"') {
+        label = label.substr(1, label.size() - 2);
+      }
+      if (label.empty()) return BadOption(option, "needs a label");
+      split.context = std::string(label);
     } else if (name == "mountpoints") {
       // One name of SOURCE's root: the bind lines of the deployments this
       // serves are over names there (README "Binding a raw directory over
