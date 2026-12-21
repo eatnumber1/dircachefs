@@ -6172,12 +6172,13 @@ TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsLeavesTheAttributesUnknown) {
 
 // A daemon crash while a file is held and has been read: the backing has
 // the read's access time in memory only. The start finds the hold's
-// held_inodes row and marks the file's row dirty (atime only), its
-// attributes unknown (the conservative form of formal/dcfs_steps.tla's
-// LateClose; known_bugs/recovery_skips_late_close): a refresh after it
-// records the access time, and a power loss that then loses the backing's
-// write-back finds the row dirty, so the next start forgets it.
-TEST_F(AtimeTest, AHoldACrashEndedLeavesTheFileDirtyAtTheStart) {
+// held_inodes row and delivers the close that never came
+// (formal/dcfs_steps.tla, LateClose; known_bugs/recovery_skips_late_close):
+// a statx by handle, recorded as the last release would have, current but
+// dirty (atime only), since it is not what the open copied
+// (known_bugs/late_close_always_clean). A power loss that then loses the
+// backing's write-back finds the row dirty, so the next start forgets it.
+TEST_F(AtimeTest, AHoldACrashEndedIsClosedDirtyAfterARead) {
   MakeOldFile();
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
@@ -6186,14 +6187,14 @@ TEST_F(AtimeTest, AHoldACrashEndedLeavesTheFileDirtyAtTheStart) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
-  ASSERT_GT(BackingAtime(Path("f")), before);
+  absl::Time read = BackingAtime(Path("f"));
+  ASSERT_GT(read, before);
   ASSERT_THAT(Restart("boot",
                       [&](Context &ctx) {
                         EXPECT_THAT(ListDirty(ctx), IsOkAndHolds(Contains(f)));
                         EXPECT_THAT(HeldRow(f),
                                     IsOkAndHolds(::testing::Eq(std::nullopt)));
-                        // The first GETATTR's refresh.
-                        EXPECT_THAT(RefreshAttrs(ctx, f), IsOk());
+                        EXPECT_EQ(CachedAtime(f), read);
                       }),
               IsOk());
   // The power loss: the backing's lazy write-back of the access time lost.
@@ -6203,6 +6204,221 @@ TEST_F(AtimeTest, AHoldACrashEndedLeavesTheFileDirtyAtTheStart) {
   ASSERT_THAT(Restart("boot2"), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
+}
+
+// The same crash with nothing read while the file was held: the late
+// close's statx is what the cold open copied, so the record is clean, as
+// the last release's would have been (formal/dcfs_atime.tla, CloseClean;
+// known_bugs/late_close_always_clean).
+TEST_F(AtimeTest, AHoldACrashEndedIsClosedCleanWhenNothingChanged) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
+}
+
+// After a power loss (the boot id changed) the backing's state is all on
+// its disk, so nothing a hold left can be undone by a later loss: the
+// late close ends the hold with the attributes unknown and no dirty mark,
+// and reads nothing of the backing for it (a disk read per held file at
+// a start nobody asked attributes of; the first fill reads them). The
+// start of the same database just after, with no hold left, makes as
+// many backing calls.
+TEST_F(AtimeTest, AHoldAPowerLossEndedIsClosedUnknownAndCleanWithNoRead) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ReadBacking(Path("f"));
+  counter_.Reset();
+  ASSERT_THAT(Restart("boot2"), IsOk());
+  int64_t with_hold = counter_.counts().backing_calls;
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+  observers_->Add(&counter_);
+  counter_.Reset();
+  ASSERT_THAT(Restart("boot3"), IsOk());
+  EXPECT_EQ(with_hold, counter_.counts().backing_calls);
+}
+
+// A start whose late close fails (here its end of the hold is refused)
+// fails, and keeps the boot id the last start wrote: a crash during the
+// recovery must not lose that the machine rebooted, so the start after it
+// still closes the hold as after a power loss (formal/MC_atime_reboot_
+// crash.cfg).
+TEST_F(AtimeTest, AStartWhoseLateCloseFailsKeepsTheLastBootId) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ReadBacking(Path("f"));
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart("boot2"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot"))));
+  ASSERT_THAT(Restart("boot2"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot2"))));
+}
+
+// The late close of a file whose last link went behind dcfs since the
+// crash (still pinned, so its statx by handle finds it with nlink 0):
+// recorded as the last release records it, its attributes unknown (a row
+// is never current with nlink 0), and the hold ends; the start goes on.
+TEST_F(AtimeTest, ALateCloseOfAFileUnlinkedSinceEndsTheHold) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// The late close of a file that is really gone (its open by handle fails
+// with ESTALE, and no name holds it): OpenNode forgets the row, and the
+// close only ends the hold, with no mark for a row that is gone
+// (LateCloseCode's ~bCur.fn).
+TEST_F(AtimeTest, ALateCloseOfAFileGoneSinceMarksNothing) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  OpenByHandleFailures().push_back(ESTALE);
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+}
+
+// A late close whose statx fails otherwise (EIO): the attributes stay
+// unknown, the row is marked dirty (atime only: the reads' access time is
+// unknown, and may not be durable), and the hold ends.
+TEST_F(AtimeTest, ALateCloseWhoseStatxFailsMarksTheRowUnknown) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  StatxFailure() = EIO;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// A copy the late close cannot read (its held_inodes row corrupt) is no
+// copy: nothing read since is shown to match, so the row is marked.
+TEST_F(AtimeTest, ALateCloseWhoseCopyCannotBeReadIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
+  ASSERT_THAT(db_.Exec("UPDATE held_inodes SET atime_ns = 2000000000"), IsOk());
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// A late close whose statx reports a time that is no time records the
+// attributes unknown and marks the row: never clean (CanFill and a
+// recordable time are the clean record's premises).
+TEST_F(AtimeTest, ALateCloseOfATimeThatIsNoTimeIsNotClean) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  NotATime().mtime = true;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  NotATime().mtime = false;
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
+}
+
+// A hold a writer joined has no copy (its writable open forgot it): once
+// the writer has left and a sync point has cleared its mutation's row, the
+// hold's late close on the same boot records the attributes current, and
+// dirty.
+TEST_F(AtimeTest, ALateCloseOfAHoldWithNoCopyIsDirty) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  auto [rw, rw_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  ASSERT_EQ(Release(f, rw_fh).error, 0);
+  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(Dirty(), Not(Contains(f)));
+  ASSERT_THAT(HeldRow(f), IsHeldRow(false));
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
+}
+
+// A clean stop with a reader left (DESTROY keeps its hold), a read through
+// the dead mount, and a start on the same boot whose late close marks the
+// row: that commit stops the database saying clean, so a start that then
+// fails (here its boot id's update is refused) leaves it saying unclean.
+TEST_F(AtimeTest, ALateCloseThatMarksTheRowEndsTheCleanShutdown) {
+  MakeOldFile();
+  Start();
+  ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  fuse_session_destroy(se_);  // DESTROY: the hold stays.
+  se_ = nullptr;
+  ASSERT_THAT(FinishRun(ctx_), IsOk());
+  ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  ReadBacking(Path("f"));
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_boot BEFORE UPDATE OF "
+                       "boot_id ON cache_state BEGIN SELECT RAISE(FAIL, "
+                       "'refused'); END"),
+              IsOk());
+  EXPECT_THAT(Restart("boot"), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_boot"), IsOk());
+  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(Dirty(), Contains(f));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // A stop with a file still open for writing leaves its held_inodes row
@@ -6500,7 +6716,7 @@ TEST_F(AtimeTest, AFailedOpenKeepsTheHoldOfAFailedRecord) {
 
 // The start ends a hold whose file has a mutation's dirty row (a chmod
 // while it was held) without touching that row: it stays a mutation's,
-// with its seq (EndLeftHolds' insert does nothing on a conflict).
+// with its seq (the late close of a mutation's row only ends the hold).
 TEST_F(AtimeTest, TheStartKeepsAHeldFilesMutationRow) {
   MakeOldFile();
   Start();
@@ -6526,6 +6742,9 @@ TEST_F(AtimeTest, TheStartKeepsAHeldFilesMutationRow) {
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(row(), IsOkAndHolds(before));
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  // Nothing recorded: the recovery's unknown row stands.
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid);
 }
 
 // After a crash, an atime-only row (a file only read) makes its attributes
@@ -9454,33 +9673,6 @@ TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
   ASSERT_EQ(getattr.error, 0);
   EXPECT_EQ(attr.atime, static_cast<uint64_t>(kSetSeconds));
   EXPECT_EQ(RowAtime(d), set);
-}
-
-// Step 23.8: a crash while a file is open and has been read, before dcfs
-// looked at it again: the cold open's dirty row makes the restart forget the
-// access time it had before the read.
-TEST_F(DirCacheFSTest, CrashWhileAFileIsReadForgetsItsAtime) {
-  WriteFile(Path("f"));
-  AppendToFile(Path("f"), "contents");
-  const struct timespec old[2] = {{.tv_sec = 1'000'000'000, .tv_nsec = 0},
-                                  {.tv_sec = 999'000'000, .tv_nsec = 0}};
-  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("f"), old, 0), IsOk());
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  const absl::Time read = BackingAtime(Path("f"));
-  ASSERT_GT(read, absl::FromUnixSeconds(1'000'000'000));
-  // The daemon dies with the file open.
-  ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid)
-      << "recovered: to be read again from the backing filesystem, which has "
-      << read << "; the row says "
-      << (attr.times.has_value() ? absl::FormatTime(attr.times->atime)
-                                 : "no times");
 }
 
 // copy_file_range into, and ioctls of, a removed object (no row: no

@@ -159,7 +159,6 @@ unmapped: kcache_map_store_cached_attrs
 unmapped: kcache_setattr_error
 unmapped: kcache_setflags_no_drop
 unmapped: kcache_writer_attr_timeout
-unmapped: late_close_always_clean
 unmapped: late_close_before_gone
 unmapped: lifetime_crash_before_settle
 unmapped: lifetime_destroy_with_open_files
@@ -184,7 +183,6 @@ unmapped: readdirplus_unlocked
 unmapped: reboot_kept_past_start
 unmapped: recover_clears_dirty_first
 unmapped: recovery_clears_dirty
-unmapped: recovery_skips_late_close
 unmapped: rename_cross_fast_path
 unmapped: rename_drops_dst_early
 unmapped: rename_e_not_dirty
@@ -259,3 +257,5 @@ held_mark_writer_leaves_unmarked | //dcfs:dir_cache_fs_test AtimeTest.AWriterLea
 relink_held_unmarked | //dcfs:dir_cache_fs_test AtimeTest.ARemovedFileHeldForReadingThatIsLinkedGetsItsHold
 relink_held_mark_unheld | //dcfs:dir_cache_fs_test AtimeTest.ARelinkedHeldFileEndsItsHoldAtItsLastRelease
 atime_release_always_clean | //dcfs:dir_cache_fs_test AtimeTest.ALastReleaseThatFindsTheCopyRecordsClean
+late_close_always_clean | //dcfs:dir_cache_fs_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead
+recovery_skips_late_close | //dcfs:dir_cache_fs_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead

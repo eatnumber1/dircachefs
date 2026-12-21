@@ -225,7 +225,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-misplaced-widening-cast|1
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|6
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|14
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|125
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|123
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|168
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|6
