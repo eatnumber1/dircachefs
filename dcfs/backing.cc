@@ -913,6 +913,11 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
 
 }  // namespace
 
+absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd) {
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
+  return MountFlagsOf(vfs);
+}
+
 absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
                                        const FileDescriptor &source_fd) {
   ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, source_fd));
@@ -988,7 +993,6 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
-  ctx.source_mount_flags = MountFlagsOf(vfs);
   // ctx.mounts holds only the source's filesystem (the clone has no mounts
   // below it, and a subvolume is refused), so this one value serves every
   // mount fd the sync point visits.

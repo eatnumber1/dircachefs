@@ -359,6 +359,8 @@ struct PreparedDaemon {
   // every backing call goes through.
   FileDescriptor source_fd;
   StackDepth backing_stack_depth;
+  // The nosuid, nodev and noexec of the dcfs mount.
+  MountFlags mount_flags;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
 };
@@ -370,7 +372,8 @@ struct PreparedDaemon {
 // tools/repo_shape_fds_never_paths.txt can list this function and not
 // RunDaemon, whose code after the mount resolves no path.
 absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
-                                             const std::string &cache_db) {
+                                             const std::string &cache_db,
+                                             const MountFlagRequest &request) {
   // The backing tree is reached through `source_fd`, the clone, alone from
   // here on: never through a path again, which is what makes mounting dcfs
   // back over SOURCE itself (a supported configuration) safe.
@@ -388,6 +391,15 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
                    BackingStackDepth(held_source));
   ASSIGN_OR_RETURN(struct stat backing_root, BackingFstat(source_fd));
+  // The mount's nosuid, nodev and noexec: the backing's (russ, 2026-12-21:
+  // "yes we should mirror the backing's no-suid no-dev and no-exec"), and the
+  // ones mount(8) asked for besides ("the mount helper may apply mount's
+  // generic flags to make our mount stricter, yes."). Decided before the
+  // cache directory, database or lock exists: a request looser than the
+  // backing is a usage error that leaves nothing behind.
+  ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));
+  absl::StatusOr<MountFlags> mount_flags = ApplyRequest(backing_flags, request);
+  if (!mount_flags.ok()) return MarkUsageError(mount_flags.status());
 
   // The cache database holds metadata as sensitive as the backing tree's --
   // every cached name, attribute, xattr and symlink target, including those
@@ -483,6 +495,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   return PreparedDaemon{.held_source = std::move(held_source),
                         .source_fd = std::move(source_fd),
                         .backing_stack_depth = backing_stack_depth,
+                        .mount_flags = *mount_flags,
                         .instance_lock = *std::move(instance_lock),
                         .sqlite_files = std::move(sqlite_files)};
 }
@@ -590,12 +603,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // start that cannot make it leaves nothing (russ, 2026-12-19, row F1630:
   // "We should fail to start if fusectl is not mounted").
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
-  ASSIGN_OR_RETURN(PreparedDaemon prepared, PrepareDaemon(args, cache_db));
+  ASSIGN_OR_RETURN(PreparedDaemon prepared,
+                   PrepareDaemon(args, cache_db, options.mount_flags));
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
   // (kernel_facts_clone_test.cc, C5).
   HeldSourceMount held_source = std::move(prepared.held_source);
   FileDescriptor source_fd = std::move(prepared.source_fd);
+  MountFlags mount_flags = prepared.mount_flags;
   StackDepth backing_stack_depth = prepared.backing_stack_depth;
   InstanceLock instance_lock = std::move(prepared.instance_lock);
   // Outlives `db`, declared after it.
@@ -672,17 +687,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::string fsname = absl::StrCat(
       "fsname=",
       absl::StrReplaceAll(args.spec, {{"\\", "\\\\"}, {",", "\\,"}}));
-  // The mount's nosuid, nodev and noexec: the backing's, and the ones mount(8)
-  // asked for besides (russ, 2026-12-21). A request looser than the backing
-  // is a usage error, before anything is mounted (InitRoot read the
-  // backing's, in Startup).
-  absl::StatusOr<MountFlags> mount_flags =
-      ApplyRequest(ctx.source_mount_flags, options.mount_flags);
-  if (!mount_flags.ok()) return MarkUsageError(mount_flags.status());
   // The backing mount's nosuid, nodev and noexec, first, so that a
   // dcfs.fuse_opt=suid (still passed through) clears the flag as before.
   std::vector<std::string> fuse_option_list = {
-      "-o", absl::StrJoin(LibfuseMountFlags(*mount_flags), ","),
+      "-o", absl::StrJoin(LibfuseMountFlags(mount_flags), ","),
       "-o", absl::StrJoin(opts.mount_options, ","),
       "-o", fsname,
       "-o", "subtype=dcfs"};

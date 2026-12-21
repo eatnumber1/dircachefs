@@ -33,6 +33,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/subvolume.h"
 
@@ -85,6 +86,12 @@ struct NewChild {
   uint32_t fuse_gen = 0;
   struct statx stx{};
 };
+
+// The nosuid, nodev and noexec of the mount `source_fd` (the clone's root) is
+// on, from fstatvfs: the flags the dcfs mount has (russ, 2026-12-21: "yes we
+// should mirror the backing's no-suid no-dev and no-exec"), read once, before
+// any state is touched.
+absl::StatusOr<MountFlags> SourceMountFlags(const FileDescriptor &source_fd);
 
 // Probes the source root `source_fd` (any fd on the source directory,
 // including O_PATH) for the identity Migrate() seeds a fresh cache with.

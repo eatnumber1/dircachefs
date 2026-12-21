@@ -3219,7 +3219,6 @@ cc_library(
       ":device_id",
       ":interrupts",
       ":kernel_cache",
-      ":mount_flags",
       ":mount_fds",
       ":protocol_events",
       ":sqlite",
