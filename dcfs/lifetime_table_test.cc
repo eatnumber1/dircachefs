@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The lifetime table's cases the walk does not reach
+// (dcfs/testonly/lifetime_walk.h): inputs out of order, a FORGET of more
+// than was counted, and the inputs no model step makes. What the walk
+// reaches is checked there, against formal/lifetime.tla.
+#include "dcfs/lifetime_table.h"
+
+#include <cstddef>
+#include <optional>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "dcfs/lifetime.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::AllOf;
+using ::testing::Contains;
+using ::testing::ElementsAre;
+using ::testing::Field;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Optional;
+using ::testing::SizeIs;
+using ::testing::VariantWith;
+
+// A descriptor and a row the table only moves.
+struct TestFd {
+  int n = 0;
+  friend bool operator==(const TestFd &, const TestFd &) = default;
+};
+struct TestRow {
+  int n = 0;
+};
+using Table = LifetimeTable<TestFd, TestRow>;
+
+constexpr Ino kFile = 5;
+constexpr Ino kOther = 6;
+constexpr TestFd kHeldFd{.n = 1};
+constexpr TestFd kRecordFd{.n = 2};
+constexpr TestRow kRow{.n = 3};
+
+// `id` handed out once and removed with a descriptor: a removed record.
+void MakeRecord(Table &table, Ino id, TestFd fd) {
+  ASSERT_THAT(table.Step(Table::EntryReplied{.id = id}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::Retired{.id = id, .held = fd, .row = kRow}),
+              IsOkAndHolds(ElementsAre(VariantWith<Table::KeepRecord>(
+                  Field(&Table::KeepRecord::id, id)))));
+}
+
+TEST(LifetimeTableTest, AnInputWhileAHoldIsAskedForIsRefused) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::LastReleased{.id = kFile, .row_goes = false}),
+              IsOkAndHolds(ElementsAre(VariantWith<Table::OpenHold>(
+                  Field(&Table::OpenHold::id, kFile)))));
+  EXPECT_THAT(table.Step(Table::EntryReplied{.id = kOther}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("hold was asked for")));
+  EXPECT_EQ(table.Counted(kOther), std::nullopt);
+  // Still asked for: its answer is taken.
+  EXPECT_THAT(table.Step(Table::HoldResult{.id = kFile, .fd = kHeldFd}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(table.Of(kFile).written, Lifetime::Written::kHeld);
+}
+
+TEST(LifetimeTableTest, AHoldNotAskedForIsRefused) {
+  Table table(/*max_held=*/1);
+  EXPECT_THAT(table.Step(Table::HoldResult{.id = kFile, .fd = kHeldFd}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("not asked for")));
+  EXPECT_EQ(table.Of(kFile).written, Lifetime::Written::kNo);
+}
+
+TEST(LifetimeTableTest, AHoldOfAnotherNodeidIsRefused) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::LastReleased{.id = kFile, .row_goes = false}),
+              IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(table.Step(Table::HoldResult{.id = kOther, .fd = kHeldFd}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("nodeid 6 that was not asked for")));
+}
+
+TEST(LifetimeTableTest, ARowBackWithNoRecordIsRefused) {
+  Table table(/*max_held=*/1);
+  EXPECT_THAT(table.Step(Table::RowGivenBack{.id = kFile}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("no removed record")));
+  EXPECT_EQ(table.Of(kFile).written, Lifetime::Written::kNo);
+}
+
+TEST(LifetimeTableTest, ANameWithNoRecordIsRefused) {
+  Table table(/*max_held=*/1);
+  EXPECT_THAT(table.Step(Table::RecordNamed{.id = kFile}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("no removed record")));
+}
+
+TEST(LifetimeTableTest, AForgetOfANodeidNeverCountedIsTheLast) {
+  Table table(/*max_held=*/1);
+  MakeRecord(table, kOther, kRecordFd);
+  EXPECT_THAT(table.Step(Table::Forgot{.forget = {.id = kFile, .n = 1}}),
+              IsOkAndHolds(ElementsAre(
+                  VariantWith<Table::LogUndercount>(
+                      AllOf(Field(&Table::LogUndercount::id, kFile),
+                            Field(&Table::LogUndercount::n, 1u),
+                            Field(&Table::LogUndercount::counted, 0u))),
+                  VariantWith<Table::LastLookupGone>(
+                      Field(&Table::LastLookupGone::id, kFile)),
+                  VariantWith<Table::ForgetWarnings>(
+                      Field(&Table::ForgetWarnings::id, kFile)),
+                  VariantWith<Table::Noted>(Field(&Table::Noted::id, kFile)))));
+  // The other nodeid's record is its own.
+  EXPECT_TRUE(table.HasRecord(kOther));
+}
+
+TEST(LifetimeTableTest, AForgetOfMoreThanCountedLetsTheRecordGo) {
+  Table table(/*max_held=*/1);
+  MakeRecord(table, kFile, kRecordFd);
+  EXPECT_THAT(table.Step(Table::Forgot{.forget = {.id = kFile, .n = 2}}),
+              IsOkAndHolds(ElementsAre(
+                  VariantWith<Table::LogUndercount>(
+                      AllOf(Field(&Table::LogUndercount::n, 2u),
+                            Field(&Table::LogUndercount::counted, 1u))),
+                  VariantWith<Table::DropRecord>(
+                      AllOf(Field(&Table::DropRecord::fd, kRecordFd),
+                            Field(&Table::DropRecord::give_row_back, false))),
+                  VariantWith<Table::LastLookupGone>(
+                      Field(&Table::LastLookupGone::id, kFile)),
+                  VariantWith<Table::ForgetWarnings>(
+                      Field(&Table::ForgetWarnings::id, kFile)),
+                  VariantWith<Table::Noted>(
+                      Field(&Table::Noted::after,
+                            AllOf(Field(&Lifetime::lookups, 0u),
+                                  Field(&Lifetime::removed, false)))))));
+  EXPECT_EQ(table.Counted(kFile), std::nullopt);
+}
+
+TEST(LifetimeTableTest, AnUndoneTmpfileLeavesWritten) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(table.Step(Table::TmpfileUndone{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(table.Of(kFile).written, Lifetime::Written::kNo);
+}
+
+TEST(LifetimeTableTest, AnUndoneTmpfileClosesItsHeldDescriptor) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::LastReleased{.id = kFile, .row_goes = false}),
+              IsOkAndHolds(SizeIs(1)));
+  ASSERT_THAT(table.Step(Table::HoldResult{.id = kFile, .fd = kHeldFd}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(table.Step(Table::TmpfileUndone{.id = kFile}),
+              IsOkAndHolds(ElementsAre(VariantWith<Table::CloseFd>(
+                  Field(&Table::CloseFd::fd, kHeldFd)))));
+  // Its room under the cap is free again.
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kOther}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(table.Step(Table::LastReleased{.id = kOther, .row_goes = false}),
+              IsOkAndHolds(ElementsAre(VariantWith<Table::OpenHold>(
+                  Field(&Table::OpenHold::id, kOther)))));
+}
+
+TEST(LifetimeTableTest, ARetirementReplacesTheRecordItHad) {
+  Table table(/*max_held=*/1);
+  MakeRecord(table, kFile, kRecordFd);
+  EXPECT_THAT(
+      table.Step(Table::Retired{.id = kFile, .held = kHeldFd, .row = kRow}),
+      IsOkAndHolds(
+          ElementsAre(VariantWith<Table::DropRecord>(AllOf(
+                          Field(&Table::DropRecord::fd, kRecordFd),
+                          Field(&Table::DropRecord::give_row_back, false))),
+                      VariantWith<Table::KeepRecord>(
+                          Field(&Table::KeepRecord::id, kFile)))));
+  EXPECT_TRUE(table.HasRecord(kFile));
+}
+
+TEST(LifetimeTableTest, ARetirementWithNoRowClosesTheHeldDescriptor) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::EntryReplied{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(table.Step(Table::Retired{
+                  .id = kFile, .held = kHeldFd, .row = std::nullopt}),
+              IsOkAndHolds(ElementsAre(VariantWith<Table::CloseFd>(
+                  Field(&Table::CloseFd::fd, kHeldFd)))));
+  EXPECT_FALSE(table.HasRecord(kFile));
+}
+
+TEST(LifetimeTableTest, DestroyReconcilesInBatchesOf4096) {
+  // DirCacheFS::Destroy's batch.
+  constexpr Ino kWritten = 4097;
+  Table table(/*max_held=*/0);
+  for (Ino id = 1; id <= kWritten; ++id) {
+    ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = id}),
+                IsOkAndHolds(IsEmpty()));
+  }
+  absl::StatusOr<Table::Effects> effects = table.Step(Table::Destroyed{});
+  ASSERT_THAT(effects, IsOkAndHolds(SizeIs(2)));
+  const auto &first = std::get<Table::Reconcile>((*effects)[0]).files;
+  const auto &second = std::get<Table::Reconcile>((*effects)[1]).files;
+  ASSERT_THAT(first, SizeIs(4096));
+  EXPECT_EQ(first.front().id, 1);
+  EXPECT_EQ(first.back().id, 4096);
+  EXPECT_THAT(second, ElementsAre(Field(&Table::Reconciled::id, kWritten)));
+  EXPECT_EQ(table.Of(kWritten).written, Lifetime::Written::kNo);
+}
+
+TEST(LifetimeTableTest, ASecondWritableOpenKeepsTheHeldDescriptor) {
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::LastReleased{.id = kFile, .row_goes = false}),
+              IsOkAndHolds(SizeIs(1)));
+  ASSERT_THAT(table.Step(Table::HoldResult{.id = kFile, .fd = kHeldFd}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::WritableOpenBegan{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::EntryReplied{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(
+      table.Step(Table::Forgot{.forget = {.id = kFile, .n = 1}}),
+      IsOkAndHolds(Contains(VariantWith<Table::Reconcile>(Field(
+          &Table::Reconcile::files,
+          ElementsAre(Field(&Table::Reconciled::held, Optional(kHeldFd))))))));
+}
+
+}  // namespace
+}  // namespace dcfs

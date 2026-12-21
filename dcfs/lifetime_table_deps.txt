@@ -1,0 +1,9 @@
+# The rules of this repository that //dcfs:lifetime_table depends on
+# (//dcfs:lifetime_table_deps; //tools:lifetime_table_deps_test compares):
+# none may make a system call, open a database or read a clock
+# (dcfs/lifetime_table.h). A dependency that keeps that promise may be
+# added, so the list may grow. FORMAT: one label a line
+# shrink-only: no
+//dcfs:lifetime
+//dcfs:lifetime_table
+//dcfs:status

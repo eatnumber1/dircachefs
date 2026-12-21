@@ -671,6 +671,32 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# //dcfs:lifetime_table_deps (the rules of this repository the lifetime
+# table depends on) against dcfs/lifetime_table_deps.txt: the table makes no
+# system call, opens no database and reads no clock.
+cc_test(
+    name = "lifetime_table_deps_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lifetime_table_deps_test.cc"],
+    data = [
+        "//dcfs:lifetime_table_deps",
+        "//dcfs:lifetime_table_deps.txt",
+    ],
+    env = {
+        "LIFETIME_TABLE_DEPS": "$(rootpath //dcfs:lifetime_table_deps)",
+        "LIFETIME_TABLE_GOLDEN": "$(rootpath //dcfs:lifetime_table_deps.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # //dcfs:fd_raw_users (the direct dependents of //dcfs:fd_raw, the passkey of
 # FileDescriptor's number) against dcfs/fd_raw_users.txt.
 py_test(
@@ -4427,6 +4453,7 @@ TREE_CHECKS = [
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
     "//tools:known_bug_tests_test",
+    "//tools:lifetime_table_deps_test",
     "//tools:manual_tests_accounted_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
