@@ -4004,10 +4004,10 @@ kernel_facts_test(
 # while the dead mount is attached, a file on it is open or a mapping of one
 # is mapped, and goes with the last of them; its going is an IN_DELETE from
 # Linux 6.17 on and no event on 6.12; a passthrough read through a dead
-# mount moves the backing atime. On 6.12, 6.18 and the latest kernel. `manual`
-# (run by daily_manual_tests) until row F3023 settles
-# ARemountedFusectlRenumbersALiveConnection, which fails on every kernel when
-# the guest's mem_sampler holds a second fusectl mount.
+# mount moves the backing atime. On 6.12, 6.18 and the latest kernel. The
+# guest's sampler never mounts fusectl here (no_sampler_fusectl): a second
+# holder of the one superblock would make the remount half of
+# ARemountedFusectlRenumbersALiveConnection depend on timing (F3023, F4019).
 kernel_facts_test(
     name = "kernel_facts_fusectl_test",
     size = "small",
@@ -4015,7 +4015,6 @@ kernel_facts_test(
     dcfs = True,
     no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
-    tags = ["manual"],
     deps = [
         ":guest",
         ":mem_sampler_lib",

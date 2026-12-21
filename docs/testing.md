@@ -755,9 +755,7 @@ on the mount. Each runs the same steps natively and through dcfs and compares.
 The tests run in the default gate (russ, 2026-12-21), on pinned kernels, so a
 result is cached until a test, a helper, dcfs code or a kernel changes; the
 weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
-exits 0 as a finding (`.github/ci/noisy.sh`). The one exception is
-`kernel_facts_fusectl_test` (on each kernel), `manual` until row F3023 settles
-it, which `//test/qemu:daily_manual_tests` runs. The `latest` series is a pinned
+exits 0 as a finding (`.github/ci/noisy.sh`). The `latest` series is a pinned
 release too (`MODULE.bazel`, `linux_latest_tarball`): a newer kernel arrives
 by a bump of that pin, which reruns every one of them.
 `tools/kernel_bugs/` holds two standalone reproducers of Linux

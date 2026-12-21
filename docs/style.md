@@ -2300,10 +2300,6 @@ necessary, but if you think one is necessary, come to me."
   dcfs). The kernels are pinned tarballs, so a `kernel_facts_*` result changes
   only when its test, its helper, a dcfs library it links or a kernel changes,
   and the gate serves a cached pass until then.
-  A pin that is in doubt (a failing
-  or flaky test, with a followup row) is `manual` beside its row, and runs in
-  the daily manual suite (`//test/qemu:daily_manual_tests`) until the row
-  closes.
 - **Every kernel invariant dcfs relies on is pinned by a test** (russ,
   2026-10-18: "For this and everything else that we're relying on kernel
   invariants like this, add a test. I think we have a CI stage for

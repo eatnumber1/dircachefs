@@ -19,7 +19,3 @@ and 17.6b, that they run only weekly because they test the kernel, not
 dcfs). The kernels are pinned tarballs, so a `kernel_facts_*` result changes
 only when its test, its helper, a dcfs library it links or a kernel changes,
 and the gate serves a cached pass until then.
-A pin that is in doubt (a failing
-or flaky test, with a followup row) is `manual` beside its row, and runs in
-the daily manual suite (`//test/qemu:daily_manual_tests`) until the row
-closes.
