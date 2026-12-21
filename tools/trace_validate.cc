@@ -1056,6 +1056,29 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
   return check;
 }
 
+CutCheck TraceTally::CheckFloors(std::string_view /*listed*/,
+                                 std::string_view /*suite*/) const {
+  return {};
+}
+
+CutCheck CheckRun(const TraceSplit &split, const TraceTally & /*tally*/,
+                  const TraceValidateOptions &options,
+                  std::string_view cut_list, std::string_view /*floor_list*/,
+                  std::string_view root_contents) {
+  std::string allow_cuts = options.allow_cuts;
+  if (!options.cut_list.empty()) {
+    allow_cuts = ListedCategories(cut_list, options.cut_list_suite);
+  }
+  CutCheck check = CheckCuts(split, allow_cuts, options.root,
+                             options.root_cuts, root_contents);
+  if (!options.cut_list.empty()) {
+    CutCheck list = CheckCutList(split, options.cut_list_suite, cut_list);
+    absl::StrAppend(&check.report, list.report);
+    check.bad_cuts += list.bad_cuts;
+  }
+  return check;
+}
+
 std::string ListedCategories(std::string_view listed, std::string_view suite) {
   std::set<std::string> categories;
   std::string prefix = absl::StrCat(suite, " ");

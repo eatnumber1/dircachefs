@@ -203,30 +203,23 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
       root_contents = file.contents;
     }
   }
-  // With a cut list, the categories allowed are the ones it lists for the
-  // suite (the rule takes no allow_cuts beside it), and CheckCutList checks
-  // the cuts themselves.
-  std::string listed;
-  std::string allow_cuts = options.allow_cuts;
+  std::string cut_list;
   if (!options.cut_list.empty()) {
-    ASSIGN_OR_RETURN(
-        listed, dcfs::ReadFileToString(dcfs::Absolute(cwd, options.cut_list)));
-    allow_cuts = dcfs::ListedCategories(listed, options.cut_list_suite);
+    ASSIGN_OR_RETURN(cut_list, dcfs::ReadFileToString(
+                                   dcfs::Absolute(cwd, options.cut_list)));
   }
-  dcfs::CutCheck cuts = dcfs::CheckCuts(split, allow_cuts, options.root,
-                                        options.root_cuts, root_contents);
-  say->Say(cuts.report);
-  int bad_cuts = cuts.bad_cuts;
-  if (!options.cut_list.empty()) {
-    dcfs::CutCheck list =
-        dcfs::CheckCutList(split, options.cut_list_suite, listed);
-    say->Say(list.report);
-    bad_cuts += list.bad_cuts;
+  std::string floor_list;
+  if (!options.floor_list.empty()) {
+    ASSIGN_OR_RETURN(floor_list, dcfs::ReadFileToString(
+                                     dcfs::Absolute(cwd, options.floor_list)));
   }
+  dcfs::CutCheck run = dcfs::CheckRun(split, tally, options, cut_list,
+                                      floor_list, root_contents);
+  say->Say(run.report);
   say->Say(tally.Summary());
   say->Say(tally.Table(split));
   std::string verdict;
-  bool passed = tally.Passed(bad_cuts, &verdict);
+  bool passed = tally.Passed(run.bad_cuts, &verdict);
   say->Say(verdict);
   return passed;
 }

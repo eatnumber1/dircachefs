@@ -156,6 +156,7 @@ TEST(SplitTracesTest, ALaterBeginOfATraceThatHasBegunIsDropped) {
                                      "\n"
                                      R"({"ev":"phase1","db":{"a":1}})"
                                      "\n");
+  EXPECT_EQ(split.kinds["Trace"].repeats, 1);
 }
 
 TEST(SplitTracesTest, EachKindIsItsOwnModuleAndKeepsEveryLine) {
@@ -935,41 +936,88 @@ TEST(CheckCutsTest, ANumberAndANonNumberAreComparedAsStrings) {
 // fd, after a crash reval.tla has no step for. So it starts a new segment,
 // a trace of its own, and so does a begin after a cut; the earlier segment
 // ends where its process did.
-TEST(SplitTracesTest, ASecondBeginOfAFilesTraceStartsANewSegment) {
-  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"ev":"begin"})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"open","n":1})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"begin"})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"open","n":2})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"cut","why":"x: y"})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"begin"})"
-                                 "\n"
-                                 R"(DCFS-REVAL t 7 {"ev":"open","n":3})"
-                                 "\n");
+TEST(SplitTracesTest, ABeginInALaterRunStartsANewSegment) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":1,"ev":"open","n":1})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":2,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":2,"ev":"open","n":2})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":2,"ev":"cut","why":"x: y"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":3,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":3,"ev":"open","n":3})"
+                  "\n");
   // In the order of the files' names, "t@7.2.jsonl" before "t@7.jsonl".
   ASSERT_EQ(split.files.size(), 3);
   EXPECT_EQ(split.files[2].name, "reval/t@7");
-  EXPECT_EQ(split.files[2].contents, R"({"ev":"begin"})"
+  EXPECT_EQ(split.files[2].contents, R"({"run":1,"ev":"begin"})"
                                      "\n"
-                                     R"({"ev":"open","n":1})"
+                                     R"({"run":1,"ev":"open","n":1})"
                                      "\n");
   EXPECT_EQ(split.files[0].name, "reval/t@7.2");
-  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin"})"
+  EXPECT_EQ(split.files[0].contents, R"({"run":2,"ev":"begin"})"
                                      "\n"
-                                     R"({"ev":"open","n":2})"
+                                     R"({"run":2,"ev":"open","n":2})"
                                      "\n");
   EXPECT_EQ(split.files[1].name, "reval/t@7.3");
-  EXPECT_EQ(split.files[1].contents, R"({"ev":"begin"})"
+  EXPECT_EQ(split.files[1].contents, R"({"run":3,"ev":"begin"})"
                                      "\n"
-                                     R"({"ev":"open","n":3})"
+                                     R"({"run":3,"ev":"open","n":3})"
                                      "\n");
-  EXPECT_THAT(split.ends,
-              ElementsAre(Pair("reval/t@7.2", R"({"ev":"cut","why":"x: y"})")));
+  EXPECT_THAT(split.ends, ElementsAre(Pair(
+                              "reval/t@7.2",
+                              R"({"run":2,"ev":"cut","why":"x: y"})")));
   EXPECT_THAT(split.end_events, ElementsAre(1));
+  EXPECT_THAT(split.problems, testing::IsEmpty());
+}
+
+// The recorder begins a trace once per daemon process (run): a second begin
+// within one run, of any kind, is a broken promise of the recorder, which
+// fails the run; it starts nothing.
+TEST(SplitTracesTest, ASecondBeginWithinOneRunIsAProblem) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":1,"ev":"open"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
+                  "\n");
+  ASSERT_EQ(split.files.size(), 2);
+  EXPECT_EQ(split.files[0].name, "reval/t@7");
+  EXPECT_THAT(split.problems,
+              ElementsAre(HasSubstr("reval/t@7 begins twice in run 1"),
+                          HasSubstr("life/t@9 begins twice in run 1")));
+}
+
+// A test's recorder stamps no run: a later begin is dropped and counted, of
+// a file's trace as of a directory's (the one recorder begins each once).
+TEST(SplitTracesTest, ALaterBeginWithNoRunIsDroppedAndCounted) {
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"open"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"release"})"
+                                 "\n");
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"open"})"
+                                     "\n"
+                                     R"({"ev":"release"})"
+                                     "\n");
+  EXPECT_EQ(split.kinds["RevalTrace"].repeats, 1);
+  EXPECT_THAT(split.problems, testing::IsEmpty());
 }
 
 // Where each kind's lines went: into a trace (begin lines included), to the
@@ -1006,71 +1054,167 @@ TEST(SplitTracesTest, AGoneLineEndsATraceAndIsCountedApart) {
   EXPECT_EQ(split.kinds["Trace"].cuts, 0);
 }
 
-TEST(CutLinesTest, AreKeyedOnWhatTheCutIsAndNumberedWhenAlike) {
-  TraceSplit split =
-      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
-                  "\n"
-                  R"(DCFS-TRACE t 5 {"ev":"begin","db":{}})"
-                  "\n"
-                  R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x"})"
-                  "\n"
-                  R"(DCFS-TRACE t 5 {"i":5,"c":"B","ev":"cut","why":"link: x"})"
-                  "\n"
-                  R"(DCFS-TRACE t 9 {"ev":"begin","db":{}})"
-                  "\n"
-                  R"(DCFS-TRACE t 9 {"ev":"gone"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7 {"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7 {"ev":"cut","why":"failed: \"q\""})"
-                  "\n");
+TEST(CutLinesTest, AreKeyedOnWhatTheCutIsAndWhereAndNumberedWhenAlike) {
+  TraceSplit split = SplitTraces(
+      R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 5 {"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 6 {"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x","path":"/a"})"
+      "\n"
+      R"(DCFS-TRACE t 5 {"i":5,"c":"B","ev":"cut","why":"link: x","path":"/b"})"
+      "\n"
+      R"(DCFS-TRACE t 6 {"i":6,"c":"B","ev":"cut","why":"link: x","path":"/b"})"
+      "\n"
+      R"(DCFS-TRACE t 9 {"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 9 {"ev":"gone"})"
+      "\n"
+      R"(DCFS-REVAL t 7 {"ev":"begin"})"
+      "\n"
+      R"(DCFS-REVAL t 7 {"ev":"cut","why":"failed: \"q\""})"
+      "\n");
   // A gone line is no cut: the directory went, the model's step and all.
+  // A cut line with no path (a test's recorder's) is at "?".
   EXPECT_THAT(CutLines(split, "s"),
-              ElementsAre("s dir link: x #1", "s dir link: x #2",
-                          R"(s file failed: \"q\" #1)"));
+              ElementsAre("s dir link: x at /a #1", "s dir link: x at /b #1",
+                          "s dir link: x at /b #2",
+                          R"(s file failed: \"q\" at ? #1)"));
 }
 
 // The list (test/qemu/trace_cuts.txt) holds exactly the suite's cuts: one
 // the run reached that is not listed fails it, and so does a listed one the
 // run did not reach (the list only shrinks: the line goes).
 TEST(CheckCutListTest, TheRunsCutsMustBeExactlyTheListedOnes) {
-  TraceSplit split =
-      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
-                  "\n"
-                  R"(DCFS-TRACE t 2 {"ev":"lookup"})"
-                  "\n"
-                  R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x"})"
-                  "\n");
+  TraceSplit split = SplitTraces(
+      R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x","path":"/d"})"
+      "\n");
   constexpr std::string_view kListed =
       "# A comment.\n"
       "\n"
-      "other dir link: x #1\n"
-      "s dir link: x #1\n";
+      "other dir link: x at /d #1\n"
+      "s dir link: x at /d #1\n";
   CutCheck exact = CheckCutList(split, "s", kListed);
   EXPECT_EQ(exact.bad_cuts, 0);
   // Where it fell: its trace, the events before it, the C++ call.
-  EXPECT_THAT(exact.report, HasSubstr("s dir link: x #1: t@2 after 1 events"));
+  EXPECT_THAT(exact.report,
+              HasSubstr("s dir link: x at /d #1: t@2 after 1 events"));
   EXPECT_THAT(exact.report, HasSubstr(R"("c":"A")"));
 
-  CutCheck unlisted = CheckCutList(split, "s", "other dir link: x #1\n");
+  CutCheck unlisted = CheckCutList(split, "s", "other dir link: x at /d #1\n");
   EXPECT_EQ(unlisted.bad_cuts, 1);
-  EXPECT_THAT(unlisted.report,
-              HasSubstr("trace_validate: CUT NOT LISTED: s dir link: x #1"));
+  EXPECT_THAT(unlisted.report, HasSubstr("trace_validate: CUT NOT LISTED: s "
+                                         "dir link: x at /d #1"));
 
-  CutCheck gone =
-      CheckCutList(split, "s", "s dir link: x #1\ns dir boundary: y #1\n");
+  // The same cut in another directory is another cut.
+  CutCheck moved = CheckCutList(split, "s", "s dir link: x at /e #1\n");
+  EXPECT_EQ(moved.bad_cuts, 2);
+
+  CutCheck gone = CheckCutList(
+      split, "s", "s dir link: x at /d #1\ns dir boundary: y at /d #1\n");
   EXPECT_EQ(gone.bad_cuts, 1);
   EXPECT_THAT(gone.report,
               HasSubstr("trace_validate: LISTED CUT NOT REACHED: s dir "
-                        "boundary: y #1"));
+                        "boundary: y at /d #1"));
+}
+
+// The floors (test/qemu/trace_floors.txt): fewer valid traces of a kind than
+// its floor fails the run, and so does a kind the suite lists no floor for,
+// so a guest that stops writing a kind of trace fails.
+TEST(CheckFloorsTest, EachKindNeedsItsFloorOfValidTraces) {
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  TraceFile second = kTrace;
+  second.name = "t@3";
+  tally.Add(second, 0, TlcOutput(kValidDepth));
+  TraceFile life = {.name = "life/t@9",
+                    .module = "LifetimeTrace",
+                    .contents = kTrace.contents};
+  tally.Add(life, 0, TlcOutput(kValidDepth));
+  constexpr std::string_view kFloors =
+      "# A comment.\n"
+      "s Trace 2\n"
+      "s RevalTrace 0\n"
+      "s LifetimeTrace 1\n"
+      "s IdentTrace 0\n"
+      "other Trace 9\n";
+  EXPECT_EQ(tally.CheckFloors(kFloors, "s").bad_cuts, 0);
+
+  CutCheck below = tally.CheckFloors(
+      "s Trace 3\ns RevalTrace 0\ns LifetimeTrace 1\ns IdentTrace 1\n", "s");
+  EXPECT_EQ(below.bad_cuts, 2);
+  EXPECT_THAT(below.report,
+              HasSubstr("trace_validate: BELOW FLOOR: s Trace: 2 valid "
+                        "traces, the floor is 3"));
+  EXPECT_THAT(below.report,
+              HasSubstr("trace_validate: BELOW FLOOR: s IdentTrace: 0 valid "
+                        "traces, the floor is 1"));
+
+  CutCheck missing = tally.CheckFloors("s Trace 2\n", "s");
+  EXPECT_EQ(missing.bad_cuts, 3);
+  EXPECT_THAT(missing.report,
+              HasSubstr("trace_validate: NO FLOOR: s RevalTrace"));
+}
+
+// The run's judgement besides TLC's (what trace_validate_main.cc decides
+// by): a listed cut the run did not reach, a cut not listed, a floor not
+// reached and a problem of the split each fail it.
+TEST(CheckRunTest, ListsFloorsAndProblemsEachFailTheRun) {
+  TraceSplit split = SplitTraces(
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"lookup"})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"run":1,"c":"A","ev":"cut","why":"link: x","path":"/d"})"
+      "\n");
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  TraceValidateOptions options;
+  options.cut_list = "cuts.txt";
+  options.cut_list_suite = "s";
+  options.floor_list = "floors.txt";
+  constexpr std::string_view kCuts = "s dir link: x at /d #1\n";
+  constexpr std::string_view kFloors =
+      "s Trace 1\ns RevalTrace 0\ns LifetimeTrace 0\ns IdentTrace 0\n";
+  EXPECT_EQ(CheckRun(split, tally, options, kCuts, kFloors, "").bad_cuts, 0);
+  // A listed cut the run did not reach.
+  EXPECT_EQ(CheckRun(split, tally, options,
+                     absl::StrCat(kCuts, "s dir link: x at /e #1\n"), kFloors,
+                     "")
+                .bad_cuts,
+            1);
+  // A cut the list does not have (its category is allowed by no line).
+  EXPECT_EQ(CheckRun(split, tally, options, "", kFloors, "").bad_cuts, 2);
+  // A floor the run did not reach.
+  EXPECT_EQ(
+      CheckRun(split, tally, options, kCuts,
+               "s Trace 2\ns RevalTrace 0\ns LifetimeTrace 0\ns IdentTrace 0\n",
+               "")
+          .bad_cuts,
+      1);
+  // A second begin within one run.
+  TraceSplit twice = SplitTraces(
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+      "\n");
+  CutCheck problem = CheckRun(twice, tally, options, "", kFloors, "");
+  EXPECT_EQ(problem.bad_cuts, 1);
+  EXPECT_THAT(problem.report, HasSubstr("t@2 begins twice in run 1"));
 }
 
 TEST(ListedCategoriesTest, AreTheCategoriesOfTheSuitesLines) {
   EXPECT_EQ(ListedCategories("# x: y\n"
-                             "s dir link: a #1\n"
-                             "s dir link: a #2\n"
-                             "s file failed: b #1\n"
-                             "other dir boundary: c #1\n",
+                             "s dir link: a at /x #1\n"
+                             "s dir link: a at /x #2\n"
+                             "s file failed: b at /y #1\n"
+                             "other dir boundary: c at /z #1\n",
                              "s"),
             "failed,link");
   EXPECT_EQ(ListedCategories("", "s"), "");
@@ -1128,6 +1272,21 @@ TEST(ParseOptionsTest, ReadsTheCutListAndItsSuiteTogether) {
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(
       ParseTraceValidateOptions(absl::StrCat(kBase, "cut_list_suite=s\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// A floor list is of a suite: only beside a cut list, which names it.
+TEST(ParseOptionsTest, ReadsTheFloorListOnlyWithACutList) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\nlog=l\n";
+  absl::StatusOr<TraceValidateOptions> options =
+      ParseTraceValidateOptions(absl::StrCat(
+          kBase, "cut_list=c.txt\ncut_list_suite=s\nfloor_list=f.txt\n"));
+  ASSERT_TRUE(options.ok()) << options.status();
+  EXPECT_EQ(options->floor_list, "f.txt");
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "floor_list=f.txt\n")),
       StatusIs(absl::StatusCode::kInvalidArgument));
 }
 

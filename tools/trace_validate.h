@@ -63,6 +63,10 @@ struct TraceValidateOptions {
   // both or neither.
   std::string cut_list;
   std::string cut_list_suite;
+  // The floors of the valid traces of each kind (test/qemu/trace_floors.txt;
+  // TraceTally::CheckFloors), for the suite cut_list_suite names; only with
+  // a cut list.
+  std::string floor_list;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
@@ -125,9 +129,10 @@ struct KindLines {
   int64_t gone = 0;       // the gone lines that ended a trace
   int64_t after_end = 0;  // of a trace that had ended: not checked
   int64_t untraced = 0;   // of no trace begun yet: not checked
-  // Later begin lines of a directory's or nodeid's trace that has begun (a
-  // later daemon process's, which knows nothing of the traces begun before
-  // it): dropped, and no event.
+  // Later begin lines of a trace that has begun, from a later daemon
+  // process (another "run") of a directory's or nodeid's, which knows
+  // nothing of the traces begun before it, or from a line with no run (a
+  // test's recorder): dropped, and no event.
   int64_t repeats = 0;
 };
 
@@ -142,6 +147,10 @@ struct TraceSplit {
   std::vector<int64_t> end_events;
   // By the module that checks the kind ("Trace", "RevalTrace", ...).
   std::map<std::string, KindLines> kinds;
+  // What the lines break that the recorder promises, each a failure of the
+  // run: a second begin of a trace within one run (the recorder begins a
+  // trace once per daemon process; TraceRecorder::DaemonProcess).
+  std::vector<std::string> problems;
   // The lines of the log that carry directories' traces, as the recorder
   // wrote them.
   std::vector<std::string> trace_lines;
@@ -179,11 +188,12 @@ int64_t TlcStates(std::string_view output);
 std::string CutCategory(std::string_view json);
 
 // The cuts of the run as lines of test/qemu/trace_cuts.txt, sorted: `<suite>
-// <kind> <why> #<n>`, the kind `dir` (a directory's trace) or `file`, the
-// why the cut line's (its category and detail, as the line spells them),
-// and n counting the cuts of the same kind and why from 1. Keyed on what a
-// cut is, not on the inode it falls in: an inode number is the order rows
-// were made in, which a listing's order decides.
+// <kind> <why> at <path> #<n>`, the kind `dir` (a directory's trace) or
+// `file`, the why the cut line's (its category and detail, as the line
+// spells them), the path where its trace began (the line's "path", "?" if
+// it has none), and n counting the cuts alike in all of these from 1. Keyed
+// on what a cut is and where, not on the inode it falls in: an inode number
+// is the order rows were made in, which a listing's order decides.
 std::vector<std::string> CutLines(const TraceSplit &split,
                                   std::string_view suite);
 
@@ -216,6 +226,13 @@ class TraceTally {
 
   // The coverage and the counts.
   std::string Summary() const;
+
+  // Compares the valid traces of each kind with the floors `listed` (the
+  // floor list's text: `#` comments, blank lines, and `<suite> <module>
+  // <floor>` lines of every suite) gives `suite`: fewer valid traces of a
+  // kind than its floor, or a kind with no floor, is one bad cut each. So a
+  // run whose guest stopped writing a kind of trace fails.
+  CutCheck CheckFloors(std::string_view listed, std::string_view suite) const;
 
   // The table of the run, one row per kind of trace (formal/README.md,
   // "Trace validation"): where its lines went (`split`), its traces and
@@ -253,6 +270,16 @@ class TraceTally {
   };
   std::map<std::string, KindTally> kinds_;
 };
+
+// Everything the run is judged by besides TLC's verdicts (tally.Passed):
+// the split's problems, the cuts and the root (CheckCuts, its categories
+// the cut list's if there is one), the cut list (CheckCutList) and the
+// floors (TraceTally::CheckFloors), from the texts of the lists the options
+// name ("" when they name none) and the root trace's file.
+CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
+                  const TraceValidateOptions &options,
+                  std::string_view cut_list, std::string_view floor_list,
+                  std::string_view root_contents);
 
 // The text every line of the tool's output starts with.
 inline constexpr std::string_view kTraceValidateName = "trace_validate: ";
