@@ -1737,10 +1737,11 @@ longer reaches; each keyed on its category, its detail and the path where
 its trace began, not on the event it falls at, whose count differs by a
 few from one QEMU run to the next until the UML path of row F4018 makes it
 exact), another test the categories (`allow_cuts`): any other cut fails
-it. A guest suite also has a floor of valid traces of each kind
-(`test/qemu/trace_floors.txt`, `floor_list`), so that a guest that stops
-writing a kind fails. A step the model *forbids* is never a cut: it is
-written as a
+it. A daemon's run (its lines carry run numbers) must also have at least
+one valid trace of each kind (`tools/trace_validate.h:CheckRun`), so that a
+guest that stops writing a kind fails; exact counts wait for runs that
+repeat exactly (row F3024). A step the model *forbids* is never a cut: it
+is written as a
 line for the model to reject (a syscall before phase 1, a phase 1 before
 the resolve, a second phase 1, a step of the wrong kind of request), or,
 where no line can stand for it, as an `unexplained` line (a resolve,
@@ -1870,6 +1871,8 @@ but the trace does not follow one yet).
   `recheck_blind` (the immutable flag hidden from the re-check of a
   writable open) a file's at that `open`, `generation_moves` (a lookup
   gives its row a new generation) an identity's at its next `reply`.
+  `//test/qemu:trace_daemon_unfaulted_test` runs the same driver on the
+  unfaulted daemon, whose every trace must be valid.
 - Test first: fault builds. Each `//dcfs:trace_fault_<fault>_test` runs one
   scenario of the harness in a build with a fault (a link-time `--wrap`
   fake in `dcfs/testonly/`, listed in `dcfs/BUILD.bazel`'s
