@@ -364,6 +364,19 @@ XattrCalls &Calls() {
   return *calls;
 }
 
+// While `recording`, the backing inode of every descriptor fsync and
+// fdatasync are called on, in order (the cache database's WAL included:
+// a test picks its own file's inode out).
+struct SyncCalls {
+  bool recording = false;
+  std::vector<ino_t> fsync;
+  std::vector<ino_t> fdatasync;
+};
+SyncCalls &Syncs() {
+  static auto *syncs = new SyncCalls();
+  return *syncs;
+}
+
 // A fake kernel passthrough (the harness's session has no FUSE device, so
 // FUSE_DEV_IOC_BACKING_OPEN on it fails with ENOTTY and every open is a
 // fallback open): while `enabled`, a registration is counted in `asked` and
@@ -801,6 +814,12 @@ int __wrap_syncfs(int fd) {
 // Not a backstop: SQLite fsyncs its WAL inside a transaction.
 int __real_fsync(int fd);
 int __wrap_fsync(int fd) {
+  if (dcfs::Syncs().recording) {
+    absl::StatusOr<struct stat> st =
+        dcfs::BackingFstat(dcfs::BorrowedFd(fd).get());
+    CHECK_OK(st.status());
+    dcfs::Syncs().fsync.push_back(st->st_ino);
+  }
   if (dcfs::FsyncFailsFor() != 0) {
     absl::StatusOr<struct stat> st =
         dcfs::BackingFstat(dcfs::BorrowedFd(fd).get());
@@ -817,6 +836,23 @@ int __wrap_fsync(int fd) {
     }
   }
   return __real_fsync(fd);
+}
+// Which of fsync and fdatasync an FSYNC's flag reached (dcfs::Syncs).
+int __real_fdatasync(int fd);
+int __wrap_fdatasync(int fd) {
+  if (dcfs::Syncs().recording) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fdatasync"){dcfs::WrapperScope::kSuite, ""};
+    calls.Fired();
+    absl::StatusOr<struct stat> st =
+        dcfs::BackingFstat(dcfs::BorrowedFd(fd).get());
+    CHECK_OK(st.status());
+    dcfs::Syncs().fdatasync.push_back(st->st_ino);
+  }
+  return __real_fdatasync(fd);
 }
 
 ssize_t __real_process_vm_readv(pid_t pid, const struct iovec *local,
@@ -1359,6 +1395,7 @@ class DirCacheFSTest : public ::testing::Test {
     GetxattrSizedHook() = {};
     ListxattrSizedHook() = {};
     Calls() = XattrCalls();
+    Syncs() = SyncCalls();
     Passthrough() = FakePassthrough();
     FsIoctl() = {};
     FakeSubvolumes().clear();
@@ -2064,17 +2101,19 @@ class DirCacheFSTest : public ::testing::Test {
 
   // An fsync of directory `id`: the fsync itself, then the cache's durable
   // point.
-  Reply Fsyncdir(InodeId id) {
+  Reply Fsyncdir(InodeId id, uint32_t fsync_flags = 0) {
     struct fuse_fsync_in in = {};
+    in.fsync_flags = fsync_flags;
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_FSYNCDIR, static_cast<uint64_t>(id), body);
   }
 
-  // An fsync of open file `fh` of `id`.
-  Reply Fsync(InodeId id, uint64_t fh) {
+  // An fsync of open file `fh` of `id` (`fsync_flags` 1: an fdatasync).
+  Reply Fsync(InodeId id, uint64_t fh, uint32_t fsync_flags = 0) {
     struct fuse_fsync_in in = {};
     in.fh = fh;
+    in.fsync_flags = fsync_flags;
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_FSYNC, static_cast<uint64_t>(id), body);
@@ -4166,6 +4205,84 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_EQ(Release(dst, ro_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
+}
+
+// An FSYNC's and an FSYNCDIR's fsync_flags bit 0 (FUSE_FSYNC_FDATASYNC)
+// picks the backing's fdatasync over its fsync, on the descriptor of the
+// file or the directory itself.
+TEST_F(DirCacheFSTest, FsyncAndFsyncdirFlagsPickFdatasyncOrFsync) {
+  constexpr uint32_t kDatasync = FUSE_FSYNC_FDATASYNC;
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(struct stat file_st,
+                       BackingFstatat(DirFd::Cwd(), Path("f")));
+  ASSERT_OK_AND_ASSIGN(struct stat dir_st,
+                       BackingFstatat(DirFd::Cwd(), Path("d")));
+  auto [opened, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  auto count = [](const std::vector<ino_t> &calls, ino_t ino) {
+    return absl::c_count(calls, ino);
+  };
+  Syncs().recording = true;
+  EXPECT_EQ(Fsync(f, fh, kDatasync).error, 0);
+  EXPECT_EQ(count(Syncs().fdatasync, file_st.st_ino), 1);
+  EXPECT_EQ(count(Syncs().fsync, file_st.st_ino), 0);
+  EXPECT_EQ(Fsync(f, fh, 0).error, 0);
+  EXPECT_EQ(count(Syncs().fdatasync, file_st.st_ino), 1);
+  EXPECT_EQ(count(Syncs().fsync, file_st.st_ino), 1);
+  EXPECT_EQ(Fsyncdir(d, kDatasync).error, 0);
+  EXPECT_EQ(count(Syncs().fdatasync, dir_st.st_ino), 1);
+  EXPECT_EQ(count(Syncs().fsync, dir_st.st_ino), 0);
+  EXPECT_EQ(Fsyncdir(d, 0).error, 0);
+  EXPECT_EQ(count(Syncs().fdatasync, dir_st.st_ino), 1);
+  EXPECT_EQ(count(Syncs().fsync, dir_st.st_ino), 1);
+  Syncs().recording = false;
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// A FALLOCATE's mode and offset reach the backing: KEEP_SIZE past the end
+// allocates blocks and leaves the size, and a punched hole in the middle of
+// written data reads back as zeros with the rest intact.
+TEST_F(DirCacheFSTest, FallocateCarriesItsModeOffsetAndLength) {
+  constexpr off_t kBlock = 4096;
+  constexpr off_t kBeyond = 4 * kBlock;
+  constexpr off_t kAllocated = 2 * kBlock;
+  constexpr size_t kPieces = 3;
+  WriteFile(Path("grow"));
+  AppendToFile(Path("grow"), "0123456789");
+  WriteFile(Path("punch"));
+  AppendToFile(Path("punch"), std::string(kPieces * kBlock, 'x'));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId grow, Id("grow"));
+  ASSERT_OK_AND_ASSIGN(InodeId punch, Id("punch"));
+  auto [grow_open, grow_fh] = Open(grow, O_RDWR);
+  auto [punch_open, punch_fh] = Open(punch, O_RDWR);
+  ASSERT_EQ(grow_open.error, 0);
+  ASSERT_EQ(punch_open.error, 0);
+
+  ASSERT_OK_AND_ASSIGN(struct stat before,
+                       BackingFstatat(DirFd::Cwd(), Path("grow")));
+  EXPECT_EQ(
+      Fallocate(grow, grow_fh, FALLOC_FL_KEEP_SIZE, kBeyond, kAllocated).error,
+      0);
+  ASSERT_OK_AND_ASSIGN(struct stat after,
+                       BackingFstatat(DirFd::Cwd(), Path("grow")));
+  EXPECT_EQ(after.st_size, before.st_size);
+  EXPECT_GT(after.st_blocks, before.st_blocks);
+
+  EXPECT_EQ(
+      Fallocate(punch, punch_fh, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                kBlock, kBlock)
+          .error,
+      0);
+  std::string want(kPieces * kBlock, 'x');
+  want.replace(kBlock, kBlock, std::string(kBlock, '\0'));
+  EXPECT_EQ(ReadWholeFile(Path("punch")), want);
+  EXPECT_EQ(Release(grow, grow_fh).error, 0);
+  EXPECT_EQ(Release(punch, punch_fh).error, 0);
 }
 
 // The offsets, the length and the flags of a COPY_FILE_RANGE reach the
