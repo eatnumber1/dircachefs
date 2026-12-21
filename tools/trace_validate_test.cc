@@ -1217,6 +1217,9 @@ TEST(ParseOptionsTest, ReadsDaemon) {
   EXPECT_THAT(
       ParseTraceValidateOptions(kBase),
       IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, false)));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=false\n")),
+      IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, false)));
   EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=yes\n")),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
@@ -1328,6 +1331,8 @@ TEST(SplitTracesTest, NamesAreMadeSafeInjectively) {
   EXPECT_EQ(split.files[0].name, "e2e_3a_2fa_2fx.db@2");
   EXPECT_EQ(split.files[1].name, "e2e_3a_2fa_5fx.db@2");
   EXPECT_EQ(RootFileName("e2e:/a/x.db@2"), "e2e_3a_2fa_2fx.db@2");
+  // A root with no directory is its trace's name made safe.
+  EXPECT_EQ(RootFileName("e2e:/a"), "e2e_3a_2fa");
 }
 
 // Two keys whose files would share a name (a file's later segment against a
@@ -1343,6 +1348,37 @@ TEST(SplitTracesTest, TwoKeysOfOneFileNameAreAProblem) {
               ElementsAre(HasSubstr("share the file name t@7.2")));
 }
 
+// The same clash the other way round: the later segment's begin is the
+// second, so it starts nothing and is counted as a repeat.
+TEST(SplitTracesTest, ALaterSegmentThatClashesStartsNothing) {
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7.2 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"run":2,"ev":"begin"})"
+                                 "\n");
+  EXPECT_THAT(split.problems,
+              ElementsAre(HasSubstr("share the file name t@7.2")));
+  EXPECT_EQ(split.kinds["RevalTrace"].begins, 2);
+  EXPECT_EQ(split.kinds["RevalTrace"].repeats, 1);
+  EXPECT_EQ(split.files.size(), 2);
+}
+
+// A cut line with no why is listed with an empty one; a why with no
+// closing quote runs to the end of the line.
+TEST(CutLinesTest, AWhyThatIsMissingOrUnterminatedIsWhatTheLineSpells) {
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"cut"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 8 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 8 {"ev":"cut","why":"a: b})"
+                                 "\n");
+  EXPECT_THAT(CutLines(split, "s"),
+              ElementsAre("s file  at ? #1", "s file a: b} at ? #1"));
+}
+
 TEST(ListedCategoriesTest, AreTheCategoriesOfTheSuitesLines) {
   EXPECT_EQ(ListedCategories("# x: y\n"
                              "s dir link: a at /x #1\n"
@@ -1352,6 +1388,9 @@ TEST(ListedCategoriesTest, AreTheCategoriesOfTheSuitesLines) {
                              "s"),
             "failed,link");
   EXPECT_EQ(ListedCategories("", "s"), "");
+  // A line with no word after its kind, or no colon after that word, lists
+  // no category.
+  EXPECT_EQ(ListedCategories("s dir\ns dir link\n", "s"), "");
 }
 
 TEST(TlcOutputTest, ReadsItsSecondsAndItsStatesGenerated) {
@@ -1359,6 +1398,15 @@ TEST(TlcOutputTest, ReadsItsSecondsAndItsStatesGenerated) {
   EXPECT_EQ(TlcSeconds("Finished in 01min 05s at (x)\n"), 65);
   EXPECT_EQ(TlcSeconds("Finished in 02h 01min 05s at (x)\n"), 7265);
   EXPECT_EQ(TlcSeconds("nothing\n"), 0);
+  // A word with no number, a time in milliseconds and a number with no
+  // unit count as no seconds.
+  EXPECT_EQ(TlcSeconds("Finished in x 12ms 7 03s at (x)\n"), 3);
+  // A summary line with no leading number, or one too large to read,
+  // leaves the states as they were; TLC groups digits with commas.
+  EXPECT_EQ(TlcStates("1,234 states generated, 1 distinct\n"
+                      ", states generated, 1 distinct\n"
+                      "99999999999999999999 states generated, 1 distinct\n"),
+            1234);
   EXPECT_EQ(TlcStates("Progress(3) at x: 9 states generated (9 s/min)\n"
                       "12 states generated, 11 distinct states found, 0 "
                       "states left on queue.\n"),
