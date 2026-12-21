@@ -24,17 +24,22 @@
 namespace dcfs {
 
 // The sysrq keys a hung guest is sent, in order: 9 (the console shows every
-// message: the guest runs at loglevel 3), w (the blocked tasks), t (every
-// task) and 3 (the loglevel back).
-inline constexpr std::string_view kSysrqKeys = "9wt3";
+// message: the guest runs at loglevel 3), w (the blocked tasks) and t (every
+// task). The guest is killed after the last dump, so the loglevel is not set
+// back.
+inline constexpr std::string_view kSysrqKeys = "9wt";
 
 // What QEMU's console mux reads as a BREAK, then the key: Ctrl-A b, `key`.
 std::string BreakAndKey(char key);
 
-// The line the kernel logs when it has taken `key`, which the dumper waits
-// for before the next one (a BREAK read with other characters in the serial
-// port's FIFO is a NUL); "" for another key.
-std::string_view SysrqReply(char key);
+// The character sent after each key (a plain one, with no BREAK), and what
+// the guest's console echoes for it (Ctrl-_, ECHOCTL's "^_"). The kernel runs
+// the key's handler, the dump, in the console's interrupt, and echoes the
+// characters that came in after it only when it is over; so the echo is the
+// end of the dump, which no line of the dump is, and the next key (and the
+// kill) waits for it.
+inline constexpr char kSentinel = '\037';
+inline constexpr std::string_view kSentinelEcho = "^_";
 
 // How long after the start of a run with the kill at `limit` the run is timed
 // out and the keys are sent: ten seconds before the kill, for a limit over
@@ -97,17 +102,23 @@ absl::StatusOr<std::vector<std::string>> CutLogAtLimit(
 bool HungAsExpected(std::string_view timed_out, std::string_view log,
                     std::string_view kernel_failure);
 
+// Whether SysrqAt kills the command itself, after the dump (LIMIT over 20 s):
+// then no `timeout` of the same limit may wrap it, whose kill would come at a
+// time, mid-dump on a slow host. A limit of 20 s or less is `timeout`'s.
+bool KillsAfterDump(absl::Duration limit);
+
 // --sysrq-at LIMIT COMMAND...: runs COMMAND as this process (its exit status
-// is the command's, and `command` is not empty) with a socket for its
-// standard input, and SysrqWait(LIMIT) after the start makes `timed_out` and
-// its note of the size of `log`, then sends the keys to it, each after the
-// kernel's reply to the one before in `log`, unless the command has ended by
-// then or LIMIT is 20 s or less (SysrqWait). A failure to run the command is
-// the status 127. A command with no slash is looked for in the directories of
-// `path`, a PATH, an empty one meaning the current directory.
-int SysrqAt(absl::Duration limit, std::string_view timed_out,
-            std::string_view log, const std::vector<std::string> &command,
-            std::string_view path);
+// is the command's) with a socket for its standard input. SysrqWait(LIMIT)
+// after the start it makes `timed_out` and its note of the size of `log`,
+// sends the keys, each after the guest's echo (kSentinelEcho) of the one
+// before in `log`, and kills it (SIGTERM) after the echo of the last, the
+// dump's end; or `dump_allowance` after LIMIT for a guest that never echoes (a
+// run that is already a hang). None of it if the command has ended by then or
+// LIMIT is 20 s or less. A command that cannot run is status 127; one with no
+// slash is looked for in `path`, a PATH (an empty one: the current directory).
+int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
+            std::string_view timed_out, std::string_view log,
+            const std::vector<std::string> &command, std::string_view path);
 
 }  // namespace dcfs
 

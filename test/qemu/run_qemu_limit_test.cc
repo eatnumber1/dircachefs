@@ -239,10 +239,13 @@ TEST_F(RunQemuLimitTest, HostToolsWithKeepsTheDebianTools) {
   }
 }
 
-// What ends QEMU at the guest's limit is timeout(1), and run-qemu.sh knows
-// the limit was met by its exit status: 124 from coreutils, 143 from busybox
-// (the declared one the scripts are to move to, row F1523). Either is a
-// suspected hang; any other failure of QEMU is a failure.
+// What ends QEMU at the guest's limit of 20 s or less (one with no dump:
+// --limit-wrapper; a longer one is killed by --sysrq-at after the dump, its
+// SIGTERM the status 143, tested by run_qemu_verdict_cc_test's hangs) is
+// timeout(1), and run-qemu.sh knows the limit was met by its exit status: 124
+// from coreutils, 143 from busybox (the declared one the scripts are to move
+// to, row F1523). Either is a suspected hang; any other failure of QEMU is a
+// failure.
 constexpr int kCoreutilsTimeoutStatus = 124;
 constexpr int kBusyboxTimeoutStatus = 143;
 
@@ -253,7 +256,7 @@ class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
   // with `status`.
   std::string RunWithTimeoutExiting(int status) {
     env_ = absl::StrCat(
-        "TEST_TIMEOUT=3600 FAKE_TIMEOUT_STATUS=", status, " DCFS_HOST_TOOLS=",
+        "TIMEOUT=20 FAKE_TIMEOUT_STATUS=", status, " DCFS_HOST_TOOLS=",
         HostToolsWith({{"timeout", Variable("FAKE_TIMEOUT")}}), " ");
     int exit_status = -1;
     std::string out = Run("boot.sh", "", &exit_status);

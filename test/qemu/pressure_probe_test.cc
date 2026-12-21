@@ -648,7 +648,7 @@ TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
 // --sysrq-at LIMIT COMMAND...: the command, as this process; at the limit the
 // file $WORKDIR/timed-out, with timed-out.at noting the size of $LOG, and the
 // host's keys to the guest's console on its standard input, each after the
-// kernel's reply to the one before in the log (sysrq_dump.h).
+// guest's echo of the one before in the log (sysrq_dump.h).
 class SysrqAtTest : public PressureProbeTest {
  protected:
   // The probe's arguments for `command` with the limit `limit`, with the
@@ -700,49 +700,129 @@ TEST_F(SysrqAtTest, ACommandKilledBySigkillIsKilledBySigkill) {
   EXPECT_EQ(Probe(SysrqAt("5", {"sh", "-c", "kill -9 $$"})).exit_code, -1);
 }
 
-// A fake kernel for the keys: for each of the four it reads the key (3 bytes,
-// as the console's mux reads it: Ctrl-A b, the key) into $KEYS and then
-// answers in the log, as the kernel does. Before the first it notes whether
-// the limit's file and note were there (the order: the verdict first); after
-// the first, it waits two seconds for a second key, which must not come, as
-// its reply to the first is not in the log yet (the keys wait for the
-// replies: no gap decides it).
+// A fake kernel for the keys: for each of the three it reads the key (4 bytes,
+// as the console's mux reads it: Ctrl-A b, the key, and the sentinel character
+// that follows it) into $KEYS, prints the kernel's line in the log and, when
+// the handler is over, the guest's echo of the sentinel (^_). Before the first
+// it notes whether the limit's file and note were there (the order: the
+// verdict first); after each, it waits two seconds for a next key, which must
+// not come, as the echo of the sentinel is not in the log yet: a key sent at
+// the kernel's header would reach a guest still printing its dump, which
+// loses it (the keys wait for the echoes: no gap decides it).
 constexpr std::string_view kFakeKernel = R"(
 n=0
 for reply in "sysrq: Loglevel set to 9" "sysrq: Show Blocked State" \
-    "sysrq: Show State" "sysrq: Loglevel set to 3"; do
-  head -c 3 >>"$KEYS"
+    "sysrq: Show State"; do
+  head -c 4 >>"$KEYS"
+  echo "$reply" >>"$LOG"
   if [ "$n" = 0 ]; then
     if [ -h "$WORKDIR/timed-out.at" ] && [ -e "$WORKDIR/timed-out" ]; then
       echo made-first >"$ORDER"
     fi
-    timeout 2 head -c 3 | wc -c >"$EARLY"
   fi
   n=1
-  echo "$reply" >>"$LOG"
+  timeout 2 head -c 4 | wc -c >>"$EARLY"
+  printf '^_' >>"$LOG"
 done
+exec cat >/dev/null
 )";
 
 // A limit of 21.5 s (a decimal is a limit too, as timeout(1) takes it) sends
-// the keys after 11.5, each to the command's standard input after the reply to
+// the keys after 11.5, each to the command's standard input after the echo of
 // the one before, with the file made first and noting the log's size (abc and
-// a newline: 4).
-TEST_F(SysrqAtTest, TheKeysComeAtTheCommandsInputEachAfterTheRepliesToTheLast) {
+// a newline: 4). The fake kernel stays up after its last echo, as a hung
+// guest does, so that the kill after the dump ends it (SIGTERM: no status).
+TEST_F(SysrqAtTest, TheKeysComeAtTheCommandsInputEachAfterTheEchoOfTheLast) {
   std::vector<std::string> args =
       SysrqAt("21.5", {"sh", "-c", std::string(kFakeKernel)});
   env_ = env_.With("KEYS", (work_ / "keys").string())
              .With("ORDER", (work_ / "order").string())
              .With("EARLY", (work_ / "early").string());
   Outcome outcome = Probe(args);
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.exit_code, -1) << outcome.err;
   EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
-            "\001b9\001bw\001bt\001b3");
+            "\001b9\037\001bw\037\001bt\037");
   EXPECT_EQ(ReadFileToString((work_ / "order").string()).value_or("?"),
             "made-first\n");
   EXPECT_EQ(absl::StripAsciiWhitespace(
                 ReadFileToString((work_ / "early").string()).value_or("?")),
-            "0");
+            "0\n0\n0");
   EXPECT_EQ(Noted(), "4");
+}
+
+// The kill after the dump waits for the dump: a fake kernel that prints its
+// tasks after the header for `t` and before the echo of the sentinel (as the
+// real one does: the dump is made in the interrupt of the key, and the
+// characters after it are echoed when it is over) and stays up. At the kill the
+// log must hold all of it. A command that is not killed (a kill that never
+// comes) is noted so after a bound that only the failing run reaches. The kill
+// at a fixed time, as `timeout` was, came with the log as far as it had got.
+constexpr std::string_view kSlowDumpKernel = R"sh(
+trap 'cp "$LOG" "$AT_KILL"; exit 0' TERM
+n=0
+for reply in "sysrq: Loglevel set to 9" "sysrq: Show Blocked State" \
+    "sysrq: Show State"; do
+  head -c 4 >>"$KEYS"
+  echo "$reply" >>"$LOG"
+  if [ "$reply" = "sysrq: Show State" ]; then
+    echo "task:first" >>"$LOG"
+    echo "task:last" >>"$LOG"
+  fi
+  printf '^_' >>"$LOG"
+done
+exec 3<&0
+cat <&3 >/dev/null 2>&1 & wait $!
+echo not-killed >"$AT_KILL"
+)sh";
+
+TEST_F(SysrqAtTest, TheKillComesAfterTheLastEchoAndSoAfterTheDump) {
+  std::vector<std::string> args =
+      SysrqAt("21", {"sh", "-c", std::string(kSlowDumpKernel)});
+  env_ = env_.With("KEYS", (work_ / "keys").string())
+             .With("AT_KILL", (work_ / "at-kill").string());
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  std::string log =
+      ReadFileToString((work_ / "at-kill").string()).value_or("?");
+  EXPECT_THAT(log, testing::EndsWith("task:first\ntask:last\n^_"));
+}
+
+// A guest that never echoes (a lockup with interrupts off, a panic that
+// stopped the CPUs, a console that does not echo) is killed at the limit plus
+// the time the dump is allowed (DumpReadSeconds of TEST_TIMEOUT: 1 s here), and
+// the limit's note and the log are as they were at the limit: the cut and the
+// state of QEMU are what a hang's diagnosis has. The fake takes the first key,
+// prints its header and goes quiet.
+TEST_F(SysrqAtTest, AGuestThatNeverEchoesIsKilledAtTheLimitPlusTheDumpTime) {
+  std::vector<std::string> args = SysrqAt(
+      "21", {"sh", "-c",
+             R"(head -c 4 >>"$KEYS"; echo "sysrq: Loglevel set to 9" >>"$LOG"
+exec cat >/dev/null)"});
+  env_ = env_.With("KEYS", (work_ / "keys").string()).With("TEST_TIMEOUT", "1");
+  Outcome outcome = Probe(args);
+  EXPECT_EQ(outcome.exit_code, -1) << outcome.err;
+  EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
+            "\001b9\037");
+  EXPECT_EQ(Noted(), "4");
+  EXPECT_EQ(ReadFileToString((work_ / "log").string()).value_or("?"),
+            "abc\nsysrq: Loglevel set to 9\n");
+}
+
+// A limit of 20 s or less has no keys and no kill of its own: `timeout` is
+// run-qemu.sh's for it. A longer one is killed by --sysrq-at after the dump,
+// with no `timeout` to cut the dump at a time.
+TEST_F(PressureRunTest, OnlyALimitWithNoDumpIsWrappedInTimeout) {
+  for (auto [limit, wrapper] :
+       {std::pair<std::string_view, std::string_view>{"20", "timeout 20\n"},
+        {"1", "timeout 1\n"},
+        {"0", "timeout 0\n"},
+        {"21", ""},
+        {"45", ""},
+        {"3540", ""}}) {
+    Outcome outcome = Probe({"--limit-wrapper", std::string(limit)});
+    EXPECT_EQ(outcome.exit_code, 0) << limit << ": " << outcome.err;
+    EXPECT_EQ(outcome.out, wrapper) << limit;
+  }
 }
 
 // A fake QEMU monitor on the command's descriptor 3 (qemu_monitor.h): the
@@ -771,30 +851,30 @@ TEST_F(SysrqAtTest, QemusStateFromTheMonitorIsPrintedAtTheLimit) {
                                  "wr_operations=7\n"));
 }
 
-// QEMU's state is printed after the guest's last reply, not before: the
+// QEMU's state is printed after the guest's last echo, not before: the
 // console and the printer share the log's stream, and QEMU's state may hold
-// text a reply is looked for by (here the monitor's `info blockstats` says
-// "sysrq: Loglevel set to 9"). A fake kernel that takes the first key and
-// never answers it: were the state printed at once, the watcher would find
-// that text in the log and send the second key, which the kernel sees within
-// its two seconds (the file's way to show a key does not come: kFakeKernel);
-// printed after the replies, no key follows.
+// text an echo is looked for by (here the monitor's `info blockstats` says
+// "^_"). A fake kernel that takes the first key and never answers it: were the
+// state printed at once, the watcher would find that text in the log and send
+// the second key, which the kernel sees within its two seconds (the file's way
+// to show a key does not come: kFakeKernel); printed after the echoes, no key
+// follows.
 constexpr std::string_view kSilentKernelAndMonitor = R"sh(
 (
   printf "QEMU 10.0.13 monitor\r\n(qemu) " >&3
   for reply in "No VirtIO devices" "d0 (#block190)" \
-      "sysrq: Loglevel set to 9"; do
+      "^_"; do
     read -r cmd <&3
     printf "%s\r\n%s\r\n(qemu) " "$cmd" "$reply" >&3
   done
 ) &
 monitor=$!
-head -c 3 >>"$KEYS"
+head -c 4 >>"$KEYS"
 wait "$monitor"
-timeout 2 head -c 3 | wc -c >"$EARLY"
+timeout 2 head -c 4 | wc -c >"$EARLY"
 )sh";
 
-TEST_F(SysrqAtTest, QemusStateIsNotPrintedWhereTheKeysLookForReplies) {
+TEST_F(SysrqAtTest, QemusStateIsNotPrintedWhereTheKeysLookForEchoes) {
   std::vector<std::string> args =
       SysrqAt("21", {"sh", "-c", std::string(kSilentKernelAndMonitor)});
   env_ = env_.With("KEYS", (work_ / "keys").string())
@@ -802,7 +882,7 @@ TEST_F(SysrqAtTest, QemusStateIsNotPrintedWhereTheKeysLookForReplies) {
   Outcome outcome = Probe(args, "/dev/null", {.to_log = true});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(ReadFileToString((work_ / "keys").string()).value_or("?"),
-            "\001b9");
+            "\001b9\037");
   EXPECT_EQ(absl::StripAsciiWhitespace(
                 ReadFileToString((work_ / "early").string()).value_or("?")),
             "0");
@@ -909,12 +989,13 @@ TEST_F(SysrqAtTest, WithoutWorkdirAndLogNothingIsMade) {
 }
 
 // A log that cannot be measured has no note (its size is unknown, not 0, which
-// would cut all of it), and so no keys.
+// would cut all of it), and so no keys; the command is still killed, as the
+// limit's kill was (no dump to wait for).
 TEST_F(SysrqAtTest, ALogThatCannotBeMeasuredHasNoNoteAndNoKeys) {
   std::vector<std::string> args = SysrqAt("21", {"sh", "-c", "sleep 13"});
   env_ = env_.With("LOG", (work_ / "no-such-log").string());
   Outcome outcome = Probe(args);
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.exit_code, -1) << outcome.err;
   EXPECT_EQ(Noted(), std::nullopt);
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/sysrq_dump.h"
 
+#include <bits/time.h>
 #include <fcntl.h>
 #include <sys/inotify.h>
 #include <sys/poll.h>
@@ -11,9 +12,11 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -95,6 +98,10 @@ Tail ScanTail(std::string_view text) {
   bool blocked = false;
   bool task = false;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
+    // The echo of the sentinel of the key before may come first in the line.
+    while (absl::StartsWith(line, kSentinelEcho)) {
+      line.remove_prefix(kSentinelEcho.size());
+    }
     blocked = blocked || absl::StartsWith(line, "sysrq: Show Blocked");
     task = task || absl::StartsWith(line, "task:");
     if (absl::StrContains(line, "LLVM Profile Error")) {
@@ -118,12 +125,55 @@ absl::Status MarkTimedOut(std::string_view timed_out, std::string_view log) {
   return Note(absl::StrCat(timed_out, ".at"), absl::StrCat(size->st_size));
 }
 
-// Waits until `log` has `reply`, or the command ends (`parent_gone`, a pidfd
-// of it, is readable). An inotify watch on the log wakes it for each write
-// there; it is made anew each time, as its events are not read, and before
-// the log is, so that no write between is missed. True if the log has it.
-bool WaitForReply(const FileDescriptor &parent_gone, std::string_view log,
-                  std::string_view reply) {
+// The monotonic clock's time; InfiniteDuration() for a clock that cannot be
+// read (logged): a deadline made of it is never reached, and the wait ends
+// with the guest's echo or end, as without a deadline.
+absl::Duration Monotonic() {
+  absl::StatusOr<struct timespec> now =
+      syscalls::clock_gettime(CLOCK_MONOTONIC);
+  if (!now.ok()) {
+    LOG(ERROR) << "sysrq: clock_gettime: " << now.status();
+    return absl::InfiniteDuration();
+  }
+  return absl::DurationFromTimespec(*now);
+}
+
+// How long until `deadline` on the monotonic clock; InfiniteDuration() for
+// no deadline or a clock that cannot be read.
+absl::Duration TimeLeft(absl::Duration deadline) {
+  absl::Duration now = Monotonic();
+  if (now == absl::InfiniteDuration() || deadline == absl::InfiniteDuration()) {
+    return absl::InfiniteDuration();
+  }
+  return deadline - now;
+}
+
+// The times `log` holds `echo` (0 for a log that cannot be read).
+size_t CountIn(std::string_view log, std::string_view echo) {
+  absl::StatusOr<std::string> text = ReadProcFile(log);
+  if (!text.ok()) {
+    LOG(ERROR) << "sysrq: reading " << log << ": " << text.status();
+    return 0;
+  }
+  size_t count = 0;
+  for (size_t at = text->find(echo); at != std::string::npos;
+       at = text->find(echo, at + echo.size())) {
+    ++count;
+  }
+  return count;
+}
+
+// Waits until `log` holds `echo` more than `before` times, or the command ends
+// (`parent_gone`, a pidfd of it, is readable) or `deadline` passes (a guest
+// that never echoes: a lockup, a panic, a console with no echo; the deadline
+// ends a run that is already a hang, so it decides what is kept of the dump,
+// not the verdict). An inotify watch on the log
+// wakes it for each write there; it is made anew each time, as its events are
+// not read, and before the log is, so that no write between is missed. True
+// if the log has it.
+bool WaitForEcho(const FileDescriptor &parent_gone, std::string_view log,
+                 std::string_view echo, size_t before,
+                 absl::Duration deadline) {
   for (;;) {
     absl::StatusOr<FileDescriptor> watch = syscalls::inotify_init1(0);
     if (!watch.ok()) {
@@ -136,13 +186,13 @@ bool WaitForReply(const FileDescriptor &parent_gone, std::string_view log,
       LOG(ERROR) << "sysrq: watching " << log << ": " << added.status();
       return false;
     }
-    absl::StatusOr<std::string> text = ReadProcFile(log);
-    if (text.ok() && absl::StrContains(*text, reply)) return true;
+    if (CountIn(log, echo) > before) return true;
     std::array<syscalls::PollEntry, 2> entries = {
         syscalls::PollEntry{.fd = *watch, .events = POLLIN},
         syscalls::PollEntry{.fd = parent_gone, .events = POLLIN}};
-    absl::StatusOr<int> ready =
-        syscalls::poll(entries, absl::InfiniteDuration());
+    absl::Duration left = TimeLeft(deadline);
+    if (left <= absl::ZeroDuration()) return false;
+    absl::StatusOr<int> ready = syscalls::poll(entries, left);
     if (!ready.ok()) {
       LOG(ERROR) << "sysrq: poll: " << ready.status();
       return false;
@@ -151,30 +201,39 @@ bool WaitForReply(const FileDescriptor &parent_gone, std::string_view log,
   }
 }
 
-// Sends the keys on `keys`, each after the kernel's reply to the one before in
-// `log`: the serial port reports a BREAK with the character it arrives with,
-// so a BREAK that comes with others in its FIFO is read as a NUL. The guest
-// ending first (`parent_gone`) ends this.
+// Sends the keys on `keys`, each followed by the sentinel character, and
+// waits after each for the guest's echo of the sentinel in `log`: the guest's
+// console driver reads the key and the sentinel, runs the key's handler (the
+// dump, in the interrupt) and only then, in the work that reads the console's
+// input, echoes the sentinel. So the echo says the dump is complete, and a
+// BREAK is never sent while the guest prints (the serial port loses a BREAK
+// that comes with the console's own writes, which read the line status the
+// BREAK is noted in: it was read as a NUL, and the key as a character).
+// The guest ending first (`parent_gone`) or `deadline` ends this.
 void SendKeys(const FileDescriptor &keys, const FileDescriptor &parent_gone,
-              std::string_view log) {
+              std::string_view log, absl::Duration deadline) {
   for (char key : kSysrqKeys) {
+    size_t before = CountIn(log, kSentinelEcho);
     std::string bytes = BreakAndKey(key);
+    bytes.push_back(kSentinel);
     absl::StatusOr<size_t> sent =
         syscalls::send(keys, bytes.data(), bytes.size(), MSG_NOSIGNAL);
     if (!sent.ok()) {
       LOG(ERROR) << "sysrq: the guest's keys were not sent: " << sent.status();
       return;
     }
-    if (!WaitForReply(parent_gone, log, SysrqReply(key))) return;
+    if (!WaitForEcho(parent_gone, log, kSentinelEcho, before, deadline)) {
+      return;
+    }
   }
 }
 
 // Gathers QEMU's own state (qemu_monitor.h) from the monitor on `monitor` in a
 // process of its own, as the monitor may answer late or never, and prints it
 // in one piece once `keys_done` (the watcher's end of a socket, closed when it
-// has the guest's last reply) is readable or QEMU has ended (`parent_gone`):
+// has the guest's last echo) is readable or QEMU has ended (`parent_gone`):
 // the console is the log's pipe too, and a block in it among the kernel's
-// bytes would hide a reply from the watcher. Its end is the command's.
+// bytes would hide an echo from the watcher. Its end is the command's.
 [[noreturn]] void PrintQemuState(const FileDescriptor &monitor,
                                  const FileDescriptor &keys_done,
                                  const FileDescriptor &parent_gone) {
@@ -231,10 +290,12 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
 // The watcher: after `wait`, unless `parent_gone` (a pidfd of the command)
 // says the command has ended, makes `timed_out`, sends the keys on `keys` and
 // has QEMU's state (from the monitor on `monitor`) printed after the last
-// reply; ends with the command.
+// echo (or when `dump_allowance` past the limit has passed), then kills the
+// command (SIGTERM, as the limit's kill was); ends with the command.
 [[noreturn]] void Watch(const FileDescriptor &keys,
                         const FileDescriptor &monitor,
                         const FileDescriptor &parent_gone, absl::Duration wait,
+                        absl::Duration dump_allowance,
                         std::string_view timed_out, std::string_view log) {
   auto events = syscalls::poll(
       parent_gone, POLLIN, static_cast<int>(absl::ToInt64Milliseconds(wait)));
@@ -245,11 +306,17 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
     if (marked.ok()) {
       std::optional<FileDescriptor> keys_done =
           StartPrinter(monitor, parent_gone);
-      SendKeys(keys, parent_gone, log);
+      SendKeys(keys, parent_gone, log,
+               Monotonic() + kBeforeLimit + dump_allowance);
       keys_done.reset();
     } else {
       LOG(ERROR) << "sysrq: no limit noted, no keys: " << marked;
     }
+    // The kill: the event it waits for is the dump's end (the echo of the
+    // sentinel after the last key, which the guest makes after the dump of
+    // the tasks) or the guest's end, never a time. A process that has gone is
+    // not an error.
+    static_cast<void>(syscalls::pidfd_send_signal(parent_gone, SIGTERM).ok());
     // The guest's keys are read as it takes them; the descriptor stays open
     // until the command ends.
     auto ended = syscalls::poll(parent_gone, POLLIN, INT_MAX);
@@ -275,21 +342,6 @@ std::vector<std::string> Candidates(std::string_view name,
 
 std::string BreakAndKey(char key) { return std::string{kMuxEscape, 'b', key}; }
 
-std::string_view SysrqReply(char key) {
-  switch (key) {
-    case '9':
-      return "sysrq: Loglevel set to 9";
-    case 'w':
-      return "sysrq: Show Blocked State";
-    case 't':
-      return "sysrq: Show State";
-    case '3':
-      return "sysrq: Loglevel set to 3";
-    default:
-      return "";
-  }
-}
-
 int64_t DumpReadSeconds(std::string_view test_timeout) {
   int64_t bazel = 0;
   if (!absl::SimpleAtoi(test_timeout, &bazel) || bazel < 0) {
@@ -309,6 +361,10 @@ int64_t GuestLimitSeconds(std::string_view test_timeout) {
 
 absl::Duration SysrqWait(absl::Duration limit) {
   return limit > kNoDumpLimit ? limit - kBeforeLimit : absl::InfiniteDuration();
+}
+
+bool KillsAfterDump(absl::Duration limit) {
+  return SysrqWait(limit) != absl::InfiniteDuration();
 }
 
 absl::Status ForgetLimit(std::string_view timed_out) {
@@ -387,9 +443,9 @@ bool HungAsExpected(std::string_view timed_out, std::string_view log,
   return ran;
 }
 
-int SysrqAt(absl::Duration limit, std::string_view timed_out,
-            std::string_view log, const std::vector<std::string> &command,
-            std::string_view path) {
+int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
+            std::string_view timed_out, std::string_view log,
+            const std::vector<std::string> &command, std::string_view path) {
   absl::StatusOr<FileDescriptor> parent_gone =
       syscalls::pidfd_open(syscalls::getpid());
   if (!parent_gone.ok()) {
@@ -408,7 +464,7 @@ int SysrqAt(absl::Duration limit, std::string_view timed_out,
     LOG(ERROR) << "sysrq: socketpair: " << monitor.status();
     return kFailed;
   }
-  if (SysrqWait(limit) != absl::InfiniteDuration()) {
+  if (KillsAfterDump(limit)) {
     absl::StatusOr<pid_t> child = syscalls::fork();
     if (!child.ok()) {
       LOG(ERROR) << "sysrq: fork: " << child.status();
@@ -419,7 +475,7 @@ int SysrqAt(absl::Duration limit, std::string_view timed_out,
       pair->second = FileDescriptor();
       monitor->second = FileDescriptor();
       Watch(pair->first, monitor->first, *parent_gone, SysrqWait(limit),
-            timed_out, log);
+            dump_allowance, timed_out, log);
     }
   }
   // The pidfd is not needed again, and closes before the dup2s: it may have

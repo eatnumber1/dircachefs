@@ -1092,7 +1092,9 @@ qemu_cmd() {
 # $WORKDIR/timed-out, which cuts the log there: sysrq_dump.h) and has the guest
 # kernel dump its tasks. A boot with 20 s or less has none of it. WORKDIR and
 # LOG are exported for it: it takes no path, so none can be split by a space.
-QEMU_TIMEOUT="timeout $TIMEOUT_SECS"
+# A boot with the dump is killed by --sysrq-at after the dump, not by a
+# `timeout` (a timer would cut the dump on a slow host): the wrapper says which.
+QEMU_TIMEOUT=$("$PRESSURE_PROBE" --limit-wrapper "$TIMEOUT_SECS")
 QEMU_WRAP="$PRESSURE_PROBE --sysrq-at $TIMEOUT_SECS"
 if [ -n "$KILL_ON" ]; then
 	# A real power cut (--power-cut): the guest prints the marker when it

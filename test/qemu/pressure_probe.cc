@@ -715,6 +715,11 @@ int BootCheck(const std::string &mem, const std::string &log) {
 // (GuestLimitSeconds), which run-qemu.sh takes for its own.
 constexpr size_t kGuestLimitArgc = 3;
 
+// --limit-wrapper LIMIT: the words of the `timeout` that wraps the guest's
+// command, "timeout LIMIT", or nothing for a limit that --sysrq-at kills at
+// itself after the dump (KillsAfterDump), where a timer would cut the dump.
+constexpr size_t kLimitWrapperArgc = 3;
+
 // --now: the wall clock as seconds since the epoch and nine decimals, the form
 // of `date +%s.%N`; --epoch: its whole seconds, that of `date +%s`.
 int Now(bool whole) {
@@ -754,6 +759,16 @@ int Mkfs(std::span<const std::string_view> args) {
   return 0;
 }
 
+// --limit-wrapper: prints the `timeout` words for `limit`, if it has any.
+std::optional<int> LimitWrapper(std::string_view limit) {
+  double seconds = 0;
+  if (!absl::SimpleAtod(limit, &seconds)) return std::nullopt;
+  if (!dcfs::KillsAfterDump(absl::Seconds(seconds))) {
+    absl::PrintF("timeout %s\n", limit);
+  }
+  return 0;
+}
+
 // The modes that take the clock, a STATE or a verdict, or nothing of them;
 // nothing if `mode` is none of those or its operands do not fit.
 std::optional<int> RunStateModes(const Environment &env, std::string_view mode,
@@ -767,6 +782,9 @@ std::optional<int> RunStateModes(const Environment &env, std::string_view mode,
   if (mode == "--guest-limit" && args.size() == kGuestLimitArgc) {
     absl::PrintF("%d\n", dcfs::GuestLimitSeconds(args[2]));
     return 0;
+  }
+  if (mode == "--limit-wrapper" && args.size() == kLimitWrapperArgc) {
+    return LimitWrapper(args[2]);
   }
   if (mode == "--begin" && args.size() == kBeginArgc) {
     return Begin(env, std::string(args[2]));
@@ -873,6 +891,8 @@ std::optional<int> RunSysrqMode(const Environment &env, std::string_view mode,
   std::optional<std::string> log = env.Get("LOG");
   if (!workdir.has_value() || !log.has_value()) seconds = 0;
   return dcfs::SysrqAt(absl::Seconds(seconds),
+                       absl::Seconds(dcfs::DumpReadSeconds(
+                           env.Get("TEST_TIMEOUT").value_or(""))),
                        absl::StrCat(workdir.value_or(""), "/timed-out"),
                        log.value_or(""), command, env.Get("PATH").value_or(""));
 }
@@ -915,6 +935,7 @@ int main(int argc, char **argv, char **envp) {
       "STATE TEXT | --taskset SYSFS LOG | --shard unit=0|1 | --boot-line LINE "
       "| "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch | "
-      "--guest-limit TEST_TIMEOUT | --mkfs FSTYPE IMAGE WORD... | "
+      "--guest-limit TEST_TIMEOUT | --limit-wrapper LIMIT | --mkfs FSTYPE "
+      "IMAGE WORD... | "
       "--failed-status STATE < LOG | --sysrq-at LIMIT COMMAND...");
 }
