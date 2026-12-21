@@ -10,7 +10,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <ctime>
 #include <map>
 #include <optional>
@@ -38,43 +37,18 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/life_lines.h"
 #include "dcfs/testonly/trace_names.h"
 #include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
 
 namespace dcfs {
 namespace {
 
-// `s` as a JSON string literal.
-std::string JsonStr(std::string_view s) {
-  // Control characters are escaped: RFC 8259 section 7 requires the escapes
-  // below 0x20, and DEL (ascii(7)) is a control character too.
-  constexpr unsigned char kFirstPrintable = 0x20;  // ascii(7): the space
-  constexpr unsigned char kDelete = 0x7f;          // ascii(7): DEL
-  std::string out = "\"";
-  for (char c : s) {
-    const auto u = static_cast<unsigned char>(c);
-    if (c == '"' || c == '\\') {
-      out.push_back('\\');
-      out.push_back(c);
-    } else if (u < kFirstPrintable || u == kDelete) {
-      // "\uXXXX" is six characters (RFC 8259 section 7), and its NUL one.
-      constexpr int kEscapeLen = 6;
-      char buf[kEscapeLen + 1];
-      std::snprintf(buf, sizeof(buf), "\\u%04x", u);
-      out.append(buf);
-    } else {
-      out.push_back(c);
-    }
-  }
-  out.push_back('"');
-  return out;
-}
-
 // A name as the traces spell it: EscapeBytes (names are bytes), as a JSON
 // string.
 std::string Name(std::string_view name) { return JsonStr(EscapeBytes(name)); }
 
-const char *Bool(bool b) { return b ? "true" : "false"; }
+std::string_view Bool(bool b) { return JsonBool(b); }
 
 // The identity of a backing object, as both a probe (statx) and a cached
 // row (its backing_ino and birth time) spell it. The birth time is spelled
@@ -2006,44 +1980,18 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
 
 // --- Nodeids' lifetime traces (formal/lifetime.tla) -------------------------
 
-namespace {
-
-const char *WrittenName(Lifetime::Written written) {
-  switch (written) {
-    case Lifetime::Written::kNo:
-      return "no";
-    case Lifetime::Written::kNoFd:
-      return "nofd";
-    case Lifetime::Written::kHeld:
-      return "held";
-  }
-  return "?";
-}
-
-// What DirCacheFS keeps for a nodeid, as a line's "st" spells it (the row
-// follows: RowJson).
-std::string KeptJson(const Lifetime &kept) {
-  return absl::StrCat("\"lk\":", kept.lookups, ",\"rec\":", Bool(kept.removed),
-                      ",\"wr\":", JsonStr(WrittenName(kept.written)),
-                      ",\"refs\":", kept.refs);
-}
-
-}  // namespace
-
 std::string TraceRecorder::RowJson(Context &ctx, Ino id) {
   absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
   if (!attr.ok()) {
     CHECK(absl::IsNotFound(attr.status())) << attr.status();
-    return R"("row":false,"nl0":false)";
+    return LifeRowJson(/*row=*/false, /*nl0=*/false);
   }
-  return absl::StrCat(R"("row":true,"nl0":)", Bool(attr->st.st_nlink == 0));
+  return LifeRowJson(/*row=*/true, /*nl0=*/attr->st.st_nlink == 0);
 }
 
 void TraceRecorder::LifeLine(Ino id, std::string_view cause,
                              std::string_view ev, std::string_view fields) {
-  WriteLine(absl::StrCat("DCFS-LIFE ", trace_, " ", id,
-                         " {\"i\":", ++life_line_, ",\"c\":", JsonStr(cause),
-                         ",\"ev\":", JsonStr(ev), fields, "}\n"));
+  WriteLine(LifeLineText(trace_, id, ++life_line_, cause, ev, fields));
 }
 
 void TraceRecorder::LifeRunLines(Context &ctx, std::string_view cause,
@@ -2176,63 +2124,26 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
       before = kept;
       before.lookups = 0;
     }
-    LifeLine(
-        id, "LifetimeChanged", "begin",
-        absl::StrCat(",\"st\":{", KeptJson(before), ",",
-                     creates ? R"("row":false,"nl0":false)" : RowJson(ctx, id),
-                     "}"));
+    LifeLine(id, "LifetimeChanged", "begin",
+             absl::StrCat(",\"st\":{", KeptJson(before), ",",
+                          creates ? LifeRowJson(/*row=*/false, /*nl0=*/false)
+                                  : RowJson(ctx, id),
+                          "}"));
   }
-  std::string ev;
-  std::string fields;
-  switch (step) {
-    case LifetimeStep::kLookup: {
-      // Which request handed it out: a LINK (the model's Link), a LOOKUP
-      // of "." or ".." (by no name of the object), or by a name.
-      std::string via = "lookup";
-      if (const Frame *request = InnermostRequest(); request != nullptr) {
-        if (request->op == Op::kLink || request->op == Op::kLinkTmpfile) {
-          via = "link";
-        } else if (request->op == Op::kLookup &&
-                   (request->name == "." || request->name == "..")) {
-          via = "dot";
-        }
-      }
-      ev = "lookup";
-      fields = absl::StrCat(",\"via\":", JsonStr(via));
-      break;
+  // Which request handed it out, for a kLookup: a LINK (the model's Link), a
+  // LOOKUP of "." or ".." (by no name of the object), or by a name.
+  std::string via = "lookup";
+  if (const Frame *request = InnermostRequest(); request != nullptr) {
+    if (request->op == Op::kLink || request->op == Op::kLinkTmpfile) {
+      via = "link";
+    } else if (request->op == Op::kLookup &&
+               (request->name == "." || request->name == "..")) {
+      via = "dot";
     }
-    case LifetimeStep::kCreated:
-      ev = "create";
-      fields = absl::StrCat(",\"w\":", Bool(arg != 0));
-      break;
-    case LifetimeStep::kTmpfile:
-      ev = "tmpfile";
-      break;
-    case LifetimeStep::kOpened:
-      ev = "open";
-      fields = absl::StrCat(",\"w\":", Bool(arg != 0));
-      break;
-    case LifetimeStep::kReleased:
-      ev = "release";
-      fields = absl::StrCat(",\"w\":", Bool(arg != 0));
-      break;
-    case LifetimeStep::kForgot:
-    case LifetimeStep::kForgotInBatch:
-      ev = "forget";
-      fields = absl::StrCat(",\"n\":", arg, ",\"batch\":",
-                            Bool(step == LifetimeStep::kForgotInBatch));
-      break;
-    case LifetimeStep::kRemoved:
-      ev = "removed";
-      fields = absl::StrCat(",\"held\":", Bool(arg != 0));
-      break;
-    case LifetimeStep::kProbed:
-      ev = "probe";
-      fields = absl::StrCat(",\"gone\":", Bool(arg != 0));
-      break;
   }
-  LifeLine(id, "LifetimeChanged", ev,
-           absl::StrCat(fields, ",\"st\":{", KeptJson(kept), ",",
+  LifeEvent event = LifeStepEvent(step, arg, via);
+  LifeLine(id, "LifetimeChanged", event.ev,
+           absl::StrCat(event.fields, ",\"st\":{", KeptJson(kept), ",",
                         RowJson(ctx, id), "}"));
 }
 

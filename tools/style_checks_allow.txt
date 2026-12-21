@@ -514,8 +514,6 @@ dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|2
-dcfs/testonly/trace_recorder.cc|JsonStr|cert-err33-c|1
-dcfs/testonly/trace_recorder.cc|JsonStr|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|5
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::AllDirs|readability-convert-member-functions-to-static|1
@@ -714,12 +712,10 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_strin
 dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|char_pointer_string|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|char_pointer_string|1
-dcfs/testonly/trace_recorder.cc|Bool|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|Compare|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|FdJson|char_pointer_string|2
 dcfs/testonly/trace_recorder.cc|ModeOf|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
-dcfs/testonly/trace_recorder.cc|WrittenName|char_pointer_string|1
 dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
 dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
 dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
