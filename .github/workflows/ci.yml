@@ -45,8 +45,11 @@
 # system, so no two matrix legs share one, and GitHub does not overwrite an
 # existing key). Each is trimmed to at most 4 GiB of files on disk
 # (DISK_CACHE_MAX_GIB in .github/ci/prepare.sh), so 64 GiB on disk at most when
-# fast passes (the other five need it), against the 10 GB below. That quota counts compressed entries
-# and the compressed size of a trimmed tree is not measured, so the two are not
+# fast ends (the other five need it, and run after it passes or fails, but
+# not when it is cancelled or skipped: fast saves its disk cache after failed
+# tests too, and a red test in it must not hide the other jobs' results, as
+# in run 50674309721), against the 10 GB below. That quota counts compressed
+# entries and the compressed size of a trimmed tree is not measured, so the two are not
 # compared here; the least recently accessed entries are evicted, and a later
 # push may find only the newest few. The coverage and reproducible jobs save
 # none: the instrumented build's actions are its own. The repository cache (the
@@ -333,6 +336,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -453,6 +457,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -608,6 +613,7 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -679,7 +685,7 @@ jobs:
     # its own, once per push: not inside the shards of `full`. It saves no
     # cache (the mutants' compiles are one-off): the repository cache and
     # presubmit's disk cache are only restored.
-    if: ${{ github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' }}
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') && (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule') }}
     runs-on: ubuntu-24.04
     # Limit = 2x the cold estimate (2026-10-07: fetch 24 min + build 15 min, then up to 30 mutants of 1.5 min (killed by the small tier) to 11 min (survivors): 40 min + a bound of about 2 h, the usual push touches a handful of functions); step 12.13 adds the TLA+ step (45 minutes at most, nothing when formal/ is not touched): 240.
     timeout-minutes: 240
@@ -774,7 +780,7 @@ jobs:
     # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
     # a push that rewrote main is refused.
-    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-24.04
     # Limit = 2x the cold estimate. Measured on run 49463938087: the tools
     # built 83 s, the range checks 8 s, the tree checks 1114 s, about 20 min.
@@ -870,6 +876,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1021,6 +1028,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-${{ matrix.backing }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1134,6 +1142,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1264,6 +1273,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1392,6 +1402,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
+    if: ${{ !cancelled() && (needs.fast.result == 'success' || needs.fast.result == 'failure') }}
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

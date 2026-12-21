@@ -934,8 +934,105 @@ class KernelCacheTest(unittest.TestCase):
             self.assertEqual(len(found), (count or [1])[0], (what, found))
             self.assertTrue([f for f in found if message in f], (what, found))
 
+def after_fast():
+    return "!cancelled() && (needs.fast.result == 'success' || " \
+           "needs.fast.result == 'failure')"
+
+
+# The event conditions that two of the jobs after `fast` carry already.
+EVENT_IFS = {
+    "mutation-changed": "github.event_name != 'workflow_dispatch' && "
+                        "github.event_name != 'schedule'",
+    "history": "github.event_name == 'push' || "
+               "github.event_name == 'pull_request'",
+}
+AFTER_FAST_JOBS = ("presubmit", "coverage", "reproducible", "mutation-changed",
+                   "history", "full", "xfstests", "asan", "ubsan", "msan")
+
+
+def job_conditions(text):
+    """For each job whose `needs` is `fast`, its job-level `if:` (None when
+    absent), as the text inside `${{ }}`."""
+    out = {}
+    job = None
+    in_jobs = False
+    for line in text.splitlines():
+        if line.startswith("jobs:"):
+            in_jobs = True
+        elif in_jobs and re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
+            job = line.strip().rstrip(":")
+            out[job] = {"needs": None, "if": None}
+        elif job and line.startswith("    needs: "):
+            out[job]["needs"] = line[len("    needs: "):].strip()
+        elif job and line.startswith("    if: "):
+            m = re.match(r"    if: \$\{\{ (.*) \}\}$", line)
+            out[job]["if"] = m.group(1) if m else line
+    return {j: c["if"] for j, c in out.items() if c["needs"] == "fast"}
+
+
+def after_fast_problems(text):
+    out = []
+    conds = job_conditions(text)
+    if sorted(conds) != sorted(AFTER_FAST_JOBS):
+        out.append(f"jobs needing fast are {sorted(conds)}, not "
+                   f"{sorted(AFTER_FAST_JOBS)}")
+    for job, cond in conds.items():
+        event = EVENT_IFS.get(job)
+        want = after_fast() + (f" && ({event})" if event else "")
+        if cond != want:
+            out.append(f"job {job}: if is {cond!r}, not {want!r}")
+    return out
+
+
+def runs(cond, fast_result, event="push"):
+    """Evaluate a job condition for fast's result and the event name."""
+    expr = (cond.replace("!cancelled()", "True")
+            .replace("&&", " and ").replace("||", " or ")
+            .replace("needs.fast.result", repr(fast_result))
+            .replace("github.event_name", repr(event)))
+    return eval(expr, {"__builtins__": {}})  # pylint: disable=eval-used
+
+
+class AfterRedFastTest(unittest.TestCase):
+    """Run 50674309721: fast failed on 7 tests and ten jobs were skipped,
+    because `needs: fast` alone runs a job only when fast succeeded. They need
+    fast for its saved disk cache, which is saved when its tests failed."""
+
+    def test_every_job_after_fast_runs_when_fast_fails(self):
+        for path in WORKFLOWS[:1]:
+            self.assertEqual(after_fast_problems(read(path)), [], path)
+
+    def test_a_job_with_no_condition_is_rejected(self):
+        text = "jobs:\n  asan:\n    needs: fast\n    steps:\n"
+        self.assertTrue(after_fast_problems(text))
+
+    def test_the_condition_is_the_one_for_success_and_failure(self):
+        for event in ("push", "pull_request", "schedule", "workflow_dispatch"):
+            for result, expect in (("success", True), ("failure", True),
+                                   ("skipped", False), ("cancelled", False)):
+                self.assertEqual(runs(after_fast(), result, event), expect)
+
+    def test_the_weekly_schedule_skips_the_jobs(self):
+        # fast is skipped on the schedule (its own if:), and `skipped` is
+        # neither success nor failure.
+        conds = job_conditions(read(WORKFLOWS[0]))
+        self.assertTrue(conds)
+        for job, cond in conds.items():
+            self.assertFalse(runs(cond, "skipped", "schedule"), job)
+            self.assertFalse(runs(cond, "cancelled", "push"), job)
+            self.assertTrue(runs(cond, "failure", "push") or
+                            job == "mutation-changed", job)
+
+    def test_event_conditions_are_kept(self):
+        conds = job_conditions(read(WORKFLOWS[0]))
+        self.assertFalse(runs(conds["mutation-changed"], "failure",
+                              "workflow_dispatch"))
+        self.assertFalse(runs(conds["history"], "failure", "schedule"))
+        self.assertTrue(runs(conds["history"], "failure", "pull_request"))
+
+
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a.startswith("workflow=")]
+    args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
     PREPARE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                   if a.startswith("prepare=")]
