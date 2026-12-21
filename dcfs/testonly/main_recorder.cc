@@ -2,8 +2,12 @@
 // MainProtocolEvents() for the testonly recording build of the daemon
 // (//dcfs:main_static_traced): a TraceRecorder writing to $DCFS_TRACE_FILE,
 // or to /dev/console (the QEMU guest's serial log, which outlives a killed
-// daemon and is where the host collects the trace) if that is unset. The
-// trace is named $DCFS_TRACE_ID, or "e2e"; with the invariant checker and
+// daemon and is where the host collects the trace) if that is unset. Every
+// kind of trace (directories', files', nodeids' and their identities'), as
+// one daemon process of the boot (TraceRecorder::Recording::kDaemonProcess):
+// the traces are named $DCFS_TRACE_ID, or "e2e", then a dot and the cache
+// database's file name without ".db" ("e2e.dcfs"); with the invariant
+// checker and
 // the cost counter of the checking build (testonly/checking_observers.h:
 // a traced run is checked too). See dcfs/protocol_events.h.
 
@@ -39,7 +43,10 @@ ProtocolEvents &MainProtocolEvents() {
     const auto *fd = new FileDescriptor(std::move(*opened));
     const char *id = std::getenv("DCFS_TRACE_ID");
     return new Observers(
-        {new TraceRecorder(*fd, id != nullptr && *id != '\0' ? id : "e2e"),
+        {new TraceRecorder(*fd, id != nullptr && *id != '\0' ? id : "e2e",
+                           /*files=*/true, /*lifetimes=*/true,
+                           /*identities=*/true, /*directories=*/true,
+                           TraceRecorder::Recording::kDaemonProcess),
          &CheckingObservers()});
   }();
   return *observers;

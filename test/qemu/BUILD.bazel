@@ -6262,7 +6262,7 @@ genrule(
 
 # Each run's traces may end only at the cuts listed (steps the model does
 # not have; see dcfs/testonly/trace_recorder.h), and the root directory's
-# trace (e2e@1) must reach the run's final event or one of root_cuts: the
+# trace (e2e.dcfs@1: the cache database is /cache/dcfs.db) must reach the run's final event or one of root_cuts: the
 # first step in that script's root the model cannot follow.
 #
 # The size of each is from the run of 2026-10-31, four tests at a
@@ -6305,7 +6305,7 @@ TRACED_GUEST_SCRIPTS = {
         guest_script = "%s.sh" % script,
         initramfs = ":initramfs_traced",
         lock = True,
-        root = "e2e@1",
+        root = "e2e.dcfs@1",
         root_cuts = spec["root_cuts"],
     )
     for script, spec in TRACED_GUEST_SCRIPTS.items()
