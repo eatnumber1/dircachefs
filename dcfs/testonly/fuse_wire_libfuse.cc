@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -857,7 +858,138 @@ absl::StatusOr<std::vector<DecodeCase>> LibfuseDecodingsOf(
   return cases;
 }
 
+LifecycleCapture &LifecycleOf(void *userdata) {
+  return *static_cast<LifecycleCapture *>(userdata);
+}
+
+ssize_t LifecycleWritev(int /*fd*/, struct iovec *iov, int count,
+                        void *userdata) {
+  std::string message;
+  ssize_t total = 0;
+  for (const struct iovec &part : std::span(iov, static_cast<size_t>(count))) {
+    message.append(static_cast<const char *>(part.iov_base), part.iov_len);
+    total += static_cast<ssize_t>(part.iov_len);
+  }
+  LifecycleOf(userdata).written.push_back(std::move(message));
+  return total;
+}
+
+// Accepts the offer as it is: the lifecycle compares which INITs are
+// answered, not what an answer grants.
+void AcceptInit(void * /*userdata*/, struct fuse_conn_info * /*conn*/) {}
+
+void CountDestroy(void *userdata) { ++LifecycleOf(userdata).destroys; }
+
+void AnswerEnoent(fuse_req_t req, fuse_ino_t /*ino*/,
+                  struct fuse_file_info * /*fi*/) {
+  fuse_reply_err(req, ENOENT);
+}
+
+// A libfuse session of `ops` writing into `capture`, its INIT not yet
+// received.
+absl::StatusOr<struct fuse_session *> LifecycleSession(
+    LifecycleCapture &capture, const struct fuse_lowlevel_ops &ops) {
+  struct fuse_args args = FUSE_ARGS_INIT(0, nullptr);
+  absl::Cleanup free_args = [&args] { fuse_opt_free_args(&args); };
+  if (fuse_opt_add_arg(&args, "fuse_wire_libfuse") != 0) {
+    return InternalErrorBuilder() << "fuse_opt_add_arg";
+  }
+  struct fuse_session *se =
+      fuse_session_new(&args, &ops, sizeof(ops), &capture);
+  if (se == nullptr) return InternalErrorBuilder() << "fuse_session_new";
+  absl::Cleanup destroy = [se] { fuse_session_destroy(se); };
+  struct fuse_custom_io io = {.writev = LifecycleWritev, .read = NoRead};
+  ASSIGN_OR_RETURN(int null, ReleasedDevNull());
+  if (fuse_session_custom_io(se, &io, sizeof(io), null) != 0) {
+    return InternalErrorBuilder() << "fuse_session_custom_io";
+  }
+  std::move(destroy).Cancel();
+  return se;
+}
+
+// `message` with its header's unique set to `unique`.
+std::string WithUnique(std::string message, uint64_t unique) {
+  std::memcpy(message.data() + offsetof(fuse_in_header, unique), &unique,
+              sizeof(unique));
+  return message;
+}
+
 }  // namespace
+
+absl::StatusOr<std::string> LifecycleRequest(LifecycleMessage message,
+                                             uint64_t unique) {
+  if (message == LifecycleMessage::kDestroy) {
+    return WithUnique(Message(FUSE_DESTROY, 0, ""), unique);
+  }
+  if (message == LifecycleMessage::kOther) {
+    return WithUnique(
+        Message(FUSE_GETATTR, FUSE_ROOT_ID, Raw(fuse_getattr_in{})), unique);
+  }
+  std::vector<InitCase> inits = InitCases();
+  if (inits.empty()) return InternalErrorBuilder() << "no INIT case";
+  const InitCase &newest = inits.back();
+  fuse_init_in in = {};
+  in.major = FUSE_KERNEL_VERSION;
+  in.minor = newest.minor;
+  in.max_readahead = newest.max_readahead;
+  in.flags = static_cast<uint32_t>(newest.flags);
+  // flags2 is the upper half of the 64-bit flags.
+  constexpr int kFlags2Shift = 32;
+  in.flags2 = static_cast<uint32_t>(newest.flags >> kFlags2Shift);
+  return WithUnique(Message(FUSE_INIT, 0, Raw(in)), unique);
+}
+
+std::vector<int32_t> ReplyErrors(std::span<const std::string> written) {
+  std::vector<int32_t> errors;
+  errors.reserve(written.size());
+  for (const std::string &message : written) {
+    fuse_out_header header = {};
+    // A message shorter than a header, which neither side writes, has an
+    // error no reply carries (an error is 0 or negative).
+    if (message.size() < sizeof(header)) {
+      constexpr int32_t kNoReplysError = 1;
+      errors.push_back(kNoReplysError);
+      continue;
+    }
+    std::memcpy(&header, message.data(), sizeof(header));
+    errors.push_back(header.error);
+  }
+  return errors;
+}
+
+absl::StatusOr<LifecycleOutcome> LibfuseLifecycle(
+    std::span<const LifecycleMessage> sequence) {
+  struct fuse_lowlevel_ops ops = {};
+  ops.init = AcceptInit;
+  ops.destroy = CountDestroy;
+  ops.getattr = AnswerEnoent;
+  LifecycleCapture capture;
+  ASSIGN_OR_RETURN(struct fuse_session * se, LifecycleSession(capture, ops));
+  LifecycleOutcome outcome;
+  uint64_t unique = 0;
+  for (LifecycleMessage message : sequence) {
+    unique += kLifecycleUniqueStep;
+    absl::StatusOr<std::string> request = LifecycleRequest(message, unique);
+    if (!request.ok()) {
+      fuse_session_destroy(se);
+      return request.status();
+    }
+    size_t before = capture.written.size();
+    Process(se, *std::move(request));
+    outcome.replies.push_back(
+        ReplyErrors(std::span(capture.written).subspan(before)));
+  }
+  fuse_session_destroy(se);
+  outcome.destroys = capture.destroys;
+  return outcome;
+}
+
+absl::StatusOr<struct fuse_session *> InitOnlySession(
+    LifecycleCapture &capture) {
+  struct fuse_lowlevel_ops ops = {};
+  ops.init = AcceptInit;
+  return LifecycleSession(capture, ops);
+}
 
 absl::StatusOr<GoldenSet> LibfuseEncodings() {
   std::vector<InitCase> inits = InitCases();

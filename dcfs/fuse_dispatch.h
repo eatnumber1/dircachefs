@@ -19,6 +19,9 @@ class FuseDispatch final : public RequestHandler {
   explicit FuseDispatch(DirCacheFS &fs) : fs_(fs) {}
 
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
+  // DirCacheFS::Destroy, inside the protocol events' destroy checks; none of
+  // it for a poisoned cache, which main.cc discards.
+  void Destroy() override;
 
  private:
   DirCacheFS &fs_;

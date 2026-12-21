@@ -859,6 +859,7 @@ cc_library(
     name = "fuse_request",
     hdrs = ["fuse_request.h"],
     srcs = ["fuse_request.cc"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":backing",
       ":capability_set",
@@ -3065,6 +3066,7 @@ cc_library(
     name = "termination_signals",
     srcs = ["termination_signals.cc"],
     hdrs = ["termination_signals.h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":syscalls",
       "@absl//absl/base:nullability",
@@ -3078,6 +3080,8 @@ cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
+    # fuse_wire_differential_test holds its INIT and DESTROY to libfuse's.
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":backing",
       ":fuse_init_policy",

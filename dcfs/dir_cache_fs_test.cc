@@ -1422,7 +1422,7 @@ class DirCacheFSTest : public ::testing::Test {
     FakePlaceholders().clear();
     // TearDown's own requests (the DESTROY) are not watched.
     ctx_.kernel_cache = &NoKernelCache();
-    if (se_ != nullptr) fuse_session_destroy(se_);
+    if (se_ != nullptr) EndSession(se_);
     current_ = nullptr;
     loops_.clear();
     dispatches_.clear();
@@ -1814,6 +1814,14 @@ class DirCacheFSTest : public ::testing::Test {
   // daemon's loop serves each (SessionLoop::ServeMessage).
   void ProcessInMemory(struct fuse_session *se, std::string &buf) {
     LoopFor(se).ServeMessage(std::span<const char>(buf.data(), buf.size()));
+  }
+
+  // The end of `se`, as the daemon's (main.cc): its loop's Finish (the
+  // handler's Destroy, if an INIT was answered and no DESTROY ran it), then
+  // libfuse's session goes.
+  void EndSession(struct fuse_session *se) {
+    LoopFor(se).Finish();
+    fuse_session_destroy(se);
   }
 
   // The loop serving `se` (Start's, NewSession's).
@@ -2841,13 +2849,12 @@ TEST_F(DirCacheFSTest, AnEmptyBatchForgetCarriesThePublishedUnique) {
 
 // --- DirCacheFS::Destroy, once per answered INIT ----------------------------
 //
-// libfuse 3.18.2's rule, which dcfs keeps by leaving INIT and DESTROY to
-// libfuse until both move to dcfs together
-// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5d): a DESTROY
+// libfuse 3.18.2's rule, which SessionLoop keeps
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 2.6): a DESTROY
 // runs Destroy (lib/fuse_lowlevel.c:_do_destroy), and the session's end
-// runs it only if an INIT was answered and no DESTROY came
-// (fuse_session_destroy). Only fuseblk and virtiofs mounts get a DESTROY;
-// a dcfs mount's Destroy is its session's end (main.cc).
+// (SessionLoop::Finish) runs it only if an INIT was answered and no DESTROY
+// came (fuse_session_destroy). Only fuseblk and virtiofs mounts get a
+// DESTROY; a dcfs mount's Destroy is its session's end (main.cc).
 
 // Counts the Destroys begun (ProtocolEvents::CheckDestroying).
 class DestroyCounter final : public ProtocolEvents {
@@ -2864,8 +2871,7 @@ TEST_F(DirCacheFSTest, ADestroyRunsDestroyAndTheSessionsEndNoMore) {
   observers_->Add(&counter);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_EQ(counter.destroying, 1);
-  fuse_session_destroy(se_);
-  se_ = nullptr;
+  LoopFor(se_).Finish();
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 1);
 }
@@ -2880,8 +2886,7 @@ TEST_F(DirCacheFSTest, ASecondDestroyIsAnsweredEioAndRunsNoDestroy) {
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, -EIO);
   EXPECT_EQ(counter.destroying, 1);
-  fuse_session_destroy(se_);
-  se_ = nullptr;
+  LoopFor(se_).Finish();
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 1);
 }
@@ -2908,8 +2913,7 @@ TEST_F(DirCacheFSTest, AnInitAfterADestroyIsAnsweredAndTheEndRunsNoDestroy) {
   observers_->Add(&counter);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_EQ(Send(FUSE_INIT, 0, init_body_).error, 0);
-  fuse_session_destroy(se_);
-  se_ = nullptr;
+  LoopFor(se_).Finish();
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 1);
 }
@@ -2918,8 +2922,7 @@ TEST_F(DirCacheFSTest, TheEndOfASessionWithAnAnsweredInitRunsDestroy) {
   Start();
   DestroyCounter counter;
   observers_->Add(&counter);
-  fuse_session_destroy(se_);
-  se_ = nullptr;
+  LoopFor(se_).Finish();
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 1);
 }
@@ -2931,7 +2934,7 @@ TEST_F(DirCacheFSTest, TheEndOfASessionWithNoAnsweredInitRunsNoDestroy) {
   // A second session over the same DirCacheFS, which no INIT reached.
   struct fuse_session *se = NewSession(fs_.get(), {});
   ASSERT_NE(se, nullptr);
-  fuse_session_destroy(se);
+  EndSession(se);
   fs_->set_session(se_);  // NewSession gave it the other one.
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 0);
@@ -6430,7 +6433,7 @@ TEST_F(AtimeTest, DestroyKeepsTheHoldOfAFileOpenForReading) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
   ReadBacking(Path("f"));
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
@@ -6444,7 +6447,7 @@ TEST_F(AtimeTest, DestroyWritesTheHeldRowOfAFileOpenForWriting) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
@@ -6459,7 +6462,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowAsDurableAsItsMark) {
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
   ASSERT_THAT(ctx_.dirty.durable, Contains(f));
   counter_.Reset();
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_EQ(counter_.counts().durable_transactions, 0);
 }
@@ -6473,7 +6476,7 @@ TEST_F(AtimeTest, DestroyWritesAWritersHeldRowDurablyAfterASyncPoint) {
   ASSERT_THAT(SyncBacking(ctx_), IsOk());
   ASSERT_THAT(ctx_.dirty.durable, Not(Contains(f)));
   counter_.Reset();
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_EQ(counter_.counts().durable_transactions, 1);
 }
@@ -6945,7 +6948,7 @@ TEST_F(AtimeTest, ALateCloseThatMarksTheRowEndsTheCleanShutdown) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
-  fuse_session_destroy(se_);  // DESTROY: the hold stays.
+  EndSession(se_);  // DESTROY: the hold stays.
   se_ = nullptr;
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
@@ -6969,7 +6972,7 @@ TEST_F(AtimeTest, TheStartEndsTheHoldsAStopLeft) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   ASSERT_THAT(HeldRow(f), IsHeldRow(false));
   ASSERT_THAT(Restart("boot"), IsOk());
@@ -7052,7 +7055,7 @@ class DeadConnectionTest : public AtimeTest {
   // DirCacheFS and session, and the connections handed to it.
   void StopAndStart(std::string_view boot_id,
                     std::vector<DeadConnection> connections) {
-    fuse_session_destroy(se_);
+    EndSession(se_);
     se_ = nullptr;
     FinishRun(ctx_).IgnoreError();  // Not clean with writers left.
     fs_.reset();
@@ -7405,7 +7408,7 @@ TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
@@ -7424,7 +7427,7 @@ TEST_F(DeadConnectionTest, TheStopKeepsAWritersRowWhoseHoldFailed) {
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
@@ -7442,7 +7445,7 @@ TEST_F(DeadConnectionTest, TheStopKeepsAMarkedReadersRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
   ASSERT_EQ(Chmod(f, 0600).error, 0);
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
@@ -7685,7 +7688,7 @@ TEST_F(AtimeTest, DestroyKeepsTheHoldOfANamedRemovedObject) {
               IsOk());
   Link(tmp.id, kRootInode, "named");
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_row"), IsOk());
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_FALSE(attr.valid);
@@ -9892,7 +9895,7 @@ TEST_F(DirCacheFSTest, AHoldOfAnInvalidatedRowWritesNoHeldRowAndNoError) {
   ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
   AllLogCapture log;
   ASSERT_EQ(Release(f, rw_fh).error, 0);
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not record that"), 0)
       << log.Dump();
@@ -9909,7 +9912,7 @@ TEST_F(DirCacheFSTest, ADestroyThatCannotWriteAHeldRowSaysSo) {
                        "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
               IsOk());
   AllLogCapture log;
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   EXPECT_EQ(log.Count(absl::LogSeverity::kError,
                       absl::StrCat("Destroy: could not record that inode ", f,
@@ -14525,7 +14528,7 @@ TEST_F(DirCacheFSDeathTest, HeldDescriptorDroppedBehindTheCount) {
       {
         checker_->TamperBookkeeping(
             [&](FakeBookkeeping &book) { book.written[f.id] = false; });
-        fuse_session_destroy(se_);
+        EndSession(se_);
       },
       "invariant violated: FAILED_PRECONDITION: held-fds: held_fds_ is 1 but 0 "
       "entries of written_ hold a descriptor \\(in DESTROY\\)");
@@ -15217,7 +15220,7 @@ TEST_F(DirCacheFSDeathTest, FullCheckAtDestroy) {
         ASSERT_THAT(
             db_.Exec(absl::StrCat("DELETE FROM dirty WHERE inode = ", f)),
             IsOk());
-        fuse_session_destroy(se_);
+        EndSession(se_);
       },
       absl::StrCat("invariant violated: FAILED_PRECONDITION: dirty-set: inode ",
                    f,
@@ -15235,7 +15238,7 @@ TEST_F(DirCacheFSTest, DestroyWithAFileStillOpenForWriting) {
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  fuse_session_destroy(se_);  // Would abort on a violation.
+  EndSession(se_);  // Would abort on a violation.
   se_ = nullptr;
   EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 0u);
 }
@@ -15356,7 +15359,7 @@ TEST_F(IoOrderTest, DestructionClosesTheOpenFilesInInodeOrder) {
   }
   expected.reserve(files.size());
   for (const auto &[id, name] : files) expected.push_back(BackingIno(name));
-  fuse_session_destroy(se_);
+  EndSession(se_);
   se_ = nullptr;
   CloseRecorder recorder;
   fs_.reset();
@@ -18962,6 +18965,8 @@ class LiveHandler final : public RequestHandler {
       fr.ReplyErrno(ENOSYS).IgnoreError();
     }
   }
+  // The live session's end runs DirCacheFS's Destroy, as the daemon's.
+  void Destroy() override { FuseDispatch(*Live().fs).Destroy(); }
 };
 
 class FuseRequestLiveTest : public DirCacheFSTest {
@@ -18996,7 +19001,7 @@ TEST_F(FuseRequestLiveTest, ReplyOnASpentRequestFailsRatherThanCrashing) {
   EXPECT_EQ(SendOn(se, FUSE_GETATTR, kRootInode, body).error, -ENOENT);
   EXPECT_THAT(Live().first, IsOk());
   EXPECT_EQ(Live().second.code(), absl::StatusCode::kInternal);
-  fuse_session_destroy(se);
+  EndSession(se);
 }
 
 // ReplyFailure with an OK status is refused without consuming the request,
@@ -19008,7 +19013,7 @@ TEST_F(FuseRequestLiveTest, ReplyFailureRejectsAnOkStatus) {
   EXPECT_EQ(SendOn(se, FUSE_STATFS, kRootInode, "").error, -EPERM);
   EXPECT_EQ(Live().first.code(), absl::StatusCode::kInternal);
   EXPECT_THAT(Live().second, IsOk());
-  fuse_session_destroy(se);
+  EndSession(se);
 }
 
 // A FORGET handed a request already replied to (a bug in its caller): the
@@ -19031,7 +19036,7 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
   EXPECT_THAT(capture.lines, ElementsAre(HasSubstr("already replied"),
                                          HasSubstr("already replied")))
       << absl::StrJoin(capture.lines, "\n");
-  fuse_session_destroy(se);
+  EndSession(se);
 }
 
 // The kernel sends ACCESS only when default_permissions is not in effect
@@ -21794,7 +21799,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              AppendBytes(body, in);
              r.Measured(
                  [&] { EXPECT_EQ(r.SendOn(se, FUSE_INIT, 0, body).error, 0); });
-             fuse_session_destroy(se);
+             r.EndSession(se);
            }},
       {.name = "destroy",
        .request = RequestIndex<DestroyRequest>(),

@@ -128,6 +128,9 @@ struct Script {
   // For each LOOKUP the handler served: its name as decoded, then the same
   // view read again after its interruption point drained the device.
   std::vector<std::string> lookup_names;
+  // How many times the loop's Finish is called once Run has returned (the
+  // daemon calls it once: main.cc).
+  int finishes_after_run = 0;
 };
 
 // The prefix of a Script::requests entry for a read that fails (ReadFails).
@@ -258,7 +261,8 @@ class ScriptSink final : public ReplySink {
 // records the unique it ran under, and answers ENOENT. And a LOOKUP, whose
 // name is a view into the message served: it records the name before and
 // after one interruption point (Script::lookup_names), and answers ENOENT.
-// The test sends no other request it hands on.
+// The test sends no other request it hands on. Its Destroy records the
+// event "destroy".
 class FakeStatfs final : public RequestHandler {
  public:
   explicit FakeStatfs(Script &script) : script_(script) {}
@@ -292,6 +296,7 @@ class FakeStatfs final : public RequestHandler {
     }
     EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
   }
+  void Destroy() override { script_.events.emplace_back("destroy"); }
 
  private:
   Script &script_;
@@ -571,7 +576,8 @@ struct BeforeRun {
 // Runs a SessionLoop over `script`; returns Run()'s result.
 absl::Status RunLoop(Script &script, bool set_callback = true,
                      BeforeRun before = {}) {
-  // libfuse answers INIT (and DESTROY); the loop hands the rest on.
+  // libfuse answers INIT; the loop hands the rest on, DESTROY's Destroy
+  // included.
   struct fuse_lowlevel_ops ops = {};
   ops.init = FakeInit;
   char arg0[] = "session_loop_test";
@@ -627,6 +633,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     }
     if (before.end_check) loop.SetEndCheck(std::move(before.end_check));
     served = loop.Run();
+    for (int i = 0; i < script.finishes_after_run; ++i) loop.Finish();
     script.loop = nullptr;
   }
   script.exited = termination.IsSet();
@@ -685,6 +692,30 @@ TEST(SessionLoopOnInitTest, RunsAtMostOnce) {
   int calls = 0;
   for (const std::string &event : script.events) calls += event == "on_init";
   EXPECT_EQ(calls, 1);
+}
+
+// A DESTROY runs the handler's Destroy, then is answered OK, libfuse's
+// order (3.18.2 lib/fuse_lowlevel.c:_do_destroy): the kernel waits for the
+// reply, so nothing the session ends on is left running once it has it.
+// Which sequences of INIT and DESTROY run Destroy is the exhaustive check's
+// (//dcfs/testonly:fuse_wire_differential_test).
+TEST(SessionLoopDestroyTest, ADestroyRunsDestroyBeforeItsReply) {
+  Script script;
+  script.requests = {InitRequest(),
+                     RawMessage(FUSE_DESTROY, kInitUnique + kUniqueStep, "")};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "destroy", "write"));
+}
+
+// The daemon calls Finish once, but a second call runs no second Destroy.
+TEST(SessionLoopFinishTest, ASecondFinishRunsNoSecondDestroy) {
+  Script script;
+  script.requests = {InitRequest()};
+  script.finishes_after_run = 2;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "destroy"));
 }
 
 TEST(SessionLoopOnInitTest, NoCallbackIsFine) {

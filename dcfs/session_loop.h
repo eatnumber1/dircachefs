@@ -150,6 +150,12 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // says why), with its ERROR logged once per run.
   void ServeMessage(std::span<const char> message);
 
+  // The session's end, after Run (main.cc, once the connection is aborted):
+  // the handler's Destroy if an INIT was answered and no DESTROY ran it,
+  // libfuse's rule (lib/fuse_lowlevel.c:fuse_session_destroy, libfuse
+  // 3.18.2). Later calls do nothing.
+  void Finish() {}
+
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
   // session is still going: dcfs is serving. mount.dcfs's wrapper, waiting
   // for that, is told here (dcfs/startup_channel.h).

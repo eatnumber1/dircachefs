@@ -13,12 +13,12 @@
 namespace dcfs {
 namespace {
 
-// libfuse serves INIT and DESTROY alone; dcfs dispatches the rest itself
-// (FuseDispatch), so libfuse has no op for them.
-TEST(FuseOpsTest, MakeFuseOpsFillsInitAndDestroyAlone) {
+// libfuse serves INIT alone; dcfs dispatches the rest itself (FuseDispatch)
+// and runs Destroy itself (SessionLoop), so libfuse has no op for them.
+TEST(FuseOpsTest, MakeFuseOpsFillsInitAlone) {
   const fuse_lowlevel_ops ops = MakeFuseOps();
   EXPECT_NE(ops.init, nullptr);
-  EXPECT_NE(ops.destroy, nullptr);
+  EXPECT_EQ(ops.destroy, nullptr);
   EXPECT_EQ(ops.lookup, nullptr);
   EXPECT_EQ(ops.getattr, nullptr);
   EXPECT_EQ(ops.open, nullptr);

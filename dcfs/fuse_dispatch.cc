@@ -515,4 +515,7 @@ void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
              request.body);
 }
 
+// Filled by the next commit: libfuse still runs DirCacheFS::Destroy.
+void FuseDispatch::Destroy() {}
+
 }  // namespace dcfs

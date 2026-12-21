@@ -45,9 +45,10 @@ class ReplySink {
   virtual absl::Status Write(std::span<const struct iovec> parts) = 0;
 };
 
-// Serves a request SessionLoop decoded and hands on: every one but INIT and
-// DESTROY, which libfuse serves, and INTERRUPT, which SessionLoop keeps.
-// Its reply goes to `sink`. Production: FuseDispatch (fuse_dispatch.h).
+// Serves a request SessionLoop decoded and hands on: every one but INIT,
+// which libfuse serves, DESTROY, which SessionLoop answers (running
+// Destroy), and INTERRUPT, which SessionLoop keeps. Its reply goes to
+// `sink`. Production: FuseDispatch (fuse_dispatch.h).
 class RequestHandler {
  public:
   RequestHandler() = default;
@@ -58,6 +59,9 @@ class RequestHandler {
   virtual ~RequestHandler() = default;
 
   virtual void Serve(const DecodedRequest &request, ReplySink &sink) = 0;
+  // The session's end: SessionLoop calls it at most once, on a DESTROY or
+  // at the end of a session whose INIT was answered (SessionLoop::Finish).
+  virtual void Destroy() = 0;
 };
 
 // A directory entry to hand to FuseRequest::ReplyDirs.
