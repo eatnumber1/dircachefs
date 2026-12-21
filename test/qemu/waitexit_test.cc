@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -454,6 +456,78 @@ TEST_F(WaitcountTest, WatchedPidAlreadyGoneFails) {
   EXPECT_EQ(w.Exit(), 1);
   EXPECT_NE(w.Stderr().find("pid " + pid + " ended before lookup_nodes==4"),
             std::string::npos);
+}
+
+// The bytes of one message on a child's stderr: a waitcount line is far
+// shorter (chosen as a page, so a whole line fits one read).
+constexpr size_t kMessageBytes = 4096;
+
+// The exit status of `pid`, reaped; -1 if it did not exit.
+int ReapExitStatus(pid_t pid) {
+  int status = 0;
+  absl::StatusOr<pid_t> reaped = dcfs::syscalls::waitpid(pid, &status, 0);
+  EXPECT_TRUE(reaped.ok()) << reaped.status();
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+// A waitcount whose stderr is the child end of a SOCK_SEQPACKET socketpair:
+// each write(2) of the child is one message, so a line the child writes in
+// several calls reaches the reader in pieces. The reader's end is *reader;
+// the child's pid is *pid.
+void StartSeqpacketWaitcount(const std::vector<std::string> &args, pid_t *pid,
+                             dcfs::FileDescriptor *reader) {
+  absl::StatusOr<std::pair<dcfs::FileDescriptor, dcfs::FileDescriptor>> fds =
+      dcfs::syscalls::socketpair(AF_UNIX, SOCK_SEQPACKET, 0);
+  ASSERT_TRUE(fds.ok()) << fds.status();
+  absl::StatusOr<pid_t> forked = dcfs::syscalls::fork();
+  ASSERT_TRUE(forked.ok()) << forked.status();
+  *pid = *forked;
+  if (*pid == 0) {
+    EXPECT_TRUE(dcfs::syscalls::dup2(fds->second, 2).ok());
+    std::vector<char *> argv;
+    argv.reserve(args.size());
+    for (const std::string &a : args) {
+      argv.push_back(const_cast<char *>(a.c_str()));
+    }
+    dcfs::syscalls::_exit(
+        cmd_waitcount(argv.data(), static_cast<int>(argv.size())));
+  }
+  *reader = std::move(fds->first);
+}
+
+// The first message the child wrote to its stderr.
+std::string FirstMessage(const dcfs::FileDescriptor &reader) {
+  char buf[kMessageBytes];
+  absl::StatusOr<size_t> n = dcfs::BackingRead(reader, buf, sizeof(buf));
+  EXPECT_TRUE(n.ok()) << n.status();
+  return n.ok() ? std::string(buf, *n) : std::string();
+}
+
+TEST_F(WaitcountTest, WaitingLineIsOneWrite) {
+  Write("lookup_nodes 00000000000000000003\n");
+  pid_t pid = -1;
+  dcfs::FileDescriptor reader;
+  StartSeqpacketWaitcount({file_, "lookup_nodes==4"}, &pid, &reader);
+  EXPECT_EQ(FirstMessage(reader),
+            "testutil waitcount: waiting for " + file_ + ": lookup_nodes==4\n");
+  Write("lookup_nodes 00000000000000000004\n");
+  EXPECT_EQ(ReapExitStatus(pid), 0);
+}
+
+TEST_F(WaitcountTest, PidEndedLineIsOneWrite) {
+  Write("lookup_nodes 00000000000000000003\n");
+  auto gone = StartHolder();
+  std::string pid_text = gone->Pid();
+  EndHolder();
+  EXPECT_EQ(gone->Exit(), 0);
+  pid_t pid = -1;
+  dcfs::FileDescriptor reader;
+  StartSeqpacketWaitcount({file_, "lookup_nodes==4", "--", pid_text}, &pid,
+                          &reader);
+  EXPECT_EQ(FirstMessage(reader),
+            "testutil waitcount: pid " + pid_text +
+                " ended before lookup_nodes==4 (now 3)\n");
+  EXPECT_EQ(ReapExitStatus(pid), 1);
 }
 
 TEST_F(WaitcountTest, PredicateHoldingBeforeAPidEndsReturnsZero) {

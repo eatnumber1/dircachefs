@@ -278,25 +278,69 @@ int cmd_barrier(char *const args[], int count) {
   return rc;
 }
 
+/* A line of stderr goes out in one write(2): the console is shared with the
+ * daemon, and another process's write must not land between its pieces.
+ * stdio builds the line in memory first (open_memstream), so the bytes are
+ * the ones the fprintf calls would have written. */
+static void say_line(void (*fill)(FILE *, const void *), const void *arg) {
+  char *buf = NULL;
+  size_t len = 0;
+  FILE *line = open_memstream(&buf, &len);
+
+  if (line == NULL) return;
+  fill(line, arg);
+  fclose(line);
+  (void)write(STDERR_FILENO, buf, len);
+  free(buf);
+}
+
+struct pid_ended {
+  const char *pid, *text;
+  const struct count_pred *preds;
+  int first, end;
+};
+
+static void fill_pid_ended(FILE *line, const void *arg) {
+  const struct pid_ended *p = arg;
+  const char *sep = " before ";
+  int k;
+
+  fprintf(line, "testutil waitcount: pid %s ended", p->pid);
+  for (k = p->first; k < p->end; k++) {
+    if (pred_holds(p->text, &p->preds[k])) continue;
+    fprintf(line, "%s%s (now %lld", sep, p->preds[k].text,
+            counter_sum(p->text, p->preds[k].left) - p->preds[k].left_base);
+    if (p->preds[k].diff)
+      fprintf(line, " against %lld",
+              counter_sum(p->text, p->preds[k].right) - p->preds[k].right_base);
+    fprintf(line, ")");
+    sep = ", ";
+  }
+  fprintf(line, "\n");
+}
+
 /* The failure line of a wait that a watched process ended: the pid and each
  * predicate that did not hold, with the value it had. */
 static void say_pid_ended(const char *pid, const char *text,
                           const struct count_pred *preds, int first, int end) {
-  const char *sep = " before ";
+  struct pid_ended p = {pid, text, preds, first, end};
+
+  say_line(fill_pid_ended, &p);
+}
+
+struct waiting {
+  const char *file;
+  char *const *preds;
+  int npreds;
+};
+
+static void fill_waiting(FILE *line, const void *arg) {
+  const struct waiting *w = arg;
   int k;
 
-  fprintf(stderr, "testutil waitcount: pid %s ended", pid);
-  for (k = first; k < end; k++) {
-    if (pred_holds(text, &preds[k])) continue;
-    fprintf(stderr, "%s%s (now %lld", sep, preds[k].text,
-            counter_sum(text, preds[k].left) - preds[k].left_base);
-    if (preds[k].diff)
-      fprintf(stderr, " against %lld",
-              counter_sum(text, preds[k].right) - preds[k].right_base);
-    fprintf(stderr, ")");
-    sep = ", ";
-  }
-  fprintf(stderr, "\n");
+  fprintf(line, "testutil waitcount: waiting for %s:", w->file);
+  for (k = 0; k < w->npreds; k++) fprintf(line, " %s", w->preds[k]);
+  fprintf(line, "\n");
 }
 
 /* waitcount FILE PRED... [-- PID...]: the "--" ends the predicates (none has
@@ -387,9 +431,9 @@ int cmd_waitcount(char *const args[], int count) {
       break;
     }
     if (!said) {
-      fprintf(stderr, "testutil waitcount: waiting for %s:", args[0]);
-      for (k = 1; k < end; k++) fprintf(stderr, " %s", args[k]);
-      fprintf(stderr, "\n");
+      struct waiting w = {args[0], args + 1, end - 1};
+
+      say_line(fill_waiting, &w);
       said = 1;
     }
     for (k = 0; k <= npids; k++) fds[k].revents = 0;
