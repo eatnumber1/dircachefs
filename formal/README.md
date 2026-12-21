@@ -1733,8 +1733,14 @@ Only steps the model *lacks* are cuts, and each test lists what its traces
 may end at: a guest suite each of its cuts, exactly, in
 `test/qemu/trace_cuts.txt` (`cut_list` of `tla_trace_test`, a list that
 only shrinks: a new cut fails the run, and so does a listed one the run no
-longer reaches), another test the categories (`allow_cuts`): any other cut
-fails it. A step the model *forbids* is never a cut: it is written as a
+longer reaches; each keyed on its category, its detail and the path where
+its trace began, not on the event it falls at, whose count differs by a
+few from one QEMU run to the next until the UML path of row F4018 makes it
+exact), another test the categories (`allow_cuts`): any other cut fails
+it. A guest suite also has a floor of valid traces of each kind
+(`test/qemu/trace_floors.txt`, `floor_list`), so that a guest that stops
+writing a kind fails. A step the model *forbids* is never a cut: it is
+written as a
 line for the model to reject (a syscall before phase 1, a phase 1 before
 the resolve, a second phase 1, a step of the wrong kind of request), or,
 where no line can stand for it, as an `unexplained` line (a resolve,
@@ -1855,6 +1861,15 @@ but the trace does not follow one yet).
   `trace_lifecycle_test` is manual: in 4 runs of 5 a late close at a start
   after a clean stop clears the clean-shutdown flag before `Recovered`,
   which `T_Recover` does not take (row F3022).
+- The guests' negative controls: each
+  `//test/qemu:trace_daemon_fault_<fault>_test` runs
+  `guest/trace_fault_driver_test.cc` on the traced daemon built with one
+  link-time fault (`//dcfs`'s `TRACE_DAEMON_WRAPS`), and passes only if
+  validation rejects the trace of the kind it breaks: `forget_one_more`
+  (a FORGET takes a lookup more) a nodeid's at its `forget`,
+  `recheck_blind` (the immutable flag hidden from the re-check of a
+  writable open) a file's at that `open`, `generation_moves` (a lookup
+  gives its row a new generation) an identity's at its next `reply`.
 - Test first: fault builds. Each `//dcfs:trace_fault_<fault>_test` runs one
   scenario of the harness in a build with a fault (a link-time `--wrap`
   fake in `dcfs/testonly/`, listed in `dcfs/BUILD.bazel`'s
@@ -3665,7 +3680,10 @@ audit). A guest boot's daemon processes each make their own recorder
 (`TraceRecorder::Recording::kDaemonProcess`): at each start every nodeid
 with a row is carried, so that the traces a killed process began go on
 with its crash, and the splitter drops the lines of a nodeid no process
-began.
+began. Each process stamps its lines with its run number (`"run"`, one more
+than the last process's of that database, kept in the guest's /tmp), and a
+second begin of a trace within one run fails the run: the recorder begins
+each trace once per process.
 
 ## The identity model
 
@@ -4225,7 +4243,11 @@ F2004), but none of them is `handles_test` or `nfs_test`, so the real
 kernel's `LOOKUP(".")` reconnections and its NFS handles are still checked
 only by those, not against the model; no traced run has
 a power loss, a wipe or a recycling the handle does not show (the harness
-fakes one by changing the row's recorded generation).
+fakes one by changing the row's recorded generation). And `IdentTrace.tla`'s
+run steps (`T_IdRun`: `destroy`, `crash`, `restart`, `start`) take the row
+and its birth time flag from the line (`Step`), where `LifetimeTrace.tla`'s
+compare what the line carries with the model's state: a row lost, or a
+birth time forgotten, across a start is not checked by the identity trace.
 
 ## The durability model
 
