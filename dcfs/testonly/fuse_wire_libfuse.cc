@@ -163,15 +163,16 @@ absl::StatusOr<struct fuse_session *> Session(
   return se;
 }
 
-// dcfs's own ops (MakeFuseOps), so that libfuse's INIT defaults follow
-// from the ops dcfs fills (READDIRPLUS_AUTO for both readdirs, a lock flag
-// for a lock op), with what the capture needs in their place: INIT through
-// DirCacheFS's choices, GETATTR and COPY_FILE_RANGE replying the case, and
-// no DESTROY (the session's userdata is no DirCacheFS).
+// The ops libfuse keeps once dcfs dispatches every other request itself
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5d): INIT,
+// through DirCacheFS's choices, and no DESTROY here (the session's userdata
+// is no DirCacheFS). libfuse's INIT defaults that follow from filled ops
+// (READDIRPLUS_AUTO for both readdirs, a lock flag for a lock op) then
+// come from no op; GETATTR and COPY_FILE_RANGE, which reply the case, fill
+// none that do.
 struct fuse_lowlevel_ops ReplyOps() {
-  struct fuse_lowlevel_ops ops = MakeFuseOps();
+  struct fuse_lowlevel_ops ops = {};
   ops.init = InitAsDirCacheFsDoes;
-  ops.destroy = nullptr;
   ops.getattr = ReplyGetattr;
   ops.copy_file_range = ReplyCopy;
   return ops;

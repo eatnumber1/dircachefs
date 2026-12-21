@@ -37,6 +37,14 @@ absl::StatusOr<bool> RequestCapabilities(struct fuse_conn_info &conn,
   // these is a no-op rather than a hard failure on an older kernel.
   fuse_set_feature_flag(&conn, FUSE_CAP_EXPORT_SUPPORT);
   fuse_set_feature_flag(&conn, FUSE_CAP_READDIRPLUS);
+  // The kernel then picks READDIR or READDIRPLUS per listing
+  // (fs/fuse/readdir.c:fuse_use_readdirplus, Linux v7.3-rc7). libfuse 3.18.2
+  // turns it on by default only when its ops table fills readdir and
+  // readdirplus (lib/fuse_lowlevel.c:_do_init's LL_SET_DEFAULT); dcfs asks
+  // for it here, not through the ops it fills, which shrink to INIT and
+  // DESTROY once dcfs dispatches the rest itself (F440, slice d). The INIT
+  // goldens (fuse_wire_differential_test, with that table) pin the reply.
+  fuse_set_feature_flag(&conn, FUSE_CAP_READDIRPLUS_AUTO);
   fuse_set_feature_flag(&conn, FUSE_CAP_CACHE_SYMLINKS);
   // fuse_set_feature_flag() only sets want_ext (and returns true) when the
   // kernel's capable_ext -- from the FUSE_INIT request -- has the flag: the
