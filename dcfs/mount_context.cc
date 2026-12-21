@@ -68,9 +68,18 @@ absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
       ContextChoice{.option = std::move(option), .state = state});
 }
 
-absl::Status ExplainContextFailure(const absl::Status &mount_failure,
-                                   const std::optional<ContextChoice> &) {
-  return mount_failure;
+absl::Status ExplainContextFailure(
+    const absl::Status &mount_failure,
+    const std::optional<ContextChoice> &context) {
+  if (!context.has_value()) return mount_failure;
+  absl::StatusBuilder explained(mount_failure);
+  explained << "(the mount was made with dcfs.context, which the kernel "
+               "refused)";
+  if (context->state == SelinuxState::kUnknown) {
+    explained << " (SELinux could not be confirmed active: "
+                 "/sys/kernel/security/lsm was not readable)";
+  }
+  return explained;
 }
 
 }  // namespace dcfs
