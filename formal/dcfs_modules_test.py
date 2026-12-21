@@ -12,6 +12,9 @@ Checks that:
    whole ten-module chain rather than a single `dcfs.tla` or a
    partial subset. The validator stages the files that trace.bzl names (the
    same chain), so it holds no list of its own.
+4. Every _tlc_test lists, in `srcs`, each module its spec EXTENDS or
+   INSTANCEs, through the whole closure, so that Bazel's rdeps of a changed
+   module finds every test to rerun (the history gate's formal stage).
 """
 
 import ast
@@ -515,6 +518,86 @@ def check_trace_bzl(trace_bzl_text):
     return problems
 
 
+INSTANCE_RE = re.compile(r"\bINSTANCE\s+([A-Za-z0-9_]+)")
+
+
+EXTENDS_LIST_RE = re.compile(
+    r"\bEXTENDS\s+([A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*)"
+)
+
+
+def module_dependencies(text):
+    """The modules `text` EXTENDS or INSTANCEs, in order, outside comments. An
+    EXTENDS list may go on across lines: after a comma, before one, or from
+    a line of its own."""
+    stripped = strip_tla(text)
+    names = []
+    for match in EXTENDS_LIST_RE.finditer(stripped):
+        names += [n.strip() for n in match.group(1).split(",")]
+    names += INSTANCE_RE.findall(stripped)
+    return [n for n in names if n]
+
+
+def module_of(label):
+    """The module a label of a .tla file names: //formal:known_bugs/x.tla is
+    `x`."""
+    return os.path.basename(label.rpartition(":")[2])[: -len(".tla")]
+
+
+def check_tlc_closure(query_xml, modules):
+    """Every _tlc_test lists, as `spec` or in `srcs`, every module of the tree
+    that its spec reaches through EXTENDS and INSTANCE (the standard modules
+    are not in `modules`). The history gate reruns the tests Bazel's rdeps of
+    a changed module finds, so a module left out is a test that would not
+    rerun. `modules` maps a module name to its text."""
+    problems = []
+    for rule in ET.fromstring(query_xml).findall("rule"):
+        if rule.get("class") != "_tlc_test":
+            continue
+        listed = set()
+        for el in rule.findall("label"):
+            listed.add(el.get("value"))
+        for lst in rule.findall("list"):
+            if lst.get("name") == "srcs":
+                listed.update(el.get("value") for el in lst.findall("label"))
+        have = {
+            module_of(v)
+            for v in listed
+            if v.endswith(".tla")
+        }
+        spec = next(
+            (
+                module_of(el.get("value"))
+                for el in rule.findall("label")
+                if el.get("name") == "spec"
+            ),
+            None,
+        )
+        if spec is None or spec not in modules:
+            problems.append(
+                f"{rule.get('name')}: its spec {spec!r} is not a module of "
+                "the tree, so its modules cannot be checked; fix: name a "
+                ".tla file of formal/ as the spec"
+            )
+            continue
+        seen = set()
+        todo = [spec] if spec else []
+        while todo:
+            name = todo.pop()
+            for dep in module_dependencies(modules.get(name, "")):
+                if dep in modules and dep not in seen:
+                    seen.add(dep)
+                    todo.append(dep)
+        missing = sorted(seen - have)
+        if missing:
+            problems.append(
+                f"{rule.get('name')}: srcs lacks {missing}, which its spec "
+                "EXTENDS or INSTANCEs; fix: list them in srcs, so that a "
+                "change to one reruns this test"
+            )
+    return problems
+
+
 def read_text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -539,6 +622,88 @@ class RealChainTest(unittest.TestCase):
             + check_trace_bzl(read_text(ARGS["trace_bzl"]))
         )
         self.assertEqual(problems, [])
+
+
+class TlcClosureTest(unittest.TestCase):
+    """A model's targets list every module it needs, so that Bazel's rdeps of
+    a module is exactly the tests to rerun (tools/history_gate_main.cc, the
+    formal stage)."""
+
+    MODULES = {
+        "Top": "---- MODULE Top ----\nEXTENDS Mid, TLC\n====\n",
+        "Mid": "---- MODULE Mid ----\nEXTENDS Base\n====\n",
+        "Base": "---- MODULE Base ----\nEXTENDS Naturals\n====\n",
+        "Side": "---- MODULE Side ----\nI == INSTANCE Base\n====\n",
+        "Uses": "---- MODULE Uses ----\nEXTENDS Side\n====\n",
+        "Wide": "---- MODULE Wide ----\nEXTENDS Mid,\n    Base2, TLC\n====\n",
+        "Base2": "---- MODULE Base2 ----\nEXTENDS Naturals\n====\n",
+        "Alone": "---- MODULE Alone ----\nEXTENDS\n    Mid, Base2\n====\n",
+        "Lead": "---- MODULE Lead ----\nEXTENDS Mid\n  , Base2\n====\n",
+    }
+
+    @staticmethod
+    def xml(spec, srcs, name="//formal:x_test"):
+        labels = "".join(f'<label value="//formal:{s}.tla"/>' for s in srcs)
+        return (
+            f'<query><rule class="_tlc_test" name="{name}">'
+            f'<label name="spec" value="//formal:{spec}.tla"/>'
+            f'<list name="srcs">{labels}</list></rule></query>'
+        )
+
+    def test_a_target_with_its_whole_closure_passes(self):
+        xml = self.xml("Top", ["Mid", "Base"])
+        self.assertEqual(check_tlc_closure(xml, self.MODULES), [])
+
+    def test_a_module_missing_from_srcs_fails_naming_it(self):
+        problems = check_tlc_closure(self.xml("Top", ["Mid"]), self.MODULES)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("//formal:x_test", problems[0])
+        self.assertIn("Base", problems[0])
+        self.assertIn("srcs", problems[0])
+
+    def test_an_instanced_module_is_part_of_the_closure(self):
+        problems = check_tlc_closure(self.xml("Uses", ["Side"]), self.MODULES)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Base", problems[0])
+
+    def test_an_extends_list_that_goes_on_a_line_is_read_whole(self):
+        problems = check_tlc_closure(
+            self.xml("Wide", ["Mid", "Base"]), self.MODULES
+        )
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Base2", problems[0])
+
+    def test_extends_alone_on_its_line_and_a_leading_comma_are_read(self):
+        for spec in ("Alone", "Lead"):
+            problems = check_tlc_closure(
+                self.xml(spec, ["Mid", "Base"]), self.MODULES
+            )
+            self.assertEqual(len(problems), 1, (spec, problems))
+            self.assertIn("Base2", problems[0])
+
+    def test_a_target_with_no_spec_or_an_unknown_one_fails(self):
+        no_spec = (
+            '<query><rule class="_tlc_test" name="//formal:x_test">'
+            "</rule></query>"
+        )
+        self.assertEqual(len(check_tlc_closure(no_spec, self.MODULES)), 1)
+        unknown = self.xml("Nowhere", [])
+        problems = check_tlc_closure(unknown, self.MODULES)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Nowhere", problems[0])
+
+    def test_the_real_targets_pass(self):
+        modules = {}
+        for path in ARGS["files"].split():
+            if path.endswith(".tla"):
+                name = os.path.basename(path)[: -len(".tla")]
+                self.assertNotIn(name, modules, path)
+                modules[name] = read_text(path)
+        query = read_text(ARGS["query"])
+        self.assertGreater(
+            query.count('class="_tlc_test"'), 0, "no target was checked"
+        )
+        self.assertEqual(check_tlc_closure(query, modules), [])
 
 
 class UnitChecksTest(unittest.TestCase):

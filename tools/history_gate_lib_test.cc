@@ -759,5 +759,89 @@ TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {
             "  //a:t7\n  //a:t8\n  //a:t9\n  //a:t10\n  //a:t11");
 }
 
+// The calls of MODULE.bazel that fetch the model checker: found by their
+// `name`, whole, without comments, whichever line of one changes.
+TEST(NamedCalls, AreTheCallsThatNameOneOfTheNames) {
+  constexpr std::string_view kText =
+      "module(name = \"x\")\n\n# the jar\nhttp_file(\n    name = \"jar\",\n"
+      "# inside\n    sha256 = \"1\",\n)\n\nhttp_file(\n    name = \"other\",\n"
+      ")\nuse_repo(x, \"jar\")\nhttp_file(\n    name = \"jar2\",\n)\n";
+  EXPECT_THAT(NamedCalls(kText, {"jar", "jar2"}),
+              ::testing::ElementsAre(
+                  "http_file(\n    name = \"jar\",\n    sha256 = \"1\",\n)\n",
+                  "http_file(\n    name = \"jar2\",\n)\n"));
+  EXPECT_THAT(NamedCalls(kText, {"missing"}), ::testing::IsEmpty());
+  EXPECT_THAT(NamedCalls("", {"jar"}), ::testing::IsEmpty());
+}
+
+// A call is named by either quote and any spacing; a comment, indented or
+// not, belongs to no call's text.
+TEST(NamedCalls, ReadEitherQuoteAnySpacingAndIndentedComments) {
+  EXPECT_THAT(NamedCalls("a(\n    name='jar',\n)\n", {"jar"}),
+              ::testing::SizeIs(1));
+  EXPECT_THAT(NamedCalls("a(\n  name   =   \"jar\",\n)\n", {"jar"}),
+              ::testing::SizeIs(1));
+  EXPECT_THAT(NamedCalls("a(name = \"jar\")\n", {"jar"}), ::testing::SizeIs(1));
+  EXPECT_THAT(NamedCalls("a(\n    rename = \"jar\",\n)\n", {"jar"}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(NamedCalls("a(\n    name = \"jar2\",\n)\n", {"jar"}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(NamedCalls("a(\n    name = \"jar\n)\n", {"jar"}),
+              ::testing::IsEmpty());
+  // A `name` that is no keyword argument of the call, or is another value,
+  // does not hide the one that is; one at the very start of the text counts.
+  EXPECT_THAT(NamedCalls("a(\n    name,\n    name = 5,\n    name =\n"
+                         "    name = \"jar\",\n)\n",
+                         {"jar"}),
+              ::testing::SizeIs(1));
+  EXPECT_THAT(NamedCalls("name = \"jar\"\n", {"jar"}), ::testing::SizeIs(1));
+  EXPECT_THAT(NamedCalls("a(name = \"jar')\n", {"jar"}), ::testing::IsEmpty());
+  EXPECT_THAT(NamedCalls("a(name = ", {"jar"}), ::testing::IsEmpty());
+  EXPECT_THAT(NamedCalls("a(name = \"jar", {"jar"}), ::testing::IsEmpty());
+  EXPECT_EQ(NamedCalls("a(\n    # note\n    name = \"jar\",\n)\n", {"jar"}),
+            NamedCalls("a(\n    name = \"jar\",\n)\n", {"jar"}));
+}
+
+// A call ends where its parentheses close, not at a line that starts in
+// column 0 or with a tab: a hash there is still the call's, and a bracket in
+// a string or a comment moves nothing.
+TEST(NamedCalls, ACallEndsWhereItsParenthesesClose) {
+  std::vector<std::string> calls = NamedCalls(
+      "http_file(\n    name = \"jar\",\nsha256 = \"1\",\n\tdir = 2,\n"
+      "    urls = [\"a)b\"],  # (\n)\nother(\n    name = \"x\",\n)\n",
+      {"jar", "x"});
+  ASSERT_THAT(calls, ::testing::SizeIs(2));
+  EXPECT_THAT(calls[0], HasSubstr("sha256 = \"1\""));
+  EXPECT_THAT(calls[0], HasSubstr("\tdir = 2"));
+  EXPECT_THAT(calls[0], HasSubstr("urls = [\"a)b\"]"));
+  EXPECT_THAT(calls[1], ::testing::StartsWith("other("));
+}
+
+// kCheckerPins is tied to the tree's MODULE.bazel: one call per pin, so a
+// rename that the gate cannot read is a failing test here.
+TEST(NamedCalls, TheRealModuleBazelHasOneCallPerPin) {
+  absl::StatusOr<std::string> text =
+      ReadFileToString(RequiredVariable("MODULE_BAZEL"));
+  ASSERT_TRUE(text.ok()) << text.status();
+  for (std::string_view pin : kCheckerPins) {
+    EXPECT_THAT(NamedCalls(*text, {pin}), ::testing::SizeIs(1)) << pin;
+  }
+}
+
+// What Bazel says of a file a rule names that is not in the tree.
+TEST(MissingInputs, AreTheFilesBazelSaysAreNotThere) {
+  EXPECT_THAT(
+      MissingInputs("ERROR: /w/formal/BUILD.bazel:1:8: missing input file "
+                    "'//formal:m.tla'\nERROR: missing input file "
+                    "'//formal:n.cfg'\n"
+                    "ERROR: missing input file '//formal:m.tla'\n"),
+      ::testing::ElementsAre("//formal:m.tla", "//formal:n.cfg"));
+  // Another error naming a target is not a missing file.
+  EXPECT_THAT(MissingInputs("ERROR: x: no such target '//formal:n.cfg': "
+                            "target 'n.cfg' not declared\n"),
+              ::testing::IsEmpty());
+  EXPECT_THAT(MissingInputs("ERROR: something else\n"), ::testing::IsEmpty());
+}
+
 }  // namespace
 }  // namespace dcfs

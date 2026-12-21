@@ -57,6 +57,26 @@ std::vector<std::string> FirstErrors(std::string_view output, size_t limit);
 // `//tools/a:b/c.cc`; the root package is "").
 std::string SourceLabel(std::string_view package, std::string_view path);
 
+// The repository rules of MODULE.bazel that fetch the model checker's jar and
+// its community modules, by their `name`. A change to either call, on any line
+// of it, is a change to the checker (the formal stage).
+inline constexpr std::array<std::string_view, 2> kCheckerPins = {
+    "tla2tools", "tla_community_modules"};
+
+// The files that Bazel's `output` says a rule names and the tree does not have
+// (`missing input file '//p:f'`), each once, in the
+// order of their first line.
+std::vector<std::string> MissingInputs(std::string_view output);
+
+// The top-level calls of `text`, a MODULE.bazel, that name one of `names` as
+// their `name = "..."` (either quote, any spacing), each as its lines without
+// comments and blank lines. A call runs from a line outside any parentheses
+// to the line that closes them (strings and comments do not count), whatever
+// its lines start with. A change to a call is a change to its text, whichever
+// line of it changed.
+std::vector<std::string> NamedCalls(std::string_view text,
+                                    const std::vector<std::string_view> &names);
+
 // The builds that the rows of `text`, a file of expected numbers
 // (`<build> | <step> | <metric> | <value>`, `#` comments), are for: each
 // once, in the order its first row appears.

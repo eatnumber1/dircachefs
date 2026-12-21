@@ -47,6 +47,12 @@
 //     coverage run, and only a range that changes such a file pays it. The
 //     check is BASE's (//tools/diff_coverage:check);
 
+//   - the manual formal model checks the range affects (FormalModels): `bazel
+//     test` of the manual tests that depend on a .tla or .cfg under formal/
+//     the range changed (every manual one if a BUILD file or .bzl under
+//     formal/, a file of third_party/tlaplus/ or the pin of the TLC jar in
+//     MODULE.bazel changed); AFTER leaves out the manual ones. Right after
+//     the per-build stage, before AFTER; a failure refuses the range;
 //   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
 //     they need no build of the product, and one that fails refuses the
 //     range, with all their failures, before the whole tree runs;
@@ -220,6 +226,11 @@ constexpr auto kPerBuilds =
                              {.name = "ubsan", .flag = "--config=ubsan"},
                              {.name = "msan", .flag = "--config=msan"},
                              {.name = "coverage", .flag = ""}});
+// The manual formal tests the formal stage leaves out by name, one row each
+// (`target | reason`): a test whose run takes so much of its timeout that a
+// verdict would depend on executor load, until its model is split or bounded.
+// A list that only shrinks; the stage refuses a row for a test that is none.
+constexpr char kUnboundedList[] = "tools/formal_stage_unbounded.txt";
 // The queries of the stage: every source file of expected numbers, and (per
 // file) the tests that name it directly (`uml_expect` puts it in the test's
 // data; a depth of 1, since the file is also under a guest tree's glob, whose
@@ -549,6 +560,8 @@ class Gate {
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
   bool DiffCoverageFiles(std::vector<std::string> *files);
+  absl::StatusOr<const std::set<std::string> *> PackageTargets(
+      const std::string &package) const;
   absl::StatusOr<std::string> DiffCoverageSkip(
       const std::string &file, const std::string &package,
       std::vector<std::string> *tests) const;
@@ -573,6 +586,19 @@ class Gate {
                        std::string_view no_verdict, std::string *output,
                        int *code);
   bool PerBuildTests();
+  bool FormalModels();
+  bool FormalQuery(std::string *expression);
+  bool ListManualFormal(const std::string &expression,
+                        std::vector<std::string> *tests);
+  bool UnboundedFormal(std::map<std::string, std::string> *rows,
+                       std::vector<std::string> *malformed);
+  bool CheckUnboundedFormal(const std::map<std::string, std::string> &unbounded,
+                            const std::vector<std::string> &malformed);
+  bool CheckerPinChanged(bool *changed);
+  bool CheckerCalls(const std::string &rev, std::vector<std::string> *calls);
+  bool RefuseFormal(int code, const std::string &output);
+  bool FormalLabels(const std::vector<std::string> &files,
+                    std::set<std::string> *labels);
   bool PerBuildSet(
       std::vector<std::pair<std::string, std::vector<std::string>>> *builds,
       std::map<std::string, std::vector<std::string>> *files);
@@ -1564,6 +1590,24 @@ bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
   return true;
 }
 
+// The labels of the targets of `package` at the checkout (those a source file
+// is named by included), asked once.
+absl::StatusOr<const std::set<std::string> *> Gate::PackageTargets(
+    const std::string &package) const {
+  auto known = targets_.find(package);
+  if (known == targets_.end()) {
+    ASSIGN_OR_RETURN(std::string listed,
+                     BazelOutput({"query", "--output=label",
+                                  absl::StrCat("//", package, ":*")}));
+    std::vector<std::string> names = NonBlankLines(listed);
+    known =
+        targets_
+            .emplace(package, std::set<std::string>(names.begin(), names.end()))
+            .first;
+  }
+  return &known->second;
+}
+
 // Why the gate leaves `file` to CI, empty if it judges it, with the tests of
 // CI's coverage run that depend on it in `tests`. CI's coverage job
 // (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage //...`
@@ -1581,18 +1625,8 @@ absl::StatusOr<std::string> Gate::DiffCoverageSkip(
   // Bazel fails a query of a source file that no target names (`no such
   // target ... however, a source file of this name exists`): such a file has no
   // test to ask about, and is told from the others by the package's targets.
-  auto known = targets_.find(package);
-  if (known == targets_.end()) {
-    ASSIGN_OR_RETURN(std::string listed,
-                     BazelOutput({"query", "--output=label",
-                                  absl::StrCat("//", package, ":*")}));
-    std::vector<std::string> names = NonBlankLines(listed);
-    known =
-        targets_
-            .emplace(package, std::set<std::string>(names.begin(), names.end()))
-            .first;
-  }
-  if (!known->second.contains(label)) return std::string(kNoTarget);
+  ASSIGN_OR_RETURN(const std::set<std::string> *known, PackageTargets(package));
+  if (!known->contains(label)) return std::string(kNoTarget);
   std::string depends =
       absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
   ASSIGN_OR_RETURN(std::string found,
@@ -2263,6 +2297,300 @@ bool Gate::PerBuildTests() {
   return true;
 }
 
+// The labels of those of `files` (model files under formal/, in any of its
+// packages) that a Bazel target names, put in `labels`: Bazel fails a query of
+// a file no target names. False once a failure ended the gate.
+bool Gate::FormalLabels(const std::vector<std::string> &files,
+                        std::set<std::string> *labels) {
+  for (const std::string &file : files) {
+    // Every package below formal/ has a BUILD file, so the package is found.
+    std::string package = PackageOf(file).value_or("formal");
+    absl::StatusOr<const std::set<std::string> *> known =
+        PackageTargets(package);
+    if (!known.ok()) {
+      if (SignalPending()) return Interrupted();
+      return Die(absl::StrCat(
+          "the targets of ", package, " cannot be listed at TIP (",
+          known.status().ToString(), "); fix: run the gate again"));
+    }
+    std::string label = dcfs::SourceLabel(package, file);
+    if ((*known)->contains(label)) labels->insert(label);
+  }
+  return true;
+}
+
+// The calls of MODULE.bazel at `rev` that fetch the model checker's jar and
+// its community modules, put in `calls`. False once a failure ended the gate.
+bool Gate::CheckerCalls(const std::string &rev,
+                        std::vector<std::string> *calls) {
+  GitResult text = Git({"show", absl::StrCat(rev, ":MODULE.bazel")});
+  if (text.code != 0) {
+    return Die(absl::StrCat("`git show ", Short(rev), ":MODULE.bazel` failed ",
+                            "(exit ", text.code, "); fix: run the gate again"));
+  }
+  *calls = dcfs::NamedCalls(
+      text.out, std::vector<std::string_view>(dcfs::kCheckerPins.begin(),
+                                              dcfs::kCheckerPins.end()));
+  return true;
+}
+
+// Whether the range changes a call of MODULE.bazel that fetches the model
+// checker (kCheckerPins), on any line of it (a hash alone is one): the call is
+// the unit, since a pin is whichever of its lines was edited. That changes
+// every model's verdict path. A rules_java bump changes the JVM of every TLC
+// run too, but it is outside the ruling (model files and the checker), so it
+// triggers nothing. False once a failure ended the gate.
+bool Gate::CheckerPinChanged(bool *changed) {
+  GitResult status = Git({"diff", "--name-status", "--no-renames", base_, tip_,
+                          "--", "MODULE.bazel"});
+  if (status.code != 0) {
+    return Die(absl::StrCat("`git diff MODULE.bazel` failed (exit ",
+                            status.code, "); fix: run the gate again"));
+  }
+  if (status.out.empty()) return true;
+  std::vector<std::string> before;
+  std::vector<std::string> after;
+  if ((!status.out.starts_with("A") && !CheckerCalls(base_, &before)) ||
+      (!status.out.starts_with("D") && !CheckerCalls(tip_, &after))) {
+    return false;
+  }
+  *changed = before != after;
+  return true;
+}
+
+// The query of the manual formal tests the range affects (the header), in
+// `expression`, or empty with a line said for why nothing runs: the manual
+// dependents, over //formal/..., of the .tla and .cfg under formal/ that
+// BASE..TIP changed that a Bazel target names; every manual formal test if a
+// BUILD file or .bzl under formal/, anything of third_party/tlaplus/ (the TLC
+// rule and checker) or the pin of the TLC jar changed (not the rdeps of the
+// targets such a file defines: Bazel gives a package's BUILD file as a
+// dependency of all of them, the same set). False once a failure ended the
+// gate.
+bool Gate::FormalQuery(std::string *expression) {
+  GitResult names = Git({"-c", "core.quotePath=false", "diff", "--name-only",
+                         "--no-renames", "--diff-filter=AMD", base_, tip_, "--",
+                         "formal/", "third_party/tlaplus/"});
+  if (names.code != 0) {
+    return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
+                            Short(tip_), " -- formal/` failed (exit ",
+                            names.code, "); fix: run the gate again"));
+  }
+  bool every = false;
+  std::vector<std::string> models;
+  for (const std::string &file : SplitLines(names.out)) {
+    bool formal = file.starts_with("formal/");
+    if (!formal || file.ends_with("/BUILD.bazel") || file.ends_with("/BUILD") ||
+        file.ends_with(".bzl")) {
+      every = true;
+    } else if (file.ends_with(".tla") || file.ends_with(".cfg")) {
+      models.push_back(file);
+    }
+  }
+  if (!every && !CheckerPinChanged(&every)) return false;
+  if (every) {
+    *expression = "attr(tags, 'manual', kind(\".*_test rule\", //formal/...))";
+    return true;
+  }
+  if (models.empty()) {
+    Say("history gate: formal models: ran nothing: no model file of formal/ "
+        "(.tla, .cfg, BUILD.bazel, .bzl), file of third_party/tlaplus/ or pin "
+        "of the model checker changed");
+    return true;
+  }
+  std::set<std::string> labels;
+  if (!FormalLabels(models, &labels)) return false;
+  if (labels.empty()) {
+    Say("history gate: formal models: ran nothing: no changed model file is "
+        "named by a Bazel target");
+    return true;
+  }
+  *expression = absl::StrCat(
+      "attr(tags, 'manual', kind(\".*_test rule\", rdeps(//formal/..., set(",
+      absl::StrJoin(labels, " "), "))))");
+  return true;
+}
+
+// A run of the manual formal `tests` that did not pass (`code`, `output`): the
+// tests that failed are a refusal, any other exit no verdict. False once the
+// gate ended.
+bool Gate::RefuseFormal(int code, const std::string &output) {
+  if (!NoKey(output)) return false;
+  std::vector<std::string> missing = dcfs::MissingInputs(output);
+  if (code == kBazelBuildFailed && !missing.empty()) {
+    refusals_.push_back(absl::StrCat(
+        "a manual formal test cannot be built at ", Short(tip_), ": ",
+        absl::StrJoin(missing, ", "),
+        " is named by a rule but is not in the tree; fix: remove it from the "
+        "rule, or restore the file"));
+    FlushRefusals();
+    return false;
+  }
+  if (code != kBazelTestsFailed) {
+    return Die(absl::StrCat("the manual formal tests gave no verdict at ",
+                            Short(tip_), " (", ExitReason(code, output), ")"));
+  }
+  std::vector<std::string> failed = dcfs::FailedTargets(output);
+  if (failed.empty()) failed.emplace_back("a manual formal test");
+  for (const std::string &target : failed) ShowFailureLog(target, output);
+  std::string link = dcfs::InvocationLink(output);
+  refusals_.push_back(absl::StrCat(
+      "manual formal model checks fail at ", Short(tip_), ": ",
+      absl::StrJoin(failed, ", "),
+      link.empty() ? "" : absl::StrCat(" (", link, ")"),
+      "; fix: run `bazel test ", absl::StrJoin(failed, " "),
+      "` and fix the change or the model; if it fails on main too, that is a "
+      "red test on main, and is fixed first (AGENTS.md)"));
+  FlushRefusals();
+  return false;
+}
+
+// The manual formal tests Bazel lists for `expression`, put in `tests`. False
+// once a failure ended the gate.
+bool Gate::ListManualFormal(const std::string &expression,
+                            std::vector<std::string> *tests) {
+  absl::StatusOr<std::string> listed =
+      BazelOutput({"query", "--output=label", expression});
+  if (!listed.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(absl::StrCat("the manual formal tests cannot be listed at TIP (",
+                            listed.status().ToString(),
+                            "); fix: run the gate again"));
+  }
+  *tests = NonBlankLines(*listed);
+  return true;
+}
+
+// The rows of the list of manual formal tests the stage leaves out
+// (kUnboundedList: `target | reason`), at the checkout, by target; the lines
+// that are no row (no bar, or no reason) in `malformed`. A tree with no such
+// file leaves none out; one that cannot be read is no verdict. False once a
+// failure ended the gate.
+bool Gate::UnboundedFormal(std::map<std::string, std::string> *rows,
+                           std::vector<std::string> *malformed) {
+  absl::StatusOr<std::string> text = ReadFile(kUnboundedList);
+  if (absl::IsNotFound(text.status())) return true;
+  if (!text.ok()) {
+    return Die(absl::StrCat("cannot read ", kUnboundedList, " at TIP (",
+                            text.status().ToString(),
+                            "); fix: run the gate again"));
+  }
+  for (const std::string &raw : SplitLines(*text)) {
+    std::string line = Trimmed(raw);
+    if (line.empty() || line.starts_with('#')) continue;
+    std::pair<std::string_view, std::string_view> row =
+        absl::StrSplit(line, absl::MaxSplits('|', 1));
+    std::string target = Trimmed(row.first);
+    std::string reason = Trimmed(row.second);
+    if (reason.empty() || target.empty()) {
+      malformed->push_back(line);
+    } else {
+      (*rows)[target] = reason;
+    }
+  }
+  return true;
+}
+
+// Refuses the lines of the list that are no row (`malformed`) and the rows of
+// `unbounded` that name no manual formal test (the list would rot otherwise).
+// False once a failure or a refusal ended the gate.
+bool Gate::CheckUnboundedFormal(
+    const std::map<std::string, std::string> &unbounded,
+    const std::vector<std::string> &malformed) {
+  for (const std::string &line : malformed) {
+    refusals_.push_back(absl::StrCat(
+        kUnboundedList, " has the row `", line,
+        "`, which is not `target | reason`; fix: write the target, a bar and "
+        "the reason"));
+  }
+  std::vector<std::string> manual;
+  if (!unbounded.empty() &&
+      !ListManualFormal(
+          "attr(tags, 'manual', kind(\".*_test rule\", //formal/...))",
+          &manual)) {
+    return false;
+  }
+  for (const auto &[target, reason] : unbounded) {
+    if (absl::c_linear_search(manual, target)) continue;
+    refusals_.push_back(absl::StrCat(
+        kUnboundedList, " names ", target,
+        ", which is no manual formal test; fix: delete its row (the test was "
+        "split, bounded or removed)"));
+  }
+  if (refusals_.empty()) return true;
+  FlushRefusals();
+  return false;
+}
+
+// Takes the tests of `unbounded` out of `tests`, returning a line for each
+// (a test of the list that no changed model reaches is not in `tests` and is
+// not said).
+std::vector<std::string> LeaveOutFormal(
+    const std::map<std::string, std::string> &unbounded,
+    std::vector<std::string> *tests) {
+  std::vector<std::string> said;
+  std::erase_if(*tests, [&](const std::string &test) {
+    auto row = unbounded.find(test);
+    if (row == unbounded.end()) return false;
+    said.push_back(absl::StrCat("history gate: formal models: left out: ", test,
+                                " (", row->second, ")"));
+    return true;
+  });
+  return said;
+}
+
+// The manual formal model checks the range affects (the header): the manual
+// tests FormalQuery finds, less those of kUnboundedList, run once. AFTER runs
+// the tests not tagged manual. A failed test is a refusal; CI's modes run none
+// of it, as they run no AFTER.
+bool Gate::FormalModels() {
+  if (!mode_.empty()) {
+    Say("history gate: formal models: not run in CI's modes");
+    return true;
+  }
+  std::int64_t started = Monotonic();
+  std::map<std::string, std::string> unbounded;
+  std::vector<std::string> malformed;
+  if (!UnboundedFormal(&unbounded, &malformed) ||
+      ((!unbounded.empty() || !malformed.empty()) &&
+       !CheckUnboundedFormal(unbounded, malformed))) {
+    return false;
+  }
+  std::string expression;
+  if (!FormalQuery(&expression)) return false;
+  if (expression.empty()) return true;
+  std::vector<std::string> tests;
+  if (!ListManualFormal(expression, &tests)) return false;
+  if (tests.empty()) {
+    Say("history gate: formal models: ran nothing: no manual test depends on a "
+        "changed model file; AFTER runs the others");
+    return true;
+  }
+  for (const std::string &line : LeaveOutFormal(unbounded, &tests)) Say(line);
+  if (tests.empty()) {
+    Say("history gate: formal models: ran nothing: every dependent is left "
+        "out");
+    return true;
+  }
+  // The outputs of a remote run stay on BuildBuddy, as the host tests' do.
+  std::vector<std::string> flags;
+  if (!local_) flags.emplace_back("--remote_download_outputs=minimal");
+  std::string output;
+  int code = 0;
+  if (!RunBazelWatched(BazelTestArguments("formal", true, tests, flags),
+                       absl::StrCat("the manual formal tests gave no verdict "
+                                    "at ",
+                                    Short(tip_)),
+                       &output, &code)) {
+    return false;
+  }
+  StageTime("formal models", Monotonic() - started);
+  if (code != 0) return RefuseFormal(code, output);
+  Say(absl::StrCat("history gate: formal models: passed: ",
+                   absl::StrJoin(tests, ", ")));
+  return true;
+}
+
 // The analysis of the tree under coverage (the header): `bazel coverage
 // --nobuild` of the tree's tests with CI's flags, on every range: no list of
 // the files that can change the analysis is complete (a patch of a repository,
@@ -2310,7 +2638,8 @@ bool Gate::CoverageAnalysis() {
 }
 
 // The stages that run tests, after the range checks: the analysis of the tree
-// under coverage, diff coverage, the per-build tests and AFTER. A refusal of
+// under coverage, diff coverage, the per-build tests, the formal models and
+// AFTER. A refusal of
 // diff coverage ends the run before the tests.
 bool Gate::TestStages() {
   // Every stage after this one reads the tree at TIP, and none leaves another
@@ -2321,7 +2650,7 @@ bool Gate::TestStages() {
     FlushRefusals();
     return false;
   }
-  return PerBuildTests() && After();
+  return PerBuildTests() && FormalModels() && After();
 }
 
 // The tests of the events in `text` (a file that could not be read is its

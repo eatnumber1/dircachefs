@@ -1284,8 +1284,10 @@ cc_test(
         "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
         "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
         "testdata/run_set/bazel_9_2_0_test_filters.jsonl",
+        "//:MODULE.bazel",
     ],
     env = {
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
         "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",
         "RUN_SET_FILTER_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_test_filters.jsonl)",

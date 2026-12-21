@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/history_gate.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -172,6 +173,98 @@ std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {
 std::string SourceLabel(std::string_view package, std::string_view path) {
   if (!package.empty()) path.remove_prefix(package.size() + 1);
   return absl::StrCat("//", package, ":", path);
+}
+
+namespace {
+
+// Whether `text` holds `name = "NAME"`, in either quote and with any spacing
+// around the `=`, as a keyword argument (not the tail of a longer word).
+bool NamesCall(std::string_view text, std::string_view name) {
+  constexpr std::string_view kKeyword = "name";
+  for (size_t at = text.find(kKeyword); at != std::string_view::npos;
+       at = text.find(kKeyword, at + 1)) {
+    if (at > 0 &&
+        (absl::ascii_isalnum(static_cast<unsigned char>(text[at - 1])) ||
+         text[at - 1] == '_')) {
+      continue;
+    }
+    std::string_view rest =
+        absl::StripLeadingAsciiWhitespace(text.substr(at + kKeyword.size()));
+    if (!absl::ConsumePrefix(&rest, "=")) continue;
+    rest = absl::StripLeadingAsciiWhitespace(rest);
+    if (rest.empty() || (rest.front() != '"' && rest.front() != '\'')) continue;
+    char quote = rest.front();
+    rest.remove_prefix(1);
+    if (absl::ConsumePrefix(&rest, name) &&
+        absl::ConsumePrefix(&rest, std::string_view(&quote, 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+namespace {
+
+// How much `line` opens the parentheses and brackets of a call: its `(` and
+// `[` less its `)` and `]`, outside strings and comments.
+int Nesting(std::string_view line) {
+  int depth = 0;
+  char quote = 0;
+  for (char c : line) {
+    if (quote != 0) {
+      if (c == quote) quote = 0;
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+    } else if (c == '#') {
+      break;
+    } else if (c == '(' || c == '[') {
+      ++depth;
+    } else if (c == ')' || c == ']') {
+      --depth;
+    }
+  }
+  return depth;
+}
+
+}  // namespace
+
+std::vector<std::string> NamedCalls(
+    std::string_view text, const std::vector<std::string_view> &names) {
+  std::vector<std::string> calls;
+  std::string current;
+  int depth = 0;
+  auto finish = [&] {
+    if (absl::c_any_of(names, [&](std::string_view name) {
+          return NamesCall(current, name);
+        })) {
+      calls.push_back(current);
+    }
+    current.clear();
+  };
+  for (std::string_view line : Lines(text)) {
+    std::string_view code = absl::StripLeadingAsciiWhitespace(line);
+    if (code.empty() || code.front() == '#') continue;
+    if (depth <= 0) finish();
+    absl::StrAppend(&current, line, "\n");
+    depth = std::max(0, depth + Nesting(line));
+  }
+  finish();
+  return calls;
+}
+
+std::vector<std::string> MissingInputs(std::string_view output) {
+  constexpr std::string_view kMarker = "missing input file '";
+  std::vector<std::string> files;
+  for (std::string_view line : Lines(output)) {
+    size_t at = line.find(kMarker);
+    if (at == std::string_view::npos) continue;
+    std::string_view label = line.substr(at + kMarker.size());
+    label = label.substr(0, label.find('\''));
+    if (!absl::c_linear_search(files, label)) files.emplace_back(label);
+  }
+  return files;
 }
 
 std::vector<std::string> ExpectedBuilds(std::string_view text) {
