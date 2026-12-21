@@ -1467,7 +1467,9 @@ test and names the first event it cannot explain.
 bazel test //dcfs:dir_cache_fs_trace_test     # the forged-request harness (~3 min)
 bazel test $(bazel query 'filter("trace_fault_", //dcfs:all)')  # the faults
 bazel test //test/qemu:trace_crash_test //test/qemu:trace_power_test \
-           //test/qemu:trace_rename_test //test/qemu:trace_create_test
+           //test/qemu:trace_rename_test //test/qemu:trace_create_test \
+           //test/qemu:trace_write_test //test/qemu:trace_setattr_test \
+           //test/qemu:trace_removed_test
 ```
 
 The pieces:
@@ -1505,8 +1507,10 @@ trace, and each trace is checked on its own. A line of the serial log is
 DCFS-TRACE <trace> <dir> {"i":7,"c":"LookupDecided","ev":"lookup","p":"p1","req":{"k":"unlink","n":"a","m":""},"n":"a","out":"found","key":"k:15.1791271592.42903629","db":{...}}
 ```
 
-`<trace>` names the run (a harness test, or `e2e` for a guest boot: every
-daemon process of the boot appends to one trace), `<dir>` the directory's
+`<trace>` names the run (a harness test, or for a guest boot `e2e` and the
+cache database's file name without `.db`, `e2e.dcfs`: every daemon process
+of the boot that uses the database appends to one trace), `<dir>` the
+directory's
 inode id. `ev` is the event in the model's terms, `p` the request slot,
 `req` the request's kind and names on its first line, `c` the C++ call it
 came from (for people). `db` is the directory's cached state after the
@@ -1725,8 +1729,11 @@ happened). It looks only outside transactions: a callback inside one (an
 invalidation inside an upsert) leaves the check to the next callback after
 the commit, so a half-written transaction is never compared. A step the model does not have ends the trace with a `cut`
 line, `"why":"<category>: <detail>"`; what came before is still checked.
-Only steps the model *lacks* are cuts, and each test lists the categories
-its traces may end at (`allow_cuts` of `tla_trace_test`): any other cut
+Only steps the model *lacks* are cuts, and each test lists what its traces
+may end at: a guest suite each of its cuts, exactly, in
+`test/qemu/trace_cuts.txt` (`cut_list` of `tla_trace_test`, a list that
+only shrinks: a new cut fails the run, and so does a listed one the run no
+longer reaches), another test the categories (`allow_cuts`): any other cut
 fails it. A step the model *forbids* is never a cut: it is written as a
 line for the model to reject (a syscall before phase 1, a phase 1 before
 the resolve, a second phase 1, a step of the wrong kind of request), or,
@@ -1781,24 +1788,27 @@ for other directories), or end at one of the cuts listed for it
 qualifies). `formal/trace_tests/root_*.log` test these rules. The
 categories:
 
-| Category | Why the model cannot follow | Allowed in |
+| Category | Why the model cannot follow | Listed for (`trace_cuts.txt`, 2026-12-21) |
 |---|---|---|
-| `cross-directory-rename` | the model has a rename between D and E since P6-S7 (`MC_rename2*.cfg`), but `Trace.tla` follows one directory's trace, and the recorder writes each directory's trace alone: a rename across two needs the two traces merged into one, with E's attributes, which neither does yet | crash, rename |
+| `cross-directory-rename` | the model has a rename between D and E since P6-S7 (`MC_rename2*.cfg`), but `Trace.tla` follows one directory's trace, and the recorder writes each directory's trace alone: a rename across two needs the two traces merged into one, with E's attributes, which neither does yet | crash (2), rename |
 | `rename-flags` | the model's rename has flags 0, `RENAME_NOREPLACE` and `RENAME_EXCHANGE` (`RenameFlags`, P6-S1) and, in `MC_rename_whiteout.cfg`, `RENAME_WHITEOUT` (F321: not with `RENAME_NOREPLACE`, not across directories, and the old name stays unknown, as in the code), but the trace has not the last (the recorder cuts it), and it never renames a name onto itself | none |
-| `link` | the model's objects never get a second name (an unnamed `O_TMPFILE` file's first one is a linkcreate, not a cut); P6-S7's rename moves or swaps names and gives none a second | crash, rename, create |
-| `dir-itself` | D named as an object (removed, moved) by a request that resolved one of its names to D (else `unexplained`). P6-S7's directory objects (`DirObjs`) are D's and E's children, never D itself. (`dir-attrs`, a change of D's own attributes, was a category until step 12.11 made it the model's attrchange) | crash, rename, create |
-| `boundary` | a refused mount or subvolume boundary is not modelled: a rename never meets a stub in the model (P6-S7 reconsidered it: a stub is a refused name, not a directory a rename moves) | rename, create |
-| `out-of-band` | not modelled (`ReconcileAttrs`); also a create whose new name was gone before its probe (it replies `ENOENT` after its syscall succeeded, which the model's guards make unreachable and `ReplyObservable` rejects; only an out-of-band change can do it) | create |
+| `link` | the model's objects never get a second name (an unnamed `O_TMPFILE` file's first one is a linkcreate, not a cut); P6-S7's rename moves or swaps names and gives none a second | crash, rename, create, removed |
+| `dir-itself` | D named as an object (removed, moved) by a request that resolved one of its names to D (else `unexplained`). P6-S7's directory objects (`DirObjs`) are D's and E's children, never D itself. (`dir-attrs`, a change of D's own attributes, was a category until step 12.11 made it the model's attrchange) | crash, rename (5), removed (6) |
+| `boundary` | a refused mount or subvolume boundary is not modelled: a rename never meets a stub in the model (P6-S7 reconsidered it: a stub is a refused name, not a directory a rename moves) | none |
+| `out-of-band` | not modelled (`ReconcileAttrs`); also a create whose new name was gone before its probe (it replies `ENOENT` after its syscall succeeded, which the model's guards make unreachable and `ReplyObservable` rejects; only an out-of-band change can do it) | none |
 | `invalidated` | a forgotten inode's dentries became unknown (`InvalidateInode` after `ESTALE`) | none |
-| `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | crash, power, create |
+| `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | none |
 | `overlapping-listings` | a listing of D during another listing's reads (the reordering of `populate_read` cannot place both) | none |
 
-The root traces: `power.sh`'s reaches the end of the run; `crash.sh`'s ends
-at its first cross-directory rename, `rename.sh`'s and `create.sh`'s at
-their first link. Following them further needs the model (or the
-projection) to have links and cross-directory renames (renames with flags
-and syscall failures it has since P6-S1; the model checks a rename between
-two directories since P6-S7, but the trace does not follow one yet).
+The root traces (`e2e.dcfs@1`): `power.sh`'s and `removed_test`'s reach
+the end of the run; `crash.sh`'s ends at its first cross-directory rename,
+`rename.sh`'s and `create.sh`'s at their first link. `write.sh` and
+`setattr.sh` name no root: their last daemon records no clean shutdown, so
+the root's trace ends at a reply, not at the run's final event. Following
+them further needs the model (or the projection) to have links and
+cross-directory renames (renames with flags and syscall failures it has
+since P6-S1; the model checks a rename between two directories since P6-S7,
+but the trace does not follow one yet).
 
 ### The traces
 
@@ -1833,10 +1843,17 @@ two directories since P6-S7, but the trace does not follow one yet).
   (invalidations, fills over valid attributes) on an in-memory cache. The harness runs requests inside
   other requests' syscalls, so it is validated without the kernel's lock
   (`KernelDirLock` FALSE).
-- `//test/qemu:trace_{crash,power,rename,create}_test` run those guest
-  scripts, unchanged, on the traced initramfs (`//test/qemu:initramfs_traced`),
-  with the kernel's lock (`KernelDirLock` TRUE). `crash.sh` and `power.sh`
-  cover crashes (a SIGKILLed daemon), recovery and clean shutdown.
+- `//test/qemu:trace_{crash,power,rename,create,write,setattr}_test` run
+  those guest scripts, unchanged, on the traced initramfs
+  (`//test/qemu:initramfs_traced`), and `//test/qemu:trace_removed_test`
+  runs `removed_test`'s C++ body on the traced daemon
+  (`//test/qemu:removed_test_traced`), with the kernel's lock
+  (`KernelDirLock` TRUE). Each validates every kind of trace: directories',
+  files', nodeids' and identities'. `crash.sh` and `power.sh` cover crashes
+  (a SIGKILLed daemon), recovery and clean shutdown.
+  `trace_lifecycle_test` is manual: in 4 runs of 5 a late close at a start
+  after a clean stop clears the clean-shutdown flag before `Recovered`,
+  which `T_Recover` does not take (row F3022).
 - Test first: fault builds. Each `//dcfs:trace_fault_<fault>_test` runs one
   scenario of the harness in a build with a fault (a link-time `--wrap`
   fake in `dcfs/testonly/`, listed in `dcfs/BUILD.bazel`'s
@@ -1948,6 +1965,43 @@ syscall can fail otherwise), and in the code only an out-of-band
 change can, which the model does not have either. The code's failure path
 for other errors (`ENOTEMPTY`, `EACCES`, ...) ends the trace with a cut
 instead (a finding below).
+
+### How much of the guests' runs is checked
+
+Slice 0 of row F2004 measured it (its note's "Slice 0",
+`docs/plan/notes/pure-core-trace-validation-2026-12-21.md`): each traced
+guest run prints a table (`TraceTally::Table`, `tools/trace_validate.h`):
+of each kind of trace, its lines, traces and events, the events valid
+traces hold, the cuts and the lines after them, the lines of no trace, and
+TLC's time and states. The share is the events valid traces hold over
+every event the traces recorded (before a cut, the cut itself, and after
+it); the lines of no trace (a run's lines of a nodeid no process began, a
+directory's before its begin) are not in it. Five uncached runs of each
+suite, 2026-12-21 (invocation bb0b535b), all kinds together and
+directories alone; every trace was valid except `lifecycle`'s (row F3022),
+and each suite's cuts were the same in all five runs:
+
+| Suite | Events checked, all kinds | Directories | Cuts | TLC wall s | Guest wall s | Test s |
+|---|---|---|---|---|---|---|
+| create | 416 of 451, 92 % | 235 of 270, 87 % | 1 | 24 to 33 | 5 to 8 | 44 |
+| rename | 1,536 of 1,675, 92 % | 429 of 568, 76 % | 7 | 62 to 77 | 17 | 95 |
+| crash | 613 of 617, 99 % | 237 of 241, 98 % | 4 | 43 to 66 | 4 to 9 | 77 |
+| power | 842 of 842, 100 % | 465 of 465, 100 % | 0 | 40 to 63 | 4 to 9 | 75 |
+| write | 1,103 of 1,103, 100 % | 444 of 444, 100 % | 0 | 100 to 174 | 9 to 16 | 193 |
+| setattr | 486 of 486, 100 % | 253 of 253, 100 % | 0 | 21 to 29 | 8 to 12 | 44 |
+| removed | 1,021 of 1,028, 99 % | 602 of 609, 99 % | 7 | 142 to 170 | 6 | 177 |
+| lifecycle (manual) | invalid in 4 of 5 runs | 104 of 277 in those | 0 | 57 to 67 | 16 to 17 | 86 |
+
+The wall times are the measuring build's, which timed the guest and TLC
+(the validator no longer reads the clock); "Test s" is Bazel's time for the
+test, the longest of the five.
+
+The counts are run 1's; the events vary by a few from run to run (the
+kernel's `FORGET` batching, sync points that follow the writeback clock:
+the guests run under QEMU, not UML), the cuts did not. Every file, nodeid
+and identity trace of the seven suites was valid and uncut. Each cut is a
+step the model lacks (cross-directory rename, link, a mutation of the
+directory itself); no run hit `failed`, `out-of-band` or `boundary`.
 
 ### Findings of trace validation
 
@@ -3272,8 +3326,8 @@ Each is a test that passes only if TLC reports the expected violation
 `RevalTrace.tla` validates one file's trace against `reval.tla`, as
 `Trace.tla` does a directory's against `dcfs.tla` (same validator, same
 depth rule). The recorder writes files' traces only when made with `files`
-(the forged-request harness's `StartTrace()` does; the guests' recorder
-does not yet), on lines `DCFS-REVAL <trace> <file> <json>`. A file's trace
+(the forged-request harness's `StartTrace()` does, and so does the guests'
+recorder), on lines `DCFS-REVAL <trace> <file> <json>`. A file's trace
 begins at an open that finds no shared backing fd (the model's `Init` has
 none), or at a create; a file first seen shared is not traced. A create's
 open is mapped to `OpenF` although the kernel checks a creating open
@@ -3522,8 +3576,8 @@ empty again.
 depth rule), through the same per-nodeid operators the model's actions
 apply (`AfterLookup`, `AfterRelease`, ...), so a `Bug*` constant changes
 both. The recorder writes nodeids' traces only when made with `lifetimes`
-(the forged-request harness's `StartTrace()` does; the guests' recorder
-does not), on lines `DCFS-LIFE <trace> <nodeid> <json>`. A trace begins at
+(the forged-request harness's `StartTrace()` does, and so does the guests'
+recorder), on lines `DCFS-LIFE <trace> <nodeid> <json>`. A trace begins at
 the entry reply dcfs counts first (with what dcfs kept before it), or at the
 `CREATE` or `TMPFILE` that made the nodeid; one first seen with lookups
 counted is not traced, and neither is a stub's.
@@ -3602,11 +3656,15 @@ trace_validate: rejected: life/t@2: the model explains 4 of 6 events; the first 
   {"i":6,"c":"LifetimeChanged","ev":"forget","n":1,"batch":false,"st":{"lk":1,"rec":false,"wr":"held","refs":0,"row":true,"nl0":false}}
 ```
 
-The gaps: the guest recorder writes no nodeids' traces yet, so the real
-kernel's `FORGET` counts are not validated (only the harness's forged
-ones; `removed_test` checks in a guest that no `FORGET` exceeds dcfs's
-count). A new daemon process would also need to know which nodeids' traces
-the killed one had begun, as it does for directories.
+The guests (slice 0 of row F2004): the traced daemon writes the nodeids'
+traces too, so the real kernel's `LOOKUP`, `FORGET` and `BATCH_FORGET`
+counts are validated in every traced guest suite, `removed_test`'s among
+them (its own check that no `FORGET` exceeds dcfs's count stays until its
+audit). A guest boot's daemon processes each make their own recorder
+(`TraceRecorder::Recording::kDaemonProcess`): at each start every nodeid
+with a row is carried, so that the traces a killed process began go on
+with its crash, and the splitter drops the lines of a nodeid no process
+began.
 
 ## The identity model
 
@@ -4108,8 +4166,8 @@ The design doc now gives the code's order and this reason.
 `IdentTrace.tla` validates one nodeid's identity trace against
 `ident.tla`, as `LifetimeTrace.tla` does its lifetime (same validator,
 same depth rule). The recorder writes these traces only when made with
-`identities` (the forged-request harness's `StartTrace()` does; the
-guests' recorder does not), on lines `DCFS-IDENT <trace> <nodeid> <json>`.
+`identities` (the forged-request harness's `StartTrace()` does, and so does
+the guests' recorder), on lines `DCFS-IDENT <trace> <nodeid> <json>`.
 A trace begins at the entry reply dcfs counts first; a subvolume's nodeid
 (row F1346: it has no row) is not traced.
 
@@ -4161,9 +4219,10 @@ trace_validate: rejected: ident/t@2: the model explains 2 of 5 events; the first
   {"i":4,"c":"IdentityResolved","ev":"resolve","outcome":"mismatch","ino":"same","gen":"other","bt":"same","st":{"row":true}}
 ```
 
-The gaps: the guest recorder writes no identity traces, so the real
-kernel's `LOOKUP(".")` reconnections and its NFS handles are checked only
-by `handles_test` and `nfs_test`, not against the model; no traced run has
+The gaps: the traced guest suites write identity traces (slice 0 of row
+F2004), but none of them is `handles_test` or `nfs_test`, so the real
+kernel's `LOOKUP(".")` reconnections and its NFS handles are still checked
+only by those, not against the model; no traced run has
 a power loss, a wipe or a recycling the handle does not show (the harness
 fakes one by changing the row's recorded generation).
 
