@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// What dcfs/fuse_wire.cc reads of the kernel's requests and writes of its
-// replies, as facts about the <linux/fuse.h> found on the include path: each
+// What every dcfs user of the header takes from it (fuse_wire's reads of the
+// requests and writes of the replies, the backing ioctl, the flags the daemon
+// tests), as facts about the <linux/fuse.h> found on the include path: each
 // struct's size, each field's place, each opcode and flag's value. Included
 // by dcfs/fuse_layout_facts_*.cc, one per header, so every header gets the
 // same table; a name a header lacks is a compile error (7_45.inc has those).
@@ -12,6 +13,7 @@
 // A name that is not here is not checked: add it with the code that uses it.
 
 #include <linux/fuse.h>
+#include <sys/ioctl.h>  // _IOW, which FUSE_DEV_IOC_BACKING_OPEN expands to
 
 #include <array>
 #include <cstddef>
@@ -438,6 +440,22 @@ inline constexpr std::array kFacts = {
       ConstantFact("FUSE_GETATTR_FH", FUSE_GETATTR_FH),
       ConstantFact("FUSE_COMPAT_SETXATTR_IN_SIZE", FUSE_COMPAT_SETXATTR_IN_SIZE),
 
+      // Users of the header outside fuse_wire: the backing ioctl and its
+      // struct (the ioctl number encodes the struct's size:
+      // dcfs/ioctl_fuse_backing_open.h), and the bits and sizes the daemon and
+      // the tests name (dcfs/dir_cache_fs.cc, dcfs/testonly, test/qemu).
+      StructFact("fuse_backing_map", sizeof(fuse_backing_map), false),
+      FieldFact("fuse_backing_map.fd", offsetof(fuse_backing_map, fd),
+                &fuse_backing_map::fd),
+      FieldFact("fuse_backing_map.flags", offsetof(fuse_backing_map, flags),
+                &fuse_backing_map::flags),
+      FieldFact("fuse_backing_map.padding", offsetof(fuse_backing_map, padding),
+                &fuse_backing_map::padding),
+      ConstantFact("FUSE_DEV_IOC_BACKING_OPEN", FUSE_DEV_IOC_BACKING_OPEN),
+      ConstantFact("FUSE_IOCTL_COMPAT", FUSE_IOCTL_COMPAT),
+      ConstantFact("FUSE_IOCTL_DIR", FUSE_IOCTL_DIR),
+      ConstantFact("FUSE_ROOT_ID", FUSE_ROOT_ID),
+      ConstantFact("FUSE_MIN_READ_BUFFER", FUSE_MIN_READ_BUFFER),
       // fuse_dirent's name is a flexible array: only its place.
       OffsetFact("fuse_dirent.name", offsetof(fuse_dirent, name)),
       // fuse_setxattr_in: dcfs reads two fields of the compat prefix.

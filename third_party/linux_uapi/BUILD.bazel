@@ -19,8 +19,9 @@ genrule(
 
 # include/uapi/linux/fuse.h of each kernel the repository builds, read out of
 # its pinned tarball (MODULE.bazel, linux_*_tarball) and not vendored, so that
-# a kernel bump re-checks itself: //dcfs:fuse_wire_layout_check compiles the
-# table of what fuse_wire reads and writes against each of them. The tools are
+# a kernel bump re-checks itself: //dcfs:fuse_layout_test compares the
+# table of what dcfs takes from the header (dcfs/fuse_layout_facts.inc) as
+# compiled against each of them. The tools are
 # the kernel build's (third_party/linux/linux.bzl): Debian's tar, which finds
 # its xz beside it.
 [genrule(
@@ -52,7 +53,7 @@ tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
 # build where a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it
 # behind. A later kernel whose header differs from the pin is a pin bump
 # (README.md, "Updating the pin"). The output is read by
-# //dcfs:fuse_wire_layout_check_latest, so that the build of it runs this.
+# //dcfs:fuse_layout_facts_latest, so that the build of it runs this.
 genrule(
     name = "pin_is_newest_kernel",
     srcs = [
