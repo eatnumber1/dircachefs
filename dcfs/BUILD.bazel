@@ -3067,6 +3067,8 @@ cc_library(
     hdrs = ["termination_signals.h"],
     deps = [
       ":syscalls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/container:inlined_vector",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
     ],

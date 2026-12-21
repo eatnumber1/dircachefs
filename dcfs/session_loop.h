@@ -94,11 +94,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // the device is gone (OK), or until a refused FUSE_INIT (EPROTO), a failed
   // read of the device (its errno) or a failed end check (its status). The
   // device is made non-blocking first (fcntl's errno), so the loop waits only
-  // in poll. SIGHUP, SIGINT and SIGTERM are blocked on this thread while Run
-  // runs and read from a signalfd its every poll watches: one ends the loop
-  // before any further request is read; a request read ahead is answered
-  // first (docs/design.md, "Shutdown"). Any other thread must block them
-  // (dcfs makes none). The mask is restored at return.
+  // in poll. TerminationFlag::signals (an ignored one is not) are blocked
+  // on this thread while Run runs and read from a signalfd its every poll
+  // watches: one ends the loop before any further request is read; a
+  // request read ahead is answered first (docs/design.md, "Shutdown"). Any
+  // other thread must block them (dcfs makes none). The mask is restored.
   absl::Status Run();
 
   // Serves one message as /dev/fuse delivered it (Run serves each it reads
@@ -226,6 +226,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // Whether the session has ended: a termination signal came, or a drain
   // found the device gone. Run then serves what it read ahead and stops.
   bool Ended() const;
+  // The signals Run blocks and reads from signals_: those whose handler
+  // sets the termination flag (TerminationFlag::signals), never an ignored
+  // one, which blocked would no longer be ignored.
+  const sigset_t &TeardownSignals() const { return termination_.signals(); }
   // The calling thread's signal mask before Run blocked the termination
   // signals, which Run restores.
   sigset_t mask_before_run_{};

@@ -8,11 +8,12 @@
 // rules:
 //
 // - SIGHUP, SIGINT and SIGTERM set a TerminationFlag, which the session loop
-//   looks at (dcfs/session_loop.h). While the loop runs they are blocked on
-//   its thread and read from a signalfd instead; the handlers serve the time
-//   before (a signal ends the start's wait for an earlier daemon's lock:
-//   umount_helper.cc's LockOldFile, whose flock then fails with EINTR) and
-//   after (a signal pending when the loop restores the mask).
+//   looks at (dcfs/session_loop.h). While the loop runs, those given a
+//   handler (TerminationFlag::signals) are blocked on its thread and read
+//   from a signalfd instead; the handlers serve the time before (a signal
+//   ends the start's wait for an earlier daemon's lock: umount_helper.cc's
+//   LockOldFile, whose flock then fails with EINTR) and after (a signal
+//   pending when the loop restores the mask).
 // - SIGPIPE gets a handler that does nothing, not SIG_IGN: a SIGPIPE then
 //   ends a wait with EINTR (session_loop_test's
 //   AnotherSignalsEintrEndsOnlyTheWait) instead of killing the daemon, which
@@ -20,13 +21,18 @@
 // - No SA_RESTART: a restartable syscall a handler interrupts (flock, a read)
 //   fails with EINTR rather than going on (signal(7)), which is how a signal
 //   ends the lock wait.
-// - A signal whose action is SIG_IGN keeps it (see Install).
+// - A signal whose action is SIG_IGN keeps it for the whole run (see
+//   Install): the loop does not block it either, since the kernel never
+//   ignores a blocked signal (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 
 #include <atomic>
-#include <vector>
+#include <cstddef>
+
+#include "absl/base/nullability.h"
+#include "absl/container/inlined_vector.h"
 
 namespace dcfs {
 
@@ -53,20 +59,22 @@ class TerminationFlag {
 };
 
 // The installed handlers, while it lives; its end puts SIG_DFL back on each
-// signal it gave a handler. The handlers are the process's, so at most one
-// lives at a time (the daemon makes one, RunDaemon's).
+// signal it gave a handler. The handlers are the process's, so one
+// installation at a time holds them: Install while one lives installs
+// nothing and leaves its `flag` unset with no signals, the living one's
+// handlers setting its own flag (the daemon makes one, RunDaemon's).
+// Install cannot fail: sigaction(2) fails only for an invalid signal or a
+// bad pointer (EINVAL, EFAULT), which these and syscalls' structures are not.
 class TerminationSignals {
  public:
-  // Gives SIGHUP, SIGINT and SIGTERM the handler that sets `flag`, and
-  // SIGPIPE one that does nothing, each unless its action is SIG_IGN: an
-  // ignore the daemon inherited through execve (Linux v7.3-rc7
-  // kernel/signal.c:flush_signal_handlers keeps SIG_IGN and resets every
-  // handler to SIG_DFL), as nohup(1) ignores SIGHUP and a non-interactive
-  // shell's `cmd &` ignores SIGINT, is the caller's choice, kept as libfuse
-  // keeps it. No other action can be there: nothing in dcfs installs a handler
-  // before this. `flag` must outlive the handlers. Cannot fail: sigaction(2)
-  // fails only for an invalid signal or a bad pointer (EINVAL, EFAULT),
-  // which these four and syscalls' own structures are not.
+  // Gives SIGHUP, SIGINT and SIGTERM the handler that sets `flag` (its
+  // signals()), and SIGPIPE one that does nothing, each unless its action
+  // is SIG_IGN: an ignore inherited through execve (Linux v7.3-rc7
+  // kernel/signal.c:flush_signal_handlers keeps SIG_IGN, resets handlers to
+  // SIG_DFL), as nohup(1)'s SIGHUP or a non-interactive shell's `cmd &`
+  // SIGINT, is the caller's choice, kept as libfuse keeps it. No other
+  // action can be there: nothing in dcfs installs a handler before this.
+  // `flag` must outlive the handlers.
   static TerminationSignals Install(TerminationFlag &flag);
 
   TerminationSignals(TerminationSignals &&other) noexcept;
@@ -76,12 +84,15 @@ class TerminationSignals {
   ~TerminationSignals();
 
  private:
-  explicit TerminationSignals(TerminationFlag &flag) : flag_(&flag) {}
+  explicit TerminationSignals(TerminationFlag *absl_nullable flag)
+      : flag_(flag) {}
 
-  // Null once moved from.
-  TerminationFlag *flag_;
+  // Null once moved from, or when made while another installation lived.
+  TerminationFlag *absl_nullable flag_;
+  // SIGHUP, SIGINT, SIGTERM and SIGPIPE: the signals Install handles.
+  static constexpr size_t kHandled = 4;
   // The signals given a handler, for the end to put SIG_DFL back.
-  std::vector<int> installed_;
+  absl::InlinedVector<int, kHandled> installed_;
 };
 
 }  // namespace dcfs

@@ -915,14 +915,14 @@ absl::StatusOr<uint64_t> BlockedMask(std::string_view status) {
   return absl::NotFoundError("no SigBlk line");
 }
 
-// F1642: a signal libfuse's handlers end the session on (SIGHUP, SIGINT,
-// SIGTERM) is read from the loop's signalfd only if no thread of the daemon
-// can take it instead: the thread that serves blocks them for the loop
-// (SessionLoop::Run), and dcfs makes no other thread. A thread that did not
-// block them could
-// take the signal through libfuse's handler and the loop would never learn of
-// it. Lists every task of the running daemon with its name, and requires
-// `tasks` of them.
+// F1642: a signal that ends the session (SIGHUP, SIGINT, SIGTERM: none is
+// inherited as ignored here) is read from the loop's signalfd only if no
+// thread of the daemon can take it instead: the thread that serves blocks
+// them for the loop (SessionLoop::Run), and dcfs makes no other thread. A
+// thread that did not block them could take the signal through the
+// daemon's handler (dcfs/termination_signals.h) and the loop would never
+// learn of it. Lists every task of the running daemon with its name, and
+// requires `tasks` of them.
 void ExpectTheTasksBlockTheSignals(pid_t pid, size_t tasks) {
   constexpr uint64_t kBits = (uint64_t{1} << (SIGHUP - 1)) |
                              (uint64_t{1} << (SIGINT - 1)) |

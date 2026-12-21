@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/session_loop.h"
 
-// include-cleaner attributes sigset_t to this header, not <signal.h>.
-#include <bits/types/sigset_t.h>
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <poll.h>
-// sigemptyset, sigaddset and the SIG* names: include-cleaner looks for them
-// in <signal.h>, not <csignal>.
+// The SIG* names: include-cleaner looks for them in <signal.h>, not
+// <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
 #include <signal.h>
 #include <sys/poll.h>
@@ -70,18 +68,6 @@ absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   return *fd;
 }
 
-// The signals that end the session (dcfs/termination_signals.h, whose
-// handlers serve the time outside Run).
-sigset_t TeardownSignals() {
-  sigset_t set;
-  // Fail only for a null set or an invalid signal (sigsetops(3)).
-  sigemptyset(&set);
-  sigaddset(&set, SIGHUP);
-  sigaddset(&set, SIGINT);
-  sigaddset(&set, SIGTERM);
-  return set;
-}
-
 // The bytes a read filled of libfuse's buffer `buf`: in memory, since
 // DirCacheFS::Init turns spliced reads off.
 std::span<const char> MessageIn(const struct fuse_buf &buf, size_t size) {
@@ -112,13 +98,13 @@ SessionLoop::~SessionLoop() {
 }
 
 absl::Status SessionLoop::Run() {
-  // While Run runs, the termination signals are never delivered to a handler
-  // on this thread (dcfs makes no other thread; a sanitizer runtime's
-  // blocks them), so they stay pending until the loop reads them from signals_,
-  // which its every poll watches: a signal can neither be spent between the
-  // look at Ended and the wait, nor wait behind a stream of requests. One
-  // delivered before this block has set the termination flag already
-  // (dcfs/termination_signals.h), which the first look sees.
+  // Blocked here (dcfs makes no other thread; a sanitizer runtime's blocks
+  // them), the signals whose handler sets the flag stay pending until the
+  // loop reads them from signals_, which its every poll watches: none is
+  // spent between the look at Ended and the wait, or waits behind requests.
+  // One delivered before has set the flag, which the first look sees. An
+  // ignored one is not among them: blocked it would no longer be ignored
+  // (kernel/signal.c:sig_ignored, Linux v7.3-rc7).
   // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
   ASSIGN_OR_RETURN(mask_before_run_,
                    syscalls::pthread_sigmask_old(SIG_BLOCK, TeardownSignals()));

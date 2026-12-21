@@ -225,8 +225,8 @@ kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
 if is_mounted "$MNT"; then
-	# libfuse's signal handler should have unmounted on its own; fall back
-	# to forcing it so the restart below isn't blocked by a stale mount.
+	# dcfs never unmounts itself: a SIGTERM leaves the mount, dead, for
+	# umount; unmount it so the restart below isn't blocked by it.
 	echo "passthrough.sh: /mnt still mounted after SIGTERM; forcing umount"
 	umount "$MNT" 2>/dev/null || true
 fi

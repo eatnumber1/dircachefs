@@ -3418,13 +3418,14 @@ fork):
 
 `SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (dcfs's handlers,
 `dcfs/termination_signals.h`, with libfuse's rules: no `SA_RESTART`, a
-signal the daemon inherited as ignored stays ignored, and `SIGPIPE` gets
-a handler that does nothing), as do an external unmount and a failed
-fsync of the cache's WAL. While the loop runs (`SessionLoop::Run`) the
-three signals are blocked on its thread, as on every other, and read from
-a signalfd that its every poll watches; the handlers serve only the start
-(a signal ends the wait for an earlier daemon's lock) and the time after
-the loop.
+signal the daemon inherited as ignored stays ignored for the whole run,
+and `SIGPIPE` gets a handler that does nothing), as do an external
+unmount and a failed fsync of the cache's WAL. While the loop runs
+(`SessionLoop::Run`) the ones given a handler are blocked on its thread,
+as on every other, and read from a signalfd that its every poll watches;
+an ignored one is not blocked, since the kernel never ignores a blocked
+signal. The handlers serve only the start (a signal ends the wait for an
+earlier daemon's lock) and the time after the loop.
 A signal during a request interrupts none of its syscalls: the request is
 answered, and the next poll reports the signal. The loop then reads no
 further request, even one that poll reported with it; a request already
