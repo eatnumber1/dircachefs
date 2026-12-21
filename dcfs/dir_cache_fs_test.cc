@@ -1818,12 +1818,16 @@ class DirCacheFSTest : public ::testing::Test {
   // negated.
   int64_t CopyFileRange(InodeId in, uint64_t fh_in, InodeId out,
                         uint64_t fh_out, uint64_t len, uid_t uid = 0,
-                        gid_t gid = 0) {
+                        gid_t gid = 0, uint64_t off_in = 0,
+                        uint64_t off_out = 0, uint64_t flags = 0) {
     struct fuse_copy_file_range_in arg = {};
     arg.fh_in = fh_in;
+    arg.off_in = off_in;
     arg.nodeid_out = static_cast<uint64_t>(out);
     arg.fh_out = fh_out;
+    arg.off_out = off_out;
     arg.len = len;
+    arg.flags = flags;
     std::string body;
     AppendBytes(body, arg);
     Reply reply =
@@ -4161,6 +4165,39 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, ro_fh, 100), -EBADF);
   EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_EQ(Release(dst, ro_fh).error, 0);
+  EXPECT_EQ(Release(src, in_fh).error, 0);
+}
+
+// The offsets, the length and the flags of a COPY_FILE_RANGE reach the
+// backing's copy as sent: the bytes from one offset land at another, and a
+// flags word the backing refuses (copy_file_range(2) takes none) is its
+// EINVAL.
+TEST_F(DirCacheFSTest, CopyFileRangeCarriesItsOffsetsLengthAndFlags) {
+  constexpr uint64_t kFrom = 2;
+  constexpr uint64_t kTo = 5;
+  constexpr uint64_t kLength = 3;
+  constexpr uint64_t kSomeFlag = 1;
+  WriteFile(Path("src"));
+  AppendToFile(Path("src"), "0123456789");
+  WriteFile(Path("dst"));
+  AppendToFile(Path("dst"), "abcdefghij");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
+  ASSERT_OK_AND_ASSIGN(InodeId dst, Id("dst"));
+  auto [in, in_fh] = Open(src, O_RDONLY);
+  auto [out, out_fh] = Open(dst, O_WRONLY);
+  ASSERT_EQ(in.error, 0);
+  ASSERT_EQ(out.error, 0);
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, kLength, 0, 0, kFrom, kTo),
+            static_cast<int64_t>(kLength));
+  EXPECT_EQ(Release(dst, out_fh).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("dst")), "abcde234ij");
+  auto [again, again_fh] = Open(dst, O_WRONLY);
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(CopyFileRange(src, in_fh, dst, again_fh, kLength, 0, 0, kFrom, kTo,
+                          kSomeFlag),
+            -EINVAL);
+  EXPECT_EQ(Release(dst, again_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
