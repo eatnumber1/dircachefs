@@ -663,6 +663,32 @@ TEST(SessionLoopOnInitTest, AChoiceTheBuffersCannotHoldIsRefused) {
               ElementsAre("init", absl::StrCat("EPROTO to ", kInitUnique)));
 }
 
+// The most a choice's max_write may be: the read buffers less a WRITE's
+// headers. At it the INIT is answered OK and on_init runs; one byte more is
+// refused as above.
+TEST(SessionLoopOnInitTest, TheLargestMaxWriteTheBuffersHoldIsAccepted) {
+  Script script;
+  script.init_max_write = static_cast<uint32_t>(
+      ReadBufferSize(syscalls::page_size()) -
+      (kFuseInHeaderSize + kFuseWriteInSize));
+  script.requests = {InitRequest()};
+  EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+}
+
+TEST(SessionLoopOnInitTest, OneByteMoreThanTheBuffersHoldIsRefused) {
+  Script script;
+  script.init_max_write = static_cast<uint32_t>(
+      ReadBufferSize(syscalls::page_size()) -
+      (kFuseInHeaderSize + kFuseWriteInSize) + 1);
+  script.requests = {InitRequest()};
+  script.finishes_after_run = 1;
+  EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)),
+              absl_testing::IsOkAndHolds(EPROTO));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", absl::StrCat("EPROTO to ", kInitUnique)));
+}
+
 // An INIT the decoder refuses (here one cut short) is answered EIO and
 // leaves the session awaiting an INIT: the loop ends with EPROTO, as for an
 // INIT libfuse refuses, before it reads anything more, and mount.dcfs's
