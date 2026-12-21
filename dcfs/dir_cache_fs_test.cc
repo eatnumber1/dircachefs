@@ -1362,7 +1362,12 @@ class DirCacheFSTest : public ::testing::Test {
         ReleaseDescriptor(std::move(dummy));  // the session owns it
     current_ = this;
     ASSERT_EQ(fuse_session_custom_io(se_, &io, sizeof(io), dummy_fd), 0);
+    Reply reply = Send(FUSE_INIT, 0, InitBody());
+    ASSERT_EQ(reply.error, 0);
+  }
 
+  // The body of the FUSE_INIT Start sends.
+  static std::string InitBody() {
     struct fuse_init_in init_in = {};
     init_in.major = FUSE_KERNEL_VERSION;
     init_in.minor = FUSE_KERNEL_MINOR_VERSION;
@@ -1372,8 +1377,7 @@ class DirCacheFSTest : public ::testing::Test {
                     FUSE_DO_READDIRPLUS | FUSE_EXPORT_SUPPORT | FUSE_IOCTL_DIR;
     std::string body;
     AppendBytes(body, init_in);
-    Reply reply = Send(FUSE_INIT, 0, body);
-    ASSERT_EQ(reply.error, 0);
+    return body;
   }
 
   void TearDown() override {
@@ -2761,6 +2765,104 @@ TEST_F(DirCacheFSTest, AnEmptyBatchForgetCarriesThePublishedUnique) {
   ctx_.request_unique = 0;
   observers_->Remove(&recorder);
   EXPECT_THAT(recorder.checked, ::testing::ElementsAre(kBatchForgetUnique));
+}
+
+// --- DirCacheFS::Destroy, once per answered INIT ----------------------------
+//
+// libfuse 3.18.2's rule, which dcfs keeps by leaving INIT and DESTROY to
+// libfuse until both move to dcfs together
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5d): a DESTROY
+// runs Destroy (lib/fuse_lowlevel.c:_do_destroy), and the session's end
+// runs it only if an INIT was answered and no DESTROY came
+// (fuse_session_destroy). Only fuseblk and virtiofs mounts get a DESTROY;
+// a dcfs mount's Destroy is its session's end (main.cc).
+
+// Counts the Destroys begun (ProtocolEvents::CheckDestroying).
+class DestroyCounter final : public ProtocolEvents {
+ public:
+  void CheckDestroying(Context &, const Bookkeeping &) override {
+    ++destroying;
+  }
+  int destroying = 0;
+};
+
+TEST_F(DirCacheFSTest, ADestroyRunsDestroyAndTheSessionsEndNoMore) {
+  Start();
+  DestroyCounter counter;
+  observers_->Add(&counter);
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(counter.destroying, 1);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  observers_->Remove(&counter);
+  EXPECT_EQ(counter.destroying, 1);
+}
+
+// After a DESTROY the session awaits an INIT (libfuse's _do_destroy clears
+// got_init): everything else is answered EIO, a second DESTROY included,
+// and runs no second Destroy.
+TEST_F(DirCacheFSTest, ASecondDestroyIsAnsweredEioAndRunsNoDestroy) {
+  Start();
+  DestroyCounter counter;
+  observers_->Add(&counter);
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, -EIO);
+  EXPECT_EQ(counter.destroying, 1);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  observers_->Remove(&counter);
+  EXPECT_EQ(counter.destroying, 1);
+}
+
+// Nor does a request after a DESTROY reach DirCacheFS: it is answered EIO
+// before any operation begins.
+TEST_F(DirCacheFSTest, ARequestAfterADestroyIsAnsweredEioAndReachesNothing) {
+  Start();
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
+  EXPECT_EQ(Getattr(kRootInode).first.error, -EIO);
+  observers_->Remove(&recorder);
+  EXPECT_THAT(recorder.checked, ::testing::IsEmpty());
+  EXPECT_THAT(recorder.begun, ::testing::IsEmpty());
+}
+
+// An INIT after a DESTROY is answered (libfuse sets got_init again), but
+// the DESTROY has spent the session's Destroy: its end runs none
+// (fuse_session_destroy looks at got_destroy too).
+TEST_F(DirCacheFSTest, AnInitAfterADestroyIsAnsweredAndTheEndRunsNoDestroy) {
+  Start();
+  DestroyCounter counter;
+  observers_->Add(&counter);
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(Send(FUSE_INIT, 0, InitBody()).error, 0);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  observers_->Remove(&counter);
+  EXPECT_EQ(counter.destroying, 1);
+}
+
+TEST_F(DirCacheFSTest, TheEndOfASessionWithAnAnsweredInitRunsDestroy) {
+  Start();
+  DestroyCounter counter;
+  observers_->Add(&counter);
+  fuse_session_destroy(se_);
+  se_ = nullptr;
+  observers_->Remove(&counter);
+  EXPECT_EQ(counter.destroying, 1);
+}
+
+TEST_F(DirCacheFSTest, TheEndOfASessionWithNoAnsweredInitRunsNoDestroy) {
+  Start();
+  DestroyCounter counter;
+  observers_->Add(&counter);
+  // A second session over the same DirCacheFS, which no INIT reached.
+  struct fuse_session *se = NewSession(fs_.get(), {});
+  ASSERT_NE(se, nullptr);
+  fuse_session_destroy(se);
+  fs_->set_session(se_);  // NewSession gave it the other one.
+  observers_->Remove(&counter);
+  EXPECT_EQ(counter.destroying, 0);
 }
 
 // --- Phase 1 refuses nothing ----------------------------------------------
@@ -5751,6 +5853,38 @@ TEST_F(DirCacheFSTest, CreateCarriesItsFlagsModeAndUmask) {
   EXPECT_EQ(Release(kept.id, kept.fh).error, 0);
 }
 
+// Likewise a forged MKDIR's and MKNOD's umask: each request carries its
+// caller's, under which the backing makes the new object.
+TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
+  constexpr mode_t kUmask = S_IWGRP | S_IRWXO;
+  constexpr mode_t kAllBits = S_IRWXU | S_IRWXG | S_IRWXO;
+  Start();
+  struct fuse_mkdir_in mkdir_in = {};
+  mkdir_in.mode = kAllBits;
+  mkdir_in.umask = kUmask;
+  std::string mkdir_body;
+  AppendBytes(mkdir_body, mkdir_in);
+  EXPECT_EQ(Send(FUSE_MKDIR, static_cast<uint64_t>(kRootInode),
+                 mkdir_body + NameBody("d"))
+                .error,
+            0);
+  struct fuse_mknod_in mknod_in = {};
+  mknod_in.mode = S_IFIFO | kAllBits;
+  mknod_in.umask = kUmask;
+  std::string mknod_body;
+  AppendBytes(mknod_body, mknod_in);
+  EXPECT_EQ(Send(FUSE_MKNOD, static_cast<uint64_t>(kRootInode),
+                 mknod_body + NameBody("p"))
+                .error,
+            0);
+  for (std::string_view name : {"d", "p"}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         BackingFstatat(DirFd::Cwd(), Path(name)));
+    EXPECT_EQ(st.st_mode & kAllBits, kAllBits & ~kUmask);
+  }
+}
+
 // O_APPEND of a forged CREATE reaches the backing: on an append-only file
 // (whose shared descriptor is read-only, the backing refusing it O_RDWR), a
 // name a hard link made behind dcfs's back (row F3013) is created and joins
@@ -7819,6 +7953,42 @@ TEST_F(ClockTest, PeriodicSyncPointMakesTheCacheDurable) {
   EXPECT_THAT(Dirty(), ::testing::IsEmpty()) << "the sync point ran";
   EXPECT_EQ(counter_.counts().cache_durable_points, 1)
       << "and made the cache durable";
+}
+
+// The opcodes dcfs serves no operation for (fuse_wire's UnsupportedRequest:
+// here FUSE_POLL, and an opcode this protocol does not know) are answered
+// ENOSYS, as libfuse answered the ops dcfs did not fill: no sync point,
+// though one is due, and no request frame begins.
+TEST_F(ClockTest, AnUnsupportedOpcodeIsAnsweredEnosysAndRunsNothing) {
+  Start();
+  auto [mkdir, d] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(mkdir.error, 0);
+  ASSERT_THAT(Dirty(), Contains(d));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
+  UniqueRecorder recorder;
+  observers_->Add(&recorder);
+  // chosen: an opcode above every one the protocol names.
+  constexpr uint32_t kUnknownOpcode = 9999;
+  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode), "").error,
+            -ENOSYS);
+  EXPECT_EQ(Send(kUnknownOpcode, static_cast<uint64_t>(kRootInode), "").error,
+            -ENOSYS);
+  observers_->Remove(&recorder);
+  EXPECT_THAT(recorder.checked, ::testing::IsEmpty());
+  EXPECT_THAT(recorder.begun, ::testing::IsEmpty());
+  EXPECT_THAT(Dirty(), Contains(d)) << "no sync point ran";
+}
+
+// An ENOSYS the kernel no longer waits for (its write fails with ENOENT:
+// the request was interrupted, or the connection aborted) is no failure of
+// dcfs: no ERROR, as for any other reply (ReplyFailureAndLogIfNotOk).
+TEST_F(DirCacheFSTest, AnUnsupportedOpcodesReplyNobodyWaitsForLogsNoError) {
+  Start();
+  AllLogCapture log;
+  fail_next_reply_ = ENOENT;
+  EXPECT_EQ(Send(FUSE_POLL, static_cast<uint64_t>(kRootInode), "").error,
+            -ENOSYS);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
 }
 
 // With no dirty row, commits alone (a fill) drive the durable point, once an

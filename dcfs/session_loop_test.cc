@@ -25,6 +25,7 @@
 
 #include <bit>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -33,13 +34,19 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/log_severity.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -157,6 +164,12 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
         absl::StrCat("EAGAIN to ", out.unique & ~kInterruptBit));
     return total;
   }
+  // EIO, which no op here replies either: the answer to a message the
+  // decoder refuses.
+  if (out.error == -EIO) {
+    script->events.emplace_back(absl::StrCat("EIO to ", out.unique));
+    return total;
+  }
   script->events.emplace_back("write");
   return total;
 }
@@ -208,13 +221,13 @@ constexpr uint64_t kUniqueStep = 2;
 // The unique of InitRequest().
 constexpr uint64_t kInitUnique = kUniqueStep;
 
-std::string InitRequest() {
+std::string InitRequest(uint64_t unique = kInitUnique) {
   struct fuse_in_header hdr = {};
   struct fuse_init_in in = {};
   in.major = FUSE_KERNEL_VERSION;
   in.minor = FUSE_KERNEL_MINOR_VERSION;
   hdr.opcode = FUSE_INIT;
-  hdr.unique = kInitUnique;
+  hdr.unique = unique;
   hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(in));
   std::string out;
   Append(out, hdr);
@@ -233,6 +246,47 @@ std::string StatfsRequest(uint64_t unique = kInitUnique + kUniqueStep) {
   Append(out, hdr);
   return out;
 }
+
+// A message of `opcode` on the root, of unique `unique`, whose arguments are
+// `args`.
+std::string RawMessage(uint32_t opcode, uint64_t unique,
+                       std::string_view args) {
+  struct fuse_in_header hdr = {};
+  hdr.opcode = opcode;
+  hdr.unique = unique;
+  hdr.nodeid = FUSE_ROOT_ID;
+  hdr.len = static_cast<uint32_t>(sizeof(hdr) + args.size());
+  std::string out;
+  Append(out, hdr);
+  out.append(args);
+  return out;
+}
+
+// `message` with its header's len set to `len`.
+std::string WithLen(std::string message, uint32_t len) {
+  std::memcpy(message.data() + offsetof(struct fuse_in_header, len), &len,
+              sizeof(len));
+  return message;
+}
+
+// The log lines at WARNING and above while it lives, each its severity's
+// name, a space, then the text.
+class WarningLines : public absl::LogSink {
+ public:
+  WarningLines() { absl::AddLogSink(this); }
+  WarningLines(const WarningLines &) = delete;
+  WarningLines &operator=(const WarningLines &) = delete;
+  WarningLines(WarningLines &&) = delete;
+  WarningLines &operator=(WarningLines &&) = delete;
+  ~WarningLines() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    if (entry.log_severity() >= absl::LogSeverity::kWarning) {
+      lines.push_back(absl::StrCat(absl::LogSeverityName(entry.log_severity()),
+                                   " ", entry.text_message()));
+    }
+  }
+  std::vector<std::string> lines;
+};
 
 // The FUSE_INTERRUPT the kernel sends for request `target`: the target's
 // unique with kInterruptBit set, and the target in the body
@@ -490,6 +544,23 @@ TEST(SessionLoopOnInitTest, NeverRunsForARefusedInit) {
   EXPECT_THAT(script.events, ElementsAre("init", "write"));
 }
 
+// An INIT the decoder refuses (here one cut short) is answered EIO and
+// leaves the session awaiting an INIT: the loop ends with EPROTO, as for an
+// INIT libfuse refuses, before it reads anything more, and mount.dcfs's
+// wrapper is never told that dcfs is serving.
+TEST(SessionLoopOnInitTest, NeverRunsForAnInitTheDecoderRefuses) {
+  Script script;
+  // chosen: fuse_init_in's major alone.
+  constexpr size_t kAShortInit = sizeof(uint32_t);
+  script.requests = {
+      RawMessage(FUSE_INIT, kInitUnique, std::string(kAShortInit, '\0')),
+      StatfsRequest()};
+  EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)),
+              absl_testing::IsOkAndHolds(EPROTO));
+  EXPECT_THAT(script.events, ElementsAre(absl::StrCat("EIO to ", kInitUnique)));
+  EXPECT_EQ(script.requests.size(), 1);
+}
+
 TEST(SessionLoopOnInitTest, RunsAtMostOnce) {
   Script script;
   script.requests = {InitRequest(), InitRequest()};
@@ -590,6 +661,147 @@ TEST(SessionLoopDrainTest, AnInterruptOfARequestReadAheadMarksIt) {
               ElementsAre(false, false, false, false, true));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
                                          "write", "write"));
+}
+
+// An INTERRUPT naming no request read and not answered cannot come from a
+// correct kernel (kernel_facts_fuse_interrupt_test.cc: the kernel queues
+// one only for a request read, and none after its reply): it is dropped,
+// with one WARNING per run (a second run says it again), and answered
+// nothing. Fails while libfuse owns the interrupts: it keeps them, and
+// answers one EAGAIN when it begins the next request (3.18.2
+// lib/fuse_lowlevel.c:check_interrupt).
+TEST(SessionLoopDrainTest, AnInterruptOfNoRequestIsDroppedWithOneWarning) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  // chosen: uniques no request of the script has.
+  constexpr uint64_t kNoRequest = 98;
+  constexpr uint64_t kNoOtherRequest = kNoRequest + kUniqueStep;
+  WarningLines log;
+  constexpr int kRuns = 2;
+  for (int run = 0; run < kRuns; ++run) {
+    Script script;
+    // The first statfs's drain reads both INTERRUPTs, then finds the device
+    // empty; the second statfs comes after.
+    script.requests = {InitRequest(),
+                       StatfsRequest(kFirst),
+                       InterruptMessage(kNoRequest),
+                       InterruptMessage(kNoOtherRequest),
+                       "",
+                       StatfsRequest(kSecond)};
+    EXPECT_THAT(RunLoop(script), IsOk());
+    EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kSecond));
+    EXPECT_THAT(script.interrupted, ElementsAre(false));
+    EXPECT_THAT(script.events,
+                ElementsAre("init", "write", "on_init", "write", "write"));
+  }
+  constexpr std::string_view kStray = "WARNING a FUSE_INTERRUPT of no request";
+  EXPECT_THAT(log.lines, ElementsAre(::testing::StartsWith(kStray),
+                                     ::testing::StartsWith(kStray)));
+}
+
+// A DESTROY read ahead at an interruption point is libfuse's to answer, and
+// once answered it is no request read and not answered: an INTERRUPT naming
+// it later is dropped with the WARNING, as one naming no request. Fails if
+// the DESTROY stays in the table, where the INTERRUPT finds it.
+TEST(SessionLoopDrainTest, ADestroyReadAheadLeavesNothingInTheTable) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kDestroy = kFirst + kUniqueStep;
+  constexpr uint64_t kInitAgain = kDestroy + kUniqueStep;
+  constexpr uint64_t kLast = kInitAgain + kUniqueStep;
+  Script script;
+  // The first statfs's drain reads the DESTROY ahead; after it, an INIT
+  // again, and the last statfs's drain reads an INTERRUPT of the DESTROY.
+  script.requests = {InitRequest(),
+                     StatfsRequest(kFirst),
+                     RawMessage(FUSE_DESTROY, kDestroy, ""),
+                     InitRequest(kInitAgain),
+                     StatfsRequest(kLast),
+                     InterruptMessage(kDestroy),
+                     ""};
+  script.draining_statfs = 2;
+  WarningLines log;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques,
+              ElementsAre(kInitUnique, kFirst, kInitAgain, kLast));
+  EXPECT_THAT(script.interrupted, ElementsAre(false, false));
+  EXPECT_THAT(log.lines, ElementsAre(::testing::StartsWith(
+                             "WARNING a FUSE_INTERRUPT of no request")));
+}
+
+// A message the decoder refuses cannot come from a correct kernel (here a
+// LOOKUP whose name has no NUL, and a FORGET cut short): it is answered EIO,
+// except a FORGET, which nothing waits for, and its ERROR is logged once
+// per opcode per run, so twice in two runs
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 2.2). Fails
+// while libfuse decodes: it hands the LOOKUP to the op this test does not
+// fill, which it answers ENOSYS, and logs nothing.
+TEST(SessionLoopRefusalTest, ARefusedMessageIsAnsweredEioAndLoggedOnce) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  constexpr uint64_t kForget = kSecond + kUniqueStep;
+  // chosen: half of fuse_forget_in.
+  constexpr size_t kHalfAForget = sizeof(uint32_t);
+  WarningLines log;
+  constexpr int kRuns = 2;
+  for (int run = 0; run < kRuns; ++run) {
+    Script script;
+    script.requests = {
+        InitRequest(), RawMessage(FUSE_LOOKUP, kFirst, "abc"),
+        RawMessage(FUSE_LOOKUP, kSecond, "abc"),
+        RawMessage(FUSE_FORGET, kForget, std::string(kHalfAForget, '\0'))};
+    EXPECT_THAT(RunLoop(script), IsOk());
+    EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init",
+                                           absl::StrCat("EIO to ", kFirst),
+                                           absl::StrCat("EIO to ", kSecond)));
+  }
+  int lookups = 0;
+  int forgets = 0;
+  for (const std::string &line : log.lines) {
+    if (!line.starts_with("ERROR ")) continue;
+    // fuse_wire's refusal names the opcode (dcfs/fuse_wire.cc: Malformed).
+    if (absl::StrContains(line, absl::StrCat("opcode ", FUSE_LOOKUP, ":"))) {
+      ++lookups;
+    }
+    if (absl::StrContains(line, absl::StrCat("opcode ", FUSE_FORGET, ":"))) {
+      ++forgets;
+    }
+  }
+  EXPECT_EQ(lookups, kRuns) << absl::StrJoin(log.lines, "\n");
+  EXPECT_EQ(forgets, kRuns) << absl::StrJoin(log.lines, "\n");
+}
+
+// A message whose header the decoder refuses (here its len is not the bytes
+// read, which the kernel's always are: fs/fuse/dev.c:fuse_copy_args, Linux
+// v7.3-rc7) is not one the kernel framed, so its unique names no request it
+// waits on: it is answered nothing, and the loop goes on. Its ERROR is said
+// once per run, so twice in two runs.
+TEST(SessionLoopRefusalTest, AMessageWithARefusedHeaderIsAnsweredNothing) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  constexpr uint64_t kServed = kSecond + kUniqueStep;
+  // chosen: more than the bytes a STATFS has.
+  constexpr uint32_t kLongerLen = sizeof(struct fuse_in_header) + 8;
+  WarningLines log;
+  constexpr int kRuns = 2;
+  for (int run = 0; run < kRuns; ++run) {
+    Script script;
+    script.requests = {InitRequest(), WithLen(StatfsRequest(kFirst), kLongerLen),
+                       WithLen(StatfsRequest(kSecond), kLongerLen),
+                       StatfsRequest(kServed)};
+    script.draining_statfs = 0;
+    EXPECT_THAT(RunLoop(script), IsOk());
+    EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kServed));
+    EXPECT_THAT(script.events,
+                ElementsAre("init", "write", "on_init", "write"));
+  }
+  int refused = 0;
+  for (const std::string &line : log.lines) {
+    if (line.starts_with("ERROR ") &&
+        absl::StrContains(line, "-byte message")) {
+      ++refused;
+    }
+  }
+  EXPECT_EQ(refused, kRuns) << absl::StrJoin(log.lines, "\n");
 }
 
 // A device whose status flags cannot be set stops the loop with fcntl's errno,
