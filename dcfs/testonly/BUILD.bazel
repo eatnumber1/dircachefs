@@ -447,6 +447,59 @@ cc_library(
     ],
 )
 
+# The lifetime table's walk (lifetime_walk.h): every state the table reaches
+# within its bounds, written as nodeids' traces that //formal:life_walk_*_test
+# validate against formal/LifetimeTrace.tla. lifetime_walk writes them (a
+# build action: formal/life_walk.bzl); lifetime_walk_test runs the walk's own
+# checks.
+cc_library(
+    name = "lifetime_walk_lib",
+    srcs = ["lifetime_walk.cc"],
+    hdrs = ["lifetime_walk.h"],
+    deps = [
+        ":life_lines",
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:overload",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "lifetime_walk",
+    testonly = 1,
+    srcs = ["lifetime_walk_main.cc"],
+    visibility = ["//formal:__pkg__"],
+    deps = [
+        ":files",
+        ":lifetime_walk_lib",
+        # For ASSIGN_OR_RETURN's unprefixed name (its defines).
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "lifetime_walk_test",
+    size = "small",
+    srcs = ["lifetime_walk_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":lifetime_walk_lib",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The recording ProtocolEvents for trace validation (formal/README.md,
 # "Trace validation").
 cc_library(
