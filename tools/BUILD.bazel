@@ -4832,6 +4832,27 @@ staged_test(
     test = ":stage_parity",
 )
 
+# The sleep of pjdfstest's tests waits more than the second they name
+# (third_party/pjdfstest/0002-sleep-margin.patch).
+cc_test(
+    name = "pjdfstest_sleep_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pjdfstest_sleep_test.cc"],
+    data = ["@pjdfstest//:tests"],
+    env = {"TESTS_FILES": "$(rootpaths @pjdfstest//:tests)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Every refusal of wrap_manifest and style_findings_here (F1618).
 tools_refusals_test_suite(name = "refusals_test")
 

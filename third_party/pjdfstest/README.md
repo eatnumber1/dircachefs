@@ -13,6 +13,12 @@ What is here:
 - `0001-linux-portability.patch`: two fixes for the busybox-only guest:
   `tests/conf`'s filesystem-type detection and `tests/misc.sh`'s use of
   `openssl md5`, which the guest does not have.
+- `0002-sleep-margin.patch`: `tests/misc.sh`'s `sleep` waits 1.1 s for the
+  tests' `sleep 1`. The tests compare two whole-second ctimes across it, and
+  the kernel stamps with a coarse clock that lags the one `sleep` waits on
+  by up to a tick, so a bare second could end in the same stamped second
+  (CI run 50861432183: `chmod/00.t:76` failed on btrfs without dcfs).
+  `//tools:pjdfstest_sleep_test` checks it.
 
 ## Pin
 

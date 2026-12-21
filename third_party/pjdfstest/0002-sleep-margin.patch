@@ -1,0 +1,33 @@
+diff -ru orig/tests/misc.sh patched/tests/misc.sh
+--- orig/tests/misc.sh
++++ patched/tests/misc.sh
+@@ -110,6 +110,29 @@
+ 	fi
+ }
+ 
++# The tests separate two ctime/mtime reads with "sleep 1" and expect the
++# second to be a later whole second. Reasoned, not observed (CI run
++# 50861432183, kernel 6.18.68, failed chmod/00.t:76 on btrfs with no dcfs):
++# Linux stamps a change from the coarse realtime clock (fs/inode.c
++# current_time and inode_set_ctime_current, over kernel/time/timekeeping.c
++# ktime_get_coarse_real_ts64_mg), which lags real time by at most one tick,
++# while sleep waits on the fine clock. The first stamp is never later than
++# real time and the second is at most a tick behind, so a bare second can end
++# in the same stamped second; sleeping 0.1 s more cannot, at any CONFIG_HZ of
++# 100 or more (the guest sets none, so kernel/Kconfig.hz's default 250
++# applies). A CPU that left tickless idle has refreshed jiffies and the
++# timekeeper on irq entry (kernel/time/tick-sched.c tick_nohz_irq_enter), so
++# the lag is not longer after a sleep. Multigrain ctime (btrfs, 6.13 on) does
++# not remove the lag: it stamps from the fine clock only when the coarse time
++# is not later than the stored ctime, which a second later it is. The guests
++# run no NTP and nothing in them calls settimeofday, so realtime does not
++# step. If the check fails again with this, compare ctime1 and ctime2 to the
++# nanosecond: equal means stale attributes (in a dcfs run), not the clock.
++sleep()
++{
++	command sleep "${1}.1"
++}
++
+ namegen()
+ {
+ 	echo "pjdfstest_`dd if=/dev/urandom bs=1k count=1 2>/dev/null | md5sum | awk '{print $1}'`"

@@ -6,4 +6,5 @@ tree_files()
 exports_files([
     "BUILD.pjdfstest",
     "0001-linux-portability.patch",
+    "0002-sleep-margin.patch",
 ])
