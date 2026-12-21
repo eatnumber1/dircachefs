@@ -251,11 +251,11 @@ unmapped: sync_written_row_on_commit
 unmapped: tristate_f1_unguarded_fills
 unmapped: tristate_f4_restore_complete
 unmapped: unlink_reply_eagain
-kcache_relink_writer_untracked | //dcfs:dir_cache_fs_test
-kcache_relink_mapping_untracked | //dcfs:dir_cache_fs_test
-kcache_relink_reinstated_current | //dcfs:dir_cache_fs_test
-kcache_relink_reinstated_by_resolve | //dcfs:dir_cache_fs_test
-kcache_relink_reinstated_by_readdirplus | //dcfs:dir_cache_fs_test
-kcache_relink_unlink_drops_written | //dcfs:dir_cache_fs_test
-relink_destroy_reinstated_current | //dcfs:dir_cache_fs_test
-lifetime_relink_untracked | //dcfs:dir_cache_fs_test
+kcache_relink_writer_untracked | //dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkWithAWriterOpenServesTheWritesAfterIt
+kcache_relink_mapping_untracked | //dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkWithNoWriterServesAStoreThroughAMapping
+kcache_relink_reinstated_current | //dcfs:dir_cache_fs_test DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid
+kcache_relink_reinstated_by_resolve | //dcfs:dir_cache_fs_test UnrecordedRelinkRoadTest.ARenameOfTheNameGivesTheRowBackWritten
+kcache_relink_reinstated_by_readdirplus | //dcfs:dir_cache_fs_test DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow
+kcache_relink_unlink_drops_written | //dcfs:dir_cache_fs_test DirCacheFSTest.ALinkRetriedToAnotherNameAfterEexistMakesASecondName
+relink_destroy_reinstated_current | //dcfs:dir_cache_fs_test DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRowBack
+lifetime_relink_untracked | //dcfs:dir_cache_fs_test DirCacheFSTest.ARelinkedObjectsLastForgetRecordsIt
