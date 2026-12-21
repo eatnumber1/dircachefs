@@ -59,6 +59,9 @@ struct GuestRule {
   std::vector<std::string> inputs;  // every <rule-input>
   std::set<std::string> env_names;
   std::vector<std::string> env_values;
+  // The rule's own lines of the XML, as stripped, one per line: every
+  // attribute, for a check that compares what two rules are made of.
+  std::string xml;
 };
 
 // The rules of the XML a genquery of the test graph prints, by label.

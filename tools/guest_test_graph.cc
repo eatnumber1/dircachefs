@@ -90,6 +90,7 @@ class GraphReader {
     } else if (rule_ != nullptr && !ReadScope(line)) {
       ReadAttribute(line);
     }
+    if (rule_ != nullptr) absl::StrAppend(&rule_->xml, line, "\n");
   }
 
   std::map<std::string, GuestRule> Take() { return std::move(rules_); }

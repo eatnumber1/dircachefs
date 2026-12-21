@@ -1,0 +1,5 @@
+# The groups of test targets that run exactly the same thing in one build
+# (tools/duplicate_tests_test.cc), one group per line: the labels, sorted,
+# separated by spaces. Each is the same verdict twice. Delete all but one of
+# a group with a Weakens line naming the one kept, then the row.
+# shrink-only: lines
