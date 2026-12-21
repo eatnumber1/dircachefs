@@ -29,6 +29,13 @@ class CiDiffCoverageTest(unittest.TestCase):
             "XDG_CONFIG_HOME": tmp.name,
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_SYSTEM": os.devnull,
+            # No background maintenance or gc in the scratch repo: it could
+            # outlive the test and race its cleanup.
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false",
+            "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0",
         }
         self.git("init", "-q")
         source = self.root / "widget.cc"
@@ -47,6 +54,12 @@ class CiDiffCoverageTest(unittest.TestCase):
         return subprocess.run(
             ["git", *args], cwd=self.root, env=self.env, check=True,
             capture_output=True, text=True).stdout
+
+    def test_the_fixture_repo_runs_no_background_git_work(self):
+        self.assertEqual(
+            "false", self.git("config", "--get", "maintenance.auto").strip())
+        self.assertEqual(
+            "0", self.git("config", "--get", "gc.auto").strip())
 
     def test_ci_runs_the_one_command_on_the_published_report(self):
         text = pathlib.Path(WORKFLOW).read_text(encoding="utf-8")

@@ -110,14 +110,17 @@ class RangeCase(unittest.TestCase):
             "PATH": os.environ["PATH"], "HOME": home,
             "XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_SYSTEM": os.devnull,
+            # Background maintenance and gc would create and remove files
+            # under .git while a test walks the checkout.
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false",
+            "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0",
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
         }
         self.git("init", "-q", "-b", "main")
-        # Background maintenance and gc would create and remove files
-        # under .git while a test walks the checkout.
-        self.git("config", "maintenance.auto", "false")
-        self.git("config", "gc.auto", "0")
         self.write("README.md", "base\n")
         self.commit("base")
         self.base = self.git("rev-parse", "HEAD").strip()

@@ -34,13 +34,23 @@ def git(repo, home, *args):
     """
     env = dict(
         os.environ, HOME=home, XDG_CONFIG_HOME=home,
-        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+        # No background maintenance or gc in the repo: it could outlive the
+        # test and race its cleanup.
+        GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto",
+        GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="gc.auto",
+        GIT_CONFIG_VALUE_1="0")
     return subprocess.run(
         ["git", "-C", repo] + list(args), env=env, capture_output=True,
         text=True, check=False)
 
 
 class GitignoreTest(unittest.TestCase):
+
+    def test_the_fixture_repo_runs_no_background_git_work(self):
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = git(self.repo, self.home, "config", "--get", key)
+            self.assertEqual(value, done.stdout.strip())
 
     def setUp(self):
         tmp = tempfile.mkdtemp()

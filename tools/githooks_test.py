@@ -18,6 +18,12 @@ class GitHooksTest(unittest.TestCase):
         self.repo = Path(tmp.name)
         self.environ = dict(os.environ, GIT_CONFIG_NOSYSTEM="1",
                             GIT_CONFIG_GLOBAL=os.devnull,
+                            # No background maintenance or gc in the repo.
+                            GIT_CONFIG_COUNT="2",
+                            GIT_CONFIG_KEY_0="maintenance.auto",
+                            GIT_CONFIG_VALUE_0="false",
+                            GIT_CONFIG_KEY_1="gc.auto",
+                            GIT_CONFIG_VALUE_1="0",
                             GIT_AUTHOR_NAME="Test",
                             GIT_AUTHOR_EMAIL="t@example.com",
                             GIT_COMMITTER_NAME="Test",
@@ -46,6 +52,11 @@ class GitHooksTest(unittest.TestCase):
 
     def commit_message(self, message):
         return self.git("commit", "--allow-empty", "-F", "-", input=message)
+
+    def test_the_fixture_repo_runs_no_background_git_work(self):
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = self.git("config", "--get", key)
+            self.assertEqual(value, done.stdout.strip())
 
     def test_accepts_good_message(self):
         message = ("25.140: tools: good message\n\nShort body.\n\n"

@@ -206,6 +206,12 @@ class CommandTest : public ::testing::Test {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"GIT_CONFIG_NOSYSTEM", "1"},
         {"GIT_CONFIG_GLOBAL", "/dev/null"},
+        // No background maintenance or gc in the scratch repo.
+        {"GIT_CONFIG_COUNT", "2"},
+        {"GIT_CONFIG_KEY_0", "maintenance.auto"},
+        {"GIT_CONFIG_VALUE_0", "false"},
+        {"GIT_CONFIG_KEY_1", "gc.auto"},
+        {"GIT_CONFIG_VALUE_1", "0"},
         {"GIT_AUTHOR_NAME", "Test"},
         {"GIT_AUTHOR_EMAIL", "t@example.com"},
         {"GIT_COMMITTER_NAME", "Test"},
@@ -251,6 +257,11 @@ class CommandTest : public ::testing::Test {
 
   std::string repo_;
 };
+
+TEST_F(CommandTest, TheScratchRepoRunsNoBackgroundGitWork) {
+  EXPECT_EQ(Git({"config", "--get", "maintenance.auto"}), "false\n");
+  EXPECT_EQ(Git({"config", "--get", "gc.auto"}), "0\n");
+}
 
 TEST_F(CommandTest, ARetiredNamespacesQualifierIsUnchanged) {
   Put("tools/w.cc", "int W() { return testonly::One(); }\n");

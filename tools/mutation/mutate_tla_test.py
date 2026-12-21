@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 import mutate
 import tla_operators as tla
@@ -61,6 +62,14 @@ class Repo(unittest.TestCase):
             raise unittest.SkipTest("the other target runs it")
 
     def setUp(self):
+        # No background maintenance or gc in the repo: it could outlive the
+        # test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
         self.repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(self.repo, "formal"))
@@ -123,6 +132,13 @@ class ScopeTest(unittest.TestCase):
 
 
 class GenerateTest(Repo):
+
+    def test_the_scratch_repo_runs_no_background_git_work(self):
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = subprocess.run(["git", "config", "--get", key],
+                                  cwd=self.repo, capture_output=True,
+                                  text=True, check=True)
+            self.assertEqual(value, done.stdout.strip())
 
     def test_generate_writes_tla_mutants_in_the_cpp_shape(self):
         ms = self.generate()

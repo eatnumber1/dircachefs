@@ -4033,6 +4033,14 @@ class CliFixture:
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
+        # No background maintenance or gc in the repo: it could outlive the
+        # test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         good_tree(self.root)
         write(self.root, "tools/repo_shape_bazel_clients.txt", "# none\n")
         write(self.root, "tools/repo_shape_long_lines.txt", "# known\n")
@@ -4089,6 +4097,14 @@ class CliFixture:
 class RepoShapeCliTest(CliFixture, unittest.TestCase):
     """`python3 -I tools/repo_shape.py` runs every check the test does,
     including the ones that read git's tracked files (step 25.51)."""
+
+    def test_the_fixture_repo_runs_no_background_git_work(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = subprocess.run(["git", "config", "--get", key],
+                                  cwd=self.root, capture_output=True,
+                                  text=True, check=True)
+            self.assertEqual(value, done.stdout.strip())
 
     def test_a_good_tree_exits_zero(self):
         code, out = self.run_cli()
@@ -4948,7 +4964,26 @@ def eol_entry(path, binary):
 
 class ApprovedBinariesTest(unittest.TestCase):
 
+    def test_the_fixture_repo_runs_no_background_git_work(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        repo = scratch.name
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = subprocess.run(["git", "config", "--get", key],
+                                  cwd=repo, capture_output=True, text=True,
+                                  check=True)
+            self.assertEqual(value, done.stdout.strip())
+
     def setUp(self):
+        # No background maintenance or gc in the repos: they could outlive
+        # the test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
         self.root = self._dir.name

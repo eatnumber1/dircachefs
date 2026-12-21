@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import format
 
@@ -57,6 +58,14 @@ class CarriedCopiesTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
+        # No background maintenance or gc in the checkout: it could outlive
+        # the test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.dir.cleanup()
@@ -76,6 +85,14 @@ class CarriedCopiesTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
         return format.tracked_files(self.root)
+
+    def test_the_checkout_runs_no_background_git_work(self):
+        self.checkout([], [])
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = subprocess.run(
+                ["git", "config", "--get", key], cwd=self.root,
+                capture_output=True, text=True, check=True)
+            self.assertEqual(value, done.stdout.strip())
 
     def test_an_unmodified_copy_is_not_formatted(self):
         files = self.checkout(

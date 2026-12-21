@@ -379,6 +379,25 @@ DIFF = """diff --git a/dcfs/x.cc b/dcfs/x.cc
 class ChangedTest(unittest.TestCase):
     """The per-push mode's mapping from git hunks to functions (26.5b)."""
 
+    def setUp(self):
+        # No background maintenance or gc in the repos: they could outlive
+        # the test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_scratch_repo_runs_no_background_git_work(self):
+        repo = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            done = subprocess.run(["git", "config", "--get", key],
+                                  cwd=repo, capture_output=True, text=True,
+                                  check=True)
+            self.assertEqual(value, done.stdout.strip())
+
     def test_hunks_are_new_file_line_ranges(self):
         # A pure deletion sits between its line and the next.
         self.assertEqual(mutate.parse_hunks(DIFF),
@@ -524,6 +543,14 @@ class RunEndToEndTest(unittest.TestCase):
     BAD is a tooling error (exit 2), anything else passes (survives)."""
 
     def setUp(self):
+        # No background maintenance or gc in the repo: it could outlive the
+        # test and race its cleanup.
+        patcher = mock.patch.dict(os.environ, {
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
+            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
+            "GIT_CONFIG_VALUE_1": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.dir = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
         self.repo = os.path.join(self.dir, "repo")
         os.makedirs(os.path.join(self.repo, "dcfs"))

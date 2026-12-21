@@ -188,6 +188,12 @@ class HistoryGateTest : public ::testing::Test {
             {"GIT_AUTHOR_EMAIL", "t@example.com"},
             {"GIT_COMMITTER_NAME", "Test"},
             {"GIT_COMMITTER_EMAIL", "t@example.com"},
+            // No background maintenance or gc in the scratch repos.
+            {"GIT_CONFIG_COUNT", "2"},
+            {"GIT_CONFIG_KEY_0", "maintenance.auto"},
+            {"GIT_CONFIG_VALUE_0", "false"},
+            {"GIT_CONFIG_KEY_1", "gc.auto"},
+            {"GIT_CONFIG_VALUE_1", "0"},
             {"TREE_LOG", log_},
             {"FIXTURE_DIR", tools_},
             {"FIXTURE_LOG", cheap_},
@@ -515,6 +521,12 @@ std::string CiStep(std::string_view name) {
 }
 
 std::string CiStep() { return CiStep("History gate over the pushed range"); }
+
+TEST_F(HistoryGateTest, TheScratchRepoRunsNoBackgroundGitWork) {
+  EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "maintenance.auto"}),
+            "false\n");
+  EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "gc.auto"}), "0\n");
+}
 
 // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
 // runs the gate --local, on a runner prepared with KVM.
