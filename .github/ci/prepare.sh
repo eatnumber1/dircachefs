@@ -114,19 +114,18 @@ echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 #                         five QEMU kernels add 41 MB of outputs
 #   fixed                 about 4.5 GB, leaving about 5.5 GB for the disk caches
 
-# One push saves 16 disk caches (fast, and the shards or backing file systems
-# of presubmit, full, xfstests, asan and ubsan), 1.28 to 2.75 GB each when
-# measured at this limit. 16 x 1.28 GB is 20 GB: no limit that leaves a disk
-# cache worth restoring makes one push's saves fit (5.5 / 16 = 0.34 GB
-# compressed, about 0.5 GiB of files), so GitHub evicts the least recently
-# used and a later push finds only the newest few.
-
-# Proposed, not done here (it is the choice of which caches to drop): fast
-# alone saves a disk cache (2.5 GB) and the other five jobs restore it
-# read-only, as coverage does. That is 4.5 + 2.5 = 7.0 GB: one generation of
-# everything fits, and the next push's entries evict the least recently used.
+# Which jobs save a disk cache, and how big, is in the budget table at the top
+# of tools/ci_disk_cache_test.py (a test fails if one push's saves can exceed
+# the quota). fast saves one (4 GiB of files, at most 1.41 GB compressed,
+# measured); presubmit's and full's shards save one each, trimmed to 1 GiB;
+# every other job restores fast's read-only.
 DISK_CACHE_MAX_GIB=4
-echo "DCFS_DISK_CACHE_MAX_BYTES=$((DISK_CACHE_MAX_GIB * 1024 * 1024 * 1024))" \
+# The trim before a save may be tighter than Bazel's own limit above: a job
+# whose disk cache is one of many (presubmit's and full's shards) sets
+# DCFS_SAVED_DISK_CACHE_GIB, so that the saves of one push fit the quota
+# (tools/ci_disk_cache_test.py has the budget).
+SAVED_DISK_CACHE_GIB=${DCFS_SAVED_DISK_CACHE_GIB:-$DISK_CACHE_MAX_GIB}
+echo "DCFS_DISK_CACHE_MAX_BYTES=$((SAVED_DISK_CACHE_GIB * 1024 * 1024 * 1024))" \
 	>>"$GITHUB_ENV"
 {
 	echo "# Written by .github/ci/prepare.sh."

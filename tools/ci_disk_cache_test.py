@@ -151,9 +151,9 @@ def problems(text):
     return out
 
 
-# The saving steps of each workflow: ci.yml's fast, presubmit, full, xfstests,
-# asan, ubsan and msan; mutation.yml's.
-SAVES = {"ci.yml": 7, "mutation.yml": 0}
+# The saving steps of each workflow: ci.yml's fast, presubmit and full;
+# mutation.yml's.
+SAVES = {"ci.yml": 3, "mutation.yml": 0}
 
 GOOD = """\
 jobs:
@@ -1179,6 +1179,165 @@ class NightlyMutationTest(unittest.TestCase):
             f"github.event.schedule == '{WEEKLY_CRON}'",
             "github.event_name == 'schedule'")
         self.assertTrue(nightly_problems(text))
+
+
+# GitHub's cache quota is 10 GB for the repository (decimal, to be safe).
+# Run 50861432183 (2026-12-21): 19 disk caches a push, ~1 GB each, evicted the
+# kernel caches and the LLVM cache, which every later run rebuilt cold (the
+# kernels 34 to 60 minutes each in fast and coverage). The budget, in GB of
+# the compressed archives that actions/cache reports: the fixed caches here,
+# and below the saves of one push, which saved_bytes() counts from the
+# workflow (fast 4 GiB of files: 1.41 GB at most; presubmit's and full's six
+# shards 1 GiB each: 0.35 GB each; the sum 3.54 GB), so 8.76 GB in all.
+QUOTA_BYTES = 10 * 1000**3
+FIXED_GB = (
+    ("repository cache (2.95 now; 3.99 for the older lock, run 50696102686)",
+     4.00, 1),
+    ("extracted LLVM (573855290 B)", 0.58, 1),
+    ("kernel caches, fast's key and coverage's (317208425 B each)", 0.32, 2),
+)
+FIXED_BYTES = int(sum(gb * n for _, gb, n in FIXED_GB) * 1000**3)
+# The disk caches of xfstests, asan, ubsan and msan are gone: in runs
+# 50696102686, 50719294952, 50814093389 and 50861432183 the sanitizer shards
+# that restored their own cache took 28-36 (asan), 20-25 (ubsan) and 22-40
+# (msan) minutes in the test step, and the same shards restoring fast's
+# 21-31, 19-21 and 28-34: no gain from a cache of their own. presubmit's
+# shards took 22-39 minutes with their own cache and 76 and 106 without.
+# Compressed bytes per byte of files, the largest measured (full-0 of run
+# 50814093389: 1409529781 B for 4 GiB of files).
+COMPRESSION = 0.33
+# Room for the next push's first save before the oldest entries go.
+MARGIN_BYTES = 1000**3
+
+
+def matrix_count(job_text):
+    """How many legs the job's matrix has (1 for none)."""
+    m = re.search(r"^        \w+: \[(.*)\]\s*$", job_text, re.M)
+    return len(m.group(1).split(",")) if m else 1
+
+
+def job_texts(text):
+    out = {}
+    for m in re.finditer(r"^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)",
+                         text.split("\njobs:\n", 1)[1], re.M | re.S):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def saved_bytes(text, prepare_text):
+    """The most one push's disk-cache saves can add to the quota: for each
+    job, its saving steps times its matrix legs times its trim limit (the
+    job's DCFS_SAVED_DISK_CACHE_GIB, else prepare.sh's DISK_CACHE_MAX_GIB)
+    times the compression."""
+    default = int(re.search(r"^DISK_CACHE_MAX_GIB=(\d+)$", prepare_text,
+                            re.M).group(1))
+    total = 0
+    jobs = job_texts(text)
+    for save in saves(text):
+        body = jobs[save["job"]]
+        m = re.search(r"DCFS_SAVED_DISK_CACHE_GIB: (\d+)", body)
+        gib = int(m.group(1)) if m else default
+        total += int(matrix_count(body) * gib * 1024**3 * COMPRESSION)
+    return total
+
+
+def quota_problems(text, prepare_text):
+    total = FIXED_BYTES + saved_bytes(text, prepare_text)
+    if total + MARGIN_BYTES > QUOTA_BYTES:
+        return [f"the declared caches can take {total / 1e9:.2f} GB of the "
+                f"{QUOTA_BYTES / 1e9:.0f} GB quota with a margin of "
+                f"{MARGIN_BYTES / 1e9:.2f} GB: fewer saves or a lower limit"]
+    return []
+
+
+class QuotaTest(unittest.TestCase):
+    def test_one_pushs_saves_leave_the_fixed_caches_in_the_quota(self):
+        self.assertTrue(PREPARE)
+        self.assertEqual(
+            quota_problems(read(WORKFLOWS[0]), read(PREPARE[0])), [])
+
+    def test_the_budget_counts_each_saving_step_once_per_leg(self):
+        text = read(WORKFLOWS[0])
+        # fast 4 GiB, presubmit and full 3 legs of 1 GiB each.
+        want = int((4 + 3 + 3) * 1024**3 * COMPRESSION)
+        self.assertAlmostEqual(saved_bytes(text, read(PREPARE[0])), want,
+                               delta=8)
+
+    def test_every_job_that_does_not_save_still_restores_a_family_cache(self):
+        jobs = job_texts(read(WORKFLOWS[0]))
+        for job in ("coverage", "xfstests", "asan", "ubsan", "msan"):
+            body = jobs[job]
+            self.assertRegex(body, r"bazel-disk-v2-(fast|presubmit)-",
+                             f"job {job} restores no family's disk cache")
+
+    def test_the_old_one_save_per_leg_layout_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        # Each of presubmit, full, xfstests, asan, ubsan and msan saving
+        # at 4 GiB, as before: 19 saves.
+        prepare = read(PREPARE[0])
+        self.assertTrue(quota_problems(
+            text.replace("DCFS_SAVED_DISK_CACHE_GIB: 1", "DCFS_SAVED_DISK_CACHE_GIB: 4"),
+            prepare))
+
+
+# The fixed caches live only if every push touches them (restores them)
+# before any save: GitHub evicts the least recently accessed, across the keys
+# of every push. Each job below runs on every push; the restore steps are
+# looked up by the key prefix they restore.
+TOUCHED_BY = {
+    "kernels": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
+    "fast": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
+    "coverage": ("bazel-kernels-v1-",),
+}
+
+
+def untouched(text):
+    out = []
+    jobs = job_texts(text)
+    for job, prefixes in TOUCHED_BY.items():
+        restores = [s["body"] for s in steps(text)
+                    if s["job"] == job
+                    and (s["uses"] or "").startswith("actions/cache/restore@")]
+        for prefix in prefixes:
+            if not any(f"key: {prefix}" in body for body in restores):
+                out.append(f"job {job} does not restore {prefix}")
+        if job not in jobs:
+            out.append(f"no job {job}")
+    return out
+
+
+def pushless_saves(text):
+    """Disk-cache saves and trims that a pull request would run."""
+    out = []
+    names = ("Trim the Bazel disk cache", "Save Bazel caches")
+    for s in steps(text):
+        if s["name"] in names and "github.event_name == 'push'" not in (
+                s["if"] or ""):
+            out.append(f"job {s['job']}, step {s['name']!r}: runs on pull "
+                       "requests, which must restore read-only")
+    return out
+
+
+class FixedCachesTouchedTest(unittest.TestCase):
+    def test_every_push_restores_each_fixed_cache(self):
+        self.assertEqual(untouched(read(WORKFLOWS[0])), [])
+
+    def test_a_job_that_stops_restoring_one_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        self.assertTrue(untouched(text.replace(
+            "key: bazel-llvm-", "key: bazel-llvmx-")))
+        self.assertTrue(untouched(text.replace(
+            "key: bazel-kernels-v1-", "key: bazel-kernels-v2-")))
+
+    def test_only_a_push_saves_a_disk_cache(self):
+        self.assertEqual(pushless_saves(read(WORKFLOWS[0])), [])
+        self.assertEqual(len([s for s in steps(read(WORKFLOWS[0]))
+                              if s["name"] == "Save Bazel caches"]), 3)
+
+    def test_a_save_that_a_pull_request_would_run_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            " && github.event_name == 'push'", "", 1)
+        self.assertTrue(pushless_saves(text))
 
 
 if __name__ == "__main__":
