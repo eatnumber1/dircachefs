@@ -53,10 +53,14 @@ if [ -n "$artifacts" ]; then
 fi
 
 # "<scope> <LH> <LF> <BRH> <BRF>" per scope: the sums over the records whose
-# SF: is under the scope's prefix (dcfs/*.cc only for the gated one).
+# SF: is under the scope's prefix (dcfs/*.cc only for the gated one). Tests'
+# own sources (*_test.cc) and testonly/ are no scope: the report lists them
+# with their lines and no hits (docs/coverage.md), as cov-lcov.sh leaves them
+# out of the guest reports.
 totals=$(awk '
 	/^SF:/ { sf = substr($0, 4); scope = ""
-		if (sf ~ /^dcfs\/.*\.cc$/) scope = "dcfs"
+		if (sf ~ /_test\.cc$/ || sf ~ /\/testonly\//) scope = ""
+		else if (sf ~ /^dcfs\/.*\.cc$/) scope = "dcfs"
 		else if (sf ~ /^bench\//) scope = "bench"
 		else if (sf ~ /^tools\//) scope = "tools" }
 	scope != "" && /^LH:/ { v[scope, "lh"] += substr($0, 4) }

@@ -66,6 +66,12 @@ rm -f "$summary"
 # 2^31 is a count.
 expect fail artifact_count.lcov "dcfs/a.cc:863 branch 1.2 count 4294967295"
 expect pass large_count.lcov "ok: lines 80.00"
+# A test's own source (dcfs/*_test.cc) and dcfs/testonly/ are not code under
+# measure: the baseline report lists them with their lines and no hits (host
+# tests' LLVM lcov, .bazelrc), and counting them read 36.47% (run 50696102686)
+# where the same report is 97.98% without them. cov-lcov.sh leaves them out of
+# the guest reports for the same reason.
+expect pass test_sources.lcov "ok: lines 80.00"
 # bench/ and tools/ are reported, not gated; dcfs headers do not count.
 expect pass equal.lcov "bench: lines 1/100"
 expect pass equal.lcov "tools: lines 2/100"
