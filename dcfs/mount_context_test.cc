@@ -3,9 +3,11 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -16,6 +18,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -64,6 +67,61 @@ TEST(CheckContextCanApplyTest, OnlyAKnownInactiveSelinuxIsRefused) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        AllOf(HasSubstr("dcfs.context"),
                              HasSubstr("SELinux is not an active"))));
+}
+
+// What the active modules read as, and whether they were read.
+class FakeModules {
+ public:
+  explicit FakeModules(absl::StatusOr<std::string> modules)
+      : modules_(std::move(modules)) {}
+  absl::StatusOr<std::string> operator()() {
+    read_ = true;
+    return modules_;
+  }
+  bool read() const { return read_; }
+
+ private:
+  absl::StatusOr<std::string> modules_;
+  bool read_ = false;
+};
+
+MATCHER_P2(ChoiceIs, option, state, "") {
+  return arg.has_value() && arg->option == option && arg->state == state;
+}
+
+// The label is read for only when there is one, and the list of modules is
+// the three cases of /sys/kernel/security/lsm.
+TEST(ChooseContextTest, NoLabelIsNoChoiceAndReadsNothing) {
+  FakeModules modules(std::string("selinux"));
+  EXPECT_THAT(ChooseContext(std::nullopt, modules),
+              IsOkAndHolds(Eq(std::nullopt)));
+  EXPECT_FALSE(modules.read());
+}
+
+TEST(ChooseContextTest, TheThreeStatesOfTheActiveModules) {
+  FakeModules active(std::string("bpf,selinux\n"));
+  EXPECT_THAT(ChooseContext("system_u:object_r:t:s0", active),
+              IsOkAndHolds(ChoiceIs(R"(context="system_u:object_r:t:s0")",
+                                    SelinuxState::kActive)));
+  EXPECT_TRUE(active.read());
+
+  FakeModules unknown(absl::NotFoundError("no securityfs"));
+  EXPECT_THAT(ChooseContext("system_u:object_r:t:s0", unknown),
+              IsOkAndHolds(ChoiceIs(R"(context="system_u:object_r:t:s0")",
+                                    SelinuxState::kUnknown)));
+
+  FakeModules inactive(std::string("capability,yama\n"));
+  EXPECT_THAT(ChooseContext("system_u:object_r:t:s0", inactive),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("SELinux is not an active")));
+}
+
+TEST(ChooseContextTest, ABadLabelIsRefusedBeforeTheModulesAreRead) {
+  FakeModules modules(std::string("selinux"));
+  EXPECT_THAT(
+      ChooseContext(R"(a"b)", modules),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("double quote")));
+  EXPECT_FALSE(modules.read());
 }
 
 TEST(ExplainContextFailureTest, TheKernelsRefusalNamesTheOption) {

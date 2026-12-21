@@ -8695,6 +8695,26 @@ qemu_cc_test(
 
 # The dcfs mount carries the backing mount's nosuid, nodev and noexec
 # (russ, 2026-12-21), not libfuse's forced nosuid,nodev.
+# dcfs.context on a kernel with no SELinux: the securityfs states of the check.
+qemu_cc_test(
+    name = "context_option_test",
+    size = "small",
+    srcs = ["guest/context_option_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "mount_flags_mirror_test",
     size = "small",

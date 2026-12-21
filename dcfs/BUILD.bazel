@@ -1570,6 +1570,11 @@ cc_library(
     hdrs = ["mount_context.h"],
     srcs = ["mount_context.cc"],
     deps = [
+      ":status",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status",
       "@absl//absl/status:status_builder",
       "@absl//absl/status:statusor",

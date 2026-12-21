@@ -4,11 +4,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -48,9 +52,24 @@ absl::Status CheckContextCanApply(SelinuxState state) {
       "remove dcfs.context");
 }
 
-absl::Status ExplainContextFailure(absl::Status mount_failure,
+absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
+    const std::optional<std::string> &label,
+    absl::FunctionRef<absl::StatusOr<std::string>()> read_active_modules) {
+  if (!label.has_value()) return std::optional<ContextChoice>();
+  ASSIGN_OR_RETURN(std::string option, ContextMountOption(*label));
+  absl::StatusOr<std::string> modules = read_active_modules();
+  if (!modules.ok()) {
+    LOG(INFO) << "cannot tell whether SELinux is active: " << modules.status();
+  }
+  SelinuxState state = SelinuxStateOf(
+      modules.ok() ? std::optional<std::string>(*modules) : std::nullopt);
+  RETURN_IF_ERROR(CheckContextCanApply(state));
+  return std::optional<ContextChoice>(
+      ContextChoice{.option = std::move(option), .state = state});
+}
+
+absl::Status ExplainContextFailure(const absl::Status &mount_failure,
                                    SelinuxState state) {
-  if (mount_failure.ok()) return mount_failure;
   absl::StatusBuilder explained(mount_failure);
   explained << "(the mount was made with dcfs.context, which the kernel "
                "refused)";

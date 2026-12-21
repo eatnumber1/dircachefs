@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
@@ -34,11 +35,27 @@ SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules);
 // dcfs.context and the modules that are.
 absl::Status CheckContextCanApply(SelinuxState state);
 
-// `mount_failure` as it is when it is the mount of a dcfs.context: the
-// kernel refused it (an unknown `context` is EINVAL where SELinux is not
+// What dcfs.context comes to for the mount: the option for libfuse and
+// whether SELinux is active.
+struct ContextChoice {
+  std::string option;
+  SelinuxState state = SelinuxState::kUnknown;
+};
+
+// The choice for the label `label` (none: no choice), reading the active
+// security modules with `read_active_modules` only when there is a label. An
+// error is a usage error: the label is empty or has a double quote, or
+// SELinux is known not to be active. A list that cannot be read is logged and
+// leaves the state unknown.
+absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
+    const std::optional<std::string> &label,
+    absl::FunctionRef<absl::StatusOr<std::string>()> read_active_modules);
+
+// `mount_failure`, an error, as it is when it is the mount of a dcfs.context:
+// the kernel refused it (an unknown `context` is EINVAL where SELinux is not
 // active), so it names dcfs.context, and says that SELinux could not be
 // confirmed active when `state` is kUnknown.
-absl::Status ExplainContextFailure(absl::Status mount_failure,
+absl::Status ExplainContextFailure(const absl::Status &mount_failure,
                                    SelinuxState state);
 
 }  // namespace dcfs

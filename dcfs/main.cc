@@ -384,20 +384,13 @@ absl::StatusOr<MountChoice> ChooseMount(const FileDescriptor &source_fd,
       ApplyRequest(backing_flags, options.mount_flags);
   if (!flags.ok()) return MarkUsageError(flags.status());
   choice.flags = *flags;
-  if (!options.context.has_value()) return choice;
-  absl::StatusOr<std::string> option = ContextMountOption(*options.context);
-  if (!option.ok()) return MarkUsageError(option.status());
-  absl::StatusOr<std::string> modules = ReadProcFile(kActiveSecurityModules);
-  if (!modules.ok()) {
-    LOG(INFO) << "cannot tell whether SELinux is active: " << modules.status();
+  absl::StatusOr<std::optional<ContextChoice>> context = ChooseContext(
+      options.context, [] { return ReadProcFile(kActiveSecurityModules); });
+  if (!context.ok()) return MarkUsageError(context.status());
+  if (context->has_value()) {
+    choice.context_option = std::move((*context)->option);
+    choice.selinux = (*context)->state;
   }
-  choice.selinux = SelinuxStateOf(
-      modules.ok() ? std::optional<std::string>(*modules) : std::nullopt);
-  if (absl::Status usable = CheckContextCanApply(choice.selinux);
-      !usable.ok()) {
-    return MarkUsageError(usable);
-  }
-  choice.context_option = *std::move(option);
   return choice;
 }
 
