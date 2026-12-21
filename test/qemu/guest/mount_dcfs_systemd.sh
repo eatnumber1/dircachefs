@@ -401,14 +401,15 @@ boot1() {
 	fi
 	kill "$locker" 2>/dev/null
 	wait "$locker" 2>/dev/null
-	# A native option dcfs cannot honor (ro) is a usage error.
-	mnt -t dcfs -o "ro,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
+	# A native option dcfs cannot honor (noatime; ro is dcfs.ro now) is a usage
+	# error.
+	mnt -t dcfs -o "noatime,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
 	# A start that failed after the fork leaves its daemon exiting for a moment.
 	wait_no_daemons
 	if [ "$MRC" -eq 1 ] && grep -q 'dcfs.ro makes the dcfs mount read-only' "$OUT" && [ -z "$(daemons)" ]; then
-		pass exit-status-bind-refuses-ro
+		pass exit-status-bind-refuses-native
 	else
-		fail exit-status-bind-refuses-ro "rc=$MRC out=$(cat "$OUT")"
+		fail exit-status-bind-refuses-native "rc=$MRC out=$(cat "$OUT")"
 	fi
 
 	# --- fstab, mount -a ---
