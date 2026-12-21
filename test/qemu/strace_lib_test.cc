@@ -273,6 +273,28 @@ echo "nobudget=$?"
                  "why\nnobudget=1\n"));
 }
 
+TEST_F(StraceLibTest, BudgetsAreJudgedInThePlainBuildOnly) {
+  // A count above its budget fails in the plain build (neither DCFS_SANITIZER
+  // nor DCFS_COVERAGE set); under asan, ubsan or coverage it returns 0 without
+  // comparing (russ, 2026-12-20).
+  Write("counts", "backing 7\n");
+  Write("budgets", "op backing 6\n");
+  constexpr char kBody[] =
+      "out=$(strace_budget_compare budgets counts op 2>&1); echo \"status=$?\";"
+      " echo \"$out\"";
+  EXPECT_THAT(Run(kBody, {{"DCFS_SANITIZER", ""}, {"DCFS_COVERAGE", ""}}),
+              testing::StartsWith("status=1\nop backing: count rose from 6 to "
+                                  "7;"));
+  for (const auto &[name, value] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"DCFS_SANITIZER", "asan"},
+           {"DCFS_SANITIZER", "ubsan"},
+           {"DCFS_COVERAGE", "1"}}) {
+    EXPECT_THAT(Run(kBody, {{name, value}}), Eq("status=0\n\n"))
+        << name << "=" << value;
+  }
+}
+
 TEST_F(StraceLibTest, AToleranceAllowsThatPercentageAboveTheBudgetAndNoMore) {
   // A tolerance (CPU time is not an exact count) is a percentage of the
   // budget added to it: a count within it passes, one past it fails and the

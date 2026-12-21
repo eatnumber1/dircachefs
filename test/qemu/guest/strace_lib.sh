@@ -293,6 +293,8 @@ strace_golden() {
 # message (syscall_budgets.txt by default). TOLERANCE (step 26.17; 0 by
 # default, an exact count) is the percentage of a budget a count may exceed it
 # by: CPU time is deterministic to a few percent, not exact.
+# Plain build only (russ, 2026-12-20): under DCFS_SANITIZER or
+# DCFS_COVERAGE (guest/init) it returns 0 without comparing.
 strace_budget_compare() {
   awk -v op="$3" -v file="${4:-syscall_budgets.txt}" -v tol="${5:-0}" '
   FNR == NR {
@@ -301,7 +303,7 @@ strace_budget_compare() {
   }
   { got[$1] = $2 }
   END {
-    bad = 0
+    bad = 0; if (ENVIRON["DCFS_SANITIZER"] ENVIRON["DCFS_COVERAGE"]) exit 0
     if (n == 0) {
       print op ": no budget line in the budgets file"
       exit 1

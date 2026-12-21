@@ -809,25 +809,22 @@ std::string UmlExpectationProblem(
     // A configuration that is none of the four has no rows to hold.
     return NoRowsProblem(file_name, build, {}, measurements);
   }
+  // Counts and bounds are judged in the plain build only (russ, 2026-12-20);
+  // asan, ubsan and coverage check each test's own assertions.
+  if (build != "plain") return "";
   std::vector<std::string> daemon;
   std::vector<std::string> others;
   for (const std::string &row : measurements) {
     (IsDaemonRow(row) ? daemon : others).push_back(row);
   }
-  // What the build holds exactly: plain's rows (for plain alone), and the
-  // daemon's rows of every build.
-  bool is_plain = build == "plain";
-  problem =
-      is_plain ? NoRowsProblem(file_name, "plain", file["plain"], others) : "";
+  problem = NoRowsProblem(file_name, "plain", file["plain"], others);
   if (problem.empty()) {
     problem = NoRowsProblem(file_name, "cost", file["cost"], daemon);
   }
   if (!problem.empty()) return problem;
   int differing = 0;
-  std::string lines;
-  if (is_plain) {
-    lines = DifferingLines("plain", file["plain"], others, &differing);
-  }
+  std::string lines =
+      DifferingLines("plain", file["plain"], others, &differing);
   absl::StrAppend(&lines,
                   DifferingLines("cost", file["cost"], daemon, &differing));
   // A failing run offers the lower bounds too, as the budgets do.

@@ -1,6 +1,6 @@
 # Expected numbers of cancel_test_uml, checked by uml_runner against boot 1
-# of the guest (test/qemu/README.md, "Expected numbers"): the plain rows in
-# the plain build only, the max and cost rows in every build.
+# of the guest (test/qemu/README.md, "Expected numbers"): all three sets
+# in the plain build only (russ, 2026-12-20).
 # The requests are those of a device whose segments are one page and whose
 # requests are at most 254 pages (vhost_user_blk.cc, kSizeMax): not what a
 # virtio-blk that merges pages would receive (README.md, "Disk request
@@ -32,15 +32,14 @@ plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000008485168827
 plain | rng-at-end | hash | 8797051086308317399
 
-# Upper bounds, in every build: the backing disk's requests (disk 2, vdc)
-# may only fall (the four builds
-# measured alike).
+# Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
+# may only fall (plain's measurement).
 max | disk2-read | requests | 1786
 max | disk2-write | requests | 1361
 max | disk2-flush | requests | 53
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
-# test's daemon starts), exact in every build.
+# test's daemon starts), exact in the plain build.
 cost | daemon | backing_calls | 7
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3

@@ -33,7 +33,7 @@ constexpr std::string_view kCost =
     "COST-DAEMON daemon_backing_calls=7 daemon_steps=7 "
     "daemon_transactions=56\n";
 
-// The rows of the daemon's counts, which every build holds exactly.
+// The rows of the daemon's counts, which the plain build holds exactly.
 constexpr std::string_view kCostRows =
     "cost | daemon | steps | 7\n"
     "cost | daemon | transactions | 56\n"
@@ -175,9 +175,9 @@ TEST_F(UmlRunnerExpectTest, AMismatchFailsWithTheLinesToPaste) {
       << outcome.output;
 }
 
-// A build other than plain has the daemon's counts and the bounds alone: the
-// disk rows (and the 19 ms) of plain are not held to it.
-TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesOnTheDaemonsCountsAlone) {
+// A build other than plain holds no rows (russ, 2026-12-20): the disk rows,
+// the bounds and the daemon's counts of the file may all differ.
+TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesWhateverTheRows) {
   ASSERT_TRUE(WriteStringToFile(
                   Path("e"), absl::StrCat("plain | create | ms | 19\n"
                                           "plain | disk0-read | requests | 9\n"
@@ -201,13 +201,16 @@ TEST_F(UmlRunnerExpectTest, AnUnlistedConfigurationFails) {
       << outcome.output;
 }
 
-TEST_F(UmlRunnerExpectTest, ANonPlainBuildFailsWhenTheDaemonsCountsDiffer) {
+TEST_F(UmlRunnerExpectTest, APlainBuildFailsWhenTheDaemonsCountsDiffer) {
   ASSERT_TRUE(WriteStringToFile(Path("e"),
+                                "plain | create | ms | 20\n"
+                                "plain | disk0-read | requests | 1\n"
+                                "plain | disk0-read | bytes | 4096\n"
                                 "cost | daemon | steps | 8\n"
                                 "cost | daemon | transactions | 56\n"
                                 "cost | daemon | backing_calls | 7\n")
                   .ok());
-  Outcome outcome = Run(Path("e"), "asan");
+  Outcome outcome = Run(Path("e"), "plain");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(absl::StrContains(
       outcome.output,
@@ -216,7 +219,7 @@ TEST_F(UmlRunnerExpectTest, ANonPlainBuildFailsWhenTheDaemonsCountsDiffer) {
 }
 
 // A guest that hung never prints the COST-DAEMON line: the check fails.
-TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInEveryBuild) {
+TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInPlain) {
   ASSERT_TRUE(
       WriteStringToFile(
           Path("serial"),
@@ -229,21 +232,21 @@ TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInEveryBuild) {
                                           "plain | disk0-read | bytes | 4096\n",
                                           kCostRows))
                   .ok());
-  for (std::string_view build : {"plain", "asan"}) {
-    Outcome outcome = Run(Path("e"), std::string(build));
-    EXPECT_EQ(outcome.exit_code, 1) << build << outcome.output;
-    EXPECT_TRUE(
-        absl::StrContains(outcome.output, "\n-cost | daemon | steps | 7"))
-        << build << outcome.output;
-  }
+  Outcome outcome = Run(Path("e"), "plain");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(outcome.output, "\n-cost | daemon | steps | 7"))
+      << outcome.output;
 }
 
 TEST_F(UmlRunnerExpectTest, ABackingCountAboveItsBoundFails) {
   ASSERT_TRUE(WriteStringToFile(
-                  Path("e"),
-                  absl::StrCat("max | disk0-read | requests | 0\n", kCostRows))
+                  Path("e"), absl::StrCat("plain | create | ms | 20\n"
+                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | bytes | 4096\n"
+                                          "max | disk0-read | requests | 0\n",
+                                          kCostRows))
                   .ok());
-  Outcome outcome = Run(Path("e"), "ubsan");
+  Outcome outcome = Run(Path("e"), "plain");
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(absl::StrContains(outcome.output,
                                 "\n-max | disk0-read | requests | 0\n"

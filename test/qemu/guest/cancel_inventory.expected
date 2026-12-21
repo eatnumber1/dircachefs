@@ -1,6 +1,6 @@
 # Expected numbers of cancel_inventory_test_uml, checked by uml_runner
-# against boot 1 of the guest (test/qemu/README.md, "Expected numbers"): the
-# plain rows in the plain build only, the max and cost rows in every build.
+# against boot 1 of the guest (test/qemu/README.md, "Expected numbers"): all
+# three sets in the plain build only (russ, 2026-12-20).
 # <set> | <step> | <metric> | <value>, the set plain, max or cost.
 # A step is a TT-LOG step of guest/cancel_inventory.sh (metric ms: virtual
 # milliseconds) or diskN-KIND (N: the disk's number, 0 for vda; KIND: its
@@ -41,15 +41,16 @@ plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000012176098896
 plain | rng-at-end | hash | 8133860097674301416
 
-# Upper bounds, in every build: the backing disk's requests (disk 2, vdc)
-# may only fall. Each is the most of the four builds' (plain 3217 and 1556;
-# asan's reads 3218, ubsan's writes 1557: the guest's writeback, F4004).
-max | disk2-read | requests | 3218
-max | disk2-write | requests | 1557
+# Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
+# may only fall. Each is plain's measurement (the sanitizer builds' were 3218
+# reads and 1557 writes, the guest's writeback, F4004; they are no longer
+# judged).
+max | disk2-read | requests | 3217
+max | disk2-write | requests | 1556
 max | disk2-flush | requests | 80
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
-# test's daemon starts), exact in every build.
+# test's daemon starts), exact in the plain build.
 cost | daemon | backing_calls | 31013
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 9

@@ -1675,6 +1675,14 @@ from strace, and `sql_stmts` (statement steps) and `sql_txns` (outermost
 `counter_value`; the checker's own statements are left out; until 26.4b
 they were counted from `--v=2` log lines, with the same results). `strace_budget` fails an operation
 whose count rose above its budget, naming both numbers; a count below passes.
+Budgets are judged in the plain build only (russ, 2026-12-20, asked "Drop
+every count/bound check (the cancel tests' cost and max rows,
+syscall_budgets, request_budgets) from the asan, ubsan and coverage builds,
+keeping them in plain only?": "Yes, plain only (Recommended)", and "same
+question for coverage builds"): in asan, ubsan and coverage
+`strace_budget_compare` (`guest/strace_lib.sh`; the guest knows its build by
+`DCFS_SANITIZER` and `DCFS_COVERAGE`, from `guest/init`) returns 0 without
+comparing, so the check passes; the test's functional checks all run.
 The budgets started at the observed counts. Raising one is a deliberate edit
 of the file whose commit says why. The goldens pin the order; the budgets pin
 the counts where an order may legitimately change. Only deterministic counts
@@ -1691,7 +1699,8 @@ READDIRPLUS, READDIR, OPENDIR, OPEN) the kernel may send dcfs for it, on a
 cold kernel cache and a warm dcfs cache. `//test/qemu:request_counts_test`
 counts them with the checking daemon's cost counter (`$DCFS_COUNTERS_FILE`,
 `guest/request_lib.sh`) and compares them as the syscall budgets are
-compared. The budgets started at the observed counts.
+compared, in the plain build only (see "Budgets"). The budgets started at
+the observed counts.
 
 ## Budgets in three parts (step 26.17)
 
@@ -3172,16 +3181,21 @@ build, each test). `uml_runner --expect FILE --build NAME` (`uml_expect` of
 `qemu_test`; `NAME` is plain, asan, ubsan or coverage, from a `select()` on
 the host's own arguments) compares boot 1, once the boots agree, with the
 rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`, lines of
-`<set> | <step> | <metric> | <value>`, the set one of three (russ, 2026-12-20:
-"Keep the exact disk rows for the plain build; for asan, ubsan and coverage
-check instead that the daemon's COST-DAEMON line equals plain's"; the rows of
-asan, ubsan and coverage caught no regression in their 21 commits, and 14 of
-the 20 re-pastes touched only them, all artifacts: binary layout, F4004, and
-the coverage profile's tar, F4009):
+`<set> | <step> | <metric> | <value>`, the set one of three. Counts and bounds
+are judged in the plain build only (russ, 2026-12-20, asked "Drop every
+count/bound check (the cancel tests' cost and max rows, syscall_budgets,
+request_budgets) from the asan, ubsan and coverage builds, keeping them in
+plain only?", chose "Yes, plain only (Recommended)", and said "same question
+for coverage builds"): asan, ubsan and coverage check correctness only, each
+test's functional assertions and the sanitizers' own reports, and pass with
+any rows. (Before, they held the daemon's `COST-DAEMON` line and the bounds;
+their disk rows had caught no regression in 21 commits, and 14 of the 20
+re-pastes touched only them, all artifacts: binary layout, F4004, and the
+coverage profile's tar, F4009.) A configuration that is none of the four is
+still refused.
 
-- `plain`: exact, checked in the plain build only: the rows of the next two
-  bullets, but the daemon's;
-- `cost`: exact, checked in every build: every count of the daemon's
+- `plain`: exact: the rows of the next two bullets, but the daemon's;
+- `cost`: exact, checked in the plain build: every count of the daemon's
   `COST-DAEMON` line (`daemon | steps`, `transactions`, `backing_calls`,
   `durable_transactions`, `cache_durable_points` and a `requests_<OP>` for
   each FUSE operation), the line `cost_report` prints once at the end of the
@@ -3192,8 +3206,8 @@ the coverage profile's tar, F4009):
   of `cost_attribution.h` is for QEMU, where the kernel's timing reaches the
   daemon). A run that never prints it
   (a hung one: the daemon never exits) has no such row, so the file's rows
-  show as `-` lines and the run fails in every build;
-- `max`: upper bounds, checked in every build: the measured requests of the
+  show as `-` lines and the run fails;
+- `max`: upper bounds, checked in the plain build: the measured requests of the
   backing disk may be at most the value, a lower value passes, and a failure
   for any reason also offers the lower value as a `+` line to paste, so that a
   bound may only fall. The backing disk is disk 2 (`vdc`, the delay device's
@@ -3221,7 +3235,8 @@ The rows of the plain set are:
 The disk and millisecond numbers differ by build (the interrupted `ls` reads
 136 plain, 136 under UBSan and coverage and 139 under ASan, and eight of the
 inventory's sixteen millisecond rows differ), which is why only plain holds
-them; the daemon's counts are the same in all four builds. A file with no
+them; the daemon's counts were the same in all four builds when they
+were held in all four. A file with no
 `cost` rows fails and prints the rows to add, and so does one with no `plain`
 rows for the plain build; a configuration that is none of the four (and not a
 pair of them) is named `unlisted`, which fails with the rows to add, as
@@ -3240,10 +3255,7 @@ that failed; the failure ends
 
 so paste each `+` line over its `-` line (a `-` line alone is a row to
 delete, a `+` line alone a row to add), taking the plain rows from the plain
-build and the `cost` and `max` rows from any build, and run all four builds
-(plain, `--config=asan`, `--config=ubsan`, `bazel coverage`) again. If a
-`cost` row's `+` line appears in one build and pasting it makes another build
-fail, the count differs by build: report it, and do not flip the file. A value
+build (the only build that holds rows), and run it again. A value
 that grows (more requests, more milliseconds), a changed
 value that is no number and a removed row are findings of the weakens check
 (`tools/weakens_lists.cc`, Kind `kExpected`) that need a `Weakens:` trailer

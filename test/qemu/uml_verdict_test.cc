@@ -1604,8 +1604,8 @@ TEST(UmlExpectationTest, PlainWithNoRowsIsRefusedWithTheRowsToAdd) {
 TEST(UmlExpectationTest, AnEmptyFileHasNoRowsForAnyBuild) {
   EXPECT_THAT(UmlExpectationProblem("f", "# nothing\n", "plain", {}),
               HasSubstr("f has no rows for build plain"));
-  EXPECT_THAT(UmlExpectationProblem("f", "# nothing\n", "asan", {}),
-              HasSubstr("f has no rows for build cost"));
+  EXPECT_THAT(UmlExpectationProblem("f", "# nothing\n", "plain", {}),
+              HasSubstr("f has no rows for build plain"));
 }
 
 TEST(UmlExpectationTest, ABadLineOrADuplicateRowIsRefusedByItsLine) {
@@ -1617,64 +1617,60 @@ TEST(UmlExpectationTest, ABadLineOrADuplicateRowIsRefusedByItsLine) {
               HasSubstr("f line 2 repeats the row of line 1"));
 }
 
-// A build other than plain has no rows of its own: its binary's layout and
-// profile move the disk's numbers, which are held for plain alone.
-TEST(UmlExpectationTest, AnotherBuildPassesWithTheDaemonsCountsAlone) {
+// Counts and bounds are judged in the plain build only (russ, 2026-12-20):
+// asan, ubsan and coverage pass with any rows, the daemon's, the disks' and
+// the bounds' too, and with the file holding none.
+TEST(UmlExpectationTest, AnotherBuildPassesWhateverItMeasured) {
   for (std::string_view build : {"asan", "ubsan", "coverage"}) {
     EXPECT_EQ(UmlExpectationProblem(
                   "f", kExpected, build,
                   {"create | ms | 999", "disk1-read | requests | 3",
-                   "disk2-read | requests | 50", "daemon | steps | 7",
-                   "daemon | transactions | 56"}),
+                   "disk2-read | requests | 500", "daemon | steps | 8",
+                   "daemon | transactions | 5"}),
               "")
         << build;
-  }
-}
-
-TEST(UmlExpectationTest, AnotherBuildFailsWhenTheDaemonsCountsDiffer) {
-  std::string problem = UmlExpectationProblem(
-      "f", kExpected, "asan",
-      {"create | ms | 20", "disk2-read | requests | 3", "daemon | steps | 8",
-       "daemon | transactions | 56"});
-  EXPECT_THAT(problem, HasSubstr("f: build asan: 1 row differs"));
-  EXPECT_THAT(problem, HasSubstr("\n-cost | daemon | steps | 7\n"
-                                 "+cost | daemon | steps | 8"));
-  EXPECT_THAT(problem, Not(HasSubstr("create")));
-}
-
-// A hung run never prints the line: no row to match is a failure in every
-// build, never a pass.
-TEST(UmlExpectationTest, NoDaemonCountsFailInEveryBuild) {
-  for (std::string_view build : {"plain", "asan", "ubsan", "coverage"}) {
-    std::string problem =
-        UmlExpectationProblem("f", kExpected, build,
-                              {"create | ms | 20", "disk1-read | requests | 7",
-                               "disk2-read | requests | 100"});
-    EXPECT_THAT(problem, HasSubstr("\n-cost | daemon | steps | 7")) << build;
-    EXPECT_THAT(problem, HasSubstr("\n-cost | daemon | transactions | 56"))
+    EXPECT_EQ(UmlExpectationProblem("f", "# nothing\n", build, {}), "")
         << build;
   }
 }
 
-TEST(UmlExpectationTest, ABoundExceededFailsInEveryBuild) {
-  for (std::string_view build : {"plain", "asan", "ubsan", "coverage"}) {
-    std::vector<std::string> rows = kPlainRows;
-    rows[kDisk2Read] = "disk2-read | requests | 101";
-    std::string problem = UmlExpectationProblem("f", kExpected, build, rows);
-    EXPECT_THAT(problem, HasSubstr("f: build ")) << build;
-    EXPECT_THAT(problem, HasSubstr(" differ")) << build;
-    EXPECT_THAT(problem, HasSubstr("\n-max | disk2-read | requests | 100\n"
-                                   "+max | disk2-read | requests | 101"))
-        << build;
-  }
+// A hung run never prints the line: no row to match is a failure in plain,
+// never a pass.
+TEST(UmlExpectationTest, NoDaemonCountsFailInPlain) {
+  std::string problem =
+      UmlExpectationProblem("f", kExpected, "plain",
+                            {"create | ms | 20", "disk1-read | requests | 7",
+                             "disk2-read | requests | 100"});
+  EXPECT_THAT(problem, HasSubstr("\n-cost | daemon | steps | 7"));
+  EXPECT_THAT(problem, HasSubstr("\n-cost | daemon | transactions | 56"));
+}
+
+TEST(UmlExpectationTest, ABoundExceededFailsInPlain) {
+  std::vector<std::string> rows = kPlainRows;
+  rows[kDisk2Read] = "disk2-read | requests | 101";
+  std::string problem = UmlExpectationProblem("f", kExpected, "plain", rows);
+  EXPECT_THAT(problem, HasSubstr("f: build plain: "));
+  EXPECT_THAT(problem, HasSubstr("\n-max | disk2-read | requests | 100\n"
+                                 "+max | disk2-read | requests | 101"));
 }
 
 TEST(UmlExpectationTest, ABoundNotReachedPassesAndEqualPasses) {
-  for (std::string_view build : {"asan", "ubsan", "coverage"}) {
-    std::vector<std::string> rows = kPlainRows;
-    rows[kDisk2Read] = "disk2-read | requests | 99";
-    EXPECT_EQ(UmlExpectationProblem("f", kExpected, build, rows), "") << build;
-  }
+  // Equal to the bound, and (the plain row agreeing) the file holds it.
+  EXPECT_EQ(UmlExpectationProblem(
+                "f",
+                "plain | disk2-read | requests | 100\n"
+                "cost | daemon | steps | 7\n"
+                "max | disk2-read | requests | 100\n",
+                "plain", {"disk2-read | requests | 100", "daemon | steps | 7"}),
+            "");
+  // Under it passes.
+  EXPECT_EQ(
+      UmlExpectationProblem(
+          "f",
+          "plain | disk2-read | requests | 99\ncost | daemon | steps | 7\n"
+          "max | disk2-read | requests | 100\n",
+          "plain", {"disk2-read | requests | 99", "daemon | steps | 7"}),
+      "");
 }
 
 // The bound may only fall: a failure for another reason offers the lower
@@ -1683,41 +1679,43 @@ TEST(UmlExpectationTest, AFailureOffersTheLowerBoundToPaste) {
   std::vector<std::string> rows = kPlainRows;
   rows[kDisk2Read] = "disk2-read | requests | 90";
   rows[kDaemonSteps] = "daemon | steps | 8";
-  std::string problem = UmlExpectationProblem("f", kExpected, "asan", rows);
-  EXPECT_THAT(problem, HasSubstr("1 row differs"));
+  std::string problem = UmlExpectationProblem("f", kExpected, "plain", rows);
+  EXPECT_THAT(problem, HasSubstr("2 rows differ"));
   EXPECT_THAT(problem, HasSubstr("\n-max | disk2-read | requests | 100\n"
                                  "+max | disk2-read | requests | 90"));
 }
 
 // A kind of request the boot never made is a count of 0, under the bound.
 TEST(UmlExpectationTest, ABoundedRequestNeverMadeIsZero) {
-  EXPECT_EQ(
-      UmlExpectationProblem("f", kExpected, "asan",
-                            {"disk2-write | requests | 5", "daemon | steps | 7",
-                             "daemon | transactions | 56"}),
-      "");
+  EXPECT_THAT(
+      UmlExpectationProblem(
+          "f",
+          "max | disk2-read | requests | 5\n"
+          "plain | disk2-write | requests | 5\n"
+          "cost | daemon | steps | 7\n",
+          "plain", {"disk2-write | requests | 5", "daemon | steps | 7"}),
+      Not(HasSubstr("max |")));
 }
 
 // A disk that made no request at all (lost, or numbered differently) is no
-// disk of 0 requests: the bound fails in every build.
+// disk of 0 requests: the bound fails in plain.
 TEST(UmlExpectationTest, ABoundedDiskWithNoRequestsAtAllFails) {
-  for (std::string_view build : {"plain", "asan", "ubsan", "coverage"}) {
-    std::string problem = UmlExpectationProblem(
-        "f", kExpected, build,
-        {"disk1-read | requests | 7", "daemon | steps | 7",
-         "daemon | transactions | 56"});
-    EXPECT_THAT(problem, HasSubstr("the boot measured nothing of 'disk2-read'"))
-        << build;
-  }
+  std::string problem =
+      UmlExpectationProblem("f", kExpected, "plain",
+                            {"disk1-read | requests | 7", "daemon | steps | 7",
+                             "daemon | transactions | 56"});
+  EXPECT_THAT(problem, HasSubstr("the boot measured nothing of 'disk2-read'"));
 }
 
 TEST(UmlExpectationTest, ABoundOrAMeasurementThatIsNoNumberFails) {
   std::string bad_bound = UmlExpectationProblem(
-      "f", "max | disk2-read | requests | x\ncost | daemon | steps | 7\n",
-      "asan", {"disk2-read | requests | 3", "daemon | steps | 7"});
+      "f",
+      "plain | disk2-read | requests | 3\nmax | disk2-read | requests | x\n"
+      "cost | daemon | steps | 7\n",
+      "plain", {"disk2-read | requests | 3", "daemon | steps | 7"});
   EXPECT_THAT(bad_bound, HasSubstr("the bound is not a number"));
   std::string bad_measure = UmlExpectationProblem(
-      "f", kExpected, "asan",
+      "f", kExpected, "plain",
       {"disk2-read | requests | many", "daemon | steps | 7",
        "daemon | transactions | 56"});
   EXPECT_THAT(bad_measure, HasSubstr("the measurement is not a number: many"));

@@ -261,7 +261,8 @@ start_mem_sampler
 COV=$(sed -n 's/.*\bdcfs_cov=\([^ ]*\).*/\1/p' /proc/cmdline)
 if [ -n "$COV" ]; then
   mkdir -p /cov
-  export LLVM_PROFILE_FILE=/cov/%m%c.profraw
+  # strace_lib.sh's strace_budget_check judges budgets in the plain build only.
+  export DCFS_COVERAGE=1 LLVM_PROFILE_FILE=/cov/%m%c.profraw
 fi
 dump_profraw() {
   [ -n "$COV" ] || return 0
