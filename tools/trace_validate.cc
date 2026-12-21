@@ -828,4 +828,20 @@ bool TraceTally::Passed(int bad_cuts, std::string *out) const {
   return true;
 }
 
+std::string TraceTally::Table(const TraceSplit & /*split*/) const { return ""; }
+
+int64_t TlcSeconds(std::string_view /*output*/) { return 0; }
+
+int64_t TlcStates(std::string_view /*output*/) { return 0; }
+
+std::vector<std::string> CutLines(const TraceSplit & /*split*/,
+                                  std::string_view /*suite*/) {
+  return {};
+}
+
+CutCheck CheckCutList(const TraceSplit & /*split*/, std::string_view /*suite*/,
+                      std::string_view /*listed*/) {
+  return {};
+}
+
 }  // namespace dcfs

@@ -58,6 +58,11 @@ struct TraceValidateOptions {
   // The validation itself must fail, and its output match this
   // regular expression (a test of the validator's own rules).
   std::string expect_failure;
+  // The list of the cuts guest runs end at (test/qemu/trace_cuts.txt), and
+  // the suite whose lines in it this run's cuts must equal (CheckCutList);
+  // both or neither.
+  std::string cut_list;
+  std::string cut_list_suite;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
@@ -110,6 +115,18 @@ struct TraceFile {
   std::string contents;  // the begin line, then one line per event
 };
 
+// Where the lines of one kind of trace went (the measurement of how much of
+// a run the traces hold; formal/README.md, "Trace validation").
+struct KindLines {
+  int64_t lines = 0;      // the lines of the kind
+  int64_t traced = 0;     // in a trace's file, its begin line included
+  int64_t begins = 0;     // traces (a file's segments each count)
+  int64_t cuts = 0;       // the cut lines that ended a trace
+  int64_t gone = 0;       // the gone lines that ended a trace
+  int64_t after_end = 0;  // of a trace that had ended: not checked
+  int64_t untraced = 0;   // of no trace begun yet: not checked
+};
+
 struct TraceSplit {
   // The traces, directories' first and each kind in the order of the files'
   // names: the order TLC checks them in.
@@ -117,6 +134,10 @@ struct TraceSplit {
   // The traces that ended at a "cut" or "gone" line: (key, line), the key
   // `<trace>@<directory>` (`reval/...` for a file's).
   std::vector<std::pair<std::string, std::string>> ends;
+  // For each of `ends`, the events of its trace before that line.
+  std::vector<int64_t> end_events;
+  // By the module that checks the kind ("Trace", "RevalTrace", ...).
+  std::map<std::string, KindLines> kinds;
   // The lines of the log that carry directories' traces, as the recorder
   // wrote them.
   std::vector<std::string> trace_lines;
@@ -143,8 +164,34 @@ CutCheck CheckCuts(const TraceSplit &split, std::string_view allow_cuts,
                    std::string_view root, std::string_view root_cuts,
                    std::string_view root_contents);
 
+// What TLC's output says of its run: the seconds of its "Finished in" line
+// (TLC spells them "01s", "01min 05s", "01h 01min 05s"; 0 if none), and the
+// states generated of its summary line ("N states generated, ..."; 0 if
+// none).
+int64_t TlcSeconds(std::string_view output);
+int64_t TlcStates(std::string_view output);
+
 // What the cuts the run allows are: the category of a cut line, "" if none.
 std::string CutCategory(std::string_view json);
+
+// The cuts of the run as lines of test/qemu/trace_cuts.txt, sorted: `<suite>
+// <kind> <why> #<n>`, the kind `dir` (a directory's trace) or `file`, the
+// why the cut line's (its category and detail, as the line spells them),
+// and n counting the cuts of the same kind and why from 1. Keyed on what a
+// cut is, not on the inode it falls in: an inode number is the order rows
+// were made in, which a listing's order decides.
+std::vector<std::string> CutLines(const TraceSplit &split,
+                                  std::string_view suite);
+
+// Compares the run's cuts (CutLines) with the lines of `listed` (the cut
+// list's text: `#` comments, blank lines, and lines of every suite) that
+// start with `suite` and a space. Each cut not listed and each listed line
+// the run did not reach is one bad cut: the list holds exactly the cuts the
+// run ends at, so a new cut fails the run (a narrower check, or a new step
+// the model lacks), and so does a cut that went (the line must go: the list
+// only shrinks). The report says where each cut fell.
+CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
+                      std::string_view listed);
 
 // What `Add` found for each trace of a run, and what the run must show.
 class TraceTally {
@@ -160,6 +207,15 @@ class TraceTally {
 
   // The coverage and the counts.
   std::string Summary() const;
+
+  // The table of the run, one row per kind of trace (formal/README.md,
+  // "Trace validation"): where its lines went (`split`), its traces and
+  // how many were valid, its events and how many of them valid traces hold,
+  // the share of the events that were checked (those of valid traces, of
+  // all events before and after the traces' cuts), and TLC's seconds and
+  // states generated, summed over its traces. Printed, never compared: the
+  // run's verdict does not depend on it.
+  std::string Table(const TraceSplit &split) const;
 
   // Whether the run is as wanted. Appends the verdict line to `out`.
   bool Passed(int bad_cuts, std::string *out) const;
@@ -177,6 +233,16 @@ class TraceTally {
   int empty_ = 0;
   bool rejected_as_expected_ = false;
   std::map<std::string, int64_t> coverage_;
+  // By module: what Add saw of its traces.
+  struct KindTally {
+    int64_t traces = 0;
+    int64_t valid = 0;
+    int64_t events = 0;
+    int64_t validated = 0;  // the events of its valid traces
+    int64_t tlc_seconds = 0;
+    int64_t states = 0;
+  };
+  std::map<std::string, KindTally> kinds_;
 };
 
 // The text every line of the tool's output starts with.

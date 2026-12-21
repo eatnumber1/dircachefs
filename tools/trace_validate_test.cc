@@ -927,5 +927,198 @@ TEST(CheckCutsTest, ANumberAndANonNumberAreComparedAsStrings) {
   EXPECT_EQ(RootThenLines("2", "2x").bad_cuts, 1);
 }
 
+// --- Slice 0 of the pure-core study: the guests write every trace ---------
+
+// A file's trace begins only where the model's Init holds (an open that
+// finds no shared fd), and within one daemon process only once: a second
+// begin of it comes from a later process, whose opens start from no shared
+// fd, after a crash reval.tla has no step for. So it starts a new segment,
+// a trace of its own, and so does a begin after a cut; the earlier segment
+// ends where its process did.
+TEST(SplitTracesTest, ASecondBeginOfAFilesTraceStartsANewSegment) {
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"open","n":1})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"open","n":2})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"cut","why":"x: y"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"ev":"open","n":3})"
+                                 "\n");
+  // In the order of the files' names, "t@7.2.jsonl" before "t@7.jsonl".
+  ASSERT_EQ(split.files.size(), 3);
+  EXPECT_EQ(split.files[2].name, "reval/t@7");
+  EXPECT_EQ(split.files[2].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"open","n":1})"
+                                     "\n");
+  EXPECT_EQ(split.files[0].name, "reval/t@7.2");
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"open","n":2})"
+                                     "\n");
+  EXPECT_EQ(split.files[1].name, "reval/t@7.3");
+  EXPECT_EQ(split.files[1].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"open","n":3})"
+                                     "\n");
+  EXPECT_THAT(split.ends,
+              ElementsAre(Pair("reval/t@7.2", R"({"ev":"cut","why":"x: y"})")));
+  EXPECT_THAT(split.end_events, ElementsAre(1));
+}
+
+// Where each kind's lines went: into a trace (begin lines included), to the
+// line that ended one, after its end, or before any begin of their key.
+TEST(SplitTracesTest, CountsWhereEachKindsLinesWent) {
+  TraceSplit split = SplitTraces(kSerial);
+  const KindLines &dirs = split.kinds["Trace"];
+  EXPECT_EQ(dirs.lines, kTraceLines);
+  EXPECT_EQ(dirs.traced, 4);
+  EXPECT_EQ(dirs.begins, 2);
+  EXPECT_EQ(dirs.cuts, 1);
+  EXPECT_EQ(dirs.gone, 0);
+  EXPECT_EQ(dirs.after_end, 1);
+  EXPECT_EQ(dirs.untraced, 1);
+  const KindLines &files = split.kinds["RevalTrace"];
+  EXPECT_EQ(files.lines, 4);
+  EXPECT_EQ(files.traced, 2);
+  EXPECT_EQ(files.begins, 1);
+  EXPECT_EQ(files.cuts, 1);
+  EXPECT_EQ(files.after_end, 1);
+  EXPECT_EQ(files.untraced, 0);
+  EXPECT_EQ(split.kinds["LifetimeTrace"].traced, 2);
+  EXPECT_EQ(split.kinds["IdentTrace"].begins, 1);
+  // t@3 was cut at its first event; reval/t@7 after one.
+  EXPECT_THAT(split.end_events, ElementsAre(0, 1));
+}
+
+TEST(SplitTracesTest, AGoneLineEndsATraceAndIsCountedApart) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"gone"})"
+                                 "\n");
+  EXPECT_EQ(split.kinds["Trace"].gone, 1);
+  EXPECT_EQ(split.kinds["Trace"].cuts, 0);
+}
+
+TEST(CutLinesTest, AreKeyedOnWhatTheCutIsAndNumberedWhenAlike) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 5 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x"})"
+                  "\n"
+                  R"(DCFS-TRACE t 5 {"i":5,"c":"B","ev":"cut","why":"link: x"})"
+                  "\n"
+                  R"(DCFS-TRACE t 9 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 9 {"ev":"gone"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"ev":"cut","why":"failed: \"q\""})"
+                  "\n");
+  // A gone line is no cut: the directory went, the model's step and all.
+  EXPECT_THAT(CutLines(split, "s"),
+              ElementsAre("s dir link: x #1", "s dir link: x #2",
+                          R"(s file failed: \"q\" #1)"));
+}
+
+// The list (test/qemu/trace_cuts.txt) holds exactly the suite's cuts: one
+// the run reached that is not listed fails it, and so does a listed one the
+// run did not reach (the list only shrinks: the line goes).
+TEST(CheckCutListTest, TheRunsCutsMustBeExactlyTheListedOnes) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"i":4,"c":"A","ev":"cut","why":"link: x"})"
+                  "\n");
+  constexpr std::string_view kListed =
+      "# A comment.\n"
+      "\n"
+      "other dir link: x #1\n"
+      "s dir link: x #1\n";
+  CutCheck exact = CheckCutList(split, "s", kListed);
+  EXPECT_EQ(exact.bad_cuts, 0);
+  // Where it fell: its trace, the events before it, the C++ call.
+  EXPECT_THAT(exact.report, HasSubstr("s dir link: x #1: t@2 after 1 events"));
+  EXPECT_THAT(exact.report, HasSubstr(R"("c":"A")"));
+
+  CutCheck unlisted = CheckCutList(split, "s", "other dir link: x #1\n");
+  EXPECT_EQ(unlisted.bad_cuts, 1);
+  EXPECT_THAT(unlisted.report,
+              HasSubstr("trace_validate: CUT NOT LISTED: s dir link: x #1"));
+
+  CutCheck gone =
+      CheckCutList(split, "s", "s dir link: x #1\ns dir boundary: y #1\n");
+  EXPECT_EQ(gone.bad_cuts, 1);
+  EXPECT_THAT(gone.report,
+              HasSubstr("trace_validate: LISTED CUT NOT REACHED: s dir "
+                        "boundary: y #1"));
+}
+
+TEST(TlcOutputTest, ReadsItsSecondsAndItsStatesGenerated) {
+  EXPECT_EQ(TlcSeconds("Finished in 01s at (2026-12-17 00:00:00)\n"), 1);
+  EXPECT_EQ(TlcSeconds("Finished in 01min 05s at (x)\n"), 65);
+  EXPECT_EQ(TlcSeconds("Finished in 02h 01min 05s at (x)\n"), 7265);
+  EXPECT_EQ(TlcSeconds("nothing\n"), 0);
+  EXPECT_EQ(TlcStates("Progress(3) at x: 9 states generated (9 s/min)\n"
+                      "12 states generated, 11 distinct states found, 0 "
+                      "states left on queue.\n"),
+            12);
+  EXPECT_EQ(TlcStates("Finished computing initial states: 1 distinct state "
+                      "generated at x\n"),
+            0);
+}
+
+// The table: each kind's lines, traces and events, the share checked, and
+// TLC's time and states, from the split and the traces Add saw.
+TEST(TraceTallyTest, TheTableCountsEachKind) {
+  TraceSplit split = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"a"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"b"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"cut","why":"x: y"})"
+                                 "\n"
+                                 R"(DCFS-TRACE t 2 {"ev":"c"})"
+                                 "\n");
+  TraceTally tally = MakeTally("", "");
+  tally.Add(kTrace, 0,
+            absl::StrCat(TlcOutput(kValidDepth),
+                         "Finished in 01min 05s at (x)\n"
+                         "40 states generated, 30 distinct states found\n"));
+  std::string table = tally.Table(split);
+  // Two events checked of four: two before the cut, the cut, one after.
+  EXPECT_THAT(table, HasSubstr("kind"));
+  EXPECT_THAT(table, testing::ContainsRegex(
+                         "Trace +5 +1 +1 +2 +2 +1 +1 +0 +50.0% +65 +40"));
+}
+
+TEST(ParseOptionsTest, ReadsTheCutListAndItsSuiteTogether) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\nlog=l\n";
+  absl::StatusOr<TraceValidateOptions> options = ParseTraceValidateOptions(
+      absl::StrCat(kBase, "cut_list=c.txt\ncut_list_suite=s\n"));
+  ASSERT_TRUE(options.ok()) << options.status();
+  EXPECT_EQ(options->cut_list, "c.txt");
+  EXPECT_EQ(options->cut_list_suite, "s");
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "cut_list=c\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "cut_list_suite=s\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 }  // namespace
 }  // namespace dcfs
