@@ -741,12 +741,13 @@ def qemu_test(
             test). The boots' TT-REQ lines, less their boot numbers, must be
             the same bytes (uml_boots_refusal, uml_shell_boots_refusal).
         uml_expect: the label of a file of expected numbers (rows of
-            `<build> | <step> | <metric> | <value>`, builds plain, asan,
-            ubsan and coverage), which the runner compares with boot 1's
-            TT-LOG lines and its request totals once the boots agree; a
-            build with no rows fails the target. Needs time_travel_request_log
-            and uml_boots of 2 or more (the runner refuses otherwise); see
-            test/qemu/README.md, "Expected numbers".
+            `<set> | <step> | <metric> | <value>`, sets plain, cost and max;
+            see the README), which the runner compares with boot 1's
+            TT-LOG lines, request totals and COST-DAEMON counts (the boots
+            must agree on the first two, not the last); a file with no cost
+            rows fails the target. Needs
+            time_travel_request_log and uml_boots of 2 or more (the runner
+            refuses otherwise); see test/qemu/README.md, "Expected numbers".
         uml_sanitizers: the UML target runs in the --config=asan and
             --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
             QEMU guest does), which the other UML targets do not yet. Needs

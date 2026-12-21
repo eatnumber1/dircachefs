@@ -6094,9 +6094,8 @@ cc_test(
 # time-travel=ext only (no QEMU run): the second of `timeout -s INT 1` is
 # virtual. The counts are TT-LOG lines that two boots must print alike, with
 # their requests (uml_boots = 2), and, with the run's disk requests, are
-# asserted exactly per build against guest/cancel.expected (uml_expect). vda
-# is a raw spare that nothing mounts, so that the script's disks stay vdb
-# and vdc.
+# checked against guest/cancel.expected (uml_expect). vda is a raw spare
+# that nothing mounts, so that the script's disks stay vdb and vdc.
 qemu_test(
     name = "cancel_test",
     disks = [
@@ -6122,9 +6121,9 @@ qemu_test(
 # delayed (dm-delay); prints the numbers, passes if every step ran. UML with
 # time-travel=ext only (no QEMU run): two boots must print the same times
 # (TT-LOG) and requests (uml_boots = 2), and the times and the run's disk
-# requests are asserted exactly per build against
-# guest/cancel_inventory.expected (uml_expect). vda is a raw spare that
-# nothing mounts, so that the script's disks stay vdb and vdc.
+# requests are checked against guest/cancel_inventory.expected (uml_expect).
+# vda is a raw spare that nothing mounts, so that the script's disks stay vdb
+# and vdc.
 qemu_test(
     name = "cancel_inventory_test",
     disks = [

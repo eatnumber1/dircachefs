@@ -3172,7 +3172,41 @@ build, each test). `uml_runner --expect FILE --build NAME` (`uml_expect` of
 `qemu_test`; `NAME` is plain, asan, ubsan or coverage, from a `select()` on
 the host's own arguments) compares boot 1, once the boots agree, with the
 rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`, lines of
-`<build> | <step> | <metric> | <value>`:
+`<set> | <step> | <metric> | <value>`, the set one of three (russ, 2026-12-20:
+"Keep the exact disk rows for the plain build; for asan, ubsan and coverage
+check instead that the daemon's COST-DAEMON line equals plain's"; the rows of
+asan, ubsan and coverage caught no regression in their 21 commits, and 14 of
+the 20 re-pastes touched only them, all artifacts: binary layout, F4004, and
+the coverage profile's tar, F4009):
+
+- `plain`: exact, checked in the plain build only: the rows of the next two
+  bullets, but the daemon's;
+- `cost`: exact, checked in every build: every count of the daemon's
+  `COST-DAEMON` line (`daemon | steps`, `transactions`, `backing_calls`,
+  `durable_transactions`, `cache_durable_points` and a `requests_<OP>` for
+  each FUSE operation), the line `cost_report` prints once at the end of the
+  guest, summed over the test's daemon starts (one in `cancel`, three in
+  `cancel_inventory`; no row per start). Measured on 2026-12-20 under UML
+  time travel the whole line is byte-identical in plain, asan, ubsan and
+  coverage in both tests, so no key is left out (the "varies between runs"
+  of `cost_attribution.h` is for QEMU, where the kernel's timing reaches the
+  daemon). A run that never prints it
+  (a hung one: the daemon never exits) has no such row, so the file's rows
+  show as `-` lines and the run fails in every build;
+- `max`: upper bounds, checked in every build: the measured requests of the
+  backing disk may be at most the value, a lower value passes, and a failure
+  for any reason also offers the lower value as a `+` line to paste, so that a
+  bound may only fall. The backing disk is disk 2 (`vdc`, the delay device's
+  disk; `vdb`, disk 1, is the cache's), the bound its `read`, `write` and
+  `flush` requests, each the most of the four builds' (the backing disk's
+  count varies by one request between builds, so it is a bound, not exact).
+  A `max` row names `diskN-read`, `diskN-write` or `diskN-flush` and the
+  metric `requests`; any other is refused.
+  A disk that made no request of any kind fails its bounds (a lost or
+  renumbered disk is not a disk of 0); a kind it made none of is 0. The
+  daemon's backing calls are held by the exact `cost` row.
+
+The rows of the plain set are:
 
 - a `TT-LOG` step of the guest script (`cancel`: reads of the delay device
   of the interrupted `ls`, of the killed `find` and of the full listing;
@@ -3184,12 +3218,16 @@ rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`, lines of
   lines over the whole run, which the daemon's I/O moves (the cache disk's
   and the backing disk's).
 
-The values differ by build: the interrupted `ls` reads 136 plain, 136 under
-UBSan and coverage and 139 under ASan, and eight of the inventory's sixteen
-millisecond rows differ. A build with no rows fails and prints the rows to
-add; a configuration that is none of the four (and not a pair of them) is
-named `unlisted`, which no file has rows for, so it fails the same way. A step
-the guest prints twice also fails: one row cannot hold both values.
+The disk and millisecond numbers differ by build (the interrupted `ls` reads
+136 plain, 136 under UBSan and coverage and 139 under ASan, and eight of the
+inventory's sixteen millisecond rows differ), which is why only plain holds
+them; the daemon's counts are the same in all four builds. A file with no
+`cost` rows fails and prints the rows to add, and so does one with no `plain`
+rows for the plain build; a configuration that is none of the four (and not a
+pair of them) is named `unlisted`, which fails with the rows to add, as
+before. A row of any other set is refused. A step the guest prints twice
+also fails:
+one row cannot hold both values.
 
 To update after a change of the daemon's I/O: run the target in the build
 that failed; the failure ends
@@ -3201,9 +3239,12 @@ that failed; the failure ends
 ```
 
 so paste each `+` line over its `-` line (a `-` line alone is a row to
-delete, a `+` line alone a row to add) for every build the change moves
-(plain, `--config=asan`, `--config=ubsan`, `bazel coverage`), and run it
-again. A value that grows (more requests, more milliseconds), a changed
+delete, a `+` line alone a row to add), taking the plain rows from the plain
+build and the `cost` and `max` rows from any build, and run all four builds
+(plain, `--config=asan`, `--config=ubsan`, `bazel coverage`) again. If a
+`cost` row's `+` line appears in one build and pasting it makes another build
+fail, the count differs by build: report it, and do not flip the file. A value
+that grows (more requests, more milliseconds), a changed
 value that is no number and a removed row are findings of the weakens check
 (`tools/weakens_lists.cc`, Kind `kExpected`) that need a `Weakens:` trailer
 saying why the daemon may now do more; a smaller value and a row added for a
@@ -3597,7 +3638,9 @@ cause: an `strace -f` of its `pread64`, `pwrite64`, `preadv`, `pwritev`,
 `fsync`, `fdatasync`, `ftruncate` and `fallocate` from mount to end (13970
 lines, 7192 of them `pwrite64`) is byte-identical between the probed and
 the unprobed image, so the cut is below the daemon, in the guest's
-writeback or scheduling under asan; open (row F4004). Someone who sees asan
+writeback or scheduling under asan; open (row F4004; since 2026-12-20 only
+the backing disk's `max` bounds see it, as the most of the builds). Someone
+who sees asan
 move by a few requests must not hunt a daemon I/O change, and a real asan
 change must not pass as this residual: take the same trace (the daemon
 under `strace -f -s 0 -e trace=pread64,pwrite64,...` with its `-o` on tmpfs,

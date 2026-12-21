@@ -939,20 +939,20 @@ std::string BootFailureReason(const Options &options, const UmlVerdict &verdict,
 }
 
 // One boot of the guest in `directory` (made here; `work` holds the formatted
-// images): its disks and initramfs,
-// then, for time-travel=ext, the host, then the kernel. `boot` is its number
-// from 1. Nullopt, having said
-// why, when it could not be set up; otherwise the failure reason of the
-// boot, "" for a pass, the guest's TT-LOG lines in `time_log`, the host's
-// request lines in `requests` (when CompareRequests), and in `cut`
-// whether the host cut the power as scheduled. `cut_images`: the directory
-// of the cut boot this one follows, whose images it starts from with no
-// schedule; null for a boot from the formatted images in `work`.
+// images): its disks and initramfs, then the host (time-travel=ext), then the
+// kernel. `boot` is its number from 1. Nullopt, having said why, when it
+// could not be set up; otherwise the failure reason, "" for a pass, with the
+// guest's TT-LOG lines in `time_log`, the host's request lines in `requests`
+// (when CompareRequests), the COST-DAEMON line in `cost_daemon` and whether
+// the host cut the power in `cut`. `cut_images`: the directory of the cut
+// boot this one follows, whose images it starts from; null for the images
+// in `work`.
 std::optional<std::string> RunBoot(
     const Options &options, const Environment &environment, bool noisy,
     const std::string &work, const std::string &directory, int boot,
     const std::string *cut_images, std::vector<std::string> *time_log,
-    std::vector<std::string> *requests, bool *cut, dcfs::SkipReport *skips) {
+    std::vector<std::string> *requests, std::string *cost_daemon, bool *cut,
+    dcfs::SkipReport *skips) {
   absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
   if (!made.ok() && !absl::IsAlreadyExists(made)) {
     Fail(absl::StrCat("cannot make ", directory, ": ", made.ToString()));
@@ -994,6 +994,7 @@ std::optional<std::string> RunBoot(
   int status = BootAndStream(command, environment, &verdict, &watch, directory);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();
+  *cost_daemon = verdict.CostDaemon();
   skips->insert(skips->end(), verdict.Skips().begin(), verdict.Skips().end());
   std::optional<int> host_status;
   if (host.has_value()) {
@@ -1040,7 +1041,8 @@ std::string BootsProblem(
 // boots agree) are the file's rows of the build, else why not.
 std::string ExpectationProblem(
     const Options &options, const std::vector<std::vector<std::string>> &logs,
-    const std::vector<std::vector<std::string>> &requests) {
+    const std::vector<std::vector<std::string>> &requests,
+    const std::vector<std::string> &cost_daemons) {
   if (options.expect_file.empty()) return "";
   std::string expected;
   if (!ReadFile(options.expect_file, &expected)) {
@@ -1048,7 +1050,8 @@ std::string ExpectationProblem(
   }
   return dcfs::UmlExpectationProblem(
       options.expect_file, expected, options.build,
-      dcfs::UmlMeasurements(logs.front(), requests.front()));
+      dcfs::UmlMeasurements(logs.front(), requests.front(),
+                            cost_daemons.front()));
 }
 
 // What fails a run whose boots each passed: skipped checks that are not the
@@ -1058,7 +1061,8 @@ std::string ExpectationProblem(
 std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
                        const std::vector<bool> &cuts,
                        const std::vector<std::vector<std::string>> &logs,
-                       const std::vector<std::vector<std::string>> &requests) {
+                       const std::vector<std::vector<std::string>> &requests,
+                       const std::vector<std::string> &cost_daemons) {
   std::vector<std::string> notes;
   std::string skipped =
       dcfs::UmlSkipsProblem(options.expected_skips, skips, &notes);
@@ -1067,8 +1071,9 @@ std::string RunProblem(const Options &options, const dcfs::SkipReport &skips,
   });
   if (!skipped.empty()) return skipped;
   std::string problem = BootsProblem(options, cuts, logs, requests);
-  return problem.empty() ? ExpectationProblem(options, logs, requests)
-                         : problem;
+  return problem.empty()
+             ? ExpectationProblem(options, logs, requests, cost_daemons)
+             : problem;
 }
 
 // The end of a run whose boot failed with `reason`: the verdict, and the exit
@@ -1096,6 +1101,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
   if (!FormatDisks(options, environment, work)) return 2;
   std::vector<std::vector<std::string>> time_logs;
   std::vector<std::vector<std::string>> requests;
+  std::vector<std::string> cost_daemons;  // each boot's COST-DAEMON line
   std::vector<bool> cuts;
   dcfs::SkipReport skips;  // over all the boots
   std::string cut_directory;
@@ -1104,17 +1110,20 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
         options.boot_count == 1 ? work : absl::StrCat(work, "/boot", boot);
     time_logs.emplace_back();
     requests.emplace_back();
+    cost_daemons.emplace_back();
     bool cut = false;
     std::optional<std::string> reason =
         RunBoot(options, environment, noisy, work, directory, boot,
                 cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
-                &time_logs.back(), &requests.back(), &cut, &skips);
+                &time_logs.back(), &requests.back(), &cost_daemons.back(), &cut,
+                &skips);
     if (!reason.has_value()) return 2;
     if (!reason->empty()) return EndOfFailedBoot(options, *reason);
     cuts.push_back(cut);
     cut_directory = directory;
   }
-  std::string problem = RunProblem(options, skips, cuts, time_logs, requests);
+  std::string problem =
+      RunProblem(options, skips, cuts, time_logs, requests, cost_daemons);
   if (!problem.empty()) {
     // A problem of several lines (UmlExpectationProblem's rows to paste) keeps
     // them whole, each on a line of its own after the verdict.

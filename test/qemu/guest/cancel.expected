@@ -1,12 +1,13 @@
-# Expected numbers of cancel_test_uml, per build, checked by uml_runner
-# against boot 1 of the guest (test/qemu/README.md, "Expected numbers").
+# Expected numbers of cancel_test_uml, checked by uml_runner against boot 1
+# of the guest (test/qemu/README.md, "Expected numbers"): the plain rows in
+# the plain build only, the max and cost rows in every build.
 # The requests are those of a device whose segments are one page and whose
 # requests are at most 254 pages (vhost_user_blk.cc, kSizeMax): not what a
 # virtio-blk that merges pages would receive (README.md, "Disk request
 # counts"). clock-at-end and rng-at-end are what the guest prints when it
 # powers off (uml_start.h): the wall clock in nanoseconds and a hash of the
 # first random bytes then.
-# <build> | <step> | <metric> | <value>
+# <set> | <step> | <metric> | <value>, the set plain, max or cost.
 # A step is a TT-LOG step of guest/cancel.sh or diskN-KIND (N: the disk's
 # number, 0 for vda; KIND: its requests' kind), whose metrics are the
 # requests and their bytes over the whole run.
@@ -31,62 +32,17 @@ plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000008495168827
 plain | rng-at-end | hash | 8797051086308317399
 
-asan | ls-sigint-reads | count | 136
-asan | find-sigkill-reads | count | 5
-asan | full-listing-reads | count | 1389
-asan | disk0-read | requests | 1
-asan | disk0-read | bytes | 4096
-asan | disk1-read | requests | 87
-asan | disk1-read | bytes | 5168128
-asan | disk2-read | requests | 1786
-asan | disk2-read | bytes | 7305216
-asan | disk1-write | requests | 79
-asan | disk1-write | bytes | 10264576
-asan | disk1-flush | requests | 31
-asan | disk1-flush | bytes | 0
-asan | disk2-write | requests | 1361
-asan | disk2-write | bytes | 200531968
-asan | disk2-flush | requests | 53
-asan | disk2-flush | bytes | 0
-asan | clock-at-end | ns | 1700000008465168827
-asan | rng-at-end | hash | 9025372193768686995
+# Upper bounds, in every build: the backing disk's requests (disk 2, vdc)
+# may only fall (the four builds
+# measured alike).
+max | disk2-read | requests | 1786
+max | disk2-write | requests | 1361
+max | disk2-flush | requests | 53
 
-ubsan | ls-sigint-reads | count | 136
-ubsan | find-sigkill-reads | count | 5
-ubsan | full-listing-reads | count | 1389
-ubsan | disk0-read | requests | 1
-ubsan | disk0-read | bytes | 4096
-ubsan | disk1-read | requests | 88
-ubsan | disk1-read | bytes | 5184512
-ubsan | disk2-read | requests | 1786
-ubsan | disk2-read | bytes | 7305216
-ubsan | disk1-write | requests | 77
-ubsan | disk1-write | bytes | 10330112
-ubsan | disk1-flush | requests | 31
-ubsan | disk1-flush | bytes | 0
-ubsan | disk2-write | requests | 1361
-ubsan | disk2-write | bytes | 200531968
-ubsan | disk2-flush | requests | 53
-ubsan | disk2-flush | bytes | 0
-ubsan | clock-at-end | ns | 1700000008465168827
-ubsan | rng-at-end | hash | 2311677847667370414
-
-coverage | ls-sigint-reads | count | 136
-coverage | find-sigkill-reads | count | 5
-coverage | full-listing-reads | count | 1392
-coverage | disk0-read | requests | 1
-coverage | disk0-read | bytes | 4096
-coverage | disk1-read | requests | 93
-coverage | disk1-read | bytes | 5196800
-coverage | disk2-read | requests | 1786
-coverage | disk2-read | bytes | 7305216
-coverage | disk1-write | requests | 77
-coverage | disk1-write | bytes | 10321920
-coverage | disk1-flush | requests | 32
-coverage | disk1-flush | bytes | 0
-coverage | disk2-write | requests | 1361
-coverage | disk2-write | bytes | 200531968
-coverage | disk2-flush | requests | 53
-coverage | disk2-flush | bytes | 0
-coverage | clock-at-end | ns | 1700000008577366459
-coverage | rng-at-end | hash | 4364862600064332011
+# The daemon's counts, every count of the COST-DAEMON line (summed over the
+# test's daemon starts), exact in every build.
+cost | daemon | backing_calls | 7
+cost | daemon | cache_durable_points | 0
+cost | daemon | durable_transactions | 3
+cost | daemon | steps | 54
+cost | daemon | transactions | 7

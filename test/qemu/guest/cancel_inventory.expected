@@ -1,7 +1,7 @@
-# Expected numbers of cancel_inventory_test_uml, per build, checked by
-# uml_runner against boot 1 of the guest (test/qemu/README.md, "Expected
-# numbers").
-# <build> | <step> | <metric> | <value>
+# Expected numbers of cancel_inventory_test_uml, checked by uml_runner
+# against boot 1 of the guest (test/qemu/README.md, "Expected numbers"): the
+# plain rows in the plain build only, the max and cost rows in every build.
+# <set> | <step> | <metric> | <value>, the set plain, max or cost.
 # A step is a TT-LOG step of guest/cancel_inventory.sh (metric ms: virtual
 # milliseconds) or diskN-KIND (N: the disk's number, 0 for vda; KIND: its
 # requests' kind), whose metrics are the requests and their bytes over the
@@ -38,103 +38,34 @@ plain | disk2-write | bytes | 177147904
 plain | disk2-flush | requests | 80
 plain | disk2-flush | bytes | 0
 
-asan | start-new-cache | ms | 110
-asan | cold-lookup-depth3 | ms | 100
-asan | warm-lookup | ms | 0
-asan | cold-populate-big | ms | 1710
-asan | backing-only-cold-ls-l-big | ms | 1650
-asan | warm-readdirplus-stat-big | ms | 20
-asan | cold-open-read | ms | 110
-asan | create | ms | 80
-asan | rename | ms | 10
-asan | unlink | ms | 60
-asan | write-32m | ms | 110
-asan | fsync-after-32m | ms | 70
-asan | write-fsync-32m | ms | 120
-asan | destroy-finishrun-500 | ms | 350
-asan | start-clean | ms | 40
-asan | start-after-crash-500-dirty | ms | 90
-asan | disk0-read | requests | 1
-asan | disk0-read | bytes | 4096
-asan | disk1-read | requests | 1308
-asan | disk1-read | bytes | 28683264
-asan | disk2-read | requests | 3218
-asan | disk2-read | bytes | 13170688
-asan | disk1-write | requests | 839
-asan | disk1-write | bytes | 95121408
-asan | disk1-flush | requests | 202
-asan | disk1-flush | bytes | 0
-asan | disk2-write | requests | 1556
-asan | disk2-write | bytes | 177147904
-asan | disk2-flush | requests | 80
-asan | disk2-flush | bytes | 0
-
-ubsan | start-new-cache | ms | 110
-ubsan | cold-lookup-depth3 | ms | 100
-ubsan | warm-lookup | ms | 0
-ubsan | cold-populate-big | ms | 1710
-ubsan | backing-only-cold-ls-l-big | ms | 1650
-ubsan | warm-readdirplus-stat-big | ms | 30
-ubsan | cold-open-read | ms | 110
-ubsan | create | ms | 80
-ubsan | rename | ms | 10
-ubsan | unlink | ms | 60
-ubsan | write-32m | ms | 110
-ubsan | fsync-after-32m | ms | 70
-ubsan | write-fsync-32m | ms | 110
-ubsan | destroy-finishrun-500 | ms | 400
-ubsan | start-clean | ms | 40
-ubsan | start-after-crash-500-dirty | ms | 90
-ubsan | disk0-read | requests | 1
-ubsan | disk0-read | bytes | 4096
-ubsan | disk1-read | requests | 1389
-ubsan | disk1-read | bytes | 28564480
-ubsan | disk2-read | requests | 3217
-ubsan | disk2-read | bytes | 13166592
-ubsan | disk1-write | requests | 856
-ubsan | disk1-write | bytes | 95023104
-ubsan | disk1-flush | requests | 202
-ubsan | disk1-flush | bytes | 0
-ubsan | disk2-write | requests | 1557
-ubsan | disk2-write | bytes | 177147904
-ubsan | disk2-flush | requests | 80
-ubsan | disk2-flush | bytes | 0
-
-coverage | start-new-cache | ms | 110
-coverage | cold-lookup-depth3 | ms | 100
-coverage | warm-lookup | ms | 0
-coverage | cold-populate-big | ms | 1710
-coverage | backing-only-cold-ls-l-big | ms | 1650
-coverage | warm-readdirplus-stat-big | ms | 30
-coverage | cold-open-read | ms | 110
-coverage | create | ms | 80
-coverage | rename | ms | 10
-coverage | unlink | ms | 60
-coverage | write-32m | ms | 110
-coverage | fsync-after-32m | ms | 70
-coverage | write-fsync-32m | ms | 110
-coverage | destroy-finishrun-500 | ms | 340
-coverage | start-clean | ms | 50
-coverage | start-after-crash-500-dirty | ms | 100
-coverage | disk0-read | requests | 1
-coverage | disk0-read | bytes | 4096
-coverage | disk1-read | requests | 1332
-coverage | disk1-read | bytes | 28576768
-coverage | disk2-read | requests | 3217
-coverage | disk2-read | bytes | 13166592
-coverage | disk1-write | requests | 839
-coverage | disk1-write | bytes | 94994432
-coverage | disk1-flush | requests | 203
-coverage | disk1-flush | bytes | 0
-coverage | disk2-write | requests | 1556
-coverage | disk2-write | bytes | 177147904
-coverage | disk2-flush | requests | 80
-coverage | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000012146098896
 plain | rng-at-end | hash | 568403821453213162
-asan | clock-at-end | ns | 1700000012146098896
-asan | rng-at-end | hash | 4044034921893657448
-ubsan | clock-at-end | ns | 1700000012216098896
-ubsan | rng-at-end | hash | 3558364327918508660
-coverage | clock-at-end | ns | 1700000012288296528
-coverage | rng-at-end | hash | 3722968466009973069
+
+# Upper bounds, in every build: the backing disk's requests (disk 2, vdc)
+# may only fall. Each is the most of the four builds' (plain 3217 and 1556;
+# asan's reads 3218, ubsan's writes 1557: the guest's writeback, F4004).
+max | disk2-read | requests | 3218
+max | disk2-write | requests | 1557
+max | disk2-flush | requests | 80
+
+# The daemon's counts, every count of the COST-DAEMON line (summed over the
+# test's daemon starts), exact in every build.
+cost | daemon | backing_calls | 31014
+cost | daemon | cache_durable_points | 2
+cost | daemon | durable_transactions | 9
+cost | daemon | requests_CREATE | 504
+cost | daemon | requests_FLUSH | 1009
+cost | daemon | requests_FSYNC | 2
+cost | daemon | requests_GETATTR | 1007
+cost | daemon | requests_GETXATTR | 503
+cost | daemon | requests_LOOKUP | 535
+cost | daemon | requests_MKDIR | 1
+cost | daemon | requests_OPEN | 1
+cost | daemon | requests_OPENDIR | 3
+cost | daemon | requests_READDIRPLUS | 202
+cost | daemon | requests_RELEASE | 505
+cost | daemon | requests_RELEASEDIR | 3
+cost | daemon | requests_RENAME | 1
+cost | daemon | requests_UNLINK | 1
+cost | daemon | steps | 459016
+cost | daemon | transactions | 3060

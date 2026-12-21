@@ -108,8 +108,10 @@ std::string CostShardWordFromEnvironment(const Environment &environment);
 
 // The daemon's own counts, by the COST-DAEMON key they are reported under:
 // what the daemon did, unlike the block layer's counts of the same run, which
-// the kernel's caches and writeback move. They are reports, held to nothing:
-// the requests the kernel sends the daemon vary between identical runs.
+// the kernel's caches and writeback move. Under QEMU they are reports, held
+// to nothing: the requests the kernel sends the daemon vary between identical
+// runs. Under UML time travel they are held exactly (uml_runner's cost rows),
+// as they are identical between runs and across the four builds.
 using DaemonCounts = std::map<std::string, uint64_t>;
 
 // The texts of the counters files of every daemon a test started

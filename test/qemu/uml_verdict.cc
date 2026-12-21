@@ -570,14 +570,25 @@ std::string RowKey(std::string_view row) {
                                                     : row.substr(0, last));
 }
 
-// The rows of `build` in an expectation file ("step | metric | value"), or
-// why the file cannot be read (`problem`).
-std::vector<std::string> ExpectedRows(std::string_view file_name,
-                                      std::string_view file_text,
-                                      std::string_view build,
-                                      std::string *problem) {
+// The rows of an expectation file by the build column ("plain", "cost" or
+// "max"), each "step | metric | value", or why the file cannot be read
+// (`problem`).
+using ExpectedByBuild = std::map<std::string, std::vector<std::string>>;
+
+// Whether a max row of `step` and `metric` bounds a disk's requests of a
+// kind: "diskN-read", "diskN-write" or "diskN-flush", metric "requests".
+bool IsDiskRequestBound(std::string_view step, std::string_view metric) {
+  if (metric != "requests" || !absl::ConsumePrefix(&step, "disk")) return false;
+  std::size_t digits = step.find_first_not_of("0123456789");
+  if (digits == 0 || digits == std::string_view::npos) return false;
+  step.remove_prefix(digits);
+  return step == "-read" || step == "-write" || step == "-flush";
+}
+
+ExpectedByBuild ExpectedRows(std::string_view file_name,
+                             std::string_view file_text, std::string *problem) {
   constexpr std::size_t kFields = 4;
-  std::vector<std::string> rows;
+  ExpectedByBuild rows;
   std::map<std::string, int> seen;
   int number = 0;
   for (std::string_view line : absl::StrSplit(file_text, '\n')) {
@@ -598,10 +609,23 @@ std::vector<std::string> ExpectedRows(std::string_view file_name,
                               " repeats the row of line ", place->second);
       return {};
     }
-    if (fields[0] == build) {
-      rows.push_back(
-          absl::StrCat(fields[1], " | ", fields[2], " | ", fields.back()));
+    if (fields[0] == "max" && !IsDiskRequestBound(fields[1], fields[2])) {
+      *problem = absl::StrCat(
+          file_name, " line ", number,
+          ": a max row bounds the requests of a disk and kind: diskN-read, "
+          "diskN-write or diskN-flush with the metric requests; see ",
+          "test/qemu/README.md, \"Expected numbers\"");
+      return {};
     }
+    if (fields[0] != "plain" && fields[0] != "cost" && fields[0] != "max") {
+      *problem =
+          absl::StrCat(file_name, " line ", number, ": the build '", fields[0],
+                       "' has no rows: only plain, cost and max do; see "
+                       "test/qemu/README.md, \"Expected numbers\"");
+      return {};
+    }
+    rows[std::string(fields[0])].push_back(
+        absl::StrCat(fields[1], " | ", fields[2], " | ", fields.back()));
   }
   return rows;
 }
@@ -634,55 +658,188 @@ std::string DifferingLines(std::string_view build,
   return lines;
 }
 
+constexpr std::string_view kDaemonStep = "daemon";
+constexpr std::string_view kSeparator = " | ";
+
 }  // namespace
 
 std::vector<std::string> UmlMeasurements(
     const std::vector<std::string> &log,
-    const std::vector<std::string> &requests) {
+    const std::vector<std::string> &requests, std::string_view cost_daemon) {
   std::vector<std::string> rows;
   rows.reserve(log.size());
   for (const std::string &line : log) rows.push_back(LogRow(line));
   for (std::string &row : RequestRows(requests)) {
     rows.push_back(std::move(row));
   }
+  for (std::string_view word : absl::StrSplit(cost_daemon, ' ')) {
+    if (!absl::ConsumePrefix(&word, "daemon_")) continue;
+    std::pair<std::string_view, std::string_view> count =
+        absl::StrSplit(word, '=');
+    rows.push_back(
+        absl::StrCat(kDaemonStep, " | ", count.first, " | ", count.second));
+  }
   return rows;
 }
 
-std::string UmlExpectationProblem(
-    std::string_view file_name, std::string_view file_text,
-    std::string_view build, const std::vector<std::string> &measurements) {
-  std::string problem;
-  std::vector<std::string> expected =
-      ExpectedRows(file_name, file_text, build, &problem);
-  if (!problem.empty()) return problem;
+namespace {
+
+bool IsDaemonRow(std::string_view row) {
+  return absl::StartsWith(row, absl::StrCat(kDaemonStep, " | "));
+}
+
+// The value of a row, its last field.
+std::string_view RowValue(std::string_view row) {
+  std::size_t last = row.rfind(" | ");
+  return last == std::string_view::npos ? row
+                                        : row.substr(last + kSeparator.size());
+}
+
+// Whether some measured row is of the disk the step `step` names
+// ("disk2-read" is of "disk2-"): a bound on a disk that made no request at
+// all would otherwise pass on a lost or renumbered disk.
+bool DiskIsMeasured(std::string_view step,
+                    const std::vector<std::string> &measured) {
+  std::size_t dash = step.find('-');
+  return std::ranges::any_of(measured, [&](const std::string &row) {
+    return absl::StartsWith(row, step.substr(0, dash + 1));
+  });
+}
+
+// Why the max row `row` cannot be compared with `measured` ("" when it can),
+// and its `bound` and the measured `value`. A kind of request a measured disk
+// made none of is 0.
+std::string BoundNote(const std::string &row,
+                      const std::map<std::string, std::string> &got,
+                      const std::vector<std::string> &measured,
+                      std::uint64_t *bound, std::uint64_t *value) {
+  std::string key = RowKey(row);
+  if (!absl::SimpleAtoi(RowValue(row), bound)) {
+    return "the bound is not a number";
+  }
+  auto found = got.find(key);
+  if (found != got.end()) {
+    if (absl::SimpleAtoi(RowValue(found->second), value)) return "";
+    return absl::StrCat("the measurement is not a number: ",
+                        RowValue(found->second));
+  }
+  std::string_view step = std::string_view(key).substr(0, key.find(kSeparator));
+  if (DiskIsMeasured(step, measured)) return "";
+  return absl::StrCat("the boot measured nothing of '", step,
+                      "': that disk made no requests, or is not the disk "
+                      "that was meant");
+}
+
+// The lines for the max rows of `bounds` that `measured` exceeds or cannot be
+// compared with (`exceeded` counts them): "-" the bound and "+" the
+// measurement, or a note; when `offer_lower` a bound above its measurement is
+// also offered lower.
+std::string BoundLines(const std::vector<std::string> &bounds,
+                       const std::vector<std::string> &measured,
+                       bool offer_lower, int *exceeded) {
+  std::map<std::string, std::string> got;
+  for (const std::string &row : measured) got[RowKey(row)] = row;
+  std::string lines;
+  for (const std::string &row : bounds) {
+    std::uint64_t bound = 0;
+    std::uint64_t value = 0;
+    std::string note = BoundNote(row, got, measured, &bound, &value);
+    if (!note.empty()) {
+      ++*exceeded;
+      absl::StrAppend(&lines, "\n-max | ", row, "\nmax | ", RowKey(row), ": ",
+                      note);
+    } else if (value > bound || (value < bound && offer_lower)) {
+      if (value > bound) ++*exceeded;
+      absl::StrAppend(&lines, "\n-max | ", row, "\n+max | ", RowKey(row), " | ",
+                      value);
+    }
+  }
+  return lines;
+}
+
+}  // namespace
+
+namespace {
+
+constexpr std::string_view kSeeReadme =
+    "test/qemu/README.md, \"Expected numbers\"";
+
+// "" when no row of `measurements` repeats a step and metric, else the
+// refusal: one row of the file cannot hold both values.
+std::string RepeatedRowProblem(std::string_view file_name,
+                               const std::vector<std::string> &measurements) {
   std::set<std::string> keys;
   for (const std::string &row : measurements) {
     if (keys.insert(RowKey(row)).second) continue;
     return absl::StrCat(file_name, ": the boot measured '", RowKey(row),
                         "' twice, and one row of the file cannot hold both; "
-                        "fix: make the guest print each step once; see "
-                        "test/qemu/README.md, \"Expected numbers\"");
+                        "fix: make the guest print each step once; see ",
+                        kSeeReadme);
   }
-  if (expected.empty()) {
-    problem = absl::StrCat(file_name, " has no rows for build ", build,
-                           "; fix: add these lines to ", file_name,
-                           "; see test/qemu/README.md, \"Expected numbers\"");
-    for (const std::string &row : measurements) {
-      absl::StrAppend(&problem, "\n+", build, " | ", row);
-    }
-    return problem;
+  return "";
+}
+
+// The refusal for a set of exact rows (`name`) the file lacks, with the
+// `measured` rows to add, or "".
+std::string NoRowsProblem(std::string_view file_name, std::string_view name,
+                          const std::vector<std::string> &expected,
+                          const std::vector<std::string> &measured) {
+  if (!expected.empty()) return "";
+  std::string problem = absl::StrCat(file_name, " has no rows for build ", name,
+                                     "; fix: add these lines to ", file_name,
+                                     "; see ", kSeeReadme);
+  for (const std::string &row : measured) {
+    absl::StrAppend(&problem, "\n+", name, " | ", row);
   }
+  return problem;
+}
+
+}  // namespace
+
+std::string UmlExpectationProblem(
+    std::string_view file_name, std::string_view file_text,
+    std::string_view build, const std::vector<std::string> &measurements) {
+  std::string problem;
+  ExpectedByBuild file = ExpectedRows(file_name, file_text, &problem);
+  if (!problem.empty()) return problem;
+  problem = RepeatedRowProblem(file_name, measurements);
+  if (!problem.empty()) return problem;
+  if (build != "plain" && build != "asan" && build != "ubsan" &&
+      build != "coverage") {
+    // A configuration that is none of the four has no rows to hold.
+    return NoRowsProblem(file_name, build, {}, measurements);
+  }
+  std::vector<std::string> daemon;
+  std::vector<std::string> others;
+  for (const std::string &row : measurements) {
+    (IsDaemonRow(row) ? daemon : others).push_back(row);
+  }
+  // What the build holds exactly: plain's rows (for plain alone), and the
+  // daemon's rows of every build.
+  bool is_plain = build == "plain";
+  problem =
+      is_plain ? NoRowsProblem(file_name, "plain", file["plain"], others) : "";
+  if (problem.empty()) {
+    problem = NoRowsProblem(file_name, "cost", file["cost"], daemon);
+  }
+  if (!problem.empty()) return problem;
   int differing = 0;
-  std::string lines = DifferingLines(build, expected, measurements, &differing);
+  std::string lines;
+  if (is_plain) {
+    lines = DifferingLines("plain", file["plain"], others, &differing);
+  }
+  absl::StrAppend(&lines,
+                  DifferingLines("cost", file["cost"], daemon, &differing));
+  // A failing run offers the lower bounds too, as the budgets do.
+  std::string bounds = BoundLines(file["max"], measurements, true, &differing);
   if (differing == 0) return "";
+  absl::StrAppend(&lines, bounds);
   return absl::StrCat(file_name, ": build ", build, ": ", differing,
                       differing == 1 ? " row differs" : " rows differ",
                       " from the boot's measurement; fix: paste the + lines in"
                       " place of the - lines of ",
-                      file_name,
-                      " (a - line with no + line is deleted); see "
-                      "test/qemu/README.md, \"Expected numbers\"",
-                      lines);
+                      file_name, " (a - line with no + line is deleted); see ",
+                      kSeeReadme, lines);
 }
 
 std::string UmlBootsDifference(
@@ -892,6 +1049,10 @@ void UmlVerdict::FeedCostLine(std::string_view line) {
   std::string plain = PlainLine(line);
   if (absl::StartsWith(plain, "COST ")) {
     cost_no_disk_counts_ = absl::StrContains(plain, " reads=?");
+  }
+  if (absl::StartsWith(plain, "COST-DAEMON ") &&
+      absl::StrContains(plain, " daemon_steps=")) {
+    cost_daemon_ = plain;
   }
 }
 

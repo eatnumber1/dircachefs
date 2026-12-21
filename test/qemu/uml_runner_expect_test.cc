@@ -29,6 +29,16 @@ constexpr std::string_view kMem =
     "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
     "peak_shmem=1000000\n";
 
+constexpr std::string_view kCost =
+    "COST-DAEMON daemon_backing_calls=7 daemon_steps=7 "
+    "daemon_transactions=56\n";
+
+// The rows of the daemon's counts, which every build holds exactly.
+constexpr std::string_view kCostRows =
+    "cost | daemon | steps | 7\n"
+    "cost | daemon | transactions | 56\n"
+    "cost | daemon | backing_calls | 7\n";
+
 class UmlRunnerExpectTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -41,10 +51,10 @@ class UmlRunnerExpectTest : public testing::Test {
       ASSERT_TRUE(WriteStringToFile(Path(file), "").ok()) << file;
     }
     ASSERT_TRUE(
-        WriteStringToFile(
-            Path("serial"),
-            absl::StrCat(kUmlBootMarker, "\nTEST first PASS\n",
-                         "TT-LOG t create 20 ms\n", kMem, "DCFS-TEST-EXIT=0\n"))
+        WriteStringToFile(Path("serial"),
+                          absl::StrCat(kUmlBootMarker, "\nTEST first PASS\n",
+                                       "TT-LOG t create 20 ms\n", kCost, kMem,
+                                       "DCFS-TEST-EXIT=0\n"))
             .ok());
     // What the host logs of each boot (boot 1's number, which the runner
     // strips).
@@ -70,8 +80,8 @@ class UmlRunnerExpectTest : public testing::Test {
   }
 
   // Runs uml_runner on a two-boot ext guest with the request log, with
-  // --expect `expect` (a path) and --build plain.
-  Outcome Run(const std::string &expect) {
+  // --expect `expect` (a path) and --build `build`.
+  Outcome Run(const std::string &expect, const std::string &build = "plain") {
     std::string fake = Absolute(TestEnvironmentValue("FAKE_QEMU"));
     std::string runner = Absolute(TestEnvironmentValue("UML_RUNNER"));
     std::vector<std::string> argv = {
@@ -106,7 +116,7 @@ class UmlRunnerExpectTest : public testing::Test {
         "--expect",
         expect,
         "--build",
-        "plain",
+        build,
         fake,
         Path("initramfs")};
     std::vector<std::pair<std::string, std::string>> environment = {
@@ -136,10 +146,12 @@ class UmlRunnerExpectTest : public testing::Test {
 };
 
 TEST_F(UmlRunnerExpectTest, BootsThatAreTheFilesRowsPass) {
-  ASSERT_TRUE(WriteStringToFile(Path("e"),
-                                "plain | create | ms | 20\n"
-                                "plain | disk0-read | requests | 1\n"
-                                "plain | disk0-read | bytes | 4096\n")
+  ASSERT_TRUE(WriteStringToFile(
+                  Path("e"), absl::StrCat("plain | create | ms | 20\n"
+                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | bytes | 4096\n"
+                                          "max | disk0-read | requests | 1\n",
+                                          kCostRows))
                   .ok());
   Outcome outcome = Run(Path("e"));
   EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
@@ -148,10 +160,11 @@ TEST_F(UmlRunnerExpectTest, BootsThatAreTheFilesRowsPass) {
 }
 
 TEST_F(UmlRunnerExpectTest, AMismatchFailsWithTheLinesToPaste) {
-  ASSERT_TRUE(WriteStringToFile(Path("e"),
-                                "plain | create | ms | 19\n"
-                                "plain | disk0-read | requests | 1\n"
-                                "plain | disk0-read | bytes | 4096\n")
+  ASSERT_TRUE(WriteStringToFile(
+                  Path("e"), absl::StrCat("plain | create | ms | 19\n"
+                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | bytes | 4096\n",
+                                          kCostRows))
                   .ok());
   Outcome outcome = Run(Path("e"));
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
@@ -159,6 +172,82 @@ TEST_F(UmlRunnerExpectTest, AMismatchFailsWithTheLinesToPaste) {
       << outcome.output;
   EXPECT_TRUE(absl::StrContains(
       outcome.output, "\n-plain | create | ms | 19\n+plain | create | ms | 20"))
+      << outcome.output;
+}
+
+// A build other than plain has the daemon's counts and the bounds alone: the
+// disk rows (and the 19 ms) of plain are not held to it.
+TEST_F(UmlRunnerExpectTest, ANonPlainBuildPassesOnTheDaemonsCountsAlone) {
+  ASSERT_TRUE(WriteStringToFile(
+                  Path("e"), absl::StrCat("plain | create | ms | 19\n"
+                                          "plain | disk0-read | requests | 9\n"
+                                          "max | disk0-read | requests | 1\n",
+                                          kCostRows))
+                  .ok());
+  for (std::string_view build : {"asan", "ubsan", "coverage"}) {
+    Outcome outcome = Run(Path("e"), std::string(build));
+    EXPECT_EQ(outcome.exit_code, 0) << build << outcome.output;
+    EXPECT_TRUE(absl::StrContains(outcome.output, "== RESULT: PASS =="))
+        << build << outcome.output;
+  }
+}
+
+TEST_F(UmlRunnerExpectTest, AnUnlistedConfigurationFails) {
+  ASSERT_TRUE(WriteStringToFile(Path("e"), kCostRows).ok());
+  Outcome outcome = Run(Path("e"), "unlisted");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(
+      absl::StrContains(outcome.output, "has no rows for build unlisted"))
+      << outcome.output;
+}
+
+TEST_F(UmlRunnerExpectTest, ANonPlainBuildFailsWhenTheDaemonsCountsDiffer) {
+  ASSERT_TRUE(WriteStringToFile(Path("e"),
+                                "cost | daemon | steps | 8\n"
+                                "cost | daemon | transactions | 56\n"
+                                "cost | daemon | backing_calls | 7\n")
+                  .ok());
+  Outcome outcome = Run(Path("e"), "asan");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(
+      outcome.output,
+      "\n-cost | daemon | steps | 8\n+cost | daemon | steps | 7"))
+      << outcome.output;
+}
+
+// A guest that hung never prints the COST-DAEMON line: the check fails.
+TEST_F(UmlRunnerExpectTest, AMissingDaemonLineFailsInEveryBuild) {
+  ASSERT_TRUE(
+      WriteStringToFile(
+          Path("serial"),
+          absl::StrCat(kUmlBootMarker, "\nTEST first PASS\n",
+                       "TT-LOG t create 20 ms\n", kMem, "DCFS-TEST-EXIT=0\n"))
+          .ok());
+  ASSERT_TRUE(WriteStringToFile(
+                  Path("e"), absl::StrCat("plain | create | ms | 20\n"
+                                          "plain | disk0-read | requests | 1\n"
+                                          "plain | disk0-read | bytes | 4096\n",
+                                          kCostRows))
+                  .ok());
+  for (std::string_view build : {"plain", "asan"}) {
+    Outcome outcome = Run(Path("e"), std::string(build));
+    EXPECT_EQ(outcome.exit_code, 1) << build << outcome.output;
+    EXPECT_TRUE(
+        absl::StrContains(outcome.output, "\n-cost | daemon | steps | 7"))
+        << build << outcome.output;
+  }
+}
+
+TEST_F(UmlRunnerExpectTest, ABackingCountAboveItsBoundFails) {
+  ASSERT_TRUE(WriteStringToFile(
+                  Path("e"),
+                  absl::StrCat("max | disk0-read | requests | 0\n", kCostRows))
+                  .ok());
+  Outcome outcome = Run(Path("e"), "ubsan");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StrContains(outcome.output,
+                                "\n-max | disk0-read | requests | 0\n"
+                                "+max | disk0-read | requests | 1"))
       << outcome.output;
 }
 

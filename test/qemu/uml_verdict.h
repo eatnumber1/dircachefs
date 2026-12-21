@@ -209,25 +209,26 @@ std::vector<std::string> UmlRequestLines(std::string_view text);
 std::string UmlBootRequestsDifference(
     const std::vector<std::vector<std::string>> &requests);
 
-// What a boot measured, as the rows "step | metric | value" an expectation
-// file lists (UmlExpectationProblem): each of the boot's TT-LOG lines
-// ("TT-LOG <test> <step> <value> [<unit>]" becomes "<step> | <unit> |
-// <value>", the unit "count" when the line has none), then the totals of the
-// boot's TT-REQ lines, a request count and a byte count for each disk and
-// kind ("disk1-read | requests | N", "disk1-read | bytes | N"), in the
-// order the disks and kinds first appear.
+// What a boot measured, as the rows "step | metric | value" of an expectation
+// file (UmlExpectationProblem): each TT-LOG line ("TT-LOG <test> <step>
+// <value> [<unit>]": unit "count" for none), then a request count and a byte
+// count for each disk and kind of the TT-REQ lines ("disk1-read | requests |
+// N"), then "daemon | steps", "daemon | transactions" and "daemon |
+// backing_calls" from `cost_daemon` (UmlVerdict::CostDaemon, the sum over the
+// test's daemon starts; no row for a count it lacks, as in a hung run).
 std::vector<std::string> UmlMeasurements(
     const std::vector<std::string> &log,
-    const std::vector<std::string> &requests);
+    const std::vector<std::string> &requests, std::string_view cost_daemon);
 
-// "" when the file `file_text` (named `file_name`) lists for `build` exactly
-// the `measurements` (UmlMeasurements), else why not, worded as a failure
-// with its fix. A line of the file is "<build> | <step> | <metric> | <value>"
-// (blank lines and lines that begin "#" are comments). The refusal prints
-// each differing row in that format, "-" the file's and "+" the measurement
-// (a row only one has has only that line), so that the fix is to paste the
-// "+" lines in place of the "-" lines; a file with no row for `build` or
-// that does not parse is refused with its own wording.
+// "" when the file `file_text` (`file_name`) holds the `measurements`, else
+// why not, as a failure with its fix. A line is "<set> | <step> | <metric> |
+// <value>" (blank and "#" lines are comments), the set one of: plain (exact,
+// checked for build "plain" only), cost (exactly the "daemon" rows, every
+// build) and max (upper bounds on the measurement of that step and metric, 0
+// if none, every build). The refusal prints each differing row with "-" the
+// file's and "+" the measurement, so that the fix is to paste the "+" lines
+// over the "-" lines; a failure also offers lower bounds. A file lacking the
+// rows `build` checks, or with another set, is refused.
 std::string UmlExpectationProblem(std::string_view file_name,
                                   std::string_view file_text,
                                   std::string_view build,
@@ -362,6 +363,11 @@ class UmlVerdict {
   // own clock (UmlBootLogsDifference compares them across boots).
   const std::vector<std::string> &TimeLog() const { return time_log_; }
 
+  // The last "COST-DAEMON" line that has the daemon's counts
+  // (" daemon_steps="), "" for none: the counters summed over the test's
+  // daemon starts (cost_report). A hung run never prints it.
+  const std::string &CostDaemon() const { return cost_daemon_; }
+
   // The checks the guest said it skipped ("TEST NAME SKIP (reason)" or
   // gtest's "[  SKIPPED ] Suite.Test"), in order: UmlSkipsProblem judges
   // them over all the boots.
@@ -439,6 +445,7 @@ class UmlVerdict {
   bool saw_mem_ = false;
   // Whether the last COST line has no disk counts (" reads=?").
   bool cost_no_disk_counts_ = false;
+  std::string cost_daemon_;
   bool initramfs_failed_ = false;
 };
 
