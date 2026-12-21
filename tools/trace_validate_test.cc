@@ -1147,6 +1147,7 @@ TEST(CheckRunTest, ADaemonsRunNeedsAValidTraceOfEveryKind) {
                   R"(DCFS-TRACE t 2 {"run":1,"ev":"lookup"})"
                   "\n");
   TraceValidateOptions options;
+  options.daemon = true;
   CutCheck only_dirs = CheckRun(daemon, ValidOf({"Trace"}), options, "", "");
   EXPECT_EQ(only_dirs.bad_cuts, 3);
   EXPECT_THAT(only_dirs.report,
@@ -1157,11 +1158,75 @@ TEST(CheckRunTest, ADaemonsRunNeedsAValidTraceOfEveryKind) {
                options, "", "")
           .bad_cuts,
       0);
+  // A test's own recorder (not declared a daemon's run) is not held to it.
   TraceSplit harness = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
                                    "\n"
                                    R"(DCFS-TRACE t 2 {"ev":"lookup"})"
                                    "\n");
-  EXPECT_EQ(CheckRun(harness, ValidOf({"Trace"}), options, "", "").bad_cuts, 0);
+  TraceValidateOptions test_recorder;
+  EXPECT_EQ(
+      CheckRun(harness, ValidOf({"Trace"}), test_recorder, "", "").bad_cuts,
+      0);
+}
+
+// Whether a run is a daemon's is declared (tla_trace_test's daemon), not
+// read from the log: a declared daemon's run with no line carrying a run
+// number (main_recorder.cc no longer making a DaemonProcess) fails, and so
+// does a missing kind, even though nothing in the log says "daemon".
+TEST(CheckRunTest, ADeclaredDaemonsRunWithoutRunNumbersFails) {
+  TraceSplit unstamped = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                     "\n"
+                                     R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                     "\n");
+  TraceValidateOptions options;
+  options.daemon = true;
+  CutCheck check = CheckRun(
+      unstamped,
+      ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}),
+      options, "", "");
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: NO RUN NUMBER: a daemon's run"));
+  EXPECT_EQ(CheckRun(unstamped, ValidOf({"Trace"}), options, "", "").bad_cuts,
+            4);
+}
+
+TEST(ParseOptionsTest, ReadsDaemon) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\nlog=l\n";
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=true\n")),
+              IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, true)));
+  EXPECT_THAT(ParseTraceValidateOptions(kBase),
+              IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, false)));
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=yes\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// The run number is the JSON's first field, as the recorder writes it
+// (TraceRecorder::WriteLine): `"run":` anywhere else (a later field, or
+// inside a string) is no run.
+TEST(SplitTracesTest, ARunIsOnlyTheFirstField) {
+  TraceSplit split = SplitTraces(
+      R"(DCFS-TRACE t 2 {"ev":"begin","why":"a \"run\":5","run":5,"db":{}})"
+      "\n");
+  EXPECT_FALSE(split.daemon);
+  TraceSplit stamped =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":5,"ev":"begin","db":{}})"
+                  "\n");
+  EXPECT_TRUE(stamped.daemon);
+}
+
+// A database's run counter only grows: a begin of a lower run than one the
+// trace's lines already carried is a problem.
+TEST(SplitTracesTest, ABeginOfALowerRunIsAProblem) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":2,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 3 {"run":1,"ev":"begin","db":{}})"
+                  "\n");
+  EXPECT_THAT(split.problems,
+              ElementsAre(HasSubstr("t@3 begins in run 1 after run 2")));
 }
 
 // The run's judgement besides TLC's (what trace_validate_main.cc decides

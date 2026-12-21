@@ -63,6 +63,9 @@ struct TraceValidateOptions {
   // both or neither.
   std::string cut_list;
   std::string cut_list_suite;
+  // The guest runs the traced daemon (tla_trace_test's daemon): its lines
+  // must carry run numbers and it must write every kind (CheckRun).
+  bool daemon = false;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
