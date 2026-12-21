@@ -12,6 +12,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
 load(":refusals_test.bzl", "formal_refusals_test_suite")
+load(":life_walk.bzl", "life_walk_log")
 load(":tlc_classes.bzl", "tlc_class")
 
 # Timeouts on GitHub runners (measured 2026-12-21, CI run 50779057879 at
@@ -3031,6 +3032,84 @@ LIFE_TRACE_TESTS = {
         log = "trace_tests/%s.log" % log,
     )
     for test, (log, cfg, event) in LIFE_TRACE_TESTS.items()
+]
+
+# The lifetime table's walk (dcfs/testonly/lifetime_walk.h; row F2004, slice
+# 1): every step dcfs/lifetime_table.h takes from every state it reaches
+# within the walk's bounds, as nodeids' traces, checked against
+# lifetime.tla (life_walk_test: valid) and against its known-bug variants
+# whose bug is a decision of the table's (each must reject the walk). The
+# walk's 356 traces are one TLC run each, about 0.7 s (run of 2026-12-21,
+# 261 s whole), so the valid check is in shards that run side by side.
+LIFE_WALK_SHARDS = 8
+
+[
+    life_walk_log(
+        name = "life_walk_%d_log" % shard,
+        testonly = True,
+        shard = shard,
+        shards = LIFE_WALK_SHARDS,
+    )
+    for shard in range(LIFE_WALK_SHARDS)
+]
+
+[
+    tla_trace_log_test(
+        name = "life_walk_%d_test" % shard,
+        size = "small",
+        timeout = "short",
+        log = ":life_walk_%d_log" % shard,
+    )
+    for shard in range(LIFE_WALK_SHARDS)
+]
+
+# Each known bug's rejection: the walk's first trace that the variant
+# rejects, and the line it rejects it at (the first non-final FORGET of a
+# written file, the first of a removed object, the first batch entry of two
+# lookups, the first relink that gives the row back written).
+LIFE_WALK_BUGS = {
+    "life_walk_drops_held": (
+        2,
+        "life_nonfinal_forget_drops_held",
+        "\"ev\":\"forget\",\"n\":1,\"batch\":false,\"st\":\\{\"lk\":1,\"rec\":false,\"wr\":\"nofd\"",
+    ),
+    "life_walk_drops_rec": (
+        2,
+        "life_nonfinal_forget_drops_rec",
+        "\"ev\":\"forget\",\"n\":1,\"batch\":false,\"st\":\\{\"lk\":1,\"rec\":true",
+    ),
+    "life_walk_counted_as_one": (
+        8,
+        "life_forget_multi_counted_as_one",
+        "\"ev\":\"forget\",\"n\":2,\"batch\":true",
+    ),
+    "life_walk_relink_untracked": (
+        89,
+        "life_relink_untracked",
+        "\"ev\":\"lookup\",\"via\":\"link\",.*\"rec\":false,\"wr\":\"held\"",
+    ),
+}
+
+[
+    life_walk_log(
+        name = "%s_log" % test,
+        testonly = True,
+        nodeid = nodeid,
+    )
+    for test, (nodeid, cfg, event) in LIFE_WALK_BUGS.items()
+]
+
+[
+    tla_trace_log_test(
+        name = "%s_test" % test,
+        size = "small",
+        timeout = "short",
+        expect_reject = "life/walk@%d" % nodeid,
+        expect_reject_event = event,
+        life_cfg = "trace_tests/%s.cfg" % cfg,
+        log = ":%s_log" % test,
+    )
+    for test, (nodeid, cfg, event) in LIFE_WALK_BUGS.items()
 ]
 
 # IdentTrace.tla's own tests: a nodeid's identity trace recorded by
