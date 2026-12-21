@@ -1654,10 +1654,11 @@ class DirCacheFSTest : public ::testing::Test {
     int32_t backing_id = 0;
   };
   Created Create(InodeId parent, std::string_view name, int flags,
-                 mode_t mode = 0644) {
+                 mode_t mode = 0644, mode_t umask = 0) {
     struct fuse_create_in in = {};
     in.flags = static_cast<uint32_t>(flags);
     in.mode = S_IFREG | mode;
+    in.umask = umask;
     std::string body;
     AppendBytes(body, in);
     body.append(name);
@@ -1825,10 +1826,12 @@ class DirCacheFSTest : public ::testing::Test {
 
   // A TMPFILE in `parent` with `flags` and `mode`: the new inode, file
   // handle and passthrough backing id (0 on error).
-  Created Tmpfile(InodeId parent, int flags, mode_t mode = 0640) {
+  Created Tmpfile(InodeId parent, int flags, mode_t mode = 0640,
+                  mode_t umask = 0) {
     struct fuse_create_in in = {};
     in.flags = static_cast<uint32_t>(flags);
     in.mode = S_IFREG | mode;
+    in.umask = umask;
     std::string body;
     AppendBytes(body, in);
     body.append("/");
@@ -5690,6 +5693,134 @@ TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
   EXPECT_EQ(Release(f, joined.fh).error, 0);
   EXPECT_EQ(Release(f, ro_fh).error, 0);
   EXPECT_FALSE(fs_->HasOpenFiles(f));
+}
+
+// A forged CREATE's access mode decides whether the open it counts writes
+// (the shared file's writable references), its O_EXCL reaches the backing
+// (EEXIST on a name that is there), O_TRUNC truncates the file there, and its
+// mode and umask make the new file's mode: the umask is applied by the
+// backing create under the caller's umask, which the request carries (the
+// mode's setgid and sticky bits stay).
+TEST_F(DirCacheFSTest, CreateCarriesItsFlagsModeAndUmask) {
+  constexpr mode_t kUmask = S_IWGRP | S_IRWXO;
+  constexpr mode_t kAllBits = S_IRWXU | S_IRWXG | S_IRWXO;
+  constexpr mode_t kExtra = S_ISVTX | S_ISGID;
+  WriteFile(Path("excl"));
+  WriteFile(Path("trunc"));
+  AppendToFile(Path("trunc"), "hello");
+  WriteFile(Path("keep"));
+  AppendToFile(Path("keep"), "hello");
+  Start();
+
+  struct Case {
+    std::string name;
+    int flags;
+    int writable_refs;
+  };
+  Case modes[] = {{.name = "ro", .flags = O_RDONLY, .writable_refs = 0},
+                  {.name = "wo", .flags = O_WRONLY, .writable_refs = 1},
+                  {.name = "rw", .flags = O_RDWR, .writable_refs = 1}};
+  for (const Case &c : modes) {
+    SCOPED_TRACE(c.name);
+    Created made = Create(kRootInode, c.name, c.flags | O_CREAT,
+                          kAllBits | kExtra, kUmask);
+    ASSERT_EQ(made.reply.error, 0);
+    EXPECT_THAT(Book()->SharedFileOf(made.id),
+                SharedFileCounting(1, c.writable_refs));
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+    EXPECT_EQ(st.st_mode & (kAllBits | kExtra), (kAllBits & ~kUmask) | kExtra);
+    EXPECT_EQ(Release(made.id, made.fh).error, 0);
+  }
+
+  EXPECT_EQ(Create(kRootInode, "excl", O_RDWR | O_CREAT | O_EXCL).reply.error,
+            -EEXIST);
+  Created truncated = Create(kRootInode, "trunc", O_RDWR | O_CREAT | O_TRUNC);
+  ASSERT_EQ(truncated.reply.error, 0);
+  EXPECT_EQ(FileSize(Path("trunc")).value_or(-1), 0);
+  EXPECT_EQ(Release(truncated.id, truncated.fh).error, 0);
+  Created kept = Create(kRootInode, "keep", O_RDWR | O_CREAT);
+  ASSERT_EQ(kept.reply.error, 0);
+  EXPECT_EQ(FileSize(Path("keep")).value_or(-1), 5);
+  EXPECT_EQ(Release(kept.id, kept.fh).error, 0);
+}
+
+// O_APPEND of a forged CREATE reaches the backing: on an append-only file
+// (whose shared descriptor is read-only, the backing refusing it O_RDWR), a
+// name a hard link made behind dcfs's back (row F3013) is created and joins
+// the open with O_APPEND (and its write lands at the end), and without it
+// the backing refuses the create (EPERM).
+TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
+  WriteFile(Path("f"));
+  AppendToFile(Path("f"), "0123");
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("h"), 0),
+      IsOk());
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  int append_only = flags | FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+  absl::Cleanup restore = [&] {
+    CHECK_OK(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags));
+  };
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [ro, ro_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -EPERM);
+  Created joined = Create(kRootInode, "g", O_WRONLY | O_CREAT | O_APPEND);
+  ASSERT_EQ(joined.reply.error, 0);
+  EXPECT_EQ(Write(f, joined.fh, "XY", 0).error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "0123XY");
+  EXPECT_EQ(Release(f, joined.fh).error, 0);
+  EXPECT_EQ(Release(f, ro_fh).error, 0);
+}
+
+// A forged TMPFILE's mode and umask make the unnamed file's mode, and its
+// access mode counts the open as writing; the reply's open part carries the
+// handle and no open flag, and the passthrough one carries FOPEN_PASSTHROUGH
+// with the backing id, as a CREATE's.
+TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
+  constexpr mode_t kUmask = S_IWGRP | S_IRWXO;
+  constexpr mode_t kAllBits = S_IRWXU | S_IRWXG | S_IRWXO;
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR, kAllBits, kUmask);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_THAT(Book()->SharedFileOf(tmp.id), SharedFileCounting(1, 1));
+  EXPECT_EQ(Getattr(tmp.id).second.mode & kAllBits, kAllBits & ~kUmask);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+
+  struct Variant {
+    std::string name;
+    bool passthrough;
+    bool tmpfile;
+  };
+  Variant variants[] = {
+      {.name = "declined_create", .passthrough = false, .tmpfile = false},
+      {.name = "declined_tmpfile", .passthrough = false, .tmpfile = true},
+      {.name = "passthrough_create", .passthrough = true, .tmpfile = false},
+      {.name = "passthrough_tmpfile", .passthrough = true, .tmpfile = true}};
+  for (const Variant &v : variants) {
+    SCOPED_TRACE(v.name);
+    Passthrough().enabled = v.passthrough;
+    Created made = v.tmpfile ? Tmpfile(kRootInode, O_RDWR)
+                             : Create(kRootInode, v.name, O_RDWR | O_CREAT);
+    ASSERT_EQ(made.reply.error, 0);
+    struct fuse_open_out open{};
+    ASSERT_GE(made.reply.payload.size(),
+              sizeof(struct fuse_entry_out) + sizeof(open));
+    std::memcpy(&open, made.reply.payload.data() + sizeof(fuse_entry_out),
+                sizeof(open));
+    EXPECT_EQ(open.fh, made.fh);
+    EXPECT_EQ(open.open_flags, v.passthrough ? FOPEN_PASSTHROUGH : 0u);
+    EXPECT_EQ(open.backing_id > 0, v.passthrough);
+    EXPECT_EQ(Release(made.id, made.fh).error, 0);
+  }
 }
 
 // The writer leaving a reader whose held_inodes row cannot be written (its
