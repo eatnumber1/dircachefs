@@ -105,7 +105,9 @@ absl::Status WaitForCounters(const Scenario &s, const DcfsMount &daemon,
 // A mount of `s`, d's handle taken, the daemon killed and a new one started
 // over the same cache: every dentry the kernel had is gone with the old mount.
 struct Restarted {
-  absl::FixedArray<unsigned char> handle{sizeof(file_handle) + kMaxHandleBytes};
+  // Parentheses: braces would be the initializer list of one byte.
+  absl::FixedArray<unsigned char> handle =
+      absl::FixedArray<unsigned char>(sizeof(file_handle) + kMaxHandleBytes);
   std::unique_ptr<DcfsMount> mount;
 };
 

@@ -30,7 +30,11 @@ std::string YesNo(bool b) { return b ? "yes" : "no"; }
 AlignedBuffer MakeAlignedBuffer(size_t size) {
   // chosen: the letters a to z, so that the pattern repeats every 26 bytes.
   constexpr size_t kLetters = 26;
-  AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, size)),
+  // aligned_alloc takes a size that is a multiple of its alignment: the
+  // allocation is rounded up to whole pages, the buffer's `size` bytes are
+  // the first of them.
+  size_t allocation = (size + kPage - 1) / kPage * kPage;
+  AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, allocation)),
                     &std::free);
   for (size_t i = 0; i < size; ++i) {
     buf[i] = static_cast<char>('a' + (i % kLetters));
