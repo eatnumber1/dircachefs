@@ -15601,6 +15601,179 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
   }
 }
 
+// What a SETATTR's valid word makes a chown(path, -1, -1) of: FATTR_CTIME
+// alone, which cannot be set (an empty word is the case
+// "root_without_cap_fsetid" of the test above, so not repeated here). A valid
+// bit libfuse
+// passes on that names no change dcfs makes (libfuse 3.18.2's
+// lib/fuse_lowlevel.c:_do_setattr lets bit 12, FUSE_SET_ATTR_KILL_SGID,
+// through into to_set) still makes the request one that sets something, so
+// no chown runs: root without CAP_FSETID keeps setgid, which the chown
+// would clear (the case "root_without_cap_fsetid" above).
+TEST_F(DirCacheFSTest, OnlyANoChangeSetattrRunsTheChown) {
+  constexpr mode_t kRw =
+      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+  constexpr gid_t kGroup = kThreadFsuid;
+  constexpr int kKillSgidBitNumber = 12;
+  constexpr uint32_t kKillSgidBit = uint32_t{1} << kKillSgidBitNumber;
+  struct Case {
+    std::string name;
+    uint32_t valid;
+    mode_t want;
+  };
+  Case cases[] = {
+      {.name = "ctime_alone", .valid = FATTR_CTIME, .want = kRw},
+      {.name = "unnamed_bit", .valid = kKillSgidBit, .want = S_ISGID | kRw},
+      {.name = "unnamed_bit_and_ctime",
+       .valid = kKillSgidBit | FATTR_CTIME,
+       .want = S_ISGID | kRw},
+  };
+  for (const Case &c : cases) {
+    WriteFile(Path(c.name), "data");
+    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), S_ISGID | kRw, 0));
+  }
+  auto restore_groups = WithThreadGroups({kGroup});
+  Start();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(InodeId f, Id(c.name));
+    ThreadAtFsuid thread(0, CapFsetid::kDropped);
+    request_pid_ = thread.tid();
+    struct fuse_setattr_in in = {};
+    in.valid = c.valid;
+    std::string body;
+    AppendBytes(body, in);
+    EXPECT_EQ(
+        Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, 0, kGroup).error, 0);
+    request_pid_.reset();
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         BackingFstatat(DirFd::Cwd(), Path(c.name)));
+    EXPECT_EQ(st.st_mode & ALLPERMS, c.want);
+  }
+}
+
+// The times and the handle of a SETATTR reach the backing as the request
+// carries them: "now" for ATIME_NOW and MTIME_NOW, and over an explicit time
+// sent with it; an explicit time with its nanoseconds; and a FATTR_FH handle
+// that names nothing, which a SETATTR does not consult.
+TEST_F(DirCacheFSTest, ASetattrsTimesAndHandleReachTheBackingAsSent) {
+  constexpr uint64_t kLongAgo = 100000;
+  constexpr uint32_t kNanoseconds = 123456789;
+  constexpr uint64_t kExplicitAtime = 200000;
+  constexpr uint64_t kExplicitMtime = 300000;
+  // A time sent with a *_NOW bit, which wins.
+  constexpr uint64_t kOverriddenTime = 12345;
+  constexpr uint32_t kOverriddenNanoseconds = 5;
+  constexpr uint64_t kUnknownHandle = 999;
+  for (std::string_view name : {"atime_now", "mtime_now", "atime_now_wins",
+                                "mtime_now_wins", "nanoseconds", "handle"}) {
+    WriteFile(Path(name), "data");
+    struct timespec long_ago[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
+                                   {.tv_sec = kLongAgo, .tv_nsec = 0}};
+    CHECK_OK(BackingUtimensat(DirFd::Cwd(), Path(name), long_ago, 0));
+  }
+  Start();
+  auto set = [&](std::string_view name, const struct fuse_setattr_in &in) {
+    ASSERT_OK_AND_ASSIGN(InodeId f, Id(name));
+    std::string body;
+    AppendBytes(body, in);
+    EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body).error, 0);
+  };
+  auto stat_of = [&](std::string_view name) {
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(name));
+    CHECK_OK(st.status());
+    return *st;
+  };
+  set("atime_now", {.valid = FATTR_ATIME_NOW});
+  EXPECT_GT(stat_of("atime_now").st_atim.tv_sec, int64_t{kLongAgo});
+  EXPECT_EQ(stat_of("atime_now").st_mtim.tv_sec, int64_t{kLongAgo});
+  set("mtime_now", {.valid = FATTR_MTIME_NOW});
+  EXPECT_GT(stat_of("mtime_now").st_mtim.tv_sec, int64_t{kLongAgo});
+  EXPECT_EQ(stat_of("mtime_now").st_atim.tv_sec, int64_t{kLongAgo});
+  set("atime_now_wins", {.valid = FATTR_ATIME | FATTR_ATIME_NOW,
+                         .atime = kOverriddenTime,
+                         .atimensec = kOverriddenNanoseconds});
+  EXPECT_GT(stat_of("atime_now_wins").st_atim.tv_sec, int64_t{kLongAgo});
+  set("mtime_now_wins", {.valid = FATTR_MTIME | FATTR_MTIME_NOW,
+                         .mtime = kOverriddenTime,
+                         .mtimensec = kOverriddenNanoseconds});
+  EXPECT_GT(stat_of("mtime_now_wins").st_mtim.tv_sec, int64_t{kLongAgo});
+  set("nanoseconds", {.valid = FATTR_ATIME | FATTR_MTIME,
+                      .atime = kExplicitAtime,
+                      .mtime = kExplicitMtime,
+                      .atimensec = kNanoseconds - 1,
+                      .mtimensec = kNanoseconds});
+  struct stat timed = stat_of("nanoseconds");
+  EXPECT_EQ(timed.st_atim.tv_sec, int64_t{kExplicitAtime});
+  EXPECT_EQ(timed.st_atim.tv_nsec, int64_t{kNanoseconds - 1});
+  EXPECT_EQ(timed.st_mtim.tv_sec, int64_t{kExplicitMtime});
+  EXPECT_EQ(timed.st_mtim.tv_nsec, int64_t{kNanoseconds});
+  set("handle",
+      {.valid = FATTR_SIZE | FATTR_FH, .fh = kUnknownHandle, .size = 1});
+  EXPECT_EQ(stat_of("handle").st_size, 1);
+}
+
+// A MKNOD's device number and type, a SYMLINK's target (a long one, and a
+// name of multi-byte characters), a SETXATTR's value with a NUL inside, and a
+// STATFS of a directory that is neither the root nor a stub, reach the backing
+// as the request carries them.
+TEST_F(DirCacheFSTest, MknodSymlinkSetxattrAndStatfsCarryTheirArguments) {
+  constexpr unsigned kMajor = 3;
+  constexpr unsigned kMinor = 9;
+  constexpr size_t kLongTarget = 200;
+  constexpr unsigned kMinorBits = 8;  // The kernel's new_encode_dev.
+  constexpr size_t kValueSize = 3;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+
+  struct fuse_mknod_in node = {};
+  node.mode = S_IFCHR | S_IRUSR | S_IWUSR;
+  node.rdev = (kMajor << kMinorBits) | kMinor;
+  std::string node_body;
+  AppendBytes(node_body, node);
+  node_body += NameBody("dev");
+  ASSERT_EQ(Send(FUSE_MKNOD, static_cast<uint64_t>(d), node_body).error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat made,
+                       BackingFstatat(DirFd::Cwd(), Path("d/dev")));
+  EXPECT_TRUE(S_ISCHR(made.st_mode));
+  EXPECT_EQ(made.st_rdev, makedev(kMajor, kMinor));
+
+  std::string target(kLongTarget, 'x');
+  std::string name = "l\xc3\xafnk-\xe2\x82\xac";
+  ASSERT_EQ(Send(FUSE_SYMLINK, static_cast<uint64_t>(d),
+                 NameBody(name) + NameBody(target))
+                .error,
+            0);
+  std::string read_back(kLongTarget + 1, '\0');
+  ASSERT_OK_AND_ASSIGN(size_t length,
+                       BackingReadlinkat(DirFd::Cwd(), Path("d/" + name),
+                                         read_back.data(), read_back.size()));
+  EXPECT_EQ(read_back.substr(0, length), target);
+
+  std::string value("a\0b", kValueSize);
+  ASSERT_EQ(Setxattr(f, "user.nul", value).error, 0);
+  char buf[kValueSize + 1] = {};
+  ASSERT_THAT(BackingGetxattr(Path("f"), "user.nul", buf, sizeof(buf)),
+              IsOkAndHolds(value.size()));
+  EXPECT_EQ(std::string(buf, value.size()), value);
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root_fd,
+      BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct statfs backing, BackingFstatfs(root_fd));
+  Reply stats = Send(FUSE_STATFS, static_cast<uint64_t>(d), "");
+  ASSERT_EQ(stats.error, 0);
+  struct fuse_statfs_out out{};
+  ASSERT_GE(stats.payload.size(), sizeof(out));
+  std::memcpy(&out, stats.payload.data(), sizeof(out));
+  EXPECT_EQ(out.st.bsize, static_cast<uint32_t>(backing.f_bsize));
+  EXPECT_EQ(out.st.blocks, static_cast<uint64_t>(backing.f_blocks));
+  EXPECT_EQ(out.st.namelen, static_cast<uint32_t>(backing.f_namelen));
+}
+
 // Only a REMOVEXATTR of security.capability right before it, while the file
 // is open for writing, makes a SETATTR that sets nothing the
 // write's removal of a writer that may hold CAP_FSETID. After a REMOVEXATTR
