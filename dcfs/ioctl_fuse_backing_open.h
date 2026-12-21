@@ -6,6 +6,7 @@
 
 #include <linux/fuse.h>
 
+#include <cstdint>
 #include <string_view>
 
 #include "absl/status/statusor.h"
@@ -23,6 +24,16 @@ struct IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN> {
   static constexpr std::string_view kName = "FUSE_DEV_IOC_BACKING_OPEN";
   using Argument = const FileDescriptor &;
   static struct fuse_backing_map Prepare(const FileDescriptor &backing);
+};
+
+// FUSE_DEV_IOC_BACKING_CLOSE on the FUSE device: undoes a registration, by
+// the backing id FUSE_DEV_IOC_BACKING_OPEN returned
+// (fs/fuse/backing.c:fuse_backing_close, Linux v7.3-rc7). What libfuse
+// 3.18.2's fuse_passthrough_close sends (lib/fuse_lowlevel.c).
+template <>
+struct IoctlRequest<FUSE_DEV_IOC_BACKING_CLOSE> {
+  static constexpr std::string_view kName = "FUSE_DEV_IOC_BACKING_CLOSE";
+  using Argument = const uint32_t *;
 };
 
 }  // namespace dcfs

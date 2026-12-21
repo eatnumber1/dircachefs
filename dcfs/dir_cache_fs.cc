@@ -3089,15 +3089,15 @@ absl::Status DirCacheFS::HoldCreatedOpen(InodeId id, bool writable,
   return joins ? ReconcileHold(id) : HoldInode(ctx_, id);
 }
 
-void DirCacheFS::GiveBackFailedOpen(FuseRequest &req, InodeId id, bool writable,
-                                    bool held_here, HoldRow row) {
+void DirCacheFS::GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
+                                    HoldRow row) {
   // The entry is there: this open's reference keeps it (only a release of
   // a counted open, or this, erases it).
   BackingFile &file = backing_files_.find(id)->second;
   if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);
   // Others' opens keep their entry, registration, hold and held_inodes row.
   if (--file.refs > 0) return;
-  if (file.backing_id > 0) req.PassthroughClose(file.backing_id).IgnoreError();
+  if (file.backing_id > 0) CloseBackingFileOrLog(file.backing_id);
   backing_files_.erase(id);
   if (!held_here) return;
   open_files_held_.erase(id);
@@ -3156,6 +3156,21 @@ int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
               << "); dcfs serves such files' I/O itself, and says so once";
   }
   return 0;
+}
+
+absl::Status DirCacheFS::CloseBackingFile(int backing_id) {
+  // A positive id came from RegisterBackingFile, which has a session.
+  RET_CHECK(session_ != nullptr)
+      << "backing id " << backing_id << " with no session";
+  // The session owns its descriptor.
+  BorrowedFd device(fuse_session_fd(session_));
+  return ClosePassthroughBackingFile(device.get(), backing_id);
+}
+
+void DirCacheFS::CloseBackingFileOrLog(int backing_id) {
+  absl::Status closed = CloseBackingFile(backing_id);
+  LOG_IF(ERROR, !closed.ok())
+      << "closing passthrough backing id " << backing_id << ": " << closed;
 }
 
 absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
@@ -3222,7 +3237,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       if (absl::Status held = HoldInode(ctx_, id); !held.ok()) {
         // No open: the passthrough registration goes with the descriptor.
         if (backing_file.backing_id > 0) {
-          req.PassthroughClose(backing_file.backing_id).IgnoreError();
+          CloseBackingFileOrLog(backing_file.backing_id);
         }
         return held;
       }
@@ -3283,7 +3298,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     if (absl::Status allowed = ReopenToWrite(shared_file, open_flags);
         !allowed.ok()) {
       if (!shared) {
-        if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
+        if (backing_id > 0) CloseBackingFileOrLog(backing_id);
         backing_files_.erase(backing_it);
         if (held_here) open_files_held_.erase(id);
       }
@@ -3298,7 +3313,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // "unknown", never the pre-write size/mtime marked current.
     if (absl::Status status = BeginWriting(id); !status.ok()) {
       // The open is failing, so no Release will ever come for it.
-      GiveBackFailedOpen(req, id, writable, held_here, HoldRow::kNotWritten);
+      GiveBackFailedOpen(id, writable, held_here, HoldRow::kNotWritten);
       return status;
     }
     // The kernel keeps the attributes it cached at a writable open
@@ -3617,7 +3632,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   }
 
   if (backing_file.backing_id > 0) {
-    if (absl::Status closed = req.PassthroughClose(backing_file.backing_id);
+    if (absl::Status closed = CloseBackingFile(backing_file.backing_id);
         !closed.ok()) {
       LOG(ERROR) << "Release: closing passthrough backing id "
                  << backing_file.backing_id << " of inode " << id
@@ -4492,7 +4507,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   }
   if (absl::Status hold = HoldCreatedOpen(child.id, writable, joins);
       !hold.ok()) {
-    GiveBackFailedOpen(req, child.id, writable, counted->held_here,
+    GiveBackFailedOpen(child.id, writable, counted->held_here,
                        HoldRow::kMaybeWritten);
     return CreatedButNotCompleted(parent, name, hold);
   }
@@ -4502,7 +4517,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
-    GiveBackFailedOpen(req, child.id, writable, counted->held_here,
+    GiveBackFailedOpen(child.id, writable, counted->held_here,
                        HoldRow::kMaybeWritten);
     return CreatedButNotCompleted(parent, name, entry.status());
   }
@@ -4990,7 +5005,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   tmpfiles_.insert(child.id);
   auto undo = [&] {
     if (writable) EndWriting(child.id);
-    if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
+    if (backing_id > 0) CloseBackingFileOrLog(backing_id);
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);
     tmpfiles_.erase(child.id);

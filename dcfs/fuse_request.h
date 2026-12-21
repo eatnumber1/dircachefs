@@ -146,12 +146,6 @@ class FuseRequest {
   // out (fs/fuse/ioctl.c:fuse_do_ioctl) and which errno_sent reports.
   absl::Status ReplyIoctl(int result, std::string_view buf);
 
-  // Wraps fuse_passthrough_close(), undoing a registration
-  // (DirCacheFS::RegisterBackingFile) that returned a positive backing id.
-  // Unlike the Reply* methods this does not consume the request: a Reply*
-  // call must still follow.
-  absl::Status PassthroughClose(int backing_id);
-
   absl::Status ReplyBuf(std::string_view buf);
   // Used when the caller (getxattr/listxattr) passed size 0: replies with
   // just the size the value/list would need.

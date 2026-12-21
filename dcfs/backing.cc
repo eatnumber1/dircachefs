@@ -1742,6 +1742,13 @@ absl::StatusOr<int> RegisterPassthroughBackingFile(
   return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing);
 }
 
+absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,
+                                         int backing_id) {
+  // A backing id is positive (fs/fuse/backing.c:fuse_backing_open).
+  auto id = static_cast<uint32_t>(backing_id);
+  return BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(device, &id).status();
+}
+
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
   absl::FixedArray<char> buf = IoctlBuffer(in, out_size);

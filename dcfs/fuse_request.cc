@@ -158,16 +158,6 @@ absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   return SendBody(EncodeIoctl(result, buf), "fuse_reply_buf (ioctl)");
 }
 
-absl::Status FuseRequest::PassthroughClose(int backing_id) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  // fuse_passthrough_close() passes the underlying ioctl()'s return straight
-  // through, so a negative result here means -1 with errno set, not -errno.
-  if (fuse_passthrough_close(*req_, backing_id) < 0) {
-    return ErrnoToStatus(errno, "fuse_passthrough_close");
-  }
-  return absl::OkStatus();
-}
-
 namespace {
 
 // The thread that sent the request `ctx` describes, or nullopt for the pid 0

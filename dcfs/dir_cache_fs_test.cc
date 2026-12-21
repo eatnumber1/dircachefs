@@ -397,6 +397,29 @@ FakePassthrough &Passthrough() {
   return *fake;
 }
 
+// The kernel's side of FUSE_DEV_IOC_BACKING_OPEN or _CLOSE (`request`), as
+// `fake` has it: an open granted the next id or refused with
+// `refuse_errno`; a close of the backing id at `arg` (a uint32_t) recorded,
+// failing with EBADF if `close_fails`. ioctl(2)'s return.
+int FakeBackingIoctl(FakePassthrough &fake, uint64_t request, const void *arg) {
+  if (request == FUSE_DEV_IOC_BACKING_CLOSE) {
+    uint32_t backing_id = 0;
+    std::memcpy(&backing_id, arg, sizeof(backing_id));
+    fake.closed.push_back(static_cast<int>(backing_id));
+    if (fake.close_fails) {
+      errno = EBADF;
+      return -1;
+    }
+    return 0;
+  }
+  ++fake.asked;
+  if (fake.refuse_errno != 0) {
+    errno = fake.refuse_errno;
+    return -1;
+  }
+  return fake.next_id++;
+}
+
 // The backing filesystem's side of one ioctl command (`cmd`) while
 // `enabled`: what dcfs sends it on and as whom, recorded at the call, for
 // the claims no filesystem's answer shows by itself (the object of the
@@ -620,8 +643,9 @@ bool BeneathProcfs(const auto &...) { return false; }
 }  // namespace dcfs
 
 extern "C" {
-// The kernel's side of FUSE_DEV_IOC_BACKING_OPEN, whoever issues it; every
-// other request goes to the real ioctl, its one argument passed on.
+// The kernel's side of FUSE_DEV_IOC_BACKING_OPEN and _CLOSE, whoever issues
+// them; every other request goes to the real ioctl, its one argument passed
+// on.
 // The request is ioctl(2)'s unsigned long, which is uint64_t on the 64-bit
 // targets dcfs builds for.
 int __wrap_ioctl(int fd, uint64_t request, ...) {
@@ -665,16 +689,12 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
     if (probe.answer.has_value()) return 0;
   }
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
-  if (request != FUSE_DEV_IOC_BACKING_OPEN || !fake.enabled) {
+  if (!fake.enabled || (request != FUSE_DEV_IOC_BACKING_OPEN &&
+                        request != FUSE_DEV_IOC_BACKING_CLOSE)) {
     return dcfs::FakeSubvolumeOrRealIoctl(fd, request, arg);
   }
   fired();
-  ++fake.asked;
-  if (fake.refuse_errno != 0) {
-    errno = fake.refuse_errno;
-    return -1;
-  }
-  return fake.next_id++;
+  return dcfs::FakeBackingIoctl(fake, request, arg);
 }
 int __real_close(int fd);
 int __wrap_close(int fd) {
@@ -695,23 +715,6 @@ int __wrap_close(int fd) {
     }
   }
   return __real_close(fd);
-}
-int __real_fuse_passthrough_close(fuse_req_t req, int backing_id);
-int __wrap_fuse_passthrough_close(fuse_req_t req, int backing_id) {
-  dcfs::FakePassthrough &fake = dcfs::Passthrough();
-  if (!fake.enabled) return __real_fuse_passthrough_close(req, backing_id);
-  [[gnu::section("dcfs_wrappers"),
-    gnu::used]] static constinit dcfs::WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "fuse_passthrough_close"){dcfs::WrapperScope::kSuite, ""};
-  calls.Fired();
-  fake.closed.push_back(backing_id);
-  if (fake.close_fails) {
-    errno = EBADF;
-    return -1;
-  }
-  return 0;
 }
 int __real_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags);
@@ -17311,6 +17314,35 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
   EXPECT_TRUE(fs_->HasOpenFiles(f));
   EXPECT_EQ(Release(f, ro_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(100, 101));
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  OutOfBand(f);
+}
+
+// A failing open whose passthrough id cannot be given back logs that once,
+// at ERROR, and still answers with the open's own error: the close is an
+// undo, not the open's outcome. (The ReopenToWrite failure of a cold
+// writable open on an immutable file, as above.)
+TEST_F(DirCacheFSTest, AnOpensUndoThatCannotCloseItsIdLogsAndKeepsTheError) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  Passthrough().close_fails = true;
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  int immutable = flags | FS_IMMUTABLE_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
+  OutOfBand(f);
+  WarningCapture capture;
+
+  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
+
+  EXPECT_THAT(Passthrough().closed, ElementsAre(100));
+  EXPECT_THAT(capture.errors,
+              ElementsAre(HasSubstr("closing passthrough backing id 100")));
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
   ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
 }

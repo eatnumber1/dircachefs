@@ -1100,13 +1100,20 @@ class DirCacheFS : private Bookkeeping {
   // passthrough registration, and the hold if this open put it there
   // (`held_here`; a hold a failed record kept goes on), with its
   // held_inodes row if `row` says it may exist.
-  void GiveBackFailedOpen(FuseRequest &req, InodeId id, bool writable,
-                          bool held_here, HoldRow row);
+  void GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
+                          HoldRow row);
 
   // Asks the kernel to serve `fd`'s object's reads and writes itself
   // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or 0
   // for dcfs to serve them. Never an error: a refusal is a fallback.
   int RegisterBackingFile(const FileDescriptor &fd);
+  // Undoes RegisterBackingFile's registration of `backing_id`, a positive id
+  // it returned (FUSE_DEV_IOC_BACKING_CLOSE on the session's device).
+  absl::Status CloseBackingFile(int backing_id);
+  // CloseBackingFile where nothing else reports a failure: logged at ERROR,
+  // as libfuse 3.18.2's fuse_passthrough_close logged it, which dcfs called
+  // here before it closed registrations itself.
+  void CloseBackingFileOrLog(int backing_id);
 
   Context &ctx_;
   Options opts_;

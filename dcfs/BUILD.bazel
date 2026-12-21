@@ -2167,9 +2167,8 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # F1630: a start that cannot watch its fusectl mount (InotifyInitErrno).
     "-Wl,--wrap=inotify_init1",
     # Step 8.2c: the harness's fake kernel passthrough; ioctl is where
-    # FUSE_DEV_IOC_BACKING_OPEN reaches it.
+    # FUSE_DEV_IOC_BACKING_OPEN and _CLOSE reach it.
     "-Wl,--wrap=ioctl",
-    "-Wl,--wrap=fuse_passthrough_close",
     # The order in which dcfs lets go of descriptors (CloseRecorder).
     "-Wl,--wrap=close",
     # The credential switch's setgroups, setfsuid and setfsgid
