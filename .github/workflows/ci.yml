@@ -488,8 +488,13 @@ jobs:
     # Source-based coverage of our code over the small and medium tests (step
     # 7.2): the combined lcov report is an artifact. No threshold gate yet.
     runs-on: ubuntu-24.04
-    # Limit = 2x the cold estimate (2026-10-07: fetch 24 min + instrumented build and the small and medium tests about 50 min (a coverage run took 37 min with warm externals): about 75 min)
-    timeout-minutes: 150
+    # Limit: the measured cold run, then GitHub's 360-minute cap less a
+    # margin. A run whose coverage kernels miss their cache (any change to
+    # the kernel key) builds them first: 60 min in run 50814093389
+    # (2026-12-21), which then hit the old 150-minute limit in its tests;
+    # the tests alone took 72 and 123 min in runs 50719294952 and
+    # 50696102686. Cold: 60 + 123 = 183 min; twice that exceeds the cap.
+    timeout-minutes: 350
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
