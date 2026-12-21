@@ -798,13 +798,13 @@ question is only whether they keep untested or dead code out.
   `dcfs/dir_cache_fs.cc` and the sync-point calls in `dcfs/fuse_ops.cc`
   (`tools/mutation/scope.txt`: four files; the TLA+ model is mutated
   separately). A mutant that no
-  test kills is a missing test or unnecessary code. CI runs it per push for
-  the functions the push touches (`mutation-changed`, at most 30 mutants) and
-  weekly in full (`mutation.yml`). **The limit:** the job lists survivors in
-  the summary and fails only on a tooling error. `AGENTS.md` and style 1.10a
-  say a survivor blocks the merge; today the block is applied by the
-  orchestrator, not by the job (step 25.13 item 1 and 25.39 item 6 are the
-  planned change), and the scope is four files.
+  test kills is a missing test or unnecessary code. CI runs it nightly for
+  the functions changed since the last nightly (`mutation-nightly`, every
+  mutant) and weekly in full (`mutation.yml`). **The limit:** the job lists
+  survivors in the summary and fails only on a tooling error. `AGENTS.md`
+  and style 1.10a say a survivor blocks the merge; today the block is
+  applied by the orchestrator, not by the job (step 25.13 item 1 and 25.39
+  item 6 are the planned change), and the scope is four files.
 - **Dead code.** `-Weverything` is not on, so the compiler finds only unused
   statics, locals and parameters of the default set; clang-tidy's
   `misc-unused-parameters` has 44 backlog findings. Nothing detects a public

@@ -679,6 +679,21 @@ def plan(found, entries, seed, per_function):
     return sample(live, seed, per_function), suppressed
 
 
+def select_changed(found, entries, seed, max_mutants):
+    """(chosen, suppressed, not_run) of `changed`. With a budget: the
+    seeded one-per-line sample, then the first `max_mutants` of the seeded
+    order. With `max_mutants` 0 (the nightly sweep): every candidate, no
+    sample and no seed, in source order, so what runs depends on the code
+    alone."""
+    if not max_mutants:
+        live, suppressed = split_suppressed(found, entries)
+        return (sorted(live, key=lambda m: (m["file"], m["start"], m["end"])),
+                suppressed, 0)
+    live, suppressed = plan(found, entries, seed, 0)
+    chosen, not_run = pick_budget(live, max_mutants, seed)
+    return chosen, suppressed, not_run
+
+
 def number(mutants):
     for i, m in enumerate(mutants, 1):
         m["id"] = i
@@ -1232,7 +1247,12 @@ def main(argv=None):
     c.add_argument("--equivalent", default=equivalent)
     c.add_argument("--range", required=True, dest="changed")
     c.add_argument("--max-mutants", type=int, default=DEFAULT_BUDGET,
-                   help="the per-push budget")
+                   help="the seeded budget (0: none; every candidate of the "
+                   "changed functions runs, unsampled, with no seed)")
+    c.add_argument("--shard", default="", metavar="K/N",
+                   help="run only the K-th of N contiguous slices of the "
+                   "mutants (every shard makes the same selection, so the "
+                   "slices tile it)")
     c.add_argument("--time-budget", type=int, default=120, metavar="MIN",
                    help="wall-clock minutes (from the start, the cold build "
                    "included) after which the remaining mutants are not run "
@@ -1259,14 +1279,14 @@ def main(argv=None):
     if a.cmd == "report":
         return report(a)
     if a.cmd == "changed":
-        print("seed %d, budget %d mutants, %d minutes" % (
-            a.seed, a.max_mutants, a.time_budget), file=sys.stderr)
+        print("seed %d, budget %s mutants, %s minutes, shard %s" % (
+            a.seed, a.max_mutants or "no", a.time_budget or "no",
+            a.shard or "all"), file=sys.stderr)
         if a.time_budget:
             a.deadline = time.time() + 60 * a.time_budget
         found = candidates(a)
-        live, suppressed = plan(found, load_equivalent(a.equivalent),
-                                a.seed, 0)
-        chosen, a.not_run = pick_budget(live, a.max_mutants, a.seed)
+        chosen, suppressed, a.not_run = select_changed(
+            found, load_equivalent(a.equivalent), a.seed, a.max_mutants)
         print("%d mutants in the changed functions: %d suppressed, %d to "
               "run, %d not run" % (len(found), len(suppressed), len(chosen),
                                    a.not_run), file=sys.stderr)
@@ -1275,7 +1295,7 @@ def main(argv=None):
             return 0
         a.out = a.result + ".mutants.json"
         json.dump(number(chosen + suppressed), open(a.out, "w"), indent=1)
-        a.mutants, a.only, a.shard = a.out, "", ""
+        a.mutants, a.only = a.out, ""
         a.sample = 0
         a.show_output = False
         return run(a)

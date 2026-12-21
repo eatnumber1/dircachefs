@@ -185,7 +185,7 @@ tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/mutation/mutate_tla_test.py 1
-tools/mutation/README.md 9
+tools/mutation/README.md 8
 tools/noisy_report.py 4
 tools/noisy_report_test.py 1
 tools/repro_compare.py 4

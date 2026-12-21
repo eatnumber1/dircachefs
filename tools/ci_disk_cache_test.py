@@ -456,7 +456,8 @@ EXEMPT = {
     # with an output base of its own and the job's disk cache: a kernel
     # build step of the job reaches neither. Open: merge the kernel cache
     # into ~/.cache/bazel-disk-cache before it runs.
-    "mutation-changed": "its mutate.py tests in a scratch output base",
+    "mutation-nightly": "its mutate.py tests in a scratch output base",
+    "mutation-nightly-report": "it only merges results (mutate.py report)",
     # The gate checks out each commit of the range and judges it by that
     # commit's own tree, whose kernels need not be this tree's.
     "history": "its gate builds the range's own commits",
@@ -952,12 +953,10 @@ def after_fast():
 
 # The event conditions that two of the jobs after `fast` carry already.
 EVENT_IFS = {
-    "mutation-changed": "github.event_name != 'workflow_dispatch' && "
-                        "github.event_name != 'schedule'",
     "history": "github.event_name == 'push' || "
                "github.event_name == 'pull_request'",
 }
-AFTER_FAST_JOBS = ("presubmit", "coverage", "reproducible", "mutation-changed",
+AFTER_FAST_JOBS = ("presubmit", "coverage", "reproducible",
                    "history", "full", "xfstests", "asan", "ubsan", "msan")
 
 
@@ -1031,15 +1030,107 @@ class AfterRedFastTest(unittest.TestCase):
         for job, cond in conds.items():
             self.assertFalse(runs(cond, "skipped", "schedule"), job)
             self.assertFalse(runs(cond, "cancelled", "push"), job)
-            self.assertTrue(runs(cond, "failure", "push") or
-                            job == "mutation-changed", job)
+            self.assertTrue(runs(cond, "failure", "push"), job)
 
     def test_event_conditions_are_kept(self):
         conds = job_conditions(read(WORKFLOWS[0]))
-        self.assertFalse(runs(conds["mutation-changed"], "failure",
-                              "workflow_dispatch"))
         self.assertFalse(runs(conds["history"], "failure", "schedule"))
         self.assertTrue(runs(conds["history"], "failure", "pull_request"))
+
+
+# The nightly mutation sweep (russ, 2026-12-21: "Nightly, exhaustive
+# (Recommended)"): off the per-push run, on its own daily schedule.
+NIGHTLY_CRON = "11 8 * * *"
+WEEKLY_CRON = "17 5 * * 1"
+NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
+                "mutation-nightly-report")
+# Jobs that run on the weekly schedule, with the condition's cron test.
+WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
+               "xfstests-sanitizers-weekly")
+
+
+def job_block(text, job):
+    """The lines of one job of the workflow, as one string."""
+    m = re.search(r"^  %s:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)" % re.escape(job),
+                  text, re.M | re.S)
+    return m.group(1) if m else None
+
+
+def nightly_problems(text):
+    out = []
+    if "  mutation-changed:" in text:
+        out.append("the per-push mutation-changed job is still there")
+    crons = re.findall(r'^    - cron: "([^"]+)"', text, re.M)
+    if crons != [WEEKLY_CRON, NIGHTLY_CRON]:
+        out.append(f"the schedule is {crons}, not the weekly and the nightly")
+    for job in NIGHTLY_JOBS:
+        block = job_block(text, job)
+        if block is None:
+            out.append(f"no job {job}")
+        elif job != "mutation-nightly" and "    if: " not in block:
+            out.append(f"job {job} has no if:")
+    for job in NIGHTLY_JOBS[:1]:
+        block = job_block(text, job) or ""
+        if not re.search(r"^    if: .*github\.event\.schedule == '%s'"
+                         % re.escape(NIGHTLY_CRON), block, re.M):
+            out.append(f"job {job} does not run on the nightly cron")
+    shard = job_block(text, "mutation-nightly") or ""
+    for needle in ("--max-mutants 0", "--time-budget 0", "--shard",
+                   "--lang tla"):
+        if needle not in shard:
+            out.append(f"the nightly shards lack {needle}")
+    if "fromJSON(needs.mutation-nightly-range.outputs.matrix)" not in shard:
+        out.append("the nightly shards are not the range job's matrix")
+    if not re.search(r"^      max-parallel: (\d|1[0-2])$", shard, re.M):
+        out.append("the nightly shards have no max-parallel of 12 or fewer "
+                   "(the push run needs the account's other slots)")
+    if "--seed" in shard:
+        out.append("the nightly shards pass a seed")
+    report = job_block(text, "mutation-nightly-report") or ""
+    if "name: mutation-nightly-survivors" not in report:
+        out.append("no mutation-nightly-survivors artifact")
+    for job in WEEKLY_JOBS:
+        block = job_block(text, job) or ""
+        cond = re.search(r"^    if: (.*)$", block, re.M)
+        if not cond or f"github.event.schedule == '{WEEKLY_CRON}'" \
+                not in cond.group(1):
+            out.append(f"weekly job {job} does not test for the weekly cron")
+    for job in ("fast", "osv", "badges"):
+        block = job_block(text, job) or ""
+        cond = re.search(r"^    if: (.*)$", block, re.M)
+        text_if = cond.group(1) if cond else ""
+        if "github.event_name != 'schedule'" not in text_if and \
+                f"github.event.schedule != '{NIGHTLY_CRON}'" not in text_if:
+            out.append(f"job {job} would run on the nightly")
+    return out
+
+
+class NightlyMutationTest(unittest.TestCase):
+    """Mutation testing left the push run for a nightly, exhaustive one."""
+
+    def test_the_workflow_has_the_nightly_and_no_per_push_job(self):
+        self.assertEqual(nightly_problems(read(WORKFLOWS[0])), [])
+
+    def test_the_old_per_push_job_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "  mutation-nightly-range:", "  mutation-changed:\n    x: 1\n\n"
+            "  mutation-nightly-range:")
+        self.assertTrue(any("mutation-changed" in p
+                            for p in nightly_problems(text)))
+
+    def test_a_budget_or_a_seed_in_a_shard_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace("--max-mutants 0",
+                                          "--max-mutants 30")
+        self.assertTrue(nightly_problems(text))
+        text = read(WORKFLOWS[0]).replace(
+            "--time-budget 0", "--time-budget 0 --seed 1")
+        self.assertTrue(nightly_problems(text))
+
+    def test_a_weekly_job_that_runs_on_any_schedule_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            f"github.event.schedule == '{WEEKLY_CRON}'",
+            "github.event_name == 'schedule'")
+        self.assertTrue(nightly_problems(text))
 
 
 if __name__ == "__main__":

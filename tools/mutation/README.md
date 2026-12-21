@@ -72,7 +72,7 @@ log stream is not generated and that every rule has a reason.
 - `--all` writes every candidate (to look at them, or to find equivalents).
 
 `run --sample N --seed S` (development) takes N of the mutants, operators
-taking turns. The per-push mode below has its own budget.
+taking turns. The nightly mode below has no budget.
 
 ## Equivalent mutants
 
@@ -163,25 +163,31 @@ files (the weekly job's `report` job puts its output in the job summary, so
 the next sweep can be judged against the last). `--survivors-out` and
 `--summary-out` write them to files.
 
-## Per push and on a schedule (step 26.5b)
+## Nightly and weekly (step 26.5b)
 
-- **Per push** (`ci.yml`, the `mutation-changed` job): `mutate.py changed
-  --range BASE..TIP` mutates only the functions of
-  `scope.txt` whose lines the range touches (the `git diff -U0` hunks, mapped
-  to the AST's function ranges), one mutant per line, minus the suppressed
-  ones, and runs at most `--max-mutants` of them, **30**: the budget. The
-  selection is deterministic (the seeded hash order with the operators taking
-  turns), and the surplus is reported as "not run" in the output; `--time-budget`
-  (120 minutes) does the same for the wall clock. A mutant that survives the
-  small tier and trace validation is a finding, not a failure (the change to
-  that function needs a test): the job summary shows the table and the
-  survivors grouped by function (`mutate.py report`), the `mutation-changed`
-  artifact holds the results, and only a tooling error (exit status 2) fails
-  the job (`--fail-on-survivor` is there for local use). A range that touches nothing in scope
-  runs nothing. A base the checkout does not have means the tip against its
-  parent: a new branch's all-zero base, and the old tip of a force-push (the
-  push replaced it and the clone never fetches it; `git diff` on it exits 128,
-  which failed CI run 39000396656, step 26.35).
+- **Nightly** (`ci.yml`, the `mutation-nightly*` jobs; it left the per-push
+  run on russ's ruling of 2026-12-21, after a push spent 2 h 58 min on 30 of
+  50 protocol mutants and 10 of 354 TLA+ ones): `mutate.py changed
+  --range BASE..TIP --max-mutants 0 --time-budget 0 --shard K/N` mutates
+  the functions of `scope.txt` (`--lang tla`: of `tla_scope.txt`) whose lines
+  the range touches (the `git diff -U0` hunks, mapped to the AST's function
+  ranges), minus the suppressed ones, and runs every candidate:
+  `--max-mutants 0` means no budget, no one-per-line sample and no seed
+  (given a number, it is the seeded sample's first N and the surplus is
+  reported as "not run"; `--time-budget` does the same for the wall clock).
+  Every shard makes the same selection (source order) and runs the K-th of
+  N contiguous id slices, so the slices tile it: 12 C++ and 24 TLA+ shards,
+  sized in the comment above `mutation-nightly-range`
+  in `ci.yml`. The range is the head of the last nightly that passed (the
+  `mutation-nightly-done` artifact) to the scheduled commit, else the last
+  commit 24 hours before to it. A mutant that survives is a finding, not a
+  failure: the `mutation-nightly-survivors` artifact lists one per line
+  (`FILE:LINE OPERATOR FUNCTION`, sorted), the job summary has the tables
+  of `mutate.py report`, and only a tooling error (exit status 2) fails a
+  shard (`--fail-on-survivor` is there for local use). A range that touches
+  nothing in scope runs nothing. A base the checkout does not have means the
+  tip against its parent (a new branch's all-zero base; the old tip of a
+  force-push, on which `git diff` exits 128: CI run 39000396656, step 26.35).
 - **On a schedule** (`.github/workflows/mutation.yml`: weekly, and by
   `workflow_dispatch`): the sampled scope (about 340 mutants), split into six
   contiguous id ranges (`run --shard K/6`), one runner each. Survivors are
@@ -190,8 +196,7 @@ the next sweep can be judged against the last). `--survivors-out` and
 - Estimate for a runner (4 idle vCPUs, from this machine's 91 s per mutant for
   the small tier, 311 s more for the quarter that survives it): about 57
   mutants and 2.7 hours per shard plus half an hour of cold build, under the
-  6-hour limit. Per push: 30 mutants at most: 20 to 150 minutes, the job has a
-  240-minute limit.
+  6-hour limit.
 
 `mutate_test` covers the modes: sampling (one per line, the per-function
 bound, seeds, the budget), equivalents, the report, the hunk-to-function
@@ -278,7 +283,7 @@ bazel test --notest_keep_going --test_output=errors --config=presubmit //formal/
 
 (the small tier, then the small and medium tiers: the small results are
 cached, so the second phase costs only the medium tests; `--tier small` stops
-after the first, as the per-push job does; a medium `MC_nolock_small` joins the
+after the first, as the nightly job does; a medium `MC_nolock_small` joins the
 second phase when 12.12a adds it, with no change here). The `//formal/...`
 targets include the TLC tests and the trace validation of hand-written logs;
 the guest traces (`tla_trace_test` in `//dcfs` and `//test/qemu`) are not
@@ -369,14 +374,16 @@ the model cannot reach) goes in `equivalent.txt` with the reason, keyed by the
 in `tla_arid.txt` or with a marker. Do not add to `equivalent.txt` to make a
 sweep pass: a survivor is the next step's finding.
 
-### On a schedule and per push
+### On a schedule and nightly
 
-- **Per push** (`ci.yml`, `mutation-changed`, a second step): `changed --lang
-  tla --tier small --max-mutants 10 --time-budget 45` mutates only the
+- **Nightly** (`ci.yml`, `mutation-nightly`, the `tla` shards): `changed
+  --lang tla --tier small --max-mutants 0 --time-budget 0 --shard K/8`
+  mutates every mutant of only the
   definitions of the scope's modules whose lines the range touches (finer
   than "the modules": a push that touches a comment or a cfg runs nothing, and
   with no Bazel). Survivors are findings in the job summary and the
-  `mutation-changed` artifact; only a tooling error (exit 2) fails the job.
+  `mutation-nightly-survivors` artifact; only a tooling error (exit 2)
+  fails the job.
 - **Weekly** (`mutation.yml`, `mutation-tla` and `report-tla`): the sample of
   90 (seeded with the run number), three shards, the small and medium tiers
   per mutant, 300 minutes of time budget each.

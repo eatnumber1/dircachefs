@@ -511,6 +511,60 @@ class PrerequisitesTest(unittest.TestCase):
             os.path.join(workspace, "tools/agents/bazel_gate.py"))
 
 
+class SelectChangedTest(unittest.TestCase):
+    """The nightly sweep: `changed` with no budget runs every live mutant,
+    in shards that tile them."""
+
+    def mutants(self):
+        # Three operators on each of 40 lines: a sample would keep one per
+        # line.
+        return [mutant(function="f", line=i, operator=op, before="x%d" % i,
+                       after=op)
+                for i in range(1, 41)
+                for op in ("relational", "negate", "constant")]
+
+    def test_a_budget_of_zero_leaves_no_mutant_out(self):
+        chosen, suppressed, not_run = mutate.select_changed(
+            self.mutants(), [], 1, 0)
+        self.assertEqual((len(chosen), len(suppressed), not_run),
+                         (120, 0, 0))
+
+    def test_no_budget_means_no_seed(self):
+        one = mutate.select_changed(self.mutants(), [], 1, 0)
+        two = mutate.select_changed(self.mutants(), [], 2, 0)
+        self.assertEqual(one, two)
+
+    def test_a_budget_still_leaves_the_surplus_not_run(self):
+        chosen, _, not_run = mutate.select_changed(self.mutants(), [], 1, 30)
+        self.assertEqual((len(chosen), not_run), (30, 10))
+
+    def test_the_shards_of_the_nightly_selection_tile_it(self):
+        chosen, suppressed, _ = mutate.select_changed(
+            self.mutants(), [], 1, 0)
+        every = mutate.number(chosen + suppressed)
+        shards = [mutate.shard_of(every, k, 7) for k in range(1, 8)]
+        self.assertEqual([m["id"] for sh in shards for m in sh],
+                         [m["id"] for m in every])
+
+    def test_changed_hands_its_shard_and_no_budget_to_run(self):
+        argv = ["changed", "--range", "a..b", "--result", "r.json",
+                "--max-mutants", "0", "--time-budget", "0",
+                "--shard", "3/9"]
+        with tempfile.TemporaryDirectory() as tmp:
+            argv[argv.index("r.json")] = os.path.join(tmp, "r.json")
+            with mock.patch.object(mutate, "candidates",
+                                   return_value=self.mutants()), \
+                    mock.patch.object(mutate, "run",
+                                      return_value=0) as run, \
+                    redirect_stderr(io.StringIO()):
+                mutate.main(argv)
+            args = run.call_args[0][0]
+            self.assertEqual((args.shard, args.max_mutants, args.not_run),
+                             ("3/9", 0, 0))
+            self.assertEqual(
+                120, len(read_json(os.path.join(tmp, "r.json.mutants.json"))))
+
+
 class ShardAndExitTest(unittest.TestCase):
 
     def test_shards_are_contiguous_disjoint_and_cover_everything(self):

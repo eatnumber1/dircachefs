@@ -1367,7 +1367,7 @@ the two sanitizer suites:
 | `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `fast` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
-| `mutation-changed` | mutation testing of the protocol functions the push touched (at most 30 mutants); survivors are reported as findings, and only a tooling error fails the job | `fast` |
+| `mutation-nightly` | nightly, not per push (the daily schedule): every mutant of the C++ and TLA+ functions changed since the last passing nightly, in up to 36 shards (12 C++, 24 TLA+; none for a language whose scope files it did not touch); survivors are the `mutation-nightly-survivors` artifact (one `FILE:LINE OPERATOR FUNCTION` line each), and only a tooling error fails a shard | `mutation-nightly-range` |
 | `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, the tree checks and diff coverage; not the tests, which the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `fast` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
@@ -1446,14 +1446,15 @@ than another shard; neither is done until a `cold` run measures the shards.
   limits in `ci.yml` are twice those estimates, with the estimate and its
   date beside each. `workflow_dispatch` has a `cold` input: with it every
   job restores and saves no cache, to run the cold path on purpose (the
-  `mutation-changed` job, which needs a push range, is skipped on dispatch).
+  `mutation-nightly` job, which needs a range, runs on dispatch only with
+  the `nightly` input).
 - **Where the time goes.** Every job that runs Bazel at length writes its JSON
   trace profile (`--profile`) and uploads it, success or failure, as the
   `bazel-profile-<job>[-<shard>]` artifact: `fast`, `coverage`,
   `osv` (its fetch), `reproducible` (one profile per build), each shard of
   `presubmit`, `full`, `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs add Bazel's compact execution log
   (`<job>.execlog.zst`; 0.9 MB for a warm fast-tier run, not measured cold).
-  `mutation-changed` and the weekly mutation run start a Bazel per mutant and
+  `mutation-nightly` and the weekly mutation run start a Bazel per mutant and
   write none. `tools/ci_profile.py` (`bazel run //tools:ci_profile --
   <profiles>`; unit tested) sums a profile into total wall, repository
   fetches, the `@dcfs_llvm` extraction, third-party builds, our compile and

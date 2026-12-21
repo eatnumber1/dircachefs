@@ -1004,15 +1004,16 @@ entry in `equivalent.txt` with a reason (43 entries today, among them `End()`
 deletions on a path that returns at once after a refused interruption point,
 each with a reason that `mutate_test.py` enforces; the list only grows with a
 `Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
-fails either job, as `ci.yml` (job `mutation-changed`) and `mutation.yml` say.
+fails either job, as `ci.yml` (job `mutation-nightly`) and `mutation.yml` say.
 Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
 (step 25.13, `docs/plan/phases/25-style-convergence.md`) and is queued, not
 built; until then a survivor blocks a merge only if a reviewer holds the step to
 it.
 
-**When it runs.** Per push (`mutation-changed`): the functions the push
-touches, at most 30 mutants and 120 minutes, and, when `formal/` is touched, at
-most 10 TLA+ mutants. Weekly (`mutation.yml`, Sundays): about 340 C++ mutants
+**When it runs.** Nightly (`mutation-nightly`, russ, 2026-12-21): every mutant
+of the C++ and TLA+ functions changed since the last nightly that passed, in
+up to 36 shards, with no budget, no sample and no seed; its survivors are the `mutation-nightly-survivors`
+artifact. Weekly (`mutation.yml`, Sundays): about 340 C++ mutants
 over six shards, `--per-function 2`, and 90 TLA+ mutants over three. The weekly
 job publishes the `mutation-survivors` artifact and the badge in `README.md`
 (`killed K/TOTAL`, total counting suppressed and invalid mutants).
