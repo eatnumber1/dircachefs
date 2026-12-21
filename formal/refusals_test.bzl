@@ -13,6 +13,7 @@ load(
     "tla_trace_cut_list_refusal",
     "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
+    "tla_trace_uml_refusal",
 )
 
 def _guest_script_impl(ctx):
@@ -86,6 +87,22 @@ def _cut_list_impl(ctx):
 
 _cut_list_test = unittest.make(_cut_list_impl)
 
+def _uml_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, tla_trace_uml_refusal("t", True, False))
+    asserts.equals(env, None, tla_trace_uml_refusal("t", False, True))
+    asserts.equals(
+        env,
+        "tla_trace_test(t): uml = True with unit = True; fix: drop uml, " +
+        "or run a guest script: the UML guest boots the traced " +
+        "initramfs (//test/qemu:initramfs_traced) and not a " +
+        "qemu_cc_test's; see formal/trace.bzl, \"tla_trace_test: uml\"",
+        tla_trace_uml_refusal("t", True, True),
+    )
+    return unittest.end(env)
+
+_uml_test = unittest.make(_uml_impl)
+
 def _atime_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, None, atime_property_refusal("a", "P", ["P", "Q"]))
@@ -115,6 +132,7 @@ _TESTS = {
     "guest_script": _guest_script_test,
     "timeout": _timeout_test,
     "cut_list": _cut_list_test,
+    "uml": _uml_test,
     "atime": _atime_test,
 }
 

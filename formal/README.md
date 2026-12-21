@@ -1470,7 +1470,21 @@ bazel test //test/qemu:trace_crash_test //test/qemu:trace_power_test \
            //test/qemu:trace_rename_test //test/qemu:trace_create_test \
            //test/qemu:trace_write_test //test/qemu:trace_setattr_test \
            //test/qemu:trace_removed_test
+bazel test //test/qemu:trace_crash_test_uml  # a suite on UML, exact (below)
 ```
+
+Each guest-script suite also has a UML twin, `trace_<suite>_test_uml`
+(`tla_trace_test(uml = True)`, rows F4018, F3024): the same traced initramfs
+under `uml_runner` with `time-travel=ext`, seeded disks and randomness, as
+`cancel_test_uml` runs. The virtual clock drives writeback, FORGET batching
+and the sync points, so the recorded traces are the same bytes in every run
+(measured 2026-12-21: five runs of each of the seven suites gave one md5 of
+the `DCFS-TRACE` lines each), where a QEMU run's counts move by a few. The
+validator runs the runner as its launcher (`uml=true` in its options) and
+takes the runner's output for the serial log, which it also leaves in the
+test's undeclared outputs as `serial.log`. `trace_lifecycle_test_uml`'s
+traces are accepted in all five runs, where `trace_lifecycle_test` (manual,
+F3022) is rejected in most. The twins run in the plain build only.
 
 The pieces:
 

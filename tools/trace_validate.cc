@@ -576,16 +576,15 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
     options->stage.push_back(value);
   } else if (key == "guest_arg") {
     options->guest_args.push_back(value);
-  } else if (key == "lock") {
+  } else if (std::map<std::string, bool *> flags = {{"lock", &options->lock},
+                                                    {"daemon",
+                                                     &options->daemon},
+                                                    {"uml", &options->uml}};
+             flags.contains(key)) {
     if (value != "true" && value != "false") {
-      return InvalidArgumentErrorBuilder() << "lock is not true or false";
+      return InvalidArgumentErrorBuilder() << key << " is not true or false";
     }
-    options->lock = value == "true";
-  } else if (key == "daemon") {
-    if (value != "true" && value != "false") {
-      return InvalidArgumentErrorBuilder() << "daemon is not true or false";
-    }
-    options->daemon = value == "true";
+    *flags.at(key) = value == "true";
   } else if (auto found = strings.find(key); found != strings.end()) {
     *found->second = value;
   } else {
@@ -594,12 +593,32 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
   return absl::OkStatus();
 }
 
+// What a UML guest needs of its options.
+absl::Status CheckUmlOptions(const TraceValidateOptions &options) {
+  if (!options.uml) return absl::OkStatus();
+  if (options.launcher.empty()) {
+    return InvalidArgumentErrorBuilder() << "uml needs a launcher, not a log";
+  }
+  // The point of a UML guest is exact events: time travel on the host's
+  // disks (the virtual clock drives writeback), and a seed for the guest's
+  // randomness. Without them the run is no better than a QEMU one.
+  for (std::string_view word : {"--time-travel=ext", "--seed"}) {
+    if (!absl::c_linear_search(options.guest_args, word)) {
+      return InvalidArgumentErrorBuilder()
+             << "a uml guest needs " << word
+             << " among its guest_args (the runner's time-travel=ext and "
+                "seeded disks)";
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
                                    std::string_view cwd) {
-  std::vector<std::string> argv = {Absolute(cwd, options.launcher),
-                                   Absolute(cwd, options.run_qemu)};
+  std::vector<std::string> argv = {Absolute(cwd, options.launcher)};
+  if (!options.uml) argv.push_back(Absolute(cwd, options.run_qemu));
   absl::c_copy(options.guest_args, std::back_inserter(argv));
   return argv;
 }
@@ -651,9 +670,10 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
     return InvalidArgumentErrorBuilder()
            << "exactly one of log and launcher is needed";
   }
-  if (!options.launcher.empty() && options.run_qemu.empty()) {
+  if (!options.launcher.empty() && options.run_qemu.empty() && !options.uml) {
     return InvalidArgumentErrorBuilder() << "a launcher needs run_qemu";
   }
+  RETURN_IF_ERROR(CheckUmlOptions(options));
   if (options.cut_list.empty() != options.cut_list_suite.empty()) {
     return InvalidArgumentErrorBuilder()
            << "cut_list and cut_list_suite go together";

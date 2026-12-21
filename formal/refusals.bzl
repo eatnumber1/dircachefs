@@ -24,6 +24,18 @@ def tla_trace_guest_script_refusal(name, unit, guest_script):
         )
     return None
 
+def tla_trace_uml_refusal(name, uml, unit):
+    """Why tla_trace_test(name) refuses uml with unit, or None."""
+    if uml and unit:
+        return refusal(
+            "tla_trace_test(%s): uml = True with unit = True" % name,
+            "drop uml, or run a guest script: the UML guest boots the " +
+            "traced initramfs (//test/qemu:initramfs_traced) and not a " +
+            "qemu_cc_test's",
+            "formal/trace.bzl, \"tla_trace_test: uml\"",
+        )
+    return None
+
 def tla_trace_timeout_refusal(name, has_timeout):
     """Why tla_trace_test(name) refuses a timeout (has_timeout), or None."""
     if has_timeout:

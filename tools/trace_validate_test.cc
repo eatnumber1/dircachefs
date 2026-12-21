@@ -557,6 +557,50 @@ TraceValidateOptions GuestOptions() {
   return options;
 }
 
+// A UML guest: the launcher is the runner itself (test/qemu/uml_runner.cc),
+// which no script starts, and its console is the run's own output.
+TEST(GuestArgvTest, ARunnerOfUmlIsTheLauncherAloneAndItsArgumentsFollow) {
+  TraceValidateOptions options;
+  options.uml = true;
+  options.launcher = "bin/uml_runner_main";
+  options.guest_args = {"--time-travel=ext", "k"};
+  EXPECT_THAT(GuestArgv(options, "/w"),
+              ElementsAre("/w/bin/uml_runner_main", "--time-travel=ext", "k"));
+}
+
+TEST(ParseOptionsTest, AUmlGuestNeedsNoRunQemuAndNoLog) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\n";
+  absl::StatusOr<TraceValidateOptions> options = ParseTraceValidateOptions(
+      absl::StrCat(kBase,
+                   "uml=true\nlauncher=x\nguest_arg=--time-travel=ext\n"
+                   "guest_arg=--seed\nguest_arg=dcf5\n"));
+  ASSERT_TRUE(options.ok()) << options.status();
+  EXPECT_TRUE(options->uml);
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "uml=true\nlog=l\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("uml")));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "uml=maybe\nlauncher=x\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  // A guest whose events are to be exact runs under time travel with the
+  // seeded disks and randomness, or it is no better than a QEMU one.
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(
+                  kBase, "uml=true\nlauncher=x\nguest_arg=--seed\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("--time-travel=ext")));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(
+          absl::StrCat(kBase,
+                       "uml=true\nlauncher=x\nguest_arg=--time-travel=ext\n"
+                       "guest_arg=--unseeded\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("--seed")));
+  // A QEMU guest still needs run-qemu.sh.
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "launcher=x\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST(GuestArgvTest, TheLauncherStartsRunQemuAndBothAreAbsolute) {
   EXPECT_THAT(
       GuestArgv(GuestOptions(), "/w"),

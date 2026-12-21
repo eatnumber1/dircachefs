@@ -6341,6 +6341,31 @@ TRACED_GUEST_SCRIPTS = {
     for script, spec in TRACED_GUEST_SCRIPTS.items()
 ]
 
+# The same suites on UML with time-travel=ext and seeded disks (rows F4018,
+# F3024): the virtual clock, not the host's, drives writeback, FORGET
+# batching and the sync points, so a suite's traces are the same bytes in
+# every run, where a QEMU run's counts move by a few. Each is the QEMU
+# target's twin, `<name>_uml`, with its cut list and root.
+[
+    tla_trace_test(
+        name = "trace_%s_test_uml" % script,
+        size = spec["size"],
+        cut_list = "trace_cuts.txt",
+        cut_list_suite = script,
+        disks = spec["disks"],
+        expected_skips = spec.get("expected_skips", {}),
+        guest_script = "%s.sh" % script,
+        initramfs = ":initramfs_traced",
+        lock = True,
+        mem = spec.get("mem"),
+        root = spec["root"],
+        root_cuts = spec["root_cuts"],
+        tags = spec.get("tags", []),
+        uml = True,
+    )
+    for script, spec in TRACED_GUEST_SCRIPTS.items()
+]
+
 # The guests' negative controls: guest/trace_fault_driver_test.cc on the
 # traced daemon with one link-time fault each (//dcfs's TRACE_DAEMON_WRAPS),
 # whose trace of the kind it breaks must be rejected at the faulted event;

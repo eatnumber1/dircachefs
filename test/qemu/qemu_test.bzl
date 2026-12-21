@@ -273,6 +273,169 @@ def _uml_compatibility(time_travel, sanitizers):
         return UML_COVERAGE_COMPATIBLE
     return HOST_ONLY_COMPATIBLE
 
+def uml_runner_args(
+        label,
+        initramfs,
+        mem,
+        asan_mem,
+        disks,
+        scripts = None,
+        e2e_script = None,
+        rootfs = None,
+        cmdline = "",
+        time_travel = False,
+        boots = 1,
+        seed = UML_DEFAULT_SEED,
+        schedule = "",
+        request_log = False,
+        sanitizers = False,
+        expect = None,
+        cov_objects = [],
+        expected_skips = {},
+        expected_skips_asan = {},
+        expected_skips_msan = {},
+        expect_hang = False,
+        expect_dump = "",
+        expect_bound = "",
+        limit = None):
+    """The uml_runner arguments of a guest: what a `_uml` cc_test's `args` and
+    a tla_trace_test's `uml` guest (formal/trace.bzl) both pass it.
+
+    The arguments are those of uml_test_target (its docstring says what each
+    is), `label` being the --label whole (`//pkg:name`). Bazel's shell
+    tokenizing of a cc_test's `args` is why a word with a space is quoted; a
+    rule that has no such step strips the quotes (formal/trace.bzl).
+    """
+    disk_args = [
+        "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
+        for d in disks
+    ]
+    limit_args = ["--limit", str(limit)] if limit else []
+    hang_args = ["--expect-hang"] if expect_hang else []
+    if expect_bound:
+        hang_args += ["--expect-bound", "'" + expect_bound + "'"]
+    if expect_dump:
+        hang_args += ["--expect-dump", "'" + expect_dump + "'"]
+    e2e_args = ["--e2e", e2e_script] if e2e_script else []
+    rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
+    plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
+    append_args = select({
+        "//test/qemu:asan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=asan'",
+        ],
+        "//test/qemu:ubsan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=ubsan'",
+        ],
+        "//test/qemu:msan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=msan'",
+        ],
+        "//conditions:default": plain_append,
+    }) if sanitizers else plain_append
+    scripts_args = [
+        "--scripts",
+        "$(rootpath " + scripts + ")",
+    ] if scripts else []
+    expect_args = [
+        "--expect",
+        "$(rootpath " + expect + ")",
+        "--build",
+    ] + select({
+        # Host side: the runner's own arguments: the rows differ by build and
+        # the host's select() names it. The most specific condition wins.
+        "//test/qemu:coverage_asan_build": ["coverage-asan"],
+        "//test/qemu:coverage_ubsan_build": ["coverage-ubsan"],
+        "//test/qemu:asan_build": ["asan"],
+        "//test/qemu:ubsan_build": ["ubsan"],
+        "//test/qemu:msan_build": ["msan"],
+        COVERAGE_BUILD: ["coverage"],
+        "//test/qemu:plain_build": ["plain"],
+        # Any other configuration has no rows: the run fails, naming it.
+        "//conditions:default": ["unlisted"],
+    }) if expect else []
+    return [
+        "--mke2fs",
+        "$(rootpath //test/env:mke2fs)",
+        "--mke2fs-conf",
+        "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        "--mkfs-xfs",
+        "$(rootpath //test/env:mkfs_xfs)",
+        "--mkfs-xfs-options",
+        XFS_MKFS_OPTIONS,
+        "--mkfs-btrfs",
+        "$(rootpath //test/env:mkfs_btrfs)",
+        "--guest-init",
+        "$(rootpath //test/qemu:guest/init)",
+        "--guest-wrapper",
+        "$(rootpath //test/qemu:uml_guest)",
+        "--label",
+        label,
+        "--needs",
+        "$(rootpath //test/qemu:test_needs.txt)",
+        "--provides",
+        "$(rootpath //test/qemu:uml_provides.txt)",
+    ] + (
+        [
+            "--provides-ext",
+            "$(rootpath //test/qemu:uml_ext_provides.txt)",
+        ] if time_travel == "ext" else []
+    ) + expected_skips_select(
+        expected_skips,
+        expected_skips_asan,
+        expected_skips_msan,
+    ) + uml_time_travel_args(
+        time_travel,
+        boots,
+        "$(rootpath //test/qemu:uml_time_travel_host)",
+        seed,
+        schedule,
+        request_log,
+    ) + (
+        expect_args + limit_args + hang_args + coverage_args(cov_objects) +
+        e2e_args + rootfs_args + append_args + scripts_args
+    ) + mem_args_for(
+        mem,
+        asan_mem,
+    ) + [
+        "$(rootpath //third_party/linux:uml_6_18)",
+        "$(rootpath " + initramfs + ")",
+    ] + disk_args
+
+def uml_runner_data(
+        initramfs,
+        time_travel = False,
+        expect = None,
+        rootfs = None,
+        scripts = None,
+        modules = None,
+        cov_objects = []):
+    """The files uml_runner_args names: a `_uml` cc_test's `data`, a
+    tla_trace_test's `uml_data`."""
+    return _UML_MKFS_DATA + [
+        "//third_party/linux:uml_6_18",
+        initramfs,
+        "//test/qemu:guest/init",
+        "//test/qemu:uml_guest",
+        "//test/qemu:test_needs.txt",
+        "//test/qemu:uml_provides.txt",
+    ] + (
+        ["//test/qemu:uml_ext_provides.txt"] if time_travel == "ext" else []
+    ) + ([expect] if expect else []) + ([rootfs] if rootfs else []) + (
+        [scripts] if scripts else []
+    ) + (
+        [modules] if modules else []
+    ) + (
+        ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
+    ) + coverage_data(cov_objects) + select({
+        # The declared tools cov_collect runs cov-lcov.sh with. Not in
+        # coverage_data: a run-qemu.sh target has them already (host_sh),
+        # and a label twice in its data fails analysis.
+        COVERAGE_BUILD: ["//test/qemu:host_tools"],
+        "//conditions:default": [],
+    })
+
 def uml_test_target(
         label_name,
         initramfs,
@@ -392,56 +555,6 @@ def uml_test_target(
     )
     if refusal:
         fail(refusal)
-    disk_args = [
-        "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
-        for d in disks
-    ]
-    limit_args = ["--limit", str(limit)] if limit else []
-    hang_args = ["--expect-hang"] if expect_hang else []
-    if expect_bound:
-        hang_args += ["--expect-bound", "'" + expect_bound + "'"]
-    if expect_dump:
-        hang_args += ["--expect-dump", "'" + expect_dump + "'"]
-    e2e_args = ["--e2e", e2e_script] if e2e_script else []
-    rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
-    plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
-    append_args = select({
-        "//test/qemu:asan_build": [
-            "--append",
-            "'" + cmdline + " dcfs_sanitizer=asan'",
-        ],
-        "//test/qemu:ubsan_build": [
-            "--append",
-            "'" + cmdline + " dcfs_sanitizer=ubsan'",
-        ],
-        "//test/qemu:msan_build": [
-            "--append",
-            "'" + cmdline + " dcfs_sanitizer=msan'",
-        ],
-        "//conditions:default": plain_append,
-    }) if sanitizers else plain_append
-    scripts_args = [
-        "--scripts",
-        "$(rootpath " + scripts + ")",
-    ] if scripts else []
-    expect_data = [expect] if expect else []
-    expect_args = [
-        "--expect",
-        "$(rootpath " + expect + ")",
-        "--build",
-    ] + select({
-        # Host side: the runner's own arguments: the rows differ by build and
-        # the host's select() names it. The most specific condition wins.
-        "//test/qemu:coverage_asan_build": ["coverage-asan"],
-        "//test/qemu:coverage_ubsan_build": ["coverage-ubsan"],
-        "//test/qemu:asan_build": ["asan"],
-        "//test/qemu:ubsan_build": ["ubsan"],
-        "//test/qemu:msan_build": ["msan"],
-        COVERAGE_BUILD: ["coverage"],
-        "//test/qemu:plain_build": ["plain"],
-        # Any other configuration has no rows: the run fails, naming it.
-        "//conditions:default": ["unlisted"],
-    }) if expect else []
     cc_test(
         name = label_name + "_uml",
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
@@ -457,74 +570,45 @@ def uml_test_target(
             "//conditions:default": env,
         }),
         deps = ["//test/qemu:uml_runner_lib"],
-        data = _UML_MKFS_DATA + [
-            "//third_party/linux:uml_6_18",
+        data = uml_runner_data(
             initramfs,
-            "//test/qemu:guest/init",
-            "//test/qemu:uml_guest",
-            "//test/qemu:test_needs.txt",
-            "//test/qemu:uml_provides.txt",
-        ] + (
-            ["//test/qemu:uml_ext_provides.txt"] if time_travel == "ext" else []
-        ) + expect_data + ([rootfs] if rootfs else []) + (
-            [scripts] if scripts else []
-        ) + (
-            [modules] if modules else []
-        ) + (
-            ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
-        ) + coverage_data(cov_objects) + select({
-            # The declared tools cov_collect runs cov-lcov.sh with. Not in
-            # coverage_data: a run-qemu.sh target has them already (host_sh),
-            # and a label twice in its data fails analysis.
-            COVERAGE_BUILD: ["//test/qemu:host_tools"],
-            "//conditions:default": [],
-        }),
-        args = [
-            "--mke2fs",
-            "$(rootpath //test/env:mke2fs)",
-            "--mke2fs-conf",
-            "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
-            "--mkfs-xfs",
-            "$(rootpath //test/env:mkfs_xfs)",
-            "--mkfs-xfs-options",
-            XFS_MKFS_OPTIONS,
-            "--mkfs-btrfs",
-            "$(rootpath //test/env:mkfs_btrfs)",
-            "--guest-init",
-            "$(rootpath //test/qemu:guest/init)",
-            "--guest-wrapper",
-            "$(rootpath //test/qemu:uml_guest)",
-            "--label",
+            time_travel = time_travel,
+            expect = expect,
+            rootfs = rootfs,
+            scripts = scripts,
+            modules = modules,
+            cov_objects = cov_objects,
+        ),
+        args = uml_runner_args(
             "//%s:%s%s" % (
                 native.package_name(),
                 label_name,
                 "_uml" if time_travel else "",
             ),
-            "--needs",
-            "$(rootpath //test/qemu:test_needs.txt)",
-            "--provides",
-            "$(rootpath //test/qemu:uml_provides.txt)",
-        ] + (
-            [
-                "--provides-ext",
-                "$(rootpath //test/qemu:uml_ext_provides.txt)",
-            ] if time_travel == "ext" else []
-        ) + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + uml_time_travel_args(
-            time_travel,
-            boots,
-            "$(rootpath //test/qemu:uml_time_travel_host)",
-            seed,
-            schedule,
-            request_log,
-        ) + expect_args + limit_args + hang_args + coverage_args(cov_objects) + e2e_args + rootfs_args +
-        append_args + scripts_args +
-        mem_args_for(
+            initramfs,
             mem,
             asan_mem,
-        ) + [
-            "$(rootpath //third_party/linux:uml_6_18)",
-            "$(rootpath " + initramfs + ")",
-        ] + disk_args,
+            disks,
+            scripts = scripts,
+            e2e_script = e2e_script,
+            rootfs = rootfs,
+            cmdline = cmdline,
+            time_travel = time_travel,
+            boots = boots,
+            seed = seed,
+            schedule = schedule,
+            request_log = request_log,
+            sanitizers = sanitizers,
+            expect = expect,
+            cov_objects = cov_objects,
+            expected_skips = expected_skips,
+            expected_skips_asan = expected_skips_asan,
+            expected_skips_msan = expected_skips_msan,
+            expect_hang = expect_hang,
+            expect_dump = expect_dump,
+            expect_bound = expect_bound,
+            limit = limit,
+        ),
         # Sanitizer and coverage builds change the test binary and its guest,
         # not the UML kernel. A target runs in the sanitizer builds only when
         # its test says so (`sanitizers`: the guest is told which sanitizer

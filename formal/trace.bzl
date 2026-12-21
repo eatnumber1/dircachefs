@@ -10,7 +10,11 @@ formal/RevalTrace.tla, a nodeid's against formal/LifetimeTrace.tla and
 formal/IdentTrace.tla). TLC
 runs on the host on the pinned JDK; the guest under the pinned QEMU and
 kernel, exactly as qemu_test/qemu_cc_test run them
-(test/qemu/scripts/run-qemu.sh).
+(test/qemu/scripts/run-qemu.sh). With `uml` the guest is the one of
+test/qemu's `_uml` targets instead: the traced initramfs under UML with
+time-travel=ext and seeded disks (uml_runner), whose console is the serial
+log; the virtual clock, not the host's, drives writeback, so the traces
+repeat byte for byte.
 """
 
 load("@rules_java//java/common:java_common.bzl", "java_common")
@@ -23,8 +27,9 @@ load(
     "tla_trace_cut_list_refusal",
     "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
+    "tla_trace_uml_refusal",
 )
-load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
+load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
@@ -97,22 +102,17 @@ def _cfg_of(ctx, name, default):
     variant = getattr(ctx.file, name, None)
     return variant if variant else default
 
-def _tla_trace_test_impl(ctx):
-    runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
-    executable = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.symlink(
-        output = executable,
-        target_file = ctx.executable._validate,
-        is_executable = True,
-    )
+def _unquote(word):
+    # A cc_test's `args` are tokenized by the shell, so a word with a space
+    # carries quotes (uml_runner_args); here nothing tokenizes.
+    if len(word) > 1 and word.startswith("'") and word.endswith("'"):
+        return word[1:-1]
+    return word
 
+def _qemu_args(ctx, wrapper):
+    """run-qemu.sh's arguments, but for the guest script and the disks."""
     def sp(f):
         return f.short_path
-
-    # A wrapper of third_party/debian is two files, the program and its .cfg;
-    # the runfiles of the attribute (merged below) carry the cfg and the tree.
-    def wrapper(files):
-        return [f for f in files if not f.basename.endswith(".cfg")][0]
 
     qemu_args = []
     if ctx.attr.unit:
@@ -140,6 +140,34 @@ def _tla_trace_test_impl(ctx):
         sp(ctx.file._kernel),
         sp(ctx.file.initramfs),
     ]
+    return qemu_args
+
+def _tla_trace_test_impl(ctx):
+    runtime = ctx.attr._jdk[java_common.JavaRuntimeInfo]
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(
+        output = executable,
+        target_file = ctx.executable._validate,
+        is_executable = True,
+    )
+
+    def sp(f):
+        return f.short_path
+
+    # A wrapper of third_party/debian is two files, the program and its .cfg;
+    # the runfiles of the attribute (merged below) carry the cfg and the tree.
+    def wrapper(files):
+        return [f for f in files if not f.basename.endswith(".cfg")][0]
+
+    if ctx.attr.uml:
+        # uml_runner_args' words, as a cc_test's `args` has them: $(rootpath)
+        # expanded here, quoted words unquoted.
+        qemu_args = [
+            _unquote(ctx.expand_location(a, ctx.attr.uml_data))
+            for a in ctx.attr.uml_args
+        ]
+    else:
+        qemu_args = _qemu_args(ctx, wrapper)
     refusal = tla_trace_guest_script_refusal(
         ctx.label.name,
         ctx.attr.unit,
@@ -147,16 +175,23 @@ def _tla_trace_test_impl(ctx):
     )
     if refusal:
         fail(refusal)
-    if not ctx.attr.unit:
-        qemu_args.append(ctx.attr.guest_script)
-    qemu_args += ctx.attr.disks
+    if not ctx.attr.uml:
+        if not ctx.attr.unit:
+            qemu_args.append(ctx.attr.guest_script)
+        qemu_args += ctx.attr.disks
 
     options_file, _ = _validate_options(
         ctx,
         runtime,
-        [
-            "launcher=" + sp(ctx.executable._launcher),
-            "run_qemu=" + sp(ctx.file._run_qemu),
+        (
+            [
+                "launcher=" + sp(ctx.executable.uml_runner),
+                "uml=true",
+            ] if ctx.attr.uml else [
+                "launcher=" + sp(ctx.executable._launcher),
+                "run_qemu=" + sp(ctx.file._run_qemu),
+            ]
+        ) + [
             "daemon=" + ("true" if ctx.attr.daemon else "false"),
         ] + ["guest_arg=" + a for a in qemu_args] + (
             ["allow_cuts=" + ",".join(ctx.attr.allow_cuts)] if ctx.attr.allow_cuts else []
@@ -213,6 +248,10 @@ def _tla_trace_test_impl(ctx):
         ctx.attr._mkfs_xfs,
         ctx.attr._mkfs_btrfs,
     ]
+    if ctx.attr.uml:
+        # The runner and what it reads (uml_runner_data).
+        runfiles = runfiles.merge(ctx.runfiles(files = ctx.files.uml_data))
+        deps += [ctx.attr.uml_runner] + ctx.attr.uml_data
     for dep in deps:
         runfiles = runfiles.merge(dep[DefaultInfo].default_runfiles)
     return [
@@ -267,6 +306,26 @@ _tla_trace_test = rule(
             doc = "Whether the run kept the kernel's directory lock (the " +
                   "model's KernelDirLock): true for a guest's real " +
                   "requests, false for the forged-request harness.",
+        ),
+        "uml": attr.bool(
+            doc = "The guest is a UML one (tla_trace_test's uml): the " +
+                  "validator runs uml_runner with uml_args, and the " +
+                  "runner's output is the serial log (tools/" +
+                  "trace_validate.h, `uml`).",
+        ),
+        "uml_runner": attr.label(
+            executable = True,
+            cfg = "target",
+            doc = "//test/qemu:uml_runner_main, for uml.",
+        ),
+        "uml_args": attr.string_list(
+            doc = "uml_runner's arguments (test/qemu/qemu_test.bzl, " +
+                  "uml_runner_args), for uml.",
+        ),
+        "uml_data": attr.label_list(
+            allow_files = True,
+            doc = "What uml_args names by $(rootpath) " +
+                  "(uml_runner_data), for uml.",
         ),
         "daemon": attr.bool(
             doc = "Whether the guest runs the traced daemon " +
@@ -392,7 +451,7 @@ _tla_trace_test = rule(
     },
 )
 
-def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_mem = None, cpus = E2E_CPUS, **kwargs):
+def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_mem = None, cpus = E2E_CPUS, uml = False, **kwargs):
     """Declares a trace validation test (see _tla_trace_test's attributes).
 
     It boots a QEMU guest, so it carries qemu_test's tags (no sandbox,
@@ -411,6 +470,14 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
       mem: the guest's memory.
       asan_mem: the guest's memory under the sanitizers.
       cpus: the guest's vCPUs.
+      uml: run the guest on the User-Mode Linux kernel as the `_uml` targets
+          of test/qemu do (uml_runner with time-travel=ext, the disks served
+          by uml_time_travel_host, the guest's randomness seeded), so the
+          run's events are the same every time. The target is a UML one:
+          name it `<script>_test_uml`; its first disk is vdb (a raw spare
+          vda is added in front, as cancel_test's) and the guest limit is
+          that of its own label (guest_limits.bzl). Needs a guest script
+          (tla_trace_uml_refusal); the plain build only.
       daemon: (in kwargs) whether the guest runs the traced daemon;
           defaults to true for a guest script, false for a unit guest.
       guest_script: (in kwargs) the guest/*.sh script to run; required
@@ -428,6 +495,9 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     if refusal:
         fail(refusal)
     unit = kwargs.get("unit", False)
+    refusal = tla_trace_uml_refusal(name, uml, unit)
+    if refusal:
+        fail(refusal)
 
     # A guest script runs the traced initramfs's daemon; a unit guest's
     # test binary may start one (it says so) or record itself.
@@ -438,6 +508,30 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
         UNIT_MEM if unit else E2E_MEM,
         UNIT_ASAN_MEM if unit else E2E_ASAN_MEM,
     )
+    uml_kwargs = {}
+    if uml:
+        uml_disks = [tuple(["vda", "raw", "16M"])] + [
+            tuple(d.split(":")) for d in disks
+        ]
+        initramfs = kwargs["initramfs"]
+        uml_kwargs = dict(
+            uml = True,
+            uml_runner = "//test/qemu:uml_runner_main",
+            uml_args = uml_runner_args(
+                "//%s:%s" % (native.package_name(), name),
+                initramfs,
+                mem,
+                asan_mem,
+                uml_disks,
+                e2e_script = kwargs["guest_script"],
+                time_travel = "ext",
+                expected_skips = kwargs.get("expected_skips", {}),
+            ),
+            uml_data = uml_runner_data(initramfs, time_travel = "ext"),
+            # The plain build alone: the sanitizer and coverage builds run
+            # these as the QEMU targets, whose guest is told the sanitizer.
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
     _tla_trace_test(
         name = name,
         mem_args = mem_args_for(mem, asan_mem),
@@ -450,7 +544,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
         )),
         tags = ["e2e", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
         timeout = guest_timeout(name),
-        **kwargs
+        **dict(kwargs, **uml_kwargs)
     )
 
 def _tla_trace_log_test_impl(ctx):

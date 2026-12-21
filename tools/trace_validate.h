@@ -66,6 +66,10 @@ struct TraceValidateOptions {
   // The guest runs the traced daemon (tla_trace_test's daemon): its lines
   // must carry run numbers and it must write every kind (CheckRun).
   bool daemon = false;
+  // The guest is a UML one (tla_trace_test's uml): `launcher` is the UML
+  // runner (test/qemu/uml_runner.cc), which no run-qemu.sh starts, and the
+  // serial log is the console it copies to its own output, not a file.
+  bool uml = false;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
@@ -83,7 +87,8 @@ std::string EnvironmentValue(std::string_view entries, std::string_view name);
 std::string Absolute(std::string_view directory, std::string_view path);
 
 // The command of the guest run: the launcher, which runs run-qemu.sh, then
-// run-qemu.sh and its arguments. The launcher is argv[0] and run-qemu.sh
+// run-qemu.sh and its arguments (a UML guest's: the runner, which is the
+// launcher, and its arguments). The launcher is argv[0] and run-qemu.sh
 // argv[1], both made absolute from `cwd`: run-qemu.sh is started by the
 // launcher and not by its own shebang (//tools:host_sh_structure_test).
 std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
