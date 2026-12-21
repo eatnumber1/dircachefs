@@ -128,6 +128,8 @@ struct Script {
   // How many times the loop's Finish is called once Run has returned (the
   // daemon calls it once: main.cc).
   int finishes_after_run = 0;
+  // The max_write the handler's INIT choice names.
+  uint32_t init_max_write = 0;
 };
 
 // The prefix of a Script::requests entry for a read that fails (ReadFails).
@@ -211,6 +213,11 @@ ssize_t FakeWritev(struct iovec *iov, int count, Script *script) {
     script->events.emplace_back(absl::StrCat("EIO to ", out.unique));
     return total;
   }
+  // EPROTO: the answer to a refused INIT.
+  if (out.error == -EPROTO) {
+    script->events.emplace_back(absl::StrCat("EPROTO to ", out.unique));
+    return total;
+  }
   script->events.emplace_back("write");
   return total;
 }
@@ -282,7 +289,8 @@ class FakeStatfs final : public RequestHandler {
     if (script_.refuse_init) {
       return absl::FailedPreconditionError("the test refuses the INIT");
     }
-    return InitChoice{.grants = InitGrants(offer), .limits = {}};
+    return InitChoice{.grants = InitGrants(offer),
+                      .limits = {.max_write = script_.init_max_write}};
   }
   void Destroy() override { script_.events.emplace_back("destroy"); }
 
@@ -634,7 +642,25 @@ TEST(SessionLoopOnInitTest, NeverRunsForARefusedInit) {
   script.requests = {InitRequest()};
   EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)),
               absl_testing::IsOkAndHolds(EPROTO));
-  EXPECT_THAT(script.events, ElementsAre("init", "write"));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", absl::StrCat("EPROTO to ", kInitUnique)));
+}
+
+// A choice whose max_write the loop's read buffers cannot hold with a
+// WRITE's headers (fs/fuse/dev.c:fuse_dev_do_read fails a read smaller than
+// that with EINVAL, Linux v7.3-rc7) fails AnswerInit's RET_CHECK: the INIT
+// is answered EPROTO, the loop ends with EPROTO, mount.dcfs's wrapper is
+// never told dcfs is serving, and the session's end runs no Destroy.
+TEST(SessionLoopOnInitTest, AChoiceTheBuffersCannotHoldIsRefused) {
+  Script script;
+  script.init_max_write =
+      static_cast<uint32_t>(ReadBufferSize(syscalls::page_size()));
+  script.requests = {InitRequest()};
+  script.finishes_after_run = 1;
+  EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)),
+              absl_testing::IsOkAndHolds(EPROTO));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", absl::StrCat("EPROTO to ", kInitUnique)));
 }
 
 // An INIT the decoder refuses (here one cut short) is answered EIO and

@@ -18883,8 +18883,9 @@ TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
 // (kFuseProtocolMinor).
 TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
   Start();
-  // A depth known exactly is declared as it is; one not known exactly as
-  // at least one layer, libfuse's FUSE_BACKING_STACKED_OVER.
+  // A depth known exactly is declared as it is, 0 included (a backing
+  // directly on a disk: ext4, xfs); one not known exactly as at least one
+  // layer, libfuse's FUSE_BACKING_STACKED_OVER, or more if more is known.
   struct Depth {
     StackDepth backing;
     uint32_t declared = 0;
@@ -18895,7 +18896,9 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
                                 static_cast<int>(c.max_backing_stack_depth),
                             .exact = true},
                 .declared = c.max_backing_stack_depth},
-          Depth{.backing = {.at_least = 0, .exact = false}, .declared = 1}}) {
+          Depth{.backing = {.at_least = 0, .exact = true}, .declared = 0},
+          Depth{.backing = {.at_least = 0, .exact = false}, .declared = 1},
+          Depth{.backing = {.at_least = 2, .exact = false}, .declared = 2}}) {
       SCOPED_TRACE(absl::StrCat(c.name, " ", depth.backing));
       MountFds mounts;
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
@@ -18933,20 +18936,15 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
   }
 }
 
-// A DirCacheFS given no FUSE device (main.cc gives it the device once the
-// mount has opened it) registers no backing file: an open is served
-// without passthrough, by dcfs itself.
-TEST_F(DirCacheFSTest, ADirCacheFSWithNoDeviceRegistersNoBackingFile) {
+// main.cc gives the DirCacheFS its FUSE device (set_device) before the loop
+// serves: an open or a tmpfile, which may register a backing file on it,
+// served without one fails its RET_CHECK (a failed invariant, answered as
+// any internal error is: ELIBBAD, StatusToErrno) and asks the kernel
+// nothing.
+TEST_F(DirCacheFSTest, AnOpenOrTmpfileWithNoDeviceFailsItsRetCheck) {
   WriteFile(Path("f"));
   Start();
   Passthrough().enabled = true;
-  ASSERT_OK_AND_ASSIGN(InodeId before, Id("f"));
-  auto [with_device, with_device_fh] = Open(before, O_RDONLY);
-  ASSERT_EQ(with_device.error, 0);
-  // The control: with its device, the open asked for a backing id.
-  ASSERT_GT(Passthrough().asked, 0);
-  EXPECT_EQ(Release(before, with_device_fh).error, 0);
-  Passthrough().asked = 0;
   // A start after a stop (Start(true)), but the session's device is never
   // given to the DirCacheFS.
   EndSession(se_);
@@ -18955,10 +18953,10 @@ TEST_F(DirCacheFSTest, ADirCacheFSWithNoDeviceRegistersNoBackingFile) {
   ASSERT_NE(se_, nullptr);
   ASSERT_EQ(Send(FUSE_INIT, 0, init_body_).error, 0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
+  int internal = -StatusToErrno(absl::InternalError("RET_CHECK"));
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, internal);
+  EXPECT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, internal);
   EXPECT_EQ(Passthrough().asked, 0);
-  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // FORGET and BATCH_FORGET reply with fuse_reply_none, once: nothing is
