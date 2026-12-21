@@ -367,6 +367,21 @@ TEST(LifetimeTableTest, ARetirementWithNoRowClosesTheHeldDescriptor) {
   EXPECT_FALSE(table.HasRecord(kFile));
 }
 
+TEST(LifetimeTableTest, ARetirementOfANodeidNotHeldClosesTheHeldDescriptor) {
+  // Its last FORGET came before its retirement: no record, since nothing
+  // can ask for it again.
+  Table table(/*max_held=*/1);
+  ASSERT_THAT(table.Step(Table::EntryReplied{.id = kFile}),
+              IsOkAndHolds(IsEmpty()));
+  ASSERT_THAT(table.Step(Table::Forgot{.forget = {.id = kFile, .n = 1}}),
+              IsOkAndHolds(SizeIs(3)));
+  EXPECT_THAT(
+      table.Step(Table::Retired{.id = kFile, .held = kHeldFd, .row = kRow}),
+      IsOkAndHolds(ElementsAre(
+          VariantWith<Table::CloseFd>(Field(&Table::CloseFd::fd, kHeldFd)))));
+  EXPECT_FALSE(table.HasRecord(kFile));
+}
+
 TEST(LifetimeTableTest, DestroyReconcilesInBatchesOf4096) {
   // DirCacheFS::Destroy's batch.
   constexpr Ino kWritten = 4097;
