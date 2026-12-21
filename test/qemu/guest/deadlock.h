@@ -78,7 +78,9 @@ struct Decision {
   bool deadlocked = false;
   // The doubt is that the FUSE connections could not be read, and nothing else
   // before it: every task waits with no timeout and no block request is in
-  // flight, so fusectl is worth mounting (MountFuseControl) and looking again.
+  // flight. The sampler mounts fusectl once at its start (a guest can declare
+  // it never does: SamplerMountsFusectl), so that this is the doubt of that
+  // guest alone, and it stays doubt.
   bool fuse_unread = false;
   std::vector<Waiter> waiters;  // the test's tasks; empty unless deadlocked
   std::string doubt;            // why not, when not
@@ -132,8 +134,7 @@ class DeadlockWatch {
  public:
   enum class Action {
     kNothing,
-    kMountFusectl,  // the FUSE requests are unread: mount fusectl, once
-    kReport,        // say the deadlock and end the guest, once
+    kReport,  // say the deadlock and end the guest, once
   };
 
   // The action for the look that read `now` and decided `decision`.
@@ -142,7 +143,6 @@ class DeadlockWatch {
 
  private:
   std::optional<Snapshot> before_;
-  bool mount_tried_ = false;
   bool reported_ = false;
 };
 

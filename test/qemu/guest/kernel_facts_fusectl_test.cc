@@ -48,7 +48,9 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/deadlock.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/mem_sampler.h"
 
 namespace dcfs {
 namespace {
@@ -302,6 +304,19 @@ TEST(FusectlFactsTest, AReusedNumberIsANewDirectory) {
                        BackingFstatat(fusectl, second_conn));
   EXPECT_NE(second_dir.st_ino, first_dir.st_ino);
   EXPECT_THAT(second->Unmount(), IsOk());
+}
+
+// This guest declares that the sampler never mounts fusectl
+// (kernel_facts_fusectl_test's no_sampler_fusectl): the test below needs the
+// last mount to be its own, and the sampler's would keep the superblock alive.
+TEST(FusectlFactsTest, TheSamplerHoldsNoFusectl) {
+  int sampler = 0;
+  for (const TaskFacts &task : ReadSnapshot("/proc", "/sys", {}).tasks) {
+    if (task.name != "mem_sampler") continue;
+    ++sampler;
+    EXPECT_FALSE(HoldsFusectl("/proc", task.tgid)) << "pid " << task.tgid;
+  }
+  EXPECT_EQ(sampler, 1);
 }
 
 // fusectl has one superblock (fs/fuse/control.c:fuse_control_sb), shared

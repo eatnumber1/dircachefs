@@ -130,7 +130,12 @@ void ReportDeadlock(const dcfs::Decision &decision) {
 // the test every few seconds of uptime; DeadlockWatch decides what to do.
 class Detector {
  public:
-  Detector() : sampler_(dcfs::syscalls::getpid()) {}
+  // `fusectl`: mount it now, at the sampler's start, before any test runs, and
+  // keep it for its life, as a system with fusectl mounted at boot has
+  // (SamplerMountsFusectl: a guest can declare it never does).
+  explicit Detector(bool fusectl) : sampler_(dcfs::syscalls::getpid()) {
+    if (fusectl) MountFuseControl();
+  }
 
   void Look() {
     std::vector<int64_t> harness = dcfs::HarnessTgids(sampler_);
@@ -140,9 +145,6 @@ class Detector {
     dcfs::Decision decision = dcfs::Decide(now, harness);
     switch (watch_.Observe(std::move(now), decision, harness)) {
       case dcfs::DeadlockWatch::Action::kNothing:
-        break;
-      case dcfs::DeadlockWatch::Action::kMountFusectl:
-        MountFuseControl();
         break;
       case dcfs::DeadlockWatch::Action::kReport:
         // Returns only if the guest could not be ended: said once, and the
@@ -155,7 +157,8 @@ class Detector {
  private:
   // dcfs's own kind of fusectl mount: detached, in no mount table, so that no
   // test sees it (a mount in a namespace of the sampler's own would keep the
-  // test's filesystems busy for as long as the sampler lives).
+  // test's filesystems busy for as long as the sampler lives). Without one the
+  // FUSE connections stay unread (Snapshot::fuse_waiting), which is doubt.
   void MountFuseControl() {
     absl::StatusOr<dcfs::FileDescriptor> mount = dcfs::MountFusectl();
     if (mount.ok()) {
@@ -187,7 +190,8 @@ int main(int argc, char *argv[]) {
   dcfs::Activity reported = dcfs::ReadActivity("/proc");
   double reported_at = 0;
   double looked_at = 0;
-  Detector watch;
+  Detector watch(
+      dcfs::SamplerMountsFusectl(dcfs::ReadTextFile("/proc/cmdline")));
   for (;;) {
     dcfs::Sample("/proc", ramdisks ? dcfs::RamdisksKib("/", "/ramdisks") : 0,
                  &peaks);

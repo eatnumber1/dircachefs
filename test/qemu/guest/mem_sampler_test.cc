@@ -461,6 +461,18 @@ TEST_F(MemSamplerTest, SlowIsOneSampleASecond) {
   ExpectsAnAnnouncedFirstLine({"--announce", "--slow"});
 }
 
+// A guest declares that its sampler never mounts fusectl on its kernel
+// command line (qemu_cc_test's no_sampler_fusectl); the default is that it
+// does, whatever else the line says.
+TEST_F(MemSamplerTest, TheDeclarationOfNoFusectlIsOneWordOfTheCommandLine) {
+  EXPECT_TRUE(SamplerMountsFusectl(""));
+  EXPECT_TRUE(SamplerMountsFusectl("console=ttyS0 dcfs_test=x\n"));
+  EXPECT_FALSE(
+      SamplerMountsFusectl("console=ttyS0 dcfs_no_sampler_fusectl=1\n"));
+  EXPECT_TRUE(SamplerMountsFusectl("xdcfs_no_sampler_fusectl=1"));
+  EXPECT_TRUE(SamplerMountsFusectl("dcfs_no_sampler_fusectl=0"));
+}
+
 TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {
   std::string out = proc_ + "/memstat";
   Publish(out, "first\n");

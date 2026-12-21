@@ -202,15 +202,21 @@ TEST(DeadlockWatchTest, AChangeBetweenTwoLooksReportsNothing) {
   EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kReport);
 }
 
-TEST(DeadlockWatchTest, FusectlIsAskedForOnce) {
+// The doubt that the FUSE connections are unread is only doubt: no look of
+// the watch asks for a mount, whenever it lands (the sampler holds fusectl
+// from its start, or its guest declared it never does).
+TEST(DeadlockWatchTest, UnreadFuseConnectionsAreDoubtAndNothingElse) {
+  constexpr int kLooks = 3;  // chosen: more than the once the old mount asked
   DeadlockWatch watch;
   Snapshot snapshot = RealHang();
   snapshot.fuse_waiting.reset();
   Decision decision = Decide(snapshot, kHarness);
   ASSERT_TRUE(decision.fuse_unread);
+  ASSERT_FALSE(decision.deadlocked);
   using Action = DeadlockWatch::Action;
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kMountFusectl);
-  EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
+  for (int look = 0; look < kLooks; ++look) {
+    EXPECT_EQ(watch.Observe(snapshot, decision, kHarness), Action::kNothing);
+  }
 }
 
 struct WaitCase {

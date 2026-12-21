@@ -32,6 +32,7 @@
 #include "dcfs/syscalls_process.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
+#include "test/qemu/guest/mem_sampler.h"
 
 namespace dcfs {
 namespace {
@@ -124,6 +125,20 @@ TEST(DeadlockState, ADaemonSleepingIsNone) {
   EXPECT_TRUE(Looked("not a wait with no timeout", [](const FileDescriptor &) {
     syscalls::nanosleep(absl::ToTimespec(kHour)).IgnoreError();
   }));
+}
+
+// The sampler of this guest (the default: guest/init gives it no
+// dcfs_no_sampler_fusectl), however late this test starts, holds fusectl from
+// its own start, not from a look that found the connections unread: every guest
+// begins with the same fusectl state, as a system with fusectl mounted at boot.
+TEST(DeadlockState, TheSamplerHoldsFusectlFromItsStart) {
+  int sampler = 0;
+  for (const TaskFacts &task : ReadSnapshot("/proc", "/sys", {}).tasks) {
+    if (task.name != "mem_sampler") continue;
+    ++sampler;
+    EXPECT_TRUE(HoldsFusectl("/proc", task.tgid)) << "pid " << task.tgid;
+  }
+  EXPECT_EQ(sampler, 1);
 }
 
 }  // namespace

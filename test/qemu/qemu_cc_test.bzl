@@ -120,6 +120,7 @@ def qemu_cc_test(
         expect_dump = "",
         expect_bound = "",
         expect_deadlock = False,
+        no_sampler_fusectl = False,
         cpus = 1,
         block_size = None,
         needs = [],
@@ -229,6 +230,11 @@ def qemu_cc_test(
             the run passes if the guest's detector (guest/deadlock.h) found the
             deadlock and said so before the guest ended, in the QEMU target
             (pressure_probe --failed-status) and in the UML one (uml_runner).
+        no_sampler_fusectl: the guest's memory sampler never mounts fusectl
+            (kernel word dcfs_no_sampler_fusectl=1, which the sampler reads);
+            by default it mounts it at its start,
+            so that every guest begins with the same fusectl state. For a test
+            that needs no other holder of fusectl. The QEMU target's only.
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
@@ -544,6 +550,8 @@ def qemu_cc_test(
             "dcfs_flight_recorder=" + flight_recorder,
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
+    if no_sampler_fusectl:
+        flight_args = flight_args + ["--cmdline", "dcfs_no_sampler_fusectl=1"]
     refusal = block_size_refusal("qemu_cc_test", name, block_size, disks, uml, False)
     if refusal:
         fail(refusal)

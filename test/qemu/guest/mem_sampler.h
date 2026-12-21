@@ -68,6 +68,16 @@ struct SamplerFlags {
 };
 SamplerFlags ParseFlags(const std::vector<std::string_view> &args);
 
+// Whether the process `pid` has a descriptor open on a fusectl mount, as the
+// sampler's own detached mount is (guest/deadlock.h, ReadSnapshot).
+bool HoldsFusectl(std::string_view proc, int64_t pid);
+
+// Whether the sampler of a guest whose kernel command line is `cmdline`
+// mounts fusectl at its start: it does, unless the guest declares
+// dcfs_no_sampler_fusectl=1 (qemu_cc_test's no_sampler_fusectl, for a test
+// that needs no other holder of fusectl's one superblock).
+bool SamplerMountsFusectl(std::string_view cmdline);
+
 // The MEM line of `peaks`, with its newline.
 std::string MemLine(const MemPeaks &peaks);
 

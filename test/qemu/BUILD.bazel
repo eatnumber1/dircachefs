@@ -4013,10 +4013,12 @@ kernel_facts_test(
     size = "small",
     srcs = ["guest/kernel_facts_fusectl_test.cc"],
     dcfs = True,
+    no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
     tags = ["manual"],
     deps = [
         ":guest",
+        ":mem_sampler_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:fusectl",
         "//dcfs:status",

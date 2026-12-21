@@ -4,6 +4,7 @@
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/limits.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
@@ -31,6 +32,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fusectl.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -461,6 +463,32 @@ SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {
     ++flags.count;
   }
   return flags;
+}
+
+namespace {
+int64_t FilesystemType(const FileDescriptor &fd) {
+  absl::StatusOr<struct statfs> fs = BackingFstatfs(fd);
+  return fs.ok() ? static_cast<int64_t>(fs->f_type) : -1;
+}
+}  // namespace
+
+bool SamplerMountsFusectl(std::string_view cmdline) {
+  std::vector<std::string_view> words =
+      absl::StrSplit(cmdline, absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  return !absl::c_linear_search(words, "dcfs_no_sampler_fusectl=1");
+}
+
+bool HoldsFusectl(std::string_view proc, int64_t pid) {
+  std::string fds = absl::StrCat(proc, "/", pid, "/fd");
+  for (const std::string &fd :
+       Entries(fds).value_or(std::vector<std::string>())) {
+    absl::StatusOr<FileDescriptor> held = BackingOpenat(
+        DirFd::Cwd(), absl::StrCat(fds, "/", fd), O_RDONLY | O_DIRECTORY);
+    // A descriptor that cannot be opened (a process that exited meanwhile)
+    // is not fusectl.
+    if (held.ok() && FilesystemType(*held) == kFusectlSuperMagic) return true;
+  }
+  return false;
 }
 
 }  // namespace dcfs

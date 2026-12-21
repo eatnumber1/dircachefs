@@ -818,9 +818,7 @@ DeadlockWatch::Action DeadlockWatch::Observe(
   if (reported_) return Action::kNothing;
   if (!decision.deadlocked) {
     before_.reset();
-    if (!decision.fuse_unread || mount_tried_) return Action::kNothing;
-    mount_tried_ = true;
-    return Action::kMountFusectl;
+    return Action::kNothing;
   }
   bool again = before_.has_value() && SameState(*before_, now, harness);
   before_ = std::move(now);

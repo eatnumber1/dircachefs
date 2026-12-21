@@ -561,18 +561,24 @@ request, FUSE request or TCP queue in flight, no timer armed in
 task having run.
 What it cannot read, parse or classify is doubt, and doubt says nothing: the
 limit and its dump stay behind it. fusectl, where the FUSE requests are
-counted, is mounted by the first look that finds every condition before it
-met, as dcfs does (row F1630): detached, in no mount table, so that no test
+counted, is mounted by the sampler once, at its start, before any test runs
+and whatever the looks find (row F4019), and kept for its life: every guest
+begins with the same state, as a system with fusectl mounted at boot. The
+mount is as dcfs's (row F1630): detached, in no mount table, so that no test
 sees a second fusectl (`mount_dcfs.sh` relies on its own being the only one).
 A mount in a namespace of the sampler's own kept the test's filesystems busy
 for as long as the sampler lived (EBUSY at `fault_ace_fs_test_btrfs`'s
 remount). `/sys/fs/fuse/connections` is an empty sysfs directory until
 something mounts fusectl on it, which is not read as "no request waiting":
 only a mount of fusectl's type is. The sampler cannot read dcfs's detached
-mount and makes its own. The interval of five seconds between looks decides only
-efficiency provided every waker is visible inside the guest: a waker outside
-it, the host that kills QEMU or cuts its power, is not, so a guest test that
-waits for the host waits with a timeout (`flight_channel_kill_test`,
+mount and makes its own. A guest whose test needs no other holder of fusectl's
+one superblock declares `no_sampler_fusectl` (`kernel_facts_fusectl_test`):
+its sampler never mounts one (the kernel word `dcfs_no_sampler_fusectl=1`),
+and what only a read of the connections could settle stays doubt. The
+interval of five seconds between looks decides only efficiency provided
+every waker is visible inside the guest: a waker outside it, the host that
+kills QEMU or cuts its power, is not, so a guest test that waits for the
+host waits with a timeout (`flight_channel_kill_test`,
 `flight_recorder_kill_test`, `fault_power.sh`'s `exec sleep 600`).
 
 An armed timer that is not on the short list of housekeeping timers of
