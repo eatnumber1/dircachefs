@@ -1052,6 +1052,48 @@ class DirCacheFS : private Bookkeeping {
   // and writable_refs == 0; the caller (Open()/Create()) sets those.
   absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
 
+  // For a writable OPEN or CREATE with `flags` that joins `shared`, a
+  // read-only shared backing file (MakeBackingFile's fallback), which
+  // cannot carry dcfs's own writes: `shared` reopened with this open's
+  // access mode (the backing filesystem's may_open check), which becomes
+  // the inode's write descriptor if there is none yet or the one there
+  // appends and this one does not.
+  absl::Status ReopenToWrite(BackingFile &shared, int flags);
+
+  // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
+  // backing file for it (MakeBackingFile), or, if `joins`, the one other
+  // opens hold (a name a hard link made behind dcfs's back; row F3013),
+  // given a write descriptor if needed (ReopenToWrite); then its reference
+  // counted: the passthrough backing id the reply carries, and whether
+  // this create put `id` in open_files_held_ (GiveBackFailedOpen's
+  // `held_here`).
+  struct CountedOpen {
+    int backing_id = 0;
+    bool held_here = false;
+  };
+  absl::StatusOr<CountedOpen> CountCreatedOpen(InodeId id, int flags,
+                                               bool joins);
+
+  // The hold of that create's open: phase 1 of a writable one's writes
+  // (BeginWriting), or a read-only one's hold, new (HoldInode) or joined.
+  absl::Status HoldCreatedOpen(InodeId id, bool writable, bool joins);
+
+  // Whether a failing open may have written its hold's held_inodes row:
+  // a CREATE may (a read-only one's HoldInode, after its reference was
+  // counted); an OPEN may not (its only give-back follows a writable open's
+  // BeginWriting, which writes no such row and rolled back, and its cold
+  // read-only HoldInode runs, and is undone, before it counts).
+  enum class HoldRow { kNotWritten, kMaybeWritten };
+
+  // An OPEN or CREATE of `id` (`writable` or not) failing after it counted
+  // its reference in backing_files_: no Release will ever come for it, so
+  // the reference goes back, and only the last one takes the entry and its
+  // passthrough registration, and the hold if this open put it there
+  // (`held_here`; a hold a failed record kept goes on), with its
+  // held_inodes row if `row` says it may exist.
+  void GiveBackFailedOpen(FuseRequest &req, InodeId id, bool writable,
+                          bool held_here, HoldRow row);
+
   // Asks the kernel to serve `fd`'s object's reads and writes itself
   // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or 0
   // for dcfs to serve them. Never an error: a refusal is a fallback.

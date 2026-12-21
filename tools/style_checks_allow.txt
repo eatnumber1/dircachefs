@@ -138,7 +138,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
 dcfs/dir_cache_fs.cc|DirCacheFS::MaybeSyncNow|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|3
+dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::OpenInode|readability-implicit-bool-conversion|4
 dcfs/dir_cache_fs.cc|DirCacheFS::Read|misc-unused-parameters|1

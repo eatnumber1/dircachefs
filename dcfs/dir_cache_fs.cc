@@ -3055,6 +3055,86 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
       .fd = *std::move(fd), .backing_id = backing_id, .writable = writable};
 }
 
+absl::StatusOr<DirCacheFS::CountedOpen> DirCacheFS::CountCreatedOpen(
+    InodeId id, int flags, bool joins) {
+  bool writable = (flags & O_ACCMODE) != O_RDONLY;
+  bool held_here = false;
+  if (!joins) {
+    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(id));
+    backing_files_.emplace(id, std::move(made));
+    // As OpenInode's: a hold a failed record kept goes on whatever becomes
+    // of this open.
+    held_here = open_files_held_.insert(id).second;
+  } else if (writable && !backing_files_.find(id)->second.writable) {
+    // As a writable OPEN joining a read-only shared fd (OpenInode).
+    RETURN_IF_ERROR(ReopenToWrite(backing_files_.find(id)->second, flags));
+  }
+  // Counted before any wait of the create's; GiveBackFailedOpen finds the
+  // entry by its inode again rather than keep a reference into
+  // backing_files_.
+  BackingFile &file = backing_files_.find(id)->second;
+  ++file.refs;
+  if (writable) ++file.writable_refs;
+  return CountedOpen{.backing_id = file.backing_id, .held_here = held_here};
+}
+
+absl::Status DirCacheFS::HoldCreatedOpen(InodeId id, bool writable,
+                                         bool joins) {
+  // Phase 1 for every write the kernel will make through the passthrough
+  // fd, as in Open(), right after the BackingFile is registered.
+  if (writable) return BeginWriting(id);
+  // A read-only create holds the file as a cold read-only open does
+  // (OpenInode: unknown on read), or joins its hold as OpenInode's shared
+  // path does (with a writer, ReconcileHoldRow leaves the row as it is).
+  return joins ? ReconcileHold(id) : HoldInode(ctx_, id);
+}
+
+void DirCacheFS::GiveBackFailedOpen(FuseRequest &req, InodeId id, bool writable,
+                                    bool held_here, HoldRow row) {
+  // The entry is there: this open's reference keeps it (only a release of
+  // a counted open, or this, erases it).
+  BackingFile &file = backing_files_.find(id)->second;
+  if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);
+  // Others' opens keep their entry, registration, hold and held_inodes row.
+  if (--file.refs > 0) return;
+  if (file.backing_id > 0) req.PassthroughClose(file.backing_id).IgnoreError();
+  backing_files_.erase(id);
+  if (!held_here) return;
+  open_files_held_.erase(id);
+  if (row == HoldRow::kNotWritten) return;
+  // The held_inodes row a read-only create's HoldInode wrote goes with the
+  // hold; if it cannot, the hold stays (as a failed last release's).
+  if (absl::Status ended = ReconcileHold(id); !ended.ok()) {
+    open_files_held_.insert(id);
+    LOG(WARNING) << "could not end the hold of inode " << id
+                 << " after its open failed, left held: " << ended;
+  }
+}
+
+absl::Status DirCacheFS::ReopenToWrite(BackingFile &shared, int flags) {
+  // Through /proc/self/fd of the shared fd: the same object, and the
+  // backing filesystem's own open-time checks (may_open).
+  BackingCall("ReopenFd");
+  ASSIGN_OR_RETURN(FileDescriptor allowed,
+                   ReopenFd(shared.fd, (flags & (O_ACCMODE | O_APPEND)) |
+                                           O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
+  // A read-only shared fd cannot carry declined writes without
+  // kOwnFdFlags, fallocate or copy_file_range (review L1); this open's
+  // descriptor can, so it becomes the inode's write fd (WriteFd) -- if
+  // there is none yet, or it replaces one opened O_APPEND by one without
+  // (review L-a): copy_file_range refuses an O_APPEND destination, and a
+  // pwrite through one lands at the end whatever offset the kernel sent,
+  // so the first writer must not lose its descriptor to a later
+  // appending one. (A file that is append-only allows only O_APPEND
+  // descriptors: then every one appends, as the backing file would.)
+  bool appends = (flags & O_APPEND) != 0;
+  if (!shared.write_fd.has_value() || (shared.write_fd_appends && !appends)) {
+    shared.write_fd = std::move(allowed);
+    shared.write_fd_appends = appends;
+  }
+  return absl::OkStatus();
+}
+
 int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
   if (session_ == nullptr || passthrough_off_.load()) return 0;
   // The session owns its descriptor.
@@ -3155,10 +3235,9 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     backing_id = backing_it->second.backing_id;
     // An open joining a hold that no writer keeps finds its held_inodes
     // row, or writes it (the last writer's leaving could not: Release), as
-    // the writer's leaving would have (formal/dcfs_atime.tla, FOpen).
-    if (!writable && backing_it->second.writable_refs == 0) {
-      RETURN_IF_ERROR(ReconcileHold(id));
-    }
+    // the writer's leaving would have (formal/dcfs_atime.tla, FOpen). With
+    // a writer, ReconcileHoldRow leaves the row as it is.
+    if (!writable) RETURN_IF_ERROR(ReconcileHold(id));
   }
   // Whether this open may write is the backing filesystem's call at open
   // time (an immutable or append-only file, step 23.4's chattr, or a
@@ -3200,35 +3279,14 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       return got.status();
     }
   } else if (writable && !shared_file.writable) {
-    // Through /proc/self/fd of the shared fd: the same object, and the
-    // backing filesystem's own open-time checks (may_open).
-    const int check_flags =
-        (fi.flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC | O_NOCTTY | O_NONBLOCK;
-    BackingCall("ReopenFd");
-    absl::StatusOr<FileDescriptor> allowed =
-        ReopenFd(shared_file.fd, check_flags);
-    if (!allowed.ok()) {
+    if (absl::Status allowed = ReopenToWrite(shared_file, fi.flags);
+        !allowed.ok()) {
       if (!shared) {
         if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
         backing_files_.erase(backing_it);
         if (held_here) open_files_held_.erase(id);
       }
-      return allowed.status();
-    }
-    // A read-only shared fd cannot carry declined writes without
-    // kOwnFdFlags, fallocate or copy_file_range (review L1); this open's
-    // descriptor can, so it becomes the inode's write fd (WriteFd) -- if
-    // there is none yet, or it replaces one opened O_APPEND by one without
-    // (review L-a): copy_file_range refuses an O_APPEND destination, and a
-    // pwrite through one lands at the end whatever offset the kernel sent,
-    // so the first writer must not lose its descriptor to a later
-    // appending one. (A file that is append-only allows only O_APPEND
-    // descriptors: then every one appends, as the backing file would.)
-    const bool appends = (fi.flags & O_APPEND) != 0;
-    if (!shared_file.writable && (!shared_file.write_fd.has_value() ||
-                                  (shared_file.write_fd_appends && !appends))) {
-      shared_file.write_fd = *std::move(allowed);
-      shared_file.write_fd_appends = appends;
+      return allowed;
     }
   }
   backing_it->second.refs++;
@@ -3238,16 +3296,8 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // fd, before the open is replied to: a crash while it is open leaves
     // "unknown", never the pre-write size/mtime marked current.
     if (absl::Status status = BeginWriting(id); !status.ok()) {
-      // Undo the registration above (the open is failing, so no Release
-      // will ever come for it).
-      if (--backing_it->second.writable_refs == 0) {
-        EndFailedWriter(id, backing_it->second);
-      }
-      if (--backing_it->second.refs == 0) {
-        if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
-        backing_files_.erase(backing_it);
-        if (held_here) open_files_held_.erase(id);
-      }
+      // The open is failing, so no Release will ever come for it.
+      GiveBackFailedOpen(req, id, writable, held_here, HoldRow::kNotWritten);
       return status;
     }
     // The kernel keeps the attributes it cached at a writable open
@@ -4389,10 +4439,11 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   // asked -- this is how e.g. `echo x > newfile` and O_EXCL work). That fd
   // is used only to create/truncate the file; it is not kept -- once
   // RecordNewChild (below) has probed the result, a fresh shared backing
-  // descriptor for this (brand new, so definitely not already open) inode
-  // is opened via MakeBackingFile, exactly like Open()'s, so a concurrent
-  // Open()/Create() of the same inode later reuses it regardless of what
-  // access mode this call asked for.
+  // descriptor for the inode is opened via MakeBackingFile, exactly like
+  // Open()'s, so a concurrent Open()/Create() of the same inode later
+  // reuses it regardless of what access mode this call asked for; or, if
+  // dcfs has the inode open already (a name a hard link made behind its
+  // back), the create joins that one (below).
   //
   // A writable create is phase 1 of the passthrough writes that follow, as
   // in Open(): RecordNewChild records the new row with its attributes
@@ -4417,44 +4468,33 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
                              .status();
                        },
                        writable));
-  absl::StatusOr<BackingFile> made = MakeBackingFile(child.id);
-  if (!made.ok()) return CreatedButNotCompleted(parent, name, made.status());
-  BackingFile backing_file = *std::move(made);
-  backing_file.refs = 1;
-  if (writable) backing_file.writable_refs = 1;
-  int backing_id = backing_file.backing_id;
-  auto registered =
-      backing_files_.emplace(child.id, std::move(backing_file)).first;
-  open_files_held_.insert(child.id);
-  // The create is failing after this point, so no Release will ever come
-  // for this open. The name may be a file kept for a dead connection
-  // (CreateAt does not force O_EXCL), though the kernel sends CREATE only for a
-  // name it found absent with the parent's i_rwsem held from the LOOKUP on
-  // (fs/namei.c:open_last_lookups and lookup_open, fs/fuse/dir.c:
-  // fuse_atomic_open; Linux v6.18): a link made on the backing filesystem
-  // behind dcfs meanwhile.
-  auto undo = [&] {
-    if (writable) EndFailedWriter(child.id, registered->second);
-    if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
-    backing_files_.erase(child.id);
-    open_files_held_.erase(child.id);
-    // The held_inodes row a read-only create's HoldInode wrote goes with
-    // the hold; if it cannot, the hold stays (as a failed last release's).
-    if (absl::Status ended = ReconcileHold(child.id); !ended.ok()) {
-      open_files_held_.insert(child.id);
-      LOG(WARNING) << "Create: could not end the hold of inode " << child.id
-                   << ", left held: " << ended;
-    }
-  };
-  // Phase 1 for every write the kernel will make through the passthrough
-  // fd, as in Open(), right after the BackingFile is registered; a
-  // read-only create holds the file as a cold read-only open does
-  // (OpenInode: unknown on read).
-  if (absl::Status status =
-          writable ? BeginWriting(child.id) : HoldInode(ctx_, child.id);
-      !status.ok()) {
-    undo();
-    return CreatedButNotCompleted(parent, name, status);
+  // The kernel sends CREATE only for a name it just found absent
+  // (fs/namei.c:lookup_open, fs/fuse/dir.c:fuse_atomic_open; Linux
+  // v7.3-rc7), so in-band the object is new. One dcfs has open is an
+  // out-of-band change (unsupported; row F3013): a hard link made behind
+  // dcfs (CreateAt does not force O_EXCL). Survived as such changes are:
+  // one warning, then the create joins the open as OpenInode's shared path
+  // does, leaving the other opens intact; refs and writable_refs go on
+  // counting the opens the kernel holds (the checker's open-count).
+  bool joins = backing_files_.contains(child.id);
+  if (joins) {
+    LOG(WARNING) << "inode " << child.id
+                 << ": out-of-band change on the backing filesystem "
+                    "(unsupported): the created name "
+                 << EscapeBytes(name) << " in directory " << parent
+                 << " is a link, made behind dcfs, to a file dcfs has open; "
+                    "joining its opens";
+  }
+  absl::StatusOr<CountedOpen> counted =
+      CountCreatedOpen(child.id, fi.flags, joins);
+  if (!counted.ok()) {
+    return CreatedButNotCompleted(parent, name, counted.status());
+  }
+  if (absl::Status hold = HoldCreatedOpen(child.id, writable, joins);
+      !hold.ok()) {
+    GiveBackFailedOpen(req, child.id, writable, counted->held_here,
+                       HoldRow::kMaybeWritten);
+    return CreatedButNotCompleted(parent, name, hold);
   }
   // After the BackingFile exists, so a writable create's still-unknown
   // attributes are served from its fd (RefreshAttrsOf), not a reopen; a
@@ -4462,11 +4502,12 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
-    undo();
+    GiveBackFailedOpen(req, child.id, writable, counted->held_here,
+                       HoldRow::kMaybeWritten);
     return CreatedButNotCompleted(parent, name, entry.status());
   }
 
-  if (backing_id > 0) fi.backing_id = backing_id;
+  if (counted->backing_id > 0) fi.backing_id = counted->backing_id;
   fi.keep_cache = 0;
 
   uint64_t handle = next_handle_++;
@@ -4475,10 +4516,13 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
 
   RETURN_IF_ERROR(req.ReplyCreate(*entry, fi));
   ++lookups_[child.id];
-  // The revalidation model's OpenF (formal/reval.tla), of a new file.
-  ctx_.events->FileOpened(ctx_, child.id, fi.flags, /*shared=*/false,
+  // The revalidation model's OpenF (formal/reval.tla), of a new file or of
+  // one it joins.
+  ctx_.events->FileOpened(ctx_, child.id, fi.flags, /*shared=*/joins,
                           absl::OkStatus(), SharedFdOf(child.id));
-  // The lifetime model's Create (formal/lifetime.tla).
+  // The lifetime model's Create (formal/lifetime.tla); for a join of an
+  // out-of-band link, a step the model does not have (no change behind
+  // dcfs is in it).
   NoteLifetime(child.id, LifetimeStep::kCreated, writable ? 1 : 0);
   return absl::OkStatus();
 }
