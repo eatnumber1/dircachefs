@@ -480,6 +480,36 @@ The details:
 11. Everything else is a field copy, with every compat branch dead at
     7.41.
 
+**Slice d's disposition of each handler** (read from libfuse 3.18.2's
+`lib/fuse_lowlevel.c`, every `do_*` and `_do_*`, 2026-12-21; slice d
+moves everything but INIT and DESTROY to dcfs):
+
+| What libfuse does | Disposition in slice d |
+| --- | --- |
+| GETATTR's handle only under `FUSE_GETATTR_FH` | reproduced: fuse_wire's decoder |
+| RENAME's flags 0; LINK's node id as the new parent | reproduced: decoder |
+| FSYNC and FSYNCDIR `datasync` from bit 0 | reproduced: decoder |
+| WRITE's `writepage` from `FUSE_WRITE_CACHE` | reproduced: decoder |
+| SETXATTR's 8-byte header without `SETXATTR_EXT` | reproduced: decoder |
+| `COPY_FILE_RANGE`'s clamp to `0xfffff000`; `_64` whole, wide reply | reproduced: decoder (clamp), `FuseRequest` (width from the opcode) |
+| the umask from MKNOD, MKDIR, CREATE and TMPFILE into the context | reproduced: `FuseRequest` takes it from the decoded body, uid, gid and pid from the header, one source each |
+| SETATTR's `valid` mask (ten bits, bit 12, `FATTR_FH` moved, `FATTR_LOCKOWNER` dropped) | reproduced, and every bit above 11 counted as unnamed (section 5e) |
+| BATCH_FORGET's array to `forget_multi`, no reply | reproduced: dispatcher |
+| `ENOSYS` for every op dcfs does not fill | reproduced: dispatcher (`UnsupportedRequest`) |
+| `EIO` for every opcode before INIT and for INIT after INIT | reproduced: decoder's `SessionState`, which `SessionLoop` keeps; INIT itself stays libfuse's |
+| DESTROY: `destroy`, `got_destroy`, `got_init` 0, reply OK | stays libfuse's in slice d (section 5d) |
+| the interrupt list and its `EAGAIN` answers | dropped: section 2.6, invariant 5; section 5d |
+| a reply error outside `[-999, 0]` becomes `ERANGE` | reproduced: `ReplyError` |
+| a device write's `ENOENT` is "interrupted", not an error | reproduced: `ReplyOutcomeToStatus` |
+| OPEN's and CREATE's `open_flags`, WRITE's `KILL_SUIDGID`, READ's and WRITE's `lock_owner` | dropped, as libfuse drops them: no op reads them |
+| FLUSH's `fi.flush = 1` | dropped: `DirCacheFS::Flush` never read it |
+| IOCTL on a directory answered `ENOTTY` unless `IOCTL_DIR` is wanted | dropped: `DirCacheFS::Init` always wants it, so unreachable |
+| `fuse_passthrough_close`'s ERR log | dropped: the callers handle the status |
+| `perror` on a failed device write | dropped: dcfs logs through `ReplyFailureAndLogIfNotOk` |
+| `allow_root`, debug logs, `ENOMEM` on a request's allocation, splice and `write_buf`, `ioctl_64bit` (32-bit only), `no_interrupt`, every compat branch below minor 24 | not applicable |
+| NOTIFY_REPLY | not applicable: sent only after a `RETRIEVE`, which dcfs never sends |
+| CUSE_INIT (libfuse: `EIO`) | answered `ENOSYS`: a fuse mount's kernel never sends it (only `cuse_channel_open` does) |
+
 ## 2. The protocol layer
 
 ### 2.1 Modules
@@ -557,7 +587,31 @@ The details:
   extension), or any opcode before INIT but INIT: the request is answered
   `EIO` and logged at ERROR, as the kernel's own malformed reply is
   `EINVAL`. None is reachable from a correct kernel; each is one check
-  in one place.
+  in one place. The ERROR is logged once per opcode per run (slice d),
+  so a kernel that sends one malformed kind does not flood the log.
+- **But a grown header is read by its prefix** (slice d, 2026-12-21).
+  The kernel grows a struct only at its end and sends it grown, whatever
+  minor the daemon named, where nothing follows it: `fuse_read_in` gained
+  `lock_owner` and `flags` at 7.9 and has no `FUSE_COMPAT_*_IN_SIZE`
+  (`include/uapi/linux/fuse.h`, Linux v7.3-rc7). Where a name or data
+  follows, it sends the size the daemon's minor knows
+  (`FUSE_COMPAT_MKNOD_IN_SIZE`, `FUSE_COMPAT_WRITE_IN_SIZE`,
+  `FUSE_COMPAT_SETXATTR_IN_SIZE`: `fs/fuse/dev.c:fuse_adjust_compat`,
+  `fs/fuse/file.c:fuse_write_args_fill`, `fs/fuse/xattr.c:fuse_setxattr`).
+  So:
+  - at least its size (the tail ignored, as libfuse ignores it): INIT;
+    FORGET, INTERRUPT, GETATTR, SETATTR, ACCESS, OPEN, OPENDIR, READ,
+    READDIR, READDIRPLUS, RELEASE, RELEASEDIR, FSYNC, FSYNCDIR, FLUSH,
+    FALLOCATE, LSEEK, both copies and LISTXATTR, whose header ends the
+    message; READLINK, STATFS and DESTROY, which have no arguments;
+  - exactly its size: MKNOD, MKDIR, CREATE, TMPFILE, RENAME, RENAME2,
+    LINK, GETXATTR, SETXATTR, WRITE, IOCTL and BATCH_FORGET, where a
+    longer header could not be told from the payload; bytes after the
+    last name or data are refused (a later argument comes as an
+    extension, `total_extlen`).
+  `dcfs/fuse_wire_test.cc`'s `ALongerHeaderWithNothingAfterItIsReadByItsPrefix`
+  and `AGrownHeaderBeforeAPayloadIsRefused`, and the `*_longer` cases of
+  `dcfs/fuse_wire_request_golden.txt`, pin it.
 - **Replies:** small value types (`EntryReply`: node id, generation,
   attributes and the two timeouts; `OpenReply`: handle, backing id,
   `keep_cache`, `direct_io`; `CopiedReply`: the bytes copied; and so on)
@@ -724,14 +778,17 @@ v7.3-rc7; the feature is minor 7.42, Linux 6.14):
    dispatches and replies, the target is always in the table
    (section 1.8), so libfuse's `EAGAIN` path is not needed; an
    `INTERRUPT` naming no request in the table cannot come from a correct
-   kernel (it removes a request's interrupt when the request ends), so it
-   is dropped with a WARNING. This is the one deliberate departure from
-   libfuse's observable behaviour: an interrupt of the second request
-   read ahead is no longer bounced through `EAGAIN` (section 4.3). Once
-   requests are read by more than one thread, or from both the device and
-   the ring, a target can be read after its interrupt; that step must
-   bring back a pending list (libfuse's) and is recorded as its open
-   question, not designed here.
+   kernel: it queues an interrupt only for a request a daemon has read
+   (`test/qemu/guest/kernel_facts_fuse_interrupt_test.cc`, (iii)
+   `TheInterruptComesAfterItsRequestIsRead`) and takes it back when the
+   request is answered ((ii) `AfterTheReplyNoInterruptIsReadable`). So it
+   is dropped, with a WARNING once per run. This is the one deliberate
+   departure from libfuse's observable behaviour: an interrupt of the
+   second request read ahead is no longer bounced through `EAGAIN`
+   (section 4.3). Once requests are read by more than one thread, or
+   from both the device and the ring, a target can be read after its
+   interrupt; that step must bring back a pending list (libfuse's) and
+   is recorded as its open question, not designed here.
 6. **The device's descriptor is the connection.** Closing it (after
    `SessionLoop::Run` returns) aborts the connection before
    `DirCacheFS::Destroy` runs, as `AbortConnection` does today, and
@@ -813,7 +870,14 @@ v7.3-rc7; the feature is minor 7.42, Linux 6.14):
   `fuse_wire_differential_test`, runs the same cases through both and
   compares; it links libfuse, so it is a `qemu_cc_test` (the kernel-layer
   check keeps libfuse out of host tests, and its list only shrinks).
-  LGPL code in a test is fine: tests are not shipped. When libfuse
+  LGPL code in a test is fine: tests are not shipped.
+  `//dcfs/testonly:fuse_wire_differential_test` is a small `qemu_cc_test`
+  tagged `cpu:1`, `dcfs-host-sh` and `resources:memory:292`, none of them
+  `manual`, so the history gate, which runs every test of the tree at the
+  tip, runs it on every range (from the cache when its inputs did not
+  change), and with it the check that both golden files are libfuse's
+  (`dcfs/fuse_wire_golden.txt`, `dcfs/fuse_wire_request_golden.txt`). When
+  libfuse
   leaves (slice g), the generator and the differential test go, and the
   goldens stay as the frozen record of libfuse's encoding.
 - **The recorded INIT offers.** A kernel-facts guest test, beside
@@ -933,6 +997,68 @@ layer applies it (`Credentials::umask`); `DirCacheFS` never reads
 wire, `Caller()` takes its umask from the decoded request, never from both
 (`DirCacheFSTest.CreateCarriesItsFlagsModeAndUmask` pins the effect).
 
+*As built (2026-12-21; ruled by Product the same day).*
+
+- **The line after slice d.** libfuse reads the device
+  (`fuse_session_receive_buf`, into its malloc'd `fuse_buf`, which
+  `SessionLoop` frees) and answers INIT and DESTROY; dcfs decodes every
+  other message, keeps the requests' table and the interrupts,
+  dispatches, and writes the replies and `INVAL_INODE` itself.
+- **INIT and DESTROY both stay libfuse's** (not INIT alone, as the step
+  first said), so that libfuse's session state keeps its exact rule with
+  no flag of dcfs's: every DESTROY message runs `destroy`, sets
+  `got_destroy` and clears `got_init`, and replies OK; a later INIT is
+  accepted (`got_init` 0) but `got_destroy` stays set; and
+  `fuse_session_destroy` runs `destroy` only when
+  `got_init && !got_destroy`, that is, when INIT was answered and no
+  DESTROY came (3.18.2 `lib/fuse_lowlevel.c:_do_destroy`, `_do_init`,
+  `fuse_session_destroy`). libfuse's ops table keeps `init` and `destroy`
+  only. `SessionLoop` mirrors the decoder's state: kInitialized once an
+  INIT is answered, kAwaitingInit after a DESTROY, so everything but
+  INIT then gets `EIO`, as libfuse gives it. A characterisation test
+  pins it: DESTROY then `fuse_session_destroy` runs `Destroy` once;
+  INIT answered and no DESTROY, once; no INIT answered, never. Slice e
+  takes INIT and DESTROY together and brings the flag into dcfs.
+- **The INIT reply stays byte-identical.** With its ops table cut to
+  `init` and `destroy`, libfuse no longer turns `READDIRPLUS` and
+  `READDIRPLUS_AUTO` on by default (its `LL_SET_DEFAULT` reads
+  `se->op.readdirplus` and `se->op.readdir`; the lock, flock and splice
+  defaults read ops dcfs never filled). `DirCacheFS::Init` already
+  grants `READDIRPLUS`; it now grants `READDIRPLUS_AUTO` itself, when
+  offered. The INIT goldens of `fuse_wire_differential_test`, made with
+  the cut table, show the reply unchanged.
+- **Interrupts, today and after.** Today (libfuse 3.18.2,
+  `find_interrupted`, `check_interrupt`): an INTERRUPT of the request
+  being served marks it; one of a request read ahead goes on libfuse's
+  list, and the next message libfuse begins either is its target
+  (marked) or answers the list's oldest entry `EAGAIN`, which the kernel
+  queues again at once (`kernel_facts_fuse_interrupt_test.cc` (iv)); one
+  of a request not yet read, or already answered, cannot be read ((iii),
+  (ii)). Each bounce costs one message served, and the drain begins none
+  (it hands libfuse only INTERRUPTs), so the bounce cannot spin without
+  blocking: it is no candidate for F3000's hang. After the switch the
+  table marks the target when the INTERRUPT is read, no `EAGAIN` is
+  written, and an INTERRUPT naming no request in the table is dropped
+  with a WARNING once per run (section 2.6, invariant 5).
+  `SessionLoopDrainTest.AnInterruptOfARequestReadAheadMarksIt` pins it.
+- **Decode refusals** are answered `EIO` (a FORGET or BATCH_FORGET gets
+  no reply, having none to get) with an ERROR once per opcode per run;
+  section 2.2 says which headers are read by their prefix.
+- **CUSE_INIT** is answered `ENOSYS` (libfuse: `EIO`): a fuse mount's
+  kernel never sends it.
+- **The minor floor until slice e.** INIT stays libfuse's, so its rule
+  applies (3.18.2 `lib/fuse_lowlevel.c:_do_init`): a major below 7 is
+  refused `EPROTO`, a major above 7 gets libfuse's version and a second
+  INIT is awaited, and any minor of major 7 is accepted. Then
+  `DirCacheFS::Init` refuses an offer without `POSIX_ACL`, `DONT_MASK` or
+  `HANDLE_KILLPRIV_V2`, the last added at 7.33 (Linux 5.11), so kernels
+  of minors 33 to 40 are served until slice e refuses below 41. The
+  decoder's sizes hold for them: from 7.33 to 7.41 no request struct it
+  reads changed size (`git diff v5.11 v6.12 -- include/uapi/linux/fuse.h`:
+  `fuse_setxattr_in` grew behind `FUSE_SETXATTR_EXT`, which dcfs never
+  grants, and `fuse_init_in`, which libfuse reads).
+- Section 1.12's table gives each libfuse behaviour's disposition.
+
 **e. The read loop, INIT and signals.** `SessionLoop` reads with
 `FuseDevice::ReadMessage` into its own buffers (section 2.3), answers
 INIT with `DirCacheFS::Init`'s `InitReply`, refuses a minor below 41,
@@ -945,13 +1071,25 @@ libfuse's), a refusal test, `SessionLoop` tests for `ENODEV` (OK),
 `ECONNABORTED` (an error), `EAGAIN` (poll again), and a signal pending
 before the first poll (the loop ends: today's window, section 1.11).
 Could break: every count, if the INIT reply differs, which the goldens
-rule out first; the drain's buffers (section 2.3). Also (review of slice b):
-`dcfs/fuse_wire.cc`'s own `ToAttrChanges` drops a SETATTR valid bit it has
-no name for, where libfuse passes bit 12 on and dcfs then counts it as a
-request that sets something (`AttrChanges::unnamed_bits`); once dcfs reads
-the wire itself, "an unknown valid bit sets nothing, or something" is
-decided on purpose, with the forged test of slice b
-(`DirCacheFSTest.OnlyANoChangeSetattrRunsTheChown`) as its oracle.
+rule out first; the drain's buffers (section 2.3). Slice e also takes
+DESTROY from libfuse with INIT, and with it the flag that keeps
+`Destroy` to libfuse's rule (section 5d, as built).
+
+SETATTR's `valid` word, decided in slice d (2026-12-21, Product): a bit
+`AttrChanges` does not name sets `AttrChanges::unnamed_bits`, except
+`FATTR_FH` (the handle) and `FATTR_LOCKOWNER` (dropped, as libfuse drops
+it). That is libfuse's bit 12, which it passes on, and every bit above
+11 (the highest `FATTR_*`, `FATTR_KILL_SUIDGID`:
+`include/uapi/linux/fuse.h`, Linux v7.3-rc7), which libfuse masks off and
+no kernel sends today. So a request naming a change dcfs does not make is
+never one that sets nothing, and runs no `chown(-1, -1)`. It differs from
+libfuse only for bits 13 to 31. Nothing is logged for such a bit (a
+kernel that sends one would send it on every such SETATTR, and dcfs's
+answer is already the safe one).
+`FuseWireDecodeTest.AValidBitNoChangeNamesIsAnUnnamedChange`
+(bits 12 and 20) and the request golden `setattr_kill_sgid` pin it;
+`DirCacheFSTest.OnlyANoChangeSetattrRunsTheChown` stays its oracle
+through the forged harness.
 
 **f. The mount.** `//dcfs:fuse_mount` opens the device and mounts;
 `BuildMountOptions` sorts `dcfs.fuse_opt` into kernel options and flags
