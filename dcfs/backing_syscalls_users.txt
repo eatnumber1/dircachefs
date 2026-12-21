@@ -62,6 +62,7 @@
 //test/qemu:trace_fault_driver_forget_one_more_bin
 //test/qemu:trace_fault_driver_generation_moves_bin
 //test/qemu:trace_fault_driver_recheck_blind_bin
+//test/qemu:trace_fault_driver_unfaulted_bin
 //test/qemu:flight_channel_sender
 //test/qemu:flight_reader
 //test/qemu:flight_recorder

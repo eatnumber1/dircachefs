@@ -1124,7 +1124,7 @@ TEST(CheckCutListTest, TheRunsCutsMustBeExactlyTheListedOnes) {
 }
 
 // A tally with one valid trace of each of `modules` ("Trace", ...).
-TraceTally ValidOf(std::vector<std::string> modules) {
+TraceTally ValidOf(const std::vector<std::string> &modules) {
   TraceTally tally = MakeTally("", "");
   for (const std::string &module : modules) {
     tally.Add(TraceFile{.name = absl::StrCat(module, "/t@2"),
@@ -1151,18 +1151,17 @@ TEST(CheckRunTest, ADaemonsRunNeedsAValidTraceOfEveryKind) {
   EXPECT_EQ(only_dirs.bad_cuts, 3);
   EXPECT_THAT(only_dirs.report,
               HasSubstr("trace_validate: NO VALID TRACE: LifetimeTrace"));
-  EXPECT_EQ(CheckRun(daemon,
-                     ValidOf({"Trace", "RevalTrace", "LifetimeTrace",
-                              "IdentTrace"}),
-                     options, "", "")
-                .bad_cuts,
-            0);
+  EXPECT_EQ(
+      CheckRun(daemon,
+               ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}),
+               options, "", "")
+          .bad_cuts,
+      0);
   TraceSplit harness = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
                                    "\n"
                                    R"(DCFS-TRACE t 2 {"ev":"lookup"})"
                                    "\n");
-  EXPECT_EQ(CheckRun(harness, ValidOf({"Trace"}), options, "", "").bad_cuts,
-            0);
+  EXPECT_EQ(CheckRun(harness, ValidOf({"Trace"}), options, "", "").bad_cuts, 0);
 }
 
 // The run's judgement besides TLC's (what trace_validate_main.cc decides
@@ -1250,13 +1249,12 @@ TEST(SplitTracesTest, NamesAreMadeSafeInjectively) {
 // Two keys whose files would share a name (a file's later segment against a
 // trace of that name) is a problem of the run, never one trace for both.
 TEST(SplitTracesTest, TwoKeysOfOneFileNameAreAProblem) {
-  TraceSplit split =
-      SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7 {"run":2,"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7.2 {"run":2,"ev":"begin"})"
-                  "\n");
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"run":2,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7.2 {"run":2,"ev":"begin"})"
+                                 "\n");
   EXPECT_THAT(split.problems,
               ElementsAre(HasSubstr("share the file name t@7.2")));
 }

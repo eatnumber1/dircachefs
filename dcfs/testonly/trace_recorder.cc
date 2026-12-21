@@ -29,6 +29,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
@@ -2072,14 +2073,18 @@ std::string TraceRecorder::DatabasePath(Context &ctx) {
 
 namespace {
 
-// `text` with every byte but a letter, digit, '.', '_', '-' and those of
-// `also` made '_'.
+// `text` made safe injectively: a letter, digit, '.', '-' or a byte of
+// `also` as it is, '_' and every other byte as '_' and two hex digits.
 std::string Safe(std::string_view text, std::string_view also) {
-  std::string out(text);
-  for (char &c : out) {
-    bool keep = absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
-                c == '.' || c == '_' || c == '-' || absl::StrContains(also, c);
-    if (!keep) c = '_';
+  std::string out;
+  for (char c : text) {
+    auto byte = static_cast<unsigned char>(c);
+    if (absl::ascii_isalnum(byte) || c == '.' || c == '-' ||
+        absl::StrContains(also, c)) {
+      out.push_back(c);
+    } else {
+      absl::StrAppendFormat(&out, "_%02x", byte);
+    }
   }
   return out;
 }
@@ -2132,7 +2137,7 @@ void TraceRecorder::StartDaemonProcess(Context &ctx,
 std::string TraceRecorder::PathOf(Context &ctx, Ino id) {
   absl::StatusOr<sqlite3::Statement *> up = ctx.db.Prepared(
       "SELECT parent, name FROM dentries WHERE inode = ? AND state = "
-      "'present' LIMIT 1");
+      "'present' ORDER BY parent, name LIMIT 1");
   CHECK_OK(up.status());
   std::vector<std::string> names;
   // A present row's parent is a directory whose own row is further up;

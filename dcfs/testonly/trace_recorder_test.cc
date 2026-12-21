@@ -1260,7 +1260,10 @@ class DaemonProcessTest : public TraceRecorderTest {
   // traces.
   std::vector<std::string> Of(std::string_view tag, InodeId id) {
     return LinesWithPrefix(
-        absl::StrCat(tag, " test:", path_, "_cache.db ", id, " "));
+        absl::StrCat(tag, " ",
+                     TraceRecorder::DatabaseTraceName(
+                         "test", absl::StrCat(path_, "_cache.db")),
+                     " ", id, " "));
   }
 };
 

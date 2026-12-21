@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests the guest trace faults need (test/qemu/BUILD.bazel,
 // TRACE_DAEMON_FAULTS), run on a traced daemon with one fault, whose trace
-// validation must reject the trace of the kind it breaks: nodeids looked
-// up and forgotten, a writable open of an immutable file that dcfs must
-// refuse, an entry replied again. The steps pass with or without a fault.
+// validation must reject the trace of the kind it breaks, and on the
+// unfaulted one, whose traces must all be valid: nodeids looked up and
+// forgotten, a writable open of an immutable file that dcfs must refuse, an
+// entry replied again. The steps pass with or without a fault.
 #include <fcntl.h>
 #include <linux/fs.h>
 
@@ -19,8 +20,10 @@
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -30,6 +33,8 @@ using ::absl_testing::IsOk;
 
 // guest/init made the mount point and the directory of the cache database.
 constexpr std::string_view kMnt = "/mnt";
+// The checking daemon's counters (dcfs/testonly/cost_counter.h).
+constexpr std::string_view kCounters = "/tmp/trace_fault_counters";
 
 std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
 
@@ -38,15 +43,20 @@ absl::Status SetFlags(const FileDescriptor &fd, int flags) {
 }
 
 // d, f and g are nodeids 2, 3 and 4 (the root is 1): the order they are
-// made in. The FORGETs come from the dropped caches, the entry replied
-// again from the lookup of f after them.
+// made in. The dropped caches make the kernel FORGET each, and the wait for
+// the daemon to hold no lookup (lookup_nodes 0) puts every FORGET before
+// the lookup of f that follows, whatever the kernel's queue does: the
+// kernel may serve a request before forgets it queued
+// (fs/fuse/dev.c:fuse_dev_do_read, forget_batch, Linux v7.3-rc7).
 TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(CountInto(std::string(kCounters)), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
                        DcfsMount::Start({.source = src,
                                          .mountpoint = std::string(kMnt),
                                          .cache_db = "/cache/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   ASSERT_THAT(Mkdir(Mnt("d")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("d/f"), "f\n"), IsOk());
   {
@@ -61,6 +71,10 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
     ASSERT_THAT(SetFlags(read_write, 0), IsOk());
   }
   ASSERT_THAT(DropCaches(src), IsOk());
+  ASSERT_THAT(
+      RunCommand({"/test/data/testutil", "waitcount", std::string(kCounters),
+                  "lookup_nodes==0", "--", absl::StrCat(daemon)}),
+      IsOk());
   ASSERT_THAT(syscalls::stat(Mnt("d/f")), IsOk());
   EXPECT_THAT(mount->Unmount(), IsOk());
 }

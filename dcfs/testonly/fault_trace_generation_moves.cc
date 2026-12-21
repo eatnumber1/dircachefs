@@ -39,10 +39,12 @@ absl::StatusOr<LookupResult> WrapLookupOrPopulate(Context &ctx, InodeId parent,
       found->id == kRootInode) {
     return found;
   }
-  // A generation is a nonzero uint32 (schema.sql, "fuse_gen").
+  // A known generation (a nonzero uint32, schema.sql's fuse_gen), and
+  // always another than the row's random one: 424242, or 424243 for a row
+  // that had 424242 (the control's pattern matches either).
   absl::StatusOr<sqlite3::Statement *> bump = ctx.db.Prepared(
-      "UPDATE inodes SET fuse_gen = CASE WHEN fuse_gen = 4294967295 THEN 1 "
-      "ELSE fuse_gen + 1 END WHERE id = ?");
+      "UPDATE inodes SET fuse_gen = CASE WHEN fuse_gen = 424242 THEN 424243 "
+      "ELSE 424242 END WHERE id = ?");
   CHECK_OK(bump.status());
   CHECK_OK((*bump)->Bind(1, found->id));
   CHECK_OK((*bump)->ExecuteOnce());

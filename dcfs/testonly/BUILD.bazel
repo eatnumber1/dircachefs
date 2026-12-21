@@ -457,6 +457,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@libfuse//:libfuse",
         "@sqlite//:sqlite3",
     ],

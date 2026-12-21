@@ -6341,32 +6341,32 @@ TRACED_GUEST_SCRIPTS = {
     for script, spec in TRACED_GUEST_SCRIPTS.items()
 ]
 
-# The guests' negative controls: the traced daemon with one fault each
-# (//dcfs's TRACE_DAEMON_WRAPS, a link-time --wrap), running
-# guest/trace_fault_driver_test.cc, whose trace of the kind the fault breaks
-# validation must reject at the faulted event. The driver's own steps pass
-# with or without the fault; its runs (trace_fault_driver_*) only make the
-# initramfs, so they are manual. A trace is named as its file is, the
-# trace's name made safe (e2e:/cache/dcfs.db is e2e__cache_dcfs.db); the
-# driver makes d, f and g as nodeids 2, 3 and 4.
+# The guests' negative controls: guest/trace_fault_driver_test.cc on the
+# traced daemon with one link-time fault each (//dcfs's TRACE_DAEMON_WRAPS),
+# whose trace of the kind it breaks must be rejected at the faulted event;
+# trace_daemon_unfaulted_test, their twin, on the unfaulted daemon, whose
+# traces must all be valid. The driver runs only make initramfses (manual).
+# Trace files are named injectively (e2e:/cache/dcfs.db is
+# e2e_3a_2fcache_2fdcfs.db); d, f, g are nodeids 2, 3, 4, and f is handed
+# out once before the FORGETs.
 TRACE_DAEMON_FAULTS = {
-    # A FORGET taking one lookup more: f's nodeid trace, at its FORGET
-    # (lifetime.tla: the kernel held fewer lookups).
+    # A FORGET taking one lookup more: f's nodeid trace, at its FORGET of
+    # 2 (the faulted count; the kernel held 1: lifetime.tla rejects it).
     "forget_one_more": dict(
-        trace = "life/e2e__cache_dcfs.db@3",
-        event = "\"ev\":\"forget\"",
+        trace = "life/e2e_3a_2fcache_2fdcfs.db@3",
+        event = "\"ev\":\"forget\",\"n\":2,",
     ),
     # The immutable flag hidden from the re-check: g's file trace, at the
     # writable open that went through (reval.tla: it must be refused).
     "recheck_blind": dict(
-        trace = "reval/e2e__cache_dcfs.db@4",
+        trace = "reval/e2e_3a_2fcache_2fdcfs.db@4",
         event = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":0",
     ),
-    # A generation moved by a lookup: f's identity trace, at its second entry
-    # reply (ident.tla's NoBadInode).
+    # A generation moved by a lookup to 424242 (or 424243): f's identity
+    # trace, at the entry reply carrying it (ident.tla's NoBadInode).
     "generation_moves": dict(
-        trace = "ident/e2e__cache_dcfs.db@3",
-        event = "\"ev\":\"reply\",\"via\":\"lookup\"",
+        trace = "ident/e2e_3a_2fcache_2fdcfs.db@3",
+        event = "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"42424[23]\"",
     ),
 }
 
@@ -6375,22 +6375,38 @@ TRACE_DAEMON_FAULTS = {
         name = "trace_fault_driver_" + fault,
         size = "small",
         srcs = ["guest/trace_fault_driver_test.cc"],
-        dcfs = "//dcfs:main_static_traced_fault_" + fault,
+        # testutil: waitcount waits on the daemon's counters file.
+        data = ["//tools:testutil"],
+        dcfs = daemon,
         disks = [("vdb", "ext4", "320M")],
         tags = ["manual"],
         deps = [
+            ":daemon_costs",
             ":guest",
             "//dcfs:backing_syscalls",
             "//dcfs:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:process",
             "@absl//absl/status",
             "@absl//absl/status:status_matchers",
             "@absl//absl/strings",
             "@googletest//:gtest_main",
         ],
     )
-    for fault in TRACE_DAEMON_FAULTS
+    for fault, daemon in [
+        (f, "//dcfs:main_static_traced_fault_" + f)
+        for f in TRACE_DAEMON_FAULTS
+    ] + [("unfaulted", "//dcfs:main_static_traced")]
 ]
+
+tla_trace_test(
+    name = "trace_daemon_unfaulted_test",
+    size = "small",
+    disks = ["vdb:ext4:320M"],
+    initramfs = ":trace_fault_driver_unfaulted.cpio.gz",
+    lock = True,
+    unit = True,
+)
 
 [
     tla_trace_test(

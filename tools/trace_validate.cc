@@ -92,12 +92,17 @@ std::string_view LineAt(std::string_view text, int64_t number) {
   return lines[number - 1];
 }
 
+// A trace's name made safe for a file name, injectively: a letter, digit,
+// '.' or '-' as it is, '_' and every other byte as '_' and two hex digits.
 std::string Safe(std::string_view s) {
-  std::string out(s);
-  for (char &c : out) {
-    bool keep = std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' ||
-                c == '_' || c == '-';
-    if (!keep) c = '_';
+  std::string out;
+  for (char c : s) {
+    auto byte = static_cast<unsigned char>(c);
+    if (std::isalnum(byte) != 0 || c == '.' || c == '-') {
+      out.push_back(c);
+    } else {
+      absl::StrAppendFormat(&out, "_%02x", byte);
+    }
   }
   return out;
 }
@@ -183,8 +188,10 @@ struct KindState {
   // key -> the key of its current segment: the key itself, or (a file's
   // later segments) `<key>.<n>`.
   std::map<std::string, std::string> segment_key;
-  // key -> the run its current segment began in (none: a test's recorder).
-  std::map<std::string, std::optional<int64_t>> run_of;
+  // (key, run) of every begin line of a run seen: a second is a problem.
+  std::set<std::pair<std::string, int64_t>> begun;
+  // A file's name -> the key whose trace it holds.
+  std::map<std::string, std::string> key_of_file;
   std::set<std::string> done;
 };
 
@@ -247,50 +254,58 @@ std::optional<int64_t> RunOf(std::string_view json) {
 
 // Starts the trace of `key` at its begin line: its first segment, or, if
 // it has begun, a new segment `<key>.<n>` (a file's, in a later run:
-// SplitLine).
-void BeginTrace(Kind kind, const Parsed &p, const std::string &key,
-                std::optional<int64_t> run, KindState *state,
-                std::map<std::string, std::string> *files) {
+// SplitLine); whether it did. Two keys whose files would share a name (a
+// file's later segment and a trace of a directory "<id>.<n>"; the names
+// are otherwise injective, Safe) is a problem of the run, and the second
+// starts nothing.
+bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
+                KindState *state, std::map<std::string, std::string> *files,
+                TraceSplit *split) {
   std::string segment = key;
   std::string stem = absl::StrCat(Safe(p.trace), "@", p.dir);
-  if (state->file_of.contains(key)) {
-    int n = ++state->segments[key];
+  int n = state->file_of.contains(key) ? state->segments[key] + 1 : 1;
+  if (n > 1) {
     absl::StrAppend(&segment, ".", n);
     absl::StrAppend(&stem, ".", n);
-    state->done.erase(key);
-  } else {
-    state->segments[key] = 1;
   }
   std::string name = absl::StrCat(stem, ".jsonl");
+  auto [owner, fresh] = state->key_of_file.emplace(name, key);
+  if (!fresh && owner->second != key) {
+    split->problems.push_back(absl::StrCat(SpecOf(kind).prefix, owner->second,
+                                           " and ", SpecOf(kind).prefix, key,
+                                           " share the file name ", stem));
+    return false;
+  }
+  state->segments[key] = n;
+  state->done.erase(key);
   state->file_of[key] = name;
   state->segment_key[key] = segment;
-  state->run_of[key] = run;
   absl::StrAppend(&(*files)[name], p.json, "\n");
   if (kind == Kind::kDirectory) state->db[key] = DbOf(p.json);
+  return true;
 }
 
 // A begin line of a trace that has begun. The recorder begins a trace once
-// per daemon process (its dirs_, files_, lives_ and idents_ only grow), so
-// one within the run that began it is a broken promise, a problem of the
-// run. One of a later run is that process's first look: a file's trace
-// starts again (reval.tla's Init holds at a begin: no shared fd; a crash or
-// a stop reval.tla has no step for came between, and what came before is a
-// prefix of a behavior, checked as one); a directory's or nodeid's goes on
-// (the later process's run lines carry it across). One with no run (a
-// test's one recorder) is dropped.
+// per daemon process (its dirs_, files_, lives_ and idents_ only grow), so a
+// second within any one run is a broken promise, a problem of the run. One
+// of a later run is that process's first look: a file's trace starts again
+// (reval.tla's Init holds at a begin: no shared fd; a crash or a stop
+// reval.tla has no step for came between, and what came before is a prefix
+// of a behavior, checked as one); a directory's or nodeid's goes on (the
+// later process's run lines carry it across). One with no run (a test's one
+// recorder) is dropped.
 void BeginAgain(Kind kind, const Parsed &p, const std::string &key,
                 std::optional<int64_t> run, KindState *state,
                 std::map<std::string, std::string> *files, TraceSplit *split,
                 KindLines *count) {
-  std::optional<int64_t> began = state->run_of[key];
-  if (run.has_value() && run == began) {
+  if (run.has_value() && !state->begun.emplace(key, *run).second) {
     split->problems.push_back(
         absl::StrCat(SpecOf(kind).prefix, key, " begins twice in run ", *run));
     ++count->repeats;
     return;
   }
-  if (kind == Kind::kFile && run.has_value()) {
-    BeginTrace(kind, p, key, run, state, files);
+  if (kind == Kind::kFile && run.has_value() &&
+      BeginTrace(kind, p, key, state, files, split)) {
     ++count->begins;
     ++count->traced;
     return;
@@ -307,8 +322,10 @@ void SplitLine(Kind kind, Parsed p, KindState *state,
                KindLines *count) {
   std::string key = absl::StrCat(p.trace, "@", p.dir);
   bool begin = absl::StrContains(p.json, kBegin);
+  std::optional<int64_t> run = RunOf(p.json);
+  if (run.has_value()) split->daemon = true;
   if (begin && state->file_of.contains(key)) {
-    BeginAgain(kind, p, key, RunOf(p.json), state, files, split, count);
+    BeginAgain(kind, p, key, run, state, files, split, count);
     return;
   }
   if (state->done.contains(key)) {
@@ -316,9 +333,13 @@ void SplitLine(Kind kind, Parsed p, KindState *state,
     return;
   }
   if (begin) {
-    BeginTrace(kind, p, key, RunOf(p.json), state, files);
-    ++count->begins;
-    ++count->traced;
+    if (run.has_value()) state->begun.emplace(key, *run);
+    if (BeginTrace(kind, p, key, state, files, split)) {
+      ++count->begins;
+      ++count->traced;
+    } else {
+      ++count->untraced;
+    }
     return;
   }
   auto file = state->file_of.find(key);
@@ -663,13 +684,11 @@ TraceSplit SplitTraces(std::string_view serial) {
 }
 
 std::string RootFileName(std::string_view root) {
-  std::string name(root);
-  for (char &c : name) {
-    bool keep = std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' ||
-                c == '_' || c == '@' || c == '-';
-    if (!keep) c = '_';
-  }
-  return name;
+  // `<trace>@<dir>`, as BeginTrace names a trace's file: the trace made
+  // safe, the directory as it is.
+  size_t at = root.rfind('@');
+  if (at == std::string_view::npos) return Safe(root);
+  return absl::StrCat(Safe(root.substr(0, at)), root.substr(at));
 }
 
 std::string CutCategory(std::string_view json) {
@@ -1113,7 +1132,7 @@ int64_t TraceTally::ValidOf(std::string_view module) const {
   return found == kinds_.end() ? 0 : found->second.valid;
 }
 
-CutCheck CheckRun(const TraceSplit &split, const TraceTally & /*tally*/,
+CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
                   std::string_view cut_list, std::string_view root_contents) {
   std::string allow_cuts = options.allow_cuts;
@@ -1125,6 +1144,19 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally & /*tally*/,
   for (const std::string &problem : split.problems) {
     absl::StrAppend(&check.report, kName, "PROBLEM: ", problem, "\n");
     ++check.bad_cuts;
+  }
+  // The daemon's recorder writes all four kinds
+  // (dcfs/testonly/main_recorder.cc), and every traced guest suite makes
+  // each (formal/README.md:how-much-of-the-guests-runs-is-checked).
+  if (split.daemon) {
+    for (std::string_view module :
+         {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
+      if (tally.ValidOf(module) == 0) {
+        absl::StrAppend(&check.report, kName, "NO VALID TRACE: ", module,
+                        " (a daemon's run writes every kind)\n");
+        ++check.bad_cuts;
+      }
+    }
   }
   std::vector<CutCheck> more;
   if (!options.cut_list.empty()) {
