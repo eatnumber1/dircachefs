@@ -6260,38 +6260,64 @@ genrule(
     tools = ["scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
 )
 
-# Each run's traces may end only at the cuts listed (steps the model does
-# not have; see dcfs/testonly/trace_recorder.h), and the root directory's
-# trace (e2e.dcfs@1: the cache database is /cache/dcfs.db) must reach the run's final event or one of root_cuts: the
-# first step in that script's root the model cannot follow.
-#
-# The size of each is from the run of 2026-10-31, four tests at a
-# time (docs/plan/notes/f304-sizing-2026-10-31.md): crash 47 s, create 43 s,
-# power 88 s, rename 121 s.
+# Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
+# exactly (tools/trace_validate.h, CheckCutList), and a root trace
+# (e2e.dcfs@1, of /cache/dcfs.db) must reach the run's final event or one of
+# root_cuts. write.sh's and setattr.sh's last daemons record no clean
+# shutdown, and lifecycle.sh uses no /cache/dcfs.db: they name no root.
+# Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
     "crash": dict(
         disks = ["vdb:ext4:320M"],
-        cuts = ["cross-directory-rename", "link", "dir-itself", "failed"],
+        root = "e2e.dcfs@1",
         root_cuts = ["cross-directory-rename"],
         size = "small",
     ),
     "power": dict(
         disks = ["vdb:ext4:320M"],
-        cuts = ["failed"],
+        root = "e2e.dcfs@1",
         root_cuts = [],
         size = "medium",
     ),
     "rename": dict(
         disks = ["vdb:ext4:320M"],
-        cuts = ["cross-directory-rename", "link", "dir-itself"],
+        root = "e2e.dcfs@1",
         root_cuts = ["link"],
         size = "medium",
     ),
     "create": dict(
         disks = ["vdb:ext4:320M"],
-        cuts = ["link", "out-of-band", "dir-itself", "failed"],
+        root = "e2e.dcfs@1",
         root_cuts = ["link"],
         size = "small",
+    ),
+    "write": dict(
+        disks = ["vdb:ext4:320M"],
+        root = "",
+        root_cuts = [],
+        mem = 320,  # write_test's: dd and the page cache
+        asan_mem = 768,
+        size = "small",
+    ),
+    "setattr": dict(
+        disks = ["vdb:ext4:320M"],
+        root = "",
+        root_cuts = [],
+        mem = MEM_BIG_MODULES,
+        size = "small",
+    ),
+    # Manual until the model or the projection has it: in 4 runs of 5
+    # (2026-12-21), a hold a dead mount kept through a clean shutdown is
+    # late-closed at the next start with a release that is not clean, and
+    # LateClose (dcfs/backing.cc) clears the clean-shutdown flag between
+    # RunStarting and Recovered, which Trace.tla's T_Recover does not allow:
+    # the overmount database's directory traces are invalid at "recover".
+    "lifecycle": dict(
+        disks = ["vdb:ext4:128M"],
+        root = "",
+        root_cuts = [],
+        size = "small",
+        tags = ["manual"],
     ),
 }
 
@@ -6299,17 +6325,49 @@ TRACED_GUEST_SCRIPTS = {
     tla_trace_test(
         name = "trace_%s_test" % script,
         size = spec["size"],
-        allow_cuts = spec["cuts"],
+        asan_mem = spec.get("asan_mem"),
+        cut_list = "trace_cuts.txt",
+        cut_list_suite = script,
         disks = spec["disks"],
         expected_skips = spec.get("expected_skips", {}),
         guest_script = "%s.sh" % script,
         initramfs = ":initramfs_traced",
         lock = True,
-        root = "e2e.dcfs@1",
+        mem = spec.get("mem"),
+        root = spec["root"],
         root_cuts = spec["root_cuts"],
+        tags = spec.get("tags", []),
     )
     for script, spec in TRACED_GUEST_SCRIPTS.items()
 ]
+
+# removed_test's C++ body on the traced daemon, for trace_removed_test: its
+# nodeid traces check a real kernel's FORGET counts against lifetime.tla.
+# removed_test_ext4 is the plain run; this one only makes the initramfs.
+qemu_cc_test(
+    name = "removed_test_traced",
+    size = "small",
+    srcs = [],
+    dcfs = "//dcfs:main_static_traced",
+    disks = [("vdb", "ext4", "320M")],
+    tags = ["manual"],
+    deps = [
+        ":removed_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+tla_trace_test(
+    name = "trace_removed_test",
+    size = "small",
+    disks = ["vdb:ext4:320M"],
+    cut_list = "trace_cuts.txt",
+    cut_list_suite = "removed",
+    initramfs = ":removed_test_traced.cpio.gz",
+    lock = True,
+    root = "e2e.dcfs@1",
+    unit = True,
+)
 
 # Step 26.17: the per-test cost lines of an xfstests shard (guest/xfstests.sh:
 # wall time, the daemon's CPU, the disks' I/O) of a dcfs run and of a native run

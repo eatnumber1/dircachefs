@@ -1,0 +1,28 @@
+# The cuts the traced guest runs end their traces at (formal/README.md,
+# "Trace validation"; tools/trace_validate.h, CheckCutList). A cut is a step
+# the model does not have; a run's cuts must be exactly its suite's lines
+# here, so a new cut fails the run, and so does a listed one the run no
+# longer reaches. FORMAT: `<suite> <kind> <category>: <detail> #<n>`, kind
+# `dir` (a directory's trace, formal/Trace.tla) or `file` (formal/
+# RevalTrace.tla), n counting alike cuts of the suite from 1.
+# shrink-only: lines
+
+crash dir cross-directory-rename: a rename across directories #1
+crash dir cross-directory-rename: a rename across directories #2
+crash dir dir-itself: a mutation of the directory itself #1
+crash dir link: a link into the directory #1
+create dir link: a link into the directory #1
+removed dir dir-itself: a mutation of the directory itself #1
+removed dir dir-itself: a mutation of the directory itself #2
+removed dir dir-itself: a mutation of the directory itself #3
+removed dir dir-itself: a mutation of the directory itself #4
+removed dir dir-itself: a mutation of the directory itself #5
+removed dir dir-itself: a mutation of the directory itself #6
+removed dir link: a link into the directory #1
+rename dir cross-directory-rename: a rename across directories #1
+rename dir dir-itself: a mutation of the directory itself #1
+rename dir dir-itself: a mutation of the directory itself #2
+rename dir dir-itself: a mutation of the directory itself #3
+rename dir dir-itself: a mutation of the directory itself #4
+rename dir dir-itself: a mutation of the directory itself #5
+rename dir link: a link into the directory #1
