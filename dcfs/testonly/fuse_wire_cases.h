@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -166,6 +167,18 @@ std::string WithLibfuseMinor(std::string message);
 std::string FormatGoldens(const GoldenSet &goldens);
 // The cases of a golden file's text.
 absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text);
+
+// The index of request type `T` in RequestBody (fuse_wire.h), which names a
+// request type at run time: RequestBody::index() of a decoded request.
+template <typename T, size_t kIndex = 0>
+constexpr size_t RequestIndex() {
+  if constexpr (std::is_same_v<
+                    T, std::variant_alternative_t<kIndex, RequestBody>>) {
+    return kIndex;
+  } else {
+    return RequestIndex<T, kIndex + 1>();
+  }
+}
 
 // A request as the kernel sends it, and what libfuse hands dcfs's op for
 // it, as Describe spells a decoded request.

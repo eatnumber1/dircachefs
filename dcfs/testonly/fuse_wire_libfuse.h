@@ -26,12 +26,6 @@ absl::StatusOr<GoldenSet> LibfuseEncodings();
 // whose INIT was the newest tested kernel's.
 absl::StatusOr<std::vector<DecodeCase>> LibfuseDecodings();
 
-// The ops dcfs fills (MakeFuseOps) and the ops LibfuseDecodings records,
-// by fuse_lowlevel_ops member name: the decode differential covers dcfs's
-// ops only while the two are the same set.
-std::vector<std::string> MakeFuseOpsMembers();
-std::vector<std::string> RecordedOps();
-
 }  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FUSE_WIRE_LIBFUSE_H_

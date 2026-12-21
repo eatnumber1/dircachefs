@@ -974,7 +974,6 @@ cc_library(
     deps = [
         ":files",
         ":fuse_wire_cases",
-        "//dcfs:fuse_ops",
         "//dcfs:libfuse_capabilities",
         "//dcfs:status",
         "@absl//absl/cleanup",
@@ -1016,6 +1015,7 @@ qemu_cc_test(
     deps = [
         ":fuse_wire_cases",
         ":fuse_wire_libfuse",
+        "//dcfs:fuse_wire",
         "//dcfs:fuse_wire_golden",
         "//dcfs:fuse_wire_request_golden",
         "@absl//absl/container:flat_hash_set",

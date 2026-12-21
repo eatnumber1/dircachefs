@@ -12,7 +12,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -30,7 +29,6 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/fuse_ops.h"
 #include "dcfs/libfuse_capabilities.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
@@ -533,7 +531,7 @@ void RecordDestroy(void *userdata) {
   static_cast<Capture *>(userdata)->records.emplace_back("destroy");
 }
 
-// Every op dcfs fills (MakeFuseOps), recording what libfuse decoded.
+// An op for every request dcfs serves, recording what libfuse decoded.
 struct fuse_lowlevel_ops RecordingOps() {
   struct fuse_lowlevel_ops ops = {};
   ops.init = InitAsDirCacheFsDoes;
@@ -575,64 +573,6 @@ struct fuse_lowlevel_ops RecordingOps() {
   ops.lseek = RecordLseek;
   ops.tmpfile = RecordTmpfile;
   return ops;
-}
-
-// The members of `ops` that are set, by name: every member of libfuse
-// 3.18.2's fuse_lowlevel_ops (include/fuse_lowlevel.h).
-std::vector<std::string> FilledOps(const struct fuse_lowlevel_ops &ops) {
-  std::vector<std::string> filled;
-  for (auto [name, set] :
-       std::initializer_list<std::pair<std::string_view, bool>>{
-           {"init", ops.init != nullptr},
-           {"destroy", ops.destroy != nullptr},
-           {"lookup", ops.lookup != nullptr},
-           {"forget", ops.forget != nullptr},
-           {"getattr", ops.getattr != nullptr},
-           {"setattr", ops.setattr != nullptr},
-           {"readlink", ops.readlink != nullptr},
-           {"mknod", ops.mknod != nullptr},
-           {"mkdir", ops.mkdir != nullptr},
-           {"unlink", ops.unlink != nullptr},
-           {"rmdir", ops.rmdir != nullptr},
-           {"symlink", ops.symlink != nullptr},
-           {"rename", ops.rename != nullptr},
-           {"link", ops.link != nullptr},
-           {"open", ops.open != nullptr},
-           {"read", ops.read != nullptr},
-           {"write", ops.write != nullptr},
-           {"flush", ops.flush != nullptr},
-           {"release", ops.release != nullptr},
-           {"fsync", ops.fsync != nullptr},
-           {"opendir", ops.opendir != nullptr},
-           {"readdir", ops.readdir != nullptr},
-           {"releasedir", ops.releasedir != nullptr},
-           {"fsyncdir", ops.fsyncdir != nullptr},
-           {"statfs", ops.statfs != nullptr},
-           {"setxattr", ops.setxattr != nullptr},
-           {"getxattr", ops.getxattr != nullptr},
-           {"listxattr", ops.listxattr != nullptr},
-           {"removexattr", ops.removexattr != nullptr},
-           {"access", ops.access != nullptr},
-           {"create", ops.create != nullptr},
-           {"getlk", ops.getlk != nullptr},
-           {"setlk", ops.setlk != nullptr},
-           {"bmap", ops.bmap != nullptr},
-           {"ioctl", ops.ioctl != nullptr},
-           {"poll", ops.poll != nullptr},
-           {"write_buf", ops.write_buf != nullptr},
-           {"retrieve_reply", ops.retrieve_reply != nullptr},
-           {"forget_multi", ops.forget_multi != nullptr},
-           {"flock", ops.flock != nullptr},
-           {"fallocate", ops.fallocate != nullptr},
-           {"readdirplus", ops.readdirplus != nullptr},
-           {"copy_file_range", ops.copy_file_range != nullptr},
-           {"lseek", ops.lseek != nullptr},
-           {"tmpfile", ops.tmpfile != nullptr},
-           {"statx", ops.statx != nullptr},
-       }) {
-    if (set) filled.emplace_back(name);
-  }
-  return filled;
 }
 
 // chosen: distinct values for every field of a message, header and body,
@@ -932,12 +872,6 @@ absl::StatusOr<GoldenSet> LibfuseEncodings() {
   RETURN_IF_ERROR(AddInits(goldens));
   return goldens;
 }
-
-std::vector<std::string> MakeFuseOpsMembers() {
-  return FilledOps(MakeFuseOps());
-}
-
-std::vector<std::string> RecordedOps() { return FilledOps(RecordingOps()); }
 
 absl::StatusOr<std::vector<DecodeCase>> LibfuseDecodings() {
   std::vector<InitCase> inits = InitCases();

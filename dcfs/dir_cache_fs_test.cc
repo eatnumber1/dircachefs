@@ -93,6 +93,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -157,6 +158,7 @@
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
@@ -21211,9 +21213,9 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
 // --- Transactions per request -------------------------------------------
 //
 // The ratchet russ asked for (2026-12-13: "make sure there's a ratchet that
-// prevents more transactions being added"): every operation dcfs serves
-// (each handler dcfs/fuse_ops.cc:MakeFuseOps sets), in each case that takes
-// a path of its own, begins exactly the transactions and makes exactly the
+// prevents more transactions being added"): every request dcfs serves (a
+// type of fuse_wire's RequestBody), in each case that takes a path of its
+// own, begins exactly the transactions and makes exactly the
 // commits dcfs/transaction_counts.txt gives the case. Its transactions are
 // the outermost sqlite3::Connection::Transaction calls (CostCounter's
 // count), each a BEGIN IMMEDIATE and a COMMIT or ROLLBACK. Its commits are
@@ -21235,11 +21237,11 @@ struct MeasuredCount {
 
 class TransactionRun;
 
-// A case: its line in dcfs/transaction_counts.txt, the handler of
-// fuse_lowlevel_ops it reaches (its offset there), and what it does.
+// A case: its line in dcfs/transaction_counts.txt, the request it measures
+// (its type's index in RequestBody), and what it does.
 struct TransactionCase {
   std::string_view name;
-  size_t handler;
+  size_t request;
   void (*run)(TransactionRun &r);
 };
 
@@ -21373,7 +21375,7 @@ class TransactionRun : public DirCacheFSTest {
 std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
   static const TransactionCase kCases[] = {
       {.name = "init",
-       .handler = offsetof(fuse_lowlevel_ops, init),
+       .request = RequestIndex<InitRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21397,7 +21399,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              fuse_session_destroy(se);
            }},
       {.name = "destroy",
-       .handler = offsetof(fuse_lowlevel_ops, destroy),
+       .request = RequestIndex<DestroyRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21405,7 +21407,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
                  [&] { EXPECT_EQ(r.Send(FUSE_DESTROY, 0, "").error, 0); });
            }},
       {.name = "destroy-reconciles-written",
-       .handler = offsetof(fuse_lowlevel_ops, destroy),
+       .request = RequestIndex<DestroyRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21415,7 +21417,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
                  [&] { EXPECT_EQ(r.Send(FUSE_DESTROY, 0, "").error, 0); });
            }},
       {.name = "lookup-cold",
-       .handler = offsetof(fuse_lowlevel_ops, lookup),
+       .request = RequestIndex<LookupRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21423,7 +21425,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.Looked(kRootInode, "f"); });
            }},
       {.name = "lookup-warm",
-       .handler = offsetof(fuse_lowlevel_ops, lookup),
+       .request = RequestIndex<LookupRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21432,7 +21434,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.Looked(kRootInode, "f"); });
            }},
       {.name = "forget",
-       .handler = offsetof(fuse_lowlevel_ops, forget),
+       .request = RequestIndex<ForgetRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21441,7 +21443,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.Forget(f, 1); });
            }},
       {.name = "forget-reconciles-written",
-       .handler = offsetof(fuse_lowlevel_ops, forget),
+       .request = RequestIndex<ForgetRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21451,7 +21453,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.Forget(f, 1); });
            }},
       {.name = "batch-forget",
-       .handler = offsetof(fuse_lowlevel_ops, forget_multi),
+       .request = RequestIndex<BatchForgetRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21460,7 +21462,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.BatchForget({{f, 1}}); });
            }},
       {.name = "batch-forget-reconciles-written",
-       .handler = offsetof(fuse_lowlevel_ops, forget_multi),
+       .request = RequestIndex<BatchForgetRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21470,7 +21472,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { r.BatchForget({{f, 1}}); });
            }},
       {.name = "getattr",
-       .handler = offsetof(fuse_lowlevel_ops, getattr),
+       .request = RequestIndex<GetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21479,7 +21481,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { EXPECT_EQ(r.Getattr(f).first.error, 0); });
            }},
       {.name = "getattr-open-for-writing",
-       .handler = offsetof(fuse_lowlevel_ops, getattr),
+       .request = RequestIndex<GetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21491,7 +21493,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "setattr-mode",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21500,7 +21502,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { EXPECT_EQ(r.Chmod(f, 0600).error, 0); });
            }},
       {.name = "setattr-size",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -21509,7 +21511,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              r.Measured([&] { EXPECT_EQ(r.Truncate(f).error, 0); });
            }},
       {.name = "setattr-atime",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21521,7 +21523,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              });
            }},
       {.name = "readlink-cold",
-       .handler = offsetof(fuse_lowlevel_ops, readlink),
+       .request = RequestIndex<ReadlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), r.Path("s")),
@@ -21535,7 +21537,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              });
            }},
       {.name = "readlink-cached",
-       .handler = offsetof(fuse_lowlevel_ops, readlink),
+       .request = RequestIndex<ReadlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), r.Path("s")),
@@ -21558,7 +21560,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
 std::span<const TransactionCase> TransactionRun::NameCases() {
   static const TransactionCase kCases[] = {
       {.name = "mknod",
-       .handler = offsetof(fuse_lowlevel_ops, mknod),
+       .request = RequestIndex<MknodRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21568,7 +21570,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "mkdir",
-       .handler = offsetof(fuse_lowlevel_ops, mkdir),
+       .request = RequestIndex<MkdirRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21576,7 +21578,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
                  [&] { EXPECT_EQ(r.Mkdir(kRootInode, "d").first.error, 0); });
            }},
       {.name = "unlink",
-       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .request = RequestIndex<UnlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21585,7 +21587,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              r.Measured([&] { EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0); });
            }},
       {.name = "unlink-open",
-       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .request = RequestIndex<UnlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21597,7 +21599,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "unlink-with-another-link",
-       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .request = RequestIndex<UnlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21609,7 +21611,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              r.Measured([&] { EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0); });
            }},
       {.name = "rmdir",
-       .handler = offsetof(fuse_lowlevel_ops, rmdir),
+       .request = RequestIndex<RmdirRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21622,7 +21624,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "symlink",
-       .handler = offsetof(fuse_lowlevel_ops, symlink),
+       .request = RequestIndex<SymlinkRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21634,7 +21636,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "rename",
-       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .request = RequestIndex<RenameRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21645,7 +21647,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "rename-over-a-file",
-       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .request = RequestIndex<RenameRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21658,7 +21660,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "rename-into-another-directory",
-       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .request = RequestIndex<RenameRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21672,7 +21674,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "rename-exchange",
-       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .request = RequestIndex<RenameRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21688,7 +21690,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "rename-whiteout",
-       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .request = RequestIndex<RenameRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21702,7 +21704,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              });
            }},
       {.name = "link",
-       .handler = offsetof(fuse_lowlevel_ops, link),
+       .request = RequestIndex<LinkRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21712,7 +21714,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
                  [&] { EXPECT_EQ(r.Link(f, kRootInode, "g").error, 0); });
            }},
       {.name = "link-of-an-unnamed-tmpfile",
-       .handler = offsetof(fuse_lowlevel_ops, link),
+       .request = RequestIndex<LinkRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21730,7 +21732,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
 std::span<const TransactionCase> TransactionRun::OpenFileCases() {
   static const TransactionCase kCases[] = {
       {.name = "open-for-reading",
-       .handler = offsetof(fuse_lowlevel_ops, open),
+       .request = RequestIndex<OpenRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21741,7 +21743,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "open-for-writing",
-       .handler = offsetof(fuse_lowlevel_ops, open),
+       .request = RequestIndex<OpenRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21752,7 +21754,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "read",
-       .handler = offsetof(fuse_lowlevel_ops, read),
+       .request = RequestIndex<ReadRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -21764,7 +21766,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "write",
-       .handler = offsetof(fuse_lowlevel_ops, write),
+       .request = RequestIndex<WriteRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21776,7 +21778,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "flush-after-reading",
-       .handler = offsetof(fuse_lowlevel_ops, flush),
+       .request = RequestIndex<FlushRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -21789,7 +21791,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "flush-after-writing",
-       .handler = offsetof(fuse_lowlevel_ops, flush),
+       .request = RequestIndex<FlushRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21802,7 +21804,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "release-after-reading",
-       .handler = offsetof(fuse_lowlevel_ops, release),
+       .request = RequestIndex<ReleaseRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -21814,7 +21816,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
            }},
       {.name = "release-after-writing",
-       .handler = offsetof(fuse_lowlevel_ops, release),
+       .request = RequestIndex<ReleaseRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21826,7 +21828,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
            }},
       {.name = "release-of-an-unlinked-file",
-       .handler = offsetof(fuse_lowlevel_ops, release),
+       .request = RequestIndex<ReleaseRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21838,7 +21840,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
            }},
       {.name = "fsync",
-       .handler = offsetof(fuse_lowlevel_ops, fsync),
+       .request = RequestIndex<FsyncRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21851,7 +21853,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "opendir",
-       .handler = offsetof(fuse_lowlevel_ops, opendir),
+       .request = RequestIndex<OpendirRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21861,7 +21863,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Opendir(d).error, 0); });
            }},
       {.name = "readdir-cold",
-       .handler = offsetof(fuse_lowlevel_ops, readdir),
+       .request = RequestIndex<ReaddirRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21873,7 +21875,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
                  [&] { EXPECT_THAT(r.List(d, /*plus=*/false), IsOk()); });
            }},
       {.name = "readdir-warm",
-       .handler = offsetof(fuse_lowlevel_ops, readdir),
+       .request = RequestIndex<ReaddirRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21886,7 +21888,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
                  [&] { EXPECT_THAT(r.List(d, /*plus=*/false), IsOk()); });
            }},
       {.name = "readdirplus-cold",
-       .handler = offsetof(fuse_lowlevel_ops, readdirplus),
+       .request = RequestIndex<ReaddirplusRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21897,7 +21899,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_THAT(r.List(d, /*plus=*/true), IsOk()); });
            }},
       {.name = "readdirplus-warm",
-       .handler = offsetof(fuse_lowlevel_ops, readdirplus),
+       .request = RequestIndex<ReaddirplusRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21909,7 +21911,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_THAT(r.List(d, /*plus=*/true), IsOk()); });
            }},
       {.name = "releasedir",
-       .handler = offsetof(fuse_lowlevel_ops, releasedir),
+       .request = RequestIndex<ReleasedirRequest>(),
        .run =
            [](TransactionRun &r) {
              ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), r.Path("d"), 0755),
@@ -21920,7 +21922,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Releasedir(d).error, 0); });
            }},
       {.name = "fsyncdir",
-       .handler = offsetof(fuse_lowlevel_ops, fsyncdir),
+       .request = RequestIndex<FsyncdirRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21928,7 +21930,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
              r.Measured([&] { EXPECT_EQ(r.Fsyncdir(kRootInode).error, 0); });
            }},
       {.name = "statfs",
-       .handler = offsetof(fuse_lowlevel_ops, statfs),
+       .request = RequestIndex<StatfsRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -21944,7 +21946,7 @@ std::span<const TransactionCase> TransactionRun::OpenFileCases() {
 std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
   static const TransactionCase kCases[] = {
       {.name = "setxattr",
-       .handler = offsetof(fuse_lowlevel_ops, setxattr),
+       .request = RequestIndex<SetxattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21954,7 +21956,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
                  [&] { EXPECT_EQ(r.Setxattr(f, "user.a", "1").error, 0); });
            }},
       {.name = "getxattr",
-       .handler = offsetof(fuse_lowlevel_ops, getxattr),
+       .request = RequestIndex<GetxattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21964,7 +21966,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              r.Measured([&] { EXPECT_EQ(r.Getxattr(f, "user.a").error, 0); });
            }},
       {.name = "getxattr-unknown",
-       .handler = offsetof(fuse_lowlevel_ops, getxattr),
+       .request = RequestIndex<GetxattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21975,7 +21977,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              r.Measured([&] { EXPECT_EQ(r.Getxattr(f, "user.a").error, 0); });
            }},
       {.name = "listxattr",
-       .handler = offsetof(fuse_lowlevel_ops, listxattr),
+       .request = RequestIndex<ListxattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21985,7 +21987,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              r.Measured([&] { EXPECT_EQ(r.Listxattr(f).error, 0); });
            }},
       {.name = "listxattr-unknown",
-       .handler = offsetof(fuse_lowlevel_ops, listxattr),
+       .request = RequestIndex<ListxattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -21996,7 +21998,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              r.Measured([&] { EXPECT_EQ(r.Listxattr(f).error, 0); });
            }},
       {.name = "removexattr",
-       .handler = offsetof(fuse_lowlevel_ops, removexattr),
+       .request = RequestIndex<RemovexattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22007,7 +22009,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
                  [&] { EXPECT_EQ(r.Removexattr(f, "user.a").error, 0); });
            }},
       {.name = "access",
-       .handler = offsetof(fuse_lowlevel_ops, access),
+       .request = RequestIndex<AccessRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -22020,7 +22022,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              });
            }},
       {.name = "create",
-       .handler = offsetof(fuse_lowlevel_ops, create),
+       .request = RequestIndex<CreateRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -22030,7 +22032,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(c.id, c.fh).error, 0);
            }},
       {.name = "fallocate",
-       .handler = offsetof(fuse_lowlevel_ops, fallocate),
+       .request = RequestIndex<FallocateRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22043,7 +22045,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "copy-file-range",
-       .handler = offsetof(fuse_lowlevel_ops, copy_file_range),
+       .request = RequestIndex<CopyFileRangeRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -22068,7 +22070,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
       // open for writing, so phase 3 records nothing (DirCacheFS::
       // AttrChangePhase3; formal/dcfs_atime.tla, "The capability xattr").
       {.name = "fallocate-capability-absent",
-       .handler = offsetof(fuse_lowlevel_ops, fallocate),
+       .request = RequestIndex<FallocateRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22082,7 +22084,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "copy-file-range-capability-absent",
-       .handler = offsetof(fuse_lowlevel_ops, copy_file_range),
+       .request = RequestIndex<CopyFileRangeRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -22102,7 +22104,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(g, out_fh).error, 0);
            }},
       {.name = "setattr-size-open-for-writing",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -22116,7 +22118,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
            }},
       // A change of times alone has no side-effect xattr.
       {.name = "setattr-atime-open-for-writing",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22133,7 +22135,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
       // A chmod rewrites the access ACL (a change of any value, not only a
       // removal), which phase 3 reads back and records.
       {.name = "setattr-mode-open-for-writing",
-       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .request = RequestIndex<SetattrRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22145,7 +22147,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "lseek",
-       .handler = offsetof(fuse_lowlevel_ops, lseek),
+       .request = RequestIndex<LseekRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"), "data");
@@ -22157,7 +22159,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "ioctl-reading-the-object",
-       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .request = RequestIndex<FuseIoctlRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22166,7 +22168,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              r.Measured([&] { r.Got(f, FS_IOC_GETFLAGS, sizeof(int)); });
            }},
       {.name = "ioctl-setflags",
-       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .request = RequestIndex<FuseIoctlRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22178,7 +22180,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              });
            }},
       {.name = "ioctl-fssetxattr",
-       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .request = RequestIndex<FuseIoctlRequest>(),
        .run =
            [](TransactionRun &r) {
              WriteFile(r.Path("f"));
@@ -22191,7 +22193,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              });
            }},
       {.name = "ioctl-addressing-the-filesystem",
-       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .request = RequestIndex<FuseIoctlRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -22199,7 +22201,7 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
                  [&] { r.Got(kRootInode, FS_IOC_GETFSLABEL, FSLABEL_MAX); });
            }},
       {.name = "tmpfile",
-       .handler = offsetof(fuse_lowlevel_ops, tmpfile),
+       .request = RequestIndex<TmpfileRequest>(),
        .run =
            [](TransactionRun &r) {
              r.Start();
@@ -22275,27 +22277,24 @@ TEST(TransactionCountTest, EachRequestBeginsTheTransactionsItsCaseCounts) {
   }
 }
 
-// Every handler MakeFuseOps sets has a case, so that an operation added to
-// the table without a count fails here. Every member of fuse_lowlevel_ops
-// is a function pointer (libfuse's fuse_lowlevel.h), so a handler is a
-// pointer-sized slot of the struct.
-TEST(TransactionCountTest, EveryHandlerMakeFuseOpsSetsHasACase) {
-  using Handler = void (*)();
-  static_assert(sizeof(fuse_lowlevel_ops) % sizeof(Handler) == 0);
-  fuse_lowlevel_ops ops = MakeFuseOps();
-  std::vector<Handler> slots(sizeof(ops) / sizeof(Handler));
-  std::memcpy(static_cast<void *>(slots.data()), &ops, sizeof(ops));
+// Every request dcfs serves has a case, so that a request type added to
+// fuse_wire's RequestBody without a count fails here: every type but
+// INTERRUPT, which reaches no operation (SessionLoop's interruption points
+// read it), and the opcodes dcfs answers ENOSYS (UnsupportedRequest).
+TEST(TransactionCountTest, EveryRequestDcfsServesHasACase) {
   std::set<size_t> cased;
   for (const TransactionCase &c : TransactionRun::Cases()) {
-    size_t slot = c.handler / sizeof(Handler);
-    EXPECT_NE(slots[slot], nullptr)
-        << c.name << ": a case of a handler MakeFuseOps does not set";
-    cased.insert(slot);
+    cased.insert(c.request);
   }
-  for (size_t slot = 0; slot < slots.size(); ++slot) {
-    EXPECT_TRUE(slots[slot] == nullptr || cased.contains(slot))
-        << "the handler at offset " << slot * sizeof(Handler)
-        << " of fuse_lowlevel_ops has no case in TransactionRun::Cases";
+  for (size_t index = 0; index < std::variant_size_v<RequestBody>; ++index) {
+    if (index == RequestIndex<InterruptRequest>() ||
+        index == RequestIndex<UnsupportedRequest>()) {
+      EXPECT_FALSE(cased.contains(index)) << "request type " << index;
+      continue;
+    }
+    EXPECT_TRUE(cased.contains(index))
+        << "request type " << index << " of RequestBody has no case in "
+        << "TransactionRun::Cases";
   }
 }
 

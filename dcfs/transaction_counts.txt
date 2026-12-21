@@ -1,7 +1,8 @@
 # The SQLite transactions and commits each FUSE request makes, by case:
 # exact counts, which dcfs/dir_cache_fs_test.cc:TransactionCountTest pins
-# (its comment says what each column counts, and every handler
-# dcfs/fuse_ops.cc:MakeFuseOps sets has a case). A count only falls: the
+# (its comment says what each column counts, and every request type of
+# dcfs/fuse_wire.h's RequestBody that dcfs serves has a case). A count only
+# falls: the
 # weakens check takes a commit that raises one or drops a case for a
 # weakened test, which needs a `Weakens:` trailer
 # (tools/weakens_lists.cc:CountFindings; russ, 2026-12-13: "make sure
