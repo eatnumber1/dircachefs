@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -97,6 +98,19 @@ std::vector<typename Table::key_type> SortedKeys(const Table &table) {
   }
   absl::c_sort(keys);
   return keys;
+}
+
+// Steps the lifetime table `table` with `input` and returns its effects.
+// Step refuses an input only while a hold it asked for (OpenHold) is not
+// answered, and DirCacheFS asks for none yet: the table holds only the
+// counts (dir_cache_fs.h, lookups_). A refusal is a broken invariant,
+// logged as NoteRowBack's is, and changes nothing.
+DaemonLifetimes::Effects StepLifetime(DaemonLifetimes &table,
+                                      DaemonLifetimes::Input input) {
+  absl::StatusOr<DaemonLifetimes::Effects> stepped =
+      table.Step(std::move(input));
+  if (!stepped.ok()) LOG(ERROR) << "lifetime table: " << stepped.status();
+  return std::move(stepped).value_or(DaemonLifetimes::Effects{});
 }
 
 // Empties `table` one entry at a time in key order, so that the descriptors
@@ -299,6 +313,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
       opts_(opts),
       started_(ctx.clock->TimeNow()),
       last_sync_(started_),
+      lookups_(MaxHeldFds(opts).first),
       written_(MaxHeldFds(opts).first) {
   ctx_.open_for_write = &open_for_write_;
   ctx_.written = &written_;
@@ -423,7 +438,9 @@ absl::Status DirCacheFS::Destroy() {
   // unmarked_holds_ stays: FinishRun's sync point must keep the dirty row
   // of a hold whose held_inodes row was never written (KeepHolds tried it
   // again), so that the stop is not recorded clean.
-  lookups_.clear();
+  // The kernel holds no nodeid now. No effects: the table holds no written
+  // file or record yet (dir_cache_fs.h, lookups_).
+  StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
   EraseInOrder(pins_);
   placeholders_.clear();
   bad_time_warned_.clear();
@@ -649,7 +666,7 @@ void DirCacheFS::LogBadTimes(InodeId id, const ReplyAttr &reply) {
   // Recorded only once logged: an inode whose warning the daemon's limit held
   // back is named at a later stat.
   if (!MayWarnUncached()) return;
-  if (lookups_.contains(id)) bad_time_warned_.insert(id);
+  if (lookups_.Counted(id).has_value()) bad_time_warned_.insert(id);
   LOG(WARNING) << "inode " << id
                << ": the backing reports a time that is no time (a "
                   "nanosecond field of a second or more): "
@@ -692,13 +709,14 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, const EntryReply &entry) {
   // Each entry's own timeout: kKernelCacheTimeout, but a placeholder's 0
   // (StubEntry).
   RETURN_IF_ERROR(req.ReplyEntry(entry));
-  ++lookups_[static_cast<InodeId>(entry.nodeid)];
+  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{
+                             .id = static_cast<InodeId>(entry.nodeid)});
   NoteLifetime(static_cast<InodeId>(entry.nodeid), LifetimeStep::kLookup);
   return absl::OkStatus();
 }
 
 std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
-  if (!lookups_.contains(id)) return std::nullopt;
+  if (!lookups_.Counted(id).has_value()) return std::nullopt;
   absl::StatusOr<FileDescriptor> fd = OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
   if (!fd.ok()) {
     LOG(WARNING) << "inode " << id << " is about to be removed but cannot "
@@ -759,13 +777,15 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   written_.Take(id);
   // A row that was already gone (invalidated meanwhile) leaves nothing to
   // answer from.
-  if (held.has_value() && row.has_value() && lookups_.contains(id)) {
+  if (held.has_value() && row.has_value() && lookups_.Counted(id).has_value()) {
     removed_.Keep(id, Removed{.row = *row, .fd = *std::move(held)});
   }
 }
 
 bool DirCacheFS::KnownLastLink(InodeId id) {
-  if (lookups_.contains(id) || OpenFdOf(id).has_value()) return false;
+  if (lookups_.Counted(id).has_value() || OpenFdOf(id).has_value()) {
+    return false;
+  }
   absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
   return attr.ok() && attr->valid && attr->st.st_nlink <= 1;
 }
@@ -1031,7 +1051,7 @@ void DirCacheFS::SweepPins() {
 }
 
 void DirCacheFS::SettlePlaceholder(InodeId id) {
-  if (lookups_.contains(id)) return;
+  if (lookups_.Counted(id).has_value()) return;
   placeholders_.erase(id);
 }
 
@@ -2094,24 +2114,29 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
 namespace {
 
 // Takes `n` of the kernel's lookups of `id` off `lookups`; returns whether
-// that was its last one.
-bool DropLookups(absl::flat_hash_map<InodeId, uint64_t> &lookups, InodeId id,
-                 uint64_t n) {
-  auto it = lookups.find(id);
-  if (it == lookups.end() || it->second < n) {
-    // dcfs counted fewer lookups than the kernel holds: some reply that
-    // handed out `id` was not counted. A removed record for it may then
-    // go too early (its last references get ESTALE), never too late.
-    LOG(ERROR) << "FORGET of " << n << " lookups of nodeid " << id
-               << ", but only " << (it == lookups.end() ? 0 : it->second)
-               << " counted";
-    if (it != lookups.end()) lookups.erase(it);
-    return true;
+// that was its last one. Of the table's effects only these two are the
+// counts': its Noted and ForgetWarnings are Forget's and ForgetMulti's own
+// (NoteLifetime, bad_time_warned_) until they run on the table (row F2004,
+// slice 1.3b), and with no written file or record in it (dir_cache_fs.h,
+// lookups_) it gives no DropRecord or Reconcile.
+bool DropLookups(DaemonLifetimes &lookups, InodeId id, uint64_t n) {
+  bool last = false;
+  for (const DaemonLifetimes::Effect &effect : StepLifetime(
+           lookups, DaemonLifetimes::Forgot{.forget = {.id = id, .n = n}})) {
+    if (const auto *undercount =
+            std::get_if<DaemonLifetimes::LogUndercount>(&effect)) {
+      // dcfs counted fewer lookups than the kernel holds: some reply that
+      // handed out `id` was not counted. A removed record for it may then
+      // go too early (its last references get ESTALE), never too late.
+      LOG(ERROR) << "FORGET of " << undercount->n << " lookups of nodeid "
+                 << undercount->id << ", but only " << undercount->counted
+                 << " counted";
+    } else if (std::holds_alternative<DaemonLifetimes::LastLookupGone>(
+                   effect)) {
+      last = true;
+    }
   }
-  it->second -= n;
-  if (it->second > 0) return false;
-  lookups.erase(it);
-  return true;
+  return last;
 }
 
 }  // namespace
@@ -4052,7 +4077,8 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
   SettleReinstated();
   for (const FuseDirEntryPlus &e : entries) {
     if (e.name != "." && e.name != ".." && e.entry.nodeid != 0) {
-      ++lookups_[static_cast<InodeId>(e.entry.nodeid)];
+      StepLifetime(lookups_, DaemonLifetimes::EntryReplied{
+                                 .id = static_cast<InodeId>(e.entry.nodeid)});
       NoteLifetime(static_cast<InodeId>(e.entry.nodeid), LifetimeStep::kLookup);
     }
   }
@@ -4534,7 +4560,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   opened.fh = handle;
 
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
-  ++lookups_[child.id];
+  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});
   // The revalidation model's OpenF (formal/reval.tla), of a new file or of
   // one it joins.
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/joins,
@@ -5037,7 +5063,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   open_files_.emplace(handle, OpenFile{.ino = child.id, .writable = writable});
   opened.fh = handle;
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
-  ++lookups_[child.id];
+  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,
                           absl::OkStatus(), SharedFdOf(child.id));
   // The lifetime model's Tmpfile (formal/lifetime.tla).
@@ -5076,9 +5102,7 @@ SharedFd DirCacheFS::SharedFdOf(InodeId id) const {
 
 Lifetime DirCacheFS::LifetimeOf(InodeId id) const {
   Lifetime kept;
-  if (auto it = lookups_.find(id); it != lookups_.end()) {
-    kept.lookups = it->second;
-  }
+  kept.lookups = lookups_.Counted(id).value_or(0);
   kept.removed = removed_.Contains(id);
   if (written_.Contains(id)) {
     kept.written = written_.Holds(id) ? Lifetime::Written::kHeld
@@ -5096,14 +5120,14 @@ void DirCacheFS::NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg) {
 }
 
 std::optional<uint64_t> DirCacheFS::Lookups(Ino id) const {
-  auto it = lookups_.find(id);
-  if (it == lookups_.end()) return std::nullopt;
-  return it->second;
+  return lookups_.Counted(id);
 }
 
 void DirCacheFS::ForEachLookup(
     absl::FunctionRef<void(Ino, uint64_t)> each) const {
-  for (const auto &[id, count] : lookups_) each(id, count);
+  // In nodeid order (a sorted copy), each count found by its key.
+  const absl::flat_hash_map<Ino, uint64_t> &counts = lookups_.Counts();
+  for (Ino id : SortedKeys(counts)) each(id, counts.find(id)->second);
 }
 
 void DirCacheFS::ForEachWritten(absl::FunctionRef<void(Ino, bool)> each) const {

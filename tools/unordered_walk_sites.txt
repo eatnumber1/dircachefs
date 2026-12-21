@@ -28,10 +28,6 @@ dcfs/backing_test.cc|TEST_F(ctx_.dirty.durable)|unordered_walk|2
 # walks the table to hand each entry to a callback: the callback's callers
 # (the invariant checker's CollectSorted, a fake bookkeeping's copy read
 # only by those same callers, a count) take no order from it
-dcfs/dir_cache_fs.cc|DirCacheFS::ForEachLookup(lookups_)|unordered_walk|1
-# walks the table to hand each entry to a callback: the callback's callers
-# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
-# only by those same callers, a count) take no order from it
 dcfs/dir_cache_fs.cc|DirCacheFS::ForEachOpenFile(open_files_)|unordered_walk|1
 # walks the table to hand each entry to a callback: the callback's callers
 # (the invariant checker's CollectSorted, a fake bookkeeping's copy read

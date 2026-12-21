@@ -19,9 +19,11 @@
 // DirCacheFS::Release's hold, DirCacheFS::NoteRowBack), the removed
 // records (DirCacheFS::RetiredInMemory, DirCacheFS::LinkRemoved,
 // DirCacheFS::SettleReinstated, DirCacheFS::ForgetRecord) and DESTROY's
-// (DirCacheFS::Destroy). DirCacheFS does not use it yet: its own checks
-// are dcfs/lifetime_table_test.cc and the walk against the lifetime model
-// (dcfs/testonly/lifetime_walk.h).
+// (DirCacheFS::Destroy). DirCacheFS counts its lookups through it
+// (DirCacheFS::lookups_); the written files and removed records are still
+// its own written_ and removed_ (row F2004, slices 1.3b and 1.4). The
+// table's own checks are dcfs/lifetime_table_test.cc and the walk against
+// the lifetime model (dcfs/testonly/lifetime_walk.h).
 //
 // `Fd` is the descriptor type: FileDescriptor for the daemon, a token in
 // the checks (a template parameter chosen where the table is made, never a

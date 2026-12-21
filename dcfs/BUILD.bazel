@@ -2082,6 +2082,7 @@ cc_library(
     deps = [
       ":fuse_init_policy",
       ":linux_uapi_fuse",
+      ":lifetime_table",
       ":written_files",
       ":file_handle",
       ":interruption_point",

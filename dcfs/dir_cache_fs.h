@@ -35,6 +35,7 @@
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/lifetime_table.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
@@ -42,6 +43,9 @@
 #include "dcfs/written_files.h"
 
 namespace dcfs {
+
+// The daemon's lifetime table: its descriptors and its removed rows.
+using DaemonLifetimes = LifetimeTable<FileDescriptor, CachedAttr>;
 
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
 // writes through the metadata cache and backing.h against `ctx_`, never
@@ -374,7 +378,7 @@ class DirCacheFS : private Bookkeeping {
                            uint64_t arg);
   // Bookkeeping, over the members below.
   std::optional<uint64_t> Lookups(Ino id) const override;
-  size_t LookupEntries() const override { return lookups_.size(); }
+  size_t LookupEntries() const override { return lookups_.Counts().size(); }
   void ForEachLookup(
       absl::FunctionRef<void(Ino, uint64_t)> each) const override;
   bool IsWritten(Ino id) const override { return written_.Contains(id); }
@@ -1189,8 +1193,12 @@ class DirCacheFS : private Bookkeeping {
   // +1 for each entry reply carrying it (lookup, mknod, mkdir, symlink,
   // link, create, and each readdirplus entry other than "." and "..",
   // which the kernel does not count), -n for each FORGET of n. Rebuilt from
-  // nothing at every start: a new mount's kernel holds no nodeids.
-  absl::flat_hash_map<InodeId, uint64_t> lookups_;
+  // nothing at every start: a new mount's kernel holds no nodeids. Counted
+  // by the lifetime table (dcfs/lifetime_table.h), which holds only these
+  // counts so far: written_ and removed_ below stay the written files and
+  // removed records until they move into it (row F2004, slice 1), so its
+  // Of(id) shows only `lookups`.
+  DaemonLifetimes lookups_;
 
   // Objects removed from the backing filesystem (no link left, no dcfs
   // open) whose nodeid the kernel still holds: a process's removed working
