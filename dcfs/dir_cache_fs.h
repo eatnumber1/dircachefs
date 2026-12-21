@@ -31,6 +31,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
@@ -157,18 +158,19 @@ class DirCacheFS : private Bookkeeping {
   // (LateClose). No timer: a going is noticed at the next wake-up.
   void CheckDeadConnections();
 
-  absl::Status Getattr(FuseRequest &req, fuse_ino_t ino, fuse_file_info *fi);
-  absl::Status Setattr(FuseRequest &req, fuse_ino_t ino, struct stat *attr,
-                       int to_set, fuse_file_info *fi);
+  absl::Status Getattr(FuseRequest &req, InodeId id);
+  // The request's handle (SetattrRequest::fh) is not read: a SETATTR is by
+  // inode.
+  absl::Status Setattr(FuseRequest &req, InodeId id,
+                       const SetattrRequest &request);
 
-  absl::Status Lookup(FuseRequest &req, fuse_ino_t parent_ino,
-                      std::string_view name);
-  // Drop `nlookup` of the kernel's lookups of `ino` (see lookups_). Inode
+  absl::Status Lookup(FuseRequest &req, InodeId parent, std::string_view name);
+  // Drop `nlookup` of the kernel's lookups of `id` (see lookups_). Inode
   // rows persist across restarts (that is what keeps NFS handles valid) and
   // are not touched; only a removed object's in-memory record (removed_)
   // goes with its last lookup.
-  void Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup);
-  void ForgetMulti(FuseRequest &req, std::span<const fuse_forget_data> forgets);
+  void Forget(FuseRequest &req, InodeId id, uint64_t nlookup);
+  void ForgetMulti(FuseRequest &req, std::span<const ForgetOne> forgets);
 
   absl::Status Readlink(FuseRequest &req, fuse_ino_t ino);
   absl::Status Mknod(FuseRequest &req, fuse_ino_t parent, std::string_view name,
@@ -443,7 +445,7 @@ class DirCacheFS : private Bookkeeping {
   // instance its last LOOKUP made; a placeholder's entry timeout is 0.
   // ESTALE, and its pin dropped, if it has no row any more (its dentry
   // stopped being refused).
-  absl::StatusOr<fuse_entry_param> StubEntry(InodeId id);
+  absl::StatusOr<EntryReply> StubEntry(InodeId id);
 
   // The attributes of `stub`, a snapshot's placeholder, as btrfs makes one
   // at each lookup that finds no dentry of it (fs/btrfs/inode.c:
@@ -457,7 +459,7 @@ class DirCacheFS : private Bookkeeping {
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
   // of an NFS handle (FindSubvolume; formal/ident.tla, DotAnswer).
   // ESTALE if no subvolume of its tree id lies below SOURCE.
-  absl::StatusOr<fuse_entry_param> SubvolumeEntry(InodeId id);
+  absl::StatusOr<EntryReply> SubvolumeEntry(InodeId id);
 
   // A statx of `stub`'s root through its pin (pins_), pinning it first if
   // it has none (PinBoundary). A pin is first checked live
@@ -497,7 +499,7 @@ class DirCacheFS : private Bookkeeping {
   // it, counts the lookup it now holds (lookups_). Every reply that hands
   // the kernel a nodeid goes through this (or counts readdirplus entries
   // itself), or lookups_ undercounts.
-  absl::Status ReplyEntry(FuseRequest &req, const fuse_entry_param &entry);
+  absl::Status ReplyEntry(FuseRequest &req, const EntryReply &entry);
 
   // The row-lifetime rule's last step, for an object known to be gone from
   // the backing filesystem (nlink 0, or its directory removed) with no dcfs
@@ -512,20 +514,20 @@ class DirCacheFS : private Bookkeeping {
   // ahead without it, and the object is then gone at once).
   std::optional<FileDescriptor> HoldForRemoval(InodeId id);
 
-  // The fuse_entry_param for `id`: current cached attributes (refreshed
+  // The EntryReply for `id`: current cached attributes (refreshed
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and
   // timeouts from opts_. See RequireAttr() for the NotFound -> ESTALE
   // conversion. `interruption_point`: as for FreshAttr.
   // A mountpoint's entry (Context::mountpoints): an empty directory of
   // dcfs's own, read from its row's identity alone, never the backing.
-  absl::StatusOr<fuse_entry_param> MountpointEntry(InodeId id);
+  absl::StatusOr<EntryReply> MountpointEntry(InodeId id);
 
-  absl::StatusOr<fuse_entry_param> EntryFor(
+  absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
   // EntryFor with `id`'s row already read (`attr`): the same reply, the
   // same getattr events, without the second read.
-  absl::StatusOr<fuse_entry_param> EntryForAttr(
+  absl::StatusOr<EntryReply> EntryForAttr(
       InodeId id, CachedAttr attr,
       std::optional<InterruptionPoint> interruption_point);
 
@@ -545,7 +547,7 @@ class DirCacheFS : private Bookkeeping {
   // times (CachedAttr::times empty) returns the read's error instead, until
   // row F1358 replies the raw times. Fails otherwise only if `id` has no
   // row at all.
-  absl::StatusOr<fuse_entry_param> EntryAfterPhase2(
+  absl::StatusOr<EntryReply> EntryAfterPhase2(
       InodeId id, const struct statx &fetched = {},
       absl::optional_ref<const struct statx> probed = std::nullopt);
 
@@ -702,8 +704,8 @@ class DirCacheFS : private Bookkeeping {
   // Setattr of a removed object, `id`, through the descriptor
   // its record holds, `fd`.
   absl::Status SetattrRemoved(FuseRequest &req, InodeId id,
-                              const FileDescriptor &fd, const struct stat &attr,
-                              int to_set, Credentials &caller);
+                              const FileDescriptor &fd,
+                              const AttrUpdate &update, Credentials &caller);
 
   // See design.md "mmap after close" (held-fd workaround).
   //

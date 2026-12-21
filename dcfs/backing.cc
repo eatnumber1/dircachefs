@@ -1,19 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing.h"
 
-#include <linux/stat.h>
-#include <sys/types.h>
-
-#include <ctime>
-
-#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
-#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
-#include "dcfs/sqlite.h"
-
-// Needed only for the FUSE_SET_ATTR_* constants SetAttr() dispatches on;
-// nothing here otherwise touches libfuse.
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
 #include <fcntl.h>
 #include <linux/btrfs_tree.h>  // BTRFS_EMPTY_SUBVOL_DIR_OBJECTID
 #include <linux/capability.h>  // CAP_FSETID
@@ -21,10 +8,12 @@
 #include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>  // PATH_MAX, XATTR_*
 #include <linux/magic.h>   // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
+#include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/types.h>
 #include <sys/utsname.h>
 
 #include <algorithm>
@@ -34,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <span>
@@ -73,19 +63,22 @@
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 #include "dcfs/kernel_release.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/time_convert.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 namespace {
@@ -3961,8 +3954,8 @@ absl::Status FinishRun(Context &ctx) {
 
 namespace {
 
-// Bits SetAttr's mode-related branches (an explicit FUSE_SET_ATTR_MODE, or
-// a KILL_PRIV clear) share: reopening `opath_fd` as a real
+// Bits SetAttr's mode-related branches (an explicit mode, or a kill_priv
+// clear) share: reopening `opath_fd` as a real
 // fd when the node is a regular file or directory (fchmod rejects O_PATH),
 // else FchmodOPath -- except a symlink, which cannot be chmod'd at all on
 // Linux (no lchmod).
@@ -3999,7 +3992,7 @@ mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
   return S_ISUID | (clears_setgid ? S_ISGID : 0);
 }
 
-// FUSE_SET_ATTR_SIZE: only ever valid for a regular file, same as the
+// A SETATTR's size: only ever valid for a regular file, same as the
 // kernel's own VFS-level check (notify_change() rejects ATTR_SIZE on
 // anything else before a filesystem ever sees it).
 absl::Status ApplySize(const Credentials &caller,
@@ -4017,9 +4010,9 @@ absl::Status ApplySize(const Credentials &caller,
                                   [&] { return BackingFtruncate(fd, size); });
 }
 
-// FUSE_SET_ATTR_ATIME/MTIME(_NOW): the regular/dir-vs-other-types split as
-// ApplyMode, but with no symlink exception -- FutimensOPath is verified
-// safe there.
+// A SETATTR's atime and mtime (and their _now forms): the
+// regular/dir-vs-other-types split as ApplyMode, but with no symlink exception
+// -- FutimensOPath is verified safe there.
 absl::Status ApplyTimes(const Credentials &caller,
                         const FileDescriptor &opath_fd, mode_t type,
                         const struct timespec times[2]) {
@@ -4032,24 +4025,39 @@ absl::Status ApplyTimes(const Credentials &caller,
   return AsCaller(caller, [&] { return FutimensOPath(opath_fd, times); });
 }
 
+// The time a SETATTR carries as seconds and nanoseconds, as a timespec.
+struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
+  struct timespec time = {};
+  time.tv_sec = static_cast<time_t>(seconds);
+  time.tv_nsec = nanoseconds;
+  return time;
+}
+
 }  // namespace
 
-bool SetsNothing(int to_set) { return (to_set & ~FUSE_SET_ATTR_CTIME) == 0; }
+bool SetsNothing(const AttrUpdate &update) {
+  const AttrChanges &set = update.request.changes;
+  return !(set.mode || set.uid || set.gid || set.size || set.atime ||
+           set.mtime || set.atime_now || set.mtime_now || set.kill_suidgid ||
+           set.unnamed_bits || update.kill_priv);
+}
 
-bool RunsAChown(int to_set) {
-  return (to_set & (FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID)) != 0 ||
-         SetsNothing(to_set);
+bool RunsAChown(const AttrUpdate &update) {
+  return update.request.changes.uid || update.request.changes.gid ||
+         SetsNothing(update);
 }
 
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const struct stat &attr, int to_set, bool *changed) {
+                     const AttrUpdate &update, bool *changed) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "SetAttrFd");
-  return SetAttrFd(caller, fd, attr, to_set, changed);
+  return SetAttrFd(caller, fd, update, changed);
 }
 
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const struct stat &attr, int to_set, bool *changed) {
+                       const AttrUpdate &update, bool *changed) {
+  const SetattrRequest &attr = update.request;
+  const AttrChanges &set = attr.changes;
   // Each step below is one backing call that changes the object or fails
   // having changed nothing; a later one's failure comes after a change.
   auto step_changed = [changed] {
@@ -4062,18 +4070,16 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
                    BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_GID));
   mode_t type = stx.stx_mode & S_IFMT;
 
-  if (to_set & FUSE_SET_ATTR_SIZE) {
-    RETURN_IF_ERROR(ApplySize(caller, fd, type, attr.st_size));
+  if (set.size) {
+    RETURN_IF_ERROR(ApplySize(caller, fd, type, static_cast<off_t>(attr.size)));
     step_changed();
   }
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
   // declaration comment).
-  if (RunsAChown(to_set)) {
-    uid_t uid =
-        (to_set & FUSE_SET_ATTR_UID) ? attr.st_uid : static_cast<uid_t>(-1);
-    gid_t gid =
-        (to_set & FUSE_SET_ATTR_GID) ? attr.st_gid : static_cast<gid_t>(-1);
+  if (RunsAChown(update)) {
+    uid_t uid = set.uid ? static_cast<uid_t>(attr.uid) : static_cast<uid_t>(-1);
+    gid_t gid = set.gid ? static_cast<gid_t>(attr.gid) : static_cast<gid_t>(-1);
     // fchownat works on an O_PATH fd via AT_EMPTY_PATH with an empty path.
     RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, [&] {
       return BackingFchownat(fd, "", uid, gid, AT_EMPTY_PATH);
@@ -4087,29 +4093,28 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   // the mode every truncate by such a caller asks this for.
   mode_t mode = stx.stx_mode & 07777;
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
-  if (to_set & FUSE_SET_ATTR_MODE) {
-    RETURN_IF_ERROR(ApplyMode(fd, type, attr.st_mode));
+  if (set.mode) {
+    RETURN_IF_ERROR(ApplyMode(fd, type, static_cast<mode_t>(attr.mode)));
     step_changed();
-  } else if ((to_set & FUSE_SET_ATTR_KILL_PRIV) != 0 && cleared != 0) {
+  } else if (update.kill_priv && cleared != 0) {
     RETURN_IF_ERROR(ApplyMode(fd, type, mode & ~cleared));
     step_changed();
   }
 
-  if (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |
-                FUSE_SET_ATTR_ATIME_NOW | FUSE_SET_ATTR_MTIME_NOW)) {
+  if (set.atime || set.mtime || set.atime_now || set.mtime_now) {
     struct timespec times[2] = {
         {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
         {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
     };
-    if (to_set & FUSE_SET_ATTR_ATIME_NOW) {
+    if (set.atime_now) {
       times[0].tv_nsec = UTIME_NOW;
-    } else if (to_set & FUSE_SET_ATTR_ATIME) {
-      times[0] = attr.st_atim;
+    } else if (set.atime) {
+      times[0] = TimespecOf(attr.atime, attr.atimensec);
     }
-    if (to_set & FUSE_SET_ATTR_MTIME_NOW) {
+    if (set.mtime_now) {
       times[1].tv_nsec = UTIME_NOW;
-    } else if (to_set & FUSE_SET_ATTR_MTIME) {
-      times[1] = attr.st_mtim;
+    } else if (set.mtime) {
+      times[1] = TimespecOf(attr.mtime, attr.mtimensec);
     }
     RETURN_IF_ERROR(ApplyTimes(caller, fd, type, times));
   }

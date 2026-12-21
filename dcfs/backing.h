@@ -27,6 +27,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -62,6 +63,16 @@
 // from GetDeviceId (dcfs requires a kernel with FS_IOC_GETFSUUID and runs
 // as root; see the project's root/kernel design decision).
 namespace dcfs {
+
+// What a SETATTR changes: the request's fields and the bits it selects
+// (SetattrRequest::changes), and dcfs's own "remove privileges" marker,
+// which no kernel bit stands for: the clearing of the setuid and setgid
+// bits (and of what a write by the caller would clear) that a write's
+// removal or a truncate by a caller without CAP_FSETID asks for.
+struct AttrUpdate {
+  SetattrRequest request;
+  bool kill_priv = false;
+};
 
 // What RecordNewChild learns about (and records for) a freshly created
 // child: its nodeid, the fuse_gen of the row it now has (0 if it already
@@ -899,8 +910,7 @@ absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);
 // O_PATH descriptor on an unlinked file, or an open of a removed working
 // directory, which the kernel sends as OPEN or OPENDIR of the nodeid).
 absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
-                       const struct stat &attr, int to_set,
-                       bool *changed = nullptr);
+                       const AttrUpdate &update, bool *changed = nullptr);
 absl::Status SetXattrFd(const Credentials &caller, const FileDescriptor &fd,
                         std::string_view name, std::string_view value,
                         int flags);
@@ -1004,7 +1014,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
 // the next start recovers.
 absl::Status FinishRun(Context &ctx);
 
-// Applies `attr`'s `to_set` fields (the FUSE_SET_ATTR_* bitmask from a
+// Applies the fields `update` selects (SetattrRequest::changes, from a
 // setattr request) to `id` on the backing filesystem, via an O_PATH fd
 // from OpenNode (so `id`'s identity is verified first, as everywhere
 // else here). Does not touch the cache -- the caller runs this between
@@ -1015,31 +1025,31 @@ absl::Status FinishRun(Context &ctx);
 // Applied in the order size, owner (uid/gid), mode, times: a failing
 // truncate must not leave mode/owner already changed, and chown (which on
 // some filesystems silently clears the setuid/setgid bits) is done before
-// mode so an explicit FUSE_SET_ATTR_MODE always wins. Returns the first
+// mode so an explicit mode always wins. Returns the first
 // failing status (with its errno payload intact); anything already
 // applied before that point stays applied on the backing filesystem -- the
 // cache is left "unknown" by the caller's phase 1 regardless, so the next
 // access re-reads the true (possibly partial) result rather than ever
 // reporting stale data.
 //
-// FUSE_SET_ATTR_CTIME's value is ignored: ctime cannot be set directly.
-// A request with nothing else to set (`to_set` 0 or CTIME alone) is a
+// The ctime's value is ignored: ctime cannot be set directly.
+// A request with nothing else to set (no change, or the ctime alone) is a
 // chown(path, -1, -1): on Linux that changes no owner but still updates
 // ctime (and, like any chown, may clear setuid/setgid or drop
 // security.capability), and the kernel forwards it as an otherwise empty
 // SETATTR (fuse_do_setattr sends FATTR_CTIME only with writeback caching,
 // which dcfs does not use). It is applied as that same fchownat(-1, -1),
 // as the caller, so dcfs and the backing filesystem agree.
-// FUSE_SET_ATTR_MODE
+// A mode change
 // dispatches on the node's current type: regular files and directories
 // are chmod'd through a reopened non-O_PATH fd (fchmod rejects O_PATH);
 // FIFOs, sockets and devices go through FchmodOPath (reopening one of
 // those for a real fd could block or have a side effect); a symlink's
 // mode cannot be changed at all on Linux (there is no lchmod) and this
-// fails with EOPNOTSUPP. FUSE_SET_ATTR_KILL_PRIV without FUSE_SET_ATTR_MODE
+// fails with EOPNOTSUPP. `kill_priv` without a mode change
 // clears from the node's mode, as root, what a write by `caller`, taken to
 // lack CAP_FSETID, clears, and makes no chmod where that is nothing;
-// FUSE_SET_ATTR_KILL_SUID is not acted on here (docs/design.md, "Caller
+// kill_suidgid is not acted on here (docs/design.md, "Caller
 // credentials", "Setuid and setgid on writes").
 // Owner and times use the same regular/dir-vs-other-types split as mode,
 // except that both are unremarkable on a symlink (unlike mode); size is
@@ -1058,16 +1068,15 @@ absl::Status FinishRun(Context &ctx);
 // later step's, after the backing changed (DirCacheFS::Setattr drops the
 // kernel's attributes then: formal/kcache.tla's setattr_error).
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const struct stat &attr, int to_set,
-                     bool *changed = nullptr);
+                     const AttrUpdate &update, bool *changed = nullptr);
 
-// Whether a SETATTR's `to_set` asks for nothing but (perhaps) the ctime,
-// which cannot be set: what a chown(path, -1, -1) sends.
-bool SetsNothing(int to_set);
+// Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot
+// be set: what a chown(path, -1, -1) sends.
+bool SetsNothing(const AttrUpdate &update);
 
-// Whether SetAttr runs a chown for a SETATTR's `to_set`: one of the owner or
-// the group, or the chown(path, -1, -1) of one that sets nothing.
-bool RunsAChown(int to_set);
+// Whether SetAttr runs a chown for a SETATTR: one of the owner or the group,
+// or the chown(path, -1, -1) of one that sets nothing.
+bool RunsAChown(const AttrUpdate &update);
 
 // The events queued on inotify descriptor `fd` (non-blocking), read into
 // `buf`: the bytes read, EAGAIN when there are none (inotify(7)). For the

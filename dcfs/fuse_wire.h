@@ -312,7 +312,8 @@ struct GetattrRequest {
   std::optional<uint64_t> fh;
 };
 // The attributes a SETATTR changes: the kernel's FATTR_* bits that libfuse
-// passes on (lib/fuse_lowlevel.c:_do_setattr, libfuse 3.18.2). FATTR_FH is
+// passes on (lib/fuse_lowlevel.c:_do_setattr, libfuse 3.18.2), and one flag
+// for the bits it passes on that name none of them. FATTR_FH is
 // SetattrRequest::fh, and FATTR_LOCKOWNER is dropped, as libfuse drops it.
 struct AttrChanges {
   bool mode = false;
@@ -325,6 +326,11 @@ struct AttrChanges {
   bool mtime_now = false;
   bool ctime = false;
   bool kill_suidgid = false;
+  // A valid bit set that none of the above names, which libfuse passes on
+  // too (FUSE_SET_ATTR_KILL_SGID, bit 12; the kernel sends no such bit). It
+  // changes nothing dcfs makes, yet the request is not one that sets nothing:
+  // no chown(-1, -1) runs for it (dcfs::SetsNothing).
+  bool unnamed_bits = false;
 };
 struct SetattrRequest {
   AttrChanges changes;

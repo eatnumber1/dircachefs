@@ -22,6 +22,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
 #include "fuse_lowlevel.h"
@@ -35,11 +36,11 @@ struct FuseDirEntry {
   off_t off;
 };
 
-// A directory entry (with a full fuse_entry_param, as used by readdirplus)
-// to hand to FuseRequest::ReplyDirsPlus.
+// A directory entry (with a full entry, as used by readdirplus) to hand to
+// FuseRequest::ReplyDirsPlus.
 struct FuseDirEntryPlus {
   std::string name;
-  fuse_entry_param entry;
+  EntryReply entry;
   off_t off;
 };
 
@@ -124,10 +125,8 @@ class FuseRequest {
   // Does not consume the request; must be called before a Reply*.
   absl::Status ReadCallerMemory(uint64_t address, std::span<char> out) const;
 
-  // Fills in a fuse_entry_param from `attr` and replies with it.
-  absl::Status ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
-                          const struct stat &attr, absl::Duration attr_timeout,
-                          absl::Duration entry_timeout);
+  // Replies with `entry`.
+  absl::Status ReplyEntry(const EntryReply &entry);
 
   // A negative lookup reply (ino 0): lets the kernel cache the fact that
   // the looked-up name does not exist for `entry_timeout`.
@@ -138,8 +137,7 @@ class FuseRequest {
   absl::Status ReplyReadlink(std::string_view target);
 
   absl::Status ReplyOpen(const fuse_file_info &fi);
-  absl::Status ReplyCreate(const fuse_entry_param &entry,
-                           const fuse_file_info &fi);
+  absl::Status ReplyCreate(const EntryReply &entry, const fuse_file_info &fi);
   absl::Status ReplyWrite(size_t count);
   // An lseek's resulting offset.
   absl::Status ReplyLseek(off_t offset);

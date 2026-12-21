@@ -136,6 +136,7 @@
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/kernel_cache.h"
@@ -18002,14 +18003,19 @@ class FuseRequestLiveTest : public DirCacheFSTest {
     ops_.forget = [](fuse_req_t req, fuse_ino_t ino, uint64_t nlookup) {
       FuseRequest fr(req);
       fr.ReplyNone();
-      Live().fs->Forget(fr, ino, nlookup);
+      Live().fs->Forget(fr, static_cast<InodeId>(ino), nlookup);
     };
     ops_.forget_multi = [](fuse_req_t req, size_t count,
                            fuse_forget_data *forgets) {
       FuseRequest fr(req);
       fr.ReplyNone();
-      Live().fs->ForgetMulti(fr,
-                             std::span<const fuse_forget_data>(forgets, count));
+      std::vector<ForgetOne> batch;
+      batch.reserve(count);
+      for (size_t i = 0; i < count; ++i) {
+        batch.push_back(
+            {.nodeid = forgets[i].ino, .nlookup = forgets[i].nlookup});
+      }
+      Live().fs->ForgetMulti(fr, batch);
     };
     Live().fs = fs_.get();
     struct fuse_session *se = NewSession(fs_.get(), {});

@@ -56,18 +56,6 @@ absl::Status ReplyOutcomeToStatus(int error_number, std::string_view message) {
   return ErrnoToStatus(error_number, message);
 }
 
-// `param` as an entry. Its timeouts are doubles of seconds, which dcfs
-// fills only with zero and infinity (absl::ToDoubleSeconds of
-// kKernelCacheTimeout or a writer's zero), which absl::Seconds turns back
-// exactly.
-EntryReply ToEntryReply(const fuse_entry_param &param) {
-  return {.nodeid = param.ino,
-          .generation = param.generation,
-          .attr = param.attr,
-          .entry_timeout = absl::Seconds(param.entry_timeout),
-          .attr_timeout = absl::Seconds(param.attr_timeout)};
-}
-
 }  // namespace
 
 size_t AppendDirEntries(char *buf, size_t bufsize,
@@ -86,7 +74,7 @@ size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
                             std::span<const FuseDirEntryPlus> entries) {
   DirentWriter writer(std::span<char>(buf, bufsize));
   for (const FuseDirEntryPlus &entry : entries) {
-    if (!writer.AddPlus(entry.name, ToEntryReply(entry.entry),
+    if (!writer.AddPlus(entry.name, entry.entry,
                         static_cast<uint64_t>(entry.off))) {
       break;
     }
@@ -121,16 +109,8 @@ absl::Status FuseRequest::SendBody(std::span<const char> body,
   return st;
 }
 
-absl::Status FuseRequest::ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
-                                     const struct stat &attr,
-                                     absl::Duration attr_timeout,
-                                     absl::Duration entry_timeout) {
-  return SendBody(EncodeEntry({.nodeid = nodeid,
-                               .generation = generation,
-                               .attr = attr,
-                               .entry_timeout = entry_timeout,
-                               .attr_timeout = attr_timeout}),
-                  "fuse_reply_buf (entry)");
+absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
+  return SendBody(EncodeEntry(entry), "fuse_reply_buf (entry)");
 }
 
 absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
@@ -179,12 +159,11 @@ absl::Status FuseRequest::ReplyOpen(const fuse_file_info &fi) {
   return SendBody(EncodeOpen(open), "fuse_reply_buf (open)");
 }
 
-absl::Status FuseRequest::ReplyCreate(const fuse_entry_param &entry,
+absl::Status FuseRequest::ReplyCreate(const EntryReply &entry,
                                       const fuse_file_info &fi) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   ASSIGN_OR_RETURN(OpenReply open, ToOpenReply(fi));
-  return SendBody(EncodeCreate(ToEntryReply(entry), open),
-                  "fuse_reply_buf (create)");
+  return SendBody(EncodeCreate(entry, open), "fuse_reply_buf (create)");
 }
 
 absl::Status FuseRequest::ReplyWrite(size_t count) {

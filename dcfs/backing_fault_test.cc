@@ -583,7 +583,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
   GetFaultState().capget_errno = EACCES;
   absl::Status chowned = SetAttrFd(
       Credentials{.uid = kNonRoot, .gid = kNonRoot, .groups = {}}, file_fd_,
-      /*attr=*/{}, /*to_set=*/0);
+      /*update=*/{});
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
 }
@@ -599,7 +599,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
                                                .gid = kNonRoot,
                                                .groups = {},
                                                .cap_fsetid_wrt_inode = true},
-                                   file_fd_, /*attr=*/{}, /*to_set=*/0);
+                                   file_fd_, /*update=*/{});
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
 }
@@ -630,7 +630,7 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   GetFaultState().capget_errno = EACCES;
   absl::Status chowned =
       SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
-                /*attr=*/{}, /*to_set=*/0);
+                /*update=*/{});
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
@@ -649,7 +649,7 @@ TEST_F(BackingFaultTest, ARootChownRaisesCapFsetidFromTheSetsReadBefore) {
   FaultState &st = GetFaultState();
   st.capget_calls = 0;
   EXPECT_THAT(SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
-                        /*attr=*/{}, /*to_set=*/0),
+                        /*update=*/{}),
               IsOk());
   EXPECT_EQ(st.capget_calls, 1);
   ASSERT_EQ(st.capset_effective.size(), 2u);
@@ -780,7 +780,7 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
     // The lowering's capset.
     GetFaultState().capset_calls_before_errno = 1;
     SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
-              /*attr=*/{}, /*to_set=*/0)
+              /*update=*/{})
         .IgnoreError();
   });
 }
@@ -820,8 +820,7 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
     st.capset_effective.clear();
     st.capget_calls = 0;
     EXPECT_THAT(fallocate ? FallocateFd(caller, file_fd_, 0, 0, 1)
-                          : SetAttrFd(caller, file_fd_, /*attr=*/{},
-                                      /*to_set=*/0),
+                          : SetAttrFd(caller, file_fd_, /*update=*/{}),
                 IsOk());
     EXPECT_EQ(st.capget_calls, 1);
     ASSERT_EQ(st.capset_effective.size(), 2u);
@@ -843,7 +842,7 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
   Credentials caller{
       .uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}};
   caller.capabilities.Add(CAP_SYS_RESOURCE);
-  EXPECT_THAT(SetAttrFd(caller, file_fd_, /*attr=*/{}, /*to_set=*/0), IsOk());
+  EXPECT_THAT(SetAttrFd(caller, file_fd_, /*update=*/{}), IsOk());
   const std::vector<CapabilitySet> &sets = GetFaultState().capset_effective;
   ASSERT_EQ(sets.size(), 2u);
   EXPECT_TRUE(sets[0].Has(CAP_SYS_RESOURCE));
@@ -936,7 +935,7 @@ TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackExit) {
     st.capset_calls_before_errno = 1;
     SetAttrFd(
         Credentials{.uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}},
-        file_fd_, /*attr=*/{}, /*to_set=*/0)
+        file_fd_, /*update=*/{})
         .IgnoreError();
   });
 }

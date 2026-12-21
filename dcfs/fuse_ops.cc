@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -19,6 +20,8 @@
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "fuse_lowlevel.h"
 
@@ -42,6 +45,52 @@ DirCacheFS &GetFS(fuse_req_t req) {
 }
 
 Ino ToIno(fuse_ino_t ino) { return static_cast<Ino>(ino); }
+
+// libfuse's node id as DirCacheFS's own (the same number).
+InodeId ToInodeId(fuse_ino_t ino) { return static_cast<InodeId>(ino); }
+
+// The bits of libfuse's `to_set` that AttrChanges names one by one. libfuse
+// passes on others too (FUSE_SET_ATTR_KILL_SGID, lib/fuse_lowlevel.c:
+// _do_setattr, libfuse 3.18.2): AttrChanges::unnamed_bits.
+constexpr int kNamedSetAttrBits =
+    FUSE_SET_ATTR_MODE | FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID |
+    FUSE_SET_ATTR_SIZE | FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |
+    FUSE_SET_ATTR_ATIME_NOW | FUSE_SET_ATTR_MTIME_NOW | FUSE_SET_ATTR_CTIME |
+    FUSE_SET_ATTR_KILL_SUID;
+
+// The changes libfuse's `to_set` (the bits of FATTR_* it passes on) names.
+AttrChanges ToAttrChanges(int to_set) {
+  return {.mode = (to_set & FUSE_SET_ATTR_MODE) != 0,
+          .uid = (to_set & FUSE_SET_ATTR_UID) != 0,
+          .gid = (to_set & FUSE_SET_ATTR_GID) != 0,
+          .size = (to_set & FUSE_SET_ATTR_SIZE) != 0,
+          .atime = (to_set & FUSE_SET_ATTR_ATIME) != 0,
+          .mtime = (to_set & FUSE_SET_ATTR_MTIME) != 0,
+          .atime_now = (to_set & FUSE_SET_ATTR_ATIME_NOW) != 0,
+          .mtime_now = (to_set & FUSE_SET_ATTR_MTIME_NOW) != 0,
+          .ctime = (to_set & FUSE_SET_ATTR_CTIME) != 0,
+          .kill_suidgid = (to_set & FUSE_SET_ATTR_KILL_SUID) != 0,
+          .unnamed_bits = (to_set & ~kNamedSetAttrBits) != 0};
+}
+
+// libfuse's SETATTR (`attr` and `to_set`, and `fi` for FATTR_FH) as a request.
+SetattrRequest ToSetattrRequest(const struct stat &attr, int to_set,
+                                const fuse_file_info *fi) {
+  SetattrRequest request{
+      .changes = ToAttrChanges(to_set),
+      .mode = attr.st_mode,
+      .uid = attr.st_uid,
+      .gid = attr.st_gid,
+      .size = static_cast<uint64_t>(attr.st_size),
+      .atime = static_cast<uint64_t>(attr.st_atim.tv_sec),
+      .atimensec = static_cast<uint32_t>(attr.st_atim.tv_nsec),
+      .mtime = static_cast<uint64_t>(attr.st_mtim.tv_sec),
+      .mtimensec = static_cast<uint32_t>(attr.st_mtim.tv_nsec),
+      .ctime = static_cast<uint64_t>(attr.st_ctim.tv_sec),
+      .ctimensec = static_cast<uint32_t>(attr.st_ctim.tv_nsec)};
+  if (fi != nullptr) request.fh = fi->fh;
+  return request;
+}
 
 // The request's log lines after its handler ran, before the reply (the
 // failure line, if any, is FuseRequest::ReplyFailureAndLogIfNotOk's).
@@ -137,7 +186,7 @@ void Destroy(void *userdata) {
 void Lookup(fuse_req_t req, fuse_ino_t parent, const char *name) {
   Serve(req, {.op = Op::kLookup, .ino = ToIno(parent), .name = name},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Lookup(fr, parent, name);
+          return fs.Lookup(fr, ToInodeId(parent), name);
         });
 }
 
@@ -151,7 +200,7 @@ void Forget(fuse_req_t req, fuse_ino_t ino, uint64_t nlookup) {
       .op = Op::kForget, .ino = ToIno(ino), .unique = ctx.request_unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   ctx.events->CheckForgetting(ctx, fs.bookkeeping(), ino, nlookup);
-  fs.Forget(fr, ino, nlookup);
+  fs.Forget(fr, ToInodeId(ino), nlookup);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
   fs.FinishSyncPoint();
 }
@@ -169,15 +218,21 @@ void ForgetMulti(fuse_req_t req, size_t count, fuse_forget_data *forgets) {
     ctx.events->CheckForgetting(ctx, fs.bookkeeping(), forgets[i].ino,
                                 forgets[i].nlookup);
   }
-  fs.ForgetMulti(fr, std::span<const fuse_forget_data>(forgets, count));
+  std::vector<ForgetOne> batch;
+  batch.reserve(count);
+  for (const fuse_forget_data &forget : std::span(forgets, count)) {
+    batch.push_back({.nodeid = forget.ino, .nlookup = forget.nlookup});
+  }
+  fs.ForgetMulti(fr, batch);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
   fs.FinishSyncPoint();
 }
 
-void Getattr(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
-  Serve(
-      req, {.op = Op::kGetattr, .ino = ToIno(ino)},
-      [&](DirCacheFS &fs, FuseRequest &fr) { return fs.Getattr(fr, ino, fi); });
+void Getattr(fuse_req_t req, fuse_ino_t ino, fuse_file_info * /*fi*/) {
+  Serve(req, {.op = Op::kGetattr, .ino = ToIno(ino)},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Getattr(fr, ToInodeId(ino));
+        });
 }
 
 void Setattr(fuse_req_t req, fuse_ino_t ino, struct stat *attr, int to_set,
@@ -187,7 +242,8 @@ void Setattr(fuse_req_t req, fuse_ino_t ino, struct stat *attr, int to_set,
          .ino = ToIno(ino),
          .flags = static_cast<unsigned int>(to_set)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Setattr(fr, ino, attr, to_set, fi);
+          return fs.Setattr(fr, ToInodeId(ino),
+                            ToSetattrRequest(*attr, to_set, fi));
         });
 }
 

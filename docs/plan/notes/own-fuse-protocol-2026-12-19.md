@@ -286,7 +286,11 @@ The details:
   `struct stat`, moves `fh` out under `FATTR_FH`, and masks `valid` to the
   `FATTR_*` bits it passes on (`MODE`, `UID`, `GID`, `SIZE`, `ATIME`,
   `MTIME`, `ATIME_NOW`, `MTIME_NOW`, `CTIME`, `KILL_SUIDGID` as its
-  `FUSE_SET_ATTR_KILL_SUID`), dropping `FATTR_LOCKOWNER`. dcfs ORs in
+  `FUSE_SET_ATTR_KILL_SUID`, and also bit 12, its `FUSE_SET_ATTR_KILL_SGID`,
+  which the kernel never sends), dropping `FATTR_LOCKOWNER`; a request
+  whose word holds a bit dcfs makes no change for (that one) still "sets
+  something", so it runs no chown(-1, -1)
+  (`AttrChanges::unnamed_bits`, `dcfs/fuse_ops.cc:ToAttrChanges`). dcfs ORs in
   `FUSE_SET_ATTR_KILL_PRIV` (bit 14), a libfuse constant that is no kernel
   bit, as an in-process marker (`dcfs/dir_cache_fs.cc:DirCacheFS::Setattr`).
 - **WRITE** (`_do_write`): `fi.flags` is `fuse_write_in.flags` (the
@@ -935,7 +939,13 @@ libfuse's), a refusal test, `SessionLoop` tests for `ENODEV` (OK),
 `ECONNABORTED` (an error), `EAGAIN` (poll again), and a signal pending
 before the first poll (the loop ends: today's window, section 1.11).
 Could break: every count, if the INIT reply differs, which the goldens
-rule out first; the drain's buffers (section 2.3).
+rule out first; the drain's buffers (section 2.3). Also (review of slice b):
+`dcfs/fuse_wire.cc`'s own `ToAttrChanges` drops a SETATTR valid bit it has
+no name for, where libfuse passes bit 12 on and dcfs then counts it as a
+request that sets something (`AttrChanges::unnamed_bits`); once dcfs reads
+the wire itself, "an unknown valid bit sets nothing, or something" is
+decided on purpose, with the forged test of slice b
+(`DirCacheFSTest.OnlyANoChangeSetattrRunsTheChown`) as its oracle.
 
 **f. The mount.** `//dcfs:fuse_mount` opens the device and mounts;
 `BuildMountOptions` sorts `dcfs.fuse_opt` into kernel options and flags

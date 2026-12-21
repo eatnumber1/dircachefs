@@ -125,8 +125,8 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //
 //  - system.posix_acl_access: any chmod of a file with an access ACL
 //    rewrites the ACL to match the new mode (posix_acl_chmod,
-//    fs/posix_acl.c:611: ext4, xfs, btrfs), for FUSE_SET_ATTR_MODE. The
-//    chmod dcfs makes for KILL_PRIV (SetAttr) changes setuid and
+//    fs/posix_acl.c:611: ext4, xfs, btrfs), for a SETATTR's mode. The
+//    chmod dcfs makes for kill_priv (SetAttr) changes setuid and
 //    setgid alone, which the ACL does not hold (__posix_acl_chmod_masq takes
 //    the owner, group and other bits, fs/posix_acl.c:516-559), so it
 //    rewrites the ACL as it was. system.posix_acl_default is never touched
@@ -163,17 +163,19 @@ constexpr std::string_view kCapabilityXattr = "security.capability";
 constexpr std::string_view kXattrsRemovedByWrite[] = {kCapabilityXattr};
 constexpr std::string_view kAclAccessXattrs[] = {kAclAccessXattr};
 
-// The side-effect xattrs a Setattr with `to_set` may change: the access ACL
+// The side-effect xattrs a Setattr of `update` may change: the access ACL
 // for a chmod.
-std::span<const std::string_view> XattrsChangedBySetattr(int to_set) {
-  if ((to_set & FUSE_SET_ATTR_MODE) != 0) return kAclAccessXattrs;
+std::span<const std::string_view> XattrsChangedBySetattr(
+    const AttrUpdate &update) {
+  if (update.request.changes.mode) return kAclAccessXattrs;
   return {};
 }
 
 // ... and those it can only remove: security.capability for a chown or a
 // truncate.
-std::span<const std::string_view> XattrsRemovedBySetattr(int to_set) {
-  if (RunsAChown(to_set) || (to_set & FUSE_SET_ATTR_SIZE) != 0) {
+std::span<const std::string_view> XattrsRemovedBySetattr(
+    const AttrUpdate &update) {
+  if (RunsAChown(update) || update.request.changes.size) {
     return kXattrsRemovedByWrite;
   }
   return {};
@@ -682,22 +684,19 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
   return reply;
 }
 
-absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
-                                    const fuse_entry_param &entry) {
-  RET_CHECK_NE(entry.ino, 0u);
+absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, const EntryReply &entry) {
+  RET_CHECK_NE(entry.nodeid, 0u);
   // A nodeid given its row back in this request answers from the row from
   // this reply on (its lifetime line says so).
   SettleReinstated();
   absl::Cleanup settle = [&] {
-    SettlePlaceholder(static_cast<InodeId>(entry.ino));
+    SettlePlaceholder(static_cast<InodeId>(entry.nodeid));
   };
   // Each entry's own timeout: kKernelCacheTimeout, but a placeholder's 0
   // (StubEntry).
-  RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
-                                 absl::Seconds(entry.attr_timeout),
-                                 absl::Seconds(entry.entry_timeout)));
-  ++lookups_[static_cast<InodeId>(entry.ino)];
-  NoteLifetime(static_cast<InodeId>(entry.ino), LifetimeStep::kLookup);
+  RETURN_IF_ERROR(req.ReplyEntry(entry));
+  ++lookups_[static_cast<InodeId>(entry.nodeid)];
+  NoteLifetime(static_cast<InodeId>(entry.nodeid), LifetimeStep::kLookup);
   return absl::OkStatus();
 }
 
@@ -874,7 +873,7 @@ void DirCacheFS::SettleRemoval(Removal &removal) {
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
+absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   absl::StatusOr<SubvolumeRow> stub = GetSubvolume(ctx_, id);
   if (!stub.ok() && absl::IsNotFound(stub.status())) {
     // A listing found it gone: its pin, which would still answer
@@ -899,18 +898,18 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
     reply = WithStatxLogged(id, stub->attr, root);
     reply.raw_times.reset();
   }
-  fuse_entry_param entry{};
-  entry.ino = static_cast<fuse_ino_t>(id);
+  EntryReply entry{};
+  entry.nodeid = static_cast<uint64_t>(id);
   entry.generation = stub->attr.fuse_gen;
   ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
   // Writes inside the subvolume never reach dcfs: the kernel asks again at
   // each stat, which the pin answers from memory (formal/subvol_pins.tla,
   // AttrsLive).
-  entry.attr_timeout = 0;
+  entry.attr_timeout = absl::ZeroDuration();
   // Each walk of a placeholder's name looks it up again (fs/fuse/dir.c:
   // fuse_dentry_revalidate), which makes a new one (PlaceholderAttr).
   entry.entry_timeout =
-      IsPlaceholderStub(id) ? 0 : absl::ToDoubleSeconds(kKernelCacheTimeout);
+      IsPlaceholderStub(id) ? absl::ZeroDuration() : kKernelCacheTimeout;
   return entry;
 }
 
@@ -923,7 +922,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   }
   // The parent is no stub: a stub refuses everything inside it.
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
-  ASSIGN_OR_RETURN(fuse_entry_param parent,
+  ASSIGN_OR_RETURN(EntryReply parent,
                    EntryForAttr(stub.parent, parent_row, std::nullopt));
   // The row keeps the placeholder's nodeid (st_ino) and generation.
   ReplyAttr reply{.attr = stub.attr};
@@ -962,12 +961,12 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   return reply;
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
+absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(InodeId id) {
   ASSIGN_OR_RETURN(
       FoundSubvolume found,
       FindSubvolume(ctx_, id, InterruptionPoint("a lookup of \".\"'s decode")));
-  fuse_entry_param entry{};
-  entry.ino = static_cast<fuse_ino_t>(found.identity.nodeid);
+  EntryReply entry{};
+  entry.nodeid = found.identity.nodeid;
   entry.generation = found.identity.generation;
   ASSIGN_OR_RETURN(entry.attr, StatOf(found.attr));
   // Not 0, as a stub's StubEntry is: the kernel's reconnection of the
@@ -975,8 +974,8 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
   // vfs_getattr_nosec, Linux v6.18) before it lists the parent, which
   // records the row StubEntry needs; that listing's READDIRPLUS entry then
   // replaces this timeout with 0.
-  entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, found.attr));
-  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+  entry.attr_timeout = ReplyTimeoutFor(id, found.attr);
+  entry.entry_timeout = kKernelCacheTimeout;
   return entry;
 }
 
@@ -1069,9 +1068,9 @@ std::optional<std::string> DirCacheFS::MountpointOf(
   return std::nullopt;
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::MountpointEntry(InodeId id) {
-  fuse_entry_param entry{};
-  entry.ino = static_cast<fuse_ino_t>(id);
+absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(InodeId id) {
+  EntryReply entry{};
+  entry.nodeid = static_cast<uint64_t>(id);
   // Its own, from its row: the identity NFS handles carry. A stub's are
   // derived from its subvolume; never its pin's (it is never pinned:
   // formal/subvol_pins.tla, MountpointsNeverPinned).
@@ -1091,8 +1090,8 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::MountpointEntry(InodeId id) {
   // for the backing's.
   entry.attr.st_mode = S_IFDIR | kMountpointMode;
   entry.attr.st_nlink = 2;
-  entry.attr_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
-  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+  entry.attr_timeout = kKernelCacheTimeout;
+  entry.entry_timeout = kKernelCacheTimeout;
   return entry;
 }
 
@@ -1127,17 +1126,17 @@ absl::Status DirCacheFS::ServeMountpoint(
     case Op::kLookup: {
       // Inside an empty directory: its "." and "..", nothing else.
       if (request.name == ".") {
-        ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(id));
+        ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(id));
         return ReplyEntry(req, entry);
       }
       if (request.name == "..") {
-        ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(kRootInode));
+        ASSIGN_OR_RETURN(EntryReply entry, EntryFor(kRootInode));
         return ReplyEntry(req, entry);
       }
       return req.ReplyErrno(ENOENT);
     }
     case Op::kGetattr: {
-      ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(id));
+      ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(id));
       return req.ReplyAttr(entry.attr, kKernelCacheTimeout);
     }
     case Op::kGetxattr:
@@ -1182,7 +1181,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
   return req.ReplyErrno(err);
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::EntryFor(
+absl::StatusOr<EntryReply> DirCacheFS::EntryFor(
     InodeId id, std::optional<InterruptionPoint> interruption_point) {
   if (ctx_.mountpoints.Covers(id)) return MountpointEntry(id);
   if (IsStub(id)) return StubEntry(id);
@@ -1190,18 +1189,18 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryFor(
   return EntryForAttr(id, attr, interruption_point);
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::EntryForAttr(
+absl::StatusOr<EntryReply> DirCacheFS::EntryForAttr(
     InodeId id, CachedAttr attr,
     std::optional<InterruptionPoint> interruption_point) {
   ASSIGN_OR_RETURN(ReplyAttr reply,
                    FreshAttr(id, ReplyAttr{.attr = attr}, interruption_point));
 
-  fuse_entry_param entry{};
-  entry.ino = static_cast<fuse_ino_t>(id);
+  EntryReply entry{};
+  entry.nodeid = static_cast<uint64_t>(id);
   entry.generation = reply.attr.fuse_gen;
   ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-  entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
-  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+  entry.attr_timeout = ReplyTimeoutFor(id, reply);
+  entry.entry_timeout = kKernelCacheTimeout;
   return entry;
 }
 
@@ -1256,22 +1255,22 @@ absl::Status DirCacheFS::RefreshAttrsOf(InodeId id, struct statx *fetched) {
   return RefreshAttrs(ctx_, id, fetched);
 }
 
-absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
+absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
     InodeId id, const struct statx &fetched,
     absl::optional_ref<const struct statx> probed) {
   if (fetched.stx_mask != 0) {
     // What phase 3 read, whether or not it could record it.
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
     ReplyAttr reply = WithStatxLogged(id, row, fetched);
-    fuse_entry_param entry{};
-    entry.ino = static_cast<fuse_ino_t>(id);
+    EntryReply entry{};
+    entry.nodeid = static_cast<uint64_t>(id);
     entry.generation = reply.attr.fuse_gen;
     ASSIGN_OR_RETURN(entry.attr, StatOf(reply));
-    entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
-    entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+    entry.attr_timeout = ReplyTimeoutFor(id, reply);
+    entry.entry_timeout = kKernelCacheTimeout;
     return entry;
   }
-  absl::StatusOr<fuse_entry_param> entry = EntryFor(id);
+  absl::StatusOr<EntryReply> entry = EntryFor(id);
   if (entry.ok()) return entry;
   // Last resort: the row's last known attributes, marked unknown already
   // (phase 1), rather than failing an operation that happened. A new
@@ -1289,12 +1288,12 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
   ReplyAttr reply = probed.has_value() ? WithStatxLogged(id, row, *probed)
                                        : ReplyAttr{.attr = row};
   LogUncachedReply("reply", entry.status());
-  fuse_entry_param fallback{};
-  fallback.ino = static_cast<fuse_ino_t>(id);
+  EntryReply fallback{};
+  fallback.nodeid = static_cast<uint64_t>(id);
   fallback.generation = reply.attr.fuse_gen;
   ASSIGN_OR_RETURN(fallback.attr, StatOf(reply));
-  fallback.attr_timeout = 0;
-  fallback.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+  fallback.attr_timeout = absl::ZeroDuration();
+  fallback.entry_timeout = kKernelCacheTimeout;
   return fallback;
 }
 
@@ -1751,27 +1750,35 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   return child;
 }
 
-absl::Status DirCacheFS::Getattr(FuseRequest &req, fuse_ino_t ino,
-                                 fuse_file_info *fi) {
-  if (InodeId id = static_cast<InodeId>(ino); removed_.Contains(id)) {
+absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
+  if (removed_.Contains(id)) {
     ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(id));
     ASSIGN_OR_RETURN(struct stat st, StatOf(reply));
     return req.ReplyAttr(st, ReplyTimeoutFor(id, reply));
   }
   // A placeholder made for a nodeid the kernel holds no counted lookup of
   // goes again (a pin stays).
-  absl::Cleanup settle = [&] { SettlePlaceholder(static_cast<InodeId>(ino)); };
+  absl::Cleanup settle = [&] { SettlePlaceholder(id); };
   // An interruption point before the refresh, if one is needed
   // (formal/dcfs.tla's Interrupt at GA_stat).
-  ASSIGN_OR_RETURN(fuse_entry_param entry,
-                   EntryFor(static_cast<InodeId>(ino),
-                            InterruptionPoint("a getattr's refresh")));
-  return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
+  ASSIGN_OR_RETURN(EntryReply entry,
+                   EntryFor(id, InterruptionPoint("a getattr's refresh")));
+  return req.ReplyAttr(entry.attr, entry.attr_timeout);
 }
 
 namespace {
 
-// A SETATTR that removes privilege (FUSE_SET_ATTR_KILL_PRIV) clears what
+// Whether `update` sets an access time, explicitly or to now.
+bool SetsAtime(const AttrUpdate &update) {
+  return update.request.changes.atime || update.request.changes.atime_now;
+}
+
+// Whether `update` is a truncate that carries FATTR_KILL_SUIDGID.
+bool TruncateKillsSuidgid(const AttrUpdate &update) {
+  return update.request.changes.size && update.request.changes.kill_suidgid;
+}
+
+// A SETATTR that removes privilege (AttrUpdate::kill_priv) clears what
 // the caller's write would, which depends on CAP_FSETID in the caller's own
 // user namespace too: setgid stays for a holder over the inode's owner and
 // group, as natively (docs/design.md, "Caller credentials"). An
@@ -1782,9 +1789,9 @@ namespace {
 // could make them disagree, which only keeps or clears setgid by the older ids,
 // as the kernel's own check races a chown.
 absl::Status SetCapFsetidOverInode(const FuseRequest &req, const ProcDir &proc,
-                                   int to_set, const StatFields &st,
-                                   Credentials &caller) {
-  if ((to_set & FUSE_SET_ATTR_KILL_PRIV) == 0) return absl::OkStatus();
+                                   const AttrUpdate &update,
+                                   const StatFields &st, Credentials &caller) {
+  if (!update.kill_priv) return absl::OkStatus();
   ASSIGN_OR_RETURN(
       caller.cap_fsetid_over_inode,
       req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, st.st_gid));
@@ -1810,9 +1817,9 @@ absl::Status SetCapFsetidWrtInode(const FuseRequest &req, const ProcDir &proc,
 // exactly where the caller holds it over the inode, as a native chown asks
 // (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
 absl::Status SetCapFsetidForChown(const FuseRequest &req, const ProcDir &proc,
-                                  int to_set, const StatFields &st,
-                                  Credentials &caller) {
-  if (!RunsAChown(to_set)) return absl::OkStatus();
+                                  const AttrUpdate &update,
+                                  const StatFields &st, Credentials &caller) {
+  if (!RunsAChown(update)) return absl::OkStatus();
   return SetCapFsetidWrtInode(req, proc, st, caller);
 }
 
@@ -1833,10 +1840,9 @@ absl::Status SetCapFsetidForAcl(const FuseRequest &req, const ProcDir &proc,
 
 }  // namespace
 
-absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
-                                 struct stat *attr, int to_set,
-                                 fuse_file_info *fi) {
-  InodeId id = static_cast<InodeId>(ino);
+absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
+                                 const SetattrRequest &request) {
+  AttrUpdate update{.request = request};
   if (IsStub(id)) return RefuseStub(req, id, "setattr");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // Whether the REMOVEXATTR of security.capability came right before this
@@ -1851,7 +1857,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // FUSE_CAP_HANDLE_KILLPRIV_V2, fs/fuse/dir.c:2340-2342 (Linux v7.3-rc7)),
   // which always comes while the file is open for writing; then it is
   // taken for the second (docs/design.md, "Caller credentials").
-  bool write_removal = SetsNothing(to_set) && open_for_write_.contains(id);
+  bool write_removal = SetsNothing(update) && open_for_write_.contains(id);
   // Only a write's removal right after the kernel took security.capability
   // away may come from a writer holding CAP_FSETID, whose bits stay: the
   // SETATTR is answered as a GETATTR. docs/design.md ("Caller credentials",
@@ -1860,37 +1866,34 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   if (write_removal && capability_removed) {
     ASSIGN_OR_RETURN(bool writer_keeps_bits,
                      req.CallerHasCapFsetid(opts_.proc_dir));
-    if (writer_keeps_bits) return Getattr(req, ino, fi);
+    if (writer_keeps_bits) return Getattr(req, id);
   }
   // Any other write's removal is a writer's without CAP_FSETID: setuid and
   // setgid go as its write would take them, not by a chown, which a
   // non-owner may not make.
-  if (write_removal) to_set |= FUSE_SET_ATTR_KILL_PRIV;
-  // A truncate carries FATTR_KILL_SUIDGID (libfuse's FUSE_SET_ATTR_KILL_SUID)
+  if (write_removal) update.kill_priv = true;
+  // A truncate carries FATTR_KILL_SUIDGID (AttrChanges::kill_suidgid)
   // exactly when the caller lacks CAP_FSETID, the kernel's own
   // capable(CAP_FSETID) (fuse_do_setattr, fs/fuse/dir.c:2241-2243 (Linux
   // v7.3-rc7)): then setuid and setgid go as that caller's write would take
   // them, whatever its uid. The truncate itself keeps them
   // (SetAttr runs it with CAP_FSETID).
-  constexpr int kTruncateKill = FUSE_SET_ATTR_SIZE | FUSE_SET_ATTR_KILL_SUID;
-  if ((to_set & kTruncateKill) == kTruncateKill) {
-    to_set |= FUSE_SET_ATTR_KILL_PRIV;
-  }
+  if (TruncateKillsSuidgid(update)) update.kill_priv = true;
   if (auto it = removed_.Find(id); it != removed_.end()) {
-    return SetattrRemoved(req, id, it->second.fd, *attr, to_set, caller);
+    return SetattrRemoved(req, id, it->second.fd, update, caller);
   }
 
   // Confirm this nodeid still has a row before changing anything (a
-  // missing row is a stale nodeid: ESTALE, see RequireAttr). `fi` is not
-  // consulted: identity here is by inode, not by whichever handle the
-  // kernel happened to pass, and SetAttr reopens the inode by
+  // missing row is a stale nodeid: ESTALE, see RequireAttr). The request's
+  // handle is not consulted: identity here is by inode, not by whichever
+  // handle the kernel happened to pass, and SetAttr reopens the inode by
   // handle for whatever access each change needs (even when this inode has
   // a shared, possibly O_RDWR, backing fd open).
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   RETURN_IF_ERROR(
-      SetCapFsetidOverInode(req, opts_.proc_dir, to_set, current.st, caller));
+      SetCapFsetidOverInode(req, opts_.proc_dir, update, current.st, caller));
   RETURN_IF_ERROR(
-      SetCapFsetidForChown(req, opts_.proc_dir, to_set, current.st, caller));
+      SetCapFsetidForChown(req, opts_.proc_dir, update, current.st, caller));
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem
@@ -1898,8 +1901,8 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // crash before phase 3 leaves "unknown" -- repopulated on the next
   // access -- rather than ever reporting stale data as current.
   std::vector<std::string_view> read_back;
-  const SideEffectXattrs side_effects{.changed = XattrsChangedBySetattr(to_set),
-                                      .removed = XattrsRemovedBySetattr(to_set),
+  const SideEffectXattrs side_effects{.changed = XattrsChangedBySetattr(update),
+                                      .removed = XattrsRemovedBySetattr(update),
                                       .forgotten = &read_back};
   // An explicit access time on a directory or symlink replaces the stamp
   // dcfs keeps in the cache for it, earlier or not: phase 1 drops it with
@@ -1908,8 +1911,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // backing filesystem's (a kept stamp would win over an earlier explicit
   // time: kKeepStamp). Where the backing did not change (the syscall
   // failed, or never ran), restore_stamp puts it back.
-  bool sets_atime =
-      (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_ATIME_NOW)) != 0;
+  bool sets_atime = SetsAtime(update);
   ASSIGN_OR_RETURN(Mutation mutation,
                    sets_atime ? BeginAtimeSet(ctx_, id, side_effects)
                               : BeginAttrChange(ctx_, id, side_effects));
@@ -1938,7 +1940,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
   bool changed = false;
-  absl::Status set_status = SetAttr(ctx_, caller, id, *attr, to_set, &changed);
+  absl::Status set_status = SetAttr(ctx_, caller, id, update, &changed);
   // Model: AttrChangeSyscall.
   ctx_.events->MutationSyscall(ctx_, set_status);
   if (!set_status.ok()) {
@@ -1956,9 +1958,9 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
 
 absl::Status DirCacheFS::ReplyAfterSet(FuseRequest &req, InodeId id,
                                        const struct statx &stx) {
-  absl::StatusOr<fuse_entry_param> entry = EntryAfterPhase2(id, stx);
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(id, stx);
   if (!entry.ok()) return DropAfterChange(id, "Setattr", entry.status());
-  return req.ReplyAttr(entry->attr, absl::Seconds(entry->attr_timeout));
+  return req.ReplyAttr(entry->attr, entry->attr_timeout);
 }
 
 absl::Status DirCacheFS::DropAfterChange(InodeId id, std::string_view op,
@@ -1988,21 +1990,20 @@ absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status,
 
 absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
                                         const FileDescriptor &fd,
-                                        const struct stat &attr, int to_set,
+                                        const AttrUpdate &update,
                                         Credentials &caller) {
   // No phase 1 or 3: nothing about a removed object is cached, in the
   // database or in the record (whose every read goes to the descriptor), so
   // there is nothing to mark unknown or record, and a crash loses nothing
   // that could be stale (the record is in memory only).
   ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
-  RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, to_set,
+  RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, update,
                                         before.attr.st, caller));
-  RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, to_set,
+  RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, update,
                                        before.attr.st, caller));
   BackingCall("SetAttrFd");
   bool changed = false;
-  if (absl::Status set = SetAttrFd(caller, fd, attr, to_set, &changed);
-      !set.ok()) {
+  if (absl::Status set = SetAttrFd(caller, fd, update, &changed); !set.ok()) {
     // As AfterFailedSet's.
     if (changed) DropKernelAttrs(std::to_array({id}), "Setattr");
     return set;
@@ -2014,20 +2015,18 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   return req.ReplyAttr(*st, ReplyTimeoutFor(id, *fresh));
 }
 
-absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
+absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
-  InodeId parent = static_cast<InodeId>(parent_ino);
-
   // "." and "..": an interruption point before a refresh, if one is
   // needed (for ".", formal/dcfs.tla's Interrupt at GA_stat), and before
   // ParentOf's backing reads.
   if (name == "." && IsSubvolumeStub(parent)) {
-    ASSIGN_OR_RETURN(fuse_entry_param entry, SubvolumeEntry(parent));
+    ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(parent));
     return ReplyEntry(req, entry);
   }
   if (name == ".") {
     ASSIGN_OR_RETURN(
-        fuse_entry_param entry,
+        EntryReply entry,
         EntryFor(parent, InterruptionPoint("a lookup of \".\"'s refresh")));
     return ReplyEntry(req, entry);
   }
@@ -2043,14 +2042,14 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
           SubvolumeParent(ctx_, parent,
                           InterruptionPoint("a subvolume's parent")));
       ASSIGN_OR_RETURN(
-          fuse_entry_param entry,
+          EntryReply entry,
           EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));
       return ReplyEntry(req, entry);
     }
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
     ASSIGN_OR_RETURN(SubvolumeRow stub, GetSubvolume(ctx_, parent));
     ASSIGN_OR_RETURN(
-        fuse_entry_param entry,
+        EntryReply entry,
         EntryFor(stub.parent,
                  InterruptionPoint("a lookup of \"..\"'s refresh")));
     return ReplyEntry(req, entry);
@@ -2060,7 +2059,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
         InodeId up,
         ParentOf(ctx_, parent, InterruptionPoint("a directory's parent")));
     ASSIGN_OR_RETURN(
-        fuse_entry_param entry,
+        EntryReply entry,
         EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));
     return ReplyEntry(req, entry);
   }
@@ -2087,7 +2086,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
   };
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(result.id));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(result.id));
   RETURN_IF_ERROR(ReplyEntry(req, entry));
   if (remade_placeholder_.has_value()) {
     placeholders_.insert_or_assign(result.id, *std::move(remade_placeholder_));
@@ -2261,8 +2260,7 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
   }
 }
 
-void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
-  InodeId id = static_cast<InodeId>(ino);
+void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
   // The last FORGET of a removed object closes its descriptor, which lets
   // the backing filesystem free it; that of a file written during this run
   // reconciles its attributes (see ReconcileWritten).
@@ -2281,13 +2279,13 @@ void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
 }
 
 void DirCacheFS::ForgetMulti(FuseRequest &req,
-                             std::span<const fuse_forget_data> forgets) {
+                             std::span<const ForgetOne> forgets) {
   // The batch's written files are reconciled together: one phase 1 for
   // all that need one (see ReconcileWritten).
   std::vector<InodeId> forgotten;
   std::vector<InodeId> dropped;
-  for (const fuse_forget_data &forget : forgets) {
-    InodeId id = static_cast<InodeId>(forget.ino);
+  for (const ForgetOne &forget : forgets) {
+    InodeId id = static_cast<InodeId>(forget.nodeid);
     if (DropLookups(lookups_, id, forget.nlookup)) {
       ForgetRecord(id);
       placeholders_.erase(id);
@@ -2297,9 +2295,9 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   }
   ReconcileWritten(forgotten);
   for (InodeId id : dropped) bad_time_warned_.erase(id);
-  for (const fuse_forget_data &forget : forgets) {
-    NoteLifetime(static_cast<InodeId>(forget.ino), LifetimeStep::kForgotInBatch,
-                 forget.nlookup);
+  for (const ForgetOne &forget : forgets) {
+    NoteLifetime(static_cast<InodeId>(forget.nodeid),
+                 LifetimeStep::kForgotInBatch, forget.nlookup);
   }
   req.ReplyNone();
 }
@@ -2346,7 +2344,7 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
-  absl::StatusOr<fuse_entry_param> entry =
+  absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
@@ -2367,7 +2365,7 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
-  absl::StatusOr<fuse_entry_param> entry =
+  absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
@@ -2508,7 +2506,7 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
-  absl::StatusOr<fuse_entry_param> entry =
+  absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     return CreatedButNotCompleted(parent, name, entry.status());
@@ -2924,15 +2922,15 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   LogUncachedReply("Link", relinked.status());
   ReplyAttr adopted = relinked.ok() ? WithStatxLogged(src, row, *relinked)
                                     : ReplyAttr{.attr = row};
-  fuse_entry_param entry{};
-  entry.ino = static_cast<fuse_ino_t>(src);
+  EntryReply entry{};
+  entry.nodeid = static_cast<uint64_t>(src);
   entry.generation = row.fuse_gen;
   absl::StatusOr<struct stat> st = StatOf(adopted);
   if (!st.ok()) return LinkNotCompleted(src, newparent, newname, st.status());
   entry.attr = *st;
   entry.attr_timeout =
-      relinked.ok() ? absl::ToDoubleSeconds(ReplyTimeoutFor(src, adopted)) : 0;
-  entry.entry_timeout = absl::ToDoubleSeconds(kKernelCacheTimeout);
+      relinked.ok() ? ReplyTimeoutFor(src, adopted) : absl::ZeroDuration();
+  entry.entry_timeout = kKernelCacheTimeout;
   return ReplyEntry(req, entry);
 }
 
@@ -3020,7 +3018,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
   // attr_version.
   DropKernelAttrs(std::to_array({newparent}), "Link");
 
-  absl::StatusOr<fuse_entry_param> entry = EntryAfterPhase2(src);
+  absl::StatusOr<EntryReply> entry = EntryAfterPhase2(src);
   if (!entry.ok()) {
     return LinkNotCompleted(src, newparent, newname, entry.status());
   }
@@ -3853,7 +3851,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     std::vector<FuseDirEntryPlus> &entries) {
   constexpr InterruptionPoint kRefresh("refreshing a listing's entry");
   if (off < 1) {
-    ASSIGN_OR_RETURN(fuse_entry_param entry,
+    ASSIGN_OR_RETURN(EntryReply entry,
                      EntryFor(dir, OnceListingHasEntries(entries, kRefresh)));
     entries.push_back({.name = ".", .entry = entry, .off = 1});
   }
@@ -3862,7 +3860,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
         InodeId parent,
         ParentOf(ctx_, dir, OnceListingHasEntries(entries, kListingParent)));
     ASSIGN_OR_RETURN(
-        fuse_entry_param entry,
+        EntryReply entry,
         EntryFor(parent, OnceListingHasEntries(entries, kRefresh)));
     entries.push_back({.name = "..", .entry = entry, .off = 2});
   }
@@ -3876,8 +3874,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     if (dir == kRootInode) {
       RETURN_IF_ERROR(NoteMountpoint(ctx_, e.name, e.child));
     }
-    absl::StatusOr<fuse_entry_param> entry =
-        [&]() -> absl::StatusOr<fuse_entry_param> {
+    absl::StatusOr<EntryReply> entry = [&]() -> absl::StatusOr<EntryReply> {
       if (ctx_.mountpoints.Covers(e.child)) return MountpointEntry(e.child);
       if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);
       return EntryFor(e.child, point);
@@ -3890,7 +3887,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     if (!entry.ok() && IsStub(e.child) &&
         GetErrnoFromStatus(entry.status()).value_or(0) == ESTALE) {
       ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(e.child));
-      entry = fuse_entry_param{};
+      entry = EntryReply{};
       entry->attr.st_ino = row.backing_ino;
       entry->attr.st_mode = row.st.st_mode;
     }
@@ -3910,7 +3907,7 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, fuse_ino_t ino, size_t size,
     // any listing's DotStat).
     std::vector<FuseDirEntry> entries;
     if (off < 1) {
-      ASSIGN_OR_RETURN(fuse_entry_param self, MountpointEntry(dir));
+      ASSIGN_OR_RETURN(EntryReply self, MountpointEntry(dir));
       entries.push_back(
           {.name = ".",
            .stbuf = {.st_ino = self.attr.st_ino, .st_mode = S_IFDIR},
@@ -3953,11 +3950,11 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
     // lookup is counted.
     std::vector<FuseDirEntryPlus> entries;
     if (off < 1) {
-      ASSIGN_OR_RETURN(fuse_entry_param entry, MountpointEntry(dir));
+      ASSIGN_OR_RETURN(EntryReply entry, MountpointEntry(dir));
       entries.push_back({.name = ".", .entry = entry, .off = 1});
     }
     if (off < 2) {
-      ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(kRootInode));
+      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(kRootInode));
       entries.push_back({.name = "..", .entry = entry, .off = 2});
     }
     return req.ReplyDirsPlus(entries, size);
@@ -3978,7 +3975,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
   // The placeholders listed in a reply that did not reach the kernel go.
   absl::Cleanup settle = [&] {
     for (const FuseDirEntryPlus &e : entries) {
-      SettlePlaceholder(static_cast<InodeId>(e.entry.ino));
+      SettlePlaceholder(static_cast<InodeId>(e.entry.nodeid));
     }
   };
   // Between the failure and the reply: an interrupt after some entries
@@ -3994,9 +3991,9 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
   // answers from the row (as at ReplyEntry).
   SettleReinstated();
   for (const FuseDirEntryPlus &e : entries) {
-    if (e.name != "." && e.name != ".." && e.entry.ino != 0) {
-      ++lookups_[static_cast<InodeId>(e.entry.ino)];
-      NoteLifetime(static_cast<InodeId>(e.entry.ino), LifetimeStep::kLookup);
+    if (e.name != "." && e.name != ".." && e.entry.nodeid != 0) {
+      ++lookups_[static_cast<InodeId>(e.entry.nodeid)];
+      NoteLifetime(static_cast<InodeId>(e.entry.nodeid), LifetimeStep::kLookup);
     }
   }
   return absl::OkStatus();
@@ -4479,7 +4476,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   // After the BackingFile exists, so a writable create's still-unknown
   // attributes are served from its fd (RefreshAttrsOf), not a reopen; a
   // refresh that fails falls back to the probe's attributes.
-  absl::StatusOr<fuse_entry_param> entry =
+  absl::StatusOr<EntryReply> entry =
       EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     undo();
@@ -4984,7 +4981,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
       return status;
     }
   }
-  absl::StatusOr<fuse_entry_param> entry = EntryFor(child.id);
+  absl::StatusOr<EntryReply> entry = EntryFor(child.id);
   if (!entry.ok()) {
     undo();
     return entry.status();
