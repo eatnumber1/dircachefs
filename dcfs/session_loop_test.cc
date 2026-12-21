@@ -124,9 +124,15 @@ struct Script {
   uint64_t point_unique = 0;
 };
 
-// A Script::requests entry for a read that finds the device gone, as after
-// an unmount, while more stays in the script.
-constexpr std::string_view kDeviceGone = "device gone";
+// The prefix of a Script::requests entry for a read that fails (ReadFails).
+constexpr std::string_view kReadFails = "read fails with errno ";
+
+// A Script::requests entry for a read that fails with `errnum`, while more
+// stays in the script.
+std::string ReadFails(int errnum) { return absl::StrCat(kReadFails, errnum); }
+
+// The entry for a read that finds the device gone, as after an unmount.
+std::string DeviceGone() { return ReadFails(ENODEV); }
 
 ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
   auto *script = static_cast<Script *>(userdata);
@@ -137,8 +143,11 @@ ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
   }
   std::string request = std::move(script->requests.front());
   script->requests.pop_front();
-  if (request == kDeviceGone) {
-    errno = ENODEV;
+  if (std::string_view failure = request;
+      absl::ConsumePrefix(&failure, kReadFails)) {
+    int errnum = 0;
+    EXPECT_TRUE(absl::SimpleAtoi(failure, &errnum)) << request;
+    errno = errnum;
     return -1;
   }
   if (request.empty()) {
@@ -696,19 +705,76 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
                           "poll", "write", "poll"));
 }
 
-// A drain that finds the device gone (ENODEV: the mount unmounted, or the
-// connection aborted through fusectl) ends the loop once the request being
-// served is answered: nothing after it is read. Fails if the loop reads on.
+// A drain that finds the device gone (ENODEV: the mount unmounted) ends the
+// loop once the request being served is answered: nothing after it is read.
+// Fails if the loop reads on.
 TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
   Script script;
   constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
   constexpr uint64_t kAfter = kFirst + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst),
-                     std::string(kDeviceGone), StatfsRequest(kAfter)};
+                     DeviceGone(), StatfsRequest(kAfter)};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kAfter)));
+}
+
+// A failed or short read at a drain ends the drain alone: the request being
+// served is answered, and the loop's next read decides (a real device fails
+// it again). Nothing is answered for the bytes of a short read, which no
+// request of the kernel's is. Fails if such a read ends the loop or is
+// served.
+TEST(SessionLoopDrainTest, AFailedOrShortReadAtADrainEndsOnlyTheDrain) {
+  // chosen: fewer bytes than fuse_in_header's 40.
+  constexpr size_t kShort = 8;
+  for (const std::string &bad :
+       {ReadFails(ECONNABORTED), std::string(kShort, '\0')}) {
+    SCOPED_TRACE(bad);
+    Script script;
+    constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+    constexpr uint64_t kAfter = kFirst + kUniqueStep;
+    script.requests = {InitRequest(), StatfsRequest(kFirst), bad,
+                       StatfsRequest(kAfter)};
+    EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+    EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kAfter));
+    EXPECT_THAT(script.events,
+                ElementsAre("init", "write", "on_init", "write", "write"));
+  }
+}
+
+// The loop's own read failing ends the loop with the read's errno, and
+// nothing after it is read: ECONNABORTED once the connection is aborted
+// through fusectl (fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), and
+// the errnos no read of the device returns: ENOENT, which libfuse took for
+// an interrupted read and read again (3.18.2
+// lib/fuse_lowlevel.c:_fuse_session_receive_buf), and EINTR, which libfuse
+// returned to be polled again: a non-blocking read never waits (the same
+// fuse_dev_do_read: EAGAIN), so no signal interrupts one.
+TEST(SessionLoopReadTest, AFailedReadEndsTheLoopWithItsErrno) {
+  for (int errnum : {ECONNABORTED, ENOENT, EINTR}) {
+    SCOPED_TRACE(errnum);
+    Script script;
+    script.requests = {InitRequest(), ReadFails(errnum), StatfsRequest()};
+    EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)), IsOkAndHolds(errnum));
+    EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+    EXPECT_THAT(script.requests, ElementsAre(StatfsRequest()));
+  }
+}
+
+// A read shorter than fuse_in_header is no message of the kernel's (it
+// writes whole messages: fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7):
+// the loop ends with EIO, as libfuse's read ended it (3.18.2
+// _fuse_session_receive_buf), and reads nothing more.
+TEST(SessionLoopReadTest, AReadShorterThanAHeaderEndsTheLoopWithEio) {
+  // chosen: fewer bytes than fuse_in_header's 40.
+  constexpr size_t kShort = 8;
+  Script script;
+  script.requests = {InitRequest(), std::string(kShort, '\0'),
+                     StatfsRequest()};
+  EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)), IsOkAndHolds(EIO));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+  EXPECT_THAT(script.requests, ElementsAre(StatfsRequest()));
 }
 
 // An INTERRUPT of a request read ahead marks it, and is answered nothing:
