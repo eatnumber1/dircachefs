@@ -154,6 +154,22 @@ TEST_F(ControllerTest, StartAcksWithAMessageModePageAndTheClientId) {
   EXPECT_NE(version, kSchedshmVersion);
 }
 
+// A watcher outside is told after each message the guest sent and each one the
+// host sent, with the virtual time and the count of the guest's messages, so
+// that it can tell a guest that steps from one that is stuck (F4021).
+TEST_F(ControllerTest, TheProgressHookSeesTimeAndMessagesAfterEachStep) {
+  std::vector<std::pair<std::uint64_t, std::uint64_t>> seen;
+  controller_->SetProgressHook(
+      [&seen](std::uint64_t now, std::uint64_t messages) {
+        seen.emplace_back(now, messages);
+      });
+  guest_.IdleUntil(kRequested);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+  ASSERT_FALSE(seen.empty());
+  EXPECT_EQ(seen.back(),
+            std::make_pair(std::uint64_t{kRequested}, std::uint64_t{4}));
+}
+
 TEST_F(ControllerTest, RequestThenWaitGetsRunAtTheRequestedTime) {
   guest_.IdleUntil(kRequested);
   EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);

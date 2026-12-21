@@ -26,6 +26,7 @@ namespace dcfs {
 namespace {
 
 using ::testing::AllOf;
+using ::testing::ContainsRegex;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -90,6 +91,9 @@ class UmlRunnerHangTest : public testing::Test {
                                      Path("needs"),
                                      "--provides",
                                      Path("provides")};
+    // A look at a guest past its limit waits a slice, which only sets how
+    // often it looks.
+    argv.insert(argv.end(), {"--progress-slice-ms", "200"});
     argv.insert(argv.end(), flags.begin(), flags.end());
     argv.insert(argv.end(), {kernel, Path("initramfs")});
     // A directory of its own: the fake kernel makes `mc` in it.
@@ -139,6 +143,19 @@ TEST_F(UmlRunnerHangTest, AGuestThatHangsIsDumpedAndFailsAtItsLimit) {
   ASSERT_NE(said, std::string::npos) << outcome.output;
   ASSERT_NE(dumped, std::string::npos) << outcome.output;
   EXPECT_LT(said, dumped) << outcome.output;
+}
+
+// The decision is in the log with the values it rests on: the baseline, then
+// the look that showed nothing new, with the three samples before and after
+// (the fake kernel sleeps, so its CPU does not move, and there is no host).
+TEST_F(UmlRunnerHangTest, TheHangDecisionSaysWhatItRestsOn) {
+  Outcome outcome = Run({"--limit", std::string(kShortLimit)});
+  EXPECT_THAT(outcome.output,
+              AllOf(HasSubstr("looking for progress"),
+                    ContainsRegex("HANG-SUSPECTED: no progress across a look: "
+                                  "virtual_time_ns \\?->\\? messages \\?->\\? "
+                                  "cpu_ticks [0-9]+->[0-9]+")))
+      << outcome.output;
 }
 
 // The host's view of the guest's processes (uml_host_procs.h) is in the output

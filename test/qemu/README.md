@@ -512,7 +512,17 @@ kill, Bazel's. A boot of a test of several (`--boots`, `--power-cut`) has
 what is left of that one limit. `TIMEOUT=<seconds>` in the environment
 overrides it (the harness's
 own tests). `uml_runner` has the same limit (`--limit` overrides it): a
-guest still running at it is HANG-SUSPECTED, as a QEMU guest is, and only
+guest still running at it is looked at (F4021), not killed. The runner samples
+the host's virtual time and message count (the file of the host's
+`--progress` flag; none without a host) and the CPU of the kernel's host
+processes, waits a slice (5 s, doubling to 30 s: how often to look, never the
+verdict) and samples again. Any change is progress and the guest runs on; a
+look where only the CPU moved says "only CPU moved" with the values. Nothing
+changed, or a `tt-bound:` line the target did not declare (which fails the
+run anyway), makes it HANG-SUSPECTED, as a QEMU guest is, with the samples in
+the log; a guest whose virtual time advances for ever ends only at Bazel's
+limit. Each boot of `--boots` is looked at on its own against the one shared
+limit; `--expect-hang` guests are ended at the limit as before. Only
 then does the runner ask the guest kernel, through its management console
 (`uml_mconsole.h`), for every task's state and stack, read the console to
 the dump's end line and kill the guest. Nothing is asked before the limit, so

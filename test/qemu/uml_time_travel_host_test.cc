@@ -140,6 +140,34 @@ TEST_F(UmlTimeTravelHostTest, ServesTheGuestsConnectionsInItsOrderAndEndsOk) {
   EXPECT_THAT(done_.get(), IsOk());
 }
 
+// The runner's file of the host's progress (F4021) holds the virtual time and
+// the messages handled: a guest that sent START and a device message has
+// moved it, and what it holds stays after the run for the runner's last look.
+TEST_F(UmlTimeTravelHostTest,
+       TheProgressFileHoldsTheTimeAndTheMessagesHandled) {
+  options_.progress_file = absl::StrCat(directory_, "/progress");
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  ASSERT_THAT(WriteAll(time_travel,
+                       AsBytes(TimeTravelMessage{
+                           .op = TimeTravelOp::kStart, .seq = 1, .time = 0})),
+              IsOk());
+  Bytes start_ack(kMessageBytes);
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage ack,
+                       Recvmsg(time_travel, start_ack, kStartAckFds));
+  EXPECT_EQ(ack.size, kMessageBytes);
+  time_travel = FileDescriptor();
+  EXPECT_THAT(done_.get(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string bytes,
+                       ReadFileToString(options_.progress_file));
+  ASSERT_EQ(bytes.size(), 16u);
+  std::uint64_t words[2];
+  std::memcpy(words, bytes.data(), sizeof words);
+  EXPECT_EQ(words[0], 0u);
+  EXPECT_EQ(words[1], 1u);
+}
+
 // A guest that never uses the disk still ends the run cleanly.
 TEST_F(UmlTimeTravelHostTest, AGuestThatNeverConnectsToTheDeviceEndsOk) {
   Start();

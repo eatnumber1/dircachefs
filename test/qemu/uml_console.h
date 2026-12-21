@@ -2,15 +2,17 @@
 #ifndef TEST_QEMU_UML_CONSOLE_H_
 #define TEST_QEMU_UML_CONSOLE_H_
 
-// The runner's reading of a UML guest's console, up to its limit. The limit is
-// the hang verdict: a guest still running at it is HANG-SUSPECTED (the verdict
-// is decided there, from what the console showed before). Only then is the
+// The runner's reading of a UML guest's console, up to its limit. At the limit
+// the guest is looked at (UmlProgress): one that shows progress runs on, and
+// one that shows none across a look is HANG-SUSPECTED (the verdict is decided
+// there, from what the console showed before). Only then is the
 // guest asked for the state and stack of every task (uml_mconsole.h), and
 // what the console shows after that request is the dump's, which the verdict
 // never sees: a guest that ends before its limit never has sysrq output in its
 // dmesg, and is judged exactly as a guest with no limit is.
 #include <sys/types.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,6 +26,36 @@
 #include "test/qemu/uml_verdict.h"
 
 namespace dcfs {
+
+// The wait before the first look at a guest past its limit, and the longest
+// wait between looks.
+inline constexpr absl::Duration kFirstLookSlice = absl::Seconds(5);
+inline constexpr absl::Duration kLongestLookSlice = absl::Seconds(30);
+
+// What the runner can see of a guest's progress (F4021): the time-travel
+// host's virtual time and the number of messages it has handled (its progress
+// file; unknown without a host), and the CPU of the kernel's host processes
+// in clock ticks. Any of them changing between two looks is progress.
+struct UmlProgress {
+  std::optional<std::uint64_t> time_ns;
+  std::optional<std::uint64_t> messages;
+  std::int64_t cpu_ticks = 0;
+  // The time the tree's tasks have waited on a run queue, in ns (the second
+  // field of each task's schedstat, summed); nullopt when it cannot be read.
+  // A look where nothing moved but this did is a guest waiting for a CPU, not
+  // a hang. Not part of ==: it is not progress. A sampler that has no tree
+  // reports 0.
+  std::optional<std::int64_t> wait_ns = 0;
+  bool operator==(const UmlProgress &other) const {
+    return time_ns == other.time_ns && messages == other.messages &&
+           cpu_ticks == other.cpu_ticks;
+  }
+};
+
+// The progress as read now: the host's file `progress_file` ("" for none, or
+// one not there: unknown) and the CPU of `kernel_pid` and its descendants
+// (0 for none known: no ticks).
+UmlProgress ReadUmlProgress(const std::string &progress_file, pid_t kernel_pid);
 
 // The limit of one guest and the dump of it if it passes the limit: the boot's
 // directory (where the kernel's management console is), when the limit passes
@@ -39,6 +71,20 @@ struct UmlLimitWatch {
   // (a hang as meant fails with it), bounded by Bazel's own limit.
   absl::Duration dump_wait = absl::ZeroDuration();
   absl::Duration dump_end_at = absl::InfiniteDuration();
+  // The limit is a wall time, but passing it is not the verdict: from then on
+  // the guest is looked at, and is HANG-SUSPECTED only when a look shows no
+  // progress (UmlProgress), or the kernel's tt-bound fired in a guest not
+  // declared to spin. A guest that keeps advancing is left to Bazel's own
+  // limit, which fails it. `sample` reads the progress; empty (no way to
+  // look) and `expected` (a hang as meant) decide at the limit. `slice` is
+  // the wait before the first look after the baseline, doubled each look up
+  // to `max_slice`: it decides how often to look, never the verdict.
+  absl::AnyInvocable<UmlProgress()> sample;
+  absl::Duration slice = kFirstLookSlice;
+  absl::Duration max_slice = kLongestLookSlice;
+  // The baseline and when the next look is due, once the limit has passed.
+  std::optional<UmlProgress> last_sample;
+  absl::Duration next_look_at = absl::InfiniteDuration();
   bool expired = false;
   // --expect-hang: the limit is reached as meant, not suspected.
   bool expected = false;

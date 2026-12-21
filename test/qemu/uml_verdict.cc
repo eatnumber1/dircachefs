@@ -924,6 +924,9 @@ std::vector<std::string> UmlTimeTravelHostArguments(
     argv.push_back(
         absl::StrCat("--unscheduled_disks=", command.unscheduled_disks));
   }
+  if (!command.progress_file.empty()) {
+    argv.push_back(absl::StrCat("--progress=", command.progress_file));
+  }
   if (command.request_log) {
     argv.emplace_back("--request_log");
     argv.push_back(absl::StrCat("--request_log_boot=", command.boot));
@@ -1108,6 +1111,7 @@ std::string UmlVerdict::HangFailureReason(bool require_run) const {
   if (!invariant_.empty()) {
     return absl::StrCat("dcfs invariant violated: ", invariant_);
   }
+  if (UndeclaredBound()) return BoundFailureReason();
   if (require_run && !saw_run_) {
     return "the guest hung before its test ran (no [ RUN ] line)";
   }

@@ -143,8 +143,12 @@ struct Options {
   // duration).
   absl::Duration limit;
   absl::Duration limit_at = absl::InfiniteDuration();
+  // --progress-slice-ms: the wait before the first look at a guest past its
+  // limit, "" for the default (UmlLimitWatch::slice).
+  std::string progress_slice_ms;
   // How long a guest past its limit is read for its dump (DumpReadSeconds).
   absl::Duration dump_wait = absl::ZeroDuration();
+  std::optional<absl::Duration> progress_slice;
   // --expect-hang: the guest hangs on purpose (a hang as meant passes).
   bool expect_hang = false;
   // --expect-dump PATTERN: with --expect-hang, a line the dump must have.
@@ -264,6 +268,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--mkfs-btrfs", &options->mkfs_btrfs},
       {"--mem", &options->mem},
       {"--limit", &options->limit_text},
+      {"--progress-slice-ms", &options->progress_slice_ms},
       {"--expect-dump", &options->expect_dump},
       {"--expect-bound", &options->expect_bound},
       {"--guest-init", &options->guest_init},
@@ -483,6 +488,10 @@ struct TimeTravelHost {
   std::optional<int> reaped;
 };
 
+// The file the host keeps its virtual time and message count in, in the boot's
+// directory (UmlTimeTravelHostOptions::progress_file).
+constexpr std::string_view kProgressFileName = "progress";
+
 // Starts the time-travel host for the disks of `options` in `directory`,
 // whose images are vda.img, vdb.img, ..., and waits for its line "READY": the
 // sockets listen from then on, so the guest, started next, is never refused.
@@ -522,7 +531,8 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
        .request_log = !options.time_travel_request_log.empty(),
        .boot = boot,
        // The coverage disk is outside the schedule and the request log.
-       .unscheduled_disks = CoverageOn(options) ? 1U : 0U});
+       .unscheduled_disks = CoverageOn(options) ? 1U : 0U,
+       .progress_file = absl::StrCat(directory, "/", kProgressFileName)});
   // One socket is the host's standard input and output. Both ends are
   // close-on-exec, so that the kernel started later holds neither: the host
   // sees the end of its input when this runner closes its end.
@@ -1009,6 +1019,22 @@ std::string BootFailureReason(const Options &options, const UmlVerdict &verdict,
                              absl::ToInt64Seconds(options.limit));
 }
 
+// Has `watch` look at a guest past its limit before calling it hung
+// (UmlLimitWatch::sample): at the host's progress file when there is a host,
+// and the CPU of the kernel's processes.
+void LookForProgress(const Options &options, bool has_host,
+                     const std::string &directory, dcfs::UmlLimitWatch *watch) {
+  if (options.progress_slice.has_value()) {
+    watch->slice = *options.progress_slice;
+    watch->max_slice = std::max(watch->max_slice, watch->slice);
+  }
+  std::string progress_file =
+      has_host ? absl::StrCat(directory, "/", kProgressFileName) : "";
+  watch->sample = [watch, progress_file] {
+    return dcfs::ReadUmlProgress(progress_file, watch->kernel_pid);
+  };
+}
+
 // One boot of the guest in `directory` (made here; `work` holds the formatted
 // images): its disks and initramfs, then the host (time-travel=ext), then the
 // kernel. `boot` is its number from 1. Nullopt, having said why, when it
@@ -1066,6 +1092,7 @@ std::optional<std::string> RunBoot(
                                .expected = options.expect_hang};
   watch.dump.Expect(options.expect_dump);
   ReportHostAtLimit(&host, &watch);
+  LookForProgress(options, host.has_value(), directory, &watch);
   int status = BootAndStream(command, environment, &verdict, &watch, directory);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();
@@ -1223,6 +1250,16 @@ bool SetLimit(Options *options, std::string_view test_timeout) {
   if (!refusal.empty()) return Fail(refusal);
   options->limit = absl::Seconds(seconds);
   options->dump_wait = absl::Seconds(dcfs::DumpReadSeconds(test_timeout));
+  if (!options->progress_slice_ms.empty()) {
+    std::int64_t milliseconds = 0;
+    if (!absl::SimpleAtoi(options->progress_slice_ms, &milliseconds) ||
+        milliseconds < 1) {
+      return Fail(absl::StrCat("--progress-slice-ms '",
+                               options->progress_slice_ms,
+                               "' is not a count of milliseconds"));
+    }
+    options->progress_slice = absl::Milliseconds(milliseconds);
+  }
   dcfs::UmlAnnounce(absl::StrCat("uml_runner: guest limit ", seconds,
                                  " s (TEST_TIMEOUT '", test_timeout,
                                  "', --limit '", options->limit_text, "')\n"));

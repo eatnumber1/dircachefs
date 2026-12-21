@@ -312,6 +312,8 @@ struct UmlHostCommand {
   // How many of the last disks are outside the schedule and the log
   // (UmlTimeTravelHostOptions::unscheduled_disks): the coverage disk.
   std::size_t unscheduled_disks = 0;
+  // The file the host keeps its progress in (--progress), "" for none.
+  std::string progress_file;
 };
 
 // The host's argv: the program, then its flags, the disk latencies of
@@ -364,6 +366,11 @@ class UmlVerdict {
   // the line. Without it (an empty `pattern`) any such line fails the run,
   // naming the first.
   void ExpectBound(std::string pattern) { bound_pattern_ = std::move(pattern); }
+  // Whether a tt-bound line has come in a guest not declared to spin: the run
+  // fails (BoundFailureReason), so a runner past its limit ends it at once.
+  bool UndeclaredBound() const {
+    return bound_pattern_.empty() && !first_bound_.empty();
+  }
 
   // Whether /init ran a second time: the guest restarted itself.
   bool Rebooted() const { return boots_ > 1; }

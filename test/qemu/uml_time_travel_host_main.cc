@@ -58,6 +58,9 @@ ABSL_FLAG(std::uint64_t, request_log_boot, 1,
 ABSL_FLAG(std::uint64_t, unscheduled_disks, 0,
           "How many of the last disks are outside the schedule and the "
           "request log (uml_time_travel_host.h).");
+ABSL_FLAG(std::string, progress, "",
+          "A file to keep the virtual time and the message count in "
+          "(uml_time_travel_host.h).");
 ABSL_FLAG(std::uint64_t, epoch, 0,
           "What the guest's GET_TOD answers, in ns since 1970.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -106,6 +109,7 @@ int main(int argc, char **argv) {
                     .flush_ns = absl::GetFlag(FLAGS_latency_flush_ns)},
       .schedule = absl::GetFlag(FLAGS_schedule),
       .epoch_ns = absl::GetFlag(FLAGS_epoch),
+      .progress_file = absl::GetFlag(FLAGS_progress),
       .unscheduled_disks = absl::GetFlag(FLAGS_unscheduled_disks)};
   options.disks = *std::move(disks);
   // The runner's end of the socket is standard input and output.

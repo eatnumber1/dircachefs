@@ -1099,6 +1099,38 @@ TEST(UmlExtTest, TheHostCommandCarriesTheRequestLogAndTheBoot) {
                   "--request_log_boot=2"));
 }
 
+// The host is told the file to keep its progress in only when there is one.
+TEST(UmlExtTest, TheHostCommandNamesTheProgressFile) {
+  UmlHostCommand command = ACommand();
+  command.progress_file = "d/progress";
+  EXPECT_THAT(
+      UmlTimeTravelHostArguments(command),
+      ElementsAre("/h", "--tt=tt.sock", "--vu=a.sock,b.sock",
+                  "--image=a.img,b.img", "--latency_read_ns=1048576",
+                  "--latency_write_ns=2097152", "--latency_flush_ns=4194304",
+                  "--epoch=7", "--progress=d/progress"));
+}
+
+// A tt-bound line the target did not declare is a failure of a guest that is
+// ended at its limit too (HangFailureReason), and a declared one is not.
+TEST(UmlVerdictTest, AnUndeclaredTtBoundLineFailsAHungGuestToo) {
+  std::string line =
+      "tt-bound: spin pid 7: 4000000 syscalls without a step, last nr=21 "
+      "ret=-2";
+  UmlVerdict undeclared;
+  undeclared.Feed("[ RUN      ] A.B");
+  undeclared.Feed(line);
+  EXPECT_TRUE(undeclared.UndeclaredBound());
+  EXPECT_THAT(undeclared.HangFailureReason(false),
+              HasSubstr("not declared to spin"));
+  UmlVerdict declared;
+  declared.ExpectBound("spin");
+  declared.Feed("[ RUN      ] A.B");
+  declared.Feed(line);
+  EXPECT_FALSE(declared.UndeclaredBound());
+  EXPECT_EQ(declared.HangFailureReason(false), "");
+}
+
 // The coverage disk is outside the host's schedule and log: the flag says how
 // many of the last disks are.
 TEST(UmlExtTest, TheHostCommandNamesTheDisksOutsideTheSchedule) {

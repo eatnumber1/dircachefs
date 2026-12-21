@@ -59,7 +59,9 @@ absl::Status TimeTravelController::Run() {
   for (;;) {
     ASSIGN_OR_RETURN(TimeTravelMessage message, link_->Receive());
     trace_.Record(TimeTravelDirection::kGuestToHost, message, now_);
+    ++messages_;
     RETURN_IF_ERROR(Handle(message));
+    NoteProgress();
   }
 }
 
@@ -77,7 +79,9 @@ std::string TimeTravelController::DescribeState() const {
 
 absl::Status TimeTravelController::Send(const TimeTravelMessage &message) {
   trace_.Record(TimeTravelDirection::kHostToGuest, message, now_);
-  return link_->Send(message);
+  absl::Status sent = link_->Send(message);
+  NoteProgress();
+  return sent;
 }
 
 absl::Status TimeTravelController::Ack(const TimeTravelMessage &message,

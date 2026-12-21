@@ -98,6 +98,16 @@ class TimeTravelController {
   // the socket, which is an error here (the caller decides it is expected).
   absl::Status Run();
 
+  // Called with now() and the number of messages handled so far after each
+  // guest message and each message sent (a RUN grant moves time), so that a
+  // watcher outside can tell a guest that steps from one that is stuck
+  // (F4021). Null: none.
+  void SetProgressHook(
+      absl::AnyInvocable<void(std::uint64_t now, std::uint64_t messages)>
+          hook) {
+    progress_hook_ = std::move(hook);
+  }
+
   // The last kTimeTravelTraceMessages messages in both directions, for the
   // report of a host that is killed while the guest hangs. It decides no
   // verdict.
@@ -122,8 +132,14 @@ class TimeTravelController {
   // fails is already in the report.
   absl::Status Send(const TimeTravelMessage &message);
 
+  void NoteProgress() {
+    if (progress_hook_) progress_hook_(now_, messages_);
+  }
+
   std::unique_ptr<TimeTravelLink> link_;
   TimeTravelTrace trace_;
+  absl::AnyInvocable<void(std::uint64_t, std::uint64_t)> progress_hook_;
+  std::uint64_t messages_ = 0;
   std::uint64_t time_of_day_ns_;
   std::uint64_t now_ = 0;
   bool started_ = false;

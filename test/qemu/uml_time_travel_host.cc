@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/mman.h>
 #include <sys/poll.h>
 
 #include <array>
@@ -27,6 +28,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/combined_link.h"
 #include "test/qemu/request_schedule.h"
@@ -41,6 +43,8 @@ namespace {
 
 // One connection waits for accept, and no more is expected.
 constexpr int kBacklog = 1;
+// The runner's progress file (UmlTimeTravelHostOptions::progress_file).
+constexpr std::size_t kProgressBytes = 2 * sizeof(std::uint64_t);
 
 // What one disk's device needs for as long as the run.
 struct HostDisk {
@@ -198,6 +202,27 @@ absl::Status OpenImages(const UmlTimeTravelHostOptions &options, bool cut,
   return absl::OkStatus();
 }
 
+// Has `controller` keep the runner's progress file (progress_file) up to
+// date, as two words of a shared mapping that live as long as the process: each
+// message costs the host two stores, and the runner reads what the last left.
+absl::Status KeepProgressFile(const UmlTimeTravelHostOptions &options,
+                              TimeTravelController *controller) {
+  RETURN_IF_ERROR(WriteStringToFile(options.progress_file,
+                                    std::string(kProgressBytes, '\0')));
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   syscalls::open(options.progress_file, O_RDWR, 0));
+  ASSIGN_OR_RETURN(void *mapped,
+                   syscalls::mmap(nullptr, kProgressBytes,
+                                  PROT_READ | PROT_WRITE, MAP_SHARED, file, 0));
+  auto *words = static_cast<std::uint64_t *>(mapped);
+  controller->SetProgressHook(
+      [words](std::uint64_t now, std::uint64_t messages) {
+        __atomic_store_n(&words[0], now, __ATOMIC_RELAXED);
+        __atomic_store_n(&words[1], messages, __ATOMIC_RELAXED);
+      });
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 const FileDescriptor *UmlRequestLogFor(bool requested,
@@ -276,6 +301,10 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
   ASSIGN_OR_RETURN(
       std::unique_ptr<TimeTravelController> controller,
       TimeTravelController::Create(std::move(link), options.epoch_ns));
+  // A progress file that cannot be kept leaves the runner with the CPU alone.
+  if (!options.progress_file.empty()) {
+    KeepProgressFile(options, controller.get()).IgnoreError();
+  }
   RequestLogSink request_log =
       LineWriter(options.request_log, options.request_log_boot);
   // After the controller, which the devices' completions are queued on.

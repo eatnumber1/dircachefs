@@ -67,6 +67,13 @@ struct UmlTimeTravelHostOptions {
   // is a function of what the guest submitted and of the controller's
   // virtual time, so two runs of one guest print the same lines.
   const FileDescriptor *request_log = nullptr;
+  // A file the host keeps up to date for the runner (F4021): the controller's
+  // virtual time and the count of messages it has handled, two native-endian
+  // 64-bit words at offset 0, written after each message. A guest that has
+  // stopped shows the same words twice; a host stuck outside its poll does
+  // too, which is as it should be. Empty: none. Not a sink of its own: no
+  // error of writing it fails the run.
+  std::string progress_file;
   // The number of this boot, from 1, which every line of the log carries as
   // `boot=N` (a cut run has a second boot, whose requests count from 0 again).
   std::uint64_t request_log_boot = 1;
