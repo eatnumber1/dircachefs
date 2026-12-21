@@ -20,6 +20,6 @@ kernel-invariant properties like this? (it's where O_DIRECT and inotify are
 tested)"). A cited kernel invariant that lets dcfs skip work or decide a
 result is pinned by a native `kernel_facts_test` case citing the kernel
 `path:symbol` at the version read (Linux v7.3-rc7; see [how to cite the
-kernel](/docs/rules/style/kernel-citation-form.md)). The weekly job
-(`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there.
+kernel](/docs/rules/style/kernel-citation-form.md)). The gate
+(`rule-kernel-facts-in-gate`) runs these, so a kernel change surfaces there.
 Step 25.46 audits the existing reliances.

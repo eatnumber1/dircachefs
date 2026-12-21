@@ -2025,20 +2025,6 @@ jobs:
           ./.github/ci/noisy.sh plain-mixed-${{ matrix.shard }}
           --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}
           --test_env=DCFS_SEED=${{ github.run_number }}
-      - name: Kernel facts on ${{ matrix.fs }}, on every kernel
-        # These pin what the kernel does (test/qemu/guest/kernel_facts_*.cc:
-        # O_DIRECT and inotify, btrfs commits, direct I/O and subvolumes, the
-        # mount root's lookup, open_tree's clone, FITRIM and the labels, a
-        # write while the kernel's allocations fail) and change only when the
-        # guest kernel does, so they run weekly, not per push (tagged manual).
-        # The suite is every kernel_facts_* test of this filesystem on every
-        # kernel (the default 6.18, the 6.12, and the 6.18 with failslab for
-        # its test), made by kernel_facts_suites in test/qemu/kernel_facts.bzl:
-        # a new test or kernel joins it with no edit here.
-        if: ${{ matrix.suite == 'plain' }}
-        run: >-
-          ./.github/ci/noisy.sh plain-kernel-facts-${{ matrix.shard }}
-          --targets=//test/qemu:kernel_facts_suite_${{ matrix.fs }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

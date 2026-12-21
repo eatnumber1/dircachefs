@@ -753,7 +753,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
 - [Test tiers](/docs/rules/style/test-tiers.md)
 - [Shard with shard_count](/docs/rules/style/shard-count.md)
-- [Kernel-facts pins run weekly](/docs/rules/style/kernel-facts-weekly.md)
+- [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)

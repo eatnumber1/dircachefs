@@ -2294,9 +2294,16 @@ necessary, but if you think one is necessary, come to me."
   pjdfstest splits its file list by the same variables. TLC configurations
   cannot shard (12.25), and the style checks are build actions parallelized
   by `--jobs`, not `shard_count`.
-- **The kernel-facts pins test the kernel, not dcfs** (russ, 2026-10-18,
-  steps 17.6 and 17.6b). `kernel_facts_test` runs only in the weekly
-  workflow, never in the fast, presubmit or per-push tiers.
+- **The kernel-facts pins run in the default gate** (russ, 2026-12-21: "Yes,
+  move the whole family"; this replaces his ruling of 2026-10-18, steps 17.6
+  and 17.6b, that they run only weekly because they test the kernel, not
+  dcfs). The kernels are pinned tarballs, so a `kernel_facts_*` result changes
+  only when its test, its helper, a dcfs library it links or a kernel changes,
+  and the gate serves a cached pass until then.
+  A pin that is in doubt (a failing
+  or flaky test, with a followup row) is `manual` beside its row, and runs in
+  the daily manual suite (`//test/qemu:daily_manual_tests`) until the row
+  closes.
 - **Every kernel invariant dcfs relies on is pinned by a test** (russ,
   2026-10-18: "For this and everything else that we're relying on kernel
   invariants like this, add a test. I think we have a CI stage for
@@ -2304,8 +2311,8 @@ necessary, but if you think one is necessary, come to me."
   tested)"). A cited kernel invariant that lets dcfs skip work or decide a
   result is pinned by a native `kernel_facts_test` case citing the kernel
   `path:symbol` at the version read (Linux v7.3-rc7; see [how to cite the
-  kernel](/docs/rules/style/kernel-citation-form.md)). The weekly job
-  (`rule-kernel-facts-weekly`) runs these, so a kernel change surfaces there.
+  kernel](/docs/rules/style/kernel-citation-form.md)). The gate
+  (`rule-kernel-facts-in-gate`) runs these, so a kernel change surfaces there.
   Step 25.46 audits the existing reliances.
 - **A test's verdict does not depend on host load or speed** (russ,
   2026-10-17: "in general for all our tests I'm interested in them being

@@ -7,6 +7,10 @@ default kernel and `NAME_6_12` on the 6.12. A test with a row of a need that a
 series lacks (6.18's fuse_io_uring) has no variant there: it names the kernels
 it runs on, and tools:test_needs_test refuses a variant on a kernel that lacks
 a need, and a missing variant on one that has them all.
+
+They run in the default gate (russ, 2026-12-21: "Yes, move the whole family"):
+the kernels are pinned tarballs, so a result changes only when the test, its
+helper or a kernel does, and the gate serves a cached pass until then.
 """
 
 load("//test/env:kernel.bzl", "DEFAULT_KERNEL", "kernel_label")
@@ -32,39 +36,4 @@ def kernel_facts_test(name, size, kernels = SERIES, **kwargs):
             kernel = kernel_label(kernel),
             size = size,
             **kwargs
-        )
-
-# The filesystems the kernel facts are run on, one suite each.
-_FILESYSTEMS = ["btrfs", "xfs", "ext4"]
-
-def _filesystem_of(test):
-    """The filesystem in the name of the test: ext4 for a name with none."""
-    for fstype in _FILESYSTEMS:
-        if fstype in test:
-            return fstype
-    return "ext4"
-
-def kernel_facts_suites():
-    """A manual test_suite `kernel_facts_suite_FS` of each filesystem's facts.
-
-    Holds every manual test of this package whose name starts with
-    `kernel_facts_` (on every kernel), by the filesystem its name says, ext4
-    for one that names none (the fuse and failslab facts). The weekly job
-    names the suites, so that a new kernel facts test or variant is in it with
-    no edit of the workflow. Put it last but one in a BUILD file: it reads the
-    targets declared so far.
-    """
-    tests = {fstype: [] for fstype in _FILESYSTEMS}
-    for rule in native.existing_rules().values():
-        name = rule["name"]
-        is_test = rule["kind"].endswith("_test")
-        if not (is_test and "manual" in rule.get("tags", [])):
-            continue
-        if name.startswith("kernel_facts_"):
-            tests[_filesystem_of(name)].append(":" + name)
-    for fstype, labels in tests.items():
-        native.test_suite(
-            name = "kernel_facts_suite_" + fstype,
-            tags = ["manual"],
-            tests = sorted(labels),
         )

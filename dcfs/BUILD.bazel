@@ -3643,8 +3643,7 @@ test_suite(
 
 # Who links a library, for the goldens below: its direct dependents in the
 # transitive closure of every test of dcfs's packages and of the guest tests
-# (//test/qemu:every_test; the manual kernel_facts tests through their
-# library), the daemon variants and the benchmark library.
+# (//test/qemu:every_test), the daemon variants and the benchmark library.
 USERS_UNIVERSE = [
     "//dcfs:every_test",
     "//dcfs:main",
@@ -3653,12 +3652,6 @@ USERS_UNIVERSE = [
     "//bench:bench_lib",
     "//dcfs/testonly:every_test",
     "//test/qemu:every_test",
-    "//test/qemu:kernel_facts_btrfs_commit_lib",
-    "//test/qemu:kernel_facts_btrfs_dio_lib",
-    "//test/qemu:kernel_facts_btrfs_subvol_lib",
-    "//test/qemu:kernel_facts_clone_lib",
-    "//test/qemu:kernel_facts_lib",
-    "//test/qemu:kernel_facts_trim_label_lib",
 ]
 
 USERS_QUERY = (

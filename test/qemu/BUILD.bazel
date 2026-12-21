@@ -22,7 +22,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
-load(":kernel_facts.bzl", "SERIES", "kernel_facts_suites", "kernel_facts_test")
+load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
 load(
     ":manual_tests.bzl",
     "daily_manual_tests_suite",
@@ -3076,9 +3076,6 @@ cc_library(
 
 [kernel_facts_test(
     name = "kernel_facts_test_" + fstype,
-    # manual: these pin kernel facts and change only when the guest kernel
-    # does; the weekly noisy job names them (.github/workflows/ci.yml).
-    tags = ["manual"],
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
     dcfs = True,
@@ -3138,8 +3135,8 @@ cc_library(
 
 # What ext4, xfs and btrfs each answer natively to FITRIM and to the label
 # ioctls (guest/kernel_facts_trim_label_test.cc), on the test's own disk with
-# no dcfs: what dcfs forwards them to give. Part of the weekly kernel facts
-# (.github/workflows/ci.yml), as the targets above are.
+# no dcfs: what dcfs forwards them to give. In the default gate, as the
+# other kernel facts.
 cc_library(
     name = "kernel_facts_trim_label_lib",
     testonly = 1,
@@ -3173,8 +3170,6 @@ cc_library(
         ("vdb", fstype, "320M"),
         ("vdc", fstype, "320M"),
     ],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_trim_label_lib",
         "@googletest//:gtest_main",
@@ -3281,8 +3276,7 @@ test_suite(
 
 # What a process can wait on for a btrfs commit
 # (guest/kernel_facts_btrfs_commit_test.cc), on a btrfs of its own with no
-# dcfs mounted on it, whose syncfs would commit. Part of the weekly kernel
-# facts (.github/workflows/ci.yml), as the targets above are.
+# dcfs mounted on it, whose syncfs would commit. In the default gate.
 cc_library(
     name = "kernel_facts_btrfs_commit_lib",
     testonly = 1,
@@ -3312,8 +3306,6 @@ kernel_facts_test(
     size = "medium",
     srcs = [],
     disks = [("vdb", "btrfs", "320M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_btrfs_commit_lib",
         "@googletest//:gtest_main",
@@ -3324,8 +3316,7 @@ kernel_facts_test(
 # (guest/kernel_facts_btrfs_dio_test.cc): a checksummed file's write is done
 # buffered (a non-DIRECT ordered extent) before Linux 7.3 and direct from it,
 # and a NOCOW file's is done direct.
-# Part of the weekly kernel facts (.github/workflows/ci.yml), as the targets
-# above are.
+# In the default gate.
 cc_library(
     name = "kernel_facts_btrfs_dio_lib",
     testonly = 1,
@@ -3353,8 +3344,6 @@ kernel_facts_test(
     size = "small",
     srcs = [],
     disks = [("vdb", "btrfs", "320M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_btrfs_dio_lib",
         "@googletest//:gtest_main",
@@ -3392,8 +3381,6 @@ cc_library(
 
 [kernel_facts_test(
     name = "kernel_facts_clone_test_" + fstype,
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     size = "small" if fstype == "ext4" else "medium",
     srcs = [],
     # vdc: the ext4 that ANonRecursiveCloneShowsTheDirectoriesBelowItsMounts
@@ -3485,8 +3472,6 @@ kernel_facts_test(
         ("vdb", "btrfs", "320M"),
         ("vdc", "btrfs", "320M"),
     ],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_btrfs_subvol_lib",
         "@googletest//:gtest_main",
@@ -3518,8 +3503,6 @@ kernel_facts_test(
     size = "small",
     srcs = [],
     disks = [("vdb", "btrfs", "320M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_btrfs_drop_caches_lib",
         "@googletest//:gtest_main",
@@ -3555,8 +3538,6 @@ cc_library(
     size = "small",
     srcs = [],
     disks = [("vdb", fstype, "320M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_held_fd_lib",
         "@googletest//:gtest_main",
@@ -3599,8 +3580,6 @@ cc_library(
     expected_skips = {} if fstype == "btrfs" else {
         "StoppedFilesystemFactsTest.AStoppedBtrfsFailsSyncfsNotTheRootsFsync": "pinned for btrfs only; ext4's and xfs's are kernel_facts_test's",
     },
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":kernel_facts_shutdown_lib",
         "@googletest//:gtest_main",
@@ -3841,8 +3820,7 @@ test_suite(
 # the root, which it never forgets while mounted (`lookup_nodes` stays at 1;
 # guest/crash.sh waits for that with Main's next landing); and one RELEASE
 # follows each OPEN or CREATE the daemon replied OK to, none a refused one.
-# Part of the weekly kernel facts (.github/workflows/ci.yml), as the targets
-# above are.
+# In the default gate.
 kernel_facts_test(
     name = "kernel_facts_fuse_test",
     size = "small",
@@ -3851,8 +3829,6 @@ kernel_facts_test(
     data = ["//tools:testutil"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -3871,14 +3847,11 @@ kernel_facts_test(
 
 # What each tested kernel offers in FUSE_INIT (guest/kernel_facts_fuse_init_test.cc):
 # the offers dcfs's INIT reply is checked against libfuse's for
-# (dcfs/fuse_wire_golden.txt). Part of the weekly kernel facts
-# (.github/workflows/ci.yml), as the targets above are.
+# (dcfs/fuse_wire_golden.txt). In the default gate.
 kernel_facts_test(
     name = "kernel_facts_fuse_init_test",
     size = "small",
     srcs = ["guest/kernel_facts_fuse_init_test.cc"],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -3900,10 +3873,9 @@ kernel_facts_test(
 # (guest/kernel_facts_fuse_requests_test.cc and
 # guest/kernel_facts_fuse_interrupt_test.cc, with the server of
 # guest/raw_fuse.h): the golden request bytes of the own-FUSE-protocol note
-# (section 4) are the kernel's own. In the default gate, unlike the other
-# kernel facts: it runs the kernel's requests through //dcfs:fuse_wire, so
-# it reruns when the decoder changes (a cached pass otherwise), and it
-# is not in kernel_facts_suite_ext4, which holds the manual tests only.
+# (section 4) are the kernel's own. It runs the kernel's requests through
+# //dcfs:fuse_wire, so it reruns when the decoder changes (a cached pass
+# otherwise).
 kernel_facts_test(
     name = "kernel_facts_fuse_requests_test",
     size = "small",
@@ -3976,15 +3948,12 @@ kernel_facts_test(
 # The kernel facts that the backing overloads without a Backing* twin rest on
 # (guest/kernel_facts_backing_calls_test.cc): O_PATH descriptors and the f*
 # calls, inotify's IN_ONLYDIR, open_tree's clone mount id, and the FUSE
-# passthrough registration. Part of the weekly kernel facts, as the targets
-# above are.
+# passthrough registration. In the default gate.
 kernel_facts_test(
     name = "kernel_facts_backing_calls_test",
     size = "small",
     srcs = ["guest/kernel_facts_backing_calls_test.cc"],
     disks = [("vdb", "ext4", "64M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -4003,16 +3972,14 @@ kernel_facts_test(
 # gone (guest/kernel_facts_dead_mount_test.cc, F1555): passthrough writes go
 # on; the writer can be found (fdinfo's mount id, flags and inode, the handle
 # through /proc/self/fd) after a SIGKILL or a SIGTERM and after `umount -l`;
-# its last close is a close event of the backing file. Part of the weekly
-# kernel facts, on 6.12, 6.18 and the latest kernel.
+# its last close is a close event of the backing file. On 6.12, 6.18 and the
+# latest kernel.
 kernel_facts_test(
     name = "kernel_facts_dead_mount_test",
     size = "small",
     srcs = ["guest/kernel_facts_dead_mount_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
@@ -4037,15 +4004,16 @@ kernel_facts_test(
 # while the dead mount is attached, a file on it is open or a mapping of one
 # is mapped, and goes with the last of them; its going is an IN_DELETE from
 # Linux 6.17 on and no event on 6.12; a passthrough read through a dead
-# mount moves the backing atime. Part of the weekly kernel facts, on 6.12,
-# 6.18 and the latest kernel.
+# mount moves the backing atime. On 6.12, 6.18 and the latest kernel. `manual`
+# (run by daily_manual_tests) until row F3023 settles
+# ARemountedFusectlRenumbersALiveConnection, which fails on every kernel when
+# the guest's mem_sampler holds a second fusectl mount.
 kernel_facts_test(
     name = "kernel_facts_fusectl_test",
     size = "small",
     srcs = ["guest/kernel_facts_fusectl_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    # manual: as the kernel_facts tests.
     tags = ["manual"],
     deps = [
         ":guest",
@@ -4078,8 +4046,6 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/kernel_facts_failslab_test.cc"],
     disks = [("vdb", "ext4", "64M")],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":backing_probes",
         ":guest",
@@ -8364,8 +8330,6 @@ qemu_cc_test(
     ],
     local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
     modules = ["dm_flakey"],
-    # manual: as the kernel_facts tests.
-    tags = ["manual"],
     deps = [
         ":fault_disk",
         ":guest",
@@ -10564,11 +10528,6 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
-
-# The kernel facts of each filesystem, as the weekly job runs them
-# (.github/workflows/ci.yml): every kernel_facts_* test above, on every kernel,
-# so that a new one joins without an edit of the workflow.
-kernel_facts_suites()
 
 # The tests tagged `postsubmit`, which a landing does not wait for: part of
 # daily_manual_tests (below), and a label of their own.

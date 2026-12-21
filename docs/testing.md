@@ -752,18 +752,20 @@ passthrough file is an `O_DIRECT` open of the backing file
 leaves the backing file direct, and inotify sees changes made through the mount,
 a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
 on the mount. Each runs the same steps natively and through dcfs and compares.
-The tests are `manual` and run only in the weekly `noisy` job (`ci.yml`, job
-`noisy`, as `kernel_facts_suite_<fs>`, with `DCFS_NOISY=1`), where a test
-failure exits 0 as a finding (`.github/ci/noisy.sh`). The default kernel is a
-pinned release (`ci.yml` header); the `latest` series is the newest stable one,
-so a newer kernel surfaces at best as a weekly report, not as a red push.
+The tests run in the default gate (russ, 2026-12-21), on pinned kernels, so a
+result is cached until a test, a helper, dcfs code or a kernel changes; the
+weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
+exits 0 as a finding (`.github/ci/noisy.sh`). The one exception is
+`kernel_facts_fusectl_test` (on each kernel), `manual` until row F3023 settles
+it, which `//test/qemu:daily_manual_tests` runs. The `latest` series is a pinned
+release too (`MODULE.bazel`, `linux_latest_tarball`): a newer kernel arrives
+by a bump of that pin, which reruns every one of them.
 `tools/kernel_bugs/` holds two standalone reproducers of Linux
 bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
 dcfs in it.
 
 The btrfs commit facts (`test/qemu/guest/kernel_facts_btrfs_commit_test.cc`,
-four tests, a btrfs of their own with no dcfs mounted, `manual`, weekly in the
-`noisy` job's btrfs shard, `kernel_facts_suite_btrfs`) pin what a process can
+four tests, a btrfs of their own with no dcfs mounted) pin what a process can
 wait on for a btrfs transaction commit: `BTRFS_IOC_WAIT_SYNC` of the running
 transaction's id returns at the natural commit, `WAIT_SYNC` of 0 does not wait
 for a running transaction, and no capability is needed
@@ -1303,8 +1305,8 @@ bazel test //dcfs:dir_cache_fs_trace_test //test/qemu:trace_crash_test
 bazel test //test/qemu:pjdfstest_test_ext4 //test/qemu:sibylfs_test_ext4
 bazel test //test/qemu:kernel_facts_test_ext4 \
            //test/qemu:kernel_facts_test_xfs //test/qemu:kernel_facts_test_btrfs
-# every kernel facts test of a file system on every kernel, as the weekly job
-bazel test //test/qemu:kernel_facts_suite_btrfs
+# every kernel facts test, on every kernel (the gate runs them all)
+bazel test $(bazel query 'filter("kernel_facts_", tests(//test/qemu:all))')
 # slow; CI runs it per backing fs
 bazel run //tools:ci_test_driver -- --tag=xfstests-ext4
 

@@ -348,7 +348,7 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `casefold_tune_oops.sh`, `nfs_backing.sh`,
   `kernel_facts_test.cc`, `kernel_facts_btrfs_commit_test.cc` and
   `kernel_facts_btrfs_dio_test.cc` (the kernel's facts, pinned by
-  [kernel facts weekly](/docs/rules/style/kernel-facts-weekly.md)),
+  [kernel facts in the gate](/docs/rules/style/kernel-facts-in-gate.md)),
   `sync_point_cost_test.cc` (an opt-in measurement of the backing file
   systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
   `tcg_boot_test.cc`, `scsi_disks_test.cc`, `pmu.sh`,
