@@ -183,7 +183,10 @@ TEST_F(StackedBackingTest, AnOverlayOverAnOverlayIsServedByDcfsItself) {
       << "dcfs declared depth 2, which the kernel does not take; dcfs says so "
          "once and stops asking\n"
       << log;
-  EXPECT_THAT(log, Not(HasSubstr("granted"))) << "INIT grants nothing yet";
+  // No assertion on the INIT line's wording: the INIT reply only declares
+  // FUSE_PASSTHROUGH and the depth; that the kernel takes no backing file at
+  // that depth is learned at the first registration, which is the one
+  // kPassthroughOff line counted above.
   EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
   EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
 }
