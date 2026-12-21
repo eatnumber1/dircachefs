@@ -1166,9 +1166,20 @@ int64_t TraceTally::ValidOf(std::string_view module) const {
   return found == kinds_.end() ? 0 : found->second.valid;
 }
 
+int64_t TraceTally::ValidatedOf(std::string_view module) const {
+  auto found = kinds_.find(std::string(module));
+  return found == kinds_.end() ? 0 : found->second.validated;
+}
+
+CutCheck CheckExact(const TraceSplit &, const TraceTally &, std::string_view,
+                    std::string_view) {
+  return CutCheck{};  // stub: red tests first
+}
+
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
-                  std::string_view cut_list, std::string_view root_contents) {
+                  std::string_view cut_list, std::string_view root_contents,
+                  std::string_view exact) {
   std::string allow_cuts = options.allow_cuts;
   if (!options.cut_list.empty()) {
     allow_cuts = ListedCategories(cut_list, options.cut_list_suite);

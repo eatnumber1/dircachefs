@@ -13,6 +13,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/files.h"
@@ -1177,6 +1178,181 @@ TraceTally ValidOf(const std::vector<std::string> &modules) {
               0, TlcOutput(kValidDepth));
   }
   return tally;
+}
+
+// A run of suite `s` with one cut, after one event, and a tally with one
+// valid trace of each kind (two events each): what kExactMatching pins.
+TraceSplit ExactSplit() {
+  return SplitTraces(
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"run":1,"ev":"lookup"})"
+      "\n"
+      R"(DCFS-TRACE t 2 {"run":1,"c":"A","ev":"cut","why":"link: x","path":"/d"})"
+      "\n");
+}
+
+TraceTally AllKinds() {
+  return ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"});
+}
+
+constexpr std::string_view kExactMatching =
+    "# A comment.\n"
+    "\n"
+    "other kind Trace valid 9 events 9\n"
+    "s kind Trace valid 1 events 2\n"
+    "s kind RevalTrace valid 1 events 2\n"
+    "s kind LifetimeTrace valid 1 events 2\n"
+    "s kind IdentTrace valid 1 events 2\n"
+    "s cut dir link: x at /d #1 after 1\n";
+
+// An exact run's valid traces and events of each kind, and the events before
+// each cut, are exactly the pinned ones.
+TEST(CheckExactTest, TheRunsNumbersMatchThePinnedOnes) {
+  CutCheck check = CheckExact(ExactSplit(), AllKinds(), "s", kExactMatching);
+  EXPECT_EQ(check.bad_cuts, 0);
+  EXPECT_THAT(check.report, Not(HasSubstr("EXACT")));
+}
+
+TEST(CheckExactTest, FewerValidTracesThanPinnedFailNamingBoth) {
+  std::string pinned = absl::StrReplaceAll(
+      kExactMatching, {{"s kind Trace valid 1", "s kind Trace valid 2"}});
+  CutCheck check = CheckExact(ExactSplit(), AllKinds(), "s", pinned);
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: EXACT MISMATCH: s kind Trace: "
+                        "expected 2 valid traces, actual 1"));
+}
+
+TEST(CheckExactTest, MoreValidTracesThanPinnedFail) {
+  TraceTally twice = ValidOf({"Trace", "Trace", "RevalTrace", "LifetimeTrace",
+                              "IdentTrace"});
+  CutCheck check = CheckExact(ExactSplit(), twice, "s", kExactMatching);
+  // Two valid traces and four events, where one and two are pinned.
+  EXPECT_EQ(check.bad_cuts, 2);
+  EXPECT_THAT(check.report, HasSubstr("s kind Trace: expected 1 valid traces, "
+                                      "actual 2"));
+  EXPECT_THAT(check.report, HasSubstr("s kind Trace: expected 2 events "
+                                      "validated, actual 4"));
+}
+
+TEST(CheckExactTest, AnEarlierOrLaterCutFails) {
+  std::string later = absl::StrReplaceAll(
+      kExactMatching, {{"#1 after 1", "#1 after 3"}});
+  CutCheck check = CheckExact(ExactSplit(), AllKinds(), "s", later);
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: EXACT MISMATCH: s cut dir link: x at "
+                        "/d #1: expected after 3 events, actual 1"));
+  std::string earlier = absl::StrReplaceAll(
+      kExactMatching, {{"#1 after 1", "#1 after 0"}});
+  CutCheck early = CheckExact(ExactSplit(), AllKinds(), "s", earlier);
+  EXPECT_EQ(early.bad_cuts, 1);
+  EXPECT_THAT(early.report, HasSubstr("expected after 0 events, actual 1"));
+}
+
+TEST(CheckExactTest, ACutWithoutAPinAndAPinWithoutACutFail) {
+  std::string no_pin = absl::StrReplaceAll(
+      kExactMatching, {{"s cut dir link: x at /d #1 after 1\n", ""}});
+  CutCheck unpinned = CheckExact(ExactSplit(), AllKinds(), "s", no_pin);
+  EXPECT_EQ(unpinned.bad_cuts, 1);
+  EXPECT_THAT(unpinned.report,
+              HasSubstr("trace_validate: EXACT MISMATCH: s cut dir link: x at "
+                        "/d #1: no pinned position, actual after 1 events"));
+  CutCheck unreached = CheckExact(
+      ExactSplit(), AllKinds(), "s",
+      absl::StrCat(kExactMatching, "s cut dir link: x at /e #1 after 4\n"));
+  EXPECT_EQ(unreached.bad_cuts, 1);
+  EXPECT_THAT(unreached.report,
+              HasSubstr("trace_validate: EXACT MISMATCH: s cut dir link: x at "
+                        "/e #1: pinned after 4 events, the run has no such "
+                        "cut"));
+}
+
+// A suite the file has no line of cannot pass: disabling the check by
+// leaving the suite out is a failure, not a pass.
+TEST(CheckExactTest, ASuiteWithNoLinesFails) {
+  CutCheck check = CheckExact(ExactSplit(), AllKinds(), "s",
+                              "other kind Trace valid 9 events 9\n");
+  EXPECT_GE(check.bad_cuts, 1);
+  EXPECT_THAT(check.report,
+              HasSubstr("trace_validate: EXACT MISMATCH: s: no line of "
+                        "the exact list"));
+  EXPECT_GE(CheckExact(ExactSplit(), AllKinds(), "s", "").bad_cuts, 1);
+}
+
+// A kind the run has but the suite does not pin cannot go unchecked.
+TEST(CheckExactTest, AKindWithoutALineFails) {
+  std::string missing = absl::StrReplaceAll(
+      kExactMatching, {{"s kind IdentTrace valid 1 events 2\n", ""}});
+  CutCheck check = CheckExact(ExactSplit(), AllKinds(), "s", missing);
+  EXPECT_EQ(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("s kind IdentTrace: no pinned count, "
+                                      "actual 1 valid traces"));
+}
+
+// Zero pins nothing: a kind pinned at no valid traces or no events fails even
+// where the run really has none, since a daemon's run writes every kind.
+TEST(CheckExactTest, AZeroCountFails) {
+  std::string zero = absl::StrReplaceAll(
+      kExactMatching, {{"s kind Trace valid 1 events 2",
+                        "s kind Trace valid 0 events 0"}});
+  CutCheck check = CheckExact(ExactSplit(), ValidOf({"RevalTrace",
+                                                     "LifetimeTrace",
+                                                     "IdentTrace"}),
+                              "s", zero);
+  EXPECT_GE(check.bad_cuts, 1);
+  EXPECT_THAT(check.report, HasSubstr("trace_validate: EXACT MISMATCH: s kind "
+                                      "Trace: pinned at 0"));
+}
+
+// A UML guest (options.uml) is held to its exact list by CheckRun: its
+// numbers, and the list itself.
+TEST(CheckRunTest, AUmlGuestIsHeldToItsExactList) {
+  TraceValidateOptions options;
+  options.daemon = true;
+  options.uml = true;
+  options.cut_list = "cuts.txt";
+  options.cut_list_suite = "s";
+  options.exact_list = "exact.txt";
+  constexpr std::string_view kCuts = "s dir link: x at /d #1\n";
+  EXPECT_EQ(CheckRun(ExactSplit(), AllKinds(), options, kCuts, "",
+                     kExactMatching)
+                .bad_cuts,
+            0);
+  CutCheck moved = CheckRun(
+      ExactSplit(), AllKinds(), options, kCuts, "",
+      absl::StrReplaceAll(kExactMatching, {{"#1 after 1", "#1 after 2"}}));
+  EXPECT_EQ(moved.bad_cuts, 1);
+  EXPECT_THAT(moved.report, HasSubstr("EXACT MISMATCH"));
+  EXPECT_GE(CheckRun(ExactSplit(), AllKinds(), options, kCuts, "", "").bad_cuts,
+            1);
+  // A QEMU guest keeps today's rule: no exact list is read.
+  TraceValidateOptions qemu = options;
+  qemu.uml = false;
+  qemu.exact_list.clear();
+  EXPECT_EQ(CheckRun(ExactSplit(), AllKinds(), qemu, kCuts, "", "").bad_cuts,
+            0);
+}
+
+TEST(ParseOptionsTest, AUmlGuestNeedsItsExactListAndNoOtherDoes) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
+      "life_cfg=l\nident_cfg=i\nlauncher=l\nrun_qemu=q\n"
+      "cut_list=c\ncut_list_suite=s\n";
+  constexpr std::string_view kUml =
+      "uml=true\nguest_arg=--time-travel=ext\nguest_arg=--seed\n";
+  EXPECT_THAT(ParseTraceValidateOptions(
+                  absl::StrCat(kBase, kUml, "exact_list=e.txt\n")),
+              IsOkAndHolds(testing::Field(&TraceValidateOptions::exact_list,
+                                          "e.txt")));
+  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, kUml)),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("a uml guest needs exact_list")));
+  EXPECT_THAT(ParseTraceValidateOptions(
+                  absl::StrCat(kBase, "exact_list=e.txt\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("exact_list is for a uml guest")));
 }
 
 // A daemon's run (its lines carry run numbers: TraceRecorder::DaemonProcess)

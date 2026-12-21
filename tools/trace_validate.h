@@ -70,6 +70,12 @@ struct TraceValidateOptions {
   // runner (test/qemu/uml_runner.cc), which no run-qemu.sh starts, and the
   // serial log is the console it copies to its own output, not a file.
   bool uml = false;
+  // The exact expectations of a UML guest's run (test/qemu/trace_exact.txt,
+  // CheckExact); with `cut_list_suite`, which names its lines. A UML guest
+  // needs it and no other guest has it: the guests that repeat exactly are
+  // held to exact numbers, the QEMU ones (whose counts move by a few) to
+  // CheckRun's one valid trace of each kind.
+  std::string exact_list;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
@@ -240,6 +246,9 @@ class TraceTally {
   // "RevalTrace", ...).
   int64_t ValidOf(std::string_view module) const;
 
+  // The events the valid traces of a kind hold (the table's "validated").
+  int64_t ValidatedOf(std::string_view module) const;
+
   // The table of the run, one row per kind of trace (formal/README.md,
   // "Trace validation"): where its lines went (`split`), its traces and
   // how many were valid, its events and how many of them valid traces hold,
@@ -277,6 +286,22 @@ class TraceTally {
   std::map<std::string, KindTally> kinds_;
 };
 
+// The exact expectations of a run that repeats exactly (a UML guest's): the
+// lines of `expected` (the text of test/qemu/trace_exact.txt: `#` comments,
+// blank lines, and lines of every suite) that start with `suite` and a space
+// are, each,
+//   `<suite> kind <module> valid <N> events <M>`: the run has exactly N valid
+//       traces of the kind the TLC module checks, holding M events, or
+//   `<suite> cut <cut line of trace_cuts.txt> after <E>`: the cut the line
+//       keys (CutLines) falls after E events of its trace.
+// Compared both ways, each difference one bad cut, its report naming the
+// suite, the kind or cut, the expected number and the actual one. A suite
+// with no line at all, a kind of the daemon's four without its line, a
+// number of 0 (the run has traces), a cut without its line and a line the
+// run does not reach each fail.
+CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
+                    std::string_view suite, std::string_view expected);
+
 // Everything the run is judged by besides TLC's verdicts (tally.Passed):
 // the split's problems, the cuts and the root (CheckCuts, its categories
 // the cut list's if there is one), the cut list (CheckCutList), from its
@@ -285,11 +310,13 @@ class TraceTally {
 // declared daemon's run needs a line with a run number (TraceSplit::daemon)
 // and a valid trace of every kind its recorder writes
 // (dcfs/testonly/main_recorder.cc: all four), so a guest that stops
-// writing a kind fails; a log with run numbers needs the declaration. Exact
-// counts of each kind wait for guest runs that repeat exactly (row F3024).
+// writing a kind fails; a log with run numbers needs the declaration. A UML
+// guest's run (options.uml) is also held to CheckExact of the text of its
+// `exact_list` (`exact`), and a UML guest with no such text fails.
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
-                  std::string_view cut_list, std::string_view root_contents);
+                  std::string_view cut_list, std::string_view root_contents,
+                  std::string_view exact = "");
 
 // The text every line of the tool's output starts with.
 inline constexpr std::string_view kTraceValidateName = "trace_validate: ";
