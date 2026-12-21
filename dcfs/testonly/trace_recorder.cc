@@ -6,6 +6,7 @@
 #include <fcntl.h>     // O_ACCMODE, O_APPEND
 #include <linux/fs.h>  // FS_IOC_*, FS_*_FL
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
@@ -128,9 +130,12 @@ std::vector<Ino> Distinct(IdsFn ids) {
 
 TraceRecorder::TraceRecorder(const FileDescriptor &fd, std::string trace,
                              bool files, bool lifetimes, bool identities,
-                             bool directories, Recording /*recording*/)
+                             bool directories, Recording recording)
     : fd_(fd),
-      trace_(std::move(trace)),
+      // A daemon process's name is fixed at its first RunStarting.
+      trace_(recording == Recording::kDaemonProcess ? "" : trace),
+      base_trace_(std::move(trace)),
+      recording_(recording),
       files_enabled_(files),
       lifetimes_enabled_(lifetimes),
       identities_enabled_(identities),
@@ -474,6 +479,11 @@ void TraceRecorder::Write(Ino dir, const std::string &json) {
 }
 
 void TraceRecorder::WriteLine(const std::string &line) {
+  // A daemon process's traces are named at its first RunStarting, StartRun's
+  // first step, which Startup (dcfs/backing.cc) takes before InitRoot and
+  // before any request is served; a line before it would belong to no
+  // database's traces.
+  CHECK(!trace_.empty()) << "a trace line before the run's start: " << line;
   size_t done = 0;
   while (done < line.size()) {
     absl::StatusOr<size_t> n =
@@ -1218,7 +1228,7 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   Enter("AttrsFilled");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kRefresh &&
         frames_.back().id == id);
-  if (recorded && idents_.contains(id)) {
+  if (recorded && IdentWritten(id)) {
     // A committed WriteAttrs of `id` (RefreshAttrs, RefreshAttrsFromFd or
     // FillHeldAttrs): the identity model's Refresh (or RefreshRoot). The
     // line is recorded when the event fires: on the listing and resolve
@@ -1259,7 +1269,7 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
 // caller's phase 3 has not committed yet, and its line is MutationEnded's.
 void TraceRecorder::AttrsWritten(Context &ctx, Ino id) {
   Enter("AttrsWritten");
-  if (idents_.contains(id)) IdentLine(ctx, id, "AttrsWritten", "refresh");
+  if (IdentWritten(id)) IdentLine(ctx, id, "AttrsWritten", "refresh");
 }
 
 void TraceRecorder::ParentLookupStarted(Context &ctx, Ino dir) {
@@ -1617,6 +1627,21 @@ void TraceRecorder::RunStarting(Context &ctx) {
   Enter("RunStarting");
   absl::StatusOr<bool> clean = GetCleanShutdown(ctx.db);
   CHECK_OK(clean.status());
+  if (recording_ == Recording::kDaemonProcess) {
+    if (trace_.empty()) trace_ = DatabaseTraceName(ctx);
+    // An earlier process of the boot may have begun the trace of any nodeid
+    // that has a row (a nodeid is never handed out again: AUTOINCREMENT,
+    // ident.tla's Target = FALSE); one whose row is gone has no step left
+    // that a trace could take.
+    absl::StatusOr<sqlite3::Statement *> rows =
+        ctx.db.Prepared("SELECT id FROM inodes");
+    CHECK_OK(rows.status());
+    CHECK_OK((*rows)->ForEachRow([&](sqlite3::Statement &row) {
+      const Ino id = row.Column<int64_t>(0);
+      if (!IsStub(id)) carried_.insert(id);
+      return absl::OkStatus();
+    }));
+  }
   dirty_keys_.clear();
   {
     absl::StatusOr<sqlite3::Statement *> stmt = ctx.db.Prepared(
@@ -1745,7 +1770,7 @@ void TraceRecorder::OutOfBandChange(Context &ctx, Ino id) {
   // ReconcileAttrs committed its WriteAttrs of `id` just before this: the
   // identity model's Refresh, like a fill's (the btime note's section
   // 3.5); only for a nodeid whose identity trace has begun.
-  if (idents_.contains(id)) IdentLine(ctx, id, "OutOfBandChange", "refresh");
+  if (IdentWritten(id)) IdentLine(ctx, id, "OutOfBandChange", "refresh");
   if (Traced(id)) Cut(ctx, id, "out-of-band: an out-of-band change");
   After(ctx);
 }
@@ -1768,7 +1793,7 @@ void TraceRecorder::InodeForgetting(Context &ctx, Ino id) {
 void TraceRecorder::InodeForgotten(Context &ctx, Ino id) {
   // Its identity trace's row is gone (ident.tla: an unlink's phase 3, an
   // invalidation by a probe of a recycled inode number, ForgetStale).
-  if (idents_.contains(id)) IdentLine(ctx, id, "InodeForgotten", "gone");
+  if (IdentWritten(id)) IdentLine(ctx, id, "InodeForgotten", "gone");
   Enter("InodeForgotten");
   // Its own trace ends ("gone"), and the directories that named it are cut
   // if that is all that changed (After), once its transaction committed.
@@ -2000,9 +2025,40 @@ void TraceRecorder::LifeLine(Ino id, std::string_view cause,
 
 void TraceRecorder::LifeRunLines(Context &ctx, std::string_view cause,
                                  std::string_view ev) {
-  for (Ino id : lives_) {
+  if (!lifetimes_enabled_) return;
+  std::set<Ino> ids = lives_;
+  ids.insert(carried_.begin(), carried_.end());
+  for (Ino id : ids) {
     LifeLine(id, cause, ev, absl::StrCat(",\"st\":{", RowJson(ctx, id), "}"));
   }
+}
+
+std::string TraceRecorder::DatabaseTraceName(Context &ctx) const {
+  absl::StatusOr<sqlite3::Statement *> list = ctx.db.Prepared(
+      "SELECT file FROM pragma_database_list WHERE name = 'main'");
+  CHECK_OK(list.status());
+  std::string file;
+  CHECK_OK((*list)->ForEachRow([&](sqlite3::Statement &row) {
+    file = row.Column<std::string>(0);
+    return absl::OkStatus();
+  }));
+  // The daemon's cache database is a file ("" names an in-memory one).
+  CHECK(!file.empty()) << "a daemon's cache database has no file name";
+  std::string_view name = file;
+  name = name.substr(name.rfind('/') + 1);
+  absl::ConsumeSuffix(&name, ".db");
+  // A trace name has no spaces (the line's fields are space-separated).
+  std::string spelled(name);
+  std::replace(spelled.begin(), spelled.end(), ' ', '_');
+  return absl::StrCat(base_trace_, ".", spelled);
+}
+
+bool TraceRecorder::LifeWritten(Ino id) const {
+  return lifetimes_enabled_ && (lives_.contains(id) || carried_.contains(id));
+}
+
+bool TraceRecorder::IdentWritten(Ino id) const {
+  return identities_enabled_ && (idents_.contains(id) || carried_.contains(id));
 }
 
 void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
@@ -2017,12 +2073,13 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
   if (!lifetimes_enabled_) return;
   const bool creates =
       step == LifetimeStep::kCreated || step == LifetimeStep::kTmpfile;
-  if (!lives_.contains(id)) {
-    // A trace begins with no lookup of the nodeid counted (the model's
-    // initial state); one first seen with lookups counted is not traced.
-    if ((step != LifetimeStep::kLookup && !creates) || kept.lookups != 1) {
-      return;
-    }
+  // A trace begins with no lookup of the nodeid counted (the model's
+  // initial state); one first seen with lookups counted is not traced,
+  // unless an earlier daemon process may have begun it (carried_).
+  const bool begins =
+      (step == LifetimeStep::kLookup || creates) && kept.lookups == 1;
+  if (!lives_.contains(id) && !begins && !LifeWritten(id)) return;
+  if (!lives_.contains(id) && begins) {
     lives_.insert(id);
     // The state before the step: a created nodeid had nothing (and no
     // row); a looked-up one what it has now, less the lookup.
@@ -2131,7 +2188,10 @@ void TraceRecorder::IdentLine(Context &ctx, Ino id, std::string_view cause,
 
 void TraceRecorder::IdentRunLines(Context &ctx, std::string_view cause,
                                   std::string_view ev) {
-  for (Ino id : idents_) IdentLine(ctx, id, cause, ev);
+  if (!identities_enabled_) return;
+  std::set<Ino> ids = idents_;
+  ids.insert(carried_.begin(), carried_.end());
+  for (Ino id : ids) IdentLine(ctx, id, cause, ev);
 }
 
 void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
@@ -2142,11 +2202,12 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
   const bool forget =
       step == LifetimeStep::kForgot || step == LifetimeStep::kForgotInBatch;
   if (!reply && !forget) return;
-  if (!idents_.contains(id)) {
-    // As the lifetime traces: at the reply dcfs counts first (the kernel
-    // held no inode for it before), the row as it was (a created nodeid
-    // had none).
-    if (!reply || kept.lookups != 1) return;
+  // As the lifetime traces: at the reply dcfs counts first (the kernel held
+  // no inode for it before), the row as it was (a created nodeid had none);
+  // and on, for a nodeid an earlier daemon process may have begun.
+  const bool begins = reply && kept.lookups == 1;
+  if (!idents_.contains(id) && !begins && !IdentWritten(id)) return;
+  if (!idents_.contains(id) && begins) {
     idents_.insert(id);
     WriteLine(absl::StrCat(
         "DCFS-IDENT ", trace_, " ", id, " {\"i\":", ++ident_line_,
@@ -2185,7 +2246,7 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
 
 void TraceRecorder::IdentityResolved(Context &ctx, Ino id,
                                      const IdentityCheck &check) {
-  if (!identities_enabled_ || !idents_.contains(id)) return;
+  if (!IdentWritten(id)) return;
   using Outcome = IdentityCheck::Outcome;
   if (check.outcome == Outcome::kStaleHandle) {
     IdentLine(ctx, id, "IdentityResolved", "resolve",

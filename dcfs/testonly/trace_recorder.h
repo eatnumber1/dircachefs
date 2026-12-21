@@ -411,7 +411,11 @@ class TraceRecorder final : public ProtocolEvents {
   void RunLineWritten(Context &ctx, Ino dir);
 
   const FileDescriptor &fd_;
+  // The traces' name ("" until a daemon process's first RunStarting), and
+  // the name the recorder was made with.
   std::string trace_;
+  std::string base_trace_;
+  Recording recording_;
   std::vector<Frame> frames_;
   std::map<Ino, Dir> dirs_;
   bool shutdown_ = false;
@@ -474,6 +478,16 @@ class TraceRecorder final : public ProtocolEvents {
   void FileRequestEnd(const Frame &request, int err);
   // Writes `line` (one write(2) per call).
   void WriteLine(const std::string &line);
+
+  // A daemon process's (Recording::kDaemonProcess): the nodeids that had a
+  // row at a RunStarting, whose traces an earlier process may have begun.
+  std::set<Ino> carried_;
+  // `<base>.<the cache database's file name without ".db">`.
+  std::string DatabaseTraceName(Context &ctx) const;
+  // Whether `id`'s lifetime (identity) steps are written: its trace began
+  // in this process, or it is carried_ (and the kind is recorded at all).
+  bool LifeWritten(Ino id) const;
+  bool IdentWritten(Ino id) const;
 
   // The nodeids' traces (formal/lifetime.tla): those that began.
   std::set<Ino> lives_;
