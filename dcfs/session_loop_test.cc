@@ -668,9 +668,9 @@ TEST(SessionLoopOnInitTest, AChoiceTheBuffersCannotHoldIsRefused) {
 // refused as above.
 TEST(SessionLoopOnInitTest, TheLargestMaxWriteTheBuffersHoldIsAccepted) {
   Script script;
-  script.init_max_write = static_cast<uint32_t>(
-      ReadBufferSize(syscalls::page_size()) -
-      (kFuseInHeaderSize + kFuseWriteInSize));
+  script.init_max_write =
+      static_cast<uint32_t>(ReadBufferSize(syscalls::page_size()) -
+                            (kFuseInHeaderSize + kFuseWriteInSize));
   script.requests = {InitRequest()};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
@@ -678,9 +678,9 @@ TEST(SessionLoopOnInitTest, TheLargestMaxWriteTheBuffersHoldIsAccepted) {
 
 TEST(SessionLoopOnInitTest, OneByteMoreThanTheBuffersHoldIsRefused) {
   Script script;
-  script.init_max_write = static_cast<uint32_t>(
-      ReadBufferSize(syscalls::page_size()) -
-      (kFuseInHeaderSize + kFuseWriteInSize) + 1);
+  script.init_max_write =
+      static_cast<uint32_t>(ReadBufferSize(syscalls::page_size()) -
+                            (kFuseInHeaderSize + kFuseWriteInSize) + 1);
   script.requests = {InitRequest()};
   script.finishes_after_run = 1;
   EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)),
