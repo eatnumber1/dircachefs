@@ -925,7 +925,13 @@ kernel-facts test the interrupt invariant of section 1.8 (after a reply,
 no interrupt of that request is readable). Could break: interrupts
 (section 4.3), the copy opcodes, a decode refusal on a real kernel's
 message. Expected to be the largest slice; it cannot split by opcode
-without both libfuse and dcfs owning interrupts at once.
+without both libfuse and dcfs owning interrupts at once. The umask of
+`MKNOD`, `MKDIR`, `CREATE` and `TMPFILE` has one source: today
+`FuseRequest::Caller` reads it from libfuse's request context and the backing
+layer applies it (`Credentials::umask`); `DirCacheFS` never reads
+`CreateRequest::umask` or `TmpfileRequest::umask`. When this slice decodes the
+wire, `Caller()` takes its umask from the decoded request, never from both
+(`DirCacheFSTest.CreateCarriesItsFlagsModeAndUmask` pins the effect).
 
 **e. The read loop, INIT and signals.** `SessionLoop` reads with
 `FuseDevice::ReadMessage` into its own buffers (section 2.3), answers

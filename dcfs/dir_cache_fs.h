@@ -39,7 +39,6 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/written_files.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 
@@ -225,8 +224,10 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Access(FuseRequest &req, InodeId ino, int mask);
 
   // The umask the request carries is applied by the backing create, from the
-  // Credentials FuseRequest::Caller builds (Credentials::umask), not read
-  // here.
+  // Credentials FuseRequest::Caller builds (Credentials::umask);
+  // CreateRequest::umask is not read here. When dcfs decodes the wire itself
+  // (slice d), Caller() takes its umask from the decoded request: one source,
+  // never both.
   absl::Status Create(FuseRequest &req, InodeId parent,
                       const CreateRequest &request);
 
@@ -269,6 +270,9 @@ class DirCacheFS : private Bookkeeping {
   // filesystem changes neither its entries nor its attributes. If it is
   // linked into a name (Link), it gets a dentry; if not, its last release
   // retires its row (nlink 0, the row-lifetime rule).
+  // The umask: as Create's, applied by the backing layer from Caller's
+  // credentials; TmpfileRequest::umask is not read here. In slice d
+  // Caller() takes it from the decoded request: one source, never both.
   absl::Status Tmpfile(FuseRequest &req, InodeId parent,
                        const TmpfileRequest &request);
 
