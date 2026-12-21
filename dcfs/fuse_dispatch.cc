@@ -515,7 +515,14 @@ void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
              request.body);
 }
 
-// Filled by the next commit: libfuse still runs DirCacheFS::Destroy.
-void FuseDispatch::Destroy() {}
+void FuseDispatch::Destroy() {
+  // The cache is discarded (main.cc renames it aside), so there is nothing
+  // to record, and no invariant of it to check.
+  if (!fs_.CacheFailure().ok()) return;
+  fs_.context().events->CheckDestroying(fs_.context(), fs_.bookkeeping());
+  absl::Status destroyed = fs_.Destroy();
+  LOG_IF(ERROR, !destroyed.ok()) << destroyed;
+  fs_.context().events->CheckDestroyed(fs_.context(), fs_.bookkeeping());
+}
 
 }  // namespace dcfs

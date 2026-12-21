@@ -10,11 +10,12 @@
 // (dcfs/interrupts.h; docs/design.md, "Cancellation").
 //
 // The loop reads /dev/fuse itself, through a MessageSource, into buffers of
-// its own; libfuse answers INIT and DESTROY, handed to it as read, whose
-// session state stays its own until both move to dcfs
-// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5e); dcfs
-// decodes every other message (//dcfs:fuse_wire), hands it to a
-// RequestHandler (FuseDispatch), and writes the replies through a ReplySink.
+// its own; libfuse answers INIT, handed to it as read, until it moves to
+// dcfs (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5e);
+// dcfs decodes every other message (//dcfs:fuse_wire), hands it to a
+// RequestHandler (FuseDispatch), and writes the replies through a
+// ReplySink. A DESTROY, and the session's end (Finish), run the handler's
+// Destroy, by libfuse's rule.
 //
 // The kernel queues a request's FUSE_INTERRUPT only after dcfs has read the
 // request, so a single-threaded dcfs that read the next message only once
@@ -112,8 +113,9 @@ class DeviceMessageSource final : public MessageSource {
 class SessionLoop final : public Interrupts, public KernelCache {
  public:
   // `se`, `source`, `unique_out`, `sink`, `handler` and `termination` are not
-  // owned and must outlive this. Messages come from `source`; INIT and
-  // DESTROY go to `se`, libfuse's session. While a message is served,
+  // owned and must outlive this. Messages come from `source`; INIT goes to
+  // `se`, libfuse's session, and so does a DESTROY, for its reply, once the
+  // handler's Destroy has run. While a message is served,
   // `unique_out` holds its unique (Context::request_unique), and the value
   // it held before afterwards (0 outside a request). Replies and
   // notifications go to `sink`; requests but INIT, DESTROY and INTERRUPT go
@@ -141,10 +143,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::Status Run();
 
   // Serves one message as /dev/fuse delivered it (Run serves each it reads
-  // through this): INIT and DESTROY to libfuse (fuse_session_process_buf),
-  // an INTERRUPT to the table, a message the decoder refuses answered EIO
-  // (but one the kernel awaits no reply to) with its ERROR logged once per
-  // opcode, any other request to the handler; its unique is in
+  // through this): INIT to libfuse (fuse_session_process_buf), a DESTROY to
+  // the handler's Destroy (at most once a session) and then libfuse, which
+  // answers it, an INTERRUPT to the table, a message the decoder refuses
+  // answered EIO (but one the kernel awaits no reply to) with its ERROR logged
+  // once per opcode, any other request to the handler; its unique is in
   // `unique_out` meanwhile. `message` must outlive the call. A message whose
   // header the decoder refuses is answered nothing (ServeMessage's comment
   // says why), with its ERROR logged once per run.
@@ -154,7 +157,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // the handler's Destroy if an INIT was answered and no DESTROY ran it,
   // libfuse's rule (lib/fuse_lowlevel.c:fuse_session_destroy, libfuse
   // 3.18.2). Later calls do nothing.
-  void Finish() {}
+  void Finish();
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the
   // session is still going: dcfs is serving. mount.dcfs's wrapper, waiting
@@ -242,6 +245,9 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // again after a DESTROY (libfuse's got_init: lib/fuse_lowlevel.c:
   // fuse_req_opcode_sanity_ok, libfuse 3.18.2).
   SessionState state_ = SessionState::kAwaitingInit;
+  // Whether the handler's Destroy has run (a DESTROY's or Finish's):
+  // libfuse's got_destroy, which nothing clears. Destroy runs at most once.
+  bool destroyed_ = false;
   absl::AnyInvocable<void()> on_init_;
   absl::AnyInvocable<absl::Status()> end_check_;
   struct Extra {

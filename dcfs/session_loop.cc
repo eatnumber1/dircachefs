@@ -262,6 +262,18 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
                               }
                             },
                             [&](const DestroyRequest &) {
+                              // Destroy, then the reply: libfuse's order
+                              // (_do_destroy). A DESTROY after an INIT
+                              // after a DESTROY, which no kernel sends
+                              // (each connection's DESTROY is its last
+                              // message: fs/fuse/inode.c:fuse_conn_destroy,
+                              // Linux v7.3-rc7), runs none again.
+                              if (!std::exchange(destroyed_, true)) {
+                                handler_.Destroy();
+                              }
+                              // libfuse has no destroy op (fuse_ops.h): it
+                              // replies OK and clears its got_init, so that
+                              // it answers a later INIT as before.
                               ProcessInLibfuse(message);
                               state_ = SessionState::kAwaitingInit;
                             },
@@ -273,6 +285,15 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
                               handler_.Serve(*decoded, sink_);
                             }},
              decoded->body);
+}
+
+void SessionLoop::Finish() {
+  // state_ is kInitialized exactly while libfuse's got_init is set: after
+  // an INIT it answered, until a DESTROY (ServeMessage).
+  if (state_ == SessionState::kInitialized &&
+      !std::exchange(destroyed_, true)) {
+    handler_.Destroy();
+  }
 }
 
 absl::StatusOr<DecodedRequest> SessionLoop::Decode(

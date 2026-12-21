@@ -5,9 +5,7 @@
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
-#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/protocol_events.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
@@ -31,23 +29,11 @@ void Init(void *userdata, fuse_conn_info *conn) {
   conn->want_ext |= std::bit_floor(~conn->capable_ext);
 }
 
-void Destroy(void *userdata) {
-  auto *fs = static_cast<DirCacheFS *>(userdata);
-  // The cache is discarded (main.cc renames it aside), so
-  // there is nothing to record, and no invariant of it to check.
-  if (!fs->CacheFailure().ok()) return;
-  fs->context().events->CheckDestroying(fs->context(), fs->bookkeeping());
-  absl::Status s = fs->Destroy();
-  LOG_IF(ERROR, !s.ok()) << s;
-  fs->context().events->CheckDestroyed(fs->context(), fs->bookkeeping());
-}
-
 }  // namespace
 
 fuse_lowlevel_ops MakeFuseOps() {
   fuse_lowlevel_ops ops = {};
   ops.init = Init;
-  ops.destroy = Destroy;
   return ops;
 }
 

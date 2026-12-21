@@ -283,9 +283,10 @@ absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
 }
 
 // Ends the connection: a request to the dead mount fails with ENOTCONN at
-// once instead of waiting. fuse_session_destroy runs DirCacheFS::Destroy
-// before it closes /dev/fuse (libfuse 3.18.2, lib/fuse_lowlevel.c), so
-// /dev/null is dup2'd onto fuse_session_fd first. That closes the device's only
+// once instead of waiting. The session's end runs DirCacheFS::Destroy
+// (SessionLoop::Finish) before fuse_session_destroy closes /dev/fuse
+// (libfuse 3.18.2, lib/fuse_lowlevel.c), so /dev/null is dup2'd onto
+// fuse_session_fd first. That closes the device's only
 // descriptor (no clone_fd: SessionLoop is single-threaded; no io_uring: Init
 // unsets FUSE_CAP_OVER_IO_URING; the kernel holds none past the mount), and
 // its release aborts the connection (Linux 7.3-rc7,
@@ -701,8 +702,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // the handler has run: no SA_RESTART), and one that comes after the loop
   // is merely marked. While the loop runs, those given a handler are
   // blocked and read from its signalfd instead (SessionLoop::Run). Put back to
-  // SIG_DFL by end_session, as libfuse's were, or when a start that fails
-  // before it returns.
+  // SIG_DFL at the session's end, as libfuse's were, or when a start that
+  // fails before it returns.
   TerminationFlag termination;
   std::optional<TerminationSignals> handlers =
       TerminationSignals::Install(termination);
@@ -740,7 +741,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // connection's (AbortConnection) and fuse_session_destroy. Only
   // fuse_session_unmount (or a FUSE_DESTROY, never sent to a plain fuse
   // mount) frees the mountpoint string fuse_session_mount strdup'd: it
-  // stays until the daemon exits.
+  // stays until the daemon exits. Before the loop serves: no INIT was
+  // answered, so no Destroy is due.
   auto end_session = [&] {
     AbortConnection(session, request.dirs.dev_null);
     handlers.reset();
@@ -779,9 +781,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
-  // dcfs reads the device, decodes and serves every message but INIT and
-  // DESTROY, which libfuse answers, and writes the replies
-  // (dcfs/session_loop.h). The session owns the device's descriptor.
+  // dcfs reads the device, decodes and serves every message but INIT,
+  // which libfuse answers, and writes the replies (dcfs/session_loop.h).
+  // The session owns the device's descriptor.
   BorrowedFd device(fuse_session_fd(session));
   DeviceMessageSource messages(device.get());
   DeviceReplySink replies(device.get());
@@ -835,7 +837,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // stays, dead, until umount: said at INFO after a signal, and at ERROR if
   // dcfs never served it (its INIT unanswered). A poisoned cache gets no
   // clean shutdown (DiscardIfPoisoned).
-  end_session();
+  AbortConnection(session, request.dirs.dev_null);
+  handlers.reset();
+  // DirCacheFS::Destroy, if the INIT was answered: end_session's steps,
+  // with Destroy where fuse_session_destroy ran it when it was libfuse's.
+  loop.Finish();
+  fuse_session_destroy(session);
   bool mount_gone = SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical,
                                          daemon_lock->device,
                                          /*served=*/!last_error.has_value());

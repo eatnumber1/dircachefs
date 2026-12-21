@@ -1278,8 +1278,6 @@ cc_library(
     hdrs = ["fuse_ops.h"],
     srcs = ["fuse_ops.cc"],
     deps = [
-      ":context",
-      ":protocol_events",
       ":dir_cache_fs",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -1288,7 +1286,7 @@ cc_library(
 )
 
 # Every request but INIT and DESTROY, decoded by SessionLoop, served by
-# DirCacheFS (fuse_dispatch.h).
+# DirCacheFS (fuse_dispatch.h), and the session's end (Destroy).
 cc_library(
     name = "fuse_dispatch",
     hdrs = ["fuse_dispatch.h"],
