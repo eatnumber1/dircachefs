@@ -1,0 +1,1121 @@
+# The kernel as the FUSE request specification
+
+Written by: Sonnet 5.5 (2026-12-21), a worker for Product
+
+Status: study, no code changed. Row F2003. Asked by russ, 2026-12-21, in
+steps that this note follows to its end:
+
+1. The request decoder should go live proved, not fuzzed ("I don't like
+   fuzzing because it's nondeterministic. I'd prefer a more sound
+   approach"), which led to a study of EverParse.
+2. "We have the Linux source code, which is the reference implementation of
+   the other side of the wire protocol. Could we use e.g. libclang to use
+   Linux as the specification?" and "the golden file will rot over time as
+   kernels move on and get new fuse features".
+3. "Table-driven, no EverParse" (as relayed by Main): /dev/fuse bytes come
+   from the kernel, not an adversary; the bug class that bit us (field
+   mapping: SETATTR's uid/gid taken from the wrong place) is outside what
+   EverParse proves; the kernel-as-specification work removes the
+   hand-written description.
+4. "The code which generates the grammar from it is going to need to be as
+   generic as possible, so that it can have the best chance of successfully
+   generate a grammar over future kernels too." And: "I said libclang, but
+   is it the best tool for the job?"
+5. "If Clang's dataflow framework crashes on some of our code, we can fix the
+   dataflow framework. That's probably better than writing a new one from
+   scratch." And: "I think I'd still rather not have the table be
+   hand-written; similarly to the grammar, the wire format may change and it
+   would be nice if the parser automatically updates."
+
+Marks: READ means read in a file this turn. INFERENCE means reasoned from
+what was read. UNCONFIRMED means it needs running something this study did
+not run: nothing was built or run, no compiler, no kernel build, no
+prototype, no EverParse binary. Repository files are cited by path and
+symbol (the repository is at main `e47eccd7d`), the kernel by path, function
+and tag, external sources by URL and the date read (2026-12-21).
+
+**Which kernel every READ is about.** The repository builds linux-6.12.122,
+linux-6.18.68 and linux-7.3.9 (`MODULE.bazel`: `linux_6_12_tarball`,
+`linux_6_18_tarball`, `linux_latest_tarball`) and vendors the uapi header
+from tag v7.3 (`third_party/linux_uapi/README.md`). The local kernel tree
+`~/Sources/linux` has only mainline tags: every READ claim about the kernel
+in this note is about the base tags **v6.12, v6.18 and v7.3** (v7.3 and
+v7.3-rc7 have no difference in `fs/fuse` or `include/uapi/linux/fuse.h`,
+checked with `git diff --stat`), **not** about the pinned stable releases.
+That the stable releases differ in nothing that touches a request's
+construction is UNCONFIRMED; the real check unparses the three pinned
+tarballs in a build action, which I cannot do, and it is in the first
+slice's measurements (section 1.5.6). The README of `third_party/linux_uapi`
+records that the header of v7.3.9 equals the one of v7.3-rc7. Function
+names below carry the tag at which they exist.
+
+## 0. The answer in brief
+
+**The decisions (russ, 2026-12-21).** The engine is Clang's dataflow
+framework (`clang/Analysis/FlowSensitive`), fixed where it falls short, run
+over the commands of the kernel's own build; the per-opcode table is
+**generated** from the kernel by the extractor, not hand-written, so that "the
+parser automatically updates" when the wire format changes. The IR and JSON
+AST routes are fallbacks.
+
+**The two findings that most change the plan if they are wrong**, as the
+fact-check put them:
+1. **Which opcodes are easy.** My earlier split (12, 16, 6, 4 and 3 opcodes)
+   was drawn for v7.3 only and applied inconsistently. Redone by the analysis
+   each opcode's construction needs, per kernel (section 1.4): at v6.18 and
+   v7.3, 9 opcodes need only one function's assignments (class A), 12 an
+   inlined same-unit helper (B), 5 a callee that completes and sends the
+   request (C: MKNOD, MKDIR, SYMLINK, LINK and FSYNCDIR), 7 an `fuse_args`
+   embedded in a larger struct (D: INIT, READLINK, READ, READDIR, READDIRPLUS,
+   RELEASE, RELEASEDIR), 5 path conditions (E: WRITE, SETXATTR, IOCTL, and the
+   COPY pair), and 3 never use `fuse_args` (F). At v6.12 the split is 13, 9,
+   5, 7, 3 and 3 over 40 opcodes. Cumulative coverage by stage is 9, 21, 26,
+   33, 38, 41 (v6.18, v7.3) and 13, 22, 27, 34, 37, 40 (v6.12). All counts are
+   INFERENCE from my reading of the sites, not output.
+2. **The engine needs Clang libraries that nothing in the repo builds.** The
+   style matchers drive the prebuilt `clang-query` and `clang-tidy` binaries
+   and link no Clang libraries; the pinned release's extraction drops the
+   clang headers and static libraries; `third_party/llvm/README.md` says
+   "Nothing in the tools is built from it yet: the only target is
+   `//third_party/llvm:support`". Building clang's libraries from the pinned
+   `llvm-project` overlay is part of the goal of the queued, unbuilt row
+   25.160c (`docs/plan/efforts/dedup/AGENTS.md`), though not its title
+   ("Static source-built clang-tidy"). It is the costly, unmeasured path.
+
+**The framework can carry the control-flow and heap-shape part, not arrays
+or integers.** READ at llvmorg-22.1.8 (section 1.5.3): the framework has no
+array storage location and no handler for array subscripts ("FIXME: Add
+support for ArraySubscriptExpr"), integer values are opaque (`IntegerValue`
+has no number, `sizeof` and `+` are not modelled: "because we don't model
+integers"), unions are one location per member, context-sensitive analysis
+is bounded (default depth 2, no recursion) and, per a reading I could not
+confirm, runs the callee with a no-op analysis, so our own transfer function
+would not run inside an inlined callee. So the arrays of `in_args[i]`, the
+symbolic sizes and the callee instantiation are models we write on the
+framework (normal use), with a small core patch for the callee case; an
+array location in the core would be an invasive upstream change we avoid.
+The crash recorded in `.clang-tidy` is a clang-tidy check's use of the
+framework on C++ `absl::StatusOr`, not a crash on C (section 1.5.3).
+Estimate: 4,500 to 7,500 lines of C++ in all, medium-to-high risk; the
+fallback triggers are named in section 1.5.5.
+
+**Layouts need no parser**: `sizeof` and `offsetof` assertions compiled
+against each kernel's `fuse.h` (section 1.1). Between v6.12 and v7.3 no
+request struct changed.
+
+**The table is generated** (section 1.6): per opcode the fixed struct, whether
+it ends the message, the parts that follow and the field that governs each
+length, with the cross-field rules the engine can derive (WRITE's `size` is
+the data argument's length because both are assigned `count`). The three
+kernels' tables are merged: a disagreement on a shared opcode fails the build
+unless the extractor can key it by the negotiated minor or a granted flag.
+What cannot be derived is a short list of policy lines and an explicit
+exception list for what the engine cannot read (WRITE's writeback path, and
+the `dev.c` serialisers if the same engine cannot read them), each tied to a
+kernel function.
+
+**Field mapping, the bug class that bit** (section 2.3): the typed request's
+field reads are generated from a small declaration list that names the
+kernel struct once and the fields dcfs uses, so there is no hand-written
+`.x = in.y` to mis-map; about ten derived conversions stay by hand.
+
+**The decoder**: one bounds-checked reader (about 100 lines) driven by the
+generated table, checked by an enumeration of about 4,300 classes (24,000 with
+the header dimensions crossed; section 2.4), not a model checker (the repo
+decided CBMC and ESBMC "handle C++20 and Abseil poorly" and that
+"Exhaustive small-input tests cover pure functions").
+
+**What pins the generator**: with the table and the enumeration oracle both
+derived from the kernel, the independent check is the kernel-facts guest test,
+which decodes real requests. It is tagged `manual` and runs weekly, not in the
+default gate (section 3); that gap, and what must change, are named there.
+
+**What needs russ or another session:** whether the generated table is checked
+in (a regeneration test) or built on every build; the kernel-facts test in the
+gate; the cost of the Clang libraries (row 25.160c). The libfuse goldens
+retire with libfuse; the older note keeps them as a frozen record
+(`docs/plan/notes/own-fuse-protocol-2026-12-19.md`, section 4.1), and this
+note replaces that sentence.
+
+## 1. The kernel as the specification, checked in the build
+
+### 1.1 Part (a): struct layouts
+
+**Which kernels and which header (READ).**
+
+| What | Where | Protocol |
+| --- | --- | --- |
+| dcfs compiles against | `third_party/linux_uapi` (`MODULE.bazel` `linux_uapi_fuse_h`), Linux v7.3 | 7.46 |
+| QEMU guest kernel | `MODULE.bazel:linux_6_12_tarball`, linux-6.12.122 | 7.41 |
+| UML guest kernel | `MODULE.bazel:linux_6_18_tarball`, linux-6.18.68 | 7.45 |
+| newest QEMU guest kernel | `MODULE.bazel:linux_latest_tarball`, linux-7.3.9 | 7.46 |
+
+The header dcfs compiles against is the newest. `dcfs/fuse_wire.cc` has a
+`static_assert` that `FUSE_KERNEL_MINOR_VERSION` equals `kFuseProtocolMinor`.
+
+**Is each older header a prefix of the newer? Verified by diff at the base
+tags (READ).** `git diff v6.12 v6.18 -- include/uapi/linux/fuse.h` is 106
+insertions and 4 deletions; `git diff v6.18 v7.3` (7.45 to 7.46) adds
+`FOPEN_IO_URING_ZERO_COPY`, `FUSE_HAS_IO_URING_BUFPOOL` and uring commands.
+Every difference:
+
+| Change | Kind | A request struct? |
+| --- | --- | --- |
+| `FUSE_KERNEL_MINOR_VERSION` 41, then 45, then 46 | constant | no |
+| `fuse_init_out`: `unused[6]` becomes `request_timeout` and `unused[11]` (u16) | reply | no |
+| `FUSE_COPY_FILE_RANGE_64 = 53` | opcode | added; `fuse_copy_file_range_in` is unchanged |
+| `struct fuse_copy_file_range_out` | reply struct | added |
+| `FUSE_NOTIFY_INC_EPOCH = 8`, `FUSE_NOTIFY_PRUNE = 9`, `struct fuse_notify_prune_out` | notify codes and struct | added; only `FUSE_NOTIFY_CODE_MAX` is removed |
+| `FUSE_OVER_IO_URING`, `FUSE_REQUEST_TIMEOUT`, `FUSE_HAS_IO_URING_BUFPOOL` | init flags | added |
+| `FUSE_DEV_IOC_SYNC_INIT` | ioctl number | added |
+| `fuse_uring_*` structs; `fuse_uring_ent_in_out.padding` becomes `offset` | io_uring only | no (not on /dev/fuse) |
+
+So at the base tags no `fuse_*_in` struct that /dev/fuse carries changed in
+size or in a field. The header does not state "only grows at the end, gated
+by the minor" as a rule; its changelog (the comment at the top of
+`include/uapi/linux/fuse.h`) lists each change, and at 7.1 says "add padding
+to messages to accommodate 32-bit servers on 64-bit kernels". The rule is
+INFERENCE from the history of the file; the check below makes it a checked
+fact per kernel.
+
+**Why no generator is needed (INFERENCE from READ).** The table states each
+length field as `offsetof(fuse_write_in, size)` and
+`sizeof(fuse_write_in::size)`, and each struct size as
+`sizeof(fuse_write_in)`: the header's own
+declarations, so for the header dcfs compiles against there is no second
+description to agree with. With the table generated (section 1.6) the
+generator emits those expressions, not numbers, so the compiler resolves them.
+For the guests' kernels, one translation unit including the table is compiled
+once per kernel against that kernel's `include/uapi` (the unpacked tarball's
+`include/uapi` and `arch/x86/include/uapi` on the include path), with
+`static_assert` that every row's `sizeof` and `offsetof` equal the vendored
+header's, for each opcode that kernel's header defines. Width and signedness
+come from the member type. A renamed member fails `offsetof` in the compiler.
+No libclang and no emitted layout description to drift.
+
+**Opcodes.** A function over `enum fuse_opcode` with a `switch` that names
+every enumerator and has no `default` fails to compile under `-Wswitch`
+(warnings are errors) when a header gains an opcode, until the opcode is
+classified served or unserved. Compiled against each kernel's header it
+catches a new kernel's new opcodes at once (INFERENCE).
+
+**Alignment, unions, flexible members (READ).** The changelog says padding
+was added at 7.1 and the request structs carry explicit `padding` fields.
+UNCONFIRMED: that every request struct's size is a multiple of 8; the
+assertions pin whatever it is and the decoder reads by `memcpy`. The request
+structs have no unions. The only flexible array is `fuse_supp_groups::groups`
+inside an extension, which dcfs refuses. `fuse_forget_one` arrays are the one
+array of a request (BATCH_FORGET).
+
+### 1.2 Part (b): how every request is built
+
+READ at the base tags. A request is a `struct fuse_args`: `opcode`, `nodeid`,
+`in_numargs` and an array of `fuse_in_arg`, each a size and a value pointer.
+The array `in_args` has **3 entries at v6.12** (`fs/fuse/fuse_i.h`) and **4 at
+v6.18** (`fs/fuse/fuse_i.h`) **and v7.3** (moved to `fs/fuse/args.h`, which
+does not exist at v6.12 or v6.18; `fs/fuse/req.c`, `notify.c` and `poll.c`
+exist only at v7.3; `fs/fuse/dev_uring.c` from v6.18). The macro `FUSE_ARGS`
+zero-initialises the struct, so an unset `in_numargs` is 0. `fuse_copy_args`
+(`fs/fuse/dev.c`, all three tags) writes the arguments back to back after
+`fuse_in_header`. The first argument is the opcode header, "Some op code have
+that as zero size" (`fs/fuse/dev_uring.c:fuse_uring_args_to_ring`, v6.18 and
+v7.3), which is what dcfs's `RawMessage::op_header` split relies on.
+
+The opcode is set on 47 lines in v7.3, 47 at v6.18 and 46 at v6.12 (counted
+per file under `fs/fuse` with `git grep -c` for the spellings `.opcode = `,
+`args.opcode`, `->opcode = ` and `opcode = FUSE_`).
+
+**(i) The regular pattern.** In one function: `args.opcode = X`, then
+`args.nodeid`, then `args.in_numargs = N`, then for each `i` an `in_args[i]`
+size of `sizeof(inarg)`, of the length of a name plus 1 or `strlen(name) + 1`,
+or of a variable, and a value of `&inarg` or the name. In `fs/fuse/dir.c`:
+`fuse_do_getattr`, `fuse_access`, `fuse_unlink`, `fuse_rmdir`, `fuse_mknod`,
+`fuse_mkdir`, `fuse_symlink` and `fuse_link` (these four build `args` but a
+callee sends it, see (iii)); in `fs/fuse/file.c`: `fuse_flush`, `fuse_lseek`
+and `fuse_file_fallocate`; in `fs/fuse/inode.c`: `fuse_statfs` and
+`fuse_send_destroy`; in `fs/fuse/xattr.c`: `fuse_getxattr`, `fuse_listxattr`
+and `fuse_removexattr`; and FORGET as an ordinary request in
+`fs/fuse/readdir.c:fuse_force_forget`. The size kinds are three: struct,
+NUL-terminated name, variable (payload).
+
+**(ii) Helpers (same translation unit).**
+- `fuse_lookup_init` (`fs/fuse/dir.c`, all three tags) fills the caller's
+  `args` through a pointer; it has no opcode parameter.
+- `fuse_setattr_fill` (`fs/fuse/dir.c`) fills `args` through a pointer;
+  `fuse_do_setattr` and `fuse_flush_times` send.
+- `fuse_set_zero_arg0` (`fs/fuse/fuse_i.h`, v6.18 and v7.3 only) is a
+  `static inline` writing `in_args[0]`; called from `fuse_lookup_init`,
+  `fuse_symlink`, `fuse_unlink`, `fuse_rmdir`, `fuse_removexattr`, and in
+  `dax.c`, `dev.c` (v6.18) and `notify.c` (v7.3).
+- `fuse_create_open` (`fs/fuse/dir.c`) takes the opcode and builds and sends
+  itself; called with `FUSE_CREATE` from `fuse_atomic_open` and `FUSE_TMPFILE`
+  from `fuse_tmpfile`.
+- `fuse_rename_common` takes the opcode and `argsize`; `fuse_rename2` calls it
+  with `FUSE_RENAME2` and the size of `struct fuse_rename2_in`, or with
+  `FUSE_RENAME` and the size of `struct fuse_rename_in`.
+- `fuse_send_open` (`fs/fuse/file.c`) takes the opcode; `fuse_do_open` picks
+  `FUSE_OPENDIR` or `FUSE_OPEN`.
+- `fuse_fsync_common` (`fs/fuse/file.c`, not static) takes the opcode;
+  `fuse_fsync` passes `FUSE_FSYNC`; `fuse_dir_fsync` in `fs/fuse/dir.c` (a
+  different translation unit) passes `FUSE_FSYNCDIR`.
+
+**(iii) Built in one function and completed or sent in another.**
+- MKNOD, MKDIR, SYMLINK and LINK: `fuse_mknod`, `fuse_mkdir`, `fuse_symlink`
+  and `fuse_link` build `args` and hand it to a callee that sets `nodeid` and
+  `out_args`, appends the creation extension and sends: `create_new_entry`
+  (all three tags); at v6.18 and v7.3 SYMLINK, MKNOD and LINK go through
+  `create_new_nondir`, which calls `create_new_entry`; MKDIR calls
+  `create_new_entry` directly. `create_new_nondir` does not exist at v6.12,
+  where `fuse_mknod`, `fuse_symlink` and `fuse_link` call `create_new_entry`
+  directly.
+- Embedded in a larger struct and sent by another function:
+  `fuse_prepare_release` fills the `fuse_release_args` of `fuse_file_release`
+  (all three tags; it picks `FUSE_RELEASEDIR` or `FUSE_RELEASE` by a
+  conditional expression; `fuse_release_common` only forwards `isdir`);
+  `fuse_file_put` sends. `fuse_read_args_fill` (`fs/fuse/file.c`) fills the
+  `ia->ap.args` of a `fuse_io_args`, called with `FUSE_READ` from
+  `fuse_send_read` and `fuse_send_readpages` (and `fuse_do_readfolio` at v6.18
+  and v7.3) and with `FUSE_READDIR` or `FUSE_READDIRPLUS` from
+  `fuse_readdir_uncached` (`fs/fuse/readdir.c`: another translation unit).
+  INIT: `fuse_new_init` (`fs/fuse/inode.c`, v6.18 and v7.3) allocates a
+  `fuse_init_args` embedding `fuse_args` and `fuse_send_init` sends it; at
+  v6.12 `fuse_send_init` builds and sends in one function.
+
+**(iv) Shapes that differ between kernels, or are conditional.** These are
+the evidence for fail-closed:
+- LOOKUP: at v6.12 `fuse_lookup_init` sets `in_numargs = 1` and the size of
+  `in_args[0]` to the name length plus 1; at v6.18 and v7.3 it sets
+  `in_numargs = 3`, calls `fuse_set_zero_arg0`, sets the size of `in_args[1]`
+  to the name length and gives `in_args[2]` the size 1 and the value `""`. The
+  same wire bytes from two constructions, the NUL a separate one-byte
+  argument. UNLINK, RMDIR, SYMLINK and REMOVEXATTR changed likewise (the
+  zero argument 0 appeared in v6.18).
+- SETXATTR (`fs/fuse/xattr.c:fuse_setxattr`, all three tags): the size of
+  `in_args[0]` is a ternary on the connection field `setxattr_ext`, and
+  `in_args[2]` has the size `size`, also assigned to `inarg.size`.
+- WRITE (`fs/fuse/file.c:fuse_write_args_fill`, all three tags): a branch on
+  `fc->minor < 9`; `in_args[1].size` and `write.in.size` both assigned
+  `count`. `fuse_send_writepage` later sets `in_args[1].size` from
+  `inarg->size`; for direct I/O the value of `in_args[1]` is set in
+  `fuse_get_user_pages`.
+- IOCTL: `fuse_do_ioctl` (`fs/fuse/ioctl.c`, all three tags): `in_numargs` is
+  1, then a branch on `in_size` increments it; `fuse_priv_ioctl` sets
+  `in_numargs = 2`.
+- COPY: at v6.12 `__fuse_copy_file_range` sets one opcode,
+  `FUSE_COPY_FILE_RANGE`. At v6.18 and v7.3 it sets
+  `FUSE_COPY_FILE_RANGE_64` and, under a branch on `no_copy_file_range_64`
+  reached by `goto fallback` after an `-ENOSYS`, `FUSE_COPY_FILE_RANGE`.
+- Compat sizes by minor at the transport: `fuse_adjust_compat`
+  (`fs/fuse/dev.c`, all three tags) rewrites the size of `in_args[0]` for
+  CREATE and MKNOD below minor 12 (dead for dcfs, which requires minor 41).
+- Extensions: `get_create_ext` (`fs/fuse/dir.c`, all three tags) appends one
+  more argument (`is_ext`, `ext_idx` from `in_numargs++`) only if the
+  connection fields `init_security` or `create_supp_group` are set, and
+  `fuse_args_to_req` sets `total_extlen` to the size over 8. Its callers: at
+  v7.3 and v6.18 `fuse_create_open` and `create_new_entry` (the latter under
+  `if (args->opcode != FUSE_LINK)`), at v6.12 `fuse_create_open` and
+  `create_new_entry` too. The extension is therefore appended after the call
+  for MKNOD, MKDIR, SYMLINK, CREATE and TMPFILE, never for LINK. dcfs grants
+  neither flag, so it refuses a nonzero `total_extlen`.
+
+**(v) Not built through `fuse_args`.** `fs/fuse/dev.c` writes the header and
+the body by hand (all three tags): INTERRUPT in `fuse_read_interrupt`, FORGET
+in `fuse_read_single_forget`, BATCH_FORGET in `fuse_read_batch_forget` (the
+header's `len` grows by `count` times the size of `fuse_forget_one`). FORGET
+also in `fs/fuse/virtio_fs.c` (the virtio transport, not /dev/fuse).
+
+**The sinks, per version (READ).** The function that takes a request to the
+transport, found by what it reads (`in_args`), moved:
+- **v6.12:** `__fuse_simple_request` and `fuse_simple_background` are defined
+  in `fs/fuse/dev.c` and declared in `fs/fuse/fuse_i.h`; `fuse_simple_request`
+  and `fuse_simple_idmap_request` are inline wrappers in `fuse_i.h`;
+  `fuse_simple_notify_reply` is static in `dev.c`.
+- **v6.18:** the same files and shapes, at other lines; `dev_uring.c` is new.
+- **v7.3:** `__fuse_simple_request`, `fuse_simple_background` and
+  `fuse_simple_notify_reply` are defined in `fs/fuse/req.c` (`fuse_i.h` keeps
+  the inline wrappers `fuse_simple_request` and `fuse_simple_idmap_request`),
+  and they end in `fuse_chan_send`, `fuse_chan_send_bg` and
+  `fuse_chan_send_notify_reply` in `fs/fuse/dev.c`, which exist only at v7.3.
+
+**Requests no served opcode needs, which the extractor still sees:**
+CUSE_INIT (`fs/fuse/cuse.c:cuse_send_init`), SETUPMAPPING and REMOVEMAPPING
+(`fs/fuse/dax.c`), STATX (`fuse_do_statx`), BMAP, GETLK, SETLK and SETLKW
+(`fuse_lk_fill`), POLL, SYNCFS (`fuse_sync_fs`)
+and NOTIFY_REPLY (`fs/fuse/notify.c:fuse_retrieve`, v7.3; `dev.c` before).
+dcfs answers these `ENOSYS`. The extractor lists each as "not served" in an
+explicit list, or fails on the first it cannot classify.
+
+### 1.3 Parsing fs/fuse: how our kernels are built
+
+Moved to section 1.5.2: it is the design input of the engine.
+
+### 1.4 The served opcodes by the analysis each needs, per kernel
+
+The earlier split was drawn for v7.3 only. The classes are defined by the
+analysis needed to recover the opcode's grammar, and each opcode is placed in
+the highest class it needs; the creation extension is a separate idiom
+(section 1.2 (iv)), not a class. (INFERENCE throughout: my reading of the
+sites.)
+
+| Class | The analysis | Opcodes at v6.18 and v7.3 | N | v6.12 differs |
+| --- | --- | --- | --- | --- |
+| A | one function's assignments; symbolic sizes | GETATTR, ACCESS, FLUSH, LSEEK, FALLOCATE, STATFS, DESTROY, LISTXATTR, GETXATTR | 9 | adds UNLINK, RMDIR, REMOVEXATTR (no zero argument 0) and COPY_FILE_RANGE (one opcode): 13 |
+| B | a same-unit helper evaluated at the call site: it writes through a pointer or takes the opcode as a parameter | LOOKUP, SETATTR, UNLINK, RMDIR, REMOVEXATTR, RENAME, RENAME2, CREATE, TMPFILE, OPEN, OPENDIR, FSYNC | 12 | without UNLINK, RMDIR, REMOVEXATTR: 9 |
+| C | the args pointer is handed to a callee that completes and sends it, or the helper is in another unit | MKNOD, MKDIR, SYMLINK, LINK (sent by `create_new_entry`), FSYNCDIR (`fuse_fsync_common` from `dir.c`) | 5 | 5 |
+| D | `fuse_args` embedded in a larger struct (`fuse_io_args`, `fuse_release_args`, `fuse_init_args`, `fuse_args_pages`): field-sensitive access paths, sent elsewhere | INIT, READLINK, READ, READDIR, READDIRPLUS, RELEASE, RELEASEDIR | 7 | 7 |
+| E | path conditions decide the shape | WRITE, SETXATTR, IOCTL, COPY_FILE_RANGE, COPY_FILE_RANGE_64 | 5 | WRITE, SETXATTR, IOCTL: 3 |
+| F | not a `fuse_args`: a dedicated reading of `dev.c` | FORGET, BATCH_FORGET, INTERRUPT | 3 | 3 |
+| total | | | 41 | 40 |
+
+Cumulative by class A, B, C, D, E, F: **9, 21, 26, 33, 38, 41** at v6.18 and
+v7.3; **13, 22, 27, 34, 37, 40** at v6.12.
+
+**Handled and not, per generalisation (v7.3 unless stated).**
+
+- *Direct assignment, designated and compound initialisers (A).* Handled:
+  `fuse_do_getattr`. No `struct fuse_args` is initialised with `.opcode =` at
+  any of the three tags; `.opcode =` appears only on `fuse_in_header`
+  initialisers in `dev.c` and `virtio_fs.c`. The framework's
+  `VisitInitListExpr` handles record initialisers (section 1.5.3), so the form
+  is covered if it ever appears.
+- *Helpers through pointer parameters (B).* Handled: `fuse_lookup_init` and
+  the zero-argument helper (two levels of writes through a pointer);
+  `fuse_rename_common` with constants at the call sites. Not handled by
+  inlining in one unit: a helper in another unit (`fuse_fsync_common` called
+  from `dir.c`; `fuse_read_args_fill` from `readdir.c`): a summary is needed.
+- *Macros after expansion.* Free with a Clang front end. A macro that varies
+  by `CONFIG_*` is the configuration's choice, so the table is per kernel
+  configuration.
+- *Conditions on the minor or on flags (E).* One grammar per path state. What
+  decides an atom: dcfs's minimum minor (41) decides every `minor <` atom in
+  these files; each connection flag is set by a regular idiom in
+  `fs/fuse/inode.c:process_init_reply` (a test of the INIT flag
+  `FUSE_SETXATTR_EXT` sets `setxattr_ext`; `FUSE_SECURITY_CTX` sets
+  `init_security`; `FUSE_CREATE_SUPP_GROUP` sets `create_supp_group`), so a
+  flag atom maps to an INIT flag dcfs grants or never grants, and that map is
+  itself extracted. Not decided by a flag: `no_copy_file_range_64`, state set
+  at run time; both arms are real, so path states are kept apart (two
+  grammars, one per opcode).
+- *Loops (F).* No served opcode builds `in_args` in a loop; BATCH_FORGET's
+  array is a loop of `fuse_copy_one` calls in `fuse_read_batch_forget`.
+- *Symbolic sizes.* `sizeof(T)`, `strlen(name)` plus 1, the length of a name
+  plus 1, `count`. The relation "the variable length is governed by header
+  field F" holds when the size expression equals the right-hand side of an
+  assignment to that field in the same value scope (WRITE: `count`;
+  IOCTL: `in_size`; SETXATTR: `size`). Not handled: WRITE through
+  writeback, `fuse_send_writepage`: `in_args[1].size = inarg->size` where
+  `inarg` points into a container another function filled.
+- *Builders by data flow, not by name.* The sink moved between v6.12 and
+  v7.3 (section 1.2), so the definition is semantic: a function that reads
+  `in_args` or `in_numargs` through a `struct fuse_args` parameter, closed over
+  the call graph; a builder writes `opcode` and reaches such a call with the
+  same object.
+- *Embedding structs (D).* `ia->read.in` has type `struct fuse_read_in`, so
+  READ and WRITE are told apart by type; `fuse_io_args` holds a union of the
+  `read` and `write` members, each beginning with its opcode header. Not
+  handled: an object carried through a queue (none found for a served opcode).
+- *Raw requests (F).* Section 1.6 asks whether the same engine reads them.
+- *Extensions.* "An optional trailing argument present iff `is_ext`", under
+  the flag atoms: dead for dcfs. Not handled: the contents (a security-module
+  call), which do not matter because dcfs refuses `total_extlen != 0`.
+- *io_uring.* READ: it does not change the wire form of a body;
+  `fuse_uring_args_to_ring` copies `in_args[0]` into the `op_in` region and the
+  rest into the payload. CUSE is the regular pattern on another device,
+  unserved.
+
+**Why this is the strongest evidence for "generic".** `fs/fuse` changed its
+construction a great deal between v6.12 and v7.3 while the wire form did not:
+the zero first argument and `fuse_set_zero_arg0` (v6.18), LOOKUP's two forms,
+`create_new_nondir` (v6.18), `fuse_new_init` (v6.18), the new sinks
+(`fuse_chan_send` and `req.c`, v7.3), the move of `struct fuse_args` into
+`args.h` and its `in_args` from 3 to 4 entries, and new files (`dev_uring.c`,
+`notify.c`, `poll.c`). A matcher written against the spelling of v7.3 would
+have broken at the previous kernel; an extractor that evaluates what is
+written does not.
+
+### 1.5 The engine: Clang's dataflow framework
+
+#### 1.5.1 The job, as requirements
+
+- R1. The kernel is the specification: (a) the layouts of the uapi header of
+  each kernel we build; (b) the per-opcode grammar from `fs/fuse`.
+- R2. Generic by meaning, not by spelling (russ): follow the values written
+  into `struct fuse_args` through assignments, initialisers, helpers, macros,
+  conditionals on the minor or flags and loops; evaluate sizes symbolically;
+  find builders by data flow into the send functions; read the requests
+  serialised outside `fuse_args`.
+- R3. Fail-closed: a value it cannot evaluate or a path it cannot follow
+  fails the build naming the place, never a guess.
+- R4. Deterministic, hermetic in Bazel on Linux executors (three CPUs,
+  sandboxed, no network).
+- R5. Our code is C++: no new Python or shell (`docs/style.md`, "new tools are
+  C++" and the Python freeze).
+- R6. A licence compatible with a build-time tool.
+- R7. The repo's one-ABI rule for anything linked into a tool we build
+  (`docs/style.md`, the "one copy of any library" item).
+- R8. The table is generated and updates with the kernel (russ).
+
+#### 1.5.2 How our kernels are built (the design input)
+
+READ: both kernel families are built by the pinned clang, not gcc. The QEMU
+kernels pass `LLVM=1 HOSTCC=clang` (`third_party/linux/qemu_kernel.bzl`); the
+UML kernel passes `CC="clang --start-no-unused-arguments --ld-path=..."`
+(`third_party/linux/linux.bzl`, `_UML_TOOLCHAIN`); `make olddefconfig` runs in
+the same action. So the commands the kernel build records are clang commands
+with the `.config` and generated headers of the tested kernel: no gcc flag
+translation. Parsing `fs/fuse/*.c` needs the configured tree
+(`include/generated/autoconf.h`, generated `asm/` headers, `CONFIG_*` macros
+that gate code); the test kernels set `CONFIG_FUSE_DAX`, `CONFIG_FUSE_IO_URING`
+and `CONFIG_FUSE_PASSTHROUGH` in `third_party/linux/required_options.txt`.
+INFERENCE: a small `-D` and `-include` set cannot parse them; UNCONFIRMED,
+not tried.
+
+READ: the target `compile_commands.json` runs the kernel's script
+`scripts/clang-tools/gen_compile_commands.py` with the make variable
+`PYTHON3`; the script reads the `.*.cmd` files of the build directory (lines
+of the form `cmd_...o := <command> file.c`; v6.12 and v7.3 alike). Building
+`fs/fuse/` leaves those files for that directory (INFERENCE). The
+kernel build action has no python3 (`third_party/linux/linux.bzl`, `_ABSENT`)
+except where a kernel names it in `extra_used`, as the BTF kernels do (a
+pinned python3.13 of `//third_party/debian`, "the kernel's own build
+dependency, not Python of ours"). Avoiding that: our own C++ reads the `.cmd`
+lines or the `make V=1` log. `linux_kernel(..., make_target, outputs)` takes a
+make target and files of the build tree to keep
+(`third_party/linux/linux.bzl:linux_kernel`), so the extraction action is a
+sibling of it: unpack the tarball, configure with the same fragments, make
+the target `fs/fuse/`, run the tool over the recorded commands. UNCONFIRMED:
+the time, and
+which flags a tool must drop from a `.cmd` line (the dependency output, `-o`
+and `-c` are build artefacts).
+
+READ (BTF): the QEMU kernels carry BTF
+(`third_party/linux/required_options.txt`: `CONFIG_DEBUG_INFO_BTF=builtin`);
+the UML kernels do not
+(`third_party/linux/uml/base.config`: `CONFIG_DEBUG_INFO_NONE=y`).
+
+#### 1.5.3 The framework at the pinned version, READ
+
+The sources read are those of tag llvmorg-22.1.8 (the pinned version) at
+`raw.githubusercontent.com/llvm/llvm-project/llvmorg-22.1.8/clang/...`,
+`include/clang/Analysis/FlowSensitive/StorageLocation.h`, `Value.h`,
+`DataflowEnvironment.h`, `DataflowAnalysisContext.h` and
+`lib/Analysis/FlowSensitive/Transfer.cpp`, fetched and summarised by a fetch
+tool on 2026-12-21; the quotations are from those summaries and the Transfer
+reading is UNCONFIRMED against the source text (I did not clone it).
+
+**What the crash recorded in `.clang-tidy` is.** READ: `.clang-tidy` says
+"abseil-unchecked-statusor-access: crashes clang-tidy 22.1.8 in its dataflow
+analysis of absl::StatusOr (statusor_internal.h), in any file that includes
+it." The same sentence is in
+`docs/plan/notes/clang-tidy-inventory-2026-10-23.md` and
+`docs/maintainability.md`; `docs/plan/phases/25-style-convergence.md` says
+"segfaults". No backtrace and no upstream issue is recorded. So it is a
+clang-tidy *check* (a client of the framework, with a model of
+`absl::StatusOr`) failing on C++ templates in an Abseil header. Whether the
+fault is in the check's model or in the framework core is UNCONFIRMED. For
+kernel C it implies little: no `StatusOr`, no templates, none of the C++
+constructs that `Transfer.cpp` handles in `CXXConstructExpr`,
+`CXXOperatorCallExpr` and friends. It does show that the framework at 22.1.8
+can abort on real code, so fail-closed must treat an abort on a translation
+unit as a build failure naming the file (the default for a crashing tool),
+and the first slice measures the abort rate on `fs/fuse`.
+
+**What it provides (READ):** `Environment` with a storage location per
+variable, expression and field; `RecordStorageLocation` with a child location
+per field keyed by the field declaration ("The child map is flat"), plus
+synthetic fields; pointers as `PointerValue` to a location; joins at control
+flow merges; the CFG fixpoint; flow conditions over boolean formulas;
+`Environment::pushCall` and `popCall` for inline analysis of a callee
+("Creates and returns an environment to use for an inline analysis of the
+callee"); a `ValueModel` hook for join and widening; a `transfer` hook of the
+client analysis; assignment of values to locations (`BO_Assign`), address-of
+(a `PointerValue` to the operand's location), dereference, member access
+(`BaseLoc->getChild(*Member)`), conditional operators (join of both arms) and
+record initialiser lists.
+
+**What it lacks, and what it says about itself (READ):**
+- **Arrays.** `StorageLocation::Kind` has only `Scalar` and `Record`. In
+  `Transfer.cpp`: "FIXME: Add support for ArraySubscriptExpr", "FIXME:
+  Implement array initialization", "Until array initialization is
+  implemented, we skip arrays". So `args.in_args[i].size = E` has no location
+  for its left-hand side: the framework silently records nothing. This is the
+  one that matters most for this job.
+- **Integers.** `IntegerValue` "Models an integer" and has no number or
+  expression; `VisitBinaryOperator` handles only assignment, `&&`, `||`,
+  `==`, `!=` and the comma; there is no handler for `sizeof`; comments say
+  "because we don't model integers" and "FIXME: If integer modeling is
+  added". Literals get a value through `getIntLiteralValue`. So `sizeof(inarg)`,
+  `strlen(name) + 1` and `count * sizeof(T)` get nothing from the framework.
+  Two reads of one variable do give the same `Value`: identity is usable as
+  symbolic equality ("this length is the same variable as that field").
+- **Unions.** "Currently, the storage location of unions is modelled the same
+  way as that of structs or classes": one location per member. For
+  `fuse_io_args` that is what we want (`read.in` and `write.in` stay
+  distinct); aliasing between the members is not modelled and not needed.
+- **Calls.** "ContextSensitiveOpts: Options for analyzing function bodies when
+  present in the translation unit, or empty to disable"; "fundamentally
+  limited: some constructs, such as recursion, are explicitly unsupported";
+  `Depth` defaults to 2; `transferInlineCall` runs only when the option is set
+  and `canDescend` permits it. A callee defined in another translation unit
+  cannot be inlined. UNCONFIRMED: that the callee is analysed with a no-op
+  analysis, so the client's own transfer (our models) would not run inside it.
+- **Soundness on calls.** The class comment: "This is unsound ...", "are not
+  currently invalidated on function calls": a call that writes through the
+  `args` pointer is not modelled as a write unless it is inlined.
+- **C.** No claim either way; the CFG builder and the C-shared handlers
+  (`BinaryOperator`, `UnaryOperator`, `CastExpr`, `CallExpr`, `DeclStmt`,
+  `MemberExpr`) are not C++-specific. UNCONFIRMED on kernel C: GNU
+  extensions, statement expressions, bitfields.
+- **Solver.** `flowConditionImplies` "Returns false if the flow condition
+  does not imply `F` or if the solver times out." Whether the timeout is a
+  step count or a clock is UNCONFIRMED; if it is a clock, the extractor must
+  not rest correctness on it (`AGENTS.md`, item 6 of "What protects the
+  product"): use only implications that a count-limited solver decides, and
+  fail closed on "unknown".
+
+#### 1.5.4 Each shortfall: a model we write, an extension, or a blocker
+
+| What the job needs | Shortfall | Our remedy | Kind |
+| --- | --- | --- | --- |
+| `in_args[k]` per index | no array location, subscripts unhandled | in the client's transfer, give each `ArraySubscriptExpr` on a tracked array a per-index element record, kept in our lattice keyed by (array location, constant index); give the member expression over it the field location | model (normal use); an array location in the core would be invasive (a third location kind through join, widen and copy), not needed |
+| symbolic sizes | integers opaque | a side table in our lattice from `Value` to a symbolic expression (sum, product, `sizeof`, `strlen` call); equality by `Value` identity | model |
+| comparisons on `fc->minor` and flags | `<`, `>=` unhandled | give each comparison a boolean atom of our own, record its meaning, add the assumption "minor is at least 41" and the granted-flag set to the flow condition | model |
+| callee bodies | inline depth 2; client transfer maybe not run in callees; no cross-unit | either run our analysis inside inlined callees (a small core patch to `transferInlineCall`, upstreamable) or analyse each function once with symbolic parameters and apply its summary at call sites (our own driver) | patch or driver |
+| unknown calls on tracked objects | not invalidated | our check: a call that receives a tracked `args` pointer and is neither inlined nor a known sink fails closed | model |
+| the `fuse_copy_one` sequence of `dev.c` | none | record each call to a function that copies its second argument (a pointee type and a size expression) in a list in the lattice; join of lists of different length is a widening to "repeat" | model |
+| diagnostics | none for "unevaluable" | every model that gives up records (location, reason); the driver exits non-zero with all of them | model |
+| crashes on kernel C | unknown | measured in the first slice; fixed in a carried patch if they occur | patch (size unknown) |
+
+**Carrying a patch.** The repo already carries patches against a pinned
+upstream: `third_party/linux/0001-um-stub-static-stack.patch` and its
+siblings. A patch against the pinned `llvm-project` would sit beside the
+overlay in `third_party/llvm`, and be offered upstream. It departs from "In
+general I'd prefer leaving our third-party dependencies unmodified"
+(`docs/style.md`), which russ has now waived for this case. Cost: a rebase at
+every LLVM pin move, and the repo's rule that a modified third-party file
+meets our rules.
+
+#### 1.5.5 Size, risk, fallbacks and triggers
+
+INFERENCE. The models and driver: 4,000 to 6,500 lines of C++ with fixtures
+(the array and integer models, the path conditions, the summaries, the call
+sequence recorder, the output, per-rule known-bad and known-good sources in
+the style of `tools/style_matchers/`); the patches: 200 to 1,000 lines. About
+**4,500 to 7,500 lines in all**, the one figure used everywhere in this note.
+Risk: medium to high. The framework is used here far from its main users
+(C++ null-safety checks); array and integer models are ours; it has crashed
+in this repo once on C++. Plus the build of the Clang libraries (row 25.160c),
+which is a separate, unmeasured piece of work.
+
+**Fallback order and the trigger.** 1. The framework with our models and the
+patches above. 2. The JSON AST of the pinned `clang` (its option
+`-ast-dump=json`) read by an evaluator of our own: no new library, keeps types,
+names and locations, but we write the control flow and `sizeof` ourselves. 3.
+The optimised LLVM IR read by our own tool: no new library, but the union
+member and the pointee type are lost (READ and WRITE are both 40 bytes at the
+same offset in `fuse_io_args`) and the shape depends on the optimiser. The
+trigger to leave the framework is now: the framework **cannot be made to do X
+even with a patch of acceptable size**, where X is any of
+- (X1) track `in_args[k]` of a tracked `fuse_args` per index in our own state
+  without a core change, or with a core change over about 1,500 lines;
+- (X2) keep symbolic size expressions and value identity through joins;
+- (X3) apply our models in a callee, by a core patch over about 300 lines or
+  by summaries;
+- (X4) run on the `fs/fuse` translation units of the three kernels without
+  aborting, where the aborts cannot be fixed in a month;
+- (X5) a count-limited decision procedure for path conditions.
+A separate trigger concerns the build: if the Clang libraries cannot be built
+from the overlay on the remote executors in a time russ accepts, go to
+fallback 2.
+
+#### 1.5.6 The first slice measures, so the choice is tested
+
+A locator, no evaluation, built on the framework: for each of v6.12, v6.18
+and v7.3, and then for the pinned 6.12.122, 6.18.68 and 7.3.9 unpacked from
+the tarballs (the check of S1: the difference from the base tags that I
+could not read), parse every `fs/fuse/*.c` with the recorded flags and print
+every store into a `fuse_args` or `fuse_in_arg` and every call that sends
+one. It measures: (a) that the files parse standalone under the configured
+tree (the parse failures per kernel); (b) the number of sites against the 47
+(v6.18 and v7.3) and 46 (v6.12) opcode lines of section 1.2; (c) for each
+site whether its size and value expressions are constant-evaluable by clang's
+evaluator, a variable that is a parameter, or neither; (d) which sites need a
+summary; (e) the aborts of the framework on these translation units (X4);
+(f) the run time; (g) the cost of building the clang libraries from the
+overlay; (h) whether the framework analyses a callee with our transfer
+(X3). Estimate: a week for the locator if the libraries are usable and one to
+two weeks if the overlay build of them has to be enabled first; two to three
+months for the whole generic extractor. Guesses by analogy, not measurements.
+
+#### 1.5.7 The survey, in brief
+
+The findings of the wider survey, each tool against R1 to R8:
+
+| Candidate | Verdict | Source |
+| --- | --- | --- |
+| libclang C API | too thin: no CFG, no dataflow, thin constant evaluation; skipped by `third_party/llvm/extract.py` | the repo's extraction (READ); the API from general knowledge (INFERENCE) |
+| LibTooling and ASTMatchers with the dataflow framework | the choice (section 1.5.3) | above |
+| Clang Static Analyzer | path-sensitive and inter-procedural ("path-sensitive, inter-procedural analysis based on symbolic execution", [the Static Analyzer page](https://clang.llvm.org/docs/ClangStaticAnalyzer.html), read 2026-12-21); budgets end paths silently; checkers written against analyzer internals; ranked below the framework | page, READ; the rest INFERENCE |
+| LLVM IR | fallback 3 | INFERENCE |
+| JSON AST | fallback 2 | INFERENCE |
+| GCC plugins | our kernels are not built by gcc | READ |
+| Coccinelle | GPL-2.0 ([github.com/coccinelle/coccinelle](https://github.com/coccinelle/coccinelle), read 2026-12-21); pattern based, cannot say what it missed | as stated |
+| Smatch and sparse | active (last change 2026-05-05, [repo.or.cz/smatch.git](https://repo.or.cz/smatch.git), read 2026-12-21); checks are C inside Smatch with a database; states are ranges, not exact sizes; licence `GPL-2` file listed ([github.com/error27/smatch](https://github.com/error27/smatch)), exact text UNCONFIRMED | as stated |
+| CodeQL | the CLI licence bars distribution and automated analysis of non-open codebases ([LICENSE.md](https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md), read 2026-12-21); closed engine | as stated |
+| Frama-C, CIL, Joern, tree-sitter, pycparser | GNU C of the kernel, no macros or types, or Python (R5): out | not read, INFERENCE |
+
+**For the layout half alone, the non-parsing routes:** `sizeof` and `offsetof`
+assertions (section 1.1) are enough. BTF exists only for the two QEMU kernels,
+DWARF for none (`CONFIG_DEBUG_INFO_NONE` for UML), and neither gives a grammar.
+
+**What other people use.**
+- *syzkaller.* READ ([`sys/linux/fs_fuse.txt`](https://raw.githubusercontent.com/google/syzkaller/master/sys/linux/fs_fuse.txt),
+  read 2026-12-21; Apache 2): it defines a generic request header template,
+  `type fuse_in[PAYLOAD]` (`len`, `opcode int32`, `unique`, `uid`, `gid`,
+  `pid`, `padding`, `payload`, packed), used by the call `read$FUSE` with
+  the buffer type `fuse_in[read_buffer]`, `read_buffer` being an array of
+  `FUSE_MIN_READ_BUFFER` bytes (8192): the payload is an untyped buffer. There
+  are 24 `write$FUSE_*` lines, 17 replies (`fuse_out`) and 7 notifications
+  (`fuse_notify`). So there is no per-opcode request struct and no grammar of
+  the requests the kernel sends; it does not help part (b). On how syzkaller
+  keeps descriptions true to the kernel: `syz-extract` "generates a small C
+  program that includes kernel headers" and prints constants, needing "kernel
+  source checkout, which is configured for the corresponding arch" for a
+  non-mainline subsystem
+  ([syscall_descriptions.md](https://github.com/google/syzkaller/blob/master/docs/syscall_descriptions.md),
+  read 2026-12-21); `syz-check` is named there only for "static checking of
+  descriptions (e.g. missed flags or mistyped fields)", not how
+  (UNCONFIRMED). The same shape as section 1.1.
+- *Other implementations.* `fuser` (Rust) "does not just provide bindings, it
+  is a rewrite of the original FUSE C library" and "speaks FUSE protocol
+  7.47" ([github.com/cberner/fuser](https://github.com/cberner/fuser), read
+  2026-12-21); `go-fuse` "follows the wire protocol closely"
+  ([github.com/hanwen/go-fuse](https://github.com/hanwen/go-fuse), read
+  2026-12-21). UNCONFIRMED how each derives its structs. I found no sign that
+  any derives its request decoding from the kernel's `fs/fuse`.
+
+#### 1.5.8 Compared with Main's earlier answer
+
+Main named LibTooling with an evaluator of our own, and IR as the fallback.
+Now: **agree** that LibTooling is the engine and the C API too thin;
+**russ's change** builds on the framework rather than a new evaluator, and
+the analysis above says the framework gives the CFG, joins, record and pointer
+state and bounded inlining, and lacks arrays and integers, which are models on
+it; **differ** on the fallback order (the JSON AST before the IR, for the
+reasons in 1.5.5) and on two additions: layouts need no parser, and
+syzkaller's description does not help the request grammar.
+
+### 1.6 The generated table
+
+#### 1.6.1 What the extractor emits
+
+A generated C++ header, one row per (opcode, guard) per kernel, as constants
+whose sizes and offsets are expressions over the uapi types, not numbers:
+
+```c++
+struct Row {
+  uint32_t opcode;
+  Guard guard;                // minor range and granted flags; default always
+  uint32_t header_size;       // sizeof(struct), or 0
+  uint32_t header_prefix;     // 0, or the compat size read when it applies
+  After after;                // kExact, or kPrefix: nothing follows
+  std::array<Part, 3> parts;  // names, data, array; the field that governs
+                              // a length as (offset, width)
+  Rule rules;                 // derived cross-field rules, e.g. the data
+                              // length of part 1 equals header field F
+};
+```
+
+For WRITE the extractor reads that the size of `in_args[1]` and the `size`
+field of the header struct are assigned the same variable (`count`), and emits
+"part 1 is data of length `fuse_write_in.size`". The `Part` kinds are
+struct, NUL-terminated name, data governed by a field, array of elements
+governed by a count field. The header is a function of the extractor's output
+and the uapi header; it is checked in (a regeneration test) or built, a choice
+for russ (section 0).
+
+#### 1.6.2 Combining the three kernels
+
+Each kernel gives a table. The merged table is their union by (opcode,
+guard): an opcode only a newer kernel has (COPY_FILE_RANGE_64) appears once;
+for an opcode two kernels share, the rows must be equal, or differ only in a
+guard the extractor derived (a condition on the negotiated minor or on a
+granted flag), in which case both rows are kept with their guards; any other
+disagreement fails the build naming the opcode and the two kernels. A
+version-dependent shape the decoder needs would key on the negotiated minor
+and the granted flags, which the session already tracks as `Negotiated`
+(`docs/plan/notes/own-fuse-protocol-2026-12-19.md`, section 2.2); today
+`DecodeDeviceMessage` takes only `SessionState`, so it gains that argument.
+dcfs's minimum minor (41) is an input: every `minor <` atom at or below 41 is
+false and `>=` true, so only guards above 41 reach the table. At the base tags
+none is expected: the shapes that differ (LOOKUP and the others with the zero
+first argument) have equal wire bytes.
+
+#### 1.6.3 What is derived, and what stays policy
+
+| Rule of today's reader | Derived from the kernel? |
+| --- | --- |
+| `len` equals the message size; a message is at least 40 bytes | yes: `fuse_in_header` and `fuse_args_to_req` |
+| the opcode header is a struct of this size | yes: `in_args[0]` |
+| a struct that ends the message ("nothing follows") | yes: `in_numargs` is 1 and no extension; the row is `kPrefix` |
+| accept a struct longer than `sizeof` when nothing follows (read by prefix) | **policy**: the kernel's own construction is exact; dcfs tolerates growth at the end because older and newer kernels may send a different size; held as one line in the reader with its reason |
+| a name ends at its first NUL and nothing may follow the last part | yes: the argument kinds and the sum of the sizes |
+| short bodies, trailing bytes after a payload | yes: exactness of the argument list |
+| `total_extlen != 0` is refused | yes, with the grant set: the extension is appended only under `init_security` or `create_supp_group`, which dcfs never grants; the extension idiom gives the rule, the grant set decides it |
+| a request before INIT, a second INIT | **policy** (a protocol rule dcfs holds, not in the construction) |
+| unserved opcodes accept any bytes | **policy**: dcfs answers ENOSYS without reading them |
+| SETATTR's `valid` bits (unknown bits accepted), GETATTR's `fh` under its flag, the COPY clamp | **dcfs's use of the bytes**: in the typed conversion, hand-written, not in the table |
+
+So four policy lines remain in the reader, each with its reason in a comment,
+and the typed conversion.
+
+#### 1.6.4 What the engine cannot derive, and the exception list
+
+The default is generation. The smallest explicit hand-written list, each
+entry tied to the kernel function it stands for so that a change there fails
+the build: (1) WRITE's writeback path (`fuse_send_writepage`: the aliasing of
+`inarg->size` with the header's `size`); (2) the opcodes of `dev.c`
+(FORGET, BATCH_FORGET, INTERRUPT) **if** the same engine cannot read them. Can
+it? In `fuse_read_single_forget`, `fuse_read_batch_forget` and
+`fuse_read_interrupt` the grammar is a sequence of calls to `fuse_copy_one`
+(a pointer and its `sizeof`) after a `fuse_in_header` initialiser, and for
+the batch, `ih.len` grows by `count` times the size of
+`fuse_forget_one` while `arg.count` is assigned `count`, which gives the
+governing field by the same-variable rule as WRITE. A call
+recorder in the lattice (section 1.5.4) does it; the loop of
+`fuse_copy_one` over the list is the one construct that needs the join of
+lists of different lengths to widen to "repeat". INFERENCE; UNCONFIRMED until
+tried: it is why class F is the last stage. Each entry of the exception list
+stores a hash of the function's AST with locations stripped; the check fails
+if the function disappears, its hash changes for a kernel, or the engine now
+reads it (so the list only shrinks).
+
+## 2. The decoder: one small reader driven by the table
+
+### 2.1 The table's schema
+
+The generated `Row` of section 1.6.1. In the older, hand-written view the
+rows are: struct-only opcodes (`kPrefix`, no parts); name-only (LOOKUP,
+UNLINK, RMDIR, REMOVEXATTR: no header, one name); struct then one name
+(MKNOD, MKDIR, LINK, CREATE, TMPFILE, GETXATTR); two names (SYMLINK; RENAME,
+RENAME2 after a struct); WRITE and IOCTL (struct then data governed by
+`size` and `in_size`); SETXATTR (the 8-byte compat prefix, a name, data
+governed by `size`); BATCH_FORGET (struct then an array governed by `count`).
+These are now the generator's output, not text to maintain. The hand-written
+accept and refuse table that the slice d worker writes into
+`docs/plan/notes/own-fuse-protocol-2026-12-19.md` (section 2.7) stops being
+the source of truth: it becomes documentation checked against the generated
+table (a test compares them), or is replaced by a generated page; a second,
+hand-kept copy would break "a behaviour is tested one way".
+
+### 2.2 The reader's interface
+
+```c++
+struct Parsed {                    // no allocation, views into `message`
+  std::span<const char> header;    // the opcode header, maybe empty
+  std::array<std::span<const char>, 3> parts;  // names without their NUL,
+                                                // data, or the array bytes
+  size_t part_count;
+};
+enum class Refusal : uint8_t { kNone, kShorterThanHeader, kLenMismatch,
+                               kExtension, kShortOpcodeHeader, kNoNul,
+                               kLengthOverrun, kLengthUnderrun,
+                               kBytesAfterLast, kBeforeInit, kSecondInit };
+Refusal Parse(const Row &row, std::span<const char> args, Parsed &out);
+```
+
+The reader reads message bytes at only these places: the length or count
+field (a `memcpy` of 4 or 8 bytes, widened to `size_t` before any product, so
+a count times an element size cannot overflow, as `DecodeBatchForget` does
+today), and the search for the next NUL by `std::string_view::find`.
+Everything else is `span` arithmetic against sizes. About 100 lines. The typed
+conversion becomes a function of `Parsed`.
+
+### 2.3 The typed side and the field-mapping bug class
+
+READ: today every field is read by `std::memcpy` into the uapi struct
+(`dcfs/fuse_wire.cc:ArgReader`) and copied by name. `dcfs/fuse_wire.cc` holds
+81 direct reads of the form `.x = in.y` (`grep` of `.field = in.field` and
+the same inside a `static_cast`), of which exactly one renames:
+`InterruptRequest.target = in.unique`. The others carry the kernel's name.
+Besides these there are about ten derived or combined conversions:
+INIT's `flags` joined with `flags2` under `FUSE_INIT_EXT`; GETATTR's optional
+`fh` under `FUSE_GETATTR_FH`; SETATTR's `changes` from `valid`
+(`ToAttrChanges`) and its optional `fh`; RELEASE's `flush` and `flock_unlock`
+from `release_flags`; FSYNC and FSYNCDIR's `datasync` from `fsync_flags`;
+WRITE's `cache` from `write_flags`; COPY's `length` from `len` with the
+narrow clamp and the casts to `int64_t` of its offsets (and LSEEK's). The
+offsets are never written by hand: the compiler resolves them from the
+header, so the layout side of "a field read from the wrong place" is already
+impossible. What remains is name selection: `RequestHeader` carries the
+caller's `uid`, `gid` and `pid` from `fuse_in_header`, and `SetattrRequest`
+the new owner's `uid` and `gid` from `fuse_setattr_in`.
+
+**The answer: generate the plain reads, and keep the few derived ones by
+hand with a test each.** A small declaration per typed request names the
+kernel struct once and the fields it uses, for example the request
+`SetattrRequest` from `fuse_setattr_in` with the fields `mode`, `uid`,
+`gid`, `size`, `atime`, `atimensec`, `mtime`, `mtimensec`, `ctime` and
+`ctimensec`. A generator (C++, run with a `--write` flag as `//tools:rules_gen`
+is, or as a build step) emits `.mode = in.mode, ...` from the same token on both
+sides, so no read of one struct's field into another's can be written; the
+generated code does not compile if the kernel's header lacks the field. The
+remaining hazard is the declaration list itself (a field dcfs needs but does
+not list is a missing feature, not a mis-map), and the ten derived
+conversions: each a named function with a distinct-value unit test (the
+goldens' fixtures use distinct `kUid`, `kGid`, `kPid`). The rename of
+`target` and the clamp are written once in the derived list. No clang-query
+matcher is needed: I could not show one that compares two different structs'
+member names (the existing style matchers only use `equalsBoundNode` on bound
+declarations), so the matcher of the earlier revision is dropped. I could not
+verify the incident (SETATTR's uid and gid) in the history of `fuse_wire.*`.
+
+### 2.4 "Small enough to check exhaustively": the enumeration, counted
+
+The reader's control flow depends on (opcode, message length, `len`,
+`total_extlen`, session state, the length or count field's value, the positions
+of NUL bytes in the tail). With a generated table the classes are generated
+from it: the test iterates the rows and derives, for each, the header size
+`S`, the number of names `k`, and the length-field offset and width; no
+per-opcode list is kept in the test. The oracle is a second implementation of
+the table's semantics, written in the test with `std::string_view` operations
+and sharing no code with the reader.
+
+The count, with each factor named (rows are the 41 served opcodes plus one
+unserved opcode):
+
+| Axis | Cases | Formula |
+| --- | --- | --- |
+| short messages | 40 | `L` = 0 to 39, once, whatever the opcode |
+| length sweep | about 1,170 | sum over rows of `S + 9`: `L` = 40 to `40 + S + 8` with a non-NUL tail; the sum of header sizes `S` over the 41 rows is about 820 (INFERENCE: sizes from my memory of the header, not measured), plus 42 rows times 9 |
+| name patterns | 1,778 | 14 name-bearing rows (LOOKUP, UNLINK, RMDIR, REMOVEXATTR, SYMLINK, RENAME, RENAME2, MKNOD, MKDIR, LINK, CREATE, TMPFILE, GETXATTR, SETXATTR) times 127 NUL patterns (every NUL or non-NUL byte string of 0 to 6 tail bytes: 2 to the 7th, minus 1) |
+| length-field values | 126 + 762 | three data rows (WRITE, IOCTL, BATCH_FORGET) times 42 (7 tail lengths times 6 values: 0, t-1, t, t+1, 2^31, 2^32-1), plus SETXATTR: 127 name patterns times 6 values |
+| `len` field | 3 per row | `L`, `L-1`, `L+1` at the valid length |
+| `total_extlen` | 3 per row | 0, 1, 0xFFFF at the valid length |
+| session state | 2 per row | before and after INIT |
+
+**Summed**, the axes give about 40 + 1,170 + 1,778 + 888 + 123 + 123 + 82 + 10
+= **about 4,200 cases**. The tail axes (names, length fields) are summed
+rather than crossed with the length sweep because, by the table's schema,
+behaviour below `40 + S` does not depend on tail bytes and at or above it does
+not depend on how many header bytes were short (INFERENCE from the schema;
+checked by the MSan variant below). The header axes (`len` times 3,
+`total_extlen` times 3, state times 2: 18 per case) are cheap and are crossed
+with the length sweep: 1,170 times 18 is about 21,000, so the test runs
+**about 24,000 cases** in all, in milliseconds. Thousands, not millions.
+
+Three layers, deterministic: (i) the enumeration against the oracle; (ii) the
+same under ASan with the buffer allocated at exactly `L` bytes and under MSan
+with the bytes that the class does not name left uninitialised (a branch on
+any other byte is reported; MemorySanitizer exists in the repo, `.bazelrc`;
+UNCONFIRMED that it catches this in practice); (iii) a `static_assert` over the
+`constexpr` table that every part offset plus width lies inside its
+`header_size`. A bounded model checker instead: CBMC is "4-clause BSD license",
+"C89, C99, most of C11, C17, C23" with no C++ standard stated
+([github.com/diffblue/cbmc](https://github.com/diffblue/cbmc), read
+2026-12-21); the repo decided "CBMC and ESBMC handle C++20 and Abseil poorly
+... Exhaustive small-input tests cover pure functions"
+(`docs/plan/decisions.md`) and has none. Not recommended.
+
+### 2.5 Tests the generated table and the enumeration make deletable
+
+READ (`dcfs/fuse_wire_test.cc`, by test name). A test is deletable when the
+enumeration covers its cases by construction, for every opcode instead of the
+few the test names, and its `Weakens:` line names the check that subsumes it
+(`AGENTS.md`, "What protects the product", item 4).
+
+| Test | Deletable? | Why |
+| --- | --- | --- |
+| `AMessageShorterThanItsHeaderIsRefused`, `AHeaderWhoseLenIsNotTheMessagesIsRefused`, `AnExtensionIsRefused`, `OnlyInitComesBeforeInit` | yes | header axes |
+| `AnOpcodeHeaderCutShortIsRefused`, `EveryOpcodeHeaderCutShortIsRefused`, `AGrownHeaderBeforeAPayloadIsRefused` | yes | the length sweep |
+| `BytesPastTheLastArgumentAreRefused`, `ANameWithoutItsNulIsRefused`, `EveryNamedRequestTakesExactlyItsNames` | yes | NUL patterns |
+| `ABatchForgetWhoseCountIsNotItsArrayIsRefused`, `AWriteWhoseSizeIsNotItsDataIsRefused`, `ALengthThatOverrunsTheMessageIsRefused`, `TheGrantedLongSetxattrHeaderIsRefused` | yes | length-field values and the compat prefix |
+| `EveryFixedRequestIsAcceptedWhole` | yes | the accepted class, every row |
+| `AnIoctlWithNoInputHasNoData`, `ASetxattrWithNoValueHasNoData` | partly | the length-0 class goes; the field-value assertions stay |
+| `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` | keep one case | it asserts that the grown and whole messages convert to the same request, which is conversion; and it tests the one policy line of prefix tolerance |
+| every test of a converted value (`Setattr*`, `Releases`, `Reads`, `AWriteCarriesItsData`, `SyncsAndFlush`, `ANarrowCopyIsClampedAndAWideOneIsNot`, the INIT tests, `TheHeaderIsDecoded`, `AnUnknownOrUnservedOpcodeIsUnsupported`) | stay | they pin which field reaches which request field and the policy |
+
+About 16 tests go. What the enumeration cannot do now: its oracle and the
+reader both follow the same generated table, so it proves that the reader
+implements the table, not that the table is right. The independent check on
+the **generator** is (a) the extractor's own known-bad and known-good fixtures,
+(b) the reviewed diff of the generated table when a kernel changes (if the
+table is checked in), and (c) the kernel-facts guest test of section 3. The
+gap, named honestly: a rule the kernel never exercises in the test workload (a
+compat branch, the creation extension, a length-field case a real kernel does
+not send) is checked by the extractor's reading alone.
+
+## 3. The libfuse goldens, and what replaces them
+
+READ: `dcfs/fuse_wire_request_golden.txt` has 56 case lines (56 distinct
+names) of accepted messages in hex with libfuse 3.18.2's own decoding, and no
+refusals. Its job is the switch: that `fuse_wire` decodes as libfuse did. It
+does not pin the protocol, and it rots as kernels move (russ). It retires
+when libfuse leaves the build (subject deleted, `AGENTS.md` item 4).
+
+What pins dcfs against the kernels afterwards:
+1. **Layout agreement per kernel** (section 1.1).
+2. **Grammar agreement per kernel**: the table is generated from each kernel
+   and merged (section 1.6); a disagreement fails the build.
+3. **The kernel-facts guest tests on each tested kernel.** READ:
+   `test/qemu/guest/kernel_facts_fuse_requests_test.cc` drives scripted
+   syscalls against the raw server of `test/qemu/guest/raw_fuse.h`, whose
+   `Decoded` runs every message the kernel wrote through `DecodeDeviceMessage`
+   and fails the test (`ADD_FAILURE`) on a refusal. It asserts 37 request
+   **C++ types** (not opcodes: `RenameRequest` is one type for RENAME and
+   RENAME2, `CopyFileRangeRequest` one for both copy opcodes; the file
+   mentions the constants `FUSE_RENAME2`, `FUSE_COPY_FILE_RANGE_64` and
+   `FUSE_DESTROY`, and asserts that no DESTROY is sent; I did not check
+   per-opcode assertions), and INTERRUPT in
+   `kernel_facts_fuse_interrupt_test.cc`. Its header says it covers "Linux
+   v7.3-rc7, and v6.18 and v6.12 where a test says so".
+   **It does not run in the default gate:** the target
+   `kernel_facts_fuse_requests_test` in `test/qemu/BUILD.bazel` is tagged
+   `manual` and runs in the weekly kernel-facts job. So today the
+   kernel-facing check lags the gate by up to a week: a regenerated table that
+   passes the gate has not yet been tested against a real kernel's requests.
+
+What must change for this to be what pins dcfs: (1) the request-decoding
+variants run on every tested kernel (6.12 and 7.3 under QEMU, 6.18 under UML),
+with every opcode the table has a row for exercised, or the gaps listed;
+(2) which of them run in the default gate and which weekly is russ's trade of
+gate time against the lag (INFERENCE: the QEMU guests are the expensive part;
+a UML variant for 6.18 is cheaper); (3) after slice d the real daemon uses the
+decoder, so every request of every guest test passes through the reader and a
+refusal is an `EIO` that fails a test: a large corpus already in the gate for
+the kernels the guest tests run, but it is not scripted to cover every opcode.
+
+## 4. A kernel upgrade, and the slices
+
+### 4.1 A kernel upgrade, with a generated table
+
+For a new pinned kernel (a new tarball and sha256 in `MODULE.bazel`, a row in
+`tools/sbom/pins.json`, as `third_party/linux/README.md` says):
+1. The build regenerates the table from the new `fs/fuse` and layouts against
+   the new `fuse.h`. A new opcode gets a row and a typed-request decision; it
+   is answered `ENOSYS` until dcfs serves it (the opcode `switch` of section
+   1.1 fails until it is classified, then the row exists). A struct dcfs reads
+   that grew fails a `static_assert` naming the row: a human raises
+   `kFuseProtocolMinor` and the vendored header
+   (`third_party/linux_uapi/README.md`, "Updating the pin").
+2. A construction the engine does not recognise fails at that function: a
+   human teaches the engine the idiom, or adds a cited entry to the exception
+   list (a reviewed change; the list is shrink-only, so growing it needs the
+   `Grows:` trailer).
+3. A changed shape changes the generated table. If the table is checked in,
+   the regeneration test fails with the diff for review; the enumeration's
+   classes change with it and the test passes or fails by the reader's
+   behaviour. What a human still decides: whether the changed shape is a
+   protocol change dcfs must serve, the new typed field's declaration, and the
+   policy lines.
+4. Two kernels that disagree on a shared opcode with no derivable guard fail
+   the merge.
+5. The kernel-facts tests run on the new kernel (weekly, or in the gate if
+   russ moves them): a refusal of a real request fails.
+
+### 4.2 The slices
+
+1. **The layout check.** The translation unit compiled against each
+   kernel's header with `sizeof` and `offsetof` assertions of the types the
+   table will use, the opcode `switch`, and the typed-request declarations
+   with their generator (the field-mapping fix, section 2.3). Worth having
+   alone: it pins the three kernels' layouts and removes the hand-written
+   plain field reads. Deletes: nothing yet.
+2. **The reader and the generated table for the simplest class.** Class A
+   (9 opcodes at v7.3) from the engine's locator, with the reader and the
+   enumeration; deletes the tests of section 2.5 for those opcodes.
+3. **Classes B and C** (21 and 26 cumulative at v6.18 and v7.3): helpers and
+   the callee that sends.
+4. **Class D** (33), **class E** (38), **class F** (41), with the exception
+   list shrinking at each. Each stage is a build check; the enumeration and the
+   deletions of section 2.5 follow the opcodes covered.
+5. Before all: the measuring locator of section 1.5.6.
+
+The decoder runs on the generated table for the opcodes covered and on a
+hand-written row for the rest, until stage F removes the last hand row; every
+hand row is on the exception list.
+
+## 5. Risks and unknowns
+
+- **The engine is the costly, unmeasured part.** The Clang libraries are built
+  nowhere in the repo (row 25.160c, unbuilt); the framework lacks arrays and
+  integers; its callee behaviour is unconfirmed; it crashed once on C++. The
+  triggers X1 to X5 and the build trigger of section 1.5.5 are the exits.
+- **The pinned releases are not the tags I read** (section "Which kernel"):
+  the real check is the first slice.
+- **Parsing needs a configured kernel tree**; the flags come from the build's
+  `.cmd` files (UNCONFIRMED how in a Bazel action).
+- **The generated table is only as right as the engine.** Fixtures, the
+  reviewed diff and the weekly kernel-facts test are the independent checks;
+  a rule no workload exercises is checked by the extractor alone.
+- **Counts and sizes are INFERENCE**: the class counts of section 1.4, the
+  size of the engine (4,500 to 7,500 lines), the sum of header sizes in
+  section 2.4.
+- **Licence of reading kernel sources at build time (INFERENCE, not legal
+  advice; russ decides).** `third_party/linux_uapi/README.md` argues for the
+  header that line 1 of the file carries an SPDX identifier,
+  `((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`, that "dcfs elects
+  BSD-2-Clause" and that "The header holds structs and constants and no
+  functions; it is used unmodified". `fs/fuse/*.c` is GPL-2.0 kernel source.
+  The extractor reads it in a build action to derive facts and writes numbers
+  and names: no kernel source is copied into the daemon or the repository. The
+  kernel sources are already fetched, unpacked and compiled by the test builds
+  (`docs/licenses.md`: the guest kernel is GPL-2.0-only and not shipped).
+  LLVM's tools and libraries are Apache-2.0 with the LLVM exception,
+  build-time only.
+- **Unverified here:** every timing; the cost of the Clang libraries; the
+  size of a kernel translation unit's AST; whether the framework analyses a
+  callee with our transfer; whether MSan flags branching on unnamed bytes;
+  whether every request struct is a multiple of 8 bytes; the SETATTR
+  incident; which flags a tool must drop from a `.cmd` line; the licences of
+  Smatch and Frama-C; how `fuser` and `go-fuse` derive their structs.
+
+## Appendix: EverParse, considered and set aside
+
+Set aside by russ (2026-12-21): the input is the kernel's, not an adversary's,
+and EverParse proves nothing about field mapping. It stays in reserve for
+input that is untrusted, of which dcfs has none. What was found, for the
+record (READ: release v2026.12.16, source at
+`github.com/project-everest/everparse` tag `v2026.12.16`, and the releases
+list of `api.github.com/repos/project-everest/everparse`, read 2026-12-21;
+line numbers below are of that tag):
+
+- **What it proves.** `doc/3d.rst` lines 60-87: memory safety, arithmetic
+  safety, double-fetch freedom, no heap allocation, "Functionally correct: The
+  validator accepts all input arrays that contain valid representations of the
+  message according to its specification, rejecting all others." Not proved:
+  that the description is the real protocol; the entrypoint wrappers
+  ("ordinary generated C glue around it, and are not themselves verified",
+  `doc/3d.rst` lines 91-94); actions.
+- **Constructs that fit the FUSE formats** (`doc/3d-lang.rst`,
+  `share/everparse/tests/3d/*.3d`): `casetype` and `switch`, `where` and field
+  refinements, `T f[:byte-size n]`, `[:byte-size-single-element-array n]`,
+  `UINT8 z[:zeroterm]` and `UINT8 rest[:consume-all]` (last field);
+  little-endian by default; parameters. UNCONFIRMED: the exact semantics of
+  `[:zeroterm-byte-size-at-most n]`, and that a `[:zeroterm]` inside a
+  byte-size window stops at the window.
+- **The `refining` mechanism** (`doc/3d-lang.rst` lines 960-1007,
+  `src/3d/StaticAssertions.fst` lines 63-121): `refining "H.h" { S as T }`
+  emits a `sizeof` assertion for the type and an `offsetof` assertion for
+  each fixed-size field, and errors if the 3D type has no fixed size or fixed
+  prefix. Field names must match. The same check as section 1.1's compile.
+- **Toolchain.** Linux x86_64 asset
+  `everparse_v2026.12.16_Linux_x86_64.tar.gz`, 364,777,195 bytes, containing
+  F\*, KaRaMeL and Z3 5.3.0 (`doc/3d.rst` lines 122-124,
+  `lib/everparse/z3-version.Makefile`); built on Ubuntu 22.04 "so that the
+  binaries also work on systems with an older glibc"
+  (`.github/workflows/package-linux.yml`); the repo's remote image is Ubuntu
+  24.04 (`.bazelrc`, `--remote_default_exec_properties`). F\* gives Z3 a
+  deterministic resource limit: `z3rlimit` default 5 units of 500,000 each
+  (`opt/FStar/src/basic/FStarC.Options.fst`,
+  `opt/FStar/src/smtencoding/FStarC.SMTEncoding.Solver.fst`
+  `convert_rlimit`), starts it as `z3 -smt2 -in` with no timeout option
+  (`FStarC.SMTEncoding.Z3.fst` `z3_cmd_and_args`), and the generated F\* sets
+  `--z3rlimit 32` (`src/3d/Main.fst`). Releases are all marked pre-release.
+  Repository licence Apache-2.0; the runtime headers `EverParse.h` and
+  `EverParseEndianness.h` carry "Copyright (c) Microsoft Corporation" and no
+  licence line. UNCONFIRMED: byte-stability of the generated C, run time, the
+  licences of KaRaMeL and Z3 as shipped, production users.
+- **Alternatives of the same class** (not studied): Kaitai Struct, no proof;
+  Nail, Narcissus (Coq), RecordFlux (SPARK) and Daedalus, which give some
+  proof with a heavy toolchain.
