@@ -57,6 +57,30 @@ TEST(ParseHelperArgsTest, SourceMountpointAndOptions) {
                 Field(&HelperArgs::options, ElementsAre("noatime", "ro")))));
 }
 
+// A comma inside double quotes is part of the option, as libmount and the
+// kernel's SELinux parser read it (security/selinux/hooks.c,
+// selinux_sb_eat_lsm_opts): the MLS range of a dcfs.context label has one.
+TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
+  EXPECT_THAT(
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
+                              R"(dcfs.context="a:s0:c1,c2",ro)"}),
+      IsOkAndHolds(Field(&HelperArgs::options,
+                         ElementsAre(R"(dcfs.context="a:s0:c1,c2")", "ro"))));
+  // An unbalanced quote keeps the rest in the option.
+  EXPECT_THAT(
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o", R"(a"b,c,d)"}),
+      IsOkAndHolds(Field(&HelperArgs::options, ElementsAre(R"(a"b,c,d)"))));
+}
+
+TEST(SplitHelperOptionsTest, AQuotedContextLosesItsQuotes) {
+  EXPECT_THAT(
+      SplitHelperOptions(Strings{R"(dcfs.context="a:s0:c1,c2")"}),
+      IsOkAndHolds(Field(&HelperOptions::context, Optional(Eq("a:s0:c1,c2")))));
+  EXPECT_THAT(
+      SplitHelperOptions(Strings{R"(dcfs.context="")"}),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("needs a label")));
+}
+
 TEST(ParseHelperArgsTest, OptionsMayComeBeforeThePositionals) {
   EXPECT_THAT(
       ParseHelperArgs(Strings{"-o", "ro", "UUID=aaaa", "/data"}),

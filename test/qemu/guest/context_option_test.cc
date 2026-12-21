@@ -40,12 +40,13 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithContext(
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
-       .flags = {"context=system_u:object_r:dcfs_test_t:s0"}});
+       .flags = {R"(context="system_u:object_r:dcfs_test_t:s0:c1,c2")"}});
 }
 
-// securityfs is not mounted in the guest: not being able to see the active
-// modules is not "inactive", so the mount is tried; the kernel without SELinux
-// refuses the unknown `context` option, and the error says so.
+// securityfs is not mounted in the guest (the label is an MLS range, quoted
+// as it is in an fstab line: its comma is part of it): not being able to see
+// the active modules is not "inactive", so the mount is tried; the kernel
+// without SELinux refuses the unknown `context` option, and the error says so.
 TEST(ContextOptionTest, UnreadableModulesTryTheMountAndExplainTheFailure) {
   EXPECT_THAT(
       StartWithContext("unreadable"),
