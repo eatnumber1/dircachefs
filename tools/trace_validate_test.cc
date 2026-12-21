@@ -185,6 +185,30 @@ TEST(SplitTracesTest, CountsTheLinesOfEachKind) {
   EXPECT_EQ(split.ident_line_count, 1);
 }
 
+// The console has other writers: one that writes a line in pieces (stdio's
+// unbuffered stderr, as testutil waitcount's fprintf calls) puts a recorder
+// line, one write, after its first piece and its next piece on the line
+// after (a CI run of trace_daemon_unfaulted_test lost a FORGET so). The
+// recorder line is still all there, from its tag to the line's end.
+TEST(SplitTracesTest, ALineAfterAnotherWritersPieceIsKept) {
+  TraceSplit split = SplitTraces(
+      R"(DCFS-LIFE t 2 {"ev":"begin"})"
+      "\r\n"
+      R"(testutil waitcount: waiting for /tmp/c:DCFS-LIFE t 2 {"ev":"forget"})"
+      "\r\n"
+      " lookup_nodes==0\r\n"
+      R"(DCFS-LIFE t 2 {"ev":"lookup"})"
+      "\r\n");
+  EXPECT_EQ(split.life_line_count, 3);
+  ASSERT_EQ(split.files.size(), 1);
+  EXPECT_EQ(split.files[0].contents, R"({"ev":"begin"})"
+                                     "\n"
+                                     R"({"ev":"forget"})"
+                                     "\n"
+                                     R"({"ev":"lookup"})"
+                                     "\n");
+}
+
 TEST(CutCategoryTest, IsTheWordBeforeTheColon) {
   EXPECT_EQ(CutCategory(R"({"ev":"cut","why":"step-x: detail"})"), "step-x");
   EXPECT_EQ(CutCategory(R"({"ev":"cut","why":"Upper: detail"})"), "");
