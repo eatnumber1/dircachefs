@@ -22,21 +22,34 @@
 //   ends the lock wait.
 // - A signal whose action is SIG_IGN keeps it (see Install).
 
+// include-cleaner attributes sigset_t to this header, not <signal.h>.
+#include <bits/types/sigset_t.h>
+
 #include <atomic>
 #include <vector>
 
 namespace dcfs {
 
-// Whether a termination signal has come. Set from a signal handler, so its
-// one member is a lock-free atomic (async-signal-safe: signal-safety(7)).
+// Whether a termination signal has come, and which signals' handlers set
+// it. Set from a signal handler, so `set_` is a lock-free atomic
+// (async-signal-safe: signal-safety(7)).
 class TerminationFlag {
  public:
   bool IsSet() const { return set_.load(std::memory_order_relaxed); }
   void Set() { set_.store(true, std::memory_order_relaxed); }
+  // The termination signals whose handler sets this flag while the
+  // TerminationSignals that installed it lives: those SessionLoop::Run
+  // blocks and reads from its signalfd. Empty otherwise.
+  const sigset_t &signals() const { return signals_; }
 
  private:
+  friend class TerminationSignals;
+
   static_assert(std::atomic<bool>::is_always_lock_free);
   std::atomic<bool> set_{false};
+  // Value-initialized: no bit set, so no member
+  // (TheFlagNamesTheSignalsWhoseHandlerSetsIt reads it empty).
+  sigset_t signals_{};
 };
 
 // The installed handlers, while it lives; its end puts SIG_DFL back on each

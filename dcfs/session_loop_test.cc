@@ -447,12 +447,13 @@ int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
   return n;
 }
 
-// SIGTERM to the process (process-directed, as `kill -TERM` sends it) just
+// A termination signal (g_signal_before_wait: SIGTERM unless a test names
+// another) to the process (process-directed, as `kill -TERM` sends it) just
 // before a wait, the latest moment a signal can come in. Whether the wait
 // must not be entered: a handler has already set the termination flag and
 // the device is idle, so a real wait would sleep for good.
 bool TermBeforeWaitLosesIt() {
-  EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
+  EXPECT_THAT(syscalls::kill(syscalls::getpid(), g_signal_before_wait), IsOk());
   if (!g_signalled_flag->IsSet()) return false;
   ++g_lost_wakeups;
   return g_idle_device;
@@ -511,7 +512,8 @@ struct BeforeRun {
   // of poll sends SIGTERM just before (0: none).
   int term_before_wait = 0;
   // The signal sent there instead of SIGTERM: SIGPIPE, which comes during
-  // the wait (PipeDuringIdleWait, with an idle device).
+  // the wait (PipeDuringIdleWait, with an idle device), or another
+  // termination signal.
   int signal_before_wait = SIGTERM;
   // Whether the device is an idle mount's instead, never readable (an
   // eventfd whose counter stays 0).
@@ -1117,8 +1119,43 @@ TEST(SessionLoopSignalTest, ARequestReadAheadIsAnsweredBeforeTheEnd) {
   EXPECT_TRUE(script.exited);
 }
 
+// A termination signal the daemon inherited as ignored (nohup's SIGHUP),
+// which Install leaves ignored, does not end the loop while it serves
+// either, as under libfuse, whose loop blocked nothing: the loop serves on.
+// A signal it does handle ends the loop at that wait. Fails if Run blocks
+// the ignored signal: the kernel never ignores a blocked signal
+// (kernel/signal.c:sig_ignored, Linux v7.3-rc7), so it is read from the
+// signalfd and ends the loop.
+TEST(SessionLoopSignalTest, AnIgnoredTerminationSignalLeavesTheLoopServing) {
+  for (bool ignored : {true, false}) {
+    SCOPED_TRACE(ignored ? "ignored" : "handled");
+    if (ignored) ASSERT_THAT(syscalls::sigaction(SIGHUP, SIG_IGN), IsOk());
+    absl::Cleanup restore = [] {
+      EXPECT_THAT(syscalls::sigaction(SIGHUP, SIG_DFL), IsOk());
+    };
+    Script script;
+    constexpr uint64_t kAfter = kInitUnique + kUniqueStep;
+    script.requests = {InitRequest(), StatfsRequest(kAfter)};
+    script.draining_statfs = 0;
+    // The second wait: the INIT has been answered.
+    EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
+                        {.handle_signals = true,
+                         .term_before_wait = 2,
+                         .signal_before_wait = SIGHUP}),
+                IsOk());
+    EXPECT_EQ(g_waits_before_term, 0) << "fewer than two waits";
+    if (ignored) {
+      EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kAfter));
+      EXPECT_FALSE(script.exited);
+    } else {
+      EXPECT_THAT(script.uniques, ElementsAre(kInitUnique));
+      EXPECT_TRUE(script.exited);
+    }
+  }
+}
+
 // A signal other than the three that has a handler on the serving thread
-// (libfuse's do_nothing for SIGPIPE) ends the loop's wait with EINTR; the
+// (SIGPIPE's, which does nothing) ends the loop's wait with EINTR; the
 // loop then waits again and serves what comes. Fails if the EINTR ends the
 // loop or fails it, or is taken for a request.
 TEST(SessionLoopSignalTest, AnotherSignalsEintrEndsOnlyTheWait) {
@@ -1256,6 +1293,55 @@ TEST(TerminationSignalsTest, AMovedInstallationEndsOnce) {
   EXPECT_TRUE(flag.IsSet());
   moved_to.reset();
   EXPECT_THAT(syscalls::sigaction_handler(SIGTERM), IsOkAndHolds(SIG_DFL));
+}
+
+// The signals of `flag` (TerminationFlag::signals), in order.
+std::vector<int> SignalsOf(const TerminationFlag &flag) {
+  std::vector<int> members;
+  for (int sig : kHandled) {
+    if (sigismember(&flag.signals(), sig) == 1) members.push_back(sig);
+  }
+  return members;
+}
+
+// The flag names the termination signals whose handler sets it while the
+// installation lives (those SessionLoop::Run blocks and reads): not an
+// ignored one, not SIGPIPE, and none once it ends.
+TEST(TerminationSignalsTest, TheFlagNamesTheSignalsWhoseHandlerSetsIt) {
+  {
+    TerminationFlag flag;
+    {
+      TerminationSignals handlers = TerminationSignals::Install(flag);
+      EXPECT_THAT(SignalsOf(flag), ElementsAre(SIGHUP, SIGINT, SIGTERM));
+    }
+    EXPECT_THAT(SignalsOf(flag), ::testing::IsEmpty());
+  }
+  ASSERT_THAT(syscalls::sigaction(SIGHUP, SIG_IGN), IsOk());
+  absl::Cleanup restore = [] {
+    EXPECT_THAT(syscalls::sigaction(SIGHUP, SIG_DFL), IsOk());
+  };
+  TerminationFlag flag;
+  TerminationSignals handlers = TerminationSignals::Install(flag);
+  EXPECT_THAT(SignalsOf(flag), ElementsAre(SIGINT, SIGTERM));
+}
+
+// While one installation lives, another installs nothing: its flag names no
+// signal and is never set, the first's handlers stay and set the first's
+// flag, and the second's end changes nothing. Fails if the second takes the
+// handlers over (the first's end would then put the defaults back under
+// it, or clear the flag its handlers set).
+TEST(TerminationSignalsTest, ASecondInstallationWhileOneLivesInstallsNothing) {
+  TerminationFlag first;
+  TerminationSignals handlers = TerminationSignals::Install(first);
+  TerminationFlag second;
+  {
+    TerminationSignals again = TerminationSignals::Install(second);
+    EXPECT_THAT(SignalsOf(second), ::testing::IsEmpty());
+  }
+  ASSERT_TRUE(HasHandler(SIGTERM));
+  Deliver(SIGTERM);
+  EXPECT_TRUE(first.IsSet());
+  EXPECT_FALSE(second.IsSet());
 }
 
 }  // namespace
