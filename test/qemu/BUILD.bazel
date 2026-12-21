@@ -4295,6 +4295,47 @@ cc_binary(
     ],
 )
 
+# What util-linux's mount(8) hands a mount helper for the generic flags
+# (mount_dcfs_systemd.sh used to pin it in shell): the binary is its own
+# recording helper. In the cloud image of deployment_systemd_test, which has
+# the same mount(8) as mount_dcfs_systemd_test's.
+cc_binary(
+    name = "mount_libmount_options",
+    testonly = 1,
+    srcs = ["guest/mount_libmount_options_test.cc"],
+    features = ["-coverage"] + select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        ":msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    visibility = ["//third_party/debian:__pkg__"],
+    deps = [
+                "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_test(
+    name = "mount_libmount_options_test",
+    guest_binary = "/usr/local/bin/mount_libmount_options",
+    mem = 384,
+    size = "small",
+    systemd_image = "//third_party/debian:cloud_nfs",
+    target_compatible_with = select({
+        ":asan_build": ["@platforms//:incompatible"],
+        ":ubsan_build": ["@platforms//:incompatible"],
+        ":msan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 qemu_test(
     name = "deployment_systemd_test",
     boots = 3,

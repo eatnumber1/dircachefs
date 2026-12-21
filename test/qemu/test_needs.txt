@@ -558,6 +558,7 @@
 //test/qemu:mount_dcfs_systemd_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:mount_dcfs_systemd_test | systemd_image | runner flag --systemd-image (qcow2 overlay of a cloud image, two boots)
 //test/qemu:mount_dcfs_test_uml | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:mount_libmount_options_test | systemd_image | runner flag --systemd-image (the cloud image of deployment_systemd_test, one boot)
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
