@@ -644,11 +644,15 @@ tlc_test(
     }.items()
 ]
 
+# 2,228,178 distinct states: 193 s on a remote executor (2026-12-20), 5.2
+# min on 2026-12-19 (README.md's table); a GitHub runner is at least 2.2
+# times slower (atime_concurrent_coverage_test's sizing), and at 3 times
+# 312 s is 936 s, past "long"'s 900 s.
 tlc_test(
     name = "atime_concurrent_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",
+    size = "large",
+    timeout = "eternal",
     config = "MC_atime_concurrent.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
@@ -832,13 +836,15 @@ tlc_test(
 # kernel's lock and without it (the audit's G5). Every invariant and
 # property, BornDirty and LostRowProbed among them. The long timeout: with
 # the dead connection and the late close (F1630) the ext4 and seq runs
-# took 5.6 and 3.4 min on remote (2026-12-19).
+# took 5.6 and 3.4 min on remote (2026-12-19). A GitHub runner is at
+# least 2.2 times slower (atime_concurrent_coverage_test's sizing); at 3
+# times ext4's 336 s is 1008 s, past "long"'s 900 s, so ext4 is large.
 [
     tlc_test(
         name = "borndirty_%s_test" % config,
         resources = tlc_class("borndirty_%s_test" % config),
-        size = "medium",
-        timeout = "long",
+        size = "large" if config == "ext4" else "medium",
+        timeout = "eternal" if config == "ext4" else "long",
         config = "MC_borndirty%s.cfg" % suffix,
         spec = "MC.tla",
         srcs = DCFS_MODULES,
