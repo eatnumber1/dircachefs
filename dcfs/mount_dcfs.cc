@@ -200,20 +200,35 @@ absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args) {
 
 namespace {
 
-// The options of a -o list: split at the commas outside double quotes, as
-// libmount and the kernel's SELinux parser read them, so that the MLS range of
-// a dcfs.context label keeps its comma. An unbalanced quote keeps the rest in
-// its option.
-std::vector<std::string_view> SplitOptions(std::string_view list) {
+// The options of a -o list, split at its commas, except those inside double
+// quotes that open right after an option's `=`: the MLS range of a
+// dcfs.context label has one (dcfs.context="a:s0:c1,c2"), which libmount
+// hands the helper whole (mount_libmount_options_test) and the kernel's
+// SELinux parser reads the same way. A quote anywhere else is the value's:
+// a cache path with one is what it was. A quote that opens a value and never
+// closes would swallow the options after it, so it is a usage error naming
+// the option.
+absl::StatusOr<std::vector<std::string_view>> SplitOptions(
+    std::string_view list) {
   std::vector<std::string_view> options;
   size_t start = 0;
-  bool quoted = false;
+  bool named = false;  // The `=` of the option at `start` was seen.
   for (size_t i = 0; i < list.size(); ++i) {
-    if (list[i] == '"') {
-      quoted = !quoted;
-    } else if (list[i] == ',' && !quoted) {
+    if (list[i] == '=' && !named) {
+      named = true;
+      if (i + 1 < list.size() && list[i + 1] == '"') {
+        size_t close = list.find('"', i + 2);
+        if (close == std::string_view::npos) {
+          return InvalidArgumentErrorBuilder()
+                 << "Option " << list.substr(start, i - start)
+                 << ": the double quote is never closed";
+        }
+        i = close;
+      }
+    } else if (list[i] == ',') {
       options.push_back(list.substr(start, i - start));
       start = i + 1;
+      named = false;
     }
   }
   options.push_back(list.substr(start));
@@ -224,10 +239,12 @@ absl::StatusOr<HelperArgs> ParseHelperArgsImpl(
     std::span<const std::string> args) {
   HelperArgs parsed;
   std::vector<std::string> positionals;
-  auto add_options = [&parsed](std::string_view list) {
-    for (std::string_view option : SplitOptions(list)) {
+  auto add_options = [&parsed](std::string_view list) -> absl::Status {
+    ASSIGN_OR_RETURN(std::vector<std::string_view> options, SplitOptions(list));
+    for (std::string_view option : options) {
       if (!option.empty()) parsed.options.emplace_back(option);
     }
+    return absl::OkStatus();
   };
   for (size_t i = 0; i < args.size(); ++i) {
     const std::string &arg = args[i];
@@ -267,7 +284,7 @@ absl::StatusOr<HelperArgs> ParseHelperArgsImpl(
             return InvalidArgumentErrorBuilder()
                    << "Option -" << flag << " needs an argument";
           }
-          if (flag == 'o') add_options(value);
+          if (flag == 'o') RETURN_IF_ERROR(add_options(value));
           if (flag == 'N') parsed.mount_namespace = std::move(value);
           // -t TYPE (the fstype's subtype) names nothing dcfs needs.
           j = arg.size();

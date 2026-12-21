@@ -3083,12 +3083,21 @@ MOUNT_OPTION_PARSER = "SplitHelperOptionsImpl"
 MOUNT_OPTION_NAME_RE = re.compile(r"\bname\s*==\s*\"(\w+)\"")
 # mount(8)'s generic flags the helper reads (russ, 2026-12-21: "the mount
 # helper may apply mount's generic flags to make our mount stricter, yes."):
-# each name GenericFlagRequest compares an option with is a setting, listed
-# as `option NAME`, and so is the `ro` of SplitHelperOptionsImpl, which is
-# dcfs.ro.
+# each name GenericFlagRequest compares an option with is a setting, listed as
+# `option NAME`, and so is every name SplitHelperOptionsImpl compares an
+# option with (`ro` is dcfs.ro), except those that are mount(8)'s own word or
+# a refusal, not settings.
 GENERIC_FLAG_PARSER = "GenericFlagRequest"
 GENERIC_FLAG_NAME_RE = re.compile(r"\boption\s*==\s*\"(\w+)\"")
-RO_OPTION_RE = re.compile(r"\boption\s*==\s*\"(ro)\"")
+NOT_SETTINGS = {
+    "remount": "mount(8)'s request to remount, not a setting "
+               "(docs/rules/design/knobless.md)",
+    "allow_other": "read only to refuse it, as `dcfs.allow_other` is, which "
+                   "has its row; on a remount a bare one is accepted as a "
+                   "no-op, since libmount merges the fstab line into it",
+    "rw": "mount(8)'s word for the absence of ro, which it always hands a "
+          "helper; the setting is ro, which is dcfs.ro and has its row",
+}
 SETTABLE_FLAGS_RE = re.compile(r"\bkSettableFlags\[\]\s*=\s*\{([^}]*)\}")
 ARGUMENT_PARSERS = {
     "ParseHelperArgsImpl": "mount.dcfs",
@@ -3191,9 +3200,10 @@ def setting_sites(path, text):
             sites.append(("option " + name.group(1), line_of(name.start()),
                           False))
     for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
-        for name in RO_OPTION_RE.finditer(code, span[0], span[1]):
-            sites.append(("option " + name.group(1), line_of(name.start()),
-                          False))
+        for name in GENERIC_FLAG_NAME_RE.finditer(code, span[0], span[1]):
+            if name.group(1) not in NOT_SETTINGS:
+                sites.append(("option " + name.group(1),
+                              line_of(name.start()), False))
     for match in SETTABLE_FLAGS_RE.finditer(code):
         for name in re.finditer(r"\"(\w+)\"", match.group(1)):
             sites.append(("option dcfs." + name.group(1),
