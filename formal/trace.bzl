@@ -157,6 +157,7 @@ def _tla_trace_test_impl(ctx):
         [
             "launcher=" + sp(ctx.executable._launcher),
             "run_qemu=" + sp(ctx.file._run_qemu),
+            "daemon=" + ("true" if ctx.attr.daemon else "false"),
         ] + ["guest_arg=" + a for a in qemu_args] + (
             ["allow_cuts=" + ",".join(ctx.attr.allow_cuts)] if ctx.attr.allow_cuts else []
         ) + (
@@ -266,6 +267,13 @@ _tla_trace_test = rule(
             doc = "Whether the run kept the kernel's directory lock (the " +
                   "model's KernelDirLock): true for a guest's real " +
                   "requests, false for the forged-request harness.",
+        ),
+        "daemon": attr.bool(
+            doc = "Whether the guest runs the traced daemon " +
+                  "(dcfs/testonly/main_recorder.cc): its lines must carry " +
+                  "run numbers and it must write every kind of trace " +
+                  "(tools/trace_validate.h, CheckRun). tla_trace_test sets " +
+                  "it for every guest script; a unit guest says.",
         ),
         "allow_cuts": attr.string_list(
             doc = "The categories of cut (a step the model does not have; " +
@@ -403,6 +411,8 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
       mem: the guest's memory.
       asan_mem: the guest's memory under the sanitizers.
       cpus: the guest's vCPUs.
+      daemon: (in kwargs) whether the guest runs the traced daemon;
+          defaults to true for a guest script, false for a unit guest.
       guest_script: (in kwargs) the guest/*.sh script to run; required
           unless `unit = True`.
       cut_list: (in kwargs) test/qemu/trace_cuts.txt, whose lines of
@@ -418,6 +428,10 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     if refusal:
         fail(refusal)
     unit = kwargs.get("unit", False)
+
+    # A guest script runs the traced initramfs's daemon; a unit guest's
+    # test binary may start one (it says so) or record itself.
+    daemon = kwargs.pop("daemon", not unit)
     mem, asan_mem = resolve_mem(
         mem,
         asan_mem,
@@ -428,6 +442,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
         name = name,
         mem_args = mem_args_for(mem, asan_mem),
         cpus = cpus,
+        daemon = daemon,
         disks = disks,
         modules = modules_cpio(test_modules(
             [d.split(":") for d in disks],

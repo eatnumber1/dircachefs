@@ -457,7 +457,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
+        ":trace_names",
         "@libfuse//:libfuse",
         "@sqlite//:sqlite3",
     ],
@@ -478,6 +478,20 @@ cc_library(
         "//dcfs:backing_syscalls",
         "@absl//absl/log:check",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# The injective escape of trace and file names that the recorder and the
+# validator (//tools:trace_validate) share.
+cc_library(
+    name = "trace_names",
+    testonly = 1,
+    srcs = ["trace_names.cc"],
+    hdrs = ["trace_names.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 

@@ -25,11 +25,9 @@
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
@@ -40,6 +38,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/trace_names.h"
 #include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
 
 namespace dcfs {
@@ -2071,33 +2070,13 @@ std::string TraceRecorder::DatabasePath(Context &ctx) {
   return file;
 }
 
-namespace {
-
-// `text` made safe injectively: a letter, digit, '.', '-' or a byte of
-// `also` as it is, '_' and every other byte as '_' and two hex digits.
-std::string Safe(std::string_view text, std::string_view also) {
-  std::string out;
-  for (char c : text) {
-    auto byte = static_cast<unsigned char>(c);
-    if (absl::ascii_isalnum(byte) || c == '.' || c == '-' ||
-        absl::StrContains(also, c)) {
-      out.push_back(c);
-    } else {
-      absl::StrAppendFormat(&out, "_%02x", byte);
-    }
-  }
-  return out;
-}
-
-}  // namespace
-
 std::string TraceRecorder::DatabaseTraceName(std::string_view base,
                                              std::string_view path) {
-  return absl::StrCat(base, ":", Safe(path, "/"));
+  return absl::StrCat(base, ":", SafeTraceName(path, "/"));
 }
 
 std::string TraceRecorder::RunCounterName(std::string_view path) {
-  return Safe(path, "");
+  return SafeTraceName(path);
 }
 
 void TraceRecorder::StartDaemonProcess(Context &ctx,

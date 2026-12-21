@@ -42,12 +42,12 @@ absl::Status SetFlags(const FileDescriptor &fd, int flags) {
   return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
 }
 
-// d, f and g are nodeids 2, 3 and 4 (the root is 1): the order they are
-// made in. The dropped caches make the kernel FORGET each, and the wait for
-// the daemon to hold no lookup (lookup_nodes 0) puts every FORGET before
-// the lookup of f that follows, whatever the kernel's queue does: the
-// kernel may serve a request before forgets it queued
-// (fs/fuse/dev.c:fuse_dev_do_read, forget_batch, Linux v7.3-rc7).
+// d, f and g are nodeids 2, 3 and 4. Waiting until the daemon holds no
+// lookup puts every FORGET before the next lookup of f (the kernel may serve
+// a request before queued forgets: fs/fuse/dev.c:fuse_dev_do_read). The
+// caches are dropped twice, as idle.sh does: why twice frees every unused
+// dentry here, and the one case it rests on this guest for, is in
+// formal/README.md:the-traces (the guests' negative controls).
 TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
@@ -70,7 +70,7 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
     syscalls::open(Mnt("d/g"), O_WRONLY).IgnoreError();
     ASSERT_THAT(SetFlags(read_write, 0), IsOk());
   }
-  ASSERT_THAT(DropCaches(src), IsOk());
+  ASSERT_THAT(DropCachesQuiesced(src), IsOk());
   ASSERT_THAT(
       RunCommand({"/test/data/testutil", "waitcount", std::string(kCounters),
                   "lookup_nodes==0", "--", absl::StrCat(daemon)}),

@@ -4198,6 +4198,7 @@ cc_library(
     deps = [
         "//dcfs:status",
         "//dcfs/testonly:files",
+        "//dcfs/testonly:trace_names",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

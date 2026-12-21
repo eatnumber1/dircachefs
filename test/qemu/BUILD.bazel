@@ -6402,6 +6402,7 @@ TRACE_DAEMON_FAULTS = {
 tla_trace_test(
     name = "trace_daemon_unfaulted_test",
     size = "small",
+    daemon = True,
     disks = ["vdb:ext4:320M"],
     initramfs = ":trace_fault_driver_unfaulted.cpio.gz",
     lock = True,
@@ -6412,6 +6413,7 @@ tla_trace_test(
     tla_trace_test(
         name = "trace_daemon_fault_%s_test" % fault,
         size = "small",
+        daemon = True,
         disks = ["vdb:ext4:320M"],
         expect_reject = spec["trace"],
         expect_reject_event = spec["event"],
@@ -6441,6 +6443,7 @@ qemu_cc_test(
 tla_trace_test(
     name = "trace_removed_test",
     size = "small",
+    daemon = True,
     disks = ["vdb:ext4:320M"],
     cut_list = "trace_cuts.txt",
     cut_list_suite = "removed",

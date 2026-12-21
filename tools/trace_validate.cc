@@ -35,6 +35,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/trace_names.h"
 #include "re2/re2.h"
 
 namespace dcfs {
@@ -92,20 +93,9 @@ std::string_view LineAt(std::string_view text, int64_t number) {
   return lines[number - 1];
 }
 
-// A trace's name made safe for a file name, injectively: a letter, digit,
-// '.' or '-' as it is, '_' and every other byte as '_' and two hex digits.
-std::string Safe(std::string_view s) {
-  std::string out;
-  for (char c : s) {
-    auto byte = static_cast<unsigned char>(c);
-    if (std::isalnum(byte) != 0 || c == '.' || c == '-') {
-      out.push_back(c);
-    } else {
-      absl::StrAppendFormat(&out, "_%02x", byte);
-    }
-  }
-  return out;
-}
+// A trace's name made safe for a file name, injectively (SafeTraceName, as
+// the recorder names a daemon's traces).
+std::string Safe(std::string_view s) { return SafeTraceName(s); }
 
 // One recorder line, taken apart as the script's awk took it: the trace and
 // the directory are its second and third fields (runs of spaces and tabs
@@ -192,6 +182,8 @@ struct KindState {
   std::set<std::pair<std::string, int64_t>> begun;
   // A file's name -> the key whose trace it holds.
   std::map<std::string, std::string> key_of_file;
+  // A trace name (a database's) -> the highest run its lines carried.
+  std::map<std::string, int64_t> highest_run;
   std::set<std::string> done;
 };
 
@@ -246,10 +238,10 @@ std::optional<int64_t> LeadingNumber(std::string_view text) {
 // The run number a daemon process stamped the line with (its JSON's
 // "run"), or nullopt for a line with none (a test's recorder's).
 std::optional<int64_t> RunOf(std::string_view json) {
-  constexpr std::string_view kRun = R"("run":)";
-  size_t at = json.find(kRun);
-  if (at == std::string_view::npos) return std::nullopt;
-  return LeadingNumber(json.substr(at + kRun.size()));
+  // The JSON's first field, as TraceRecorder::WriteLine puts it: "run"
+  // anywhere else (a later field, inside a string) is no run.
+  if (!absl::ConsumePrefix(&json, R"({"run":)")) return std::nullopt;
+  return LeadingNumber(json);
 }
 
 // Starts the trace of `key` at its begin line: its first segment, or, if
@@ -269,8 +261,9 @@ bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
     absl::StrAppend(&stem, ".", n);
   }
   std::string name = absl::StrCat(stem, ".jsonl");
+  // A key never meets its own file name again: each segment has a new n.
   auto [owner, fresh] = state->key_of_file.emplace(name, key);
-  if (!fresh && owner->second != key) {
+  if (!fresh) {
     split->problems.push_back(absl::StrCat(SpecOf(kind).prefix, owner->second,
                                            " and ", SpecOf(kind).prefix, key,
                                            " share the file name ", stem));
@@ -313,6 +306,22 @@ void BeginAgain(Kind kind, const Parsed &p, const std::string &key,
   ++count->repeats;
 }
 
+// A line of `run` of the trace name `trace`: the log is a daemon's, and a
+// database's run counter only grows (TraceRecorder::DaemonProcess), so a
+// begin of a lower run than this trace name's lines carried is a broken
+// promise.
+void NoteRun(Kind kind, const std::string &trace, const std::string &key,
+             int64_t run, bool begin, KindState *state, TraceSplit *split) {
+  split->daemon = true;
+  int64_t &highest = state->highest_run[trace];
+  if (begin && run < highest) {
+    split->problems.push_back(absl::StrCat(SpecOf(kind).prefix, key,
+                                           " begins in run ", run,
+                                           " after run ", highest));
+  }
+  highest = std::max(highest, run);
+}
+
 // Splits the lines of one kind into trace files, by file name, counting where
 // the lines went (`split->kinds`). A file's name is `<trace>@<dir>.jsonl`
 // with the trace made safe (a file's later segments: `<trace>@<dir>.<n>`).
@@ -323,7 +332,7 @@ void SplitLine(Kind kind, Parsed p, KindState *state,
   std::string key = absl::StrCat(p.trace, "@", p.dir);
   bool begin = absl::StrContains(p.json, kBegin);
   std::optional<int64_t> run = RunOf(p.json);
-  if (run.has_value()) split->daemon = true;
+  if (run.has_value()) NoteRun(kind, p.trace, key, *run, begin, state, split);
   if (begin && state->file_of.contains(key)) {
     BeginAgain(kind, p, key, run, state, files, split, count);
     return;
@@ -572,6 +581,11 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
       return InvalidArgumentErrorBuilder() << "lock is not true or false";
     }
     options->lock = value == "true";
+  } else if (key == "daemon") {
+    if (value != "true" && value != "false") {
+      return InvalidArgumentErrorBuilder() << "daemon is not true or false";
+    }
+    options->daemon = value == "true";
   } else if (auto found = strings.find(key); found != strings.end()) {
     *found->second = value;
   } else {
@@ -1145,10 +1159,16 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
     absl::StrAppend(&check.report, kName, "PROBLEM: ", problem, "\n");
     ++check.bad_cuts;
   }
-  // The daemon's recorder writes all four kinds
-  // (dcfs/testonly/main_recorder.cc), and every traced guest suite makes
-  // each (formal/README.md:how-much-of-the-guests-runs-is-checked).
-  if (split.daemon) {
+  // The daemon's recorder stamps every line with its run and writes all
+  // four kinds (dcfs/testonly/main_recorder.cc), and every traced guest
+  // suite makes each (formal/README.md:how-much-of-the-guests-runs-is-checked).
+  if (options.daemon) {
+    if (!split.daemon) {
+      absl::StrAppend(&check.report, kName,
+                      "NO RUN NUMBER: a daemon's run whose lines carry no run "
+                      "number (main_recorder.cc's DaemonProcess)\n");
+      ++check.bad_cuts;
+    }
     for (std::string_view module :
          {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
       if (tally.ValidOf(module) == 0) {

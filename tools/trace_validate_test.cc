@@ -1165,8 +1165,7 @@ TEST(CheckRunTest, ADaemonsRunNeedsAValidTraceOfEveryKind) {
                                    "\n");
   TraceValidateOptions test_recorder;
   EXPECT_EQ(
-      CheckRun(harness, ValidOf({"Trace"}), test_recorder, "", "").bad_cuts,
-      0);
+      CheckRun(harness, ValidOf({"Trace"}), test_recorder, "", "").bad_cuts, 0);
 }
 
 // Whether a run is a daemon's is declared (tla_trace_test's daemon), not
@@ -1180,10 +1179,10 @@ TEST(CheckRunTest, ADeclaredDaemonsRunWithoutRunNumbersFails) {
                                      "\n");
   TraceValidateOptions options;
   options.daemon = true;
-  CutCheck check = CheckRun(
-      unstamped,
-      ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}),
-      options, "", "");
+  CutCheck check =
+      CheckRun(unstamped,
+               ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}),
+               options, "", "");
   EXPECT_EQ(check.bad_cuts, 1);
   EXPECT_THAT(check.report,
               HasSubstr("trace_validate: NO RUN NUMBER: a daemon's run"));
@@ -1195,10 +1194,12 @@ TEST(ParseOptionsTest, ReadsDaemon) {
   constexpr std::string_view kBase =
       "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
       "life_cfg=l\nident_cfg=i\nlog=l\n";
-  EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=true\n")),
-              IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, true)));
-  EXPECT_THAT(ParseTraceValidateOptions(kBase),
-              IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, false)));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=true\n")),
+      IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, true)));
+  EXPECT_THAT(
+      ParseTraceValidateOptions(kBase),
+      IsOkAndHolds(testing::Field(&TraceValidateOptions::daemon, false)));
   EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "daemon=yes\n")),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
