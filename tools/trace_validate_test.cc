@@ -969,9 +969,9 @@ TEST(SplitTracesTest, ABeginInALaterRunStartsANewSegment) {
                                      "\n"
                                      R"({"run":3,"ev":"open","n":3})"
                                      "\n");
-  EXPECT_THAT(split.ends, ElementsAre(Pair(
-                              "reval/t@7.2",
-                              R"({"run":2,"ev":"cut","why":"x: y"})")));
+  EXPECT_THAT(
+      split.ends,
+      ElementsAre(Pair("reval/t@7.2", R"({"run":2,"ev":"cut","why":"x: y"})")));
   EXPECT_THAT(split.end_events, ElementsAre(1));
   EXPECT_THAT(split.problems, testing::IsEmpty());
 }
@@ -980,17 +980,16 @@ TEST(SplitTracesTest, ABeginInALaterRunStartsANewSegment) {
 // within one run, of any kind, is a broken promise of the recorder, which
 // fails the run; it starts nothing.
 TEST(SplitTracesTest, ASecondBeginWithinOneRunIsAProblem) {
-  TraceSplit split =
-      SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7 {"run":1,"ev":"open"})"
-                  "\n"
-                  R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
-                  "\n"
-                  R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
-                  "\n");
+  TraceSplit split = SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"run":1,"ev":"open"})"
+                                 "\n"
+                                 R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
+                                 "\n"
+                                 R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
+                                 "\n");
   ASSERT_EQ(split.files.size(), 2);
   EXPECT_EQ(split.files[0].name, "reval/t@7");
   EXPECT_THAT(split.problems,
@@ -1078,10 +1077,10 @@ TEST(CutLinesTest, AreKeyedOnWhatTheCutIsAndWhereAndNumberedWhenAlike) {
       "\n");
   // A gone line is no cut: the directory went, the model's step and all.
   // A cut line with no path (a test's recorder's) is at "?".
-  EXPECT_THAT(CutLines(split, "s"),
-              ElementsAre("s dir link: x at /a #1", "s dir link: x at /b #1",
-                          "s dir link: x at /b #2",
-                          R"(s file failed: \"q\" at ? #1)"));
+  EXPECT_THAT(
+      CutLines(split, "s"),
+      ElementsAre("s dir link: x at /a #1", "s dir link: x at /b #1",
+                  "s dir link: x at /b #2", R"(s file failed: \"q\" at ? #1)"));
 }
 
 // The list (test/qemu/trace_cuts.txt) holds exactly the suite's cuts: one
@@ -1184,11 +1183,11 @@ TEST(CheckRunTest, ListsFloorsAndProblemsEachFailTheRun) {
       "s Trace 1\ns RevalTrace 0\ns LifetimeTrace 0\ns IdentTrace 0\n";
   EXPECT_EQ(CheckRun(split, tally, options, kCuts, kFloors, "").bad_cuts, 0);
   // A listed cut the run did not reach.
-  EXPECT_EQ(CheckRun(split, tally, options,
-                     absl::StrCat(kCuts, "s dir link: x at /e #1\n"), kFloors,
-                     "")
-                .bad_cuts,
-            1);
+  EXPECT_EQ(
+      CheckRun(split, tally, options,
+               absl::StrCat(kCuts, "s dir link: x at /e #1\n"), kFloors, "")
+          .bad_cuts,
+      1);
   // A cut the list does not have (its category is allowed by no line).
   EXPECT_EQ(CheckRun(split, tally, options, "", kFloors, "").bad_cuts, 2);
   // A floor the run did not reach.
@@ -1199,11 +1198,11 @@ TEST(CheckRunTest, ListsFloorsAndProblemsEachFailTheRun) {
           .bad_cuts,
       1);
   // A second begin within one run.
-  TraceSplit twice = SplitTraces(
-      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
-      "\n"
-      R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
-      "\n");
+  TraceSplit twice =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n");
   CutCheck problem = CheckRun(twice, tally, options, "", kFloors, "");
   EXPECT_EQ(problem.bad_cuts, 1);
   EXPECT_THAT(problem.report, HasSubstr("t@2 begins twice in run 1"));

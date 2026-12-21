@@ -1259,8 +1259,8 @@ class DaemonProcessTest : public TraceRecorderTest {
   // The lines of kind `tag` (DCFS-LIFE, ...) of `id` in this database's
   // traces.
   std::vector<std::string> Of(std::string_view tag, InodeId id) {
-    return LinesWithPrefix(absl::StrCat(tag, " test:", path_, "_cache.db ",
-                                        id, " "));
+    return LinesWithPrefix(
+        absl::StrCat(tag, " test:", path_, "_cache.db ", id, " "));
   }
 };
 
@@ -1295,9 +1295,9 @@ TEST_F(DaemonProcessTest, EachProcessStampsItsLinesWithItsRunNumber) {
   StartProcess(/*clean=*/false);
   Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
   std::vector<std::string> lines = Of("DCFS-LIFE", f);
-  ASSERT_THAT(Evs(lines), ::testing::ElementsAre("restart", "start", "begin",
-                                                 "lookup", "crash", "start",
-                                                 "begin", "lookup"));
+  ASSERT_THAT(Evs(lines),
+              ::testing::ElementsAre("restart", "start", "begin", "lookup",
+                                     "crash", "start", "begin", "lookup"));
   for (size_t i = 0; i < lines.size(); ++i) {
     EXPECT_THAT(lines[i], HasSubstr(i < 4 ? "{\"run\":1," : "{\"run\":2,"))
         << i;

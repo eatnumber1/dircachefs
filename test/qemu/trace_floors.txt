@@ -1,0 +1,44 @@
+# The floors of the valid traces of each kind each traced guest suite must
+# write (tools/trace_validate.h, TraceTally::CheckFloors): a run with fewer
+# valid traces of a kind than its floor fails, so a guest that stops writing
+# a kind fails. FORMAT: `<suite> <module> <floor>`, a line for each of the
+# four kinds of every suite. Each floor is the fewest valid traces of the
+# five uncached runs of 2026-12-21 (invocation bb0b535b; lifecycle's, its
+# passing run). A floor, not an exact count, while the guests run under
+# QEMU, whose runs differ by a few events from one to the next; the UML
+# path (row F4018) makes them exact. A floor only rises: a lower one is a
+# check weakened, with its Weakens: line.
+# shrink-only: no
+
+create Trace 4
+create RevalTrace 2
+create LifetimeTrace 8
+create IdentTrace 8
+crash Trace 6
+crash RevalTrace 14
+crash LifetimeTrace 17
+crash IdentTrace 17
+lifecycle Trace 13
+lifecycle RevalTrace 1
+lifecycle LifetimeTrace 29
+lifecycle IdentTrace 29
+power Trace 5
+power RevalTrace 3
+power LifetimeTrace 13
+power IdentTrace 13
+removed Trace 13
+removed RevalTrace 11
+removed LifetimeTrace 24
+removed IdentTrace 24
+rename Trace 9
+rename RevalTrace 4
+rename LifetimeTrace 26
+rename IdentTrace 26
+setattr Trace 3
+setattr RevalTrace 1
+setattr LifetimeTrace 5
+setattr IdentTrace 5
+write Trace 4
+write RevalTrace 13
+write LifetimeTrace 16
+write IdentTrace 16

@@ -183,6 +183,8 @@ struct KindState {
   // key -> the key of its current segment: the key itself, or (a file's
   // later segments) `<key>.<n>`.
   std::map<std::string, std::string> segment_key;
+  // key -> the run its current segment began in (none: a test's recorder).
+  std::map<std::string, std::optional<int64_t>> run_of;
   std::set<std::string> done;
 };
 
@@ -218,19 +220,40 @@ std::string WithDb(std::string_view json, const std::string &key,
                       "}");
 }
 
-// Starts the trace of `key` at its begin line, unless it has started; whether
-// it did. A file's trace starts again, as a new segment `<key>.<n>`, at
-// every later begin: the recorder writes a file's begin once in a process
-// (TraceRecorder::FileOpened), where reval.tla's Init holds (no shared fd),
-// so a second one is a later daemon process's, after a crash or a stop
-// reval.tla has no step for; what came before is a prefix of a behavior and
-// is checked as one.
-bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
-                KindState *state, std::map<std::string, std::string> *files) {
+// The number `text` starts with, its digits run together (TLC may group
+// them with commas); nullopt if it does not start with a digit.
+std::optional<int64_t> LeadingNumber(std::string_view text) {
+  std::string digits;
+  for (char c : text) {
+    if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+      digits.push_back(c);
+    } else if (c != ',' || digits.empty()) {
+      break;
+    }
+  }
+  int64_t value = 0;
+  if (digits.empty() || !absl::SimpleAtoi(digits, &value)) return std::nullopt;
+  return value;
+}
+
+// The run number a daemon process stamped the line with (its JSON's
+// "run"), or nullopt for a line with none (a test's recorder's).
+std::optional<int64_t> RunOf(std::string_view json) {
+  constexpr std::string_view kRun = R"("run":)";
+  size_t at = json.find(kRun);
+  if (at == std::string_view::npos) return std::nullopt;
+  return LeadingNumber(json.substr(at + kRun.size()));
+}
+
+// Starts the trace of `key` at its begin line: its first segment, or, if
+// it has begun, a new segment `<key>.<n>` (a file's, in a later run:
+// SplitLine).
+void BeginTrace(Kind kind, const Parsed &p, const std::string &key,
+                std::optional<int64_t> run, KindState *state,
+                std::map<std::string, std::string> *files) {
   std::string segment = key;
   std::string stem = absl::StrCat(Safe(p.trace), "@", p.dir);
   if (state->file_of.contains(key)) {
-    if (kind != Kind::kFile) return false;
     int n = ++state->segments[key];
     absl::StrAppend(&segment, ".", n);
     absl::StrAppend(&stem, ".", n);
@@ -241,9 +264,38 @@ bool BeginTrace(Kind kind, const Parsed &p, const std::string &key,
   std::string name = absl::StrCat(stem, ".jsonl");
   state->file_of[key] = name;
   state->segment_key[key] = segment;
+  state->run_of[key] = run;
   absl::StrAppend(&(*files)[name], p.json, "\n");
   if (kind == Kind::kDirectory) state->db[key] = DbOf(p.json);
-  return true;
+}
+
+// A begin line of a trace that has begun. The recorder begins a trace once
+// per daemon process (its dirs_, files_, lives_ and idents_ only grow), so
+// one within the run that began it is a broken promise, a problem of the
+// run. One of a later run is that process's first look: a file's trace
+// starts again (reval.tla's Init holds at a begin: no shared fd; a crash or
+// a stop reval.tla has no step for came between, and what came before is a
+// prefix of a behavior, checked as one); a directory's or nodeid's goes on
+// (the later process's run lines carry it across). One with no run (a
+// test's one recorder) is dropped.
+void BeginAgain(Kind kind, const Parsed &p, const std::string &key,
+                std::optional<int64_t> run, KindState *state,
+                std::map<std::string, std::string> *files, TraceSplit *split,
+                KindLines *count) {
+  std::optional<int64_t> began = state->run_of[key];
+  if (run.has_value() && run == began) {
+    split->problems.push_back(
+        absl::StrCat(SpecOf(kind).prefix, key, " begins twice in run ", *run));
+    ++count->repeats;
+    return;
+  }
+  if (kind == Kind::kFile && run.has_value()) {
+    BeginTrace(kind, p, key, run, state, files);
+    ++count->begins;
+    ++count->traced;
+    return;
+  }
+  ++count->repeats;
 }
 
 // Splits the lines of one kind into trace files, by file name, counting where
@@ -255,17 +307,18 @@ void SplitLine(Kind kind, Parsed p, KindState *state,
                KindLines *count) {
   std::string key = absl::StrCat(p.trace, "@", p.dir);
   bool begin = absl::StrContains(p.json, kBegin);
-  if (state->done.contains(key) && (!begin || kind != Kind::kFile)) {
+  if (begin && state->file_of.contains(key)) {
+    BeginAgain(kind, p, key, RunOf(p.json), state, files, split, count);
+    return;
+  }
+  if (state->done.contains(key)) {
     ++count->after_end;
     return;
   }
   if (begin) {
-    if (BeginTrace(kind, p, key, state, files)) {
-      ++count->begins;
-      ++count->traced;
-    } else {
-      ++count->repeats;
-    }
+    BeginTrace(kind, p, key, RunOf(p.json), state, files);
+    ++count->begins;
+    ++count->traced;
     return;
   }
   auto file = state->file_of.find(key);
@@ -481,6 +534,7 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
       {"expect_failure", &options->expect_failure},
       {"cut_list", &options->cut_list},
       {"cut_list_suite", &options->cut_list_suite},
+      {"floor_list", &options->floor_list},
   };
   size_t equals = line.find('=');
   if (equals == std::string_view::npos) {
@@ -569,6 +623,10 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
   if (options.cut_list.empty() != options.cut_list_suite.empty()) {
     return InvalidArgumentErrorBuilder()
            << "cut_list and cut_list_suite go together";
+  }
+  if (!options.floor_list.empty() && options.cut_list.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "a floor_list is of the suite a cut_list names";
   }
   return options;
 }
@@ -922,22 +980,6 @@ std::string TraceTally::Table(const TraceSplit &split) const {
 
 namespace {
 
-// The number `text` starts with, its digits run together (TLC may group
-// them with commas); nullopt if it does not start with a digit.
-std::optional<int64_t> LeadingNumber(std::string_view text) {
-  std::string digits;
-  for (char c : text) {
-    if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
-      digits.push_back(c);
-    } else if (c != ',' || digits.empty()) {
-      break;
-    }
-  }
-  int64_t value = 0;
-  if (digits.empty() || !absl::SimpleAtoi(digits, &value)) return std::nullopt;
-  return value;
-}
-
 // The seconds one word of TLC's time stands for ("05s", "01min", "02h"); 0
 // for any other word (TLC's milliseconds, under a second, count as 0).
 int64_t WordSeconds(std::string_view word) {
@@ -983,10 +1025,24 @@ namespace {
 
 // The why of a cut line, as the line spells it: the JSON string after
 // `"why":"`, up to its closing quote.
-std::string WhyOf(std::string_view json) {
-  size_t at = json.rfind(kWhy);
+std::string StringField(std::string_view json, std::string_view opening);
+
+std::string WhyOf(std::string_view json) { return StringField(json, kWhy); }
+
+// The path a cut line says its trace began at ("path"), "?" if it says
+// none.
+std::string PathOf(std::string_view json) {
+  constexpr std::string_view kPath = R"("path":")";
+  if (!absl::StrContains(json, kPath)) return "?";
+  return StringField(json, kPath);
+}
+
+// The JSON string after the last `opening` (`"name":"`) of `json`, up to its
+// closing quote, as the line spells it; "" if there is none.
+std::string StringField(std::string_view json, std::string_view opening) {
+  size_t at = json.rfind(opening);
   if (at == std::string_view::npos) return "";
-  std::string_view rest = json.substr(at + kWhy.size());
+  std::string_view rest = json.substr(at + opening.size());
   size_t end = 0;
   while (end < rest.size() && rest[end] != '"') {
     end += rest[end] == '\\' ? 2 : 1;
@@ -1004,13 +1060,14 @@ std::vector<std::pair<std::string, std::string>> CutsOf(
     if (!absl::StrContains(json, kCut)) continue;
     std::string_view kind =
         absl::StartsWith(key, SpecOf(Kind::kFile).prefix) ? "file" : "dir";
-    std::string what = absl::StrCat(suite, " ", kind, " ", WhyOf(json));
+    std::string what =
+        absl::StrCat(suite, " ", kind, " ", WhyOf(json), " at ", PathOf(json));
     std::string line = absl::StrCat(what, " #", ++seen[what]);
     cuts.emplace_back(line, absl::StrCat(key, " after ", split.end_events[i],
                                          " events: ", json));
   }
-  // The #n of a line counts its kind and why in the order the cuts came
-  // in, which may not be the order of the lines.
+  // The #n of a line counts its kind, why and path in the order the cuts
+  // came in, which may not be the order of the lines.
   absl::c_sort(cuts);
   return cuts;
 }
@@ -1056,25 +1113,68 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
   return check;
 }
 
-CutCheck TraceTally::CheckFloors(std::string_view /*listed*/,
-                                 std::string_view /*suite*/) const {
-  return {};
+CutCheck TraceTally::CheckFloors(std::string_view listed,
+                                 std::string_view suite) const {
+  std::map<std::string, int64_t> floors;
+  std::string prefix = absl::StrCat(suite, " ");
+  for (std::string_view line : Lines(listed)) {
+    if (!absl::ConsumePrefix(&line, prefix)) continue;
+    std::vector<std::string_view> words =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    int64_t floor = 0;
+    if (words.size() == 2 && absl::SimpleAtoi(words[1], &floor)) {
+      floors[std::string(words[0])] = floor;
+    }
+  }
+  CutCheck check;
+  absl::StrAppend(&check.report, kName, "the floors of ", suite,
+                  " (test/qemu/trace_floors.txt):\n");
+  for (std::string_view module :
+       {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
+    auto floor = floors.find(std::string(module));
+    auto found = kinds_.find(std::string(module));
+    int64_t valid = found == kinds_.end() ? 0 : found->second.valid;
+    if (floor == floors.end()) {
+      absl::StrAppend(&check.report, kName, "NO FLOOR: ", suite, " ", module,
+                      " (list its floor of valid traces)\n");
+      ++check.bad_cuts;
+    } else if (valid < floor->second) {
+      absl::StrAppend(&check.report, kName, "BELOW FLOOR: ", suite, " ", module,
+                      ": ", valid, " valid traces, the floor is ",
+                      floor->second, "\n");
+      ++check.bad_cuts;
+    } else {
+      absl::StrAppend(&check.report, "  ", module, ": ", valid,
+                      " valid traces, the floor ", floor->second, "\n");
+    }
+  }
+  return check;
 }
 
-CutCheck CheckRun(const TraceSplit &split, const TraceTally & /*tally*/,
+CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
-                  std::string_view cut_list, std::string_view /*floor_list*/,
+                  std::string_view cut_list, std::string_view floor_list,
                   std::string_view root_contents) {
   std::string allow_cuts = options.allow_cuts;
   if (!options.cut_list.empty()) {
     allow_cuts = ListedCategories(cut_list, options.cut_list_suite);
   }
-  CutCheck check = CheckCuts(split, allow_cuts, options.root,
-                             options.root_cuts, root_contents);
+  CutCheck check = CheckCuts(split, allow_cuts, options.root, options.root_cuts,
+                             root_contents);
+  for (const std::string &problem : split.problems) {
+    absl::StrAppend(&check.report, kName, "PROBLEM: ", problem, "\n");
+    ++check.bad_cuts;
+  }
+  std::vector<CutCheck> more;
   if (!options.cut_list.empty()) {
-    CutCheck list = CheckCutList(split, options.cut_list_suite, cut_list);
-    absl::StrAppend(&check.report, list.report);
-    check.bad_cuts += list.bad_cuts;
+    more.push_back(CheckCutList(split, options.cut_list_suite, cut_list));
+  }
+  if (!options.floor_list.empty()) {
+    more.push_back(tally.CheckFloors(floor_list, options.cut_list_suite));
+  }
+  for (const CutCheck &each : more) {
+    absl::StrAppend(&check.report, each.report);
+    check.bad_cuts += each.bad_cuts;
   }
   return check;
 }

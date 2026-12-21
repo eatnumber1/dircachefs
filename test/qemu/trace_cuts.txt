@@ -2,27 +2,32 @@
 # "Trace validation"; tools/trace_validate.h, CheckCutList). A cut is a step
 # the model does not have; a run's cuts must be exactly its suite's lines
 # here, so a new cut fails the run, and so does a listed one the run no
-# longer reaches. FORMAT: `<suite> <kind> <category>: <detail> #<n>`, kind
-# `dir` (a directory's trace, formal/Trace.tla) or `file` (formal/
-# RevalTrace.tla), n counting alike cuts of the suite from 1.
+# longer reaches. FORMAT: `<suite> <kind> <category>: <detail> at <path>
+# #<n>`, kind `dir` (a directory's trace, formal/Trace.tla) or `file`
+# (formal/RevalTrace.tla), the path where the trace began ("?" if a name on
+# the way had no present row then), n counting alike cuts of the suite from
+# 1. Not the event a cut falls at: the counts of events differ by a few
+# from one QEMU run to the next; the UML path (row F4018) makes them exact,
+# and then the position can be part of the key. trace_floors.txt bounds the
+# rest.
 # shrink-only: lines
 
-crash dir cross-directory-rename: a rename across directories #1
-crash dir cross-directory-rename: a rename across directories #2
-crash dir dir-itself: a mutation of the directory itself #1
-crash dir link: a link into the directory #1
-create dir link: a link into the directory #1
-removed dir dir-itself: a mutation of the directory itself #1
-removed dir dir-itself: a mutation of the directory itself #2
-removed dir dir-itself: a mutation of the directory itself #3
-removed dir dir-itself: a mutation of the directory itself #4
-removed dir dir-itself: a mutation of the directory itself #5
-removed dir dir-itself: a mutation of the directory itself #6
-removed dir link: a link into the directory #1
-rename dir cross-directory-rename: a rename across directories #1
-rename dir dir-itself: a mutation of the directory itself #1
-rename dir dir-itself: a mutation of the directory itself #2
-rename dir dir-itself: a mutation of the directory itself #3
-rename dir dir-itself: a mutation of the directory itself #4
-rename dir dir-itself: a mutation of the directory itself #5
-rename dir link: a link into the directory #1
+crash dir cross-directory-rename: a rename across directories at / #1
+crash dir cross-directory-rename: a rename across directories at ? #1
+crash dir dir-itself: a mutation of the directory itself at /d/sub #1
+crash dir link: a link into the directory at /d2 #1
+create dir link: a link into the directory at / #1
+removed dir dir-itself: a mutation of the directory itself at /cmut #1
+removed dir dir-itself: a mutation of the directory itself at /cmut2 #1
+removed dir dir-itself: a mutation of the directory itself at /cwd #1
+removed dir dir-itself: a mutation of the directory itself at /ldir #1
+removed dir dir-itself: a mutation of the directory itself at /listed #1
+removed dir dir-itself: a mutation of the directory itself at /ls #1
+removed dir link: a link into the directory at /tree/a/b #1
+rename dir cross-directory-rename: a rename across directories at /dA #1
+rename dir dir-itself: a mutation of the directory itself at /d1 #1
+rename dir dir-itself: a mutation of the directory itself at /dempty #1
+rename dir dir-itself: a mutation of the directory itself at /dsrc #1
+rename dir dir-itself: a mutation of the directory itself at /e1 #1
+rename dir dir-itself: a mutation of the directory itself at /n1 #1
+rename dir link: a link into the directory at / #1

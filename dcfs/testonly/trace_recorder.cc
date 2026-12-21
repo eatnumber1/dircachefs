@@ -3,14 +3,17 @@
 
 #include "dcfs/testonly/trace_recorder.h"
 
-#include <fcntl.h>     // O_ACCMODE, O_APPEND
-#include <linux/fs.h>  // FS_IOC_*, FS_*_FL
+#include <fcntl.h>      // O_ACCMODE, O_APPEND
+#include <linux/fs.h>   // FS_IOC_*, FS_*_FL
+#include <sys/types.h>  // mode_t, off_t
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
@@ -26,8 +29,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
-#include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/escape.h"
@@ -1648,7 +1649,7 @@ void TraceRecorder::RunStarting(Context &ctx) {
   absl::StatusOr<bool> clean = GetCleanShutdown(ctx.db);
   CHECK_OK(clean.status());
   if (daemon_.has_value()) {
-    if (trace_.empty()) StartDaemonProcess(ctx);
+    if (trace_.empty()) StartDaemonProcess(ctx, *daemon_);
     // An earlier process of the boot may have begun the trace of any nodeid
     // that has a row (a nodeid is never handed out again: AUTOINCREMENT,
     // ident.tla's Target = FALSE); one whose row is gone has no step left
@@ -2077,8 +2078,7 @@ std::string Safe(std::string_view text, std::string_view also) {
   std::string out(text);
   for (char &c : out) {
     bool keep = absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
-                c == '.' || c == '_' || c == '-' ||
-                also.find(c) != std::string_view::npos;
+                c == '.' || c == '_' || c == '-' || absl::StrContains(also, c);
     if (!keep) c = '_';
   }
   return out;
@@ -2091,7 +2091,8 @@ std::string TraceRecorder::DatabaseTraceName(std::string_view base,
   return absl::StrCat(base, ":", Safe(path, "/"));
 }
 
-void TraceRecorder::StartDaemonProcess(Context &ctx) {
+void TraceRecorder::StartDaemonProcess(Context &ctx,
+                                       const DaemonProcess &daemon) {
   std::string path = DatabasePath(ctx);
   trace_ = DatabaseTraceName(base_trace_, path);
   // The run number: one more than the last daemon process's of this
@@ -2101,14 +2102,15 @@ void TraceRecorder::StartDaemonProcess(Context &ctx) {
   // chosen: 0700 and 0600, owner-only: test files the root daemon keeps.
   constexpr mode_t kDirMode = 0700;
   constexpr mode_t kFileMode = 0600;
-  absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon_->run_dir, kDirMode);
+  absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon.run_dir, kDirMode);
   CHECK(made.ok() || ErrnoOf(made) == EEXIST) << made;
   absl::StatusOr<FileDescriptor> counter = BackingOpenat(
-      DirFd::Cwd(), absl::StrCat(daemon_->run_dir, "/", Safe(path, "")),
+      DirFd::Cwd(), absl::StrCat(daemon.run_dir, "/", Safe(path, "")),
       O_RDWR | O_CREAT, kFileMode);
   CHECK_OK(counter.status());
-  // chosen: room for any int64_t in decimal.
-  char text[32] = {};
+  // chosen: room for any int64_t in decimal (at most 20 digits).
+  constexpr size_t kCounterBytes = 32;
+  char text[kCounterBytes] = {};
   absl::StatusOr<size_t> got = BackingPread(*counter, text, sizeof(text), 0);
   CHECK_OK(got.status());
   int64_t last = 0;
@@ -2146,8 +2148,8 @@ std::string TraceRecorder::PathOf(Context &ctx, Ino id) {
   }
   if (names.empty()) return "/";
   std::string path;
-  for (auto name = names.rbegin(); name != names.rend(); ++name) {
-    absl::StrAppend(&path, "/", *name);
+  for (const std::string &name : std::views::reverse(names)) {
+    absl::StrAppend(&path, "/", name);
   }
   return path;
 }

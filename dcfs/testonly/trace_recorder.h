@@ -491,7 +491,7 @@ class TraceRecorder final : public ProtocolEvents {
   // The cache database's path, as SQLite names it.
   static std::string DatabasePath(Context &ctx);
   // A daemon process's first RunStarting: its name and its run number.
-  void StartDaemonProcess(Context &ctx);
+  void StartDaemonProcess(Context &ctx, const DaemonProcess &daemon);
   // The path of `id`, from the present dentries up to the root ("/" for
   // the root), or "?" if a name on the way has no present row: a trace's
   // stable name for its cuts (CheckCutList), read where it begins.
