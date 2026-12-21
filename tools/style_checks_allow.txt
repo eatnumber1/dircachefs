@@ -385,10 +385,7 @@ dcfs/ret_check.h|RetCheckStreamable|bugprone-return-const-ref-from-parameter|1
 dcfs/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
 dcfs/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/session_loop.cc|SessionLoop::Drain|bugprone-invalid-enum-default-initialization|1
-dcfs/session_loop.cc|SessionLoop::Drain|const_local_value|1
 dcfs/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
-dcfs/session_loop.cc|SessionLoop::Run|bugprone-invalid-enum-default-initialization|1
 dcfs/session_loop_test.cc|<file scope>|misc-include-cleaner|1
 dcfs/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
 dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1

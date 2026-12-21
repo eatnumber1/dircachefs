@@ -6,6 +6,7 @@
 
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
+#include <elf.h>  // AT_PAGESZ
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
@@ -17,6 +18,7 @@
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
+#include <sys/auxv.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -1266,6 +1268,12 @@ TEST_F(SyscallsTest, EventfdCountsWritesAndAReadTakesThem) {
   EXPECT_THAT(syscalls::eventfd_read(fd), IsOkAndHolds(3u));
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_read(fd).status()), EAGAIN);
   EXPECT_EQ(StatusToErrno(syscalls::eventfd_write(fd, UINT64_MAX)), EINVAL);
+}
+
+// The page size is the kernel's, which it passes every process in its
+// auxiliary vector (getauxval(3), AT_PAGESZ).
+TEST(SyscallsPageSizeTest, IsTheKernelsPageSize) {
+  EXPECT_EQ(syscalls::page_size(), getauxval(AT_PAGESZ));
 }
 
 }  // namespace

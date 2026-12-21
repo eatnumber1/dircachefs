@@ -3080,6 +3080,7 @@ cc_library(
     hdrs = ["session_loop.h"],
     deps = [
       ":backing",
+      ":fuse_init_policy",
       ":fuse_request",
       ":fuse_wire",
       ":interrupts",
@@ -3098,6 +3099,7 @@ cc_library(
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@absl//absl/time",
       "@absl//absl/types:optional_ref",
       "@libfuse//:libfuse",

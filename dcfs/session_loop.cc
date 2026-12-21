@@ -15,9 +15,10 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -28,10 +29,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/ret_check.h"
@@ -50,8 +53,7 @@ namespace {
 // sleeps until the next message (fuse_dev_do_read): in a drain, with the
 // request being served unanswered. libfuse opens the device blocking
 // (3.18.2 lib/mount.c:fuse_mount_sys); non-blocking, the read fails with
-// EAGAIN, which libfuse returns unlogged (_fuse_session_receive_buf). Every
-// wait for a message is then WaitForRequest's poll.
+// EAGAIN instead. Every wait for a message is then WaitForRequest's poll.
 absl::Status SetNonBlocking(const FileDescriptor &device) {
   ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(device));
   return syscalls::fcntl<F_SETFL>(device, flags | O_NONBLOCK);
@@ -68,34 +70,43 @@ absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   return *fd;
 }
 
-// The bytes a read filled of libfuse's buffer `buf`: in memory, since
-// DirCacheFS::Init turns spliced reads off.
-std::span<const char> MessageIn(const struct fuse_buf &buf, size_t size) {
-  return {static_cast<const char *>(buf.mem), size};
+// A read of `n` bytes: a message, or no message of the kernel's when it is
+// shorter than a header (the kernel hands out whole messages:
+// fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), which libfuse's read
+// refused with EIO (3.18.2 _fuse_session_receive_buf).
+absl::Status CheckWhole(size_t n) {
+  if (n >= kFuseInHeaderSize) return absl::OkStatus();
+  return ProducedErrnoToStatus(
+      EIO, absl::StrCat("a read of /dev/fuse of ", n,
+                        " bytes, shorter than a request's header"));
 }
 
 }  // namespace
 
 absl::Status DeviceReplySink::Write(std::span<const struct iovec> parts) {
-  // The session owns its descriptor.
-  BorrowedFd device(fuse_session_fd(se_));
   // Whole or not at all, as libfuse 3.18.2 relied on too
   // (lib/fuse_lowlevel.c:fuse_write_msg_dev).
-  return WriteFuseDevice(device.get(), parts);
+  return WriteFuseDevice(device_, parts);
 }
 
-SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out,
-                         ReplySink &sink, RequestHandler &handler,
-                         TerminationFlag &termination)
+absl::StatusOr<size_t> DeviceMessageSource::Read(std::span<char> buffer) {
+  return ReadFuseDevice(device_, buffer);
+}
+
+SessionLoop::SessionLoop(struct fuse_session *se, MessageSource &source,
+                         uint64_t &unique_out, ReplySink &sink,
+                         RequestHandler &handler, TerminationFlag &termination)
     : se_(se),
+      source_(source),
       unique_out_(unique_out),
       sink_(sink),
       handler_(handler),
-      termination_(termination) {}
-
-SessionLoop::~SessionLoop() {
-  for (ReadAhead &read_ahead : queued_) std::free(read_ahead.buf.mem);
-}
+      termination_(termination),
+      buffer_size_(ReadBufferSize(syscalls::page_size())),
+      // Not zeroed: a read fills what is served, and pages never read into
+      // are never touched.
+      buffer_(std::make_unique_for_overwrite<char[]>(buffer_size_)),
+      drain_buffer_(std::make_unique_for_overwrite<char[]>(buffer_size_)) {}
 
 absl::Status SessionLoop::Run() {
   // Blocked here (dcfs makes no other thread; a sanitizer runtime's blocks
@@ -117,11 +128,7 @@ absl::Status SessionLoop::Run() {
   ASSIGN_OR_RETURN(signals_, syscalls::signalfd(TeardownSignals()),
                    _ << "watching for the termination signals");
   absl::Cleanup close_signals = [this] { signals_ = FileDescriptor(); };
-  // The session owns its descriptor.
-  BorrowedFd session_fd(fuse_session_fd(se_));
-  RETURN_IF_ERROR(SetNonBlocking(session_fd.get()));
-  struct fuse_buf fbuf = {};
-  absl::Cleanup free_fbuf = [&fbuf] { std::free(fbuf.mem); };
+  RETURN_IF_ERROR(SetNonBlocking(source_.fd()));
   while (true) {
     // A request read ahead has left the kernel: it is answered even after
     // the session has ended, or its caller would get no reply.
@@ -140,7 +147,7 @@ absl::Status SessionLoop::Run() {
       RETURN_IF_ERROR(ServeReadyExtras());
       RETURN_IF_ERROR(CheckEnd());
     }
-    ASSIGN_OR_RETURN(bool device_open, ServeNext(fbuf));
+    ASSIGN_OR_RETURN(bool device_open, ServeNext());
     RETURN_IF_ERROR(CheckEnd());
     // ServeNext reads, and so finds the device gone, only with nothing
     // queued.
@@ -162,21 +169,40 @@ absl::Status SessionLoop::CheckEnd() {
   return end_check_ ? end_check_() : absl::OkStatus();
 }
 
-absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
+absl::StatusOr<bool> SessionLoop::ServeNext() {
   if (!queued_.empty()) {
-    ReadAhead next = queued_.front();
+    std::string next = std::move(queued_.front());
     queued_.pop_front();
-    ServeMessage(MessageIn(next.buf, next.size));
-    std::free(next.buf.mem);
+    ServeMessage(next);
     return true;
   }
-  int res = fuse_session_receive_buf(se_, &fbuf);
-  // -EAGAIN: what the poll saw readable was taken back (SetNonBlocking); Run
-  // polls again, which waits for the next message.
-  if (res == -EINTR || res == -EAGAIN) return true;
-  if (res == 0) return false;
-  if (res < 0) return ErrnoToStatus(-res, "fuse_session_receive_buf");
-  std::span<const char> message = MessageIn(fbuf, static_cast<size_t>(res));
+  absl::StatusOr<size_t> read = source_.Read({buffer_.get(), buffer_size_});
+  if (!read.ok()) {
+    switch (StatusToErrno(read.status())) {
+      // What the poll saw readable was taken back (SetNonBlocking): Run
+      // polls again, which waits for the next message.
+      case EAGAIN:
+        return true;
+      // The connection is gone: an unmount (fs/fuse/dev.c:fuse_dev_do_read,
+      // Linux v7.3-rc7), as libfuse took it.
+      case ENODEV:
+        return false;
+      // Any other ends the loop with it: ECONNABORTED, the connection
+      // aborted through fusectl (the same function). None else is known:
+      // no read of the device returns ENOENT, which libfuse read again, nor
+      // EINTR: the one wait a signal interrupts is the wait for a request,
+      // and with O_NONBLOCK fuse_dev_do_read returns EAGAIN before it
+      // (fs/fuse/dev.c, Linux v6.12 and v7.3). The device is non-blocking
+      // whoever opened it (libfuse's mount, dcfs's from slice f): Run sets
+      // O_NONBLOCK before its first read (SetNonBlocking, pinned by
+      // SessionLoopDrainTest.ReadsTheDeviceNonBlocking), and the daemon
+      // reads it only inside Run (a drain runs inside a request Run serves).
+      default:
+        return read.status();
+    }
+  }
+  RETURN_IF_ERROR(CheckWhole(*read));
+  std::span<const char> message(buffer_.get(), *read);
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
   ServeMessage(message);
   if (!header.ok() || header->opcode != FUSE_INIT) return true;
@@ -197,11 +223,11 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
 void SessionLoop::ServeMessage(std::span<const char> message) {
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
   if (!header.ok()) {
-    // No request to answer: libfuse's read refuses a message shorter than a
-    // header (3.18.2 _fuse_session_receive_buf), and the kernel's len is the
-    // message's (fs/fuse/dev.c:fuse_copy_args, Linux v7.3-rc7), so a
-    // message whose len is not is none the kernel framed, and its unique
-    // names no request it waits on.
+    // No request to answer: the loop's read refuses a message shorter than
+    // a header (CheckWhole), and the kernel's len is the message's
+    // (fs/fuse/dev.c:fuse_copy_args, Linux v7.3-rc7), so a message whose
+    // len is not is none the kernel framed, and its unique names no request
+    // it waits on.
     if (!std::exchange(header_refusal_logged_, true)) {
       LOG(ERROR) << header.status() << " (said once)";
     }
@@ -309,13 +335,11 @@ absl::Status SessionLoop::ServeReadyExtras() {
 
 absl::StatusOr<bool> SessionLoop::PollAndServeExtras(bool with_device,
                                                      absl::Duration timeout) {
-  // The session owns its descriptor.
-  BorrowedFd session_fd(fuse_session_fd(se_));
   // /dev/fuse first (an entry with no descriptor, ignored, without it),
   // then the extras.
   absl::InlinedVector<syscalls::PollEntry, kInlinePolled> fds = {
       {.fd = with_device
-                 ? absl::optional_ref<const FileDescriptor>(session_fd.get())
+                 ? absl::optional_ref<const FileDescriptor>(source_.fd())
                  : std::nullopt,
        .events = POLLIN}};
   for (const Extra &extra : extras_) {
@@ -391,37 +415,23 @@ void SessionLoop::Drain() {
   // most one request is read ahead per interruption point, and the rest stay
   // queued in the kernel, where an interrupt or a killed caller can still
   // take them back.
-  // The session owns its descriptor.
-  BorrowedFd session_fd(fuse_session_fd(se_));
   while (!Ended()) {
-    // The poll spares the read, and libfuse's allocation of a whole request
-    // buffer for it, when nothing is there. It promises nothing: what it saw
-    // can be taken back before the read, which on the non-blocking device
-    // (SetNonBlocking) then fails with -EAGAIN.
-    absl::StatusOr<short> ready = syscalls::poll(session_fd.get(), POLLIN, 0);
+    // The poll spares the read when nothing is there. It promises nothing:
+    // what it saw can be taken back before the read, which on the
+    // non-blocking device (SetNonBlocking) then fails with EAGAIN.
+    absl::StatusOr<short> ready = syscalls::poll(source_.fd(), POLLIN, 0);
     if (!ready.ok()) {
       LOG(WARNING) << "checkpoint: " << ready.status();
       return;
     }
     if ((*ready & POLLIN) == 0) return;
-    struct fuse_buf buf = {};
-    const int res = fuse_session_receive_buf(se_, &buf);
-    if (res <= 0) {  // -EAGAIN (taken back), -EINTR, the device gone
-      std::free(buf.mem);
-      // 0: ENODEV, the connection gone (libfuse's read returns 0 otherwise
-      // only for a session its own INIT refusal exited, after which Run
-      // has ended). Run ends once the request being served is answered, as
-      // ServeNext's read of ENODEV ends it.
-      if (res == 0) device_gone_ = true;
-      return;
-    }
-    auto size = static_cast<size_t>(res);
-    absl::StatusOr<DecodedRequest> decoded = Decode(MessageIn(buf, size));
+    std::optional<std::span<const char>> message = ReadToDrain();
+    if (!message.has_value()) return;
+    absl::StatusOr<DecodedRequest> decoded = Decode(*message);
     if (decoded.ok()) {
       if (const auto *interrupt =
               std::get_if<InterruptRequest>(&decoded->body)) {
         MarkInterrupted(interrupt->target);
-        std::free(buf.mem);
         continue;
       }
       // In the table from now: an INTERRUPT of it, read by a later drain,
@@ -429,11 +439,30 @@ void SessionLoop::Drain() {
       unanswered_.try_emplace(decoded->header.unique, false);
     }
     // Served after the current request (Run), refused there if it is
-    // malformed. Its own buffer: the next read allocates another, so
-    // nothing overwrites the bytes the request being served points into.
-    queued_.push_back({.buf = buf, .size = size});
+    // malformed: a copy of its bytes, since the next drain reuses
+    // drain_buffer_.
+    queued_.emplace_back(message->begin(), message->end());
     return;
   }
+}
+
+std::optional<std::span<const char>> SessionLoop::ReadToDrain() {
+  // drain_buffer_, never buffer_, which the request being served may point
+  // into (the header's invariant).
+  absl::StatusOr<size_t> read =
+      source_.Read({drain_buffer_.get(), buffer_size_});
+  if (!read.ok()) {
+    // ENODEV: the connection gone; Run ends once the request being served
+    // is answered, as its own read of ENODEV ends it. Any other failure
+    // (EAGAIN: taken back) ends the drain alone, and Run's next read
+    // decides, as libfuse's drain did.
+    if (StatusToErrno(read.status()) == ENODEV) device_gone_ = true;
+    return std::nullopt;
+  }
+  // A read shorter than a header ends the drain alone too, as libfuse's EIO
+  // did (CheckWhole says why none comes).
+  if (!CheckWhole(*read).ok()) return std::nullopt;
+  return std::span<const char>(drain_buffer_.get(), *read);
 }
 
 }  // namespace dcfs

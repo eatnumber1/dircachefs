@@ -1750,6 +1750,11 @@ absl::Status WriteFuseDevice(const FileDescriptor &device,
       .status();
 }
 
+absl::StatusOr<size_t> ReadFuseDevice(const FileDescriptor &device,
+                                      std::span<char> buffer) {
+  return BackingRead(device, buffer.data(), buffer.size());
+}
+
 absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,
                                          int backing_id) {
   // A backing id is positive (fs/fuse/backing.c:fuse_backing_open).

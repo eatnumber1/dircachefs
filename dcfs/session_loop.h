@@ -9,9 +9,10 @@
 // dcfs's FUSE session loop (main.cc), and the daemon's interruption source
 // (dcfs/interrupts.h; docs/design.md, "Cancellation").
 //
-// libfuse reads /dev/fuse (fuse_session_receive_buf) and answers INIT and
-// DESTROY, whose session state stays its own until both move to dcfs
-// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5d); dcfs
+// The loop reads /dev/fuse itself, through a MessageSource, into buffers of
+// its own; libfuse answers INIT and DESTROY, handed to it as read, whose
+// session state stays its own until both move to dcfs
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 5e); dcfs
 // decodes every other message (//dcfs:fuse_wire), hands it to a
 // RequestHandler (FuseDispatch), and writes the replies through a ReplySink.
 //
@@ -42,7 +43,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -62,29 +66,64 @@
 
 namespace dcfs {
 
-// The ReplySink of the daemon: one writev(2) of `se`'s device per message.
+// The ReplySink of the daemon: one writev(2) of the FUSE device per message.
 class DeviceReplySink final : public ReplySink {
  public:
-  // `se` is not owned and must outlive this.
-  explicit DeviceReplySink(struct fuse_session *se) : se_(se) {}
+  // `device` is not owned and must outlive this.
+  explicit DeviceReplySink(const FileDescriptor &device) : device_(device) {}
   absl::Status Write(std::span<const struct iovec> parts) override;
 
  private:
-  struct fuse_session *se_;
+  const FileDescriptor &device_;
+};
+
+// Where the loop's messages come from: /dev/fuse in the daemon
+// (DeviceMessageSource); FUSE over io_uring would be a second source
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 2.3).
+class MessageSource {
+ public:
+  MessageSource() = default;
+  MessageSource(const MessageSource &) = delete;
+  MessageSource &operator=(const MessageSource &) = delete;
+  MessageSource(MessageSource &&) = delete;
+  MessageSource &operator=(MessageSource &&) = delete;
+  virtual ~MessageSource() = default;
+  // The descriptor the loop polls: readable while a message is there, or
+  // once the connection is gone. The loop makes it non-blocking.
+  virtual const FileDescriptor &fd() const = 0;
+  // Reads the next message into `buffer`: its size, or the read's errno
+  // (EAGAIN: none is there).
+  virtual absl::StatusOr<size_t> Read(std::span<char> buffer) = 0;
+};
+
+// The daemon's MessageSource: read(2) of the FUSE device.
+class DeviceMessageSource final : public MessageSource {
+ public:
+  // `device` is not owned and must outlive this.
+  explicit DeviceMessageSource(const FileDescriptor &device)
+      : device_(device) {}
+  const FileDescriptor &fd() const override { return device_; }
+  absl::StatusOr<size_t> Read(std::span<char> buffer) override;
+
+ private:
+  const FileDescriptor &device_;
 };
 
 class SessionLoop final : public Interrupts, public KernelCache {
  public:
-  // `se`, `unique_out`, `sink`, `handler` and `termination` are not owned
-  // and must outlive this. While a message is served, `unique_out` holds its
-  // unique (Context::request_unique), and the value it held before
-  // afterwards (0 outside a request). Replies and notifications go to
-  // `sink`; requests but INIT, DESTROY and INTERRUPT go to `handler`.
-  // `termination` is the flag the daemon's termination-signal handlers set
-  // (dcfs/termination_signals.h), and Run sets it on a signal it reads.
-  SessionLoop(struct fuse_session *se, uint64_t &unique_out, ReplySink &sink,
-              RequestHandler &handler, TerminationFlag &termination);
-  ~SessionLoop() override;
+  // `se`, `source`, `unique_out`, `sink`, `handler` and `termination` are not
+  // owned and must outlive this. Messages come from `source`; INIT and
+  // DESTROY go to `se`, libfuse's session. While a message is served,
+  // `unique_out` holds its unique (Context::request_unique), and the value
+  // it held before afterwards (0 outside a request). Replies and
+  // notifications go to `sink`; requests but INIT, DESTROY and INTERRUPT go
+  // to `handler`. `termination` is the flag the daemon's termination-signal
+  // handlers set (dcfs/termination_signals.h), and Run sets it on a signal
+  // it reads.
+  SessionLoop(struct fuse_session *se, MessageSource &source,
+              uint64_t &unique_out, ReplySink &sink, RequestHandler &handler,
+              TerminationFlag &termination);
+  ~SessionLoop() override = default;
   SessionLoop(const SessionLoop &) = delete;
   SessionLoop &operator=(const SessionLoop &) = delete;
   SessionLoop(SessionLoop &&) = delete;
@@ -157,18 +196,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
   absl::Status DropAttributes(uint64_t ino) override;
 
  private:
-  // A message read ahead, to serve after the current request: libfuse's
-  // buffer (its malloc, fuse_session_receive_buf), of which the read filled
-  // the first `size` bytes.
-  struct ReadAhead {
-    struct fuse_buf buf;
-    size_t size;
-  };
-
-  // Serves the next message, a queued one or else one read into `fbuf`:
+  // Serves the next message, a queued one or else one read into buffer_:
   // whether the device is still there, or why the loop must stop (a refused
-  // FUSE_INIT, a failed read).
-  absl::StatusOr<bool> ServeNext(struct fuse_buf &fbuf);
+  // FUSE_INIT, a failed or short read).
+  absl::StatusOr<bool> ServeNext();
   // Run's OK end: a failed RET_CHECK if a request read is left unanswered
   // in the table, which the table's invariant rules out.
   absl::Status NothingLeftUnanswered() const;
@@ -178,6 +209,10 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // (DecodeRequestHeader: fixed offsets).
   absl::StatusOr<DecodedRequest> Decode(std::span<const char> message) const;
   void Drain();
+  // One read of the device into drain_buffer_ for Drain: the message, or
+  // none when the read fails or is short (the drain then ends; ENODEV also
+  // marks the device gone).
+  std::optional<std::span<const char>> ReadToDrain();
   // The end check's status, OK without one.
   absl::Status CheckEnd();
   // Marks the request an INTERRUPT names (`target`), if it is in the table.
@@ -190,6 +225,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   void ProcessInLibfuse(std::span<const char> message);
 
   struct fuse_session *se_;
+  MessageSource &source_;
   uint64_t &unique_out_;
   ReplySink &sink_;
   RequestHandler &handler_;
@@ -242,9 +278,19 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // The uniques of the requests being served, innermost last (one at a time
   // in the blocking loop; Begin and End pair like a stack).
   std::vector<uint64_t> serving_;
+  // The buffers the loop's reads fill: ReadBufferSize's bytes each
+  // (dcfs/fuse_init_policy.h), so every request the kernel may send after
+  // the INIT reply fits. Invariant: a message being served points into
+  // buffer_ (ServeNext's read) or into a string of queued_ (moved out to
+  // serve it), never into drain_buffer_, so a drain, which reads into
+  // drain_buffer_ alone, never overwrites the bytes of a request being
+  // served; and ServeNext reads into buffer_ only between serves.
+  size_t buffer_size_;
+  std::unique_ptr<char[]> buffer_;
+  std::unique_ptr<char[]> drain_buffer_;
   // Messages drained at an interruption point, to serve after the current
-  // request.
-  std::deque<ReadAhead> queued_;
+  // request: copies of exactly their bytes.
+  std::deque<std::string> queued_;
   // The opcodes whose refusal was logged (Refuse), and whether an INTERRUPT
   // of no request was (MarkInterrupted): once per run each.
   absl::flat_hash_set<uint32_t> refusals_logged_;

@@ -1289,6 +1289,14 @@ class AtLookupEnd final : public ProtocolEvents {
   absl::AnyInvocable<void()> run_;
 };
 
+// libfuse's read of a session, which nothing calls: SessionLoop reads the
+// device itself, and libfuse answers only the INIT and DESTROY it is handed.
+ssize_t NoLibfuseRead(int, void *, size_t, void *) {
+  ADD_FAILURE() << "libfuse read the device";
+  errno = EIO;
+  return -1;
+}
+
 class DirCacheFSTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -1348,12 +1356,9 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_NE(se_, nullptr);
     fs_->set_session(se_);  // As main.cc does.
     struct fuse_custom_io io = {};
-    // Requests come in through Send(); a read is SessionLoop draining
-    // the device at an interruption point, which gets what a test queued
-    // (Kernel).
-    io.read = [](int, void *buf, size_t size, void *) -> ssize_t {
-      return current_->ReadQueued(buf, size);
-    };
+    // Requests come in through Send(), and SessionLoop reads what a test
+    // queued itself (QueueSource): libfuse reads nothing.
+    io.read = NoLibfuseRead;
     // The I/O callbacks get the session's userdata, which is the
     // DirCacheFS (fuse_ops.cc reaches it through fuse_req_userdata), so
     // they reach this test through `current_`.
@@ -1828,11 +1833,13 @@ class DirCacheFSTest : public ::testing::Test {
     return *dispatches_.back();
   }
 
-  // Serves `se` from now on with `handler`, writing its replies where
-  // libfuse's go (Capture).
+  // Serves `se` from now on with `handler`, reading the queued messages
+  // (QueueSource) and writing its replies where libfuse's go (Capture).
   void AddLoop(struct fuse_session *se, RequestHandler &handler) {
-    loops_[se] = std::make_unique<SessionLoop>(
-        se, ctx_.request_unique, capture_sink_, handler, termination_);
+    sources_.push_back(std::make_unique<QueueSource>(fuse_session_fd(se)));
+    loops_[se] =
+        std::make_unique<SessionLoop>(se, *sources_.back(), ctx_.request_unique,
+                                      capture_sink_, handler, termination_);
   }
 
   // A BATCH_FORGET of (id, n) pairs (no reply).
@@ -2354,11 +2361,30 @@ class DirCacheFSTest : public ::testing::Test {
     }
   };
   CaptureSink capture_sink_;
+  // A loop's device: its session's descriptor, /dev/null (Start's,
+  // NewSession's), which the loop polls, read from the messages "the
+  // kernel" queued (ReadQueued).
+  class QueueSource final : public MessageSource {
+   public:
+    explicit QueueSource(int fd) : fd_(fd) {}
+    const FileDescriptor &fd() const override { return fd_.get(); }
+    absl::StatusOr<size_t> Read(std::span<char> buffer) override {
+      ssize_t n = current_->ReadQueued(buffer.data(), buffer.size());
+      if (n < 0) return ErrnoToStatus(errno, "the device's read");
+      return static_cast<size_t>(n);
+    }
+
+   private:
+    // The session owns its descriptor.
+    BorrowedFd fd_;
+  };
   // The loops' termination flag, which no handler sets here: the harness
   // installs none (session_loop_test's TerminationSignalsTest has them).
   TerminationFlag termination_;
-  // The handlers and loops of the sessions (Start's, NewSession's).
+  // The handlers, devices and loops of the sessions (Start's,
+  // NewSession's).
   std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
+  std::vector<std::unique_ptr<QueueSource>> sources_;
   absl::flat_hash_map<struct fuse_session *, std::unique_ptr<SessionLoop>>
       loops_;
 
@@ -2559,9 +2585,8 @@ class DirCacheFSTest : public ::testing::Test {
     return unique;
   }
   bool KernelReadsEmpty() const { return kernel_reads_.empty(); }
-  // Queues the device's end, as an unmount makes it: libfuse exits the
-  // session on the read's ENODEV (_fuse_session_receive_buf), and
-  // SessionLoop::Run returns OK.
+  // Queues the device's end, as an unmount makes it: the read's ENODEV,
+  // on which SessionLoop::Run returns OK.
   void QueueDeviceGone() { kernel_reads_.emplace_back(); }
   // Queues the FUSE_INTERRUPT the kernel sends for request `unique` (its
   // caller got a signal).
@@ -2582,9 +2607,7 @@ class DirCacheFSTest : public ::testing::Test {
     fuse_opt_free_args(&args);
     if (se == nullptr) return nullptr;
     struct fuse_custom_io io = {};
-    io.read = [](int, void *buf, size_t size, void *) -> ssize_t {
-      return current_->ReadQueued(buf, size);
-    };
+    io.read = NoLibfuseRead;
     io.writev = [](int, struct iovec *iov, int count, void *) -> ssize_t {
       return current_->Capture(iov, count);
     };

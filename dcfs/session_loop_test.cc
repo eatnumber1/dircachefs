@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SessionLoop's FUSE_INIT callback, which tells the waiting mount.dcfs
 // wrapper that dcfs is serving, the request unique it publishes around
-// each handler, and its reads of a device whose request was taken back. A
-// libfuse session with custom io (as fuse_request_channel_test.cc) whose
-// read() hands out forged requests: the callback runs once, after the INIT
+// each handler, and its reads of the device (one whose request was taken
+// back, one that fails or is short). A fake device (FakeSource) hands out
+// forged requests, and a libfuse session with custom io answers the INIT
+// (as fuse_request_channel_test.cc): the callback runs once, after the INIT
 // reply was written, and never when the INIT is refused. And its end on a
 // termination signal, which the wrap of poll(2) sends just before a wait,
 // and the daemon's handlers of those signals (TerminationSignalsTest).
@@ -80,7 +81,8 @@ using ::testing::ElementsAre;
 
 // What the fake channel and the ops record, in order.
 struct Script {
-  // Handed out by read(), then ENODEV. An empty one is a request the kernel
+  // Handed out by FakeSource's reads, then ENODEV. An empty one is a
+  // request the kernel
   // took back after a poll saw it (its caller was killed while it was
   // pending: test/qemu/guest/kernel_facts_test.cc:
   // AKilledCallersUnreadRequestLeavesTheDevice): the read finds the device
@@ -134,35 +136,49 @@ std::string ReadFails(int errnum) { return absl::StrCat(kReadFails, errnum); }
 // The entry for a read that finds the device gone, as after an unmount.
 std::string DeviceGone() { return ReadFails(ENODEV); }
 
-ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
-  auto *script = static_cast<Script *>(userdata);
-  // The end of the script: the device is gone, as after an unmount.
-  if (script->requests.empty()) {
-    errno = ENODEV;
-    return -1;
+// The loop's device: `device` (a stand-in the loop polls and makes
+// non-blocking) whose reads hand out the script's entries, then ENODEV.
+class FakeSource final : public MessageSource {
+ public:
+  FakeSource(Script &script, const FileDescriptor &device)
+      : script_(script), device_(device) {}
+  const FileDescriptor &fd() const override { return device_; }
+  absl::StatusOr<size_t> Read(std::span<char> buffer) override {
+    // The end of the script: the device is gone, as after an unmount.
+    if (script_.requests.empty()) {
+      return ProducedErrnoToStatus(ENODEV, "the script's end");
+    }
+    std::string request = std::move(script_.requests.front());
+    script_.requests.pop_front();
+    if (std::string_view failure = request;
+        absl::ConsumePrefix(&failure, kReadFails)) {
+      int errnum = 0;
+      EXPECT_TRUE(absl::SimpleAtoi(failure, &errnum)) << request;
+      return ProducedErrnoToStatus(errnum, "a read the script fails");
+    }
+    if (request.empty()) {
+      absl::StatusOr<int> flags = syscalls::fcntl<F_GETFL>(device_);
+      EXPECT_THAT(flags, absl_testing::IsOk());
+      script_.empty_reads.emplace_back(
+          (flags.value_or(0) & O_NONBLOCK) != 0 ? "non-blocking" : "blocking");
+      return ProducedErrnoToStatus(EAGAIN, "an empty device");
+    }
+    EXPECT_LE(request.size(), buffer.size());
+    std::memcpy(buffer.data(), request.data(), request.size());
+    return request.size();
   }
-  std::string request = std::move(script->requests.front());
-  script->requests.pop_front();
-  if (std::string_view failure = request;
-      absl::ConsumePrefix(&failure, kReadFails)) {
-    int errnum = 0;
-    EXPECT_TRUE(absl::SimpleAtoi(failure, &errnum)) << request;
-    errno = errnum;
-    return -1;
-  }
-  if (request.empty()) {
-    // The session owns its descriptor.
-    BorrowedFd device(fd);
-    absl::StatusOr<int> flags = syscalls::fcntl<F_GETFL>(device.get());
-    EXPECT_THAT(flags, absl_testing::IsOk());
-    script->empty_reads.emplace_back(
-        (flags.value_or(0) & O_NONBLOCK) != 0 ? "non-blocking" : "blocking");
-    errno = EAGAIN;
-    return -1;
-  }
-  EXPECT_LE(request.size(), size);
-  std::memcpy(buf, request.data(), request.size());
-  return static_cast<ssize_t>(request.size());
+
+ private:
+  Script &script_;
+  const FileDescriptor &device_;
+};
+
+// libfuse's read of its session, which nothing calls: the loop reads the
+// device itself (FakeSource), and libfuse answers only what it is handed.
+ssize_t NoLibfuseRead(int, void *, size_t, void *) {
+  ADD_FAILURE() << "libfuse read the device";
+  errno = EIO;
+  return -1;
 }
 
 // The bit an INTERRUPT's unique, and a reply to it, has over its request's
@@ -449,7 +465,7 @@ int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
   int error = errno;
   syscalls::pthread_sigmask(SIG_SETMASK, *before).IgnoreError();
   if (n == -1 && error == EINTR) ++g_interrupted_waits;
-  // The session owns its descriptor, the idle device's eventfd.
+  // RunLoop owns the idle device's eventfd.
   BorrowedFd device(fds[0].fd);
   EXPECT_THAT(syscalls::eventfd_write(device.get(), 1), IsOk());
   errno = error;
@@ -540,17 +556,23 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   struct fuse_args args = FUSE_ARGS_INIT(1, argv);
   struct fuse_session *se = fuse_session_new(&args, &ops, sizeof(ops), &script);
   EXPECT_NE(se, nullptr);
+  // libfuse writes its INIT reply through FakeWritev and reads nothing.
   struct fuse_custom_io io = {};
-  io.read = FakeRead;
+  io.read = NoLibfuseRead;
   io.writev = FakeWritev;
-  absl::StatusOr<FileDescriptor> dummy =
+  absl::StatusOr<FileDescriptor> libfuse_fd =
+      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
+  EXPECT_THAT(libfuse_fd, absl_testing::IsOk());
+  EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
+                                   ReleaseDescriptor(std::move(*libfuse_fd))),
+            0);
+  // The device the loop polls and reads (FakeSource).
+  absl::StatusOr<FileDescriptor> device =
       before.idle_device
           ? syscalls::eventfd(0)
           : BackingOpenat(DirFd::Cwd(), "/dev/null", before.device_flags);
-  EXPECT_THAT(dummy, absl_testing::IsOk());
-  EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
-                                   ReleaseDescriptor(std::move(*dummy))),
-            0);
+  EXPECT_THAT(device, absl_testing::IsOk());
+  FakeSource source(script, *device);
   TerminationFlag termination;
   if (before.exited) termination.Set();
   std::optional<TerminationSignals> handlers;
@@ -570,7 +592,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   {
     ScriptSink sink(script);
     FakeStatfs statfs(script);
-    SessionLoop loop(se, script.slot, sink, statfs, termination);
+    SessionLoop loop(se, source, script.slot, sink, statfs, termination);
     script.loop = &loop;
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
@@ -712,8 +734,8 @@ TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
   Script script;
   constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
   constexpr uint64_t kAfter = kFirst + kUniqueStep;
-  script.requests = {InitRequest(), StatfsRequest(kFirst),
-                     DeviceGone(), StatfsRequest(kAfter)};
+  script.requests = {InitRequest(), StatfsRequest(kFirst), DeviceGone(),
+                     StatfsRequest(kAfter)};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
@@ -770,8 +792,7 @@ TEST(SessionLoopReadTest, AReadShorterThanAHeaderEndsTheLoopWithEio) {
   // chosen: fewer bytes than fuse_in_header's 40.
   constexpr size_t kShort = 8;
   Script script;
-  script.requests = {InitRequest(), std::string(kShort, '\0'),
-                     StatfsRequest()};
+  script.requests = {InitRequest(), std::string(kShort, '\0'), StatfsRequest()};
   EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)), IsOkAndHolds(EIO));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
   EXPECT_THAT(script.requests, ElementsAre(StatfsRequest()));

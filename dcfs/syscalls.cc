@@ -501,6 +501,12 @@ absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
   return static_cast<size_t>(n);
 }
 
+size_t page_size() {
+  // sysconf(3) fails (-1, EINVAL) only for a name it does not know, which
+  // _SC_PAGESIZE is not.
+  return static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+}
+
 absl::StatusOr<struct utsname> uname() {
   struct utsname names = {};
   if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");

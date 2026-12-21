@@ -275,6 +275,11 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
 absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
                                         uint64_t remote);
 
+// sysconf(_SC_PAGESIZE): the size of a page in bytes, which differs by
+// architecture and kernel configuration (4 KiB on x86-64; 4, 16 or 64 KiB on
+// arm64), so nothing may assume one.
+size_t page_size();
+
 // uname(2): the kernel's names; `release` is what `uname -r` prints.
 absl::StatusOr<struct utsname> uname();
 

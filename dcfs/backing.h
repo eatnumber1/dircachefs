@@ -355,6 +355,11 @@ absl::StatusOr<int> RegisterPassthroughBackingFile(
 // v7.3-rc7); OK, or the kernel's errno, its answer to the message.
 absl::Status WriteFuseDevice(const FileDescriptor &device,
                              std::span<const struct iovec> parts);
+// Reads one message from `device`, the FUSE device, into `buffer` by one
+// read(2): its size (the kernel hands out a whole message or none:
+// fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), or the kernel's errno.
+absl::StatusOr<size_t> ReadFuseDevice(const FileDescriptor &device,
+                                      std::span<char> buffer);
 // Undoes a registration on `device` by its backing id
 // (FUSE_DEV_IOC_BACKING_CLOSE): OK, or the kernel's errno
 // (fs/fuse/backing.c:fuse_backing_close, Linux v7.3-rc7).

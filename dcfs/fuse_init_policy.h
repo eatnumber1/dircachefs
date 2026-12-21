@@ -9,12 +9,30 @@
 #ifndef DCFS_FUSE_INIT_POLICY_H_
 #define DCFS_FUSE_INIT_POLICY_H_
 
+#include <cstddef>
 #include <cstdint>
 
 #include "absl/status/statusor.h"
 #include "dcfs/fuse_wire.h"
 
 namespace dcfs {
+
+// The most pages a write may span, which ChooseInit grants when the kernel
+// offers FUSE_MAX_PAGES: libfuse's FUSE_DEFAULT_MAX_PAGES_LIMIT
+// (lib/fuse_i.h, libfuse 3.18.2), so max_write is this many pages.
+inline constexpr uint16_t kMaxWritePages = 256;
+
+// The size of a buffer every request a reply of ChooseInit's lets the kernel
+// send fits in, on pages of `page_size` bytes: the largest max_write
+// ChooseInit grants (kMaxWritePages pages) and libfuse's
+// FUSE_BUFFER_HEADER_SIZE of 4096 bytes beyond it (lib/fuse_i.h, libfuse
+// 3.18.2: its read buffer, so dcfs's reads ask for what libfuse's did). The
+// kernel needs at least fuse_in_header, fuse_write_in and max_write
+// (fs/fuse/dev.c:fuse_dev_do_read, Linux v7.3-rc7), 80 bytes beyond.
+constexpr size_t ReadBufferSize(size_t page_size) {
+  constexpr size_t kBeyondMaxWrite = 4096;
+  return (kMaxWritePages * page_size) + kBeyondMaxWrite;
+}
 
 struct InitChoice {
   InitGrants grants;

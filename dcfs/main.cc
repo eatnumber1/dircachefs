@@ -779,11 +779,15 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
-  // libfuse reads the device and answers INIT and DESTROY; dcfs decodes and
-  // serves the rest and writes the replies (dcfs/session_loop.h).
-  DeviceReplySink device(session);
+  // dcfs reads the device, decodes and serves every message but INIT and
+  // DESTROY, which libfuse answers, and writes the replies
+  // (dcfs/session_loop.h). The session owns the device's descriptor.
+  BorrowedFd device(fuse_session_fd(session));
+  DeviceMessageSource messages(device.get());
+  DeviceReplySink replies(device.get());
   FuseDispatch dispatch(fs);
-  SessionLoop loop(session, ctx.request_unique, device, dispatch, termination);
+  SessionLoop loop(session, messages, ctx.request_unique, replies, dispatch,
+                   termination);
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
     request.reporter.Ready();

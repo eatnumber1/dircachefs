@@ -12,11 +12,9 @@
 namespace dcfs {
 namespace {
 
-// libfuse's FUSE_DEFAULT_MAX_PAGES_LIMIT, the pages a write may span when
-// the kernel offers FUSE_MAX_PAGES, and FUSE_DEFAULT_MAX_PAGES_PER_REQ, the
-// kernel's own limit otherwise (lib/fuse_i.h and lib/fuse_lowlevel.c:
-// _do_init, libfuse 3.18.2).
-constexpr uint16_t kMaxPages = 256;
+// libfuse's FUSE_DEFAULT_MAX_PAGES_PER_REQ, the pages a write may span when
+// the kernel does not offer FUSE_MAX_PAGES (lib/fuse_lowlevel.c:_do_init,
+// libfuse 3.18.2).
 constexpr uint32_t kPagesWithoutMaxPages = 32;
 
 }  // namespace
@@ -52,8 +50,9 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
   bool passthrough = choice.grants.Grant(InitFlag::kPassthrough);
   choice.limits = {
       .max_readahead = offer.max_readahead,
-      .max_write = (max_pages ? kMaxPages : kPagesWithoutMaxPages) * page_size,
-      .max_pages = max_pages ? kMaxPages : uint16_t{0},
+      .max_write =
+          (max_pages ? kMaxWritePages : kPagesWithoutMaxPages) * page_size,
+      .max_pages = max_pages ? kMaxWritePages : uint16_t{0},
       // libfuse's se->conn.time_gran.
       .time_gran = 1,
       // libfuse's max_stack_depth counts the FUSE layer too.
