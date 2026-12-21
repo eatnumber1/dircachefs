@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/fuse_dispatch.h"
+
+#include <linux/fs.h>  // FS_IOC_SETFLAGS
+#include <sys/types.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+#include "absl/functional/overload.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "dcfs/context.h"
+#include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/ret_check.h"
+#include "dcfs/status.h"
+
+namespace dcfs {
+namespace {
+
+// One request being served: the DirCacheFS serving it, where its reply goes,
+// and the request as fuse_wire decoded it.
+struct Incoming {
+  DirCacheFS &fs;
+  ReplySink &sink;
+  const DecodedRequest &request;
+
+  // The header's node id, as DirCacheFS and the protocol events name it.
+  InodeId node() const { return static_cast<InodeId>(request.header.nodeid); }
+  Ino ino() const { return static_cast<Ino>(request.header.nodeid); }
+};
+
+// Every request handler goes through this, so it is also where the
+// periodic sync point runs: at the start of a request, never in the middle
+// of one (see DirCacheFS::MaybeSyncNow). Each caller ends with
+// DirCacheFS::FinishSyncPoint, after the reply.
+DirCacheFS &GetFS(const Incoming &in) {
+  in.fs.MaybeSyncNow();
+  return in.fs;
+}
+
+// The request's log lines after its handler ran, before the reply (the
+// failure line, if any, is FuseRequest::ReplyFailureAndLogIfNotOk's).
+// `backing_calls`: how many times it reached the backing filesystem. The
+// idle line needs the clock, so it is read only for such a request.
+void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
+                const absl::Status &status, uint64_t backing_calls) {
+  if (backing_calls > 0) {
+    fs.NoteBackingAccess(fs.context().first_backing_call,
+                         fs.context().first_backing_at);
+    // VLOG evaluates its operands only when enabled.
+    VLOG(1) << request << " reached the backing: " << backing_calls
+            << " calls, the first " << fs.context().first_backing_call;
+  }
+  VLOG(2) << request << " -> "
+          << (status.ok() ? std::string("OK") : status.ToString());
+}
+
+// Serves one request as one frame of the protocol events (see
+// dcfs/protocol_events.h): it begins after GetFS's periodic sync point,
+// which is a frame of its own, and ends after the reply. `handler(fs, fr)`
+// returns the status to reply.
+//
+// It is also one frame of the runtime invariant checks
+// (ProtocolEvents::CheckRequestBegin), around the protocol-event frame: its end
+// comes after the reply has been sent.
+template <typename Handler>
+void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
+           Handler handler) {
+  FuseRequest fr(in.sink, in.request);
+  DirCacheFS &fs = GetFS(in);
+  Context &ctx = fs.context();
+  // SessionLoop published the request's unique before it dispatched this.
+  ProtocolRequest request = unnumbered;
+  request.unique = ctx.request_unique;
+  uint64_t backing_before = ctx.backing_calls;
+  ctx.first_backing_call = {};
+  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
+  // The request interruption points ask about (dcfs/interrupts.h).
+  ctx.interrupts->Begin(in.request.header.unique);
+  {
+    RequestScope scope(*ctx.events, ctx, request);
+    // A name dcfs.mountpoints names, whose mount is missing if this
+    // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
+    std::optional<std::string> mountpoint = fs.MountpointOf(request);
+    absl::Status status =
+        scope.Finish(mountpoint.has_value()
+                         ? fs.ServeMountpoint(fr, request, *mountpoint,
+                                              [&] { return handler(fs, fr); })
+                         : handler(fs, fr));
+    // Before the next request can reach a nodeid the request gave its row
+    // back to without an entry reply (a listing's), or the invariant
+    // checks read it.
+    fs.SettleReinstated();
+    fs.ReconcileUnmarked();
+    LogRequest(fs, request, status, ctx.backing_calls - backing_before);
+    fr.ReplyFailureAndLogIfNotOk(status);
+    ctx.events->Replied(ctx, fr.replied() ? fr.errno_sent() : kNotReplied);
+  }
+  ctx.interrupts->End();
+  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
+  fs.FinishSyncPoint();
+}
+
+void Lookup(const Incoming &in, const LookupRequest &r) {
+  Serve(in, {.op = Op::kLookup, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Lookup(fr, in.node(), r.name);
+        });
+}
+
+// FORGET and BATCH_FORGET are no protocol-event frame (they change nothing
+// the model has), but they are invariant-check frames like any request.
+void Forget(const Incoming &in, const ForgetRequest &r) {
+  FuseRequest fr(in.sink, in.request);
+  DirCacheFS &fs = GetFS(in);
+  Context &ctx = fs.context();
+  ProtocolRequest request{
+      .op = Op::kForget, .ino = in.ino(), .unique = ctx.request_unique};
+  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
+  ctx.events->CheckForgetting(ctx, fs.bookkeeping(), in.ino(), r.nlookup);
+  fs.Forget(fr, in.node(), r.nlookup);
+  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
+  fs.FinishSyncPoint();
+}
+
+void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
+  FuseRequest fr(in.sink, in.request);
+  DirCacheFS &fs = GetFS(in);
+  Context &ctx = fs.context();
+  ProtocolRequest request{
+      .op = Op::kBatchForget,
+      .ino = r.forgets.empty() ? 0 : static_cast<Ino>(r.forgets[0].nodeid),
+      .unique = ctx.request_unique};
+  ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
+  for (const ForgetOne &forget : r.forgets) {
+    ctx.events->CheckForgetting(ctx, fs.bookkeeping(), forget.nodeid,
+                                forget.nlookup);
+  }
+  fs.ForgetMulti(fr, r.forgets);
+  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
+  fs.FinishSyncPoint();
+}
+
+void Getattr(const Incoming &in, const GetattrRequest & /*r*/) {
+  Serve(in, {.op = Op::kGetattr, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Getattr(fr, in.node());
+        });
+}
+
+void Setattr(const Incoming &in, const SetattrRequest &r) {
+  Serve(
+      in,
+      {.op = Op::kSetattr, .ino = in.ino(), .flags = NamedValidBits(r.changes)},
+      [&](DirCacheFS &fs, FuseRequest &fr) {
+        return fs.Setattr(fr, in.node(), r);
+      });
+}
+
+void Readlink(const Incoming &in, const ReadlinkRequest & /*r*/) {
+  Serve(in, {.op = Op::kReadlink, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Readlink(fr, in.node());
+        });
+}
+
+void Mknod(const Incoming &in, const MknodRequest &r) {
+  Serve(in, {.op = Op::kMknod, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Mknod(fr, in.node(), r.name, r.mode, r.rdev);
+        });
+}
+
+void Mkdir(const Incoming &in, const MkdirRequest &r) {
+  Serve(in, {.op = Op::kMkdir, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Mkdir(fr, in.node(), r.name, r.mode);
+        });
+}
+
+void Unlink(const Incoming &in, const UnlinkRequest &r) {
+  Serve(in, {.op = Op::kUnlink, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Unlink(fr, in.node(), r.name);
+        });
+}
+
+void Rmdir(const Incoming &in, const RmdirRequest &r) {
+  Serve(in, {.op = Op::kRmdir, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Rmdir(fr, in.node(), r.name);
+        });
+}
+
+void Symlink(const Incoming &in, const SymlinkRequest &r) {
+  Serve(in, {.op = Op::kSymlink, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Symlink(fr, r.target, in.node(), r.name);
+        });
+}
+
+void Rename(const Incoming &in, const RenameRequest &r) {
+  Serve(in,
+        {.op = Op::kRename,
+         .ino = in.ino(),
+         .name = r.oldname,
+         .newparent = static_cast<Ino>(r.newdir),
+         .newname = r.newname,
+         .flags = r.flags},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Rename(fr, in.node(), r.oldname,
+                           static_cast<InodeId>(r.newdir), r.newname, r.flags);
+        });
+}
+
+void Link(const Incoming &in, const LinkRequest &r) {
+  // The link of an unnamed O_TMPFILE file is, to the new parent, a create
+  // (the protocol events' kLinkTmpfile), retired or not: a removed object
+  // the kernel sends a LINK of is one (vfs_link refuses any other inode
+  // with no link left before FUSE sees it: I_LINKABLE). The op names the
+  // request to the protocol events and the log only.
+  auto src = static_cast<InodeId>(r.oldnodeid);
+  bool unnamed = in.fs.IsUnnamedTmpfile(src) ||
+                 in.fs.bookkeeping().IsRemoved(static_cast<Ino>(r.oldnodeid));
+  Serve(in,
+        {.op = unnamed ? Op::kLinkTmpfile : Op::kLink,
+         .ino = static_cast<Ino>(r.oldnodeid),
+         .newparent = in.ino(),
+         .newname = r.newname},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Link(fr, src, in.node(), r.newname);
+        });
+}
+
+void Open(const Incoming &in, const OpenRequest &r) {
+  Serve(in, {.op = Op::kOpen, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Open(fr, in.node(), r);
+        });
+}
+
+void Read(const Incoming &in, const ReadRequest &r) {
+  Serve(in, {.op = Op::kRead, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Read(fr, in.node(), r);
+        });
+}
+
+void Write(const Incoming &in, const WriteRequest &r) {
+  Serve(in, {.op = Op::kWrite, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Write(fr, in.node(), r);
+        });
+}
+
+void Flush(const Incoming &in, const FlushRequest &r) {
+  Serve(in, {.op = Op::kFlush, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Flush(fr, in.node(), r);
+        });
+}
+
+void Release(const Incoming &in, const ReleaseRequest &r) {
+  Serve(in, {.op = Op::kRelease, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Release(fr, in.node(), r);
+        });
+}
+
+void Fsync(const Incoming &in, const FsyncRequest &r) {
+  Serve(in, {.op = Op::kFsync, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Fsync(fr, in.node(), r);
+        });
+}
+
+// OPENDIR, READDIR, READDIRPLUS and RELEASEDIR read none of the kernel's
+// open.
+void Opendir(const Incoming &in, const OpendirRequest & /*r*/) {
+  Serve(in, {.op = Op::kOpendir, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Opendir(fr, in.node());
+        });
+}
+
+void Readdir(const Incoming &in, const ReaddirRequest &r) {
+  auto off = static_cast<off_t>(r.offset);
+  Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Readdir(fr, in.node(), r.size, off);
+        });
+}
+
+void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
+  auto off = static_cast<off_t>(r.offset);
+  Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Readdirplus(fr, in.node(), r.size, off);
+        });
+}
+
+void Releasedir(const Incoming &in, const ReleasedirRequest & /*r*/) {
+  Serve(in, {.op = Op::kReleasedir, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Releasedir(fr, in.node());
+        });
+}
+
+void Fsyncdir(const Incoming &in, const FsyncdirRequest &r) {
+  Serve(in, {.op = Op::kFsyncdir, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Fsyncdir(fr, in.node(), r);
+        });
+}
+
+void Statfs(const Incoming &in, const StatfsRequest & /*r*/) {
+  Serve(in, {.op = Op::kStatfs, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Statfs(fr, in.node());
+        });
+}
+
+void Setxattr(const Incoming &in, const SetxattrRequest &r) {
+  Serve(in, {.op = Op::kSetxattr, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Setxattr(fr, in.node(), r.name,
+                             std::string_view(r.value.data(), r.value.size()),
+                             static_cast<int>(r.flags));
+        });
+}
+
+void Getxattr(const Incoming &in, const GetxattrRequest &r) {
+  Serve(in, {.op = Op::kGetxattr, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Getxattr(fr, in.node(), r.name, r.size);
+        });
+}
+
+void Listxattr(const Incoming &in, const ListxattrRequest &r) {
+  Serve(in, {.op = Op::kListxattr, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Listxattr(fr, in.node(), r.size);
+        });
+}
+
+void Removexattr(const Incoming &in, const RemovexattrRequest &r) {
+  Serve(in, {.op = Op::kRemovexattr, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Removexattr(fr, in.node(), r.name);
+        });
+}
+
+void Access(const Incoming &in, const AccessRequest &r) {
+  Serve(in, {.op = Op::kAccess, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Access(fr, in.node(), static_cast<int>(r.mask));
+        });
+}
+
+void Create(const Incoming &in, const CreateRequest &r) {
+  Serve(in, {.op = Op::kCreate, .ino = in.ino(), .name = r.name},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Create(fr, in.node(), r);
+        });
+}
+
+void Fallocate(const Incoming &in, const FallocateRequest &r) {
+  Serve(in, {.op = Op::kFallocate, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Fallocate(fr, in.node(), r);
+        });
+}
+
+void CopyFileRange(const Incoming &in, const CopyFileRangeRequest &r) {
+  Serve(in, {.op = Op::kCopyFileRange, .ino = static_cast<Ino>(r.nodeid_out)},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.CopyFileRange(fr, in.node(), r);
+        });
+}
+
+void Lseek(const Incoming &in, const LseekRequest &r) {
+  Serve(in, {.op = Op::kLseek, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Lseek(fr, in.node(), r);
+        });
+}
+
+// DCFS_IOC_SYNC, on any node and from a 32-bit caller too (it has no
+// argument): a sync point of its own, between requests as the periodic
+// one, which GetFS runs first, is (DirCacheFS::SyncNow). It is no step of a
+// request on a node, so it is no request frame of the protocol events,
+// whose sync point frame stands alone, and it touches no node of its own.
+void SyncIoctl(const Incoming &in) {
+  FuseRequest fr(in.sink, in.request);
+  DirCacheFS &fs = GetFS(in);
+  absl::Status synced = fs.SyncNow();
+  // The program asked and is told; the daemon carries on (unless the
+  // cache's durable point failed, which ends the run as any does). SyncNow
+  // logged a failure: a backing's through WarnFailedSync's limit, the
+  // cache's at ERROR. A failed reply is logged as any request's: at ERROR
+  // only if dcfs produced it, not for one the kernel no longer waits for
+  // (ENOENT).
+  absl::Status replied =
+      synced.ok() ? fr.ReplyIoctl(0, "") : fr.ReplyFailure(synced);
+  LOG_IF(ERROR, ProducedByDcfs(replied)) << "DCFS_IOC_SYNC: " << replied;
+  fs.FinishSyncPoint();
+}
+
+void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
+  if (r.cmd == kDcfsIocSync) {
+    SyncIoctl(in);
+    return;
+  }
+  int ioctl_arg = 0;
+  if (r.cmd == FS_IOC_SETFLAGS && r.in.size() >= sizeof(ioctl_arg)) {
+    std::memcpy(&ioctl_arg, r.in.data(), sizeof(ioctl_arg));
+  }
+  Serve(in,
+        {.op = Op::kIoctl,
+         .ino = in.ino(),
+         .flags = r.cmd,
+         .ioctl_arg = ioctl_arg},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Ioctl(fr, in.node(), r.cmd, r.arg, r.flags,
+                          std::string_view(r.in.data(), r.in.size()),
+                          r.out_size);
+        });
+}
+
+void Tmpfile(const Incoming &in, const TmpfileRequest &r) {
+  Serve(in, {.op = Op::kTmpfile, .ino = in.ino()},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Tmpfile(fr, in.node(), r);
+        });
+}
+
+// The opcodes libfuse answered ENOSYS, having no op of dcfs's for them
+// (locks, BMAP, POLL, STATX, SYNCFS, the DAX mappings, NOTIFY_REPLY, and
+// any opcode this protocol does not know: fuse_wire's UnsupportedRequest).
+void Unsupported(const Incoming &in) {
+  FuseRequest fr(in.sink, in.request);
+  // A failed reply is logged as any request's: at ERROR only if dcfs
+  // produced it, not for one the kernel no longer waits for (ENOENT).
+  fr.ReplyFailureAndLogIfNotOk(fr.ReplyErrno(ENOSYS));
+}
+
+// INIT and DESTROY, which SessionLoop hands to libfuse, and INTERRUPT,
+// which it keeps (SessionLoop::ServeMessage): no message of those reaches
+// a RequestHandler, so this arm is reached only by a SessionLoop bug, a
+// failed RET_CHECK of that invariant (never a crash). The request is still
+// answered, so that no caller waits on it.
+void NotDispatched(const Incoming &in) {
+  FuseRequest fr(in.sink, in.request);
+  fr.ReplyFailureAndLogIfNotOk(
+      RetCheckFail("SessionLoop hands on no INIT, DESTROY or INTERRUPT")
+      << "opcode " << in.request.header.opcode << " reached the dispatcher");
+}
+
+}  // namespace
+
+void FuseDispatch::Serve(const DecodedRequest &request, ReplySink &sink) {
+  Incoming in{.fs = fs_, .sink = sink, .request = request};
+  std::visit(absl::Overload{
+                 [&](const LookupRequest &r) { Lookup(in, r); },
+                 [&](const ForgetRequest &r) { Forget(in, r); },
+                 [&](const BatchForgetRequest &r) { ForgetMulti(in, r); },
+                 [&](const GetattrRequest &r) { Getattr(in, r); },
+                 [&](const SetattrRequest &r) { Setattr(in, r); },
+                 [&](const ReadlinkRequest &r) { Readlink(in, r); },
+                 [&](const MknodRequest &r) { Mknod(in, r); },
+                 [&](const MkdirRequest &r) { Mkdir(in, r); },
+                 [&](const UnlinkRequest &r) { Unlink(in, r); },
+                 [&](const RmdirRequest &r) { Rmdir(in, r); },
+                 [&](const SymlinkRequest &r) { Symlink(in, r); },
+                 [&](const RenameRequest &r) { Rename(in, r); },
+                 [&](const LinkRequest &r) { Link(in, r); },
+                 [&](const OpenRequest &r) { Open(in, r); },
+                 [&](const ReadRequest &r) { Read(in, r); },
+                 [&](const WriteRequest &r) { Write(in, r); },
+                 [&](const FlushRequest &r) { Flush(in, r); },
+                 [&](const ReleaseRequest &r) { Release(in, r); },
+                 [&](const FsyncRequest &r) { Fsync(in, r); },
+                 [&](const OpendirRequest &r) { Opendir(in, r); },
+                 [&](const ReaddirRequest &r) { Readdir(in, r); },
+                 [&](const ReaddirplusRequest &r) { Readdirplus(in, r); },
+                 [&](const ReleasedirRequest &r) { Releasedir(in, r); },
+                 [&](const FsyncdirRequest &r) { Fsyncdir(in, r); },
+                 [&](const StatfsRequest &r) { Statfs(in, r); },
+                 [&](const SetxattrRequest &r) { Setxattr(in, r); },
+                 [&](const GetxattrRequest &r) { Getxattr(in, r); },
+                 [&](const ListxattrRequest &r) { Listxattr(in, r); },
+                 [&](const RemovexattrRequest &r) { Removexattr(in, r); },
+                 [&](const AccessRequest &r) { Access(in, r); },
+                 [&](const CreateRequest &r) { Create(in, r); },
+                 [&](const FallocateRequest &r) { Fallocate(in, r); },
+                 [&](const CopyFileRangeRequest &r) { CopyFileRange(in, r); },
+                 [&](const LseekRequest &r) { Lseek(in, r); },
+                 [&](const FuseIoctlRequest &r) { Ioctl(in, r); },
+                 [&](const TmpfileRequest &r) { Tmpfile(in, r); },
+                 [&](const UnsupportedRequest &) { Unsupported(in); },
+                 [&](const InitRequest &) { NotDispatched(in); },
+                 [&](const DestroyRequest &) { NotDispatched(in); },
+                 [&](const InterruptRequest &) { NotDispatched(in); }},
+             request.body);
+}
+
+}  // namespace dcfs

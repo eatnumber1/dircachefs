@@ -14,9 +14,10 @@
 // io_uring rewrite.
 //
 // Production: SessionLoop (dcfs/session_loop.h), which drains /dev/fuse at
-// an interruption point and asks libfuse (fuse_req_interrupted). Tests: a fake.
+// an interruption point and keeps which requests an INTERRUPT named. Tests:
+// a fake.
 
-struct fuse_req;
+#include <cstdint>
 
 namespace dcfs {
 
@@ -29,10 +30,10 @@ class Interrupts {
   Interrupts &operator=(Interrupts &&) = delete;
   virtual ~Interrupts() = default;
 
-  // The FUSE request `req` begins and ends being served (fuse_ops.cc's
-  // Serve). They nest only in the forged-request harness, which runs
-  // requests inside other requests' syscalls.
-  virtual void Begin(fuse_req *req) {}
+  // The FUSE request of unique `unique` begins and ends being served
+  // (fuse_dispatch.cc's Serve). They nest only in the forged-request
+  // harness, which runs requests inside other requests' syscalls.
+  virtual void Begin(uint64_t unique) {}
   virtual void End() {}
 
   // Whether the request being served was interrupted. Only interruption

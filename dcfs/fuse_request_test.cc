@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/fuse_request.h"
 
+// libfuse's dirent functions are the oracle of AppendDirEntries'.
+#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
+
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <span>
 #include <string>
-#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/log_severity.h"
@@ -20,7 +27,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/status.h"
-#include "dcfs/testonly/wrapper_calls.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -137,16 +143,38 @@ TEST(StatusToErrnoTest, PlainCodeStatusUsesFallbackMapping) {
   EXPECT_EQ(StatusToErrno(s), EPERM);
 }
 
-// How many times fuse_reply_none was called (the --wrap fake below).
-int &RepliesNone() {
-  static int replies = 0;
-  return replies;
-}
+// A message FuseRequest wrote: its header's error and its body.
+struct Written {
+  int32_t error = 0;
+  std::string body;
+};
 
-// The errno of every fuse_reply_err call (the --wrap fake below).
-std::vector<int> &ErrnoReplies() {
-  static std::vector<int> replies;
-  return replies;
+// The device's side of FuseRequest's replies: each message written.
+class Capture final : public ReplySink {
+ public:
+  absl::Status Write(std::span<const struct iovec> parts) override {
+    std::string message;
+    for (const struct iovec &part : parts) {
+      message.append(static_cast<const char *>(part.iov_base), part.iov_len);
+    }
+    EXPECT_GE(message.size(), kFuseOutHeaderSize);
+    // fuse_out_header: len, error, unique.
+    constexpr size_t kErrorOffset = sizeof(uint32_t);
+    Written written;
+    std::memcpy(&written.error, message.data() + kErrorOffset,
+                sizeof(written.error));
+    written.body = message.substr(kFuseOutHeaderSize);
+    messages.push_back(std::move(written));
+    return absl::OkStatus();
+  }
+  std::vector<Written> messages;
+};
+
+// A request of `body`'s type with a header of its own, for FuseRequest.
+DecodedRequest SomeRequest(RequestBody body = StatfsRequest{}) {
+  // chosen: a unique and a node.
+  constexpr uint64_t kUnique = 42;
+  return {.header = {.unique = kUnique, .nodeid = 1}, .body = std::move(body)};
 }
 
 // The text of every ERROR logged while it lives.
@@ -167,25 +195,28 @@ class ErrorCapture : public absl::LogSink {
 };
 
 // FORGET has no reply to carry an error in: a second ReplyNone (a bug) is
-// refused, never reaching libfuse with the request it freed, and logged once.
+// refused and logged once, and neither writes anything.
 TEST(FuseRequestTest, ReplyNoneTwiceRepliesOnceAndLogsOnce) {
   ErrorCapture errors;
-  const int before = RepliesNone();
+  Capture capture;
+  DecodedRequest request = SomeRequest(ForgetRequest{});
   {
-    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    FuseRequest req(capture, request);
     req.ReplyNone();
+    EXPECT_TRUE(req.replied());
     req.ReplyNone();
   }
-  EXPECT_EQ(RepliesNone() - before, 1);
+  EXPECT_TRUE(capture.messages.empty());
   EXPECT_THAT(errors.lines,
               ::testing::ElementsAre(::testing::HasSubstr("already replied")));
 }
 
 // The request's credentials go with it: asked after the reply (a bug), the
-// question is refused rather than reaching libfuse with the request it
-// freed.
+// question is refused.
 TEST(FuseRequestTest, CapFsetidAfterTheReplyIsRefused) {
-  FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+  Capture capture;
+  DecodedRequest request = SomeRequest(ForgetRequest{});
+  FuseRequest req(capture, request);
   req.ReplyNone();
   ProcDir proc;
   EXPECT_FALSE(req.CallerHasCapFsetid(proc).ok());
@@ -196,107 +227,104 @@ TEST(FuseRequestTest, CapFsetidAfterTheReplyIsRefused) {
 // goes, so that the kernel does not wait for it forever, and logged.
 TEST(FuseRequestTest, AnUnrepliedRequestIsAnsweredWithEcommAndLogged) {
   ErrorCapture errors;
-  ErrnoReplies().clear();
+  Capture capture;
+  DecodedRequest request = SomeRequest();
   {
-    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    FuseRequest req(capture, request);
   }
-  ASSERT_EQ(ErrnoReplies().size(), 1u);
-  EXPECT_EQ(ErrnoToErrorName(ErrnoReplies()[0]), "ECOMM");
+  ASSERT_EQ(capture.messages.size(), 1u);
+  EXPECT_EQ(ErrnoToErrorName(-capture.messages[0].error), "ECOMM");
   EXPECT_THAT(errors.lines, ::testing::ElementsAre(::testing::HasSubstr(
                                 "Replying to FuseRequest in destructor")));
-}
-
-// The body of every fuse_reply_buf call (the --wrap fake below).
-std::vector<std::string> &BufReplies() {
-  static std::vector<std::string> replies;
-  return replies;
 }
 
 constexpr uint64_t kHandle = 7;
 constexpr int32_t kBackingId = 3;
 
-// An open reply is fuse_open_out (fh, open_flags, backing_id) sent as one
-// body of fuse_reply_buf, with FOPEN_PASSTHROUGH for a backing id.
-TEST(FuseRequestTest, ReplyOpenSendsItsBodyThroughFuseReplyBuf) {
-  BufReplies().clear();
-  FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+// An open reply is fuse_open_out (fh, open_flags, backing_id), fuse_wire's
+// encoding, sent as one message after its header, with FOPEN_PASSTHROUGH
+// for a backing id.
+TEST(FuseRequestTest, ReplyOpenSendsItsBodyAfterItsHeader) {
+  Capture capture;
+  DecodedRequest request = SomeRequest(OpenRequest{});
+  FuseRequest req(capture, request);
   OpenReply open{.fh = kHandle, .backing_id = kBackingId};
   ASSERT_TRUE(req.ReplyOpen(open).ok());
   WireBytes<kFuseOpenOutSize> expected = EncodeOpen(open);
-  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(std::string(std::string_view(
-                                expected.data(), expected.size()))));
+  ASSERT_EQ(capture.messages.size(), 1u);
+  EXPECT_EQ(capture.messages[0].error, 0);
+  EXPECT_EQ(capture.messages[0].body,
+            std::string(expected.data(), expected.size()));
   EXPECT_TRUE(req.replied());
 }
 
 // Errno 0 is a success with no body (UNLINK, FLUSH, RELEASE, ...), never an
 // error reply; any other errno is an error reply with no body.
 TEST(FuseRequestTest, ReplyErrnoZeroIsAnEmptySuccessNotAnError) {
-  BufReplies().clear();
-  ErrnoReplies().clear();
+  Capture capture;
+  DecodedRequest request = SomeRequest();
   {
-    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    FuseRequest req(capture, request);
     ASSERT_TRUE(req.ReplyErrno(0).ok());
     EXPECT_EQ(req.errno_sent(), 0);
   }
-  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(""));
-  EXPECT_TRUE(ErrnoReplies().empty());
   {
-    FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+    FuseRequest req(capture, request);
     ASSERT_TRUE(req.ReplyErrno(ENOENT).ok());
   }
-  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(""));
-  EXPECT_THAT(ErrnoReplies(), ::testing::ElementsAre(ENOENT));
+  ASSERT_EQ(capture.messages.size(), 2u);
+  EXPECT_EQ(capture.messages[0].error, 0);
+  EXPECT_EQ(capture.messages[0].body, "");
+  EXPECT_EQ(capture.messages[1].error, -ENOENT);
+  EXPECT_EQ(capture.messages[1].body, "");
 }
 
-// A create reply is the entry then the open part, one body of
-// fuse_reply_buf; OpenReply carries a handle and a backing id and no other
-// open flag, so neither reply can be asked for one.
-TEST(FuseRequestTest, ReplyCreateSendsItsBodyThroughFuseReplyBuf) {
-  BufReplies().clear();
-  FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
+// A create reply is the entry then the open part, one message; OpenReply
+// carries a handle and a backing id and no other open flag, so neither
+// reply can be asked for one.
+TEST(FuseRequestTest, ReplyCreateSendsItsBodyAfterItsHeader) {
+  Capture capture;
+  DecodedRequest request = SomeRequest(CreateRequest{});
+  FuseRequest req(capture, request);
   EntryReply entry = MakeEntryParam(2, S_IFREG);
   OpenReply open{.fh = kHandle, .backing_id = kBackingId};
   ASSERT_TRUE(req.ReplyCreate(entry, open).ok());
   WireBytes<kFuseCreateOutSize> expected = EncodeCreate(entry, open);
-  EXPECT_THAT(BufReplies(), ::testing::ElementsAre(std::string(std::string_view(
-                                expected.data(), expected.size()))));
+  ASSERT_EQ(capture.messages.size(), 1u);
+  EXPECT_EQ(capture.messages[0].body,
+            std::string(expected.data(), expected.size()));
   EXPECT_TRUE(req.replied());
+}
+
+// A write's count is fuse_write_out's; a copy's is the width its request
+// asked: COPY_FILE_RANGE's 32 bits, COPY_FILE_RANGE_64's 64 (libfuse
+// 3.18.2's fuse_reply_write, lib/fuse_lowlevel.c).
+TEST(FuseRequestTest, ReplyWriteIsTheWidthOfItsRequest) {
+  // chosen: a count, and one beyond 32 bits.
+  constexpr size_t kWritten = 4096;
+  constexpr uint64_t kWide = uint64_t{1} << 40;
+  Capture capture;
+  DecodedRequest write = SomeRequest(WriteRequest{});
+  FuseRequest(capture, write).ReplyWrite(kWritten).IgnoreError();
+  DecodedRequest narrow =
+      SomeRequest(CopyFileRangeRequest{.width = CopyWidth::kNarrow});
+  FuseRequest(capture, narrow).ReplyWrite(kWritten).IgnoreError();
+  DecodedRequest wide =
+      SomeRequest(CopyFileRangeRequest{.width = CopyWidth::kWide});
+  FuseRequest(capture, wide).ReplyWrite(kWide).IgnoreError();
+  ASSERT_EQ(capture.messages.size(), 3u);
+  WireBytes<kFuseEightByteOutSize> written = EncodeWritten(kWritten);
+  EXPECT_EQ(capture.messages[0].body,
+            std::string(written.data(), written.size()));
+  WireBytes<kFuseEightByteOutSize> copied =
+      EncodeCopied(CopyWidth::kNarrow, kWritten);
+  EXPECT_EQ(capture.messages[1].body,
+            std::string(copied.data(), copied.size()));
+  WireBytes<kFuseEightByteOutSize> copied_wide =
+      EncodeCopied(CopyWidth::kWide, kWide);
+  EXPECT_EQ(capture.messages[2].body,
+            std::string(copied_wide.data(), copied_wide.size()));
 }
 
 }  // namespace
 }  // namespace dcfs
-
-// `buf` is const void *, not libfuse's const char *: the linker matches the
-// symbol alone.
-extern "C" int __wrap_fuse_reply_buf(fuse_req_t, const void *buf, size_t size) {
-  [[gnu::section("dcfs_wrappers"),
-    gnu::used]] static constinit dcfs::WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "fuse_reply_buf"){dcfs::WrapperScope::kScenario, ""};
-  calls.Fired();
-  dcfs::BufReplies().emplace_back(
-      buf == nullptr ? "" : static_cast<const char *>(buf), size);
-  return 0;
-}
-
-extern "C" void __wrap_fuse_reply_none(fuse_req_t) {
-  [[gnu::section("dcfs_wrappers"),
-    gnu::used]] static constinit dcfs::WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "fuse_reply_none"){dcfs::WrapperScope::kScenario, ""};
-  calls.Fired();
-  ++dcfs::RepliesNone();
-}
-
-extern "C" int __wrap_fuse_reply_err(fuse_req_t, int err) {
-  [[gnu::section("dcfs_wrappers"),
-    gnu::used]] static constinit dcfs::WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "fuse_reply_err"){dcfs::WrapperScope::kScenario, ""};
-  calls.Fired();
-  dcfs::ErrnoReplies().push_back(err);
-  return 0;
-}

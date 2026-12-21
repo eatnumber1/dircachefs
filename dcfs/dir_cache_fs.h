@@ -40,6 +40,15 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/written_files.h"
 
+// libfuse's session and INIT negotiation (set_session, Init), until dcfs
+// answers INIT itself (docs/plan/notes/own-fuse-protocol-2026-12-19.md,
+// slice e). fuse_request.h brought it here before it stopped naming
+// libfuse.
+#ifndef FUSE_USE_VERSION
+#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
+#endif
+#include "fuse_lowlevel.h"
+
 namespace dcfs {
 
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and

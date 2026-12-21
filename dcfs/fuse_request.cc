@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/fuse_request.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <linux/capability.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +16,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/container/fixed_array.h"
@@ -30,17 +34,16 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 
 namespace {
 
-// The status of a fuse_reply_*() call, whose `error_number` is the negated
-// return. The kernel's write of a reply fails with ENOENT when the connection
-// was aborted, or no request it read has the reply's unique id
+// The status of a failed write of a reply, of errno `error_number`. The
+// kernel's write of a reply fails with ENOENT when the connection was
+// aborted, or no request it read has the reply's unique id
 // (fs/fuse/dev.c:2217 and :2258, Linux v6.18, `fuse_dev_do_write`); libfuse
-// passes it on as "interrupted" (lib/fuse_lowlevel.c:247, libfuse 3.18.2,
+// 3.18.2 took it as "interrupted" (lib/fuse_lowlevel.c:247,
 // `fuse_write_msg_dev`), its reading: the kernel waits out an interrupted
 // request the daemon has read (fs/fuse/dev.c:581-585, `request_wait_answer`).
 // It is no failure of dcfs, so it is not marked as produced by it (the handler
@@ -82,13 +85,49 @@ size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
   return writer.size();
 }
 
-FuseRequest::FuseRequest(fuse_req_t req) : req_(std::move(req)) {}
+namespace {
+
+// The umask `body` carries: MKNOD's, MKDIR's, CREATE's and TMPFILE's
+// (fuse_*_in.umask), the one source of a caller's umask; 0 for any other
+// request, as libfuse 3.18.2's fuse_req_ctx had it (lib/fuse_lowlevel.c:
+// _do_mknod and the others set ctx.umask, nothing else does).
+uint32_t UmaskOf(const RequestBody &body) {
+  if (const auto *r = std::get_if<MknodRequest>(&body)) return r->umask;
+  if (const auto *r = std::get_if<MkdirRequest>(&body)) return r->umask;
+  if (const auto *r = std::get_if<CreateRequest>(&body)) return r->umask;
+  if (const auto *r = std::get_if<TmpfileRequest>(&body)) return r->umask;
+  return 0;
+}
+
+// A copy's reply width; none for any other request.
+std::optional<CopyWidth> CopyWidthOf(const RequestBody &body) {
+  if (const auto *r = std::get_if<CopyFileRangeRequest>(&body)) {
+    return r->width;
+  }
+  return std::nullopt;
+}
+
+// `bytes` as one part of a write.
+template <typename Bytes>
+struct iovec Part(const Bytes &bytes) {
+  // writev(2) reads the parts; struct iovec has no const member.
+  return {.iov_base = const_cast<char *>(bytes.data()),
+          .iov_len = bytes.size()};
+}
+
+}  // namespace
+
+FuseRequest::FuseRequest(ReplySink &sink, const DecodedRequest &request)
+    : sink_(sink),
+      header_(request.header),
+      umask_(UmaskOf(request.body)),
+      copy_width_(CopyWidthOf(request.body)) {}
 
 FuseRequest::~FuseRequest() {
-  if (!req_) return;
+  if (replied_) return;
   // Every op method is expected to reply before returning (see
   // ReplyFailureAndLogIfNotOk); reaching here means one didn't. FuseRequest
-  // only wraps the raw req_, not which op or inode it was for, so that
+  // only wraps the request, not which op or inode it was for, so that
   // context can't be logged here -- replying ECOMM at least keeps the
   // kernel from waiting on a request that will never get a normal reply.
   LOG(ERROR) << "Replying to FuseRequest in destructor";
@@ -96,77 +135,96 @@ FuseRequest::~FuseRequest() {
   LOG_IF(ERROR, !st.ok()) << "Failed to send reply: " << st;
 }
 
+absl::Status FuseRequest::Send(std::span<const struct iovec> parts,
+                               std::string_view what) {
+  RET_CHECK(!replied_) << "FuseRequest already replied";
+  replied_ = true;
+  absl::Status written = sink_.Write(parts);
+  if (written.ok()) return written;
+  return ReplyOutcomeToStatus(StatusToErrno(written), what);
+}
+
 absl::Status FuseRequest::SendBody(std::span<const char> body,
                                    std::string_view what) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  // libfuse frames it (fuse_out_header, error 0, one writev) and sends it
-  // as it sends fuse_reply_entry's and the others' bodies: they all end in
-  // send_reply (lib/fuse_lowlevel.c, libfuse 3.18.2). The body is built by
-  // fuse_wire, whose bytes fuse_wire_differential_test compares with those.
-  absl::Status st = ReplyOutcomeToStatus(
-      -fuse_reply_buf(*req_, body.data(), body.size()), what);
-  req_ = std::nullopt;
-  return st;
+  // The header, then the body, by one writev, as libfuse 3.18.2 framed
+  // every reply (lib/fuse_lowlevel.c:send_reply); the body is fuse_wire's,
+  // whose bytes fuse_wire_golden_test holds to libfuse's.
+  WireBytes<kFuseOutHeaderSize> header =
+      EncodeReplyHeader(header_.unique, static_cast<uint32_t>(body.size()));
+  std::array<struct iovec, 2> parts = {Part(header), Part(body)};
+  return Send(body.empty() ? std::span(parts).first(1) : std::span(parts),
+              what);
+}
+
+absl::Status FuseRequest::SendError(ReplyError error) {
+  // An errno beyond the kernel's range became ERANGE (ReplyError), as
+  // libfuse's fuse_reply_err sent it.
+  WireBytes<kFuseOutHeaderSize> reply = EncodeErrorReply(header_.unique, error);
+  std::array<struct iovec, 1> parts = {Part(reply)};
+  return Send(parts, "error reply");
 }
 
 absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
-  return SendBody(EncodeEntry(entry), "fuse_reply_buf (entry)");
+  return SendBody(EncodeEntry(entry), "reply (entry)");
 }
 
 absl::Status FuseRequest::ReplyNegativeEntry(absl::Duration entry_timeout) {
   return SendBody(EncodeEntry({.entry_timeout = entry_timeout}),
-                  "fuse_reply_buf (negative entry)");
+                  "reply (negative entry)");
 }
 
 absl::Status FuseRequest::ReplyAttr(const struct stat &attr,
                                     absl::Duration attr_timeout) {
-  return SendBody(EncodeAttr(attr, attr_timeout),
-                  "fuse_reply_buf (attributes)");
+  return SendBody(EncodeAttr(attr, attr_timeout), "reply (attributes)");
 }
 
 absl::Status FuseRequest::ReplyReadlink(std::string_view target) {
   // The body is the target's bytes, without a NUL, as fuse_reply_readlink
   // sent them (a symlink's target has no NUL inside).
-  return SendBody(target, "fuse_reply_buf (readlink)");
+  return SendBody(target, "reply (readlink)");
 }
 
 absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
-  return SendBody(EncodeOpen(open), "fuse_reply_buf (open)");
+  return SendBody(EncodeOpen(open), "reply (open)");
 }
 
 absl::Status FuseRequest::ReplyCreate(const EntryReply &entry,
                                       const OpenReply &open) {
-  return SendBody(EncodeCreate(entry, open), "fuse_reply_buf (create)");
+  return SendBody(EncodeCreate(entry, open), "reply (create)");
 }
 
 absl::Status FuseRequest::ReplyWrite(size_t count) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  absl::Status st =
-      ReplyOutcomeToStatus(-fuse_reply_write(*req_, count), "fuse_reply_write");
-  req_ = std::nullopt;
-  return st;
+  // What libfuse 3.18.2's fuse_reply_write sent: COPY_FILE_RANGE_64's
+  // 64-bit count, or fuse_write_out's 32 bits (lib/fuse_lowlevel.c), which
+  // hold a WRITE's count (at most max_write) and a narrow copy's (clamped
+  // by the decoder: kNarrowCopyLimit).
+  if (copy_width_.has_value()) {
+    return SendBody(EncodeCopied(*copy_width_, count), "reply (copied)");
+  }
+  return SendBody(EncodeWritten(static_cast<uint32_t>(count)),
+                  "reply (written)");
 }
 
 absl::Status FuseRequest::ReplyLseek(off_t offset) {
-  return SendBody(EncodeLseek(offset), "fuse_reply_buf (lseek)");
+  return SendBody(EncodeLseek(offset), "reply (lseek)");
 }
 
 absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  RET_CHECK(!replied_) << "FuseRequest already replied";
   // A negative result is the caller's errno, as ReplyErrno's (errno_sent).
   if (result < 0) errno_sent_ = -result;
-  return SendBody(EncodeIoctl(result, buf), "fuse_reply_buf (ioctl)");
+  return SendBody(EncodeIoctl(result, buf), "reply (ioctl)");
 }
 
 namespace {
 
-// The thread that sent the request `ctx` describes, or nullopt for the pid 0
-// the kernel sends for a caller outside the pid namespace dcfs mounted in
-// (fuse_request_init's pid_nr_ns, fs/fuse/req.c:13 (Linux v7.3-rc7)), which
-// names no process.
-std::optional<pid_t> CallerPid(const fuse_ctx &ctx) {
-  if (ctx.pid == 0) return std::nullopt;
-  return ctx.pid;
+// The thread that sent the request `header` heads (fuse_in_header.pid is
+// the calling thread's id), or nullopt for the pid 0 the kernel sends for a
+// caller outside the pid namespace dcfs mounted in (fuse_request_init's
+// pid_nr_ns, fs/fuse/req.c:13 (Linux v7.3-rc7)), which names no process.
+std::optional<pid_t> CallerPid(const RequestHeader &header) {
+  if (header.pid == 0) return std::nullopt;
+  return static_cast<pid_t>(header.pid);
 }
 
 // Which of `wanted` `proc`, the status of thread `pid`, shows for `uid`, the
@@ -245,11 +303,12 @@ absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities(
 
 absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
                                                        bool root_too) const {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  const fuse_ctx *ctx = fuse_req_ctx(*req_);
-  Credentials caller{
-      .uid = ctx->uid, .gid = ctx->gid, .groups = {}, .umask = ctx->umask};
-  std::optional<pid_t> pid = CallerPid(*ctx);
+  RET_CHECK(!replied_) << "FuseRequest already replied";
+  Credentials caller{.uid = header_.uid,
+                     .gid = header_.gid,
+                     .groups = {},
+                     .umask = static_cast<mode_t>(umask_)};
+  std::optional<pid_t> pid = CallerPid(header_);
   if (!pid.has_value()) {
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)
@@ -281,11 +340,11 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
 
 absl::Status FuseRequest::ReadCallerMemory(uint64_t address,
                                            std::span<char> out) const {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  RET_CHECK(!replied_) << "FuseRequest already replied";
   // Its one caller reads only for a caller /proc showed CAP_SYS_ADMIN for
   // (DirCacheFS::StopBacking), which a pid-0 caller never is
   // (CallerWithItsCapabilities vouches for none of its capabilities).
-  std::optional<pid_t> pid = CallerPid(*fuse_req_ctx(*req_));
+  std::optional<pid_t> pid = CallerPid(header_);
   RET_CHECK(pid.has_value()) << "no thread to read: pid 0";
   absl::StatusOr<size_t> n = syscalls::process_vm_readv(*pid, out, address);
   if (!n.ok() && StatusToErrno(n.status()) == EFAULT) {
@@ -314,13 +373,11 @@ absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
 absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
     const ProcDir &proc_dir,
     std::optional<std::pair<uid_t, gid_t>> over_owner_group) const {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  // The request carries no capabilities (fuse_ctx has the ids, the pid and
-  // the umask), so only /proc can vouch for CAP_FSETID; a kernel that sent
-  // its own verdict would make this exact (docs/plan/notes/kernel-patches.md,
-  // row 4).
-  const fuse_ctx *ctx = fuse_req_ctx(*req_);
-  std::optional<pid_t> pid = CallerPid(*ctx);
+  RET_CHECK(!replied_) << "FuseRequest already replied";
+  // The request carries no capabilities (its header has the ids and the
+  // pid), so only /proc can vouch for CAP_FSETID; a kernel that sent its own
+  // verdict would make this exact (docs/plan/notes/kernel-patches.md, row 4).
+  std::optional<pid_t> pid = CallerPid(header_);
   if (!pid.has_value()) {
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)
@@ -332,10 +389,10 @@ absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
       CallerProcCredentials(proc_dir, *pid);
   absl::StatusOr<bool> shown =
       over_owner_group.has_value()
-          ? NamespacedCapFsetidShownOver(proc_dir, proc, *pid, ctx->uid,
+          ? NamespacedCapFsetidShownOver(proc_dir, proc, *pid, header_.uid,
                                          over_owner_group->first,
                                          over_owner_group->second)
-          : CapFsetidShown(proc_dir, proc, *pid, ctx->uid);
+          : CapFsetidShown(proc_dir, proc, *pid, header_.uid);
   if (shown.ok()) return *shown;
   // Rate limited: one per request while it lasts.
   LOG_EVERY_N_SEC(WARNING, 60)
@@ -345,18 +402,16 @@ absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
 }
 
 absl::Status FuseRequest::ReplyErrno(int errnum) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  RET_CHECK(!replied_) << "FuseRequest already replied";
   errno_sent_ = errnum;
   // 0 is no error: it is the success of every op with no body (unlink, rmdir,
   // rename, setxattr, flush, release, fsync, access, ...), sent as a reply
   // with an empty body, never as an error reply (fuse_wire's
-  // ReplyError::FromErrno refuses 0), and the same bytes as
+  // ReplyError::IfError has none for 0), and the same bytes as libfuse's
   // fuse_reply_err(req, 0) (fuse_wire_golden_test's "empty_by_buffer").
-  if (errnum == 0) return SendBody({}, "fuse_reply_buf (success)");
-  absl::Status st =
-      ReplyOutcomeToStatus(-fuse_reply_err(*req_, errnum), "fuse_reply_err");
-  req_ = std::nullopt;
-  return st;
+  std::optional<ReplyError> error = ReplyError::IfError(errnum);
+  if (!error.has_value()) return SendBody({}, "reply (success)");
+  return SendError(*error);
 }
 
 absl::Status FuseRequest::ReplyFailure(const absl::Status &status) {
@@ -378,7 +433,7 @@ void FuseRequest::ReplyFailureAndLogIfNotOk(const absl::Status &status) {
   if (ProducedByDcfs(status)) LOG(ERROR) << status;
   // A failed success reply used the request up (the status is the failure
   // of that reply, logged above): there is nothing left to reply to.
-  if (!req_.has_value()) return;
+  if (replied_) return;
   absl::Status reply_s = ReplyFailure(status);
   // The same policy as above: a reply the kernel no longer waits for
   // (ReplyOutcomeToStatus) is not produced by dcfs.
@@ -387,19 +442,19 @@ void FuseRequest::ReplyFailureAndLogIfNotOk(const absl::Status &status) {
 }
 
 absl::Status FuseRequest::ReplyBuf(std::string_view buf) {
-  return SendBody(buf, "fuse_reply_buf");
+  return SendBody(buf, "reply");
 }
 
 absl::Status FuseRequest::ReplyXattrSize(size_t size) {
   // fuse_getxattr_out.size is 32 bits, as fuse_reply_xattr's is: an xattr's
   // size is at most 64 KiB (XATTR_SIZE_MAX).
   return SendBody(EncodeXattrSize(static_cast<uint32_t>(size)),
-                  "fuse_reply_buf (xattr size)");
+                  "reply (xattr size)");
 }
 
 absl::Status FuseRequest::ReplyDirs(std::span<FuseDirEntry> entries,
                                     size_t maxsize) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  RET_CHECK(!replied_) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
   return ReplyBuf(std::string_view(buf.data(), used));
@@ -407,23 +462,24 @@ absl::Status FuseRequest::ReplyDirs(std::span<FuseDirEntry> entries,
 
 absl::Status FuseRequest::ReplyDirsPlus(std::span<FuseDirEntryPlus> entries,
                                         size_t maxsize) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  RET_CHECK(!replied_) << "FuseRequest already replied";
   absl::FixedArray<char> buf(maxsize);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
   return ReplyBuf(std::string_view(buf.data(), used));
 }
 
 absl::Status FuseRequest::ReplyStatfs(const struct statvfs &stbuf) {
-  return SendBody(EncodeStatfs(stbuf), "fuse_reply_buf (statfs)");
+  return SendBody(EncodeStatfs(stbuf), "reply (statfs)");
 }
 
 void FuseRequest::ReplyNone() {
-  if (!req_.has_value()) {
-    LOG(ERROR) << "FuseRequest already replied: no second fuse_reply_none";
+  if (replied_) {
+    LOG(ERROR) << "FuseRequest already replied: no second ReplyNone";
     return;
   }
-  fuse_reply_none(*req_);
-  req_ = std::nullopt;
+  // Nothing is written: the kernel waits for no reply to a FORGET
+  // (AwaitsReply), as libfuse's fuse_reply_none wrote none.
+  replied_ = true;
 }
 
 }  // namespace dcfs

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef DCFS_FUSE_DISPATCH_H_
+#define DCFS_FUSE_DISPATCH_H_
+
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
+
+namespace dcfs {
+
+// Serves each request SessionLoop hands on with the DirCacheFS method for
+// it, inside one frame of the protocol events and of the runtime invariant
+// checks (fuse_dispatch.cc's Serve), and answers ENOSYS to the opcodes dcfs
+// does not serve, as libfuse 3.18.2 answered them for ops dcfs did not
+// fill (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 1.2).
+class FuseDispatch final : public RequestHandler {
+ public:
+  // `fs` is not owned and must outlive this.
+  explicit FuseDispatch(DirCacheFS &fs) : fs_(fs) {}
+
+  void Serve(const DecodedRequest &request, ReplySink &sink) override;
+
+ private:
+  DirCacheFS &fs_;
+};
+
+}  // namespace dcfs
+
+#endif  // DCFS_FUSE_DISPATCH_H_

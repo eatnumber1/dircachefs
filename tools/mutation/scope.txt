@@ -19,8 +19,8 @@ file dcfs/dir_cache_fs.cc //dcfs:dir_cache_fs
   names Forget ForgetRemoved Release ReconcileWritten MakeCacheDurable MaybeSyncNow FinishSyncPoint Fsync Fsyncdir HoldForRemoval RetireRemoved RefreshAttrsOf TakeWritten
 
 # Step 25.28b: the request handlers that end with the sync point's durable
-# point.
-file dcfs/fuse_ops.cc //dcfs:fuse_ops
+# point (moved from dcfs/fuse_ops.cc with them, slice d of F440).
+file dcfs/fuse_dispatch.cc //dcfs:fuse_dispatch
   calls ^FinishSyncPoint$
 
 # Step 26.5d: the backing-filesystem layer (the mutations' syscalls and the

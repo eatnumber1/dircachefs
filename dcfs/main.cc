@@ -51,6 +51,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fd.h"
 #include "dcfs/fsck.h"
+#include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_ops.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/instance_lock.h"
@@ -779,7 +780,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
-  SessionLoop loop(session, ctx.request_unique);
+  // libfuse reads the device and answers INIT and DESTROY; dcfs decodes and
+  // serves the rest and writes the replies (dcfs/session_loop.h).
+  DeviceReplySink device(session);
+  FuseDispatch dispatch(fs);
+  SessionLoop loop(session, ctx.request_unique, device, dispatch);
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
     request.reporter.Ready();

@@ -2924,7 +2924,6 @@ WRAP_BINARIES = [
     "//dcfs:dir_cache_fs_slope_test_bin",
     "//dcfs:dir_cache_fs_test_bin",
     "//dcfs:fsck_test_bin",
-    "//dcfs:fuse_request_test_bin",
     "//dcfs:fusectl_test_bin",
     "//dcfs:main_static_hold",
     "//dcfs:session_loop_test_bin",

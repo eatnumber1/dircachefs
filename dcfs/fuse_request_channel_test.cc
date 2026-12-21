@@ -7,64 +7,48 @@
 // FUSE channel) can actually recover the specific errno from the returned
 // Status, rather than just an opaque failure.
 //
-// Exercising this needs a real fuse_req_t: every Reply* method RET_CHECKs
-// that it has one, and there is no way to manufacture one without a real
-// libfuse session -- but not a real kernel mount. libfuse's
-// fuse_session_custom_io() (added for virtiofsd and other non-kernel
-// transports) lets a caller supply its own read()/writev() instead of a
-// /dev/fuse fd; combined with fuse_session_process_buf() (which accepts a
-// forged request buffer directly, bypassing read() entirely), this test
-// forges a minimal wire-format FUSE_INIT (mandatory before any other
-// opcode) followed by one FUSE_GETATTR, and makes the *reply* write for
-// the GETATTR fail with a chosen errno by returning -1/errno from its own
-// writev callback -- deterministic fault injection with no real kernel or
-// mountpoint involved.
+// A GETATTR decoded as SessionLoop decodes it is served by a FuseRequest
+// whose device (a fake ReplySink) fails the reply's write with a chosen
+// errno -- deterministic fault injection with no real kernel or mountpoint
+// involved -- and whose caller is the header's pid, uid and gid.
 
-#include <sys/types.h>
-#include <sys/uio.h>
-
-#include <cstdint>
-#include <utility>
-
-#include "absl/base/log_severity.h"
-#include "absl/log/log_entry.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "fuse_opt.h"
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fuse.h>
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <future>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "absl/base/log_severity.h"
 #include "absl/functional/any_invocable.h"
+#include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_join.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
-#include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
-#include "fuse_kernel.h"
-#include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -73,18 +57,14 @@ namespace {
 
 using ::absl_testing::IsOk;
 
-// State the test's fake io/op callbacks share, reached via the
-// fuse_session's userdata pointer.
+// State the test's fake device and handler share.
 struct FakeChannel {
-  // Set by the .getattr op handler below once FuseRequest::ReplyErrno()
-  // returns.
+  // Set by the handler below once FuseRequest::ReplyErrno() returns.
   std::optional<absl::Status> reply_status;
-  // The errno the *next* writev() call should fail with (0 means: succeed
-  // normally, as the FUSE_INIT reply must for the session to reach
-  // got_init at all).
+  // The errno the *next* write should fail with (0 means: succeed).
   int next_writev_errno = 0;
   // If set, FakeGetattr replies with ReplyFailureAndLogIfNotOk(*fail_with),
-  // the way fuse_ops.cc's Serve() does, instead of ReplyErrno(ENOENT).
+  // the way fuse_dispatch.cc's Serve() does, instead of ReplyErrno(ENOENT).
   std::optional<absl::Status> fail_with;
   // If set, FakeGetattr sends a success reply (which the channel fails with
   // next_writev_errno) and hands its status to ReplyFailureAndLogIfNotOk.
@@ -94,8 +74,8 @@ struct FakeChannel {
   std::optional<int> getattr_writev_errno;
   // The status the success reply of reply_attr_then_fail returned.
   std::optional<absl::Status> sent_status;
-  // How many times the session wrote to the channel: the FUSE_INIT reply,
-  // then each reply to the GETATTR.
+  // How many times the request wrote to the device: each reply to the
+  // GETATTR.
   int writev_calls = 0;
   // The pid, uid and gid the forged GETATTR carries.
   uint32_t request_pid = 0;
@@ -119,37 +99,29 @@ struct FakeChannel {
   ProcDir proc_dir = ProcDir::Open().value();
 };
 
-// Never actually called: this test drives the session entirely via
-// fuse_session_process_buf() with hand-built buffers, never
-// fuse_session_receive_buf(), but fuse_session_custom_io() requires a
-// non-null read callback to accept the io vtable at all.
-ssize_t FakeReadNeverCalled(int, void *, size_t, void *) {
-  ADD_FAILURE() << "custom io read() should never be called by this test";
-  errno = ENOSYS;
-  return -1;
-}
-
-ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
-  auto *channel = static_cast<FakeChannel *>(userdata);
-  ++channel->writev_calls;
-  if (channel->next_writev_errno != 0) {
-    errno = channel->next_writev_errno;
-    return -1;
+// The device's side of the replies: each write counted, and failed with
+// the channel's next_writev_errno when it is set, as the kernel's write
+// fails.
+class FakeDevice final : public ReplySink {
+ public:
+  explicit FakeDevice(FakeChannel &channel) : channel_(channel) {}
+  absl::Status Write(std::span<const struct iovec> /*parts*/) override {
+    ++channel_.writev_calls;
+    if (channel_.next_writev_errno != 0) {
+      return ErrnoToStatus(channel_.next_writev_errno, "writev");
+    }
+    return absl::OkStatus();
   }
-  ssize_t total = 0;
-  for (int i = 0; i < count; ++i) total += static_cast<ssize_t>(iov[i].iov_len);
-  return total;
-}
 
-// The op handler under test: wraps the incoming request in a real
-// dcfs::FuseRequest, exactly as DirCacheFS's trampolines (fuse_ops.cc) do,
-// and calls ReplyErrno() -- one representative of every Reply* method,
-// all of which follow the identical
-// `dcfs::ErrnoToStatus(-fuse_reply_X(...), ...)` pattern this commit
-// covers.
-void FakeGetattr(fuse_req_t req, fuse_ino_t, struct fuse_file_info *) {
-  auto *channel = static_cast<FakeChannel *>(fuse_req_userdata(req));
-  FuseRequest fr(req);
+ private:
+  FakeChannel &channel_;
+};
+
+// The handler under test: wraps the request in a real dcfs::FuseRequest,
+// exactly as fuse_dispatch.cc's Serve does, and calls ReplyErrno() -- one
+// representative of every Reply* method, which all write through the same
+// FuseRequest::Send.
+void FakeGetattr(FakeChannel *channel, FuseRequest &fr) {
   if (channel->read_caller) channel->caller = fr.Caller(channel->proc_dir);
   if (channel->between_reads) channel->between_reads();
   if (channel->read_cap_fsetid) {
@@ -175,93 +147,24 @@ void FakeGetattr(fuse_req_t req, fuse_ino_t, struct fuse_file_info *) {
   channel->reply_status = fr.ReplyErrno(ENOENT);
 }
 
-// Appends the raw bytes of `value` to `out`.
-template <typename T>
-void AppendBytes(std::string &out, const T &value) {
-  out.append(reinterpret_cast<const char *>(&value), sizeof(value));
-}
-
-// Runs one forged GETATTR through a session whose handler is FakeGetattr,
-// with `channel` as its state. The session is destroyed before returning.
+// Serves one GETATTR from the channel's caller with FakeGetattr, its
+// reply's write (the only write) failing with the chosen errno (EIO, a
+// broken channel, by default).
 void RunGetattr(FakeChannel &channel) {
-  struct fuse_lowlevel_ops ops = {};
-  ops.getattr = FakeGetattr;
-
-  // fuse_session_new() insists on a non-empty argv[0] (used only for its
-  // own error messages); nothing else about these args matters here.
-  char arg0[] = "fuse_request_channel_test";
-  char *argv[] = {arg0};
-  struct fuse_args args = FUSE_ARGS_INIT(1, argv);
-  struct fuse_session *se =
-      fuse_session_new(&args, &ops, sizeof(ops), &channel);
-  ASSERT_NE(se, nullptr) << "fuse_session_new failed";
-
-  struct fuse_custom_io io = {};
-  io.read = FakeReadNeverCalled;
-  io.writev = FakeWritev;
-  // fuse_session_custom_io() insists on a non-negative fd, even though
-  // this test's read()/writev() callbacks ignore it entirely (everything
-  // goes through fuse_session_process_buf() with hand-built buffers
-  // below, never through this fd); /dev/null is a harmless real fd to
-  // satisfy that check. fuse_session_destroy() closes it.
-  absl::StatusOr<FileDescriptor> dummy =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
-  ASSERT_THAT(dummy, IsOk());
-  const int dummy_fd =
-      ReleaseDescriptor(std::move(*dummy));  // the session owns it
-  ASSERT_EQ(fuse_session_custom_io(se, &io, sizeof(io), dummy_fd), 0);
-
-  // FUSE_INIT: mandatory first request, and its reply must succeed (via
-  // FakeWritev's next_writev_errno == 0 default) or the session never
-  // reaches got_init, and the GETATTR below would be rejected before ever
-  // reaching FakeGetattr.
-  {
-    std::string init_req;
-    struct fuse_in_header hdr = {};
-    struct fuse_init_in init_in = {};
-    init_in.major = FUSE_KERNEL_VERSION;
-    init_in.minor = FUSE_KERNEL_MINOR_VERSION;
-    hdr.opcode = FUSE_INIT;
-    hdr.unique = 1;
-    hdr.nodeid = 0;
-    hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(init_in));
-    AppendBytes(init_req, hdr);
-    AppendBytes(init_req, init_in);
-
-    struct fuse_buf buf = {};
-    buf.mem = init_req.data();
-    buf.size = init_req.size();
-    fuse_session_process_buf(se, &buf);
-  }
-  ASSERT_FALSE(channel.reply_status.has_value())
-      << "FUSE_INIT must not reach the .getattr op handler";
-
-  // FUSE_GETATTR, with the next (and only) writev() call -- the GETATTR
-  // reply itself -- forced to fail with the chosen errno (EIO, a broken
-  // channel, by default).
   channel.next_writev_errno = channel.getattr_writev_errno.value_or(
       channel.fail_with.has_value() ? 0 : EIO);
-  {
-    std::string getattr_req;
-    struct fuse_in_header hdr = {};
-    struct fuse_getattr_in getattr_in = {};
-    hdr.opcode = FUSE_GETATTR;
-    hdr.unique = 2;
-    hdr.nodeid = 1;  // root; FakeGetattr ignores it.
-    hdr.pid = channel.request_pid;
-    hdr.uid = channel.request_uid;
-    hdr.gid = channel.request_gid;
-    hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(getattr_in));
-    AppendBytes(getattr_req, hdr);
-    AppendBytes(getattr_req, getattr_in);
-
-    struct fuse_buf buf = {};
-    buf.mem = getattr_req.data();
-    buf.size = getattr_req.size();
-    fuse_session_process_buf(se, &buf);
-  }
-
-  fuse_session_destroy(se);
+  // chosen: a unique; the root, which FakeGetattr ignores.
+  constexpr uint64_t kUnique = 2;
+  DecodedRequest request = {.header = {.opcode = FUSE_GETATTR,
+                                       .unique = kUnique,
+                                       .nodeid = 1,
+                                       .uid = channel.request_uid,
+                                       .gid = channel.request_gid,
+                                       .pid = channel.request_pid},
+                            .body = GetattrRequest{}};
+  FakeDevice device(channel);
+  FuseRequest fr(device, request);
+  FakeGetattr(&channel, fr);
 }
 
 TEST(FuseRequestChannelTest, ReplyErrnoPreservesWriteFailureErrno) {
@@ -553,10 +456,10 @@ TEST(FuseRequestChannelTest, AFailedSuccessReplyIsLoggedOnceAtError) {
 // A reply the kernel no longer waits for is no failure of dcfs (F605): the
 // kernel's write of a reply returns ENOENT when the connection was aborted or
 // no request it read has the reply's unique id (fs/fuse/dev.c:2217 and :2258,
-// Linux v6.18, `fuse_dev_do_write`; libfuse 3.18.2 passes it on silently,
+// Linux v6.18, `fuse_dev_do_write`; libfuse 3.18.2 passed it on silently,
 // lib/fuse_lowlevel.c:247, `fuse_write_msg_dev`). The reply's status still
 // carries ENOENT, is not marked as dcfs's own, and the used request is not
-// replied to again (two writes: FUSE_INIT's reply and the one).
+// replied to again (one write).
 TEST(FuseRequestChannelTest,
      AReplyTheKernelNoLongerWaitsForIsNotLoggedAtError) {
   FakeChannel channel;
@@ -570,13 +473,13 @@ TEST(FuseRequestChannelTest,
       absl::InternalError("the success reply was not sent"));
   EXPECT_THAT(GetErrnoFromStatus(sent), absl_testing::IsOkAndHolds(ENOENT));
   EXPECT_FALSE(ProducedByDcfs(sent));
-  EXPECT_EQ(channel.writev_calls, 2);
+  EXPECT_EQ(channel.writev_calls, 1);
 }
 
 // The same for the reply that carries a failure: an operation fails with the
 // backing filesystem's errno (no log line of dcfs's), and the kernel no longer
 // waits for the request, so the reply of the errno is not a failure of dcfs
-// either (F605; fuse_ops.cc's Serve does this for every operation).
+// either (F605; fuse_dispatch.cc's Serve does this for every operation).
 TEST(FuseRequestChannelTest, AFailureReplyTheKernelDroppedIsNotLoggedAtError) {
   FakeChannel channel;
   channel.fail_with = ErrnoToStatus(EACCES, "openat(5, \"x\")");
@@ -585,7 +488,7 @@ TEST(FuseRequestChannelTest, AFailureReplyTheKernelDroppedIsNotLoggedAtError) {
   RunGetattr(channel);
   EXPECT_THAT(capture.lines, testing::IsEmpty())
       << absl::StrJoin(capture.lines, "\n");
-  EXPECT_EQ(channel.writev_calls, 2);
+  EXPECT_EQ(channel.writev_calls, 1);
 }
 
 // A dropped reply is logged below ERROR, so that the next sighting of F605 has

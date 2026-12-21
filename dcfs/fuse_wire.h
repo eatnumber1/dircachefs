@@ -89,11 +89,24 @@ WireTimeout ToWireTimeout(absl::Duration timeout);
 // FromErrno refuses it (InvalidArgument) rather than send it as an error.
 class ReplyError {
  public:
+  // The largest error the kernel takes in a reply (fs/fuse/dev.c:
+  // fuse_dev_do_write refuses -512 and below, Linux v7.3-rc7 and v6.12).
+  static constexpr int kLargest = 511;
+
   static absl::StatusOr<ReplyError> FromErrno(int errnum);
-  int errnum() const { return errnum_; }
+  // FromErrno with no refusal: the error of `errnum`, or none for 0.
+  static std::optional<ReplyError> IfError(int errnum);
+  // `kErrnum`, which the compiler holds in [1, kLargest]: a constant reply
+  // error, with no refusal for its caller to handle.
+  template <int kErrnum>
+    requires(kErrnum >= 1 && kErrnum <= kLargest)
+  static constexpr ReplyError Of() {
+    return ReplyError(kErrnum);
+  }
+  constexpr int errnum() const { return errnum_; }
 
  private:
-  explicit ReplyError(int errnum) : errnum_(errnum) {}
+  constexpr explicit ReplyError(int errnum) : errnum_(errnum) {}
   int errnum_;
 };
 
@@ -545,6 +558,23 @@ enum class SessionState { kAwaitingInit, kInitialized };
 // with its payload, and an opcode `state` does not allow.
 absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
     std::span<const char> message, SessionState state);
+
+// The header of `message`, as DecodeDeviceMessage decodes it, for a message
+// whose body it refuses: whom the refusal answers. Refused as it refuses a
+// message shorter than its header or whose header's len is not its size.
+absl::StatusOr<RequestHeader> DecodeRequestHeader(
+    std::span<const char> message);
+
+// Whether the kernel waits for a reply to a request of `opcode`: not for a
+// FORGET or a BATCH_FORGET (fs/fuse/dev.c:fuse_read_forget, Linux v7.3-rc7:
+// no request, so nothing to answer), nor for an INTERRUPT, whose reply only
+// says "again" or "never" (fs/fuse/dev.c:fuse_dev_do_write).
+bool AwaitsReply(uint32_t opcode);
+
+// The FATTR_* bits `changes` names, as libfuse 3.18.2 handed them to its
+// setattr op (its to_set, lib/fuse_lowlevel.c:_do_setattr), without any
+// unnamed bit: what the protocol events record of a SETATTR.
+uint32_t NamedValidBits(const AttrChanges &changes);
 
 }  // namespace dcfs
 

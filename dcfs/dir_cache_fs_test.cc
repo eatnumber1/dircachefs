@@ -79,6 +79,7 @@
 #include <deque>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -136,7 +137,9 @@
 #include "dcfs/device_id.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -1362,12 +1365,10 @@ class DirCacheFSTest : public ::testing::Test {
         ReleaseDescriptor(std::move(dummy));  // the session owns it
     current_ = this;
     ASSERT_EQ(fuse_session_custom_io(se_, &io, sizeof(io), dummy_fd), 0);
-    Reply reply = Send(FUSE_INIT, 0, InitBody());
-    ASSERT_EQ(reply.error, 0);
-  }
+    // dcfs decodes and serves every request but INIT and DESTROY, as the
+    // daemon does (main.cc): libfuse answers those two.
+    AddLoop(se_, Dispatch(fs_.get()));
 
-  // The body of the FUSE_INIT Start sends.
-  static std::string InitBody() {
     struct fuse_init_in init_in = {};
     init_in.major = FUSE_KERNEL_VERSION;
     init_in.minor = FUSE_KERNEL_MINOR_VERSION;
@@ -1375,10 +1376,14 @@ class DirCacheFSTest : public ::testing::Test {
     // ACLs, DONT_MASK and HANDLE_KILLPRIV_V2) and what it uses.
     init_in.flags = FUSE_POSIX_ACL | FUSE_DONT_MASK | FUSE_HANDLE_KILLPRIV_V2 |
                     FUSE_DO_READDIRPLUS | FUSE_EXPORT_SUPPORT | FUSE_IOCTL_DIR;
-    std::string body;
-    AppendBytes(body, init_in);
-    return body;
+    init_body_.clear();
+    AppendBytes(init_body_, init_in);
+    Reply reply = Send(FUSE_INIT, 0, init_body_);
+    ASSERT_EQ(reply.error, 0);
   }
+
+  // The body of the FUSE_INIT Start sent, for a test's INIT after it.
+  std::string init_body_;
 
   void TearDown() override {
     // The trace ends here (TearDown's DESTROY is not the test's); the
@@ -1413,6 +1418,8 @@ class DirCacheFSTest : public ::testing::Test {
     ctx_.kernel_cache = &NoKernelCache();
     if (se_ != nullptr) fuse_session_destroy(se_);
     current_ = nullptr;
+    loops_.clear();
+    dispatches_.clear();
     fs_.reset();
     if (db_.Get() != nullptr) Observe(ctx_, &NoProtocolEvents());
     ctx_.events = &NoProtocolEvents();
@@ -1797,13 +1804,34 @@ class DirCacheFSTest : public ::testing::Test {
     ProcessInMemory(se, buf);
   }
 
-  // Hands `buf` to `se` as one message read from the device.
-  static void ProcessInMemory(struct fuse_session *se, std::string &buf) {
-    // No flag: a buffer in memory (fuse_buf_flags has no zero enumerator).
-    struct fuse_buf fbuf = {.size = buf.size(),
-                            .flags = static_cast<fuse_buf_flags>(0),
-                            .mem = buf.data()};
-    fuse_session_process_buf(se, &fbuf);
+  // Hands `buf` to `se`'s loop as one message read from the device, as the
+  // daemon's loop serves each (SessionLoop::ServeMessage).
+  void ProcessInMemory(struct fuse_session *se, std::string &buf) {
+    LoopFor(se).ServeMessage(std::span<const char>(buf.data(), buf.size()));
+  }
+
+  // The loop serving `se` (Start's, NewSession's).
+  SessionLoop &LoopFor(struct fuse_session *se) {
+    auto it = loops_.find(se);
+    if (it == loops_.end()) {
+      ADD_FAILURE() << "a session with no loop";
+      AddLoop(se, Dispatch(fs_.get()));
+      it = loops_.find(se);
+    }
+    return *it->second;
+  }
+
+  // The handler of `fs`'s requests, as main.cc's (FuseDispatch).
+  RequestHandler &Dispatch(DirCacheFS *fs) {
+    dispatches_.push_back(std::make_unique<FuseDispatch>(*fs));
+    return *dispatches_.back();
+  }
+
+  // Serves `se` from now on with `handler`, writing its replies where
+  // libfuse's go (Capture).
+  void AddLoop(struct fuse_session *se, RequestHandler &handler) {
+    loops_[se] = std::make_unique<SessionLoop>(se, ctx_.request_unique,
+                                               capture_sink_, handler);
   }
 
   // A BATCH_FORGET of (id, n) pairs (no reply).
@@ -2310,6 +2338,26 @@ class DirCacheFSTest : public ::testing::Test {
   struct fuse_session *se_ = nullptr;
 
  private:
+  // Where dcfs's own replies and notifications go: where libfuse's custom
+  // io writes them too (Capture).
+  class CaptureSink final : public ReplySink {
+   public:
+    absl::Status Write(std::span<const struct iovec> parts) override {
+      // Capture reads the parts only; it takes them as writev(2)'s
+      // callback does.
+      std::vector<struct iovec> copy(parts.begin(), parts.end());
+      if (current_->Capture(copy.data(), static_cast<int>(copy.size())) < 0) {
+        return ErrnoToStatus(errno, "the device's write");
+      }
+      return absl::OkStatus();
+    }
+  };
+  CaptureSink capture_sink_;
+  // The handlers and loops of the sessions (Start's, NewSession's).
+  std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
+  absl::flat_hash_map<struct fuse_session *, std::unique_ptr<SessionLoop>>
+      loops_;
+
   ssize_t Capture(struct iovec *iov, int count) {
     std::string out;
     for (int i = 0; i < count; ++i) {
@@ -2514,9 +2562,11 @@ class DirCacheFSTest : public ::testing::Test {
   // Queues the FUSE_INTERRUPT the kernel sends for request `unique` (its
   // caller got a signal).
   // A second session over `fs` (the same forged I/O as Start's), with
-  // extra command-line arguments; null on failure.
+  // extra command-line arguments, its requests served by `handler` (else
+  // by a FuseDispatch of `fs`'s, as the daemon's); null on failure.
   struct fuse_session *NewSession(DirCacheFS *fs,
-                                  std::vector<std::string> extra) {
+                                  std::vector<std::string> extra,
+                                  RequestHandler *handler = nullptr) {
     std::vector<std::string> words = {"dir_cache_fs_test"};
     words.insert(words.end(), extra.begin(), extra.end());
     std::vector<char *> argv;
@@ -2543,6 +2593,7 @@ class DirCacheFSTest : public ::testing::Test {
       return nullptr;
     }
     fs->set_session(se);  // As main.cc does.
+    AddLoop(se, handler != nullptr ? *handler : Dispatch(fs));
     return se;
   }
 
@@ -2699,10 +2750,6 @@ class RetryCounter final : public ProtocolEvents {
   int populations = 0;
 };
 
-constexpr uint64_t kGetattrUnique = 4242;
-constexpr uint64_t kForgetUnique = 4243;
-constexpr uint64_t kBatchForgetUnique = 4244;
-
 // Records the `unique` each request began with.
 class UniqueRecorder final : public ProtocolEvents {
  public:
@@ -2717,19 +2764,20 @@ class UniqueRecorder final : public ProtocolEvents {
   std::vector<uint64_t> checked;
 };
 
-// The unique in ctx_.request_unique (where SessionLoop publishes it) reaches
-// the request a served operation begins with (the join key of the kernel's
-// trace): the request-begin observers see it.
+// The unique of a request's header, which SessionLoop publishes in
+// ctx_.request_unique while it serves it, reaches the request a served
+// operation begins with (the join key of the kernel's trace): the
+// request-begin observers see it, and the slot holds 0 again after.
 TEST_F(DirCacheFSTest, ARequestCarriesThePublishedUnique) {
   Start();
   UniqueRecorder recorder;
   observers_->Add(&recorder);
-  ctx_.request_unique = kGetattrUnique;
+  uint64_t getattr = NextUnique();
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
-  ctx_.request_unique = 0;
   observers_->Remove(&recorder);
-  EXPECT_THAT(recorder.begun, ::testing::Contains(kGetattrUnique));
-  EXPECT_THAT(recorder.checked, ::testing::Contains(kGetattrUnique));
+  EXPECT_THAT(recorder.begun, ::testing::ElementsAre(getattr));
+  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(getattr));
+  EXPECT_EQ(ctx_.request_unique, 0);
 }
 
 // Likewise for FORGET and BATCH_FORGET, which begin no protocol-event frame.
@@ -2743,15 +2791,13 @@ TEST_F(DirCacheFSTest, AForgetCarriesThePublishedUnique) {
   InodeId id = static_cast<InodeId>(entry.nodeid);
   UniqueRecorder recorder;
   observers_->Add(&recorder);
-  ctx_.request_unique = kForgetUnique;
+  uint64_t forget = NextUnique();
   Forget(id, 1);
-  ctx_.request_unique = kBatchForgetUnique;
+  uint64_t batch_forget = NextUnique();
   BatchForget({{id, 1}});
-  ctx_.request_unique = 0;
   observers_->Remove(&recorder);
   // Neither is a protocol-event frame: only the invariant checks see them.
-  EXPECT_THAT(recorder.checked,
-              ::testing::ElementsAre(kForgetUnique, kBatchForgetUnique));
+  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(forget, batch_forget));
 }
 
 // A BATCH_FORGET naming no inode (libfuse hands the op a count of 0) still
@@ -2760,11 +2806,10 @@ TEST_F(DirCacheFSTest, AnEmptyBatchForgetCarriesThePublishedUnique) {
   Start();
   UniqueRecorder recorder;
   observers_->Add(&recorder);
-  ctx_.request_unique = kBatchForgetUnique;
+  uint64_t batch_forget = NextUnique();
   BatchForget({});
-  ctx_.request_unique = 0;
   observers_->Remove(&recorder);
-  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(kBatchForgetUnique));
+  EXPECT_THAT(recorder.checked, ::testing::ElementsAre(batch_forget));
 }
 
 // --- DirCacheFS::Destroy, once per answered INIT ----------------------------
@@ -2835,7 +2880,7 @@ TEST_F(DirCacheFSTest, AnInitAfterADestroyIsAnsweredAndTheEndRunsNoDestroy) {
   DestroyCounter counter;
   observers_->Add(&counter);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  EXPECT_EQ(Send(FUSE_INIT, 0, InitBody()).error, 0);
+  EXPECT_EQ(Send(FUSE_INIT, 0, init_body_).error, 0);
   fuse_session_destroy(se_);
   se_ = nullptr;
   observers_->Remove(&counter);
@@ -4265,6 +4310,18 @@ TEST_F(DirCacheFSTest, TmpfileUndoForgetsItsRow) {
     return n;
   }());
   EXPECT_EQ(rows, 1);  // The root only.
+}
+
+// The same undo gives back the passthrough id the tmpfile was granted: no
+// open is left to use it.
+TEST_F(DirCacheFSTest, TmpfileUndoGivesBackItsPassthroughId) {
+  Start();
+  Passthrough().enabled = true;
+  NameToHandleHook() = [] { StatxFailure() = EIO; };
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  EXPECT_EQ(tmp.reply.error, -EIO);
+  EXPECT_EQ(Passthrough().asked, 1);
+  EXPECT_THAT(Passthrough().closed, ElementsAre(Passthrough().next_id - 1));
 }
 
 // A tmpfile in a directory whose backing open fails, and in a stub.
@@ -7393,6 +7450,24 @@ TEST_F(AtimeTest, ACreateForReadingWhoseHoldFailsKeepsNoOpen) {
   EXPECT_THAT(Passthrough().closed, ::testing::SizeIs(1));
 }
 
+// Likewise a cold OPEN for reading whose hold cannot be written: it fails
+// with the hold's error and gives its passthrough id back, keeping no open.
+TEST_F(AtimeTest, AnOpenForReadingWhoseHoldFailsGivesBackItsId) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  Reply open = Open(f, O_RDONLY).first;
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  // The refused insert: FAILED_PRECONDITION (StatusToErrno: EBUSY).
+  EXPECT_EQ(open.error, -EBUSY);
+  EXPECT_FALSE(fs_->HasOpenFiles(f));
+  EXPECT_THAT(Passthrough().closed, ElementsAre(Passthrough().next_id - 1));
+}
+
 // A removed object (an O_TMPFILE file whose last open was released) held
 // only by a read-only open (a cold open of a removed object: no row, so
 // no held_inodes row) that gets a name again (a link) gets its row back
@@ -7991,6 +8066,88 @@ TEST_F(DirCacheFSTest, AnUnsupportedOpcodesReplyNobodyWaitsForLogsNoError) {
   EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
 }
 
+// SessionLoop hands no INIT or DESTROY (libfuse's) and no INTERRUPT (its
+// own) to the dispatcher. One handed on all the same is dcfs's bug: logged
+// at ERROR, and answered as any internal error is (ELIBBAD: StatusToErrno),
+// so that no caller waits on it.
+TEST_F(DirCacheFSTest, TheDispatcherAnswersASessionsOwnMessageAsABug) {
+  Start();
+  // The error of the last reply written to it.
+  class LastError final : public ReplySink {
+   public:
+    absl::Status Write(std::span<const struct iovec> parts) override {
+      struct fuse_out_header out{};
+      std::memcpy(&out, parts[0].iov_base, sizeof(out));
+      error = out.error;
+      return absl::OkStatus();
+    }
+    int error = 0;
+  };
+  FuseDispatch dispatch(*fs_);
+  AllLogCapture log;
+  std::pair<uint32_t, RequestBody> own[] = {
+      {FUSE_INIT, InitRequest{}},
+      {FUSE_DESTROY, DestroyRequest{}},
+      {FUSE_INTERRUPT, InterruptRequest{}}};
+  for (const auto &[opcode, body] : own) {
+    SCOPED_TRACE(opcode);
+    LastError sink;
+    dispatch.Serve(
+        {.header = {.opcode = opcode, .unique = NextUnique()}, .body = body},
+        sink);
+    EXPECT_EQ(sink.error, -StatusToErrno(absl::InternalError("a bug")));
+  }
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "reached the dispatcher"),
+            static_cast<int>(std::size(own)))
+      << log.Dump();
+}
+
+// A request on a name dcfs.mountpoints names, with nothing mounted over it,
+// reaches DirCacheFS::ServeMountpoint through the dispatcher: one its
+// handler answers (STATFS) runs that handler, and a change is refused.
+TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ctx_.mountpoints.names.insert("mp");
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  uint64_t mp = entry.nodeid;
+  EXPECT_EQ(Send(FUSE_STATFS, mp, "").error, 0);
+  EXPECT_EQ(Mkdir(static_cast<InodeId>(mp), "x").first.error, -EROFS);
+}
+
+// The argument an FS_IOC_SETFLAGS carries to the request's protocol event
+// (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
+// short to hold one (none the kernel sends: the command's size is fixed).
+TEST_F(DirCacheFSTest, ASetflagsArgumentIsItsInputsIntOrNone) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  class IoctlArgs final : public ProtocolEvents {
+   public:
+    void RequestBegin(Context &, const ProtocolRequest &request) override {
+      if (request.op == Op::kIoctl) args.push_back(request.ioctl_arg);
+    }
+    std::vector<int> args;
+  };
+  IoctlArgs recorded;
+  observers_->Add(&recorded);
+  int flags = 0;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
+  std::string whole(reinterpret_cast<const char *>(&flags), sizeof(flags));
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, whole, 0).error, 0);
+  // chosen: one byte, short of an int, and not 0, so that a read of it
+  // would show (FS_SECRM_FL, which the backing may keep or refuse).
+  Ioctl(f, FS_IOC_SETFLAGS, std::string(1, '\1'), 0);
+  observers_->Remove(&recorded);
+  // The flags as they were, whatever the backing made of the short set.
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+  OutOfBand(f);
+  EXPECT_THAT(recorded.args, ElementsAre(flags, 0));
+}
+
 // With no dirty row, commits alone (a fill) drive the durable point, once an
 // interval has passed since the last sync point, and with no backing
 // syscall; with no commit since the last durable point, there is none. A
@@ -8293,6 +8450,24 @@ TEST_F(DirCacheFSTest, TheSyncIoctlAnswersAFailedSync) {
             1)
       << log.Dump();
   EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(dirty));
+}
+
+// A reply to the ioctl the kernel no longer waits for (its write fails with
+// ENOENT: the request was interrupted, or the connection aborted) is no
+// failure of dcfs: no ERROR, whether the sync point succeeded or failed, as
+// for any other reply (FuseRequest::ReplyFailureAndLogIfNotOk).
+TEST_F(DirCacheFSTest, TheSyncIoctlsReplyNobodyWaitsForLogsNoError) {
+  Start();
+  AllLogCapture log;
+  fail_next_reply_ = ENOENT;
+  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, 0);
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  StatvfsReadOnly() = true;
+  fail_next_reply_ = ENOENT;
+  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error,
+            -EROFS);
+  StatvfsReadOnly() = false;
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError), 0) << log.Dump();
 }
 
 // A periodic sync point that fails says how many dirty rows it keeps and
@@ -16850,7 +17025,7 @@ class FailedRestoreTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
     QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
     QueueDeviceGone();
-    SessionLoop loop(se_, ctx_.request_unique);
+    SessionLoop &loop = LoopFor(se_);
     fail_restore();
     loop.Run().IgnoreError();
   }
@@ -18564,7 +18739,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   for (int i = 0; i < 200; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SessionLoop loop(se_, ctx_.request_unique);
+  SessionLoop &loop = LoopFor(se_);
   ctx_.interrupts = &loop;
   // (Not traced, as InterruptedPopulationRecordsNothing.)
   // The readdir about to be sent is next_unique_; its caller is
@@ -18593,8 +18768,7 @@ TEST_F(DirCacheFSTest, RefusedInitEndsTheLoopWithEproto) {
   ASSERT_NE(se, nullptr);
   QueueInit();
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
 }
@@ -18614,8 +18788,7 @@ TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {
   WarningCapture capture;
   QueueInit();
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
   EXPECT_THAT(capture.lines, Contains(HasSubstr("default_permissions")))
@@ -18634,8 +18807,7 @@ TEST_F(DirCacheFSTest, DefaultOptionsAreRefused) {
   ASSERT_NE(se, nullptr);
   QueueInit();
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
 }
@@ -18653,8 +18825,7 @@ TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL);
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
   EXPECT_THAT(capture.lines, Contains(AllOf(HasSubstr("FAILED_PRECONDITION"),
@@ -18676,8 +18847,7 @@ TEST_F(DirCacheFSTest, InitWithoutHandleKillprivV2IsRefused) {
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL | FUSE_DONT_MASK);
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
   EXPECT_THAT(capture.lines,
@@ -18701,8 +18871,7 @@ TEST_F(DirCacheFSTest, InitOfferingEveryFlagIsStillRefused) {
   ASSERT_NE(se, nullptr);
   QueueInit(~uint32_t{0}, ~uint32_t{0});
   {
-    SessionLoop loop(se, ctx_.request_unique);
-    EXPECT_EQ(ErrnoOf(loop.Run()), EPROTO);
+    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
 }
@@ -18739,52 +18908,53 @@ LiveReplies &Live() {
   return live;
 }
 
-class FuseRequestLiveTest : public DirCacheFSTest {
- protected:
-  // A session whose GETATTR replies twice, whose STATFS first calls
-  // ReplyFailure with an OK status, and whose FORGET and BATCH_FORGET reply
-  // before handing the request to DirCacheFS; it has seen FUSE_INIT.
-  struct fuse_session *LiveSession() {
-    ops_ = {};
-    ops_.getattr = [](fuse_req_t req, fuse_ino_t, fuse_file_info *) {
-      FuseRequest fr(req);
+// The test's own handlers: a GETATTR replies twice, a STATFS first calls
+// ReplyFailure with an OK status, and a FORGET and a BATCH_FORGET reply
+// before handing the request to DirCacheFS.
+class LiveHandler final : public RequestHandler {
+ public:
+  void Serve(const DecodedRequest &request, ReplySink &sink) override {
+    FuseRequest fr(sink, request);
+    auto node = static_cast<InodeId>(request.header.nodeid);
+    if (std::holds_alternative<GetattrRequest>(request.body)) {
       Live().first = fr.ReplyErrno(ENOENT);
       Live().second = fr.ReplyErrno(0);
-    };
-    ops_.statfs = [](fuse_req_t req, fuse_ino_t) {
-      FuseRequest fr(req);
+    } else if (std::holds_alternative<StatfsRequest>(request.body)) {
       Live().first = fr.ReplyFailure(absl::OkStatus());
       Live().second = fr.ReplyErrno(EPERM);
-    };
-    ops_.forget = [](fuse_req_t req, fuse_ino_t ino, uint64_t nlookup) {
-      FuseRequest fr(req);
+    } else if (const auto *forget = std::get_if<ForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      Live().fs->Forget(fr, static_cast<InodeId>(ino), nlookup);
-    };
-    ops_.forget_multi = [](fuse_req_t req, size_t count,
-                           fuse_forget_data *forgets) {
-      FuseRequest fr(req);
+      Live().fs->Forget(fr, node, forget->nlookup);
+    } else if (const auto *batch =
+                   std::get_if<BatchForgetRequest>(&request.body)) {
       fr.ReplyNone();
-      std::vector<ForgetOne> batch;
-      batch.reserve(count);
-      for (size_t i = 0; i < count; ++i) {
-        batch.push_back(
-            {.nodeid = forgets[i].ino, .nlookup = forgets[i].nlookup});
-      }
-      Live().fs->ForgetMulti(fr, batch);
-    };
+      Live().fs->ForgetMulti(fr, batch->forgets);
+    } else {
+      ADD_FAILURE() << "opcode " << request.header.opcode
+                    << " sent to the live session";
+      fr.ReplyErrno(ENOSYS).IgnoreError();
+    }
+  }
+};
+
+class FuseRequestLiveTest : public DirCacheFSTest {
+ protected:
+  // A session served by LiveHandler; it has seen FUSE_INIT.
+  struct fuse_session *LiveSession() {
     Live().fs = fs_.get();
-    struct fuse_session *se = NewSession(fs_.get(), {});
+    struct fuse_session *se = NewSession(fs_.get(), {}, &live_);
     if (se == nullptr) return nullptr;
     QueueInit();
     QueueDeviceGone();
-    SessionLoop loop(se, ctx_.request_unique);
     // INIT served, then the device's end.
-    EXPECT_THAT(loop.Run(), IsOk());
+    EXPECT_THAT(LoopFor(se).Run(), IsOk());
     // The end exited the session; the tests go on sending on it (SendOn).
     fuse_session_reset(se);
     return se;
   }
+
+ private:
+  LiveHandler live_;
 };
 
 // A request replied to twice: the first reply goes to the kernel, the second
@@ -18901,7 +19071,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   for (int i = 0; i < 40; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SessionLoop loop(se_, ctx_.request_unique);
+  SessionLoop &loop = LoopFor(se_);
   ctx_.interrupts = &loop;
   UniqueRecorder recorder;
   observers_->Add(&recorder);
@@ -18915,12 +19085,11 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
     first = QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
     second = QueueRequest(FUSE_GETATTR, static_cast<uint64_t>(d), getattr_body);
   };
-  // The readdir is the outer request, served under its unique.
-  ctx_.request_unique = readdir;
+  // The readdir is the outer request, served under its unique (SessionLoop
+  // publishes it), which the serve's end takes back.
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  // Draining the interrupt left the outer request's unique in place.
-  EXPECT_EQ(ctx_.request_unique, readdir);
-  ctx_.request_unique = 0;
+  EXPECT_THAT(recorder.begun, ::testing::Contains(readdir));
+  EXPECT_EQ(ctx_.request_unique, 0);
   // The interrupt and the first GETATTR were read; the second was not.
   EXPECT_EQ(KernelReadsLeft(), 1u);
   EXPECT_EQ(TakeReply(first).error, -EIO);  // not served yet

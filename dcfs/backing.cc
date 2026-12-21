@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/backing.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/btrfs_tree.h>  // BTRFS_EMPTY_SUBVOL_DIR_OBJECTID
 #include <linux/capability.h>  // CAP_FSETID
@@ -1740,6 +1742,12 @@ absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
 absl::StatusOr<int> RegisterPassthroughBackingFile(
     const FileDescriptor &device, const FileDescriptor &backing) {
   return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing);
+}
+
+absl::Status WriteFuseDevice(const FileDescriptor &device,
+                             std::span<const struct iovec> parts) {
+  return BackingWritev(device, parts.data(), static_cast<int>(parts.size()))
+      .status();
 }
 
 absl::Status ClosePassthroughBackingFile(const FileDescriptor &device,

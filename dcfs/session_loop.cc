@@ -3,6 +3,8 @@
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <poll.h>
 // sigemptyset, sigaddset and the SIG* names: include-cleaner looks for them
@@ -10,26 +12,31 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
 #include <signal.h>
 #include <sys/poll.h>
-#include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <optional>
+#include <span>
 #include <utility>
+#include <variant>
 
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/inlined_vector.h"
+#include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
+#include "dcfs/backing.h"
 #include "dcfs/fd.h"
-#include "dcfs/interrupts.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "fuse_kernel.h"
@@ -37,26 +44,6 @@
 
 namespace dcfs {
 namespace {
-
-// The header of `buf`, read without a size or splice check: libfuse's receive
-// refuses a read shorter than one, and DirCacheFS::Init turns spliced reads
-// off, so every buffer is in memory.
-struct fuse_in_header HeaderOf(const struct fuse_buf &buf) {
-  struct fuse_in_header hdr{};
-  std::memcpy(&hdr, buf.mem, sizeof(hdr));
-  return hdr;
-}
-
-// libfuse runs the op handler inside this call, on this thread: the handler
-// reads the request's unique from `unique_out`. An interrupt drained inside
-// a handler restores the handler's own value.
-void Process(struct fuse_session *se, struct fuse_buf *buf,
-             uint64_t &unique_out) {
-  uint64_t outer = unique_out;
-  unique_out = HeaderOf(*buf).unique;
-  fuse_session_process_buf(se, buf);
-  unique_out = outer;
-}
 
 // F1583: a request a poll saw leaves /dev/fuse if its caller is killed first
 // (fs/fuse/dev.c:fuse_remove_pending_req, Linux v7.3-rc7; kernel_facts_test.cc:
@@ -95,13 +82,28 @@ sigset_t TeardownSignals() {
   return set;
 }
 
+// The bytes a read filled of libfuse's buffer `buf`: in memory, since
+// DirCacheFS::Init turns spliced reads off.
+std::span<const char> MessageIn(const struct fuse_buf &buf, size_t size) {
+  return {static_cast<const char *>(buf.mem), size};
+}
+
 }  // namespace
 
-SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out)
-    : se_(se), unique_out_(unique_out) {}
+absl::Status DeviceReplySink::Write(std::span<const struct iovec> parts) {
+  // The session owns its descriptor.
+  BorrowedFd device(fuse_session_fd(se_));
+  // Whole or not at all, as libfuse 3.18.2 relied on too
+  // (lib/fuse_lowlevel.c:fuse_write_msg_dev).
+  return WriteFuseDevice(device.get(), parts);
+}
+
+SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out,
+                         ReplySink &sink, RequestHandler &handler)
+    : se_(se), unique_out_(unique_out), sink_(sink), handler_(handler) {}
 
 SessionLoop::~SessionLoop() {
-  for (struct fuse_buf &buf : queued_) std::free(buf.mem);
+  for (ReadAhead &read_ahead : queued_) std::free(read_ahead.buf.mem);
 }
 
 absl::Status SessionLoop::Run() {
@@ -133,7 +135,7 @@ absl::Status SessionLoop::Run() {
     // A request read ahead has left the kernel: it is answered even after
     // the session has exited, or its caller would get no reply.
     if (fuse_session_exited(se_) != 0 && queued_.empty()) {
-      return absl::OkStatus();
+      return NothingLeftUnanswered();
     }
     if (queued_.empty()) {
       ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());
@@ -149,8 +151,20 @@ absl::Status SessionLoop::Run() {
     }
     ASSIGN_OR_RETURN(bool device_open, ServeNext(fbuf));
     RETURN_IF_ERROR(CheckEnd());
-    if (!device_open) return absl::OkStatus();
+    // ServeNext reads, and so finds the device gone, only with nothing
+    // queued.
+    if (!device_open) return NothingLeftUnanswered();
   }
+}
+
+absl::Status SessionLoop::NothingLeftUnanswered() const {
+  // Invariant: the table holds the requests read ahead (queued_) and,
+  // during a serve, the one served; every message served leaves it
+  // (ServeMessage). So with none queued and none being served, it is
+  // empty: a request in it would be one read and never answered.
+  RET_CHECK(unanswered_.empty())
+      << unanswered_.size() << " requests read and not answered";
+  return absl::OkStatus();
 }
 
 absl::Status SessionLoop::CheckEnd() {
@@ -159,10 +173,10 @@ absl::Status SessionLoop::CheckEnd() {
 
 absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
   if (!queued_.empty()) {
-    struct fuse_buf next = queued_.front();
+    ReadAhead next = queued_.front();
     queued_.pop_front();
-    Process(se_, &next, unique_out_);
-    std::free(next.mem);
+    ServeMessage(MessageIn(next.buf, next.size));
+    std::free(next.buf.mem);
     return true;
   }
   int res = fuse_session_receive_buf(se_, &fbuf);
@@ -171,17 +185,121 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
   if (res == -EINTR || res == -EAGAIN) return true;
   if (res == 0) return false;
   if (res < 0) return ErrnoToStatus(-res, "fuse_session_receive_buf");
-  const uint32_t opcode = HeaderOf(fbuf).opcode;
-  Process(se_, &fbuf, unique_out_);
-  if (opcode != FUSE_INIT) return true;
-  // A refused FUSE_INIT ends the session (libfuse's do_init sets its private
-  // se->error to -EPROTO, which fuse_session_loop returns): the only way an
-  // INIT ends it.
-  if (fuse_session_exited(se_) != 0) {
+  std::span<const char> message = MessageIn(fbuf, static_cast<size_t>(res));
+  absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  ServeMessage(message);
+  if (!header.ok() || header->opcode != FUSE_INIT) return true;
+  // An INIT that left the session awaiting one ends it with EPROTO: one
+  // libfuse refused (its do_init sets its private se->error to -EPROTO,
+  // which fuse_session_loop returns, and exits the session), or one the
+  // decoder refused and Refuse answered EIO. Nothing more is read, and
+  // mount.dcfs's wrapper is never told that dcfs is serving. An INIT the
+  // decoder refuses after an answered one (state_ stays kInitialized) ends
+  // nothing: on_init_ has run already.
+  if (state_ != SessionState::kInitialized) {
     return ProducedErrnoToStatus(EPROTO, "The kernel's FUSE_INIT was refused");
   }
   if (on_init_) std::exchange(on_init_, nullptr)();
   return true;
+}
+
+void SessionLoop::ServeMessage(std::span<const char> message) {
+  absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  if (!header.ok()) {
+    // No request to answer: libfuse's read refuses a message shorter than a
+    // header (3.18.2 _fuse_session_receive_buf), and the kernel's len is the
+    // message's (fs/fuse/dev.c:fuse_copy_args, Linux v7.3-rc7), so a
+    // message whose len is not is none the kernel framed, and its unique
+    // names no request it waits on.
+    if (!std::exchange(header_refusal_logged_, true)) {
+      LOG(ERROR) << header.status() << " (said once)";
+    }
+    return;
+  }
+  // The handler reads the request's unique from `unique_out`, the same the
+  // header gives FuseRequest; a message served inside another's handler
+  // (none in the daemon: a drain serves only INTERRUPTs, which run no
+  // handler) restores its value. And whatever the message is, it is
+  // answered (by the handler, Refuse or libfuse) or awaits no answer once
+  // this returns: it leaves the table, which the drain entered it in if it
+  // read it ahead.
+  uint64_t outer = std::exchange(unique_out_, header->unique);
+  absl::Cleanup served = [&] {
+    unanswered_.erase(header->unique);
+    unique_out_ = outer;
+  };
+  absl::StatusOr<DecodedRequest> decoded = Decode(message);
+  if (!decoded.ok()) {
+    Refuse(*header, decoded.status());
+    return;
+  }
+  std::visit(absl::Overload{[&](const InitRequest &) {
+                              ProcessInLibfuse(message);
+                              // A refused INIT ends the session (ServeNext).
+                              if (fuse_session_exited(se_) == 0) {
+                                state_ = SessionState::kInitialized;
+                              }
+                            },
+                            [&](const DestroyRequest &) {
+                              ProcessInLibfuse(message);
+                              state_ = SessionState::kAwaitingInit;
+                            },
+                            [&](const InterruptRequest &interrupt) {
+                              MarkInterrupted(interrupt.target);
+                            },
+                            [&](const auto &) {
+                              unanswered_.try_emplace(header->unique, false);
+                              handler_.Serve(*decoded, sink_);
+                            }},
+             decoded->body);
+}
+
+absl::StatusOr<DecodedRequest> SessionLoop::Decode(
+    std::span<const char> message) const {
+  return DecodeDeviceMessage(message, state_);
+}
+
+void SessionLoop::ProcessInLibfuse(std::span<const char> message) {
+  // No flag: a buffer in memory (fuse_buf_flags has no zero enumerator).
+  // libfuse reads it only (fuse_session_process_buf takes it const).
+  struct fuse_buf buf = {.size = message.size(),
+                         .flags = static_cast<fuse_buf_flags>(0),
+                         .mem = const_cast<char *>(message.data())};
+  fuse_session_process_buf(se_, &buf);
+}
+
+void SessionLoop::Refuse(const RequestHeader &header,
+                         const absl::Status &refusal) {
+  // No correct kernel sends what the decoder refuses (dcfs/fuse_wire.h,
+  // DecodeDeviceMessage): one kind from a faulty one would come again and
+  // again, so once per opcode.
+  if (refusals_logged_.insert(header.opcode).second) {
+    LOG(ERROR) << refusal << " (said once for this opcode)";
+  }
+  if (!AwaitsReply(header.opcode)) return;
+  WireBytes<kFuseOutHeaderSize> reply =
+      EncodeErrorReply(header.unique, ReplyError::Of<EIO>());
+  std::array<struct iovec, 1> parts = {
+      {{.iov_base = reply.data(), .iov_len = reply.size()}}};
+  absl::Status written = sink_.Write(parts);
+  LOG_IF(WARNING, !written.ok())
+      << "answering a refused message " << header.unique << ": " << written;
+}
+
+void SessionLoop::MarkInterrupted(uint64_t target) {
+  if (auto it = unanswered_.find(target); it != unanswered_.end()) {
+    it->second = true;
+    return;
+  }
+  // The kernel queues an interrupt only for a request a daemon has read and
+  // takes it back when the request is answered (the top of session_loop.h):
+  // a kernel fault, said once.
+  if (!std::exchange(stray_interrupt_logged_, true)) {
+    LOG(WARNING) << "a FUSE_INTERRUPT of no request read and not answered "
+                    "(unique "
+                 << target << "), which no correct kernel sends: dropped (said "
+                 << "once)";
+  }
 }
 
 absl::StatusOr<bool> SessionLoop::WaitForRequest() {
@@ -240,7 +358,7 @@ void SessionLoop::TakeTerminationSignals() {
   fuse_session_exit(se_);
 }
 
-void SessionLoop::Begin(fuse_req *req) { serving_.push_back(req); }
+void SessionLoop::Begin(uint64_t unique) { serving_.push_back(unique); }
 
 void SessionLoop::End() {
   if (!serving_.empty()) serving_.pop_back();
@@ -249,21 +367,24 @@ void SessionLoop::End() {
 bool SessionLoop::Interrupted() {
   if (serving_.empty()) return false;
   Drain();
-  return fuse_req_interrupted(serving_.back()) != 0;
+  auto it = unanswered_.find(serving_.back());
+  return it != unanswered_.end() && it->second;
 }
 
 absl::Status SessionLoop::DropAttributes(uint64_t ino) {
-  // A negative offset: the attributes alone (fuse_lowlevel.h).
-  constexpr off_t kAttributesOnly = -1;
-  int err = fuse_lowlevel_notify_inval_inode(se_, ino, kAttributesOnly,
-                                             /*len=*/0);
+  // A negative offset: the attributes alone
+  // (fs/fuse/inode.c:fuse_reverse_inval_inode, Linux v7.3-rc7).
+  constexpr int64_t kAttributesOnly = -1;
+  WireBytes<kFuseInvalInodeSize> notification =
+      EncodeInvalInode(ino, kAttributesOnly, /*length=*/0);
+  std::array<struct iovec, 1> parts = {
+      {{.iov_base = notification.data(), .iov_len = notification.size()}}};
+  absl::Status written = sink_.Write(parts);
   // ENOENT: the kernel holds no inode of `ino`, so it caches nothing of it
   // (fs/fuse/inode.c:fuse_reverse_inval_inode's fuse_ilookup, Linux
   // v7.3-rc7): an object a change replaced or removed that the kernel never
   // looked up, or has forgotten. Nothing is left to drop.
-  if (err != 0 && err != -ENOENT) {
-    return ErrnoToStatus(-err, "fuse_lowlevel_notify_inval_inode");
-  }
+  if (!written.ok() && StatusToErrno(written) != ENOENT) return written;
   return absl::OkStatus();
 }
 
@@ -292,16 +413,23 @@ void SessionLoop::Drain() {
       std::free(buf.mem);
       return;
     }
-    if (HeaderOf(buf).opcode == FUSE_INTERRUPT) {
-      // libfuse's do_interrupt: marks the request it names (or keeps it
-      // for one not read yet), and replies nothing.
-      Process(se_, &buf, unique_out_);
-      std::free(buf.mem);
-      continue;
+    auto size = static_cast<size_t>(res);
+    absl::StatusOr<DecodedRequest> decoded = Decode(MessageIn(buf, size));
+    if (decoded.ok()) {
+      if (const auto *interrupt =
+              std::get_if<InterruptRequest>(&decoded->body)) {
+        MarkInterrupted(interrupt->target);
+        std::free(buf.mem);
+        continue;
+      }
+      // In the table from now: an INTERRUPT of it, read by a later drain,
+      // marks it before it is served.
+      unanswered_.try_emplace(decoded->header.unique, false);
     }
-    // Served after the current request (Run). Always in memory:
-    // DirCacheFS::Init turns spliced reads off.
-    queued_.push_back(buf);
+    // Served after the current request (Run), refused there if it is
+    // malformed. Its own buffer: the next read allocates another, so
+    // nothing overwrites the bytes the request being served points into.
+    queued_.push_back({.buf = buf, .size = size});
     return;
   }
 }

@@ -92,10 +92,6 @@ constexpr uint32_t kLargestNanoseconds = 999'999'999;
 // down (libfuse's fuse_add_direntry: (st_mode & S_IFMT) >> 12).
 constexpr int kDirentTypeShift = 12;
 
-// The largest error the kernel takes in a reply (fs/fuse/dev.c:
-// fuse_dev_do_write refuses -512 and below, Linux v7.3-rc7 and v6.12).
-constexpr int kLargestReplyErrno = 511;
-
 // `value`'s bytes at the start of `out`, which is at least as long.
 template <typename T>
 void Store(std::span<char> out, const T &value) {
@@ -610,11 +606,17 @@ WireTimeout ToWireTimeout(absl::Duration timeout) {
 }
 
 absl::StatusOr<ReplyError> ReplyError::FromErrno(int errnum) {
-  if (errnum == 0) {
+  std::optional<ReplyError> error = IfError(errnum);
+  if (!error.has_value()) {
     return InvalidArgumentErrorBuilder()
            << "errno 0 is a success, which is EncodeReplyHeader(unique, 0)";
   }
-  if (errnum < 0 || errnum > kLargestReplyErrno) return ReplyError(ERANGE);
+  return *error;
+}
+
+std::optional<ReplyError> ReplyError::IfError(int errnum) {
+  if (errnum == 0) return std::nullopt;
+  if (errnum < 0 || errnum > kLargest) return ReplyError(ERANGE);
   return ReplyError(errnum);
 }
 
@@ -782,8 +784,10 @@ WireBytes<kFuseInitOutSize> EncodeInit(const InitGrants &grants,
   return Bytes<kFuseInitOutSize>(out);
 }
 
-absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
-    std::span<const char> message, SessionState state) {
+namespace {
+
+// The fuse_in_header of `message`, if it has one whose len is its size.
+absl::StatusOr<fuse_in_header> ReadInHeader(std::span<const char> message) {
   if (message.size() < sizeof(fuse_in_header)) {
     return ProducedErrnoToStatus(
         EIO, absl::StrCat("malformed FUSE message of ", message.size(),
@@ -795,6 +799,44 @@ absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
     return Malformed(in.opcode, absl::StrCat("len ", in.len, " of a ",
                                              message.size(), "-byte message"));
   }
+  return in;
+}
+
+RequestHeader ToRequestHeader(const fuse_in_header &in) {
+  return {.opcode = in.opcode,
+          .unique = in.unique,
+          .nodeid = in.nodeid,
+          .uid = in.uid,
+          .gid = in.gid,
+          .pid = in.pid};
+}
+
+}  // namespace
+
+absl::StatusOr<RequestHeader> DecodeRequestHeader(
+    std::span<const char> message) {
+  ASSIGN_OR_RETURN(fuse_in_header in, ReadInHeader(message));
+  return ToRequestHeader(in);
+}
+
+bool AwaitsReply(uint32_t opcode) {
+  return opcode != FUSE_FORGET && opcode != FUSE_BATCH_FORGET &&
+         opcode != FUSE_INTERRUPT;
+}
+
+uint32_t NamedValidBits(const AttrChanges &changes) {
+  return (changes.mode ? FATTR_MODE : 0) | (changes.uid ? FATTR_UID : 0) |
+         (changes.gid ? FATTR_GID : 0) | (changes.size ? FATTR_SIZE : 0) |
+         (changes.atime ? FATTR_ATIME : 0) | (changes.mtime ? FATTR_MTIME : 0) |
+         (changes.atime_now ? FATTR_ATIME_NOW : 0) |
+         (changes.mtime_now ? FATTR_MTIME_NOW : 0) |
+         (changes.ctime ? FATTR_CTIME : 0) |
+         (changes.kill_suidgid ? FATTR_KILL_SUIDGID : 0);
+}
+
+absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
+    std::span<const char> message, SessionState state) {
+  ASSIGN_OR_RETURN(fuse_in_header in, ReadInHeader(message));
   if (in.total_extlen != 0) {
     return Malformed(in.opcode, "an extension, which dcfs never grants");
   }
@@ -807,13 +849,7 @@ absl::StatusOr<DecodedRequest> DecodeDeviceMessage(
   }
   ArgReader reader(in.opcode, message.subspan(sizeof(in)));
   ASSIGN_OR_RETURN(RequestBody body, DecodeBody(reader, in.opcode));
-  return DecodedRequest{.header = {.opcode = in.opcode,
-                                   .unique = in.unique,
-                                   .nodeid = in.nodeid,
-                                   .uid = in.uid,
-                                   .gid = in.gid,
-                                   .pid = in.pid},
-                        .body = std::move(body)};
+  return DecodedRequest{.header = ToRequestHeader(in), .body = std::move(body)};
 }
 
 }  // namespace dcfs

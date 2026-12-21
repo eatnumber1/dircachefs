@@ -33,6 +33,7 @@ MAIN_DEPS = [
     ":context",
     ":dir_cache_fs",
     ":file_handle",
+    ":fuse_dispatch",
     ":fuse_ops",
     ":metadata_cache",
     ":migrate",
@@ -873,7 +874,6 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/time",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -1202,18 +1202,11 @@ qemu_cc_test(
     ],
 )
 
-wrapped_qemu_cc_test(
+qemu_cc_test(
     name = "fuse_request_test",
-    wrappers = "suite",
     size = "small",
     srcs = ["fuse_request_test.cc"],
-    linkopts = [
-      "-Wl,--wrap=fuse_reply_none",
-      "-Wl,--wrap=fuse_reply_err",
-      "-Wl,--wrap=fuse_reply_buf",
-    ],
     deps = [
-      "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":fuse_request",
       ":fuse_wire",
@@ -1229,11 +1222,9 @@ wrapped_qemu_cc_test(
     ],
 )
 
-# Drives a real libfuse session against forged FUSE-protocol requests (via
-# fuse_session_custom_io(), not a real /dev/fuse or mountpoint) to get a
-# genuine fuse_req_t whose reply-send can be made to fail with a chosen
-# errno -- see fuse_request_channel_test.cc for why this is the only way
-# to exercise FuseRequest::Reply*()'s failure path at all.
+# FuseRequest over a fake device whose write of a reply fails with a chosen
+# errno, and its caller's credentials from the request's header and /proc
+# (fuse_request_channel_test.cc).
 qemu_cc_test(
     name = "fuse_request_channel_test",
     size = "small",
@@ -1243,6 +1234,8 @@ qemu_cc_test(
       ":capability_set",
       ":credentials",
       ":fuse_request",
+      ":fuse_wire",
+      ":linux_uapi_fuse",
       ":status",
       ":syscalls",
       ":backing_syscalls",
@@ -1258,7 +1251,6 @@ qemu_cc_test(
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -1282,20 +1274,36 @@ cc_library(
     name = "fuse_ops",
     hdrs = ["fuse_ops.h"],
     srcs = ["fuse_ops.cc"],
-    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
+      ":context",
+      ":protocol_events",
+      ":dir_cache_fs",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@libfuse//:libfuse",
+    ],
+)
+
+# Every request but INIT and DESTROY, decoded by SessionLoop, served by
+# DirCacheFS (fuse_dispatch.h).
+cc_library(
+    name = "fuse_dispatch",
+    hdrs = ["fuse_dispatch.h"],
+    srcs = ["fuse_dispatch.cc"],
+    deps = [
+      ":context",
       ":interrupts",
       ":protocol_events",
       ":dcfs_ioctl",
       ":dir_cache_fs",
       ":fuse_request",
       ":fuse_wire",
-      ":escape",
       ":metadata_cache",
-      "@absl//absl/strings",
+      ":ret_check",
+      ":status",
+      "@absl//absl/functional:overload",
       "@absl//absl/log",
       "@absl//absl/status",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -1830,6 +1838,8 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=poll",
     ],
     deps = [
+      ":fuse_request",
+      ":fuse_wire",
       ":session_loop",
       ":status",
       ":syscalls",
@@ -2085,6 +2095,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":clone_source",
     ":context",
     ":dir_cache_fs",
+    ":fuse_dispatch",
     ":fuse_ops",
     ":fuse_wire",
     ":fusectl",
@@ -3049,13 +3060,20 @@ cc_library(
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [
+      ":backing",
+      ":fuse_request",
+      ":fuse_wire",
       ":interrupts",
       ":kernel_cache",
+      ":ret_check",
       ":status",
       ":syscalls",
       "@absl//absl/cleanup",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/container:flat_hash_set",
       "@absl//absl/container:inlined_vector",
       "@absl//absl/functional:any_invocable",
+      "@absl//absl/functional:overload",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

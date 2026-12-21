@@ -171,6 +171,44 @@ TEST(FuseWireDecodeTest, TheHeaderIsDecoded) {
   EXPECT_TRUE(std::holds_alternative<ReadlinkRequest>(decoded->body));
 }
 
+// The header of a message whose body is refused still names the request,
+// so that the refusal can answer it.
+TEST(FuseWireDecodeTest, TheHeaderOfARefusedBodyIsDecoded) {
+  std::string message = Message(FUSE_LOOKUP, "abc");
+  ExpectRefused(message);
+  absl::StatusOr<RequestHeader> header =
+      DecodeRequestHeader(std::span(message.data(), message.size()));
+  ASSERT_THAT(header, IsOk());
+  EXPECT_EQ(header->opcode, FUSE_LOOKUP);
+  EXPECT_EQ(header->unique, kUnique);
+  EXPECT_EQ(header->nodeid, kNode);
+  EXPECT_EQ(header->uid, kUid);
+  EXPECT_EQ(header->gid, kGid);
+  EXPECT_EQ(header->pid, kPid);
+  // But not of a message whose header is refused.
+  std::string short_message = message.substr(0, sizeof(fuse_in_header) - 1);
+  EXPECT_EQ(StatusToErrno(DecodeRequestHeader(std::span(short_message.data(),
+                                                        short_message.size()))
+                              .status()),
+            EIO);
+  std::string longer = message + "x";
+  EXPECT_EQ(
+      StatusToErrno(DecodeRequestHeader(std::span(longer.data(), longer.size()))
+                        .status()),
+      EIO);
+}
+
+TEST(FuseWireDecodeTest, OnlyForgetsAndInterruptsAwaitNoReply) {
+  for (uint32_t opcode : {uint32_t{FUSE_FORGET}, uint32_t{FUSE_BATCH_FORGET},
+                          uint32_t{FUSE_INTERRUPT}}) {
+    EXPECT_FALSE(AwaitsReply(opcode)) << opcode;
+  }
+  for (uint32_t opcode : {uint32_t{FUSE_LOOKUP}, uint32_t{FUSE_INIT},
+                          uint32_t{FUSE_DESTROY}, uint32_t{FUSE_GETLK}}) {
+    EXPECT_TRUE(AwaitsReply(opcode)) << opcode;
+  }
+}
+
 TEST(FuseWireDecodeTest, AMessageShorterThanItsHeaderIsRefused) {
   std::string message = Message(FUSE_READLINK, "");
   ExpectRefused(message.substr(0, sizeof(fuse_in_header) - 1));
@@ -473,6 +511,18 @@ TEST(FuseWireDecodeTest, AValidBitNoChangeNamesIsAnUnnamedChange) {
     SCOPED_TRACE(bits);
     std::string message = Message(FUSE_SETATTR, Raw(SomeSetattr(bits)));
     EXPECT_FALSE(DecodeAs<SetattrRequest>(message).changes.unnamed_bits);
+  }
+}
+
+TEST(FuseWireDecodeTest, NamedValidBitsAreTheKernelsBitsOfTheChanges) {
+  uint32_t named = FATTR_MODE | FATTR_UID | FATTR_GID | FATTR_SIZE |
+                   FATTR_ATIME | FATTR_MTIME | FATTR_ATIME_NOW |
+                   FATTR_MTIME_NOW | FATTR_CTIME | FATTR_KILL_SUIDGID;
+  for (uint32_t bits :
+       {named, uint32_t{FATTR_MODE | FATTR_SIZE}, uint32_t{FATTR_UID}}) {
+    std::string message =
+        Message(FUSE_SETATTR, Raw(SomeSetattr(bits | FATTR_FH | kLaterBit)));
+    EXPECT_EQ(NamedValidBits(DecodeAs<SetattrRequest>(message).changes), bits);
   }
 }
 

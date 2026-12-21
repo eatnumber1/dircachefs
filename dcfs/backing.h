@@ -2,6 +2,8 @@
 #ifndef DCFS_BACKING_H_
 #define DCFS_BACKING_H_
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -348,6 +350,11 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
 // kernel's errno (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
 absl::StatusOr<int> RegisterPassthroughBackingFile(
     const FileDescriptor &device, const FileDescriptor &backing);
+// Writes one message to `device`, the FUSE device: `parts` in order by one
+// writev(2), whole or not at all (fs/fuse/dev.c:fuse_dev_do_write, Linux
+// v7.3-rc7); OK, or the kernel's errno, its answer to the message.
+absl::Status WriteFuseDevice(const FileDescriptor &device,
+                             std::span<const struct iovec> parts);
 // Undoes a registration on `device` by its backing id
 // (FUSE_DEV_IOC_BACKING_CLOSE): OK, or the kernel's errno
 // (fs/fuse/backing.c:fuse_backing_close, Linux v7.3-rc7).

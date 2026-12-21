@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +52,8 @@
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -111,6 +114,9 @@ struct Script {
   // Whether the first draining statfs sends the process SIGTERM once its
   // drain has read a request ahead.
   bool term_after_drain = false;
+  // The unique a draining statfs begins its interruption points under (0:
+  // its own).
+  uint64_t point_unique = 0;
 };
 
 ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
@@ -184,29 +190,59 @@ void FakeInit(void *userdata, struct fuse_conn_info *conn) {
   }
 }
 
-// An op at whose interruption point the loop drains the device, as
-// DirCacheFS's ops do through Context::interrupts, the first
-// Script::draining_statfs times; it records the unique it ran under.
-void FakeStatfs(fuse_req_t req, fuse_ino_t) {
-  auto *script = static_cast<Script *>(fuse_req_userdata(req));
-  script->uniques.push_back(script->slot);
-  if (script->draining_statfs > 0) {
-    --script->draining_statfs;
-    int points = std::exchange(script->points_in_first_statfs, 1);
-    script->loop->Begin(req);
-    for (int i = 0; i < points; ++i) {
-      script->interrupted.push_back(script->loop->Interrupted());
+// The fake device's side of what SessionLoop writes itself (replies,
+// notifications), as FakeWritev records libfuse's.
+class ScriptSink final : public ReplySink {
+ public:
+  explicit ScriptSink(Script &script) : script_(script) {}
+  absl::Status Write(std::span<const struct iovec> parts) override {
+    // FakeWritev reads the parts only; it takes them as writev(2)'s
+    // callback does.
+    std::vector<struct iovec> copy(parts.begin(), parts.end());
+    if (FakeWritev(0, copy.data(), static_cast<int>(copy.size()), &script_) <
+        0) {
+      return ErrnoToStatus(errno, "fake device write");
     }
-    script->loop->End();
-    if (std::exchange(script->term_after_drain, false)) {
-      EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
+    return absl::OkStatus();
+  }
+
+ private:
+  Script &script_;
+};
+
+// The handler of the requests SessionLoop hands on: a STATFS at whose
+// interruption point the loop drains the device, as DirCacheFS's ops do
+// through Context::interrupts, the first Script::draining_statfs times; it
+// records the unique it ran under, and answers ENOENT. The test sends no
+// other request it hands on.
+class FakeStatfs final : public RequestHandler {
+ public:
+  explicit FakeStatfs(Script &script) : script_(script) {}
+  void Serve(const DecodedRequest &request, ReplySink &sink) override {
+    FuseRequest fr(sink, request);
+    script_.uniques.push_back(script_.slot);
+    if (script_.draining_statfs > 0) {
+      --script_.draining_statfs;
+      int points = std::exchange(script_.points_in_first_statfs, 1);
+      script_.loop->Begin(script_.point_unique != 0 ? script_.point_unique
+                                                    : request.header.unique);
+      for (int i = 0; i < points; ++i) {
+        script_.interrupted.push_back(script_.loop->Interrupted());
+      }
+      script_.loop->End();
+      if (std::exchange(script_.term_after_drain, false)) {
+        EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
+      }
     }
+    if (script_.statfs_drops) {
+      script_.drops.push_back(script_.loop->DropAttributes(FUSE_ROOT_ID));
+    }
+    EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
   }
-  if (script->statfs_drops) {
-    script->drops.push_back(script->loop->DropAttributes(FUSE_ROOT_ID));
-  }
-  fuse_reply_err(req, ENOENT);
-}
+
+ private:
+  Script &script_;
+};
 
 template <typename T>
 void Append(std::string &out, const T &value) {
@@ -266,6 +302,16 @@ std::string RawMessage(uint32_t opcode, uint64_t unique,
 std::string WithLen(std::string message, uint32_t len) {
   std::memcpy(message.data() + offsetof(struct fuse_in_header, len), &len,
               sizeof(len));
+  return message;
+}
+
+// `message` with an extension in its header: total_extlen 1, in 8-byte
+// units (include/uapi/linux/fuse.h: fuse_in_header), with no bytes added,
+// so that only the field makes the decoder refuse it.
+std::string WithAnExtension(std::string message) {
+  constexpr uint16_t kOneUnit = 1;
+  std::memcpy(message.data() + offsetof(struct fuse_in_header, total_extlen),
+              &kOneUnit, sizeof(kOneUnit));
   return message;
 }
 
@@ -462,9 +508,9 @@ struct BeforeRun {
 // Runs a SessionLoop over `script`; returns Run()'s result.
 absl::Status RunLoop(Script &script, bool set_callback = true,
                      BeforeRun before = {}) {
+  // libfuse answers INIT (and DESTROY); the loop hands the rest on.
   struct fuse_lowlevel_ops ops = {};
   ops.init = FakeInit;
-  ops.statfs = FakeStatfs;
   char arg0[] = "session_loop_test";
   char *argv[] = {arg0};
   struct fuse_args args = FUSE_ARGS_INIT(1, argv);
@@ -496,7 +542,9 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
       BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
   absl::Status served;
   {
-    SessionLoop loop(se, script.slot);
+    ScriptSink sink(script);
+    FakeStatfs statfs(script);
+    SessionLoop loop(se, script.slot, sink, statfs);
     script.loop = &loop;
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
@@ -728,6 +776,54 @@ TEST(SessionLoopDrainTest, ADestroyReadAheadLeavesNothingInTheTable) {
                              "WARNING a FUSE_INTERRUPT of no request")));
 }
 
+// An INTERRUPT the loop reads itself, between requests, not in a drain, is
+// handled as one a drain reads: here it names no request, so it is dropped
+// with the WARNING and answered nothing.
+TEST(SessionLoopDrainTest, AnInterruptReadBetweenRequestsIsDroppedTheSameWay) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  // chosen: a unique no request of the script has.
+  constexpr uint64_t kNoRequest = 98;
+  Script script;
+  script.requests = {InitRequest(), InterruptMessage(kNoRequest),
+                     StatfsRequest(kFirst)};
+  script.draining_statfs = 0;
+  WarningLines log;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
+  EXPECT_THAT(log.lines, ElementsAre(::testing::StartsWith(
+                             "WARNING a FUSE_INTERRUPT of no request")));
+}
+
+// A message the drain reads ahead that the decoder refuses is served after
+// the current request as any message the loop reads: answered EIO there.
+TEST(SessionLoopDrainTest, ARefusedMessageReadAheadIsAnsweredEioAfter) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kRefused = kFirst + kUniqueStep;
+  Script script;
+  // A LOOKUP whose name has no NUL.
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     RawMessage(FUSE_LOOKUP, kRefused, "abc")};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.interrupted, ElementsAre(false));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
+                                         absl::StrCat("EIO to ", kRefused)));
+}
+
+// An interruption point of a request the loop has not read (none in the
+// daemon: FuseDispatch begins each under the unique of the request it
+// serves) finds no INTERRUPT of it: not interrupted.
+TEST(SessionLoopDrainTest, APointOfARequestNotReadIsNotInterrupted) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  // chosen: a unique no request of the script has.
+  constexpr uint64_t kNotRead = 98;
+  Script script;
+  script.requests = {InitRequest(), StatfsRequest(kFirst), ""};
+  script.point_unique = kNotRead;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.interrupted, ElementsAre(false));
+}
+
 // A message the decoder refuses cannot come from a correct kernel (here a
 // LOOKUP whose name has no NUL, and a FORGET cut short): it is answered EIO,
 // except a FORGET, which nothing waits for, and its ERROR is logged once
@@ -785,9 +881,9 @@ TEST(SessionLoopRefusalTest, AMessageWithARefusedHeaderIsAnsweredNothing) {
   constexpr int kRuns = 2;
   for (int run = 0; run < kRuns; ++run) {
     Script script;
-    script.requests = {InitRequest(), WithLen(StatfsRequest(kFirst), kLongerLen),
-                       WithLen(StatfsRequest(kSecond), kLongerLen),
-                       StatfsRequest(kServed)};
+    script.requests = {
+        InitRequest(), WithLen(StatfsRequest(kFirst), kLongerLen),
+        WithLen(StatfsRequest(kSecond), kLongerLen), StatfsRequest(kServed)};
     script.draining_statfs = 0;
     EXPECT_THAT(RunLoop(script), IsOk());
     EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kServed));
@@ -798,6 +894,35 @@ TEST(SessionLoopRefusalTest, AMessageWithARefusedHeaderIsAnsweredNothing) {
   for (const std::string &line : log.lines) {
     if (line.starts_with("ERROR ") &&
         absl::StrContains(line, "-byte message")) {
+      ++refused;
+    }
+  }
+  EXPECT_EQ(refused, kRuns) << absl::StrJoin(log.lines, "\n");
+}
+
+// A header with extensions (total_extlen non-zero), which the kernel sends
+// only when dcfs granted one and dcfs grants none, frames a message (its
+// len is the bytes read), so the request it names is answered: EIO, as any
+// body the decoder refuses (Refuse), with the ERROR once per opcode per
+// run, so twice in two runs.
+TEST(SessionLoopRefusalTest, AnExtensionIsAnsweredEioAndLoggedOncePerRun) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  WarningLines log;
+  constexpr int kRuns = 2;
+  for (int run = 0; run < kRuns; ++run) {
+    Script script;
+    script.requests = {InitRequest(), WithAnExtension(StatfsRequest(kFirst)),
+                       WithAnExtension(StatfsRequest(kSecond))};
+    EXPECT_THAT(RunLoop(script), IsOk());
+    EXPECT_THAT(script.uniques, ElementsAre(kInitUnique));
+    EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init",
+                                           absl::StrCat("EIO to ", kFirst),
+                                           absl::StrCat("EIO to ", kSecond)));
+  }
+  int refused = 0;
+  for (const std::string &line : log.lines) {
+    if (line.starts_with("ERROR ") && absl::StrContains(line, "extension")) {
       ++refused;
     }
   }

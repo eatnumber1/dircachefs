@@ -2,8 +2,8 @@
 #ifndef DCFS_FUSE_REQUEST_H_
 #define DCFS_FUSE_REQUEST_H_
 
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
@@ -25,9 +25,40 @@
 #include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
+
+// Where replies and notifications go: /dev/fuse in the daemon
+// (SessionLoop's DeviceReplySink), a capture in tests.
+class ReplySink {
+ public:
+  ReplySink() = default;
+  ReplySink(const ReplySink &) = delete;
+  ReplySink &operator=(const ReplySink &) = delete;
+  ReplySink(ReplySink &&) = delete;
+  ReplySink &operator=(ReplySink &&) = delete;
+  virtual ~ReplySink() = default;
+
+  // Writes one whole message, `parts` in order (a fuse_out_header first),
+  // as one writev(2) of the device: OK, or the write's errno, which is the
+  // kernel's answer (fs/fuse/dev.c:fuse_dev_do_write, Linux v7.3-rc7).
+  virtual absl::Status Write(std::span<const struct iovec> parts) = 0;
+};
+
+// Serves a request SessionLoop decoded and hands on: every one but INIT and
+// DESTROY, which libfuse serves, and INTERRUPT, which SessionLoop keeps.
+// Its reply goes to `sink`. Production: FuseDispatch (fuse_dispatch.h).
+class RequestHandler {
+ public:
+  RequestHandler() = default;
+  RequestHandler(const RequestHandler &) = delete;
+  RequestHandler &operator=(const RequestHandler &) = delete;
+  RequestHandler(RequestHandler &&) = delete;
+  RequestHandler &operator=(RequestHandler &&) = delete;
+  virtual ~RequestHandler() = default;
+
+  virtual void Serve(const DecodedRequest &request, ReplySink &sink) = 0;
+};
 
 // A directory entry to hand to FuseRequest::ReplyDirs.
 struct FuseDirEntry {
@@ -54,27 +85,29 @@ size_t AppendDirEntries(char *buf, size_t bufsize,
 size_t AppendDirEntriesPlus(char *buf, size_t bufsize,
                             std::span<const FuseDirEntryPlus> entries);
 
-// A FuseRequest is a wrapper around fuse_req_t that RAII owns replying to the
-// request: exactly one Reply* method must be called before it is destroyed,
-// and each Reply* method consumes the request -- after any Reply* call the
-// object is spent and calling another Reply* method is a bug (caught by
-// RET_CHECK).
+// A FuseRequest is a decoded request that RAII owns replying to it: exactly
+// one Reply* method must be called before it is destroyed, and each Reply*
+// method consumes the request -- after any Reply* call the object is spent
+// and calling another Reply* method is a bug (caught by RET_CHECK).
 class FuseRequest {
  public:
-  // Transfers responsibility to this FuseRequest for replying.
-  explicit FuseRequest(fuse_req_t req);
+  // Transfers responsibility to this FuseRequest for replying to `request`,
+  // through `sink`; both must outlive it. The caller is the header's uid,
+  // gid and pid, and the umask that MKNOD, MKDIR, CREATE and TMPFILE carry
+  // (0 for any other request, as libfuse 3.18.2's fuse_req_ctx had it).
+  FuseRequest(ReplySink &sink, const DecodedRequest &request);
   ~FuseRequest();
 
-  // Neither copied nor moved: each lives in the libfuse callback that
-  // serves its request (fuse_ops.cc), which is what makes "replied by the
-  // time it is destroyed" checkable.
+  // Neither copied nor moved: each lives in the handler that serves its
+  // request (fuse_dispatch.cc), which is what makes "replied by the time it
+  // is destroyed" checkable.
   FuseRequest(FuseRequest &&) = delete;
   FuseRequest(const FuseRequest &) = delete;
   FuseRequest &operator=(FuseRequest &&) = delete;
   FuseRequest &operator=(const FuseRequest &) = delete;
 
   // The caller's filesystem identity: the uid/gid the kernel sent with the
-  // request (fuse_req_ctx), and the calling thread's supplementary groups
+  // request (its header), and the calling thread's supplementary groups
   // (ProcDir::ReadCredentials through `proc`, the daemon's /proc, from
   // <tid>/task/<tid>/status -- the kernel does not send them). If they cannot
   // be read (the caller already exited) or the request names no thread (a
@@ -138,6 +171,9 @@ class FuseRequest {
 
   absl::Status ReplyOpen(const OpenReply &open);
   absl::Status ReplyCreate(const EntryReply &entry, const OpenReply &open);
+  // WRITE's reply, or a copy's: COPY_FILE_RANGE's 32-bit count or
+  // COPY_FILE_RANGE_64's, as the request this answers is
+  // (CopyFileRangeRequest::width).
   absl::Status ReplyWrite(size_t count);
   // An lseek's resulting offset.
   absl::Status ReplyLseek(off_t offset);
@@ -165,7 +201,7 @@ class FuseRequest {
   // reply, or none yet: see replied()).
   int errno_sent() const { return errno_sent_; }
   // Whether a Reply* method has been called.
-  bool replied() const { return !req_.has_value(); }
+  bool replied() const { return replied_; }
 
   // A true failure response, e.g. db connection lost. We failed to do what
   // the user asked for.
@@ -179,7 +215,7 @@ class FuseRequest {
   // in either, so a second reply (a bug) is refused and logged here.
   void ReplyNone();
 
-  // Implementation detail -- helper for the trampolines in fuse_ops.cc: every
+  // Implementation detail -- helper for the handlers in fuse_dispatch.cc: every
   // DirCacheFS::Xxx op method is expected to reply on its own (directly, or
   // via a stub's ReplyErrno) whenever it returns absl::OkStatus(); this is
   // the uniform trampoline glue that replies with the failure if (and only
@@ -193,10 +229,15 @@ class FuseRequest {
       const ProcDir &proc,
       std::optional<std::pair<uid_t, gid_t>> over_owner_group) const;
 
-  // Sends `body`, a reply's body as fuse_wire encodes it, framed and written
-  // by libfuse (fuse_reply_buf), and spends the request. `what` names the
-  // reply in the status of a failed send.
+  // Sends `body`, a reply's body as fuse_wire encodes it, after its header
+  // (EncodeReplyHeader), and spends the request. `what` names the reply in
+  // the status of a failed send.
   absl::Status SendBody(std::span<const char> body, std::string_view what);
+  // Sends the error reply of `error` and spends the request.
+  absl::Status SendError(ReplyError error);
+  // Writes `parts` to the sink and spends the request: the write's outcome
+  // (ReplyOutcomeToStatus), `what` naming the reply.
+  absl::Status Send(std::span<const struct iovec> parts, std::string_view what);
 
   // What `proc` says of `pid`, the thread that sent the request
   // (ProcDir::ReadCredentials), read at the first call and kept: Caller and
@@ -210,7 +251,14 @@ class FuseRequest {
   absl::StatusOr<Credentials> CallerShowing(const ProcDir &proc,
                                             bool root_too) const;
 
-  std::optional<fuse_req_t> req_;
+  ReplySink &sink_;
+  RequestHeader header_;
+  // The umask the request carries (MKNOD, MKDIR, CREATE, TMPFILE), else 0.
+  uint32_t umask_ = 0;
+  // A copy's reply width (CopyFileRangeRequest::width); none for any other
+  // request.
+  std::optional<CopyWidth> copy_width_;
+  bool replied_ = false;
   int errno_sent_ = 0;
   mutable std::optional<absl::StatusOr<ProcCredentials>>
       caller_proc_credentials_;
