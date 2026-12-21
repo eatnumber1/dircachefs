@@ -3012,6 +3012,7 @@ TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsIsUndone) {
   EXPECT_NE(open.error, 0);
   EXPECT_FALSE(fs_->HasOpenFiles(f));
   EXPECT_FALSE(ctx_.open_for_write->contains(f));
+  EXPECT_FALSE(ctx_.open_files->contains(f)) << "the hold it took is gone";
 }
 
 TEST_F(DirCacheFSTest, WritableCreateWhosePhase1FailsIsUndone) {
@@ -17108,6 +17109,36 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   EXPECT_THAT(Passthrough().closed, ElementsAre(registered));
   EXPECT_FALSE(fs_->HasOpenFiles(f));
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
+}
+
+// A writable OPEN whose phase 1 fails (WritableOpenWhosePhase1FailsIsUndone)
+// gives back its hold with no read of its held_inodes row
+// (GiveBackFailedOpen's HoldRow::kNotWritten: a writable open writes none,
+// and its phase 1 rolled back). Here the table is away from the cold open
+// on, so phase 1 fails, and a read of the row would fail too and keep the
+// hold, with no open, as a failed last release's record does.
+TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsReadsNoHeldRow) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  // The table's absence fails the request end's checks too: recorded.
+  checker_->RecordViolations(true);
+  OpenByHandleHook() = [&] {
+    ASSERT_THAT(db_.Exec("ALTER TABLE held_inodes RENAME TO held_aside"),
+                IsOk());
+  };
+  {
+    WarningCapture capture;
+    EXPECT_NE(Open(f, O_RDWR).first.error, 0);
+    EXPECT_THAT(capture.lines,
+                Not(Contains(HasSubstr("could not end the hold of inode"))));
+  }
+  ASSERT_THAT(db_.Exec("ALTER TABLE held_aside RENAME TO held_inodes"), IsOk());
+  EXPECT_FALSE(ctx_.open_files->contains(f)) << "the hold it took is gone";
+  auto [again, again_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(Release(f, again_fh).error, 0);
+  EXPECT_FALSE(ctx_.open_files->contains(f));
 }
 
 // The lines DirCacheFS logs about passthrough while it lives, at any severity.
