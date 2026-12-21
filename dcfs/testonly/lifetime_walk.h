@@ -32,10 +32,12 @@
 // every descriptor given to the table comes back exactly once, in an effect,
 // at the step where the table stops keeping it (after each request the
 // descriptors it holds are one per held written_ entry and one per removed
-// record), and none is closed inside the table, except by the table's own
-// end at a crash; and the walk is deterministic (ordered containers only,
-// and the table's own iteration is over ordered maps), which
-// lifetime_walk_test checks by walking twice.
+// record), and in the role it was given for (a hold comes back as a closed
+// or reconciled hold, a record's as its DropRecord, a Retired's either kept
+// by KeepRecord or closed in its own step), and none is closed inside the
+// table, except by the table's own end at a crash; and the walk is
+// deterministic (ordered containers only, and the table's own iteration is
+// over ordered maps), which lifetime_walk_test checks by walking twice.
 //
 // What it does not prove: the bounds (two lookups, two opens, one nodeid,
 // a cap of 0 or 1); several nodeids at once (the cap they share, a batch of

@@ -63,6 +63,7 @@ class FakeFd {
 
   // The token, which this FakeFd no longer holds.
   int64_t Release() && { return std::exchange(token_, -1); }
+  int64_t token() const { return token_; }
 
  private:
   // A token destroyed while still held: closed where it was dropped.
@@ -242,6 +243,19 @@ std::string_view EffectName(const Table::Effect &effect) {
   return kNames[effect.index()];
 }
 
+// Which token the table holds in each role, as the walk gave them (one
+// nodeid, so at most one of each): `held`, the written entry's hold (the
+// fd of a HoldResult); `record`, the removed record's (the Retired.held a
+// KeepRecord kept); `retired`, the Retired.held of the request being made,
+// until the table keeps it (KeepRecord) or hands it back (CloseFd). Each
+// token that comes back must be the one its role holds: the count alone
+// would pass a table that kept one token in another's place.
+struct Roles {
+  std::optional<int64_t> held;
+  std::optional<int64_t> record;
+  std::optional<int64_t> retired;
+};
+
 // One nodeid, its table and the fake around it, as a request leaves them;
 // with `out`, the lines it writes and the counts.
 struct Live {
@@ -253,6 +267,7 @@ struct Live {
 
   // First: the table's descriptors end in it, the table's end included.
   Ledger ledger;
+  Roles roles;
   std::unique_ptr<Table> table;
   Env env;
   Ino id;
@@ -301,6 +316,52 @@ void Note(Live &live, LifetimeStep step, uint64_t arg, Lifetime kept,
 
 absl::Status Run(Live &live, Table::Input input);
 
+std::string RoleText(const std::optional<int64_t> &role) {
+  return role.has_value() ? absl::StrCat("descriptor ", *role) : "none";
+}
+
+// `fd` back from the table as `what`: it must be the token `role` holds.
+absl::Status ReturnAs(Live &live, FakeFd fd, std::optional<int64_t> &role,
+                      std::string_view what) {
+  if (role != fd.token()) {
+    return InternalErrorBuilder()
+           << "descriptor " << fd.token() << " came back as " << what
+           << ", which is " << RoleText(role);
+  }
+  role.reset();
+  return live.ledger.Return(std::move(fd));
+}
+
+// A descriptor the walk gives the table in a Retired.
+FakeFd GiveRetired(Live &live) {
+  FakeFd fd = live.ledger.Open();
+  live.roles.retired = fd.token();
+  return fd;
+}
+
+// CloseFd: a written entry's hold (Retired, TmpfileUndone), or the
+// Retired.held the table did not keep.
+absl::Status CloseFd(Live &live, Table::CloseFd &e) {
+  bool hold = live.roles.held == e.fd.token();
+  return ReturnAs(live, std::move(e.fd),
+                  hold ? live.roles.held : live.roles.retired,
+                  hold ? "the written entry's hold, closed"
+                       : "the retired descriptor, closed");
+}
+
+// KeepRecord: the record keeps this request's Retired.held, in place of
+// none (a record it replaced was dropped first).
+absl::Status KeepRecord(Live &live) {
+  if (!live.roles.retired.has_value() || live.roles.record.has_value()) {
+    return InternalErrorBuilder()
+           << "a record kept with the retired descriptor "
+           << RoleText(live.roles.retired) << " while the record holds "
+           << RoleText(live.roles.record);
+  }
+  live.roles.record = std::exchange(live.roles.retired, std::nullopt);
+  return absl::OkStatus();
+}
+
 // A removed record goes: a named one's row back first (RecordNamedRow).
 absl::Status DropRecord(Live &live, Table::DropRecord &e) {
   if (e.give_row_back) {
@@ -308,7 +369,8 @@ absl::Status DropRecord(Live &live, Table::DropRecord &e) {
     live.env.nl0 = false;
     if (live.out != nullptr) ++live.out->named_rows_given_back;
   }
-  return live.ledger.Return(std::move(e.fd));
+  return ReturnAs(live, std::move(e.fd), live.roles.record,
+                  "the removed record's");
 }
 
 // OpenHold answered as the request says: a new descriptor, or none.
@@ -316,7 +378,13 @@ absl::Status AnswerHold(Live &live, const Table::OpenHold &e) {
   live.hold_asked = true;
   std::optional<FakeFd> fd;
   if (live.hold_ok) {
+    if (live.roles.held.has_value()) {
+      return InternalErrorBuilder()
+             << "a hold asked for while the written "
+             << "entry holds " << RoleText(live.roles.held);
+    }
     fd = live.ledger.Open();
+    live.roles.held = fd->token();
   } else if (live.out != nullptr) {
     ++live.out->holds_failed;
   }
@@ -326,7 +394,8 @@ absl::Status AnswerHold(Live &live, const Table::OpenHold &e) {
 absl::Status ReturnReconciled(Live &live, Table::Reconcile &e) {
   for (Table::Reconciled &file : e.files) {
     if (file.held.has_value()) {
-      RETURN_IF_ERROR(live.ledger.Return(*std::move(file.held)));
+      RETURN_IF_ERROR(ReturnAs(live, *std::move(file.held), live.roles.held,
+                               "the written entry's hold, reconciled"));
     }
   }
   return absl::OkStatus();
@@ -342,10 +411,8 @@ absl::Status Execute(Live &live, Table::Effect &effect) {
   if (live.out != nullptr) ++live.out->effects[std::string(EffectName(effect))];
   return std::visit(
       absl::Overload{
-          [&](Table::CloseFd &e) {
-            return live.ledger.Return(std::move(e.fd));
-          },
-          [&](Table::KeepRecord &) { return absl::OkStatus(); },
+          [&](Table::CloseFd &e) { return CloseFd(live, e); },
+          [&](Table::KeepRecord &) { return KeepRecord(live); },
           [&](Table::DropRecord &e) { return DropRecord(live, e); },
           [&](Table::OpenHold &e) { return AnswerHold(live, e); },
           [&](Table::HoldCapReached &) {
@@ -456,6 +523,17 @@ absl::Status CheckDescriptors(const Live &live, size_t destroyed_before,
     return InternalErrorBuilder() << "a descriptor was closed inside the "
                                   << "table during " << ActionName(action);
   }
+  // And they are the tokens of those roles: the retired one kept or back.
+  bool holds = kept.written == Lifetime::Written::kHeld;
+  if (live.roles.held.has_value() != holds ||
+      live.roles.record.has_value() != kept.removed ||
+      live.roles.retired.has_value()) {
+    return InternalErrorBuilder()
+           << "after " << ActionName(action) << " the table holds a hold "
+           << "of " << RoleText(live.roles.held) << ", a record of "
+           << RoleText(live.roles.record) << " and a retired "
+           << RoleText(live.roles.retired) << " for " << KeptJson(kept);
+  }
   return absl::OkStatus();
 }
 
@@ -473,6 +551,7 @@ void Start(Live &live) {
 // starts with an empty table.
 void NewProcess(Live &live) {
   live.table = std::make_unique<Table>(live.cap);
+  live.roles = Roles{};
   live.env.k = 0;
   live.env.op = 0;
   live.env.wo = 0;
@@ -578,7 +657,7 @@ absl::Status LastRelease(Live &live) {
   env.nl0 = false;
   return Run(live,
              Table::Retired{
-                 .id = live.id, .held = live.ledger.Open(), .row = WalkRow{}});
+                 .id = live.id, .held = GiveRetired(live), .row = WalkRow{}});
 }
 
 absl::Status MakeRelease(Live &live, bool w) {
@@ -610,7 +689,7 @@ absl::Status MakeRemoved(Live &live, bool name_left) {
     env.row = false;
     env.nl0 = false;
     std::optional<FakeFd> fd;
-    if (held) fd = live.ledger.Open();
+    if (held) fd = GiveRetired(live);
     RETURN_IF_ERROR(
         Run(live, Table::Retired{
                       .id = live.id, .held = std::move(fd), .row = WalkRow{}}));
