@@ -315,10 +315,11 @@ constexpr uint64_t kUniqueStep = 2;
 // The unique of InitRequest().
 constexpr uint64_t kInitUnique = kUniqueStep;
 
-std::string InitRequest(uint64_t unique = kInitUnique) {
+std::string InitRequest(uint64_t unique = kInitUnique,
+                        uint32_t major = FUSE_KERNEL_VERSION) {
   struct fuse_in_header hdr = {};
   struct fuse_init_in in = {};
-  in.major = FUSE_KERNEL_VERSION;
+  in.major = major;
   in.minor = FUSE_KERNEL_MINOR_VERSION;
   hdr.opcode = FUSE_INIT;
   hdr.unique = unique;
@@ -683,6 +684,27 @@ TEST(SessionLoopOnInitTest, NeverRunsForAnInitTheDecoderRefuses) {
               absl_testing::IsOkAndHolds(EPROTO));
   EXPECT_THAT(script.events, ElementsAre(absl::StrCat("EIO to ", kInitUnique)));
   EXPECT_EQ(script.requests.size(), 1);
+}
+
+// An INIT of a major other than 7, the only one there is
+// (include/uapi/linux/fuse.h: FUSE_KERNEL_VERSION, Linux v7.3-rc7), is
+// refused: the loop ends with EPROTO before it reads on, mount.dcfs's
+// wrapper is never told that dcfs is serving, and the session's end runs
+// no Destroy: no INIT was answered. libfuse answered a higher major OK
+// with its own version, for a second INIT (lib/fuse_lowlevel.c:_do_init,
+// libfuse 3.18.2), and refused a lower one without ending the session.
+TEST(SessionLoopOnInitTest, AnInitOfAnotherMajorLeavesNoInitAnswered) {
+  for (uint32_t major : {FUSE_KERNEL_VERSION - 1, FUSE_KERNEL_VERSION + 1}) {
+    SCOPED_TRACE(major);
+    Script script;
+    script.requests = {InitRequest(kInitUnique, major),
+                       RawMessage(FUSE_DESTROY, kInitUnique + kUniqueStep, "")};
+    script.finishes_after_run = 1;
+    EXPECT_THAT(GetErrnoFromStatus(RunLoop(script)), IsOkAndHolds(EPROTO));
+    EXPECT_THAT(script.events, ::testing::Not(::testing::Contains("on_init")));
+    EXPECT_THAT(script.events, ::testing::Not(::testing::Contains("destroy")));
+    EXPECT_EQ(script.requests.size(), 1);
+  }
 }
 
 TEST(SessionLoopOnInitTest, RunsAtMostOnce) {

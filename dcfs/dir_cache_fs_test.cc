@@ -118,6 +118,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -138,6 +139,7 @@
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_ops.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
@@ -18904,6 +18906,114 @@ TEST_F(DirCacheFSTest, InitOfferingEveryFlagIsStillRefused) {
     EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
   fuse_session_destroy(se);
+}
+
+// The body of an INIT of protocol `major`.`minor` offering what
+// DirCacheFS::Init requires.
+std::string InitBody(uint32_t major, uint32_t minor) {
+  struct fuse_init_in in = {};
+  in.major = major;
+  in.minor = minor;
+  in.flags = FUSE_POSIX_ACL | FUSE_DONT_MASK | FUSE_HANDLE_KILLPRIV_V2;
+  std::string body;
+  AppendBytes(body, in);
+  return body;
+}
+
+// The oldest kernel dcfs serves is Linux 6.12, protocol 7.41
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 3): the
+// decoder assumes its layout, so an older kernel's INIT is refused with
+// EPROTO and an ERROR naming the minimum, not served.
+TEST_F(DirCacheFSTest, AnInitBelowMinor41IsRefusedWithEproto) {
+  Start();
+  MountFds mounts;
+  Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+  DirCacheFS other(ctx, options_);
+  struct fuse_session *se = NewSession(&other, {});
+  ASSERT_NE(se, nullptr);
+  WarningCapture capture;
+  // chosen: Linux 6.11's minor, the newest refused.
+  constexpr uint32_t kMinor611 = 40;
+  EXPECT_EQ(SendOn(se, FUSE_INIT, 0, InitBody(FUSE_KERNEL_VERSION, kMinor611))
+                .error,
+            -EPROTO);
+  EndSession(se);
+  EXPECT_THAT(capture.lines,
+              Contains(AllOf(HasSubstr("7.40"), HasSubstr("Linux 6.12"))))
+      << absl::StrJoin(capture.lines, "\n");
+}
+
+// Protocol 7 is the only major there is (include/uapi/linux/fuse.h,
+// FUSE_KERNEL_VERSION, Linux v7.3-rc7): an INIT of any other is refused
+// with EPROTO. libfuse answered a higher one with its own version, for a
+// kernel that would then send a second INIT (lib/fuse_lowlevel.c:_do_init,
+// libfuse 3.18.2); no kernel dcfs serves does. The session still awaits an
+// INIT: a DESTROY is answered EIO, and neither it nor the session's end
+// runs Destroy.
+TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
+  Start();
+  for (uint32_t major : {FUSE_KERNEL_VERSION - 1, FUSE_KERNEL_VERSION + 1}) {
+    SCOPED_TRACE(major);
+    MountFds mounts;
+    DestroyCounter counter;
+    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    ctx.events = &counter;
+    DirCacheFS other(ctx, options_);
+    struct fuse_session *se = NewSession(&other, {});
+    ASSERT_NE(se, nullptr);
+    EXPECT_EQ(
+        SendOn(se, FUSE_INIT, 0, InitBody(major, FUSE_KERNEL_MINOR_VERSION))
+            .error,
+        -EPROTO);
+    EXPECT_EQ(SendOn(se, FUSE_DESTROY, 0, "").error, -EIO);
+    EndSession(se);
+    EXPECT_EQ(counter.destroying, 0);
+  }
+}
+
+// The INIT reply to each tested kernel's recorded offer is dcfs's
+// encoding of its choice (fuse_init_policy.h), byte for byte, for the stack
+// depth DirCacheFS declares, with dcfs's protocol minor
+// (kFuseProtocolMinor).
+TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
+  Start();
+  for (const InitCase &c : InitCases()) {
+    SCOPED_TRACE(c.name);
+    MountFds mounts;
+    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    DirCacheFS::Options options = options_;
+    options.backing_stack_depth = {
+        .at_least = static_cast<int>(c.max_backing_stack_depth),
+        .exact = true};
+    DirCacheFS other(ctx, options);
+    struct fuse_session *se = NewSession(&other, {});
+    ASSERT_NE(se, nullptr);
+    InitOffer offer = {.major = kFuseProtocolMajor,
+                       .minor = c.minor,
+                       .max_readahead = c.max_readahead,
+                       .flags = c.flags};
+    ASSERT_OK_AND_ASSIGN(InitChoice choice,
+                         ChooseInit(offer, c.max_backing_stack_depth,
+                                    syscalls::page_size()));
+    WireBytes<kFuseInitOutSize> expected =
+        EncodeInit(choice.grants, choice.limits);
+    struct fuse_init_in in = {};
+    in.major = kFuseProtocolMajor;
+    in.minor = c.minor;
+    in.max_readahead = c.max_readahead;
+    in.flags = static_cast<uint32_t>(c.flags);
+    // flags2 is the upper half of the 64-bit flags.
+    constexpr int kFlags2Shift = 32;
+    in.flags2 = static_cast<uint32_t>(c.flags >> kFlags2Shift);
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = SendOn(se, FUSE_INIT, 0, body);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(absl::BytesToHexString(reply.payload),
+              absl::BytesToHexString(
+                  std::string_view(expected.data(), expected.size())));
+    EndSession(se);
+  }
 }
 
 // FORGET and BATCH_FORGET reply with fuse_reply_none, once: nothing is

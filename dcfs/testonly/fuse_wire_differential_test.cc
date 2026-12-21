@@ -183,7 +183,7 @@ absl::StatusOr<LifecycleOutcome> SessionLoopLifecycle(
   return outcome;
 }
 
-// Every sequence of INIT, DESTROY and another request of `longest` messages
+// Every sequence of the LifecycleMessage kinds of `longest` messages
 // or fewer, shortest first and in a fixed order: no sampling.
 std::vector<std::vector<LifecycleMessage>> EverySequence(size_t longest) {
   std::vector<std::vector<LifecycleMessage>> all = {{}};
@@ -192,8 +192,8 @@ std::vector<std::vector<LifecycleMessage>> EverySequence(size_t longest) {
     size_t end = all.size();
     for (size_t i = begin; i < end; ++i) {
       for (LifecycleMessage next :
-           {LifecycleMessage::kInit, LifecycleMessage::kDestroy,
-            LifecycleMessage::kOther}) {
+           {LifecycleMessage::kInit, LifecycleMessage::kRefusedInit,
+            LifecycleMessage::kDestroy, LifecycleMessage::kOther}) {
         std::vector<LifecycleMessage> longer = all[i];
         longer.push_back(next);
         all.push_back(std::move(longer));
@@ -206,6 +206,7 @@ std::vector<std::vector<LifecycleMessage>> EverySequence(size_t longest) {
 
 std::string_view NameOf(LifecycleMessage message) {
   if (message == LifecycleMessage::kInit) return "INIT";
+  if (message == LifecycleMessage::kRefusedInit) return "INIT(major 6)";
   if (message == LifecycleMessage::kDestroy) return "DESTROY";
   return "OTHER";
 }
@@ -222,7 +223,8 @@ std::string Spell(std::span<const LifecycleMessage> sequence) {
 // 2026-12-19.md, section 2.6, item 6): libfuse runs it again on a DESTROY
 // after an INIT that followed a DESTROY. No kernel sends that INIT: one
 // per connection (fs/fuse/inode.c:fuse_send_init), whose DESTROY is its
-// last message (fuse_conn_destroy aborts it next; Linux v7.3-rc7).
+// last message (fuse_conn_destroy aborts it next; Linux v7.3-rc7). An INIT
+// of major 6 is refused by both and changes nothing.
 TEST(FuseWireDifferentialTest, InitDestroyAndTheEndAreLibfuses) {
   // chosen: four messages reach every state either side keeps (an INIT
   // answered or not, Destroy run or not) and send every message in each.

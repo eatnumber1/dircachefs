@@ -929,7 +929,9 @@ absl::StatusOr<std::string> LifecycleRequest(LifecycleMessage message,
   if (inits.empty()) return InternalErrorBuilder() << "no INIT case";
   const InitCase &newest = inits.back();
   fuse_init_in in = {};
-  in.major = FUSE_KERNEL_VERSION;
+  in.major = message == LifecycleMessage::kRefusedInit
+                 ? FUSE_KERNEL_VERSION - 1
+                 : FUSE_KERNEL_VERSION;
   in.minor = newest.minor;
   in.max_readahead = newest.max_readahead;
   in.flags = static_cast<uint32_t>(newest.flags);

@@ -315,12 +315,13 @@ absl::StatusOr<FileDescriptor> Open(std::string_view path, int flags,
   return BackingOpenat(DirFd::Cwd(), path, flags, mode);
 }
 
-// Drives every operation of the daemon's fuse_lowlevel_ops (MakeFuseOps,
-// dcfs/fuse_ops.cc) through the mount, so that a path use in any of them
-// is seen. Not driven: access, which the kernel never sends under
-// default_permissions (which dcfs requires); init and destroy are the
-// mount and the unmount; readdir and readdirplus are the kernel's choice
-// for each listing (the large directory takes several of either).
+// Drives every request the daemon serves (FuseDispatch, dcfs/fuse_dispatch.h)
+// through the mount, so that a path use in any of them is seen. Not
+// driven: access, which the kernel never sends under default_permissions
+// (which dcfs requires); INIT is the mount, and the session's end
+// (DirCacheFS::Destroy) the daemon's exit; readdir and readdirplus are the
+// kernel's choice for each listing (the large directory takes several of
+// either).
 absl::Status Workload() {
   // Lookups and reads of what was there before the mount, then a directory
   // listing of everything.

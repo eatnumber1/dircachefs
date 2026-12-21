@@ -39,9 +39,11 @@ absl::StatusOr<std::vector<DecodeCase>> LibfuseDecodings();
 // fuse_session_destroy): what SessionLoop must match.
 
 // One message of a session's life: an INIT (the newest recorded kernel's
-// offer), a DESTROY, or another request (a GETATTR of the root, which the
-// filesystem answers ENOENT).
-enum class LifecycleMessage { kInit, kDestroy, kOther };
+// offer), the same INIT of major 6, which both refuse with EPROTO and
+// which leaves the session as it was (lib/fuse_lowlevel.c:_do_init), a
+// DESTROY, or another request (a GETATTR of the root, which the filesystem
+// answers ENOENT).
+enum class LifecycleMessage { kInit, kRefusedInit, kDestroy, kOther };
 
 // The kernel's uniques step by two (fs/fuse/fuse_dev_i.h: FUSE_REQ_ID_STEP,
 // Linux v7.3-rc7): the lifecycle's messages are of uniques 2, 4, 6...
