@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The wrappers the flight recorder needs (uname, pthread_sigmask, signalfd and
-// pidfd_send_signal) of dcfs/syscalls.h, which dcfs/syscalls_test.cc has the
-// others of.
+// pidfd_send_signal) and the daemon's signal handlers need (sigaction) of
+// dcfs/syscalls.h, which dcfs/syscalls_test.cc has the others of.
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
@@ -153,6 +153,35 @@ TEST(SyscallsWrapperTest, SignalfdReadTakesOnePendingSignal) {
   EXPECT_EQ(StatusToErrno(syscalls::signalfd_read(write_only).status()), EBADF);
   ASSERT_OK_AND_ASSIGN(FileDescriptor counter, syscalls::eventfd(1));
   EXPECT_FALSE(syscalls::signalfd_read(counter).ok());
+}
+
+void DoNothing(int) {}
+
+// sigaction sets the handler, with no flags (no SA_RESTART) and nothing more
+// blocked while it runs, and sigaction_handler reports it; a signal number
+// the kernel does not know is EINVAL for both.
+TEST(SyscallsWrapperTest, SigactionSetsTheHandlerWithoutFlags) {
+  absl::Cleanup restore = [] {
+    EXPECT_THAT(syscalls::sigaction(SIGUSR1, SIG_DFL), IsOk());
+  };
+  EXPECT_THAT(syscalls::sigaction_handler(SIGUSR1), IsOkAndHolds(SIG_DFL));
+  ASSERT_THAT(syscalls::sigaction(SIGUSR1, DoNothing), IsOk());
+  EXPECT_THAT(syscalls::sigaction_handler(SIGUSR1), IsOkAndHolds(DoNothing));
+  struct sigaction now = {};
+  ASSERT_EQ(::sigaction(SIGUSR1, nullptr, &now), 0);
+  // glibc adds SA_RESTORER, its signal trampoline (sigaction(2)), which no
+  // header of the C library names; none of the flags a caller chooses.
+  EXPECT_EQ(
+      now.sa_flags & (SA_RESTART | SA_SIGINFO | SA_NODEFER | SA_RESETHAND |
+                      SA_ONSTACK | SA_NOCLDSTOP | SA_NOCLDWAIT),
+      0);
+  for (int sig = 1; sig < SIGRTMIN; ++sig) {
+    EXPECT_EQ(sigismember(&now.sa_mask, sig), 0) << sig;
+  }
+  ASSERT_THAT(syscalls::sigaction(SIGUSR1, SIG_IGN), IsOk());
+  EXPECT_THAT(syscalls::sigaction_handler(SIGUSR1), IsOkAndHolds(SIG_IGN));
+  EXPECT_EQ(StatusToErrno(syscalls::sigaction(-1, SIG_DFL)), EINVAL);
+  EXPECT_EQ(StatusToErrno(syscalls::sigaction_handler(-1).status()), EINVAL);
 }
 
 // No descriptor number is free under a limit of 0, so the kernel refuses with

@@ -5,7 +5,8 @@
 // libfuse session with custom io (as fuse_request_channel_test.cc) whose
 // read() hands out forged requests: the callback runs once, after the INIT
 // reply was written, and never when the INIT is refused. And its end on a
-// termination signal, which the wrap of poll(2) sends just before a wait.
+// termination signal, which the wrap of poll(2) sends just before a wait,
+// and the daemon's handlers of those signals (TerminationSignalsTest).
 
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -23,12 +24,14 @@
 #include <signal.h>
 #include <sys/poll.h>
 
+#include <array>
 #include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,6 +39,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
@@ -58,6 +62,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/termination_signals.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/wrapper_calls.h"
@@ -1106,6 +1111,129 @@ TEST(SessionLoopSignalTest, AnotherSignalsEintrEndsOnlyTheWait) {
   EXPECT_EQ(g_waits_before_term, 0) << "no wait without a timeout";
   EXPECT_EQ(g_interrupted_waits, 1);
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+}
+
+// ---------------------------------------------------------------------------
+// The daemon's termination-signal handlers (dcfs/termination_signals.h): the
+// rules of libfuse's fuse_set_signal_handlers and fuse_remove_signal_handlers
+// (3.18.2 lib/fuse_signals.c) that dcfs keeps. That a handler takes no
+// SA_RESTART is syscalls::sigaction's (syscalls_signals_test), and that a
+// SIGPIPE ends the loop's wait with EINTR and nothing more is
+// AnotherSignalsEintrEndsOnlyTheWait's.
+// ---------------------------------------------------------------------------
+
+// The signals that end the daemon, and with them the one whose handler does
+// nothing.
+constexpr std::array kTermination = {SIGHUP, SIGINT, SIGTERM};
+constexpr std::array kHandled = {SIGHUP, SIGINT, SIGTERM, SIGPIPE};
+
+// Delivers `sig` to this thread: blocked, sent to the process, then
+// unblocked, so its action is taken here before the unblock returns (every
+// other thread of the process, a sanitizer runtime's, blocks it:
+// ATerminationSignalJustBeforeAnIdleWaitEndsIt checks).
+void Deliver(int sig) {
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, sig);
+  ASSERT_OK_AND_ASSIGN(sigset_t before,
+                       syscalls::pthread_sigmask_old(SIG_BLOCK, set));
+  EXPECT_THAT(syscalls::kill(syscalls::getpid(), sig), IsOk());
+  EXPECT_THAT(syscalls::pthread_sigmask(SIG_SETMASK, before), IsOk());
+}
+
+// Whether `sig` has a handler of its own: neither SIG_DFL nor SIG_IGN.
+bool HasHandler(int sig) {
+  absl::StatusOr<syscalls::SignalHandler> handler =
+      syscalls::sigaction_handler(sig);
+  EXPECT_THAT(handler, IsOk());
+  return handler.ok() && *handler != SIG_DFL && *handler != SIG_IGN;
+}
+
+TEST(TerminationSignalsTest, EachTerminationSignalSetsTheFlag) {
+  for (int sig : kTermination) {
+    SCOPED_TRACE(absl::StrCat("signal ", sig));
+    TerminationFlag flag;
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    // Else the signal's default action would end the test.
+    ASSERT_TRUE(HasHandler(sig));
+    EXPECT_FALSE(flag.IsSet());
+    Deliver(sig);
+    EXPECT_TRUE(flag.IsSet());
+  }
+}
+
+// SIGPIPE's handler does nothing: it neither ends the process nor sets the
+// flag. Not SIG_IGN, which would discard the signal when sent and leave a
+// wait asleep.
+TEST(TerminationSignalsTest, SigpipeHasAHandlerThatSetsNothing) {
+  TerminationFlag flag;
+  TerminationSignals handlers = TerminationSignals::Install(flag);
+  ASSERT_TRUE(HasHandler(SIGPIPE));
+  Deliver(SIGPIPE);
+  EXPECT_FALSE(flag.IsSet());
+}
+
+TEST(TerminationSignalsTest, TheEndPutsTheDefaultsBack) {
+  TerminationFlag flag;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    for (int sig : kHandled) EXPECT_TRUE(HasHandler(sig)) << sig;
+  }
+  for (int sig : kHandled) {
+    EXPECT_THAT(syscalls::sigaction_handler(sig), IsOkAndHolds(SIG_DFL)) << sig;
+  }
+}
+
+// An ignore inherited through execve (nohup's SIGHUP) stays, during and
+// after; the other signals get their handlers all the same.
+TEST(TerminationSignalsTest, AnIgnoredSignalKeepsItsIgnore) {
+  ASSERT_THAT(syscalls::sigaction(SIGHUP, SIG_IGN), IsOk());
+  absl::Cleanup restore = [] {
+    EXPECT_THAT(syscalls::sigaction(SIGHUP, SIG_DFL), IsOk());
+  };
+  TerminationFlag flag;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    EXPECT_THAT(syscalls::sigaction_handler(SIGHUP), IsOkAndHolds(SIG_IGN));
+    for (int sig : {SIGINT, SIGTERM, SIGPIPE}) {
+      EXPECT_TRUE(HasHandler(sig)) << sig;
+    }
+    Deliver(SIGHUP);
+    EXPECT_FALSE(flag.IsSet());
+  }
+  EXPECT_THAT(syscalls::sigaction_handler(SIGHUP), IsOkAndHolds(SIG_IGN));
+  EXPECT_THAT(syscalls::sigaction_handler(SIGTERM), IsOkAndHolds(SIG_DFL));
+}
+
+// The handlers set the flag of the installation there now, never an
+// earlier one's.
+TEST(TerminationSignalsTest, ASignalSetsTheCurrentInstallationsFlag) {
+  TerminationFlag first;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(first);
+  }
+  TerminationFlag second;
+  TerminationSignals handlers = TerminationSignals::Install(second);
+  ASSERT_TRUE(HasHandler(SIGTERM));
+  Deliver(SIGTERM);
+  EXPECT_FALSE(first.IsSet());
+  EXPECT_TRUE(second.IsSet());
+}
+
+// A move hands the handlers over: the end of the object moved from changes
+// nothing, the end of the one moved to puts the defaults back.
+TEST(TerminationSignalsTest, AMovedInstallationEndsOnce) {
+  TerminationFlag flag;
+  std::optional<TerminationSignals> moved_to;
+  {
+    TerminationSignals handlers = TerminationSignals::Install(flag);
+    moved_to.emplace(std::move(handlers));
+  }
+  ASSERT_TRUE(HasHandler(SIGTERM));
+  Deliver(SIGTERM);
+  EXPECT_TRUE(flag.IsSet());
+  moved_to.reset();
+  EXPECT_THAT(syscalls::sigaction_handler(SIGTERM), IsOkAndHolds(SIG_DFL));
 }
 
 }  // namespace

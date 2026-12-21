@@ -294,6 +294,15 @@ absl::StatusOr<FileDescriptor> signalfd(const sigset_t &mask);
 // (the descriptor is blocking).
 absl::StatusOr<int> signalfd_read(const FileDescriptor &fd);
 
+// A signal's sa_handler: SIG_DFL, SIG_IGN or a function.
+using SignalHandler = void (*)(int);
+// sigaction(2): makes `handler` the handler of signal `sig`, with no flags
+// (so no SA_RESTART: a restartable syscall the handler interrupts fails with
+// EINTR, signal(7)) and nothing more blocked while it runs.
+absl::Status sigaction(int sig, SignalHandler handler);
+// sigaction(2) without a new action: the handler of signal `sig` now.
+absl::StatusOr<SignalHandler> sigaction_handler(int sig);
+
 // setresuid(2)/setresgid(2) for the whole process, as glibc does. A process
 // that has given up root cannot take it back (EPERM).
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved);

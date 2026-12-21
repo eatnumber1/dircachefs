@@ -559,7 +559,8 @@ wrapped_qemu_cc_test(
 )
 
 # uname, pthread_sigmask, signalfd and pidfd_send_signal, the wrappers the
-# flight recorder (//test/qemu:flight_recorder) needs.
+# flight recorder (//test/qemu:flight_recorder) needs, and sigaction, the
+# termination handlers' (termination_signals.h).
 qemu_cc_test(
     name = "syscalls_signals_test",
     size = "small",
@@ -1845,6 +1846,7 @@ wrapped_qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       ":syscalls_process",
+      ":termination_signals",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "//dcfs/testonly:wrapper_calls",
@@ -3052,6 +3054,20 @@ cc_library(
     deps = [
       "@absl//absl/base:no_destructor",
       "@absl//absl/status",
+    ],
+)
+
+# The daemon's handlers of SIGHUP, SIGINT, SIGTERM and SIGPIPE
+# (termination_signals.h), in place of libfuse's.
+cc_library(
+    name = "termination_signals",
+    srcs = ["termination_signals.cc"],
+    hdrs = ["termination_signals.h"],
+    deps = [
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
     ],
 )
 

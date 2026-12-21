@@ -540,6 +540,14 @@ absl::StatusOr<int> signalfd_read(const FileDescriptor &fd) {
   return static_cast<int>(info.ssi_signo);
 }
 
+absl::Status sigaction(int, SignalHandler) {
+  return absl::UnimplementedError("sigaction");
+}
+
+absl::StatusOr<SignalHandler> sigaction_handler(int) {
+  return absl::UnimplementedError("sigaction_handler");
+}
+
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved) {
   if (::setresuid(real, effective, saved) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("setresuid(", real, ", ",
