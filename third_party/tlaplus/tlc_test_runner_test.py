@@ -37,7 +37,7 @@ class RunnerTest(unittest.TestCase):
             self.proc.wait()
 
     def start(self, fake_java, expect="", workers="1", xmx="512m",
-              deadlock="", output=None):
+              deadlock="", output=None, distinct=""):
         """Starts the runner with `fake_java` (a bash body) as its java.
 
         `expect` is the template's @@EXPECT@@: the violation the run must
@@ -45,6 +45,7 @@ class RunnerTest(unittest.TestCase):
         run must end in a deadlock. `workers` and `xmx` are @@WORKERS@@ and
         @@XMX@@. `output`, if given, is the list of lines the run must print
         (tlc.bzl's expect_output), written to the file @@OUTPUT@@ names.
+        `distinct` is @@DISTINCT@@ (tlc.bzl's expect_distinct_states).
         """
         root = self.tmp.name
         for name in ("tlc.jar", "m.tla", "m.cfg"):
@@ -68,7 +69,7 @@ class RunnerTest(unittest.TestCase):
                 "@@SRCS@@": "", "@@EXPECT@@": expect, "@@TLC_ARGS@@": "",
                 "@@WORKERS@@": workers, "@@XMX@@": xmx,
                 "@@COVERAGE@@": "", "@@DEADLOCK@@": deadlock,
-                "@@OUTPUT@@": output_file}.items():
+                "@@OUTPUT@@": output_file, "@@DISTINCT@@": distinct}.items():
             text = text.replace(key, value)
         script = os.path.join(root, "runner.sh")
         with open(script, "w", encoding="utf-8") as f:
@@ -219,6 +220,41 @@ class RunnerTest(unittest.TestCase):
         status, out = self.finish()
         self.assertNotEqual(status, 0, out)
         self.assertIn("did not print the expected line", out)
+
+    FINAL = ("echo '%s states generated, %s distinct states found, 0 "
+             "states left on queue.'\n"
+             "echo 'Model checking completed. No error has been "
+             "found.'\n")
+
+    def check_distinct_pass(self, generated):
+        # A progress line with the same count but a queue left is not the
+        # final one; the generated count does not matter.
+        self.start("echo '1 states generated, 7 distinct states found, "
+                   "3 states left on queue.'\n" +
+                   self.FINAL % (generated, "42"), distinct="42")
+        status, out = self.finish()
+        self.assertEqual(status, 0, out)
+        self.assertIn("tlc_test: PASS: no error found", out)
+
+    def test_expected_distinct_states_pass(self):
+        self.check_distinct_pass("9000")
+
+    def test_expected_distinct_states_pass_with_other_generated(self):
+        self.check_distinct_pass("12345")
+
+    def test_other_distinct_states_fail_saying_both_numbers(self):
+        self.start(self.FINAL % ("9000", "41"), distinct="42")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("expected 42 distinct states", out)
+        self.assertIn("TLC found 41", out)
+
+    def test_expected_distinct_states_need_a_final_line(self):
+        self.start("echo 'Model checking completed. No error has been "
+                   "found.'\n", distinct="42")
+        status, out = self.finish()
+        self.assertNotEqual(status, 0, out)
+        self.assertIn("TLC found none", out)
 
 
 if __name__ == "__main__":

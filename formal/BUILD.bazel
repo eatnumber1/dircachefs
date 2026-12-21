@@ -3142,6 +3142,14 @@ tla_trace_log_test(
     trace_cfg = "trace_tests/recover_clears_dirty_first.cfg",
 )
 
+# The production view's distinct-state count, pinned at 1 and 4 workers
+# (F3018): a VIEW that merges only equivalent states finds the same count
+# whatever the workers. Any change to the model moves it. To update it,
+# run view_w1 and view_w4 by name and paste the count only if the two
+# agree; if they differ, that is the finding (the view merges states that
+# are not equivalent), not a number to paste.
+VIEW_DISTINCT_STATES = 2365351
+
 # Step 23.8b: which component of MC.tla's View merges states that are not
 # equivalent. MC_atime.cfg with the View as it is, without FSnapView,
 # without IdleView, without CrashImage, and with no VIEW (the ground truth
@@ -3171,6 +3179,7 @@ _ONE_WORKER_LEFT_OUT = [
         srcs = ["MC.tla"] + DCFS_MODULES,
         tags = ["manual"],
         workers = workers,
+        expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
     )
     for variant in [
         "view",

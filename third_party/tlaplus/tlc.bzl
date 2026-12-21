@@ -113,6 +113,7 @@ def _tlc_test_impl(ctx):
             "@@WORKERS@@": str(workers),
             "@@XMX@@": xmx,
             "@@COVERAGE@@": ctx.file.coverage.short_path if ctx.file.coverage else "",
+            "@@DISTINCT@@": str(ctx.attr.expect_distinct_states) if ctx.attr.expect_distinct_states else "",
             "@@OUTPUT@@": output[0].short_path if output else "",
         },
     )
@@ -162,6 +163,15 @@ _tlc_test = rule(
                   "the outcome: a model's PrintT of a maximum or of a " +
                   "property it found violated (TLC 1.7.4 has no " +
                   "POSTCONDITION to check them at the end of a run).",
+        ),
+        "expect_distinct_states": attr.int(
+            doc = "0 (the default): no check. Otherwise the run must end " +
+                  "with exactly this many distinct states (the final " +
+                  "\"N states generated, M distinct states found, 0 " +
+                  "states left on queue\" line's M; N varies with the " +
+                  "workers) and fails saying both numbers otherwise. " +
+                  "Where a VIEW is checked at several worker counts, " +
+                  "the same number is what makes them equivalent.",
         ),
         "coverage": attr.label(
             allow_single_file = True,

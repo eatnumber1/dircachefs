@@ -11,6 +11,7 @@ spec="@@SPEC@@"
 config="@@CONFIG@@"
 expect="@@EXPECT@@"
 deadlock="@@DEADLOCK@@"
+distinct="@@DISTINCT@@"
 
 # TLC reads every module from one directory and writes its state files and
 # trace-explorer specs next to them: work in a scratch copy.
@@ -92,6 +93,18 @@ if [[ -n "$expected_output" ]]; then
       exit 1
     fi
   done <"$root/$expected_output"
+fi
+
+# With an expected distinct-state count (tlc.bzl's `expect_distinct_states`):
+# the final line, the one with an empty queue, must report exactly that many.
+# The generated count on it varies with the workers and is not compared.
+if [[ -n "$distinct" ]]; then
+  final="$(grep -E '^[0-9]+ states generated, [0-9]+ distinct states found, 0 states left on queue' "$log" | tail -n 1 || true)"
+  found="$(sed -n 's/^.*, \([0-9]*\) distinct states found.*$/\1/p' <<<"$final")"
+  if [[ "$found" != "$distinct" ]]; then
+    echo "tlc_test: FAIL: expected $distinct distinct states, TLC found ${found:-none}" >&2
+    exit 1
+  fi
 fi
 
 # An expected deadlock: TLC's exit status 11 and its message. A test that
