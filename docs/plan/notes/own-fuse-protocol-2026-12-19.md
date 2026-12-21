@@ -800,6 +800,110 @@ v7.3-rc7; the feature is minor 7.42, Linux 6.14):
    This closes the window of section 1.11 by construction: a pending
    signal makes the descriptor readable.
 
+### 2.7 The accept/refuse rule fuse_wire implements, opcode by opcode
+
+Written 2026-12-21 for row F2003 (russ: a table-driven reader, its struct
+layouts and per-opcode grammar derived from each built kernel's uapi
+header and fs/fuse, replaces the hand-written decoder later, behind the
+same typed interface). This is the rule
+`dcfs/fuse_wire.cc:DecodeDeviceMessage` implements (main `d5e150514`),
+which the derived table must equal. Sizes are of
+`include/uapi/linux/fuse.h` at protocol 7.46 (`//third_party/linux_uapi`;
+`dcfs/fuse_wire.cc` asserts the version). Tests are in
+`dcfs/fuse_wire_test.cc` unless named otherwise; "golden X" is case X of
+`dcfs/fuse_wire_request_golden.txt` (`fuse_wire_golden_test`).
+
+**Where message bytes are read** (slice d's `dcfs/session_loop.cc`).
+One entry point decodes a message's body: `SessionLoop::Decode`, the
+whole message as one contiguous span in, the request or the refusal out;
+`ServeMessage` and the drain's look for an INTERRUPT (`Drain`) call it.
+Everything else reads the 40-byte header alone, at fixed offsets
+(`fuse_wire`'s `DecodeRequestHeader`): `ServeMessage` (the unique it
+publishes, and the one a refusal answers), `ServeNext` (whether the
+message served was an INIT). libfuse's read
+(`fuse_session_receive_buf`) refuses a read shorter than the header, and
+libfuse decodes INIT and DESTROY, handed to it whole after `Decode`
+accepted them (`ProcessInLibfuse`).
+
+**The header** (`fuse_in_header`, 40 bytes).
+
+| Field | Rule | Pinned by |
+| --- | --- | --- |
+| (message) | at least 40 bytes | `AMessageShorterThanItsHeaderIsRefused` |
+| `len` | equals the bytes read; no other bound | `AHeaderWhoseLenIsNotTheMessagesIsRefused` |
+| `opcode` | INIT only before INIT; INIT refused after; an unknown one accepted, its body not read | `OnlyInitComesBeforeInit`, `AnUnknownOrUnservedOpcodeIsUnsupported` |
+| `unique` | any | `TheHeaderIsDecoded` |
+| `nodeid` | any | `TheHeaderIsDecoded` |
+| `uid` | any | `TheHeaderIsDecoded` |
+| `gid` | any | `TheHeaderIsDecoded` |
+| `pid` | any | `TheHeaderIsDecoded` |
+| `total_extlen` | 0 (dcfs grants no extension) | `AnExtensionIsRefused` |
+| `padding` | not read | none |
+
+**The body, one row per opcode.** Fit: "at least" reads the opcode
+header by its prefix and ignores what follows (section 2.2); "exact"
+takes the struct's size and reads what follows; "none" has no opcode
+header. A name is the bytes up to and including the first NUL, possibly
+empty (`AnEmptyNameIsAName`), with no maximum length and no check of its
+bytes. After the last name or data nothing may follow
+(`BytesPastTheLastArgumentAreRefused`). A cut-short opcode header is
+refused for every opcode that has one (`EveryOpcodeHeaderCutShortIsRefused`,
+`AnOpcodeHeaderCutShortIsRefused`, `EveryNamedRequestTakesExactlyItsNames`).
+
+| Opcode | Opcode header | Bytes | Fit | Then | Cross-field rule | Pinned by |
+| --- | --- | --- | --- | --- | --- | --- |
+| LOOKUP | none | 0 | none | one name | | `NamedRequests`, `EveryNamedRequestTakesExactlyItsNames`, `ANameWithoutItsNulIsRefused` |
+| FORGET | `fuse_forget_in` | 8 | at least | nothing | | `Forgets`, golden `forget_longer` |
+| GETATTR | `fuse_getattr_in` | 16 | at least | nothing | `fh` only under `FUSE_GETATTR_FH` | `GetattrHasAHandleOnlyUnderGetattrFh`, golden `getattr_longer` |
+| SETATTR | `fuse_setattr_in` | 88 | at least | nothing | `fh` only under `FATTR_FH`; `valid` as section 5e | `SetattrCarriesItsValues`, `AValidBitNoChangeNamesIsAnUnnamedChange`, golden `setattr_longer` |
+| READLINK | none | 0 | none | nothing (ignored) | | `RequestsWithNoArguments`, golden `readlink_longer` |
+| SYMLINK | none | 0 | none | two names: name, target | | `NamedRequests`, `EveryNamedRequestTakesExactlyItsNames` |
+| MKNOD | `fuse_mknod_in` | 16 | exact | one name | | `MknodAndMkdirCarryTheUmask`, `EveryNamedRequestTakesExactlyItsNames` |
+| MKDIR | `fuse_mkdir_in` | 8 | exact | one name | | `MknodAndMkdirCarryTheUmask`, `EveryNamedRequestTakesExactlyItsNames` |
+| UNLINK | none | 0 | none | one name | | `NamedRequests`, `EveryNamedRequestTakesExactlyItsNames` |
+| RMDIR | none | 0 | none | one name | | `NamedRequests`, `EveryNamedRequestTakesExactlyItsNames` |
+| RENAME | `fuse_rename_in` | 8 | exact | two names: old, new | flags 0 | `RenamesAndLink`, `EveryNamedRequestTakesExactlyItsNames` |
+| LINK | `fuse_link_in` | 8 | exact | one name | | `RenamesAndLink`, `EveryNamedRequestTakesExactlyItsNames` |
+| OPEN | `fuse_open_in` | 8 | at least | nothing | | `Opens`, golden `open_longer` |
+| READ | `fuse_read_in` | 40 | at least | nothing | | `Reads`, golden `read_longer` |
+| WRITE | `fuse_write_in` | 40 | exact | data | data bytes = `size`, exactly | `AWriteCarriesItsData`, `AWriteWhoseSizeIsNotItsDataIsRefused`, `ALengthThatOverrunsTheMessageIsRefused`, `AGrownHeaderBeforeAPayloadIsRefused` |
+| STATFS | none | 0 | none | nothing (ignored) | | `RequestsWithNoArguments` |
+| RELEASE | `fuse_release_in` | 24 | at least | nothing | | `Releases`, golden `release_longer` |
+| FSYNC | `fuse_fsync_in` | 16 | at least | nothing | `datasync` is bit 0 of `fsync_flags` | `SyncsAndFlush`, golden `fsync_longer` |
+| SETXATTR | `fuse_setxattr_in`'s first 8 bytes (`size`, `flags`) | 8 | exact | one name, then the value | value bytes = `size`, exactly; the 16-byte `SETXATTR_EXT` form refused (never granted) | `SetxattrHasTheShortHeaderAndItsValue`, `ASetxattrWithNoValueHasNoData`, `TheGrantedLongSetxattrHeaderIsRefused`, `ALengthThatOverrunsTheMessageIsRefused` |
+| GETXATTR | `fuse_getxattr_in` | 8 | exact | one name | | `AccessAndXattrs`, `EveryNamedRequestTakesExactlyItsNames` |
+| LISTXATTR | `fuse_getxattr_in` | 8 | at least | nothing | | `AccessAndXattrs`, golden `listxattr_longer` |
+| REMOVEXATTR | none | 0 | none | one name | | `NamedRequests`, `EveryNamedRequestTakesExactlyItsNames` |
+| FLUSH | `fuse_flush_in` | 24 | at least | nothing | | `SyncsAndFlush`, golden `flush_longer` |
+| INIT | `fuse_init_in` | 64 | at least | nothing | `flags2` joined only under `FUSE_INIT_EXT` | `ALongerInitIsReadByItsPrefix`, `InitJoinsFlags2OnlyUnderInitExt` |
+| OPENDIR | `fuse_open_in` | 8 | at least | nothing | | `Opens`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| READDIR | `fuse_read_in` | 40 | at least | nothing | | `Reads`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| RELEASEDIR | `fuse_release_in` | 24 | at least | nothing | | `Releases`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| FSYNCDIR | `fuse_fsync_in` | 16 | at least | nothing | `datasync` is bit 0 of `fsync_flags` | `SyncsAndFlush`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| ACCESS | `fuse_access_in` | 8 | at least | nothing | | `AccessAndXattrs`, golden `access_longer` |
+| CREATE | `fuse_create_in` | 16 | exact | one name | | `CreateAndTmpfile`, `EveryNamedRequestTakesExactlyItsNames` |
+| INTERRUPT | `fuse_interrupt_in` | 8 | at least | nothing | | `AnInterruptNamesItsTarget`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| DESTROY | none | 0 | none | nothing (ignored) | | `RequestsWithNoArguments` |
+| IOCTL | `fuse_ioctl_in` | 32 | exact | data | data bytes = `in_size`, exactly | `AnIoctlCarriesItsInput`, `AnIoctlWithNoInputHasNoData`, `ALengthThatOverrunsTheMessageIsRefused`, `AGrownHeaderBeforeAPayloadIsRefused` |
+| BATCH_FORGET | `fuse_batch_forget_in` | 8 | exact | `count` entries of `fuse_forget_one` (16 bytes) | entry bytes = 16 * `count`, exactly | `Forgets`, `ABatchForgetWhoseCountIsNotItsArrayIsRefused`, `ABatchForgetOfNoForgetsIsEmpty`, `ALengthThatOverrunsTheMessageIsRefused` |
+| FALLOCATE | `fuse_fallocate_in` | 32 | at least | nothing | | `FallocateAndLseek`, golden `fallocate_longer` |
+| READDIRPLUS | `fuse_read_in` | 40 | at least | nothing | | `Reads`, `ALongerHeaderWithNothingAfterItIsReadByItsPrefix` |
+| RENAME2 | `fuse_rename2_in` | 16 | exact | two names: old, new | | `RenamesAndLink`, `EveryNamedRequestTakesExactlyItsNames` |
+| LSEEK | `fuse_lseek_in` | 24 | at least | nothing | | `FallocateAndLseek`, golden `lseek_longer` |
+| COPY_FILE_RANGE | `fuse_copy_file_range_in` | 56 | at least | nothing | `len` clamped to `0xfffff000` (a conversion, not a refusal) | `ANarrowCopyIsClampedAndAWideOneIsNot`, golden `copy_file_range` |
+| TMPFILE | `fuse_create_in` | 16 | exact | one name (read, ignored) | | `CreateAndTmpfile`, `EveryNamedRequestTakesExactlyItsNames` |
+| COPY_FILE_RANGE_64 | `fuse_copy_file_range_in` | 56 | at least | nothing | `len` whole | `ANarrowCopyIsClampedAndAWideOneIsNot`, golden `copy_file_range_longer` |
+| any other | not read | | | not read | answered ENOSYS | `AnUnknownOrUnservedOpcodeIsUnsupported` |
+
+**Pinned by no test** (tests first, before the derived reader replaces
+any of it): the header's `padding`, never read (a reader that refused a
+nonzero one would differ); a name longer than 255 bytes, which the
+decoder takes; a grown opcode header before a name (MKNOD, MKDIR,
+RENAME, RENAME2, LINK, CREATE, TMPFILE, GETXATTR), which the decoder
+reads as the name's first bytes and so refuses or misreads by the name
+rule alone; a `len` above the kernel's largest message, bounded only by
+the bytes read.
+
 ## 3. Kernel versions
 
 - **The minimum, Linux 6.12, is protocol 7.41**
@@ -1043,7 +1147,22 @@ wire, `Caller()` takes its umask from the decoded request, never from both
   `SessionLoopDrainTest.AnInterruptOfARequestReadAheadMarksIt` pins it.
 - **Decode refusals** are answered `EIO` (a FORGET or BATCH_FORGET gets
   no reply, having none to get) with an ERROR once per opcode per run;
-  section 2.2 says which headers are read by their prefix.
+  section 2.2 says which headers are read by their prefix. A refused
+  INIT, answered `EIO`, leaves the session awaiting one: `SessionLoop::Run`
+  ends with `EPROTO`, as for an INIT libfuse refuses, and the mount helper
+  is not told that dcfs is serving
+  (`SessionLoopOnInitTest.NeverRunsForAnInitTheDecoderRefuses`).
+- **A refused header** (a `len` that is not the bytes read) is answered
+  nothing, with an ERROR once per run: the kernel's `len` is always the
+  message's (`fs/fuse/dev.c:fuse_copy_args`), so the message is none the
+  kernel framed and its unique names no request it waits on
+  (`SessionLoopRefusalTest.AMessageWithARefusedHeaderIsAnsweredNothing`).
+- **The table** loses every message `SessionLoop::ServeMessage` serves,
+  whatever it is (an INIT or DESTROY read ahead included), and `Run`'s
+  OK end checks it empty (a `RET_CHECK`, never a crash).
+  `ServeMessage` also publishes the header's unique in
+  `Context::request_unique` around the serve, so the request a handler
+  begins and `Interrupts::Begin` take one value.
 - **CUSE_INIT** is answered `ENOSYS` (libfuse: `EIO`): a fuse mount's
   kernel never sends it.
 - **The minor floor until slice e.** INIT stays libfuse's, so its rule
