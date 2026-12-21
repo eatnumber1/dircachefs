@@ -6,7 +6,7 @@
 (* record failed, has no written_ entry, though the object was written in  *)
 (* this run (its O_TMPFILE open).                                          *)
 (*                                                                         *)
-(* Put in by RelinkWr <- the entry as it was. Expected:                    *)
+(* Put in by RelinkWr <- RelinkWrUntracked (lifetime.tla). Expected:       *)
 (* WrittenUntilLastForget is violated: a tmpfile (written), its release    *)
 (* (retired: the removed record answers, written_ let go), the relink: a   *)
 (* written object with its row and no written_ entry while the kernel      *)
@@ -14,6 +14,4 @@
 (* FORGET.                                                                 *)
 (***************************************************************************)
 EXTENDS MClifetime
-
-EntryAsItWas(s) == {s.wr}
 =============================================================================

@@ -244,6 +244,10 @@ AfterReset(s) ==
 \* overrides it with the code on main, which leaves written_ alone.
 RelinkWrCode(s) == IF s.wr = "no" THEN {"nofd", "held"} ELSE {s.wr}
 RelinkWr(s) == RelinkWrCode(s)
+\* The entry as it was: known_bugs/lifetime_relink_untracked's, and that of
+\* the lifetime walk's trace configuration (trace_tests/
+\* life_relink_untracked.cfg), each by RelinkWr <- RelinkWrUntracked.
+RelinkWrUntracked(s) == {s.wr}
 Reinstate(s, w) ==
     [s EXCEPT !.row = TRUE, !.nl0 = FALSE, !.rec = FALSE, !.wr = w]
 \* The last FORGET, or DESTROY, of a nodeid whose removed record's object
