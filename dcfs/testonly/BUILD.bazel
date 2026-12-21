@@ -493,8 +493,10 @@ qemu_cc_test(
     size = "small",
     srcs = ["lifetime_walk_test.cc"],
     deps = [
-        ":assert_ok_and_assign",
         ":lifetime_walk_lib",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],

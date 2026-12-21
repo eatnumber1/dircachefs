@@ -36,7 +36,7 @@ GUEST_LIMITS = {
     "//dcfs/testonly:backing_adopt_test": ("short", 30, 3.5, 8.8, "2026-12-19", "asan"),
     "//dcfs/testonly:cost_counter_test": ("moderate", 97, 4.7, 24.4, "2026-12-19", "plain"),
     "//dcfs/testonly:files_test": ("moderate", 97, 5.9, 31.8, "2026-12-19", "plain"),
-    "//dcfs/testonly:lifetime_walk_test": ("moderate", 5, 33.0, 55.7, "2026-12-21", "plain"),
+    "//dcfs/testonly:lifetime_walk_test": ("moderate", 5, 15.0, 35.5, "2026-12-21", "plain"),
     "//dcfs/testonly:own_filter_test": ("short", 30, 4.25, 7.6, "2026-12-19", "coverage"),
     "//dcfs/testonly:process_test": ("short", 98, 4.0, 12.2, "2026-12-19", "plain"),
     "//dcfs/testonly:syscalls_extra_test": ("short", 48, 3.95, 8.8, "2026-12-19", "plain"),
