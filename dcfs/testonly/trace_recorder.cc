@@ -128,7 +128,7 @@ std::vector<Ino> Distinct(IdsFn ids) {
 
 TraceRecorder::TraceRecorder(const FileDescriptor &fd, std::string trace,
                              bool files, bool lifetimes, bool identities,
-                             bool directories)
+                             bool directories, Recording /*recording*/)
     : fd_(fd),
       trace_(std::move(trace)),
       files_enabled_(files),

@@ -110,6 +110,28 @@ namespace dcfs {
 
 class TraceRecorder final : public ProtocolEvents {
  public:
+  // What the recorder's traces span.
+  enum class Recording {
+    // One recorder sees every step of its traces (a test that installs
+    // it).
+    kOneRecorder,
+    // It is one daemon process of a guest boot (main_recorder.cc): each of
+    // the boot's daemon processes makes its own recorder, and they all
+    // append to one file, a killed one's lines included. So:
+    //  - The traces are named `<trace>.<cache database's file name without
+    //    ".db">`, fixed at the first RunStarting (before which the daemon
+    //    records no step): a boot may use several cache databases, each
+    //    with a root of nodeid 1.
+    //  - At each RunStarting, every nodeid with a row is taken to be one an
+    //    earlier process may have begun a trace of: the run's lines go to
+    //    it, and its later steps are written whether or not this process
+    //    began its trace (the splitter, tools/trace_validate.cc, drops the
+    //    lines of a nodeid whose trace no process began, and a second
+    //    begin). Directories need no such rule: the run's lines go to every
+    //    directory already.
+    kDaemonProcess,
+  };
+
   // Writes lines to `fd` (not owned; each line is one write(2)) under the
   // trace name `trace` (no spaces); with `files`, the files' traces too;
   // with `lifetimes`, the nodeids' traces; with `identities`, the nodeids'
@@ -117,7 +139,8 @@ class TraceRecorder final : public ProtocolEvents {
   // scenario of the other models whose steps would cut them).
   TraceRecorder(const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 std::string trace, bool files = false, bool lifetimes = false,
-                bool identities = false, bool directories = true);
+                bool identities = false, bool directories = true,
+                Recording recording = Recording::kOneRecorder);
 
   // Begins the trace of every directory now in the cache. For a test that
   // sets Context::events itself, once its setup is done and nothing is in

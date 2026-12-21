@@ -1206,6 +1206,111 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
                               HasSubstr("\"st\":{\"row\":false}")));
 }
 
+// --- A daemon process of a guest boot (main_recorder.cc) -----------------
+
+// The "ev" of each line.
+std::vector<std::string> Evs(const std::vector<std::string> &lines) {
+  constexpr std::string_view kEvKey = R"("ev":")";
+  std::vector<std::string> evs;
+  for (const std::string &line : lines) {
+    const size_t at = line.find(kEvKey);
+    if (at == std::string::npos) continue;
+    const size_t start = at + kEvKey.size();
+    evs.push_back(line.substr(start, line.find('"', start) - start));
+  }
+  return evs;
+}
+
+class DaemonProcessTest : public TraceRecorderTest {
+ protected:
+  void SetUp() override {
+    TraceRecorderTest::SetUp();
+    // A cache database in a file, as the daemon's (its name names the
+    // traces): "cache.db".
+    ASSERT_OK_AND_ASSIGN(
+        db_, sqlite3::ConnectionFactory{
+                 .path = absl::StrCat(std::getenv("TEST_TMPDIR"), "/",
+                                      ::testing::UnitTest::GetInstance()
+                                          ->current_test_info()
+                                          ->name(),
+                                      "_cache.db")}
+                 .Open());
+    ASSERT_THAT(Migrate(db_, RootIdentity{.device_id = Source(),
+                                          .fstype = 0xEF53,
+                                          .backing_ino = 2}),
+                IsOk());
+  }
+
+  // Starts a daemon process's recorder, as main_recorder.cc makes it, and
+  // its run (StartRun's events); `clean`: whether the last run's shutdown
+  // was clean.
+  void StartProcess(bool clean) {
+    ASSERT_THAT(SetCleanShutdown(db_, clean), IsOk());
+    recorder_ = std::make_unique<TraceRecorder>(
+        fd_, "test", /*files=*/true, /*lifetimes=*/true, /*identities=*/true,
+        /*directories=*/true, TraceRecorder::Recording::kDaemonProcess);
+    ctx_.events = recorder_.get();
+    recorder_->RunStarting(ctx_);
+    recorder_->Recovered(ctx_);
+    recorder_->RunStarted(ctx_);
+  }
+
+  // The lines of kind `tag` (DCFS-LIFE, ...) of `id` in this database's
+  // traces.
+  std::vector<std::string> Of(std::string_view tag, InodeId id) {
+    return LinesWithPrefix(absl::StrCat(tag, " test.", Base(), "_cache ", id,
+                                        " "));
+  }
+
+  static std::string Base() {
+    return ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  }
+};
+
+// A boot's daemon processes all append to one file, and a boot may use
+// several cache databases (lifecycle.sh does), each with its own root of
+// nodeid 1: each database's traces are named by it, the given name and the
+// database's file name without ".db", so that two databases' traces of one
+// inode number are two traces.
+TEST_F(DaemonProcessTest, TracesAreNamedByTheCacheDatabase) {
+  StartProcess(/*clean=*/true);
+  EXPECT_THAT(Of("DCFS-TRACE", kRootInode),
+              Contains(HasSubstr("\"ev\":\"begin\"")));
+  EXPECT_THAT(LinesWithPrefix("DCFS-TRACE test "), IsEmpty());
+}
+
+// A line before the run's start would be no database's: the recorder stops
+// the daemon rather than write it under a name no trace has.
+TEST_F(DaemonProcessTest, ALineBeforeTheRunsStartStopsTheDaemon) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(91, S_IFREG | 0644));
+  TraceRecorder recorder(fd_, "test", /*files=*/false, /*lifetimes=*/true,
+                         /*identities=*/false, /*directories=*/true,
+                         TraceRecorder::Recording::kDaemonProcess);
+  EXPECT_DEATH(Step(recorder, ctx_, f, LifetimeStep::kLookup, 0, Kept(1)),
+               "a trace line before the run's start");
+}
+
+// A later daemon process knows nothing of the traces the killed one began;
+// the lines of the run's steps go to every nodeid with a row, and its
+// later steps are written whether or not its trace began in this process,
+// so that the traces an earlier process began go on (the splitter drops
+// the lines of a nodeid no process began, and a begin of one that has).
+TEST_F(DaemonProcessTest, ALaterProcessContinuesTheNodeidsTheKilledOneTraced) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(90, S_IFREG | 0644));
+  StartProcess(/*clean=*/true);
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  StartProcess(/*clean=*/false);  // The first was killed.
+  Step(*recorder_, ctx_, f, LifetimeStep::kOpened, 0, Kept(0, 1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1, 1));
+  EXPECT_THAT(Evs(Of("DCFS-LIFE", f)),
+              ::testing::ElementsAre("restart", "start", "begin", "lookup",
+                                     "crash", "start", "open", "begin",
+                                     "lookup"));
+  EXPECT_THAT(Evs(Of("DCFS-IDENT", f)),
+              ::testing::ElementsAre("restart", "start", "begin", "reply",
+                                     "crash", "start", "begin", "reply"));
+}
+
 // Without `directories`, no directory's trace is written (an identity
 // scenario's invalidation would cut them), and the other traces are.
 TEST_F(TraceRecorderTest, WithoutDirectoriesOnlyTheOtherTracesAreWritten) {
