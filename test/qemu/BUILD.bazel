@@ -1233,6 +1233,7 @@ qemu_cc_test(
     uml = True,
     deps = [
         ":uml_images_lib",
+        ":seeded_uuid_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:device_id",
         "//dcfs:proc_file",
@@ -9121,6 +9122,7 @@ cc_binary(
         ":deadlock_verdict",
         ":environment",
         ":gtest_filter_word",
+        ":seeded_uuid_lib",
         ":skip_check",
         ":sysrq_dump",
         "//dcfs:proc_file",
@@ -9463,6 +9465,7 @@ cc_library(
     srcs = ["uml_images.cc"],
     hdrs = ["uml_images.h"],
     deps = [
+        ":seeded_uuid_lib",
         ":uml_verdict_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -9470,6 +9473,19 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The UUID and hash seed of a test disk's ext4, from a seed and the disk's
+# letter (uml_images_lib and pressure_probe --mke2fs-words).
+cc_library(
+    name = "seeded_uuid_lib",
+    testonly = 1,
+    srcs = ["seeded_uuid.cc"],
+    hdrs = ["seeded_uuid.h"],
+    deps = [
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -9497,6 +9513,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":uml_images_lib",
+        ":seeded_uuid_lib",
         ":uml_verdict_lib",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

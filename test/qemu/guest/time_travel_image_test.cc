@@ -23,7 +23,7 @@
 #include "dcfs/proc_file.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
-#include "test/qemu/uml_images.h"
+#include "test/qemu/seeded_uuid.h"
 
 namespace dcfs {
 namespace {

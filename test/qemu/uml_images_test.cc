@@ -25,6 +25,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/seeded_uuid.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace dcfs {

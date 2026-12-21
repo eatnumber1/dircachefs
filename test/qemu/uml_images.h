@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "test/qemu/seeded_uuid.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace dcfs {
@@ -33,16 +34,6 @@ struct UmlMkfsTools {
   std::string mkfs_xfs_options;
   std::string mkfs_btrfs;
 };
-
-// A UUID (version 4 layout, lower case) that is a function of `seed`, the
-// disk's letter and `purpose`: stable across runs and processes, and
-// different for two disks of one seed.
-std::string UmlSeededUuid(std::string_view seed, char disk_letter,
-                          std::string_view purpose);
-
-// The ext4 mke2fs words that make an image a function of the seed: its UUID
-// and its directory hash seed. Empty for an empty `seed`.
-std::vector<std::string> UmlExt4Pins(std::string_view seed, char disk_letter);
 
 // The time mke2fs puts in a pinned image (E2FSPROGS_FAKE_TIME: seconds since
 // the epoch).

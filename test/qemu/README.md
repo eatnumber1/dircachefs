@@ -3462,8 +3462,16 @@ FS tree's root uuid at random and writes the FS tree's creation time (`-U` and
 `--device-uuid` set only the other two uuids; 4 of 4 formats differed). So
 xfs and btrfs images differ from one test run to the next, though not from one
 boot to the next. If a verdict ever depends on those bytes, build the images
-once as a Bazel artifact, or patch mkfs. `run-qemu.sh` still formats its disks
-without any of this. The guest's clock
+once as a Bazel artifact, or patch mkfs. `run-qemu.sh` pins each file system's
+UUID, and ext4's directory hash seed (`-U`, `-E hash_seed=`; xfs `-m uuid=`;
+btrfs `-U`), from the same derivation (`pressure_probe --mkfs`, seed `dcf5`,
+the whole device name: vdb and sdb differ; `seeded_uuid.h`), so the order of
+an htree directory and its inode numbers are the same in every run (row F4017;
+before, each run's random hash seed changed them). Only ext4's hash seed
+changes a listing: xfs hashes names with no per-filesystem seed and btrfs
+lists in creation order (the comment in `make_image`). The time is not pinned
+(the bytes still differ), and the UML images keep their letter as the
+distinguisher. The guest's clock
 counts nanoseconds (patch 0005; it counted steps of 256 ns, `TIMER_MULTIPLIER`,
 `timer_read`) and a read adds nothing once init runs (patch 0004;
 `time_travel_disk_clock_test`). The latencies stay whole multiples of 256 ns

@@ -47,6 +47,7 @@
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/seeded_uuid.h"
 #include "test/qemu/skip_check.h"
 #include "test/qemu/sysrq_dump.h"
 
@@ -80,6 +81,14 @@ constexpr int kExitNoVerdict = 11;
 // index is an argv position. Chosen: the usage line in main lists the operands
 // of each mode in this order.
 constexpr size_t kBeginArgc = 3;
+constexpr size_t kMkfsMinArgc = 4;
+constexpr size_t kMkfsFstypeIndex = 2;
+constexpr size_t kMkfsImageIndex = 3;
+constexpr size_t kMkfsFirstWordIndex = 4;
+// The seed of the ext4 disks' UUIDs, the UML runner's default (uml_seed), and
+// the end of an image's file name.
+constexpr std::string_view kDiskSeed = "dcf5";
+constexpr std::string_view kImageSuffix = ".img";
 constexpr size_t kEndArgc = 6;
 constexpr size_t kEndStartIndex = 3;
 constexpr size_t kEndEndIndex = 4;
@@ -726,12 +735,34 @@ int Now(bool whole) {
   return 0;
 }
 
+// --mkfs FSTYPE IMAGE WORD...: the arguments of the mkfs tool for a scratch
+// disk (row F4017): -q and the rest, WORD..., and the file system's UUID (and
+// ext4's directory hash seed) from the seed and the device that IMAGE's name
+// gives (/x/vdb.img is "vdb"), on one line. 2 for another FSTYPE.
+int Mkfs(std::span<const std::string_view> args) {
+  std::string_view device = args[kMkfsImageIndex];
+  device = device.substr(device.rfind('/') + 1);
+  device.remove_suffix(std::min(device.size(), kImageSuffix.size()));
+  std::vector<std::string> words(args.begin() + kMkfsFirstWordIndex,
+                                 args.end());
+  std::optional<std::vector<std::string>> mkfs =
+      dcfs::UmlMkfsWords(kDiskSeed, args[kMkfsFstypeIndex], device, words);
+  if (!mkfs.has_value()) {
+    return NoAnswer(std::string(args[kMkfsFstypeIndex]), "not a mkfs fstype");
+  }
+  absl::PrintF("%s\n", absl::StrJoin(*mkfs, " "));
+  return 0;
+}
+
 // The modes that take the clock, a STATE or a verdict, or nothing of them;
 // nothing if `mode` is none of those or its operands do not fit.
 std::optional<int> RunStateModes(const Environment &env, std::string_view mode,
                                  std::span<const std::string_view> args) {
   if ((mode == "--now" || mode == "--epoch") && args.size() == 2) {
     return Now(mode == "--epoch");
+  }
+  if (mode == "--mkfs" && args.size() >= kMkfsMinArgc) {
+    return Mkfs(args);
   }
   if (mode == "--guest-limit" && args.size() == kGuestLimitArgc) {
     absl::PrintF("%d\n", dcfs::GuestLimitSeconds(args[2]));
@@ -884,6 +915,6 @@ int main(int argc, char **argv, char **envp) {
       "STATE TEXT | --taskset SYSFS LOG | --shard unit=0|1 | --boot-line LINE "
       "| "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch | "
-      "--guest-limit TEST_TIMEOUT | "
+      "--guest-limit TEST_TIMEOUT | --mkfs FSTYPE IMAGE WORD... | "
       "--failed-status STATE < LOG | --sysrq-at LIMIT COMMAND...");
 }

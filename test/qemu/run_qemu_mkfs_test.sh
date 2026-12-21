@@ -85,7 +85,7 @@ echo "PASS: scratch disks are made by the explicitly passed tools, which are log
 rm -f "$WORK/mkfs-calls"
 # shellcheck disable=SC2086
 VDB_SPEC="vdb:ext4:8M:-O casefold -E encoding=utf8" run $good
-grep -q "^mke2fs MKE2FS_CONFIG=$WORK/mke2fs.conf .*-t ext4 -O casefold -E encoding=utf8 " "$WORK/mkfs-calls" ||
+grep -q " -U .* -O casefold -E hash_seed=.*,encoding=utf8 " "$WORK/mkfs-calls" ||
 	fail "the fourth field is not passed to mke2fs: $(cat "$WORK/mkfs-calls")"
 echo "PASS: an ext4 disk-spec's fourth field is passed to mke2fs"
 VDB_SPEC="vdb:xfs:8M:-O casefold" run $good

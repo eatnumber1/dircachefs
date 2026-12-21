@@ -516,7 +516,7 @@ while :; do
 		shift 2
 		;;
 	--mke2fs-conf)
-		MKE2FS_CONF=$2
+		MKE2FS_CONF=$2 && export MKE2FS_CONFIG=$2
 		shift 2
 		;;
 	--mkfs-xfs)
@@ -736,15 +736,23 @@ make_image() {
 	truncate -s "$size" "$img"
 	case "$fstype" in
 	# shellcheck disable=SC2086 # opts is a deliberate list of words
-	ext4) MKE2FS_CONFIG="$MKE2FS_CONF" "$MKE2FS_BIN" -q -F -t ext4 $opts "$img" ;;
-	btrfs) "$MKFS_BTRFS_BIN" -q -f "$img" ;;
+	# Row F4017: each UUID, and ext4's directory hash seed, is derived, not
+	# random (pressure_probe --mkfs: seed dcf5 and the device name), so
+	# listings and inode numbers repeat from run to run. Only ext4's seed
+	# orders a listing (Linux 6.18.68 fs/ext4/hash.c: ext4fs_dirhash); xfs
+	# hashes names with no seed (fs/xfs/libxfs/xfs_da_btree.c:
+	# xfs_da_hashname) and btrfs lists in creation order (fs/btrfs/inode.c:
+	# btrfs_real_readdir, BTRFS_DIR_INDEX_KEY): their UUIDs are pinned too.
+	ext4) "$MKE2FS_BIN" $("$PRESSURE_PROBE" --mkfs ext4 "$img" $opts) "$img" ;;
+	# shellcheck disable=SC2046 # the probe's words are a list
+	btrfs) "$MKFS_BTRFS_BIN" $("$PRESSURE_PROBE" --mkfs btrfs "$img") "$img" ;;
 	# The options of the dcfs_xfs_mkfs= word of --cmdline (a comma list,
 	# xfs_mkfs_options.bzl): the features xfsprogs 7.0 made by default and
 	# 6.13 (trixie) does not.
 	xfs) opts=$(echo "$EXTRA_APPEND" | sed -n 's/.*dcfs_xfs_mkfs=\([^ ]*\).*/\1/p')
 		: "${opts:?run-qemu.sh: an xfs disk needs --cmdline dcfs_xfs_mkfs=...}"
-		# shellcheck disable=SC2046 # the word's commas are the separators
-		"$MKFS_XFS_BIN" -q -f $(echo "$opts" | tr , ' ') "$img" ;;
+		# shellcheck disable=SC2046 # the probe's words are a list
+		"$MKFS_XFS_BIN" $("$PRESSURE_PROBE" --mkfs xfs "$img" "$opts") "$img" ;;
 	*)
 		echo "run-qemu.sh: unknown fstype '$fstype'" >&2
 		exit 1

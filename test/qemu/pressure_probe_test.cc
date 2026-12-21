@@ -223,6 +223,69 @@ TEST_F(PressureRunTest, EpochIsWholeSeconds) {
   EXPECT_GT(whole, kAfter2001);
 }
 
+// --mkfs FSTYPE IMAGE WORD... is what run-qemu.sh gives a mkfs tool for a
+// scratch disk (row F4017): the file system's UUID (and ext4's directory hash
+// seed) is a function of the seed "dcf5" and the device named by the image
+// (UmlSeededUuid, the derivation the UML images use), never random, so a
+// listing's order and its inode numbers are the same in every run. The whole
+// device name is the distinguisher: vdb and sdb of one guest must not share a
+// UUID. A -E among ext4's words shares its value with the hash seed, as mke2fs
+// takes the last -E alone.
+constexpr std::string_view kVdbUuid = "bac05359-95fb-43dc-bc18-49f30a8d9233";
+constexpr std::string_view kVdbHashSeed =
+    "c1f308f9-3936-40cd-8d76-8890557bdd84";
+
+TEST_F(PressureRunTest, Ext4WordsPinTheUuidAndTheHashSeedOfTheDisk) {
+  Outcome bare = Probe({"--mkfs", "ext4", "/t/vdb.img"});
+  EXPECT_EQ(bare.exit_code, 0) << bare.err;
+  EXPECT_EQ(bare.out, absl::StrCat("-q -F -t ext4 -U ", kVdbUuid,
+                                   " -E hash_seed=", kVdbHashSeed, "\n"));
+  EXPECT_EQ(bare.out, Probe({"--mkfs", "ext4", "/t/vdb.img"}).out);
+}
+
+TEST_F(PressureRunTest, TwoDevicesOfOneLetterGetDifferentUuids) {
+  Outcome virtio = Probe({"--mkfs", "ext4", "/t/vdb.img"});
+  Outcome scsi = Probe({"--mkfs", "ext4", "/t/sdb.img"});
+  EXPECT_EQ(
+      scsi.out,
+      absl::StrCat("-q -F -t ext4 -U ", "219a81c4-7f25-4d35-a455-a8adc150dfca",
+                   " -E hash_seed=", "a00e0588-3d97-42be-b93a-1a481b434533\n"));
+  EXPECT_NE(scsi.out, virtio.out);
+  for (std::string fstype : {"xfs", "btrfs"}) {
+    EXPECT_NE(Probe({"--mkfs", fstype, "/t/sdb.img"}).out,
+              Probe({"--mkfs", fstype, "/t/vdb.img"}).out)
+        << fstype;
+  }
+}
+
+TEST_F(PressureRunTest, Ext4WordsShareTheOneDashE) {
+  Outcome outcome = Probe({"--mkfs", "ext4", "/t/vdb.img", "-O", "casefold",
+                           "-E", "encoding=utf8"});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.out,
+            absl::StrCat("-q -F -t ext4 -U ", kVdbUuid, " -O casefold -E ",
+                         "hash_seed=", kVdbHashSeed, ",encoding=utf8\n"));
+}
+
+// xfs takes its UUID as -m uuid=, after the options of the dcfs_xfs_mkfs=
+// word, which run-qemu.sh hands over as one comma list.
+TEST_F(PressureRunTest, XfsWordsPinTheUuidAfterTheCommaList) {
+  Outcome outcome = Probe({"--mkfs", "xfs", "/t/vdb.img", "-i,exchange=1"});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.out,
+            absl::StrCat("-q -f -i exchange=1 -m uuid=", kVdbUuid, "\n"));
+}
+
+TEST_F(PressureRunTest, BtrfsWordsPinTheUuid) {
+  Outcome outcome = Probe({"--mkfs", "btrfs", "/t/vdb.img"});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.out, absl::StrCat("-q -f -U ", kVdbUuid, "\n"));
+}
+
+TEST_F(PressureRunTest, AnUnknownFstypeIsNotAMode) {
+  EXPECT_EQ(Probe({"--mkfs", "zfs", "/t/vdb.img"}).exit_code, 2);
+}
+
 // --guest-limit is Bazel's limit less the smaller of 60 s and a quarter of it,
 // the class limits of test/qemu/guest_limits.bzl as the guest has them
 // (short 45, moderate 240, long 840, eternal 3540 s); a run Bazel did not start
