@@ -41,6 +41,7 @@ MAIN_DEPS = [
     ":absolute_paths",
     ":mount_dcfs",
     ":mount_flags",
+    ":mount_context",
     ":mount_options",
     ":mounts_below",
     ":mountpoints",
@@ -1570,6 +1571,7 @@ cc_library(
     srcs = ["mount_context.cc"],
     deps = [
       "@absl//absl/status",
+      "@absl//absl/status:status_builder",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
     ],
@@ -1589,15 +1591,13 @@ cc_test(
     ],
 )
 
+# The names of the mount options dcfs gives libfuse of its own, and the check
+# of default_permissions that Init makes.
 cc_library(
     name = "mount_options",
     hdrs = ["mount_options.h"],
-    srcs = ["mount_options.cc"],
     deps = [
-      ":status",
       "@absl//absl/algorithm:container",
-      "@absl//absl/status",
-      "@absl//absl/status:statusor",
       "@absl//absl/strings",
     ],
 )
@@ -2041,19 +2041,6 @@ qemu_cc_test(
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
-      "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "mount_options_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["mount_options_test.cc"],
-    deps = [
-      ":mount_options",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
       "@googletest//:gtest_main",
     ],
 )

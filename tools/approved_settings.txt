@@ -65,7 +65,14 @@ option dcfs.foreground | russ, 2026-12-10 | the daemon stays in the foreground
 option dcfs.cache_db | russ, 2026-12-10 | the path of the cache database
 option dcfs.cache_dir | russ, 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
 option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
-option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount option through, any of libfuse's
+option dcfs.context | russ, 2026-12-21 ("Ok to context= as the one approved setting, and refusing the other three.") | the SELinux label of the dcfs mount, the kernel's `context=`, accepted only where SELinux is the active security module; the one libfuse mount option a user may still give (russ, 2026-12-21: "We should get rid of the pass-through and just have a dcfs.context=.")
+option nosuid | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | mount(8)'s generic flag, asked of the dcfs mount as a request that can only make it stricter than the backing mount
+option nodev | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for nodev
+option noexec | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for noexec
+option suid | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | accepted where the backing mount does not have nosuid, refused by name where it does: the dcfs mount is never looser than the backing
+option dev | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for dev
+option exec | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for exec
+option ro | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | read as dcfs.ro on a first mount, the same MS_RDONLY in the stricter direction
 option dcfs.mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
 option dcfs.stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
 option dcfs.minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel

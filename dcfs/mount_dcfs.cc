@@ -344,11 +344,11 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
              << "Option " << option
              << " needs the instance identity (plan step 15.3); name the "
                 "database with dcfs.cache_db for now";
-    } else if (name == "fuse_opt") {
+    } else if (name == "context") {
       if (!value.has_value() || value->empty()) {
-        return BadOption(option, "needs a libfuse mount option");
+        return BadOption(option, "needs a label");
       }
-      split.fuse_options.emplace_back(*value);
+      split.context = std::string(*value);
     } else if (name == "mountpoints") {
       // One name of SOURCE's root: the bind lines of the deployments this
       // serves are over names there (README "Binding a raw directory over
@@ -365,7 +365,7 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
         return InvalidArgumentErrorBuilder()
                << "Unknown option " << option << " (dcfs options are "
                << "dcfs.ro, dcfs.foreground, dcfs.cache_db, "
-                  "dcfs.fuse_opt, dcfs.mountpoints, "
+                  "dcfs.context, dcfs.mountpoints, "
                   "dcfs.stderrthreshold, dcfs.minloglevel, dcfs.v and "
                   "dcfs.vmodule)";
       }
@@ -435,6 +435,12 @@ std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options) {
     // (read_only), not an option of the underlying mount.
     if (options.remount && option == "ro") continue;
     unhonored.push_back(option);
+  }
+  // A label cannot change in a remount (the kernel's selinux_sb_remount
+  // refuses a different one), and libmount merges fstab's line into every
+  // remount: it is ignored, as the options of the underlying mount are.
+  if (options.remount && options.context.has_value()) {
+    unhonored.push_back(absl::StrCat("dcfs.context=", *options.context));
   }
   return unhonored;
 }

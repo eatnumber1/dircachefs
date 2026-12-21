@@ -140,8 +140,6 @@ struct HelperOptions {
   bool remount = false;     // the remount option: only the dcfs mount changes
   // dcfs.cache_db (step 15.3 derives a default from the instance identity).
   std::optional<std::string> cache_db;
-  // dcfs.fuse_opt, once per use: libfuse mount options.
-  std::vector<std::string> fuse_options;
   // dcfs.context: the SELinux label of the dcfs mount (the kernel's
   // `context=`), a first mount only.
   std::optional<std::string> context;

@@ -3081,6 +3081,14 @@ STRING_DEFINE_RE = re.compile(
 # fails rather than misses them.
 MOUNT_OPTION_PARSER = "SplitHelperOptionsImpl"
 MOUNT_OPTION_NAME_RE = re.compile(r"\bname\s*==\s*\"(\w+)\"")
+# mount(8)'s generic flags the helper reads (russ, 2026-12-21: "the mount
+# helper may apply mount's generic flags to make our mount stricter, yes."):
+# each name GenericFlagRequest compares an option with is a setting, listed
+# as `option NAME`, and so is the `ro` of SplitHelperOptionsImpl, which is
+# dcfs.ro.
+GENERIC_FLAG_PARSER = "GenericFlagRequest"
+GENERIC_FLAG_NAME_RE = re.compile(r"\boption\s*==\s*\"(\w+)\"")
+RO_OPTION_RE = re.compile(r"\boption\s*==\s*\"(ro)\"")
 SETTABLE_FLAGS_RE = re.compile(r"\bkSettableFlags\[\]\s*=\s*\{([^}]*)\}")
 ARGUMENT_PARSERS = {
     "ParseHelperArgsImpl": "mount.dcfs",
@@ -3134,8 +3142,9 @@ def setting_sites(path, text):
     #define) or a FLAGS_NAME global, `env NAME` for a getenv (or a call of a
     wrapper) of a literal name or of a name the file #defines as one, `env *
     PATH` for one whose name is computed, for environ and for getenv taken
-    by address, `option dcfs.NAME` for a mount option and `arg PROGRAM -X`
-    for a helper's argument, as the parsers in dcfs/ take them. `computed`
+    by address, `option dcfs.NAME` for a mount option, `option NAME` for one of
+    mount(8)'s generic flags (nosuid, ro, ...) and `arg PROGRAM -X` for a
+    helper's argument, as the parsers in dcfs/ take them. `computed`
     is True for a read under dcfs/ whose name no row can name: a getenv of
     a computed name, environ (or __environ, _environ), getenv taken by
     address and a string naming /proc/PID/environ."""
@@ -3177,6 +3186,14 @@ def setting_sites(path, text):
         for name in MOUNT_OPTION_NAME_RE.finditer(code, span[0], span[1]):
             sites.append(("option dcfs." + name.group(1),
                           line_of(name.start()), False))
+    for span in parser_bodies(blank, GENERIC_FLAG_PARSER):
+        for name in GENERIC_FLAG_NAME_RE.finditer(code, span[0], span[1]):
+            sites.append(("option " + name.group(1), line_of(name.start()),
+                          False))
+    for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
+        for name in RO_OPTION_RE.finditer(code, span[0], span[1]):
+            sites.append(("option " + name.group(1), line_of(name.start()),
+                          False))
     for match in SETTABLE_FLAGS_RE.finditer(code):
         for name in re.finditer(r"\"(\w+)\"", match.group(1)):
             sites.append(("option dcfs." + name.group(1),
@@ -3209,8 +3226,7 @@ def approved_settings(root, sources):
     in tools/approved_settings.txt (setting | approver and date | reason),
     and every row names a setting that is still read
     (docs/rules/design/knobless.md: a setting exists only with russ's
-    approval). Not seen: a libfuse option passed through dcfs.fuse_opt (the
-    option row is dcfs.fuse_opt itself), a file dcfs reads, a flag defined
+    approval). Not seen: a file dcfs reads, a flag defined
     other than by ABSL_FLAG or as a FLAGS_ global, a name a
     wrapper's caller passes other than as a literal, and the C library
     linked into //dcfs:main, which is not among the sources: glibc

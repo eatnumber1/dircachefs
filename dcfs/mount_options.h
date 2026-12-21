@@ -7,7 +7,8 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/status/statusor.h"
+#include "absl/algorithm/container.h"
+#include "absl/strings/str_split.h"
 
 namespace dcfs {
 
@@ -16,26 +17,16 @@ namespace dcfs {
 inline constexpr std::string_view kDefaultPermissions = "default_permissions";
 // The one that lets users other than the mounter (root) reach the mount.
 inline constexpr std::string_view kAllowOther = "allow_other";
-// The one dcfs refuses: fusermount3 would unmount a dead dcfs.
-inline constexpr std::string_view kAutoUnmount = "auto_unmount";
-
-// The mount options dcfs passes to libfuse as one "-o a,b,c".
-struct MountOptions {
-  // default_permissions, allow_other, then dcfs.fuse_opt's.
-  std::vector<std::string> options;
-};
-
-// Builds dcfs's mount options from dcfs.fuse_opt (each element one option:
-// Abseil splits the flag at commas). default_permissions and allow_other are
-// always there (step 15.8: the kernel enforces the mode bits, and every user
-// may reach the mount). InvalidArgument for a dcfs.fuse_opt element naming
-// either, which dcfs always adds itself, or naming auto_unmount.
-absl::StatusOr<MountOptions> BuildMountOptions(
-    std::span<const std::string> fuse_opt);
 
 // Whether `options` (each element one or more comma-separated options)
-// has default_permissions.
-bool HasDefaultPermissions(std::span<const std::string> options);
+// has default_permissions: what DirCacheFS::Init checks of the mount it is
+// given.
+inline bool HasDefaultPermissions(std::span<const std::string> options) {
+  return absl::c_any_of(options, [](const std::string &element) {
+    std::vector<std::string_view> parts = absl::StrSplit(element, ',');
+    return absl::c_linear_search(parts, kDefaultPermissions);
+  });
+}
 
 }  // namespace dcfs
 

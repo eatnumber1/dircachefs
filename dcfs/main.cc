@@ -60,12 +60,14 @@
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_context.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
@@ -351,6 +353,54 @@ class LastErrorSink : public absl::LogSink {
   std::string text;
 };
 
+// The active security modules, comma separated (securityfs).
+constexpr std::string_view kActiveSecurityModules = "/sys/kernel/security/lsm";
+
+// What the dcfs mount is given of its own, decided from the clone of the
+// backing mount and the helper's options.
+struct MountChoice {
+  // The nosuid, nodev and noexec of the dcfs mount.
+  MountFlags flags;
+  // dcfs.context as libfuse is given it, and whether SELinux is active.
+  std::optional<std::string> context_option;
+  SelinuxState selinux = SelinuxState::kUnknown;
+};
+
+// The mount's nosuid, nodev and noexec: the backing's (russ, 2026-12-21:
+// "yes we should mirror the backing's no-suid no-dev and no-exec"), and the
+// ones mount(8) asked for besides ("the mount helper may apply mount's
+// generic flags to make our mount stricter, yes."). And dcfs.context ("Ok to
+// context= as the one approved setting, and refusing the other three."),
+// given to libfuse as a `context=` of its own: where SELinux is known not to
+// be active the kernel would refuse the option as unknown at the mount, so it
+// is refused here; where the active modules cannot be read (securityfs not
+// mounted) the mount is tried, and a failure says so. Both are usage errors
+// that leave nothing behind: nothing is made before this.
+absl::StatusOr<MountChoice> ChooseMount(const FileDescriptor &source_fd,
+                                        const HelperOptions &options) {
+  MountChoice choice;
+  ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));
+  absl::StatusOr<MountFlags> flags =
+      ApplyRequest(backing_flags, options.mount_flags);
+  if (!flags.ok()) return MarkUsageError(flags.status());
+  choice.flags = *flags;
+  if (!options.context.has_value()) return choice;
+  absl::StatusOr<std::string> option = ContextMountOption(*options.context);
+  if (!option.ok()) return MarkUsageError(option.status());
+  absl::StatusOr<std::string> modules = ReadProcFile(kActiveSecurityModules);
+  if (!modules.ok()) {
+    LOG(INFO) << "cannot tell whether SELinux is active: " << modules.status();
+  }
+  choice.selinux = SelinuxStateOf(
+      modules.ok() ? std::optional<std::string>(*modules) : std::nullopt);
+  if (absl::Status usable = CheckContextCanApply(choice.selinux);
+      !usable.ok()) {
+    return MarkUsageError(usable);
+  }
+  choice.context_option = *std::move(option);
+  return choice;
+}
+
 // What PrepareDaemon opened and locked for RunDaemon.
 struct PreparedDaemon {
   // SOURCE's own mount, held until the daemon exits.
@@ -361,6 +411,9 @@ struct PreparedDaemon {
   StackDepth backing_stack_depth;
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
+  // dcfs.context as libfuse is given it, and whether SELinux is active.
+  std::optional<std::string> context_option;
+  SelinuxState selinux = SelinuxState::kUnknown;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
 };
@@ -373,7 +426,7 @@ struct PreparedDaemon {
 // RunDaemon, whose code after the mount resolves no path.
 absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                                              const std::string &cache_db,
-                                             const MountFlagRequest &request) {
+                                             const HelperOptions &options) {
   // The backing tree is reached through `source_fd`, the clone, alone from
   // here on: never through a path again, which is what makes mounting dcfs
   // back over SOURCE itself (a supported configuration) safe.
@@ -391,15 +444,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
                    BackingStackDepth(held_source));
   ASSIGN_OR_RETURN(struct stat backing_root, BackingFstat(source_fd));
-  // The mount's nosuid, nodev and noexec: the backing's (russ, 2026-12-21:
-  // "yes we should mirror the backing's no-suid no-dev and no-exec"), and the
-  // ones mount(8) asked for besides ("the mount helper may apply mount's
-  // generic flags to make our mount stricter, yes."). Decided before the
-  // cache directory, database or lock exists: a request looser than the
-  // backing is a usage error that leaves nothing behind.
-  ASSIGN_OR_RETURN(MountFlags backing_flags, SourceMountFlags(source_fd));
-  absl::StatusOr<MountFlags> mount_flags = ApplyRequest(backing_flags, request);
-  if (!mount_flags.ok()) return MarkUsageError(mount_flags.status());
+  ASSIGN_OR_RETURN(MountChoice choice, ChooseMount(source_fd, options));
 
   // The cache database holds metadata as sensitive as the backing tree's --
   // every cached name, attribute, xattr and symlink target, including those
@@ -495,7 +540,9 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   return PreparedDaemon{.held_source = std::move(held_source),
                         .source_fd = std::move(source_fd),
                         .backing_stack_depth = backing_stack_depth,
-                        .mount_flags = *mount_flags,
+                        .mount_flags = choice.flags,
+                        .context_option = std::move(choice.context_option),
+                        .selinux = choice.selinux,
                         .instance_lock = *std::move(instance_lock),
                         .sqlite_files = std::move(sqlite_files)};
 }
@@ -590,12 +637,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   }
   const std::string cache_db = *options.cache_db;
   const char *mountpoint = args.mountpoint.c_str();
-  absl::StatusOr<MountOptions> mount_opts =
-      BuildMountOptions(options.fuse_options);
-  if (!mount_opts.ok()) return MarkUsageError(mount_opts.status());
+  // The mount options dcfs gives libfuse of its own: the kernel checks the
+  // permissions from the attributes dcfs reports, and every user may reach
+  // the mount (docs/design.md, "Why allow_other is always on").
+  std::vector<std::string> mount_options = {std::string(kDefaultPermissions),
+                                            std::string(kAllowOther)};
   LOG(INFO) << "dcfs " << kVersion << " starting: source=" << args.spec
             << " cache_db=" << cache_db << " mountpoint=" << mountpoint
-            << " mount_options=" << absl::StrJoin(mount_opts->options, ",")
+            << " mount_options=" << absl::StrJoin(mount_options, ",")
             << " foreground=" << options.foreground;
 
   // Held for the whole run and never unmounted: the descriptor's close at
@@ -604,13 +653,16 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // "We should fail to start if fusectl is not mounted").
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(PreparedDaemon prepared,
-                   PrepareDaemon(args, cache_db, options.mount_flags));
+                   PrepareDaemon(args, cache_db, options));
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
   // (kernel_facts_clone_test.cc, C5).
   HeldSourceMount held_source = std::move(prepared.held_source);
   FileDescriptor source_fd = std::move(prepared.source_fd);
   MountFlags mount_flags = prepared.mount_flags;
+  std::optional<std::string> prepared_context =
+      std::move(prepared.context_option);
+  SelinuxState selinux = prepared.selinux;
   StackDepth backing_stack_depth = prepared.backing_stack_depth;
   InstanceLock instance_lock = std::move(prepared.instance_lock);
   // Outlives `db`, declared after it.
@@ -672,7 +724,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   DirCacheFS::Options opts{
       // default_permissions and allow_other ahead of
       // --fuse_opt's; Init() checks the first is there.
-      .mount_options = mount_opts->options,
+      .mount_options = mount_options,
       .backing_stack_depth = backing_stack_depth,
       // A copy: it shares the one descriptor.
       .proc_dir = request.dirs.proc,
@@ -687,13 +739,15 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::string fsname = absl::StrCat(
       "fsname=",
       absl::StrReplaceAll(args.spec, {{"\\", "\\\\"}, {",", "\\,"}}));
-  // The backing mount's nosuid, nodev and noexec, first, so that a
-  // dcfs.fuse_opt=suid (still passed through) clears the flag as before.
   std::vector<std::string> fuse_option_list = {
       "-o", absl::StrJoin(LibfuseMountFlags(mount_flags), ","),
       "-o", absl::StrJoin(opts.mount_options, ","),
       "-o", fsname,
       "-o", "subtype=dcfs"};
+  if (prepared_context.has_value()) {
+    fuse_option_list.emplace_back("-o");
+    fuse_option_list.push_back(*prepared_context);
+  }
   if (options.read_only) {
     fuse_option_list.emplace_back("-o");
     fuse_option_list.emplace_back("ro");
@@ -754,8 +808,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   }
   if (fuse_session_mount(session, mountpoint) != 0) {
     fuse_session_destroy(session);
-    return InternalErrorBuilder()
-           << "fuse_session_mount(" << mountpoint << ") failed";
+    absl::Status failed = InternalErrorBuilder()
+                          << "fuse_session_mount(" << mountpoint << ") failed";
+    return prepared_context.has_value() ? ExplainContextFailure(failed, selinux)
+                                        : failed;
   }
   // dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
   // leave a dead mount."): the administrator's umount ends a mount. Never

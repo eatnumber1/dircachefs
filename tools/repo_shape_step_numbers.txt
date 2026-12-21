@@ -35,8 +35,6 @@ dcfs/migrate_test.cc 2
 dcfs/mount_dcfs.cc 1
 dcfs/mount_dcfs.h 5
 dcfs/mount_dcfs_test.cc 4
-dcfs/mount_options.h 1
-dcfs/mount_options_test.cc 1
 dcfs/mounts_below_test.cc 1
 dcfs/proc_status.h 1
 dcfs/protocol_events.h 10

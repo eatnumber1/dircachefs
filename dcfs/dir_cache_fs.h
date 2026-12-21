@@ -65,7 +65,7 @@ class DirCacheFS : private Bookkeeping {
     // raised it).
     std::optional<size_t> max_held_fds;
 
-    // The mount options dcfs gave libfuse (BuildMountOptions in
+    // The mount options dcfs gave libfuse (main.cc; the names are in
     // dcfs/mount_options.h). Init() refuses the mount (SessionLoop then
     // refuses the INIT, and the daemon exits) unless they include
     // default_permissions: without it the kernel would leave permission

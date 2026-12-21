@@ -2280,7 +2280,8 @@ class DirCacheFSTest : public ::testing::Test {
   // Start() gives libfuse too, and /proc is opened as main.cc opens it.
   DirCacheFS::Options options_{
       .max_held_fds = 64,
-      .mount_options = BuildMountOptions({}).value().options,
+      .mount_options = {std::string(kDefaultPermissions),
+                        std::string(kAllowOther)},
       .proc_dir = ProcDir::Open().value()};
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).

@@ -4,24 +4,61 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
+#include "absl/status/status_builder.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
 
 namespace dcfs {
 
-absl::StatusOr<std::string> ContextMountOption(std::string_view) {
-  return std::string();
+absl::StatusOr<std::string> ContextMountOption(std::string_view value) {
+  if (value.empty()) {
+    return absl::InvalidArgumentError("dcfs.context needs a label");
+  }
+  if (absl::StrContains(value, '"')) {
+    return absl::InvalidArgumentError(
+        "dcfs.context has a double quote, which the kernel would strip from "
+        "the label");
+  }
+  return absl::StrCat(
+      "context=\"", absl::StrReplaceAll(value, {{"\\", "\\\\"}, {",", "\\,"}}),
+      "\"");
 }
 
-SelinuxState SelinuxStateOf(const std::optional<std::string> &) {
-  return SelinuxState::kUnknown;
+SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules) {
+  if (!active_modules.has_value()) return SelinuxState::kUnknown;
+  std::vector<std::string_view> modules =
+      absl::StrSplit(absl::StripAsciiWhitespace(*active_modules), ',');
+  return absl::c_linear_search(modules, "selinux") ? SelinuxState::kActive
+                                                   : SelinuxState::kInactive;
 }
 
-absl::Status CheckContextCanApply(SelinuxState) { return absl::OkStatus(); }
+absl::Status CheckContextCanApply(SelinuxState state) {
+  if (state != SelinuxState::kInactive) return absl::OkStatus();
+  return absl::InvalidArgumentError(
+      "dcfs.context labels the mount for SELinux, but SELinux is not an "
+      "active security module (/sys/kernel/security/lsm does not list it): "
+      "remove dcfs.context");
+}
 
-absl::Status ExplainContextFailure(absl::Status mount_failure, SelinuxState) {
-  return mount_failure;
+absl::Status ExplainContextFailure(absl::Status mount_failure,
+                                   SelinuxState state) {
+  if (mount_failure.ok()) return mount_failure;
+  absl::StatusBuilder explained(mount_failure);
+  explained << "(the mount was made with dcfs.context, which the kernel "
+               "refused)";
+  if (state == SelinuxState::kUnknown) {
+    explained << " (SELinux could not be confirmed active: "
+                 "/sys/kernel/security/lsm was not readable)";
+  }
+  return explained;
 }
 
 }  // namespace dcfs

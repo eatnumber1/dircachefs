@@ -361,7 +361,6 @@ dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
 dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
 dcfs/mount_fds_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
-dcfs/mount_options.cc|HasDefaultPermissions|readability-use-anyofallof|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
@@ -690,7 +689,6 @@ dcfs/main.cc|ReadProcValue|char_pointer_string|1
 dcfs/main.cc|RunDaemon|char_pointer_string|2
 dcfs/main.cc|UmountHelperMain|char_pointer_string|1
 dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
-dcfs/mount_options_test.cc|TEST|char_pointer_string|1
 dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
 dcfs/ret_check.h|RetCheckStreamable|char_pointer_string|1
 dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
