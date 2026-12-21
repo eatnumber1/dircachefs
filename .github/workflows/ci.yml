@@ -188,9 +188,13 @@ on:
     - cron: "11 8 * * *"
 
 concurrency:
-  # The nightly has a group of its own: a push must not replace it as the
-  # pending run.
-  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event.schedule == '11 8 * * *' && '-nightly' || '' }}
+  # GitHub keeps one pending run per group and cancels the one before it,
+  # so each event and each cron has a group of its own: a push must not
+  # replace a scheduled run as the pending one, nor a schedule a push (the
+  # weekly run of 2026-12-21 cancelled the pending push run for f14e7feb8).
+  # Manual dispatches share one group: they are started by hand, one at a
+  # time, and a second one pending replaces the first.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event.schedule == '11 8 * * *' && '-nightly' || github.event.schedule == '17 5 * * 1' && '-weekly' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

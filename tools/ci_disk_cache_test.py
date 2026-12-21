@@ -1105,6 +1105,54 @@ def nightly_problems(text):
     return out
 
 
+def concurrency_problems(text):
+    """The workflow's concurrency group keeps each kind of run apart.
+
+    GitHub keeps one pending run per group and cancels the one before it,
+    so a group shared by a push and a schedule lets either cancel the
+    other: the weekly run of 2026-12-21 (50808140897) cancelled the
+    pending push run for f14e7feb8. Each event, and each of the two
+    crons, needs a group of its own."""
+    match = re.search(r"^concurrency:\n(?:  #.*\n)*  group: (.*)$", text,
+                      re.M)
+    if not match:
+        return ["the workflow has no concurrency group"]
+    group = match.group(1)
+    out = []
+    if "github.event_name" not in group:
+        out.append("the concurrency group does not name the event, so a "
+                   "schedule and a push share it")
+    suffixes = dict(re.findall(
+        r"github\.event\.schedule == '([^']*)' && '([^']*)'", group))
+    for cron in (NIGHTLY_CRON, WEEKLY_CRON):
+        if cron not in suffixes:
+            out.append(f"the concurrency group does not tell the cron "
+                       f"'{cron}' apart")
+    if len(set(suffixes.values())) < len(suffixes):
+        out.append("two crons share a concurrency group suffix")
+    return out
+
+
+class ConcurrencyGroupTest(unittest.TestCase):
+    """No kind of run can cancel another kind's pending run."""
+
+    def test_the_workflow_keeps_each_kind_of_run_apart(self):
+        self.assertEqual(concurrency_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_group_shared_by_push_and_schedule_is_rejected(self):
+        text = re.sub(r"^(concurrency:\n(?:  #.*\n)*)  group: .*$",
+                      r"\1  group: ci-${{ github.workflow }}-"
+                      r"${{ github.ref }}",
+                      read(WORKFLOWS[0]), count=1, flags=re.M)
+        self.assertEqual(len(concurrency_problems(text)), 3)
+
+    def test_two_crons_with_one_suffix_are_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            f"'{WEEKLY_CRON}' && '-weekly'", f"'{WEEKLY_CRON}' && '-nightly'")
+        self.assertEqual(concurrency_problems(text),
+                         ["two crons share a concurrency group suffix"])
+
+
 class NightlyMutationTest(unittest.TestCase):
     """Mutation testing left the push run for a nightly, exhaustive one."""
 
