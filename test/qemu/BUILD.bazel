@@ -6262,32 +6262,32 @@ genrule(
 
 # Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
 # exactly (tools/trace_validate.h, CheckCutList), and a root trace
-# (e2e.dcfs@1, of /cache/dcfs.db) must reach the run's final event or one of
+# (e2e:/cache/dcfs.db@1) must reach the run's final event or one of
 # root_cuts. write.sh's and setattr.sh's last daemons record no clean
 # shutdown, and lifecycle.sh uses no /cache/dcfs.db: they name no root.
 # Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
     "crash": dict(
         disks = ["vdb:ext4:320M"],
-        root = "e2e.dcfs@1",
+        root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["cross-directory-rename"],
         size = "small",
     ),
     "power": dict(
         disks = ["vdb:ext4:320M"],
-        root = "e2e.dcfs@1",
+        root = "e2e:/cache/dcfs.db@1",
         root_cuts = [],
         size = "medium",
     ),
     "rename": dict(
         disks = ["vdb:ext4:320M"],
-        root = "e2e.dcfs@1",
+        root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         size = "medium",
     ),
     "create": dict(
         disks = ["vdb:ext4:320M"],
-        root = "e2e.dcfs@1",
+        root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         size = "small",
     ),
@@ -6365,7 +6365,7 @@ tla_trace_test(
     cut_list_suite = "removed",
     initramfs = ":removed_test_traced.cpio.gz",
     lock = True,
-    root = "e2e.dcfs@1",
+    root = "e2e:/cache/dcfs.db@1",
     unit = True,
 )
 

@@ -383,6 +383,8 @@ class TraceRecorder final : public ProtocolEvents {
   // "<category>: <detail>"; tools/trace_validate_main.cc fails a test whose
   // traces end at a category it does not allow.
   void Cut(Context &ctx, Ino dir, std::string_view why);
+  // A cut line of `dir`'s trace, with the path where it began.
+  std::string CutJson(Ino dir, std::string_view why);
   // A line no model action matches: validation fails here.
   void Unexplained(Context &ctx, Ino dir, std::string_view why);
   // Drops `dir`'s held lines (see Dir::reading) before its trace ends.
@@ -478,8 +480,10 @@ class TraceRecorder final : public ProtocolEvents {
   void FileCut(Ino id, std::string_view why);
   // The file lines of a FUSE request that ended with errno `err`.
   void FileRequestEnd(const Frame &request, int err);
-  // Writes `line` (one write(2) per call).
+  // Writes `line` (one write(2) per call), stamped with run_ if it is a
+  // daemon process's.
   void WriteLine(const std::string &line);
+  void WriteBytes(const std::string &line);
 
   // A daemon process's (DaemonProcess): the nodeids that had a row at a
   // RunStarting, whose traces an earlier process may have begun.

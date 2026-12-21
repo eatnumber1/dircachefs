@@ -22,7 +22,9 @@
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/strip.h"
@@ -485,6 +487,20 @@ void TraceRecorder::WriteLine(const std::string &line) {
   // before any request is served; a line before it would belong to no
   // database's traces.
   CHECK(!trace_.empty()) << "a trace line before the run's start: " << line;
+  if (run_ != 0) {
+    // A daemon process's run number, the JSON's first field (every line is
+    // `<tag> <trace> <id> {...}`, and its JSON is an object).
+    std::string stamped = line;
+    size_t brace = stamped.find('{');
+    CHECK_NE(brace, std::string::npos) << line;
+    stamped.insert(brace + 1, absl::StrCat("\"run\":", run_, ","));
+    WriteBytes(stamped);
+    return;
+  }
+  WriteBytes(line);
+}
+
+void TraceRecorder::WriteBytes(const std::string &line) {
   size_t done = 0;
   while (done < line.size()) {
     absl::StatusOr<size_t> n =
@@ -563,10 +579,15 @@ void TraceRecorder::Unexplained(Context &ctx, Ino dir, std::string_view why) {
 void TraceRecorder::Cut(Context &ctx, Ino dir, std::string_view why) {
   if (!Traced(dir)) return;
   EndHeld(dir);
-  Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                          R"(,"ev":"cut","why":)", JsonStr(why), "}"));
+  Write(dir, CutJson(dir, why));
   dirs_[dir].dead = true;
   covered_.insert(dir);
+}
+
+std::string TraceRecorder::CutJson(Ino dir, std::string_view why) {
+  return absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
+                      R"(,"ev":"cut","why":)", JsonStr(why),
+                      ",\"path\":", JsonStr(dirs_[dir].path), "}");
 }
 
 std::string TraceRecorder::Origin() {
@@ -606,7 +627,7 @@ void TraceRecorder::After(Context &ctx) {
     if (dirs_.contains(dir)) continue;
     // A new directory row (or the first look at an existing one): its
     // trace begins in the state it is in now.
-    dirs_[dir] = Dir{};
+    dirs_[dir] = Dir{.path = PathOf(ctx, dir)};
     State now = SnapshotState(ctx, dir);
     const std::string db = now.Json();
     const std::string origin = Origin();
@@ -1135,9 +1156,7 @@ void TraceRecorder::PopulateRead(Context &ctx, Ino dir, ListingFn listing) {
       state.held.clear();
       state.reading = false;
       if (refused) {
-        Write(dir, absl::StrCat(
-                       "{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                       R"(,"ev":"cut","why":"boundary: a refused boundary"})"));
+        Write(dir, CutJson(dir, "boundary: a refused boundary"));
         state.dead = true;
       } else {
         Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
@@ -1837,7 +1856,9 @@ void TraceRecorder::FileLine(Ino id, std::string_view ev,
 }
 
 void TraceRecorder::FileCut(Ino id, std::string_view why) {
-  FileLine(id, "cut", absl::StrCat(",\"why\":", JsonStr(why)));
+  FileLine(id, "cut",
+           absl::StrCat(",\"why\":", JsonStr(why),
+                        ",\"path\":", JsonStr(files_[id].path)));
   files_[id].dead = true;
 }
 
@@ -1853,7 +1874,7 @@ void TraceRecorder::FileOpened(Context &ctx, Ino id, int flags, bool shared,
   if (files_enabled_ && !files_.contains(id) && !shared) {
     // A file's trace begins with no open of it outstanding (the model's
     // Init: no shared fd, no handle); one first seen shared is not traced.
-    files_.emplace(id, FileTrace{});
+    files_.emplace(id, FileTrace{.path = PathOf(ctx, id)});
     FileLine(id, "begin");
   }
   if (FileTraced(id)) {
@@ -2048,20 +2069,88 @@ std::string TraceRecorder::DatabasePath(Context &ctx) {
   return file;
 }
 
+namespace {
+
+// `text` with every byte but a letter, digit, '.', '_', '-' and those of
+// `also` made '_'.
+std::string Safe(std::string_view text, std::string_view also) {
+  std::string out(text);
+  for (char &c : out) {
+    bool keep = absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
+                c == '.' || c == '_' || c == '-' ||
+                also.find(c) != std::string_view::npos;
+    if (!keep) c = '_';
+  }
+  return out;
+}
+
+}  // namespace
+
 std::string TraceRecorder::DatabaseTraceName(std::string_view base,
                                              std::string_view path) {
-  std::string_view name = path;
-  name = name.substr(name.rfind('/') + 1);
-  absl::ConsumeSuffix(&name, ".db");
-  return absl::StrCat(base, ".", absl::StrReplaceAll(name, {{" ", "_"}}));
+  return absl::StrCat(base, ":", Safe(path, "/"));
 }
 
 void TraceRecorder::StartDaemonProcess(Context &ctx) {
-  trace_ = DatabaseTraceName(base_trace_, DatabasePath(ctx));
-  run_ = 0;
+  std::string path = DatabasePath(ctx);
+  trace_ = DatabaseTraceName(base_trace_, path);
+  // The run number: one more than the last daemon process's of this
+  // database, kept in a file of run_dir named by the database. Two
+  // processes of one database never start at once: the instance lock
+  // (dcfs/instance_lock.h) is taken before the recorder sees a step.
+  // chosen: 0700 and 0600, owner-only: test files the root daemon keeps.
+  constexpr mode_t kDirMode = 0700;
+  constexpr mode_t kFileMode = 0600;
+  absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon_->run_dir, kDirMode);
+  CHECK(made.ok() || ErrnoOf(made) == EEXIST) << made;
+  absl::StatusOr<FileDescriptor> counter = BackingOpenat(
+      DirFd::Cwd(), absl::StrCat(daemon_->run_dir, "/", Safe(path, "")),
+      O_RDWR | O_CREAT, kFileMode);
+  CHECK_OK(counter.status());
+  // chosen: room for any int64_t in decimal.
+  char text[32] = {};
+  absl::StatusOr<size_t> got = BackingPread(*counter, text, sizeof(text), 0);
+  CHECK_OK(got.status());
+  int64_t last = 0;
+  CHECK(*got == 0 || absl::SimpleAtoi(std::string_view(text, *got), &last))
+      << "the run counter of " << path << " holds no number";
+  run_ = last + 1;
+  std::string next = absl::StrCat(run_);
+  absl::StatusOr<size_t> put =
+      BackingPwrite(*counter, next.data(), next.size(), 0);
+  CHECK_OK(put.status());
+  CHECK_EQ(*put, next.size());
+  CHECK_OK(BackingFtruncate(*counter, static_cast<off_t>(next.size())));
 }
 
-std::string TraceRecorder::PathOf(Context & /*ctx*/, Ino /*id*/) { return ""; }
+std::string TraceRecorder::PathOf(Context &ctx, Ino id) {
+  absl::StatusOr<sqlite3::Statement *> up = ctx.db.Prepared(
+      "SELECT parent, name FROM dentries WHERE inode = ? AND state = "
+      "'present' LIMIT 1");
+  CHECK_OK(up.status());
+  std::vector<std::string> names;
+  // A present row's parent is a directory whose own row is further up;
+  // the walk ends at the root, which no row names. Bounded by the rows: a
+  // cycle cannot be (a directory has one present name, rename moves it).
+  for (Ino at = id; at != kRootInode;) {
+    CHECK_OK((*up)->Bind(1, at));
+    absl::StatusOr<bool> row = (*up)->Step();
+    CHECK_OK(row.status());
+    if (!*row) {
+      CHECK_OK((*up)->Reset());
+      return "?";
+    }
+    at = (*up)->Column<int64_t>(0);
+    names.push_back(EscapeBytes((*up)->Column<std::string>(1)));
+    CHECK_OK((*up)->Reset());
+  }
+  if (names.empty()) return "/";
+  std::string path;
+  for (auto name = names.rbegin(); name != names.rend(); ++name) {
+    absl::StrAppend(&path, "/", *name);
+  }
+  return path;
+}
 
 bool TraceRecorder::LifeWritten(Ino id) const {
   return lifetimes_enabled_ && (lives_.contains(id) || carried_.contains(id));

@@ -1508,9 +1508,9 @@ DCFS-TRACE <trace> <dir> {"i":7,"c":"LookupDecided","ev":"lookup","p":"p1","req"
 ```
 
 `<trace>` names the run (a harness test, or for a guest boot `e2e` and the
-cache database's file name without `.db`, `e2e.dcfs`: every daemon process
-of the boot that uses the database appends to one trace), `<dir>` the
-directory's
+cache database's path, `e2e:/cache/dcfs.db`: every daemon process of the
+boot that uses the database appends to one trace, each stamping its lines
+with its run number, `"run"`), `<dir>` the directory's
 inode id. `ev` is the event in the model's terms, `p` the request slot,
 `req` the request's kind and names on its first line, `c` the C++ call it
 came from (for people). `db` is the directory's cached state after the
@@ -1800,9 +1800,10 @@ categories:
 | `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | none |
 | `overlapping-listings` | a listing of D during another listing's reads (the reordering of `populate_read` cannot place both) | none |
 
-The root traces (`e2e.dcfs@1`): `power.sh`'s and `removed_test`'s reach
-the end of the run; `crash.sh`'s ends at its first cross-directory rename,
-`rename.sh`'s and `create.sh`'s at their first link. `write.sh` and
+The root traces (`e2e:/cache/dcfs.db@1`): `power.sh`'s and
+`removed_test`'s reach the end of the run; `crash.sh`'s ends at its first
+cross-directory rename, `rename.sh`'s and `create.sh`'s at their first
+link. `write.sh` and
 `setattr.sh` name no root: their last daemon records no clean shutdown, so
 the root's trace ends at a reply, not at the run's final event. Following
 them further needs the model (or the projection) to have links and
