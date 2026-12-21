@@ -128,8 +128,8 @@ absl::StatusOr<HelperArgs> ParseHelperArgs(std::span<const std::string> args);
 // underlying mount, verbatim, in order.
 struct HelperOptions {
   std::vector<std::string> native_options;
-  // dcfs.ro, or in a remount the last of ro and rw: the dcfs mount, not the
-  // backing one.
+  // dcfs.ro or ro (a first mount), or in a remount the last of ro, rw and
+  // dcfs.ro: the dcfs mount, not the backing one.
   bool read_only = false;
   // nosuid, nodev, noexec and their opposites, the last of each: what
   // mount(8)'s generic flags ask of the dcfs mount (a first mount only; a

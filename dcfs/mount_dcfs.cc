@@ -309,9 +309,9 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
     if (!absl::StartsWith(option, kDcfsPrefix)) {
       // ro and rw are the VFS read-only flag, which dcfs.ro also sets: the
       // kernel applies them in order, so the last one wins
-      // (vfs_parse_sb_flag, fs/fs_context.c, Linux v6.18). Only a remount
-      // acts on it (a first mount keeps dcfs.ro whatever rw follows); a bind
-      // mount refuses ro as a native option below.
+      // (vfs_parse_sb_flag, fs/fs_context.c, Linux v6.18). A remount acts on
+      // the last of them; a first mount reads ro as dcfs.ro below, and a rw
+      // after dcfs.ro changes nothing.
       if (option == "ro" || option == "rw") ordered_read_only = option == "ro";
       if (option == "ro") ro_named = true;
       if (FlagRequest *request =

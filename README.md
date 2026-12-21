@@ -391,9 +391,10 @@ backing; before, dcfs always mounted `nosuid,nodev`. `nosuid` also disables
 file capabilities (the kernel does not honour a `security.capability` at
 exec on a `nosuid` mount, security/commoncap.c), so over a backing mounted
 without `nosuid` the dcfs mount honours set-id bits, device nodes and file
-capabilities, as the backing does. To make them stricter,
-mount the backing stricter (a later bind remount of it is not seen: stop dcfs
-and start it again).
+capabilities, as the backing does. To make them stricter, ask for them on the
+dcfs line (`nosuid`, `nodev`, `noexec`, see Options) or mount the backing
+stricter (a later bind remount of it is not seen: stop dcfs and start it
+again).
 
 ### Example
 
@@ -584,8 +585,10 @@ see, so it is not in `/proc/self/mountinfo`. What that means:
   `ASuperblockRemountReadOnlyReachesTheClone`).
 - `dcfs.ro` makes the dcfs mount read-only at the FUSE layer only. The backing
   directory is not made read-only: remount its mount for that.
-- Native mount options (`ro`, `noatime`, ...) are refused: dcfs makes no mount
-  to give them to.
+- Native mount options (`noatime`, `vers=4.2`, ...) are refused: dcfs makes no
+  mount to give them to. `ro` is `dcfs.ro`, and `nosuid`, `nodev` and `noexec`
+  are asked of the dcfs mount, which is never looser than the backing (see
+  Options).
 
 **Mounting over the source directory.** dcfs opens SOURCE before it mounts and
 never uses a path again: every later access goes through that descriptor or
