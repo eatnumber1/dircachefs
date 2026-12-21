@@ -117,6 +117,70 @@ class MarginOptionTest(unittest.TestCase):
             self.assertEqual(os.stat(args.out).st_size, 3 * _MIB)
 
 
+class StageDebianTest(unittest.TestCase):
+    """stage_debian under the sandbox: a tree artifact's files are links.
+
+    A sandboxed action sees each file of a tree artifact as an absolute
+    symlink to the file in the output tree (measured, 2026-12-21: 160-byte
+    targets under bazel-out), and the tree's own relative symlinks as
+    absolute symlinks to those symlinks. CI's processwrapper sandbox gave the
+    xfstests guest an image of dangling links (no bash, perl or xfs_io).
+    """
+
+    def test_files_are_copied_and_the_trees_own_links_kept(self):
+        with tempfile.TemporaryDirectory() as work:
+            output = os.path.join(work, 'output', 'tree')
+            _file(output, 'usr/bin/gawk', 5)
+            _file(output, 'usr/bin/bash', 7)
+            os.symlink('gawk', os.path.join(output, 'usr/bin/awk'))
+            sandbox = os.path.join(work, 'sandbox', 'tree')
+            os.makedirs(os.path.join(sandbox, 'usr/bin'))
+            for name in ('gawk', 'bash', 'awk', 'su'):
+                path = os.path.join(output, 'usr/bin', name)
+                if name == 'su':
+                    _file(output, 'usr/bin/su', 1)
+                os.symlink(path, os.path.join(sandbox, 'usr/bin', name))
+            root = os.path.join(work, 'root')
+            os.mkdir(root)
+            mkxfstests_rootfs.stage_debian(root, sandbox)
+            bash = os.path.join(root, 'usr/bin/bash')
+            self.assertFalse(os.path.islink(bash))
+            self.assertEqual(os.stat(bash).st_size, 7)
+            self.assertFalse(os.path.islink(os.path.join(root, 'usr/bin/gawk')))
+            self.assertEqual(
+                os.readlink(os.path.join(root, 'usr/bin/awk')), 'gawk')
+            self.assertFalse(os.path.lexists(os.path.join(root, 'usr/bin/su')))
+
+    def test_an_absolute_link_outside_the_output_is_refused(self):
+        with tempfile.TemporaryDirectory() as work:
+            _file(work, 'host/passwd', 3)
+            sandbox = os.path.join(work, 'sandbox', 'tree')
+            os.makedirs(os.path.join(sandbox, 'etc'))
+            os.symlink(os.path.join(work, 'host/passwd'),
+                       os.path.join(sandbox, 'etc/passwd'))
+            root = os.path.join(work, 'root')
+            os.mkdir(root)
+            with self.assertRaisesRegex(
+                    mkxfstests_rootfs.RootfsError,
+                    'etc/passwd: absolute link to .*host/passwd.*fix:'):
+                mkxfstests_rootfs.stage_debian(root, sandbox)
+            self.assertFalse(
+                os.path.lexists(os.path.join(root, 'etc/passwd')))
+
+    def test_relative_links_stay_links(self):
+        with tempfile.TemporaryDirectory() as work:
+            tree = os.path.join(work, 'tree')
+            _file(tree, 'usr/lib/libx.so.1', 3)
+            os.symlink('libx.so.1', os.path.join(tree, 'usr/lib/libx.so'))
+            _file(tree, 'usr/bin/su', 1)
+            root = os.path.join(work, 'root')
+            os.mkdir(root)
+            mkxfstests_rootfs.stage_debian(root, tree)
+            self.assertEqual(
+                os.readlink(os.path.join(root, 'usr/lib/libx.so')),
+                'libx.so.1')
+
+
 # guest/init's install_dcfs_into, run by sh with its commands stubbed: a copy
 # that fails (the image's margin is too small) must end the guest with a
 # TEST-FAILED line that names the file, not leave a truncated dcfs behind.

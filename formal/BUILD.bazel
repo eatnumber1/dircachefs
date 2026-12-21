@@ -14,6 +14,25 @@ load(":atime_results.bzl", "ATIME_RESULTS")
 load(":refusals_test.bzl", "formal_refusals_test_suite")
 load(":tlc_classes.bzl", "tlc_class")
 
+# Timeouts on GitHub runners (measured 2026-12-21, CI run 50779057879 at
+# e47eccd7d against `bazel test --noremote_accept_cached` on the remote
+# executors, 14 targets passing in both): CI time over remote time was
+# atime_test 2.95, interrupt_files 2.80, interrupt_muts2 3.08,
+# kcache_expiring 2.15, kcache_relink_retry 2.31, kcache 1.51,
+# known_bug_rename_stale_source 2.83, rename2_erename 4.35, rename2_nolock
+# 2.70, spinup_choice_unknown_forget 2.53, sync_ext4_a_keep_born 4.40,
+# atime_writable_some 3.99; atime_relink_crash (1389 s remote) and
+# sync_btrfs_c_keep_born (154 s remote) reached their timeouts there, so at
+# least 2.59 and 1.95. Short targets and the long ones are both between 2 and
+# 4.4 times slower on a runner (the earlier 3 times was inside it). A target
+# whose slowest CI time passed is kept in its class only while that time is
+# at most half the timeout; those over it moved up (the same configuration,
+# invariants and properties: only the bound on the run changes, and the
+# verdict stays TLC's). The two writable-open targets and atime_relink_crash
+# are at the eternal timeout already and keep their workers: each cfg has a
+# VIEW, under which TLC's distinct count can depend on the worker count (row
+# F3018). atime_relink_crash's margin on a runner is row F2005.
+
 # The ten-module dcfs.tla chain; srcs of every tlc_test.
 DCFS_MODULES = [
     "dcfs_base.tla",
@@ -313,7 +332,7 @@ tlc_test(
     name = "rename2_erename_test",
     resources = "default",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",  # 151.1 s on a runner, 35 s remotely (2026-12-21)
     config = "MC_rename2_erename.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
@@ -535,8 +554,9 @@ INTERRUPT_REACH = {
 tlc_test(
     name = "atime_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",
+    # 490.9 s on a runner, 166 s remotely (2026-12-21).
+    size = "large",
+    timeout = "eternal",
     config = "MC_atime.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
@@ -552,6 +572,7 @@ tlc_test(
 [
     tlc_test(
         name = "atime_writable_%s_test" % start,
+        # some: 3165.5 s of 3600 on a runner, 794 s remotely (2026-12-21).
         resources = "default",
         size = "large",
         timeout = "eternal",
@@ -615,6 +636,7 @@ tlc_test(
 
 tlc_test(
     name = "atime_relink_crash_test",
+    # Timed out at 3600 s on a runner, 1389 s remotely (2026-12-21): row F2005.
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -726,7 +748,9 @@ tlc_test(
         name = "sync_%s_test" % config,
         resources = tlc_class("sync_%s_test" % config),
         size = "medium",
-        timeout = "moderate",
+        # btrfs_c_keep_born: 300 s (the timeout) on a runner, 154 s remotely;
+        # ext4_a_keep_born 140 s, 32 s remotely (2026-12-21).
+        timeout = "long",
         config = "MC_sync_%s.cfg" % config,
         spec = "MC.tla",
         srcs = DCFS_MODULES,
@@ -1110,6 +1134,7 @@ tlc_test(
     name = "known_bug_rename_stale_source_rename_nolock_test",
     resources = "small",
     size = "small",
+    timeout = "moderate",  # 33.9 s on a runner (2026-12-21)
     config = "known_bugs/rename_stale_source_rename_nolock.cfg",
     expect_violation = "Invariant CacheNeverWrong is violated",
     spec = "known_bugs/rename_stale_source.tla",
@@ -1130,6 +1155,7 @@ tlc_test(
     name = "known_bug_rename_stale_source_observed_test",
     resources = "small",
     size = "small",
+    timeout = "moderate",  # 30.9 s on a runner (2026-12-21)
     config = "known_bugs/rename_stale_source_observed.cfg",
     expect_violation = "Action property RenameObservedAtomic is violated",
     spec = "known_bugs/rename_stale_source.tla",
@@ -1491,7 +1517,8 @@ SPINUP_CHOICES = {
         name = "spinup_choice_%s_test" % choice,
         resources = tlc_class("spinup_choice_%s_test" % choice),
         size = size,
-        timeout = "moderate",
+        # 164.7 s on a runner for unknown_forget, 65 s remotely (2026-12-21).
+        timeout = "long",
         config = "MC_spinup_choice_%s.cfg" % choice,
         expect_violation = violation,
         spec = "spinup.tla",
@@ -2327,7 +2354,7 @@ tlc_test(
     name = "subvol_pins_test",
     resources = "small",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",  # 32.4 s on a runner (2026-12-21)
     config = "MC_subvol_pins.cfg",
     spec = "subvol_pins.tla",
 )
@@ -2443,8 +2470,9 @@ tlc_test(
 tlc_test(
     name = "kcache_relink_retry_test",
     resources = "default",
-    size = "medium",
-    timeout = "long",
+    # 458.8 s on a runner, 199 s remotely (2026-12-21).
+    size = "large",
+    timeout = "eternal",
     config = "MC_kcache_relink_retry.cfg",
     spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
@@ -2484,7 +2512,8 @@ KCACHE_KNOWN_BUGS = {
         name = "known_bug_%s_test" % bug,
         resources = "small",
         size = "small",
-        timeout = "short",
+        # 50.5 s on a runner for kcache_relink_unlink_drops_written (2026-12-21).
+        timeout = "moderate",
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
         spec = "known_bugs/%s.tla" % bug,

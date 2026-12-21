@@ -124,6 +124,58 @@ def _copy_file(source, dest):
     os.chmod(dest, 0o755 if os.stat(source).st_mode & 0o111 else 0o644)
 
 
+def _copy_tree(source, dest, tree, rel=''):
+    """Copies a debian_tree directory, keeping the tree's own symlinks.
+
+    The tree has no absolute symlinks (tree_links makes them relative), so one
+    that is absolute is the sandbox's: it links each file of a tree artifact
+    into the action's inputs with an absolute path to the file in the output
+    tree (measured under processwrapper-sandbox, 2026-12-21), and the tree's
+    own symlinks with one to the symlink. Copying those links as they are made
+    an image of dangling links (CI run 50779057879, F2002). Such a link is
+    replaced by the file it names, or by the tree's own link. An absolute link
+    that does not name the same path under a directory called like the tree is
+    not the sandbox's: it is refused, not followed, so that no file of the
+    host reaches the image.
+
+    Args:
+      source: the directory to copy (the tree, or a directory of it).
+      dest: where it is copied to.
+      tree: the debian_tree directory given to stage_debian.
+      rel: `source`'s path relative to `tree`.
+
+    Raises:
+      RootfsError: an absolute link names a path outside the tree's output.
+    """
+    os.makedirs(dest, exist_ok=True)
+    tree_name = os.path.basename(os.path.normpath(tree))
+    for entry in os.scandir(source):
+        target = os.path.join(dest, entry.name)
+        entry_rel = os.path.join(rel, entry.name)
+        if entry.is_symlink():
+            link = os.readlink(entry.path)
+            if os.path.isabs(link):
+                expected = os.sep + os.path.join(tree_name, entry_rel)
+                if not link.endswith(expected):
+                    raise RootfsError(
+                        '%s: absolute link to %s, which is not %s in the '
+                        "tree's output; fix: make the link relative in the "
+                        "tree (third_party/debian's tree_links) or drop the "
+                        'package that makes it' % (entry.path, link, expected))
+                if os.path.islink(link):
+                    os.symlink(os.readlink(link), target)
+                elif os.path.isdir(link):
+                    _copy_tree(link, target, tree, entry_rel)
+                else:
+                    _copy_file(link, target)
+            else:
+                os.symlink(link, target)
+        elif entry.is_dir():
+            _copy_tree(entry.path, target, tree, entry_rel)
+        else:
+            _copy_file(entry.path, target)
+
+
 def stage_debian(root, tree):
     """Copies the unpacked Debian packages and adds what dpkg would have made.
 
@@ -138,8 +190,7 @@ def stage_debian(root, tree):
     """
     for link in ('bin', 'sbin', 'lib', 'lib64'):
         _symlink(root, link, 'usr/' + link)
-    shutil.copytree(tree, root, symlinks=True, dirs_exist_ok=True,
-                    copy_function=_copy_file)
+    _copy_tree(tree, root, tree)
     os.chmod(root, 0o755)
     for directory, dirs, _ in os.walk(root):
         for d in dirs:

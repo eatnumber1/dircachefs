@@ -105,10 +105,11 @@
 # remote-only, held by the kernel cache. The Test step's disk cache is
 # another directory: an action that misses there and needs such an output
 # fails with "Lost inputs no longer available remotely" (runs 50696102686
-# and 50719294952: xfstests, ubsan). After Bazel's own retry of the xfstests
-# build the guests booted without their tools (the cause of that is not
-# established). `all` leaves every output in the output base, where the
-# Test step finds it.
+# and 50719294952: xfstests, ubsan). `all` leaves every output in the output
+# base, where the Test step finds it. (The guests that then booted without
+# their tools were not the retry's doing: the processwrapper sandbox links each
+# file of the Debian tree into the genrule as an absolute symlink and the image
+# script copied the links, F2002; mkxfstests_rootfs.py copies the files.)
 #
 # The extracted toolchain (step 26.16b): unpacking @dcfs_llvm took 3 to 8
 # minutes in every Bazel job of run 37973594236 (fast 199 s, presubmit 456 s,
