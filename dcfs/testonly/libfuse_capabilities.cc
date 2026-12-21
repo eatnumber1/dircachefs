@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/libfuse_capabilities.h"
+#include "dcfs/testonly/libfuse_capabilities.h"
 
 #include <cstdint>
 #include <string_view>
@@ -16,8 +16,9 @@ namespace {
 // Requests `flag`, which dcfs cannot serve the mount without: running
 // without one would enforce permissions, or clear setuid and setgid,
 // differently from the backing filesystem. Every supported kernel offers
-// all three (protocol 7.26, 7.12 and 7.33); a refusal fails Init(), which
-// refuses the INIT (fuse_ops.cc's Init) and ends dcfs.
+// all three (protocol 7.26, 7.12 and 7.33); a refusal, which the golden
+// tests' session reports, was DirCacheFS::Init's when libfuse answered
+// INIT.
 absl::Status Require(struct fuse_conn_info &conn, uint64_t flag,
                      std::string_view name) {
   if (!fuse_set_feature_flag(&conn, flag)) {

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/mount_options.h"
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,7 +19,6 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
-using ::testing::Optional;
 
 // Step 15.8: both are always there, in this order, whatever else is named.
 TEST(MountOptionsTest, DefaultPermissionsAndAllowOtherComeFirst) {
@@ -36,15 +34,6 @@ TEST(MountOptionsTest, FuseOptFollows) {
               IsOkAndHolds(Field(&MountOptions::options,
                                  ElementsAre("default_permissions",
                                              "allow_other", "suid", "dev"))));
-}
-
-TEST(MountOptionsTest, MaxReadIsKept) {
-  std::vector<std::string> fuse_opt = {"max_read=65536"};
-  EXPECT_THAT(BuildMountOptions(fuse_opt),
-              IsOkAndHolds(Field(&MountOptions::max_read, Optional(65536u))));
-  std::vector<std::string> bad = {"max_read=lots"};
-  EXPECT_THAT(BuildMountOptions(bad),
-              IsOkAndHolds(Field(&MountOptions::max_read, std::nullopt)));
 }
 
 // dcfs adds default_permissions itself: naming it is a mistake about what

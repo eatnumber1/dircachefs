@@ -4,6 +4,7 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fuse.h>
 #include <poll.h>
 // The SIG* names: include-cleaner looks for them in <signal.h>, not
 // <csignal>.
@@ -41,8 +42,6 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/termination_signals.h"
-#include "fuse_kernel.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 namespace {
@@ -93,11 +92,10 @@ absl::StatusOr<size_t> DeviceMessageSource::Read(std::span<char> buffer) {
   return ReadFuseDevice(device_, buffer);
 }
 
-SessionLoop::SessionLoop(struct fuse_session *se, MessageSource &source,
-                         uint64_t &unique_out, ReplySink &sink,
-                         RequestHandler &handler, TerminationFlag &termination)
-    : se_(se),
-      source_(source),
+SessionLoop::SessionLoop(MessageSource &source, uint64_t &unique_out,
+                         ReplySink &sink, RequestHandler &handler,
+                         TerminationFlag &termination)
+    : source_(source),
       unique_out_(unique_out),
       sink_(sink),
       handler_(handler),
@@ -206,10 +204,10 @@ absl::StatusOr<bool> SessionLoop::ServeNext() {
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
   ServeMessage(message);
   if (!header.ok() || header->opcode != FUSE_INIT) return true;
-  // An INIT that left the session awaiting one ends it with EPROTO: one
-  // libfuse refused (its do_init sets its private se->error to -EPROTO,
-  // which fuse_session_loop returns, and exits the session), or one the
-  // decoder refused and Refuse answered EIO. Nothing more is read, and
+  // An INIT that left the session awaiting one ends it with EPROTO, as
+  // libfuse's loop ended on its refusal (its do_init's se->error): one
+  // AnswerInit refused, or one the decoder refused and Refuse answered
+  // EIO. Nothing more is read, and
   // mount.dcfs's wrapper is never told that dcfs is serving. An INIT the
   // decoder refuses after an answered one (state_ stays kInitialized) ends
   // nothing: on_init_ has run already.
@@ -237,7 +235,7 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
   // header gives FuseRequest; a message served inside another's handler
   // (none in the daemon: a drain serves only INTERRUPTs, which run no
   // handler) restores its value. And whatever the message is, it is
-  // answered (by the handler, Refuse or libfuse) or awaits no answer once
+  // answered (by the handler, Refuse or this loop) or awaits no answer once
   // this returns: it leaves the table, which the drain entered it in if it
   // read it ahead.
   uint64_t outer = std::exchange(unique_out_, header->unique);
@@ -250,46 +248,82 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
     Refuse(*header, decoded.status());
     return;
   }
-  std::visit(absl::Overload{[&](const InitRequest &) {
-                              ProcessInLibfuse(message);
-                              // A refused INIT ends the session (ServeNext).
-                              // libfuse's own flag, which only its refusal
-                              // sets here (_do_init's fuse_session_exit):
-                              // nothing else in dcfs sets it, and libfuse
-                              // reads nothing (the loop reads the device).
-                              if (fuse_session_exited(se_) == 0) {
-                                state_ = SessionState::kInitialized;
-                              }
-                            },
-                            [&](const DestroyRequest &) {
-                              // Destroy, then the reply: libfuse's order
-                              // (_do_destroy). A DESTROY after an INIT
-                              // after a DESTROY, which no kernel sends
-                              // (each connection's DESTROY is its last
-                              // message: fs/fuse/inode.c:fuse_conn_destroy,
-                              // Linux v7.3-rc7), runs none again.
-                              if (!std::exchange(destroyed_, true)) {
-                                handler_.Destroy();
-                              }
-                              // libfuse has no destroy op (fuse_ops.h): it
-                              // replies OK and clears its got_init, so that
-                              // it answers a later INIT as before.
-                              ProcessInLibfuse(message);
-                              state_ = SessionState::kAwaitingInit;
-                            },
-                            [&](const InterruptRequest &interrupt) {
-                              MarkInterrupted(interrupt.target);
-                            },
-                            [&](const auto &) {
-                              unanswered_.try_emplace(header->unique, false);
-                              handler_.Serve(*decoded, sink_);
-                            }},
-             decoded->body);
+  std::visit(
+      absl::Overload{
+          [&](const InitRequest &init) {
+            // A refused INIT ends the session (ServeNext);
+            // main.cc's LastErrorSink reports why.
+            if (absl::Status answered = AnswerInit(header->unique, init.offer);
+                !answered.ok()) {
+              LOG(ERROR) << answered;
+              AnswerError(header->unique, ReplyError::Of<EPROTO>());
+            }
+          },
+          [&](const DestroyRequest &) {
+            // Destroy, then the reply: libfuse's order
+            // (_do_destroy). A DESTROY after an INIT
+            // after a DESTROY, which no kernel sends
+            // (each connection's DESTROY is its last
+            // message: fs/fuse/inode.c:fuse_conn_destroy,
+            // Linux v7.3-rc7), runs none again.
+            if (!std::exchange(destroyed_, true)) {
+              handler_.Destroy();
+            }
+            state_ = SessionState::kAwaitingInit;
+            WireBytes<kFuseOutHeaderSize> reply =
+                EncodeReplyHeader(header->unique, 0);
+            std::array<struct iovec, 1> parts = {
+                {{.iov_base = reply.data(), .iov_len = reply.size()}}};
+            WriteReply(header->unique, parts);
+          },
+          [&](const InterruptRequest &interrupt) {
+            MarkInterrupted(interrupt.target);
+          },
+          [&](const auto &) {
+            unanswered_.try_emplace(header->unique, false);
+            handler_.Serve(*decoded, sink_);
+          }},
+      decoded->body);
+}
+
+absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
+  // Protocol 7 is the only major (include/uapi/linux/fuse.h:
+  // FUSE_KERNEL_VERSION, Linux v7.3-rc7); libfuse refused a lower one and
+  // answered a higher one with its own version for a second INIT, which no
+  // kernel dcfs serves sends. Below 7.41 the decoder's layouts are not the
+  // kernel's (fuse_init_policy.h: kMinimumProtocolMinor).
+  if (offer.major != kFuseProtocolMajor ||
+      offer.minor < kMinimumProtocolMinor) {
+    return FailedPreconditionErrorBuilder()
+           << "The kernel's FUSE protocol is " << offer.major << "."
+           << offer.minor << "; dcfs serves " << kFuseProtocolMajor << "."
+           << kMinimumProtocolMinor
+           << " (Linux 6.12) and later; refusing to mount";
+  }
+  ASSIGN_OR_RETURN(InitChoice choice, handler_.Init(offer));
+  // Every request the reply lets the kernel send must fit the read buffers
+  // (fs/fuse/dev.c:fuse_dev_do_read: a read smaller than the header, a
+  // WRITE's header and max_write fails with EINVAL, Linux v7.3-rc7).
+  RET_CHECK(buffer_size_ >=
+            kFuseInHeaderSize + kFuseWriteInSize + choice.limits.max_write)
+      << "max_write " << choice.limits.max_write << " exceeds the "
+      << buffer_size_ << "-byte read buffers";
+  // Before the reply, as libfuse sets got_init (_do_init): the kernel may
+  // send the next request as soon as it has it.
+  state_ = SessionState::kInitialized;
+  WireBytes<kFuseInitOutSize> body = EncodeInit(choice.grants, choice.limits);
+  WireBytes<kFuseOutHeaderSize> reply_header =
+      EncodeReplyHeader(unique, kFuseInitOutSize);
+  std::array<struct iovec, 2> parts = {
+      {{.iov_base = reply_header.data(), .iov_len = reply_header.size()},
+       {.iov_base = body.data(), .iov_len = body.size()}}};
+  WriteReply(unique, parts);
+  return absl::OkStatus();
 }
 
 void SessionLoop::Finish() {
-  // state_ is kInitialized exactly while libfuse's got_init is set: after
-  // an INIT it answered, until a DESTROY (ServeMessage).
+  // state_ is kInitialized after an INIT AnswerInit answered, until a
+  // DESTROY (ServeMessage): libfuse's got_init.
   if (state_ == SessionState::kInitialized &&
       !std::exchange(destroyed_, true)) {
     handler_.Destroy();
@@ -301,13 +335,20 @@ absl::StatusOr<DecodedRequest> SessionLoop::Decode(
   return DecodeDeviceMessage(message, state_);
 }
 
-void SessionLoop::ProcessInLibfuse(std::span<const char> message) {
-  // No flag: a buffer in memory (fuse_buf_flags has no zero enumerator).
-  // libfuse reads it only (fuse_session_process_buf takes it const).
-  struct fuse_buf buf = {.size = message.size(),
-                         .flags = static_cast<fuse_buf_flags>(0),
-                         .mem = const_cast<char *>(message.data())};
-  fuse_session_process_buf(se_, &buf);
+void SessionLoop::AnswerError(uint64_t unique, ReplyError error) {
+  WireBytes<kFuseOutHeaderSize> reply = EncodeErrorReply(unique, error);
+  std::array<struct iovec, 1> parts = {
+      {{.iov_base = reply.data(), .iov_len = reply.size()}}};
+  WriteReply(unique, parts);
+}
+
+void SessionLoop::WriteReply(uint64_t unique,
+                             std::span<const struct iovec> parts) {
+  // A failed write leaves the request unanswered, which no retry changes:
+  // the kernel refused the reply (fs/fuse/dev.c:fuse_dev_do_write).
+  absl::Status written = sink_.Write(parts);
+  LOG_IF(WARNING, !written.ok())
+      << "answering request " << unique << ": " << written;
 }
 
 void SessionLoop::Refuse(const RequestHeader &header,
@@ -319,13 +360,7 @@ void SessionLoop::Refuse(const RequestHeader &header,
     LOG(ERROR) << refusal << " (said once for this opcode)";
   }
   if (!AwaitsReply(header.opcode)) return;
-  WireBytes<kFuseOutHeaderSize> reply =
-      EncodeErrorReply(header.unique, ReplyError::Of<EIO>());
-  std::array<struct iovec, 1> parts = {
-      {{.iov_base = reply.data(), .iov_len = reply.size()}}};
-  absl::Status written = sink_.Write(parts);
-  LOG_IF(WARNING, !written.ok())
-      << "answering a refused message " << header.unique << ": " << written;
+  AnswerError(header.unique, ReplyError::Of<EIO>());
 }
 
 void SessionLoop::MarkInterrupted(uint64_t target) {

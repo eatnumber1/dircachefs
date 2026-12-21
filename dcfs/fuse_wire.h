@@ -54,6 +54,7 @@ inline constexpr size_t kFuseEightByteOutSize = 8;
 inline constexpr size_t kFuseStatfsOutSize = 80;  // fuse_statfs_out
 inline constexpr size_t kFuseIoctlOutSize = 16;   // fuse_ioctl_out
 inline constexpr size_t kFuseInitOutSize = 64;    // fuse_init_out
+inline constexpr size_t kFuseWriteInSize = 40;    // fuse_write_in
 // FUSE_NOTIFY_INVAL_INODE: fuse_out_header, then
 // fuse_notify_inval_inode_out.
 inline constexpr size_t kFuseInvalInodeSize = kFuseOutHeaderSize + 24;

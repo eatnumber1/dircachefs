@@ -35,7 +35,6 @@ MAIN_DEPS = [
     ":dir_cache_fs",
     ":file_handle",
     ":fuse_dispatch",
-    ":fuse_ops",
     ":metadata_cache",
     ":migrate",
     ":mount_fds",
@@ -932,6 +931,7 @@ cc_library(
       ":backing",
       ":capability_set",
       ":credentials",
+      ":fuse_init_policy",
       ":fuse_wire",
       ":proc_status",
       ":ret_check",
@@ -1325,36 +1325,8 @@ qemu_cc_test(
     ],
 )
 
-# The capabilities DirCacheFS asks of libfuse's INIT
-# (libfuse_capabilities.h); goes when dcfs answers INIT itself.
-cc_library(
-    name = "libfuse_capabilities",
-    hdrs = ["libfuse_capabilities.h"],
-    srcs = ["libfuse_capabilities.cc"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-    deps = [
-      ":status",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:statusor",
-      "@libfuse//:libfuse",
-    ],
-)
-
-cc_library(
-    name = "fuse_ops",
-    hdrs = ["fuse_ops.h"],
-    srcs = ["fuse_ops.cc"],
-    deps = [
-      ":dir_cache_fs",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@libfuse//:libfuse",
-    ],
-)
-
 # Every request but INIT and DESTROY, decoded by SessionLoop, served by
-# DirCacheFS (fuse_dispatch.h), and the session's end (Destroy).
+# DirCacheFS (fuse_dispatch.h), and INIT's choice and the session's end.
 cc_library(
     name = "fuse_dispatch",
     hdrs = ["fuse_dispatch.h"],
@@ -1365,6 +1337,7 @@ cc_library(
       ":protocol_events",
       ":dcfs_ioctl",
       ":dir_cache_fs",
+      ":fuse_init_policy",
       ":fuse_request",
       ":fuse_wire",
       ":metadata_cache",
@@ -1373,19 +1346,18 @@ cc_library(
       "@absl//absl/functional:overload",
       "@absl//absl/log",
       "@absl//absl/status",
+      "@absl//absl/status:statusor",
     ],
 )
 
 qemu_cc_test(
-    name = "fuse_ops_test",
+    name = "protocol_events_test",
     size = "small",
-    srcs = ["fuse_ops_test.cc"],
+    srcs = ["protocol_events_test.cc"],
     deps = [
-      ":fuse_ops",
       ":protocol_events",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -1907,8 +1879,10 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=poll",
     ],
     deps = [
+      ":fuse_init_policy",
       ":fuse_request",
       ":fuse_wire",
+      ":linux_uapi_fuse",
       ":session_loop",
       ":status",
       ":syscalls",
@@ -1931,7 +1905,6 @@ wrapped_qemu_cc_test(
       "@absl//absl/strings",
       "@absl//absl/synchronization",
       "@googletest//:gtest_main",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -2106,7 +2079,8 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
-      ":libfuse_capabilities",
+      ":fuse_init_policy",
+      ":linux_uapi_fuse",
       ":written_files",
       ":file_handle",
       ":interruption_point",
@@ -2144,7 +2118,6 @@ cc_library(
       "@absl//absl/time",
       "@absl//absl/types:optional_ref",
       "@absl//absl/types:source_location",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -2167,9 +2140,10 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":dir_cache_fs",
     ":fuse_dispatch",
     ":fuse_init_policy",
-    ":fuse_ops",
     ":fuse_wire",
     ":fusectl",
+    ":linux_uapi_fuse",
+    ":mounts_below",
     ":interrupts",
     ":kernel_cache",
     ":session_loop",
@@ -2226,7 +2200,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/types:source_location",
     "@absl//absl/types:span",
     "@googletest//:gtest_main",
-    "@libfuse//:libfuse",
     "@sqlite//:sqlite3",
 ]
 
@@ -3160,6 +3133,7 @@ cc_library(
       ":fuse_wire",
       ":interrupts",
       ":kernel_cache",
+      ":linux_uapi_fuse",
       ":ret_check",
       ":status",
       ":syscalls",
@@ -3177,7 +3151,6 @@ cc_library(
       "@absl//absl/strings",
       "@absl//absl/time",
       "@absl//absl/types:optional_ref",
-      "@libfuse//:libfuse",
     ],
 )
 

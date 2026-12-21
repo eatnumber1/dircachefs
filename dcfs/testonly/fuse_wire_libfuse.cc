@@ -30,10 +30,10 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
-#include "dcfs/libfuse_capabilities.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
+#include "dcfs/testonly/libfuse_capabilities.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
 #include "fuse_opt.h"
@@ -81,8 +81,8 @@ ssize_t NoRead(int /*fd*/, void * /*buf*/, size_t /*size*/,
 }
 
 // DirCacheFS::Init's capability choices, run on libfuse's own INIT
-// (dcfs/libfuse_capabilities.h). A refusal, which no recorded offer causes,
-// is kept for Session to report.
+// (dcfs/testonly/libfuse_capabilities.h). A refusal, which no recorded offer
+// causes, is kept for Session to report.
 void InitAsDirCacheFsDoes(void *userdata, struct fuse_conn_info *conn) {
   auto *capture = static_cast<Capture *>(userdata);
   capture->init_status =
@@ -858,6 +858,12 @@ absl::StatusOr<std::vector<DecodeCase>> LibfuseDecodingsOf(
   return cases;
 }
 
+// What a lifecycle session writes, and how many times its destroy ran.
+struct LifecycleCapture {
+  std::vector<std::string> written;
+  int destroys = 0;
+};
+
 LifecycleCapture &LifecycleOf(void *userdata) {
   return *static_cast<LifecycleCapture *>(userdata);
 }
@@ -929,9 +935,8 @@ absl::StatusOr<std::string> LifecycleRequest(LifecycleMessage message,
   if (inits.empty()) return InternalErrorBuilder() << "no INIT case";
   const InitCase &newest = inits.back();
   fuse_init_in in = {};
-  in.major = message == LifecycleMessage::kRefusedInit
-                 ? FUSE_KERNEL_VERSION - 1
-                 : FUSE_KERNEL_VERSION;
+  in.major = message == LifecycleMessage::kRefusedInit ? FUSE_KERNEL_VERSION - 1
+                                                       : FUSE_KERNEL_VERSION;
   in.minor = newest.minor;
   in.max_readahead = newest.max_readahead;
   in.flags = static_cast<uint32_t>(newest.flags);
@@ -984,13 +989,6 @@ absl::StatusOr<LifecycleOutcome> LibfuseLifecycle(
   fuse_session_destroy(se);
   outcome.destroys = capture.destroys;
   return outcome;
-}
-
-absl::StatusOr<struct fuse_session *> InitOnlySession(
-    LifecycleCapture &capture) {
-  struct fuse_lowlevel_ops ops = {};
-  ops.init = AcceptInit;
-  return LifecycleSession(capture, ops);
 }
 
 absl::StatusOr<GoldenSet> LibfuseEncodings() {

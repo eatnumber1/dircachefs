@@ -2,7 +2,6 @@
 #ifndef DCFS_MOUNT_OPTIONS_H_
 #define DCFS_MOUNT_OPTIONS_H_
 
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,8 +23,6 @@ inline constexpr std::string_view kAutoUnmount = "auto_unmount";
 struct MountOptions {
   // default_permissions, allow_other, then dcfs.fuse_opt's.
   std::vector<std::string> options;
-  // A "max_read=N" among them (DirCacheFS::Options::max_read).
-  std::optional<unsigned int> max_read;
 };
 
 // Builds dcfs's mount options from dcfs.fuse_opt (each element one option:

@@ -1091,16 +1091,33 @@ cc_library(
     ],
 )
 
+# The capabilities DirCacheFS asked of libfuse's INIT
+# (libfuse_capabilities.h), for the golden cases. Goes with libfuse.
+cc_library(
+    name = "libfuse_capabilities",
+    testonly = 1,
+    srcs = ["libfuse_capabilities.cc"],
+    hdrs = ["libfuse_capabilities.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@libfuse//:libfuse",
+    ],
+)
+
 # The golden cases as libfuse encodes them (fuse_wire_libfuse.h). Goes with
 # libfuse (docs/plan/notes/own-fuse-protocol-2026-12-19.md, slice g).
 cc_library(
     name = "fuse_wire_libfuse",
+    testonly = 1,
     srcs = ["fuse_wire_libfuse.cc"],
     hdrs = ["fuse_wire_libfuse.h"],
     deps = [
         ":files",
         ":fuse_wire_cases",
-        "//dcfs:libfuse_capabilities",
+        ":libfuse_capabilities",
         "//dcfs:status",
         "@absl//absl/cleanup",
         "@absl//absl/functional:any_invocable",
@@ -1142,6 +1159,7 @@ qemu_cc_test(
         ":assert_ok_and_assign",
         ":fuse_wire_cases",
         ":fuse_wire_libfuse",
+        "//dcfs:fuse_init_policy",
         "//dcfs:fuse_request",
         "//dcfs:fuse_wire",
         "//dcfs:fuse_wire_golden",
@@ -1150,7 +1168,6 @@ qemu_cc_test(
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:termination_signals",
-        "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1158,7 +1175,6 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
-        "@libfuse//:libfuse",
     ],
 )
 

@@ -20,7 +20,6 @@
 #include <variant>
 #include <vector>
 
-#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -29,6 +28,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/str_join.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fuse_wire_golden.h"
@@ -39,7 +39,6 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/fuse_wire_libfuse.h"
-#include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -124,30 +123,30 @@ class NoMessages final : public MessageSource {
   FileDescriptor none_;
 };
 
-// Where SessionLoop's replies go: beside the INIT replies of its libfuse
-// session, in the order written.
+// Where SessionLoop's replies go, in the order written.
 class CaptureSink final : public ReplySink {
  public:
-  explicit CaptureSink(LifecycleCapture &capture) : capture_(capture) {}
   absl::Status Write(std::span<const struct iovec> parts) override {
     std::string message;
     for (const struct iovec &part : parts) {
       message.append(static_cast<const char *>(part.iov_base), part.iov_len);
     }
-    capture_.written.push_back(std::move(message));
+    written.push_back(std::move(message));
     return absl::OkStatus();
   }
-
- private:
-  LifecycleCapture &capture_;
+  std::vector<std::string> written;
 };
 
 // The filesystem of the lifecycle, as libfuse's side has it
-// (LibfuseLifecycle): a GETATTR answered ENOENT, its Destroys counted.
+// (LibfuseLifecycle): any INIT offer accepted, a GETATTR answered ENOENT,
+// its Destroys counted.
 class LifecycleHandler final : public RequestHandler {
  public:
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     EXPECT_THAT(FuseRequest(sink, request).ReplyErrno(ENOENT), IsOk());
+  }
+  absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
+    return InitChoice{.grants = InitGrants(offer), .limits = {}};
   }
   void Destroy() override { ++destroys; }
   int destroys = 0;
@@ -155,31 +154,27 @@ class LifecycleHandler final : public RequestHandler {
 
 // SessionLoop's side of LibfuseLifecycle: each message served as read
 // (ServeMessage), then the session's end as the daemon's (main.cc): the
-// loop's Finish, then libfuse's session goes.
+// loop's Finish.
 absl::StatusOr<LifecycleOutcome> SessionLoopLifecycle(
     std::span<const LifecycleMessage> sequence) {
-  LifecycleCapture capture;
-  ASSIGN_OR_RETURN(struct fuse_session * se, InitOnlySession(capture));
-  absl::Cleanup end = [se] { fuse_session_destroy(se); };
   NoMessages source;
   uint64_t unique_slot = 0;
-  CaptureSink sink(capture);
+  CaptureSink sink;
   LifecycleHandler handler;
   TerminationFlag termination;
-  SessionLoop loop(se, source, unique_slot, sink, handler, termination);
+  SessionLoop loop(source, unique_slot, sink, handler, termination);
   LifecycleOutcome outcome;
   uint64_t unique = 0;
   for (LifecycleMessage message : sequence) {
     unique += kLifecycleUniqueStep;
     ASSIGN_OR_RETURN(std::string request, LifecycleRequest(message, unique));
-    size_t before = capture.written.size();
+    size_t before = sink.written.size();
     loop.ServeMessage(request);
     outcome.replies.push_back(
-        ReplyErrors(std::span(capture.written).subspan(before)));
+        ReplyErrors(std::span(sink.written).subspan(before)));
   }
   loop.Finish();
-  // libfuse's session has no destroy op: SessionLoop's handler is the one.
-  outcome.destroys = handler.destroys + capture.destroys;
+  outcome.destroys = handler.destroys;
   return outcome;
 }
 

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The capabilities DirCacheFS asks of libfuse's INIT, on its fuse_conn_info:
-// the part of DirCacheFS::Init that needs no filesystem, so that the golden
-// tests can run it on libfuse's own INIT (dcfs/testonly/fuse_wire_libfuse.cc)
-// and hold //dcfs:fuse_init_policy to it. It goes when dcfs answers INIT
-// itself (docs/plan/notes/own-fuse-protocol-2026-12-19.md, slice e).
-#ifndef DCFS_LIBFUSE_CAPABILITIES_H_
-#define DCFS_LIBFUSE_CAPABILITIES_H_
+// The capabilities DirCacheFS asked of libfuse's INIT, on its
+// fuse_conn_info, when libfuse answered INIT for dcfs: kept for the golden
+// tests, which run it on libfuse's own INIT
+// (dcfs/testonly/fuse_wire_libfuse.cc) and hold //dcfs:fuse_init_policy to
+// it (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4.1). It
+// goes with libfuse (slice g).
+#ifndef DCFS_TESTONLY_LIBFUSE_CAPABILITIES_H_
+#define DCFS_TESTONLY_LIBFUSE_CAPABILITIES_H_
 
 #define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
@@ -25,4 +26,4 @@ absl::StatusOr<bool> RequestCapabilities(struct fuse_conn_info &conn,
 
 }  // namespace dcfs
 
-#endif  // DCFS_LIBFUSE_CAPABILITIES_H_
+#endif  // DCFS_TESTONLY_LIBFUSE_CAPABILITIES_H_

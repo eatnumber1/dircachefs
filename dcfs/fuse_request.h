@@ -22,6 +22,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing.h"
 #include "dcfs/credentials.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
@@ -45,10 +46,10 @@ class ReplySink {
   virtual absl::Status Write(std::span<const struct iovec> parts) = 0;
 };
 
-// Serves a request SessionLoop decoded and hands on: every one but INIT,
-// which libfuse serves, DESTROY, which SessionLoop answers (running
-// Destroy), and INTERRUPT, which SessionLoop keeps. Its reply goes to
-// `sink`. Production: FuseDispatch (fuse_dispatch.h).
+// Serves a request SessionLoop decoded and hands on: every one but INIT and
+// DESTROY, which SessionLoop answers (asking Init and running Destroy), and
+// INTERRUPT, which SessionLoop keeps. Its reply goes to `sink`. Production:
+// FuseDispatch (fuse_dispatch.h).
 class RequestHandler {
  public:
   RequestHandler() = default;
@@ -59,6 +60,9 @@ class RequestHandler {
   virtual ~RequestHandler() = default;
 
   virtual void Serve(const DecodedRequest &request, ReplySink &sink) = 0;
+  // The reply to the kernel's INIT `offer` (of protocol 7.41 or later), or
+  // why the INIT is refused, which SessionLoop answers EPROTO.
+  virtual absl::StatusOr<InitChoice> Init(const InitOffer &offer) = 0;
   // The session's end: SessionLoop calls it at most once, on a DESTROY or
   // at the end of a session whose INIT was answered (SessionLoop::Finish).
   virtual void Destroy() = 0;

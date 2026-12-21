@@ -2,7 +2,9 @@
 #ifndef DCFS_FUSE_DISPATCH_H_
 #define DCFS_FUSE_DISPATCH_H_
 
+#include "absl/status/statusor.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 
@@ -19,6 +21,10 @@ class FuseDispatch final : public RequestHandler {
   explicit FuseDispatch(DirCacheFS &fs) : fs_(fs) {}
 
   void Serve(const DecodedRequest &request, ReplySink &sink) override;
+  // DirCacheFS::Init's choice.
+  absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
+    return fs_.Init(offer);
+  }
   // DirCacheFS::Destroy, inside the protocol events' destroy checks; none of
   // it for a poisoned cache, which main.cc discards.
   void Destroy() override;

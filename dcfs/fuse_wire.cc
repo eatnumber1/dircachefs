@@ -51,6 +51,7 @@ static_assert(sizeof(fuse_getxattr_out) == kFuseEightByteOutSize);
 static_assert(sizeof(fuse_statfs_out) == kFuseStatfsOutSize);
 static_assert(sizeof(fuse_ioctl_out) == kFuseIoctlOutSize);
 static_assert(sizeof(fuse_init_out) == kFuseInitOutSize);
+static_assert(sizeof(fuse_write_in) == kFuseWriteInSize);
 static_assert(sizeof(fuse_notify_inval_inode_out) + kFuseOutHeaderSize ==
               kFuseInvalInodeSize);
 static_assert(FUSE_NAME_OFFSET == DirentWriter::Size(0));

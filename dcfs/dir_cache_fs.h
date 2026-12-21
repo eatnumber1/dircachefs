@@ -30,6 +30,7 @@
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
@@ -40,36 +41,16 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/written_files.h"
 
-// libfuse's session and INIT negotiation (set_session, Init), until dcfs
-// answers INIT itself (docs/plan/notes/own-fuse-protocol-2026-12-19.md,
-// slice e). fuse_request.h brought it here before it stopped naming
-// libfuse.
-#ifndef FUSE_USE_VERSION
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-#endif
-#include "fuse_lowlevel.h"
-
 namespace dcfs {
 
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
 // writes through the metadata cache and backing.h against `ctx_`, never
 // touching the backing filesystem or ctx_.mounts directly itself -- that is
-// backing.cc's job. Every op has its own DirCacheFS method and an entry in the
-// ops table (see fuse_ops.h); none reply ENOSYS any more as of step 4.4.
+// backing.cc's job. Every op has its own DirCacheFS method, which
+// FuseDispatch (fuse_dispatch.h) calls for its request.
 class DirCacheFS : private Bookkeeping {
  public:
   struct Options {
-    // The value of a "-o max_read=N" mount option, if the caller passed
-    // one via dcfs.fuse_opt. libfuse's fuse_apply_conn_info_opts() does not
-    // cover max_read (unlike max_write/max_readahead/etc.), and
-    // fuse_session_new() never populates conn.max_read itself -- it stays
-    // zero-initialized until Init() sets it. do_init() then requires it to
-    // equal the max_read mount option it parsed independently, so Init()
-    // must set conn.max_read to this same value or the mount fails with
-    // "init() and fuse_session_new() requested different maximum read
-    // size".
-    std::optional<unsigned int> max_read;
-
     // At most how many written files hold a descriptor until their last
     // FORGET (written_; design.md "mmap after close" (held-fd workaround)).
     // Beyond it a written file holds none and its FORGET is the phase 1
@@ -81,8 +62,8 @@ class DirCacheFS : private Bookkeeping {
     std::optional<size_t> max_held_fds;
 
     // The mount options dcfs gave libfuse (BuildMountOptions in
-    // dcfs/mount_options.h). Init() refuses the mount (libfuse then refuses
-    // the INIT, and the daemon exits) unless they include
+    // dcfs/mount_options.h). Init() refuses the mount (SessionLoop then
+    // refuses the INIT, and the daemon exits) unless they include
     // default_permissions: without it the kernel would leave permission
     // checks to dcfs, which makes none (see Access()). Empty by default, so
     // a caller that forgets them is refused too.
@@ -116,17 +97,21 @@ class DirCacheFS : private Bookkeeping {
   DirCacheFS(DirCacheFS &&) = delete;
   DirCacheFS &operator=(DirCacheFS &&) = delete;
 
-  // The Context it serves from (fuse_ops.cc reaches the protocol events,
+  // The Context it serves from (FuseDispatch reaches the protocol events,
   // Context::events, through it).
   Context &context() { return ctx_; }
 
-  // The session serving this DirCacheFS, whose FUSE device registers backing
-  // files for passthrough (RegisterBackingFile). main.cc sets it once
-  // fuse_session_new has made the session; without one, nothing is
-  // registered and dcfs serves every file's I/O itself.
-  void set_session(struct fuse_session *session) { session_ = session; }
+  // The FUSE device serving this DirCacheFS, which registers backing files
+  // for passthrough (RegisterBackingFile); not owned, and it must outlive
+  // the serving. main.cc sets it before the loop serves; without one,
+  // nothing is registered and dcfs serves every file's I/O itself.
+  void set_device(const FileDescriptor &device) { device_ = &device; }
 
-  absl::Status Init(struct fuse_conn_info &conn);
+  // The reply to the kernel's INIT `offer` (fuse_init_policy.h's ChooseInit
+  // for the backing's stack depth), or FailedPrecondition, naming it, for a
+  // mount dcfs refuses: options without default_permissions, an offer
+  // without a flag dcfs requires.
+  absl::StatusOr<InitChoice> Init(const InitOffer &offer);
   absl::Status Destroy();
   // The failure of the cache's storage its connection holds
   // (sqlite3::Connection::StorageFailure): OK while there is none.
@@ -1126,7 +1111,8 @@ class DirCacheFS : private Bookkeeping {
 
   Context &ctx_;
   Options opts_;
-  struct fuse_session *session_ = nullptr;
+  // set_device's; null until then.
+  const FileDescriptor *device_ = nullptr;
   // Set by the first registration the kernel refuses with EPERM: dcfs holds
   // CAP_SYS_ADMIN (main.cc refuses to start without it), so the connection
   // has passthrough off (fs/fuse/backing.c:fuse_backing_open, Linux

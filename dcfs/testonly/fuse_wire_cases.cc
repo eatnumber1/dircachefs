@@ -193,6 +193,9 @@ std::string EncodeInitCase(const InitCase &c) {
   absl::StatusOr<InitChoice> choice =
       ChooseInit(offer, c.max_backing_stack_depth, kPageSize);
   if (!choice.ok()) return choice.status().ToString();
+  // dcfs sends its own minor, 46 (kFuseProtocolMinor; Product's ruling 1,
+  // 2026-12-21: the kernel reads the daemon's minor only below 24, note
+  // section 3); the golden is libfuse's bytes, whose minor is 45.
   return WithLibfuseMinor(
       Reply(View(EncodeInit(choice->grants, choice->limits))));
 }

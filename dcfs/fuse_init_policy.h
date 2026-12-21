@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs answers a FUSE_INIT: the flags it grants and the limits it
-// names, for the reply //dcfs:fuse_wire encodes. It is the reply dcfs sends
-// through libfuse today (docs/plan/notes/own-fuse-protocol-2026-12-19.md,
-// section 1.3): DirCacheFS::Init's choices (libfuse_capabilities.h) joined
-// with libfuse 3.18.2's defaults. Until dcfs answers INIT itself, the
-// golden tests hold the two to the same bytes
+// names, for the reply //dcfs:fuse_wire encodes and SessionLoop sends. It
+// is the reply libfuse sent for dcfs
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 1.3):
+// DirCacheFS's choices joined with libfuse 3.18.2's defaults, which the
+// golden tests hold to libfuse's bytes but the minor
 // (dcfs/testonly/fuse_wire_cases.h).
 #ifndef DCFS_FUSE_INIT_POLICY_H_
 #define DCFS_FUSE_INIT_POLICY_H_
@@ -22,10 +22,14 @@ namespace dcfs {
 // (lib/fuse_i.h, libfuse 3.18.2), so max_write is this many pages.
 inline constexpr uint16_t kMaxWritePages = 256;
 
+// The oldest protocol dcfs serves: Linux 6.12's, 7.41, the minimum kernel
+// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 3). The decoder
+// assumes its layout; SessionLoop refuses an INIT below it.
+inline constexpr uint32_t kMinimumProtocolMinor = 41;
+
 // A buffer every request fits in after an INIT reply of max_write at most
-// kMaxWritePages pages of `page_size` bytes (ChooseInit's; libfuse's, which
-// answers INIT until dcfs does, caps it at FUSE_DEFAULT_MAX_PAGES_LIMIT:
-// lib/fuse_lowlevel.c:fuse_session_new, libfuse 3.18.2), and libfuse's
+// kMaxWritePages pages of `page_size` bytes (ChooseInit's largest, which
+// SessionLoop checks at INIT), and libfuse's
 // FUSE_BUFFER_HEADER_SIZE of 4096 bytes beyond (lib/fuse_i.h: its read
 // buffer, so dcfs's reads ask for what libfuse's did). The kernel needs at
 // least fuse_in_header, fuse_write_in and max_write

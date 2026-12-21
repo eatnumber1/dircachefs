@@ -6,6 +6,7 @@
 #include <linux/fs.h>  // FS_IOC_*, RENAME_*
 #include <linux/fuse.h>
 #include <linux/magic.h>
+#include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -49,13 +50,13 @@
 #include "dcfs/credentials.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/ioctl_requests.h"
 #include "dcfs/kernel_cache.h"
-#include "dcfs/libfuse_capabilities.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_options.h"
@@ -66,11 +67,14 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/time_convert.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 
 namespace {
+
+// libfuse's FUSE_BACKING_STACKED_OVER (include/fuse_common.h, libfuse
+// 3.18.2): a backing that is itself one layer over another.
+constexpr int kBackingStackedOver = 1;
 
 // The keys of the hash table `table` (a set's elements, a map's keys), in
 // ascending order. Where a walk of the table writes the cache database or
@@ -333,11 +337,11 @@ DirCacheFS::~DirCacheFS() {
   if (ctx_.removed == &removed_.identities()) ctx_.removed = nullptr;
 }
 
-absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
+absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   // dcfs makes no permission checks: the kernel makes them from the
   // attributes dcfs reports, but only under default_permissions. Without it
-  // every caller could do anything the daemon (root) can. The caller
-  // (fuse_ops.cc's Init) makes libfuse refuse the INIT on an error.
+  // every caller could do anything the daemon (root) can. SessionLoop
+  // refuses the INIT on an error.
   if (!HasDefaultPermissions(opts_.mount_options)) {
     return FailedPreconditionErrorBuilder()
            << "The mount options (" << absl::StrJoin(opts_.mount_options, ",")
@@ -345,13 +349,6 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
            << ", which dcfs requires: the kernel would leave permission "
               "checks to dcfs, which makes none; refusing to mount";
   }
-  // conn.max_read is not one of the fields fuse_apply_conn_info_opts() sets
-  // and fuse_session_new() leaves it zero-initialized, so a "-o
-  // max_read=N" mount option (see Options::max_read) must be copied here
-  // explicitly: do_init() (fuse_lowlevel.c) rejects the mount otherwise,
-  // since it requires this to equal the max_read it parsed from the mount
-  // options independently.
-  if (opts_.max_read.has_value()) conn.max_read = *opts_.max_read;
 
   // The backing's own stack depth, never compared with the kernel's limit:
   // one it refuses leaves passthrough off, and the EPERM of every backing
@@ -359,27 +356,27 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
   // (docs/design.md, "The stack depth dcfs declares"). A depth not known
   // exactly declares at least what dcfs declared before F169.
   const StackDepth &backing = opts_.backing_stack_depth;
-  ASSIGN_OR_RETURN(
-      bool passthrough,
-      RequestCapabilities(
-          conn, static_cast<uint32_t>(
-                    backing.exact ? backing.at_least
-                                  : std::max(backing.at_least,
-                                             FUSE_BACKING_STACKED_OVER))));
+  auto declared = static_cast<uint32_t>(
+      backing.exact ? backing.at_least
+                    : std::max(backing.at_least, kBackingStackedOver));
+  ASSIGN_OR_RETURN(InitChoice choice,
+                   ChooseInit(offer, declared, syscalls::page_size()));
+  // ChooseInit names a stack depth exactly when it grants passthrough.
+  bool passthrough = choice.limits.max_stack_depth != 0;
 
   // A kernel without passthrough is a missing capability with a fallback.
+  // The kernel's flag names (include/uapi/linux/fuse.h).
   LOG(LEVEL(passthrough ? absl::LogSeverity::kInfo
                         : absl::LogSeverity::kWarning))
-      << "FUSE kernel protocol " << conn.proto_major << "." << conn.proto_minor
-      << "; FUSE_CAP_PASSTHROUGH "
-      << (passthrough ? "requested" : "NOT granted (not offered)")
-      << ", backing stack depth " << backing << " declared as "
-      << conn.max_backing_stack_depth
-      << "; FUSE_CAP_POSIX_ACL, FUSE_CAP_DONT_MASK and "
-         "FUSE_CAP_HANDLE_KILLPRIV_V2 requested"
-      << "; FUSE_CAP_ATOMIC_O_TRUNC, FUSE_CAP_OVER_IO_URING and "
-         "FUSE_CAP_SPLICE_READ intentionally not requested";
-  return absl::OkStatus();
+      << "FUSE kernel protocol " << offer.major << "." << offer.minor
+      << "; FUSE_PASSTHROUGH "
+      << (passthrough ? "granted" : "NOT granted (not offered)")
+      << ", backing stack depth " << backing << " declared as " << declared
+      << "; FUSE_POSIX_ACL, FUSE_DONT_MASK and FUSE_HANDLE_KILLPRIV_V2 "
+         "granted"
+      << "; FUSE_ATOMIC_O_TRUNC, FUSE_OVER_IO_URING and FUSE_SPLICE_READ "
+         "intentionally not granted";
+  return choice;
 }
 
 absl::Status DirCacheFS::Destroy() {
@@ -3136,10 +3133,8 @@ absl::Status DirCacheFS::ReopenToWrite(BackingFile &shared, int flags) {
 }
 
 int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
-  if (session_ == nullptr || passthrough_off_.load()) return 0;
-  // The session owns its descriptor.
-  BorrowedFd device(fuse_session_fd(session_));
-  absl::StatusOr<int> id = RegisterPassthroughBackingFile(device.get(), fd);
+  if (device_ == nullptr || passthrough_off_.load()) return 0;
+  absl::StatusOr<int> id = RegisterPassthroughBackingFile(*device_, fd);
   if (id.ok()) return *id;
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
   // EPERM is the connection's (passthrough off), the rest the file's.
@@ -3159,12 +3154,10 @@ int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
 }
 
 absl::Status DirCacheFS::CloseBackingFile(int backing_id) {
-  // A positive id came from RegisterBackingFile, which has a session.
-  RET_CHECK(session_ != nullptr)
-      << "backing id " << backing_id << " with no session";
-  // The session owns its descriptor.
-  BorrowedFd device(fuse_session_fd(session_));
-  return ClosePassthroughBackingFile(device.get(), backing_id);
+  // A positive id came from RegisterBackingFile, which has a device.
+  RET_CHECK(device_ != nullptr)
+      << "backing id " << backing_id << " with no device";
+  return ClosePassthroughBackingFile(*device_, backing_id);
 }
 
 void DirCacheFS::CloseBackingFileOrLog(int backing_id) {

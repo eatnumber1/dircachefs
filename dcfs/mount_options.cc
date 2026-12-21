@@ -10,8 +10,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "dcfs/status.h"
 
 namespace dcfs {
@@ -99,13 +97,6 @@ absl::StatusOr<MountOptions> BuildMountOptions(
                 "place so nothing writes to the backing behind it";
     }
     built.options.push_back(opt);
-    // See DirCacheFS::Options::max_read: DirCacheFS::Init() needs this
-    // value too, to satisfy libfuse's do_init() consistency check.
-    if (unsigned int max_read = 0;
-        absl::StartsWith(opt, "max_read=") &&
-        absl::SimpleAtoi(std::string_view(opt).substr(9), &max_read)) {
-      built.max_read = max_read;
-    }
   }
   return built;
 }

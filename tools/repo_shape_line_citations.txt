@@ -24,8 +24,8 @@ docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md 6
 docs/plan/notes/F288-boringssl-survey-2026-10-29.md 3
 docs/plan/notes/citation-screen-2026-10-24.md 7
 docs/plan/notes/clone-detection-prior-art-2026-10-24.md 7
-docs/plan/notes/coverage-baseline-2026-10-08.md 9
-docs/plan/notes/coverage-determinism-2026-10-08.md 9
+docs/plan/notes/coverage-baseline-2026-10-08.md 7
+docs/plan/notes/coverage-determinism-2026-10-08.md 8
 docs/plan/notes/coverage-fork-artifacts-2026-10-09.md 9
 docs/plan/notes/crash-hoare-logic-2026-10-25.md 36
 docs/plan/notes/dashboard-design-2026-10-23.md 20

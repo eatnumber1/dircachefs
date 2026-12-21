@@ -17,9 +17,6 @@
 #include "absl/status/statusor.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 
-// libfuse's session (fuse_lowlevel.h), which callers hold only by pointer.
-struct fuse_session;
-
 namespace dcfs {
 
 // Every case as libfuse encodes it, in FuseWireEncodings()'s order and
@@ -71,18 +68,6 @@ struct LifecycleOutcome {
 // accepts any offer, its destroy counts, its getattr answers ENOENT.
 absl::StatusOr<LifecycleOutcome> LibfuseLifecycle(
     std::span<const LifecycleMessage> sequence);
-
-// What a libfuse session writes, and how many times its destroy ran.
-struct LifecycleCapture {
-  std::vector<std::string> written;
-  int destroys = 0;
-};
-
-// A libfuse session whose INIT accepts any offer, writing into `capture`,
-// with no other op: the INIT SessionLoop still hands to libfuse
-// (dcfs/session_loop.h). Destroyed by fuse_session_destroy.
-absl::StatusOr<struct fuse_session *> InitOnlySession(
-    LifecycleCapture &capture);
 
 }  // namespace dcfs
 

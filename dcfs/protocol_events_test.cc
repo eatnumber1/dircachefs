@@ -1,28 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/fuse_ops.h"
+#include "dcfs/protocol_events.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
-#include "dcfs/protocol_events.h"
-#include "fuse_lowlevel.h"
 
 namespace dcfs {
 namespace {
-
-// libfuse serves INIT alone; dcfs dispatches the rest itself (FuseDispatch)
-// and runs Destroy itself (SessionLoop), so libfuse has no op for them.
-TEST(FuseOpsTest, MakeFuseOpsFillsInitAlone) {
-  const fuse_lowlevel_ops ops = MakeFuseOps();
-  EXPECT_NE(ops.init, nullptr);
-  EXPECT_EQ(ops.destroy, nullptr);
-  EXPECT_EQ(ops.lookup, nullptr);
-  EXPECT_EQ(ops.getattr, nullptr);
-  EXPECT_EQ(ops.open, nullptr);
-}
 
 TEST(FuseOpsTest, OpAbslStringifyAllOps) {
   EXPECT_EQ(absl::StrCat(Op::kOther), "Other");
@@ -65,25 +53,30 @@ TEST(FuseOpsTest, OpAbslStringifyAllOps) {
   EXPECT_EQ(absl::StrCat(Op::kBatchForget), "BatchForget");
 }
 
-TEST(FuseOpsTest, OpAbslStringifyOutOfRange) {
+// chosen: inode numbers and a value past every Op, arbitrary.
+constexpr int kBeyondEveryOp = 9999;
+constexpr uint64_t kInode = 42;
+constexpr uint64_t kParent = 20;
+
+TEST(ProtocolEventsTest, OpAbslStringifyOutOfRange) {
   EXPECT_EQ(absl::StrCat(static_cast<Op>(-1)), "Other");
-  EXPECT_EQ(absl::StrCat(static_cast<Op>(9999)), "Other");
+  EXPECT_EQ(absl::StrCat(static_cast<Op>(kBeyondEveryOp)), "Other");
   // The sentinel is no operation (Op::kCount).
   EXPECT_EQ(absl::StrCat(Op::kCount), "Other");
 }
 
-TEST(FuseOpsTest, RequestAbslStringifyWithoutNames) {
+TEST(ProtocolEventsTest, RequestAbslStringifyWithoutNames) {
   ProtocolRequest req;
   req.op = Op::kLookup;
   req.ino = 1;
   EXPECT_EQ(absl::StrCat(req), "Lookup(ino=1)");
 
   req.op = Op::kGetattr;
-  req.ino = 42;
+  req.ino = kInode;
   EXPECT_EQ(absl::StrCat(req), "Getattr(ino=42)");
 }
 
-TEST(FuseOpsTest, RequestAbslStringifyWithName) {
+TEST(ProtocolEventsTest, RequestAbslStringifyWithName) {
   ProtocolRequest req;
   req.op = Op::kLookup;
   req.ino = 1;
@@ -91,43 +84,43 @@ TEST(FuseOpsTest, RequestAbslStringifyWithName) {
   EXPECT_EQ(absl::StrCat(req), "Lookup(ino=1, name=\"child\")");
 }
 
-TEST(FuseOpsTest, RequestAbslStringifyWithNewName) {
+TEST(ProtocolEventsTest, RequestAbslStringifyWithNewName) {
   ProtocolRequest req;
   req.op = Op::kLink;
-  req.ino = 10;
-  req.newparent = 20;
+  req.ino = kInode;
+  req.newparent = kParent;
   req.newname = "link_target";
   EXPECT_EQ(absl::StrCat(req),
-            "Link(ino=10, newparent=20, newname=\"link_target\")");
+            "Link(ino=42, newparent=20, newname=\"link_target\")");
 }
 
-TEST(FuseOpsTest, RequestAbslStringifyWithNameAndNewName) {
+TEST(ProtocolEventsTest, RequestAbslStringifyWithNameAndNewName) {
   ProtocolRequest req;
   req.op = Op::kRename;
   req.ino = 2;
   req.name = "src";
-  req.newparent = 3;
+  req.newparent = kParent;
   req.newname = "dst";
   EXPECT_EQ(absl::StrCat(req),
-            "Rename(ino=2, name=\"src\", newparent=3, newname=\"dst\")");
+            "Rename(ino=2, name=\"src\", newparent=20, newname=\"dst\")");
 }
 
-TEST(FuseOpsTest, RequestAbslStringifyEscaping) {
+TEST(ProtocolEventsTest, RequestAbslStringifyEscaping) {
   ProtocolRequest req;
   req.op = Op::kCreate;
-  req.ino = 5;
+  req.ino = kInode;
   req.name = "hello\n\"world\"\\and\ttabs\x01\xff";
   EXPECT_EQ(
       absl::StrCat(req),
-      "Create(ino=5, name=\"hello\\n\\\"world\\\"\\\\and\\ttabs\\x01\\xff\")");
+      "Create(ino=42, name=\"hello\\n\\\"world\\\"\\\\and\\ttabs\\x01\\xff\")");
 
   static constexpr char kNewName[] = {'n', 'e', 'w', '\0', 'n', 'a', 'm', 'e'};
   req.op = Op::kRename;
   req.name = "old\rname";
-  req.newparent = 6;
+  req.newparent = kParent;
   req.newname = std::string_view(kNewName, sizeof(kNewName));
   EXPECT_EQ(absl::StrCat(req),
-            "Rename(ino=5, name=\"old\\rname\", newparent=6, "
+            "Rename(ino=42, name=\"old\\rname\", newparent=20, "
             "newname=\"new\\x00name\")");
 }
 

@@ -3,18 +3,17 @@
 // wrapper that dcfs is serving, the request unique it publishes around
 // each handler, and its reads of the device (one whose request was taken
 // back, one that fails or is short). A fake device (FakeSource) hands out
-// forged requests, and a libfuse session with custom io answers the INIT
-// (as fuse_request_channel_test.cc): the callback runs once, after the INIT
-// reply was written, and never when the INIT is refused. And its end on a
-// termination signal, which the wrap of poll(2) sends just before a wait,
-// and the daemon's handlers of those signals (TerminationSignalsTest).
+// forged requests, and the test's handler chooses the INIT reply: the
+// callback runs once, after the INIT reply was written, and never when the
+// INIT is refused. And its end on a termination signal, which the wrap of
+// poll(2) sends just before a wait, and the daemon's handlers of those
+// signals (TerminationSignalsTest).
 
+#include <linux/fuse.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 
 #include "absl/status/statusor.h"
-#include "fuse_opt.h"
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
@@ -26,7 +25,6 @@
 #include <sys/poll.h>
 
 #include <array>
-#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +56,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/fuse_init_policy.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/session_loop.h"
@@ -68,8 +67,6 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/wrapper_calls.h"
-#include "fuse_kernel.h"
-#include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -180,26 +177,19 @@ class FakeSource final : public MessageSource {
   const FileDescriptor &device_;
 };
 
-// libfuse's read of its session, which nothing calls: the loop reads the
-// device itself (FakeSource), and libfuse answers only what it is handed.
-ssize_t NoLibfuseRead(int, void *, size_t, void *) {
-  ADD_FAILURE() << "libfuse read the device";
-  errno = EIO;
-  return -1;
-}
-
 // The bit an INTERRUPT's unique, and a reply to it, has over its request's
 // (fs/fuse/dev.c:FUSE_INT_REQ_BIT, Linux v7.3-rc7).
 constexpr uint64_t kInterruptBit = 1;
 
-ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
-  auto *script = static_cast<Script *>(userdata);
+// Records a message SessionLoop writes, as writev(2) of the device takes
+// it: its count of bytes, or -1 and errno.
+ssize_t FakeWritev(struct iovec *iov, int count, Script *script) {
   ssize_t total = 0;
   for (int i = 0; i < count; ++i) total += static_cast<ssize_t>(iov[i].iov_len);
   struct fuse_out_header out{};
   EXPECT_GE(iov[0].iov_len, sizeof(out));
   std::memcpy(&out, iov[0].iov_base, sizeof(out));
-  // A notification is the one write of unique 0 (fuse_kernel.h).
+  // A notification is the one write of unique 0 (include/uapi/linux/fuse.h).
   if (out.unique == 0) {
     script->events.emplace_back("notify");
     if (script->notify_errno != 0) {
@@ -225,27 +215,15 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
   return total;
 }
 
-void FakeInit(void *userdata, struct fuse_conn_info *conn) {
-  auto *script = static_cast<Script *>(userdata);
-  script->events.emplace_back("init");
-  script->uniques.push_back(script->slot);
-  // The way fuse_ops.cc's Init refuses: a wanted flag libfuse did not offer.
-  if (script->refuse_init) {
-    conn->want_ext |= std::bit_floor(~conn->capable_ext);
-  }
-}
-
-// The fake device's side of what SessionLoop writes itself (replies,
-// notifications), as FakeWritev records libfuse's.
+// The fake device's side of what SessionLoop writes (replies,
+// notifications).
 class ScriptSink final : public ReplySink {
  public:
   explicit ScriptSink(Script &script) : script_(script) {}
   absl::Status Write(std::span<const struct iovec> parts) override {
-    // FakeWritev reads the parts only; it takes them as writev(2)'s
-    // callback does.
+    // FakeWritev reads the parts only; it takes them as writev(2) does.
     std::vector<struct iovec> copy(parts.begin(), parts.end());
-    if (FakeWritev(0, copy.data(), static_cast<int>(copy.size()), &script_) <
-        0) {
+    if (FakeWritev(copy.data(), static_cast<int>(copy.size()), &script_) < 0) {
       return ErrnoToStatus(errno, "fake device write");
     }
     return absl::OkStatus();
@@ -261,8 +239,10 @@ class ScriptSink final : public ReplySink {
 // records the unique it ran under, and answers ENOENT. And a LOOKUP, whose
 // name is a view into the message served: it records the name before and
 // after one interruption point (Script::lookup_names), and answers ENOENT.
-// The test sends no other request it hands on. Its Destroy records the
-// event "destroy".
+// The test sends no other request it hands on. Its Init records the event
+// "init" and the unique it ran under, and grants what was offered (or
+// refuses, with Script::refuse_init); its Destroy records the event
+// "destroy".
 class FakeStatfs final : public RequestHandler {
  public:
   explicit FakeStatfs(Script &script) : script_(script) {}
@@ -295,6 +275,14 @@ class FakeStatfs final : public RequestHandler {
       script_.drops.push_back(script_.loop->DropAttributes(FUSE_ROOT_ID));
     }
     EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
+  }
+  absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
+    script_.events.emplace_back("init");
+    script_.uniques.push_back(script_.slot);
+    if (script_.refuse_init) {
+      return absl::FailedPreconditionError("the test refuses the INIT");
+    }
+    return InitChoice{.grants = InitGrants(offer), .limits = {}};
   }
   void Destroy() override { script_.events.emplace_back("destroy"); }
 
@@ -577,25 +565,6 @@ struct BeforeRun {
 // Runs a SessionLoop over `script`; returns Run()'s result.
 absl::Status RunLoop(Script &script, bool set_callback = true,
                      BeforeRun before = {}) {
-  // libfuse answers INIT; the loop hands the rest on, DESTROY's Destroy
-  // included.
-  struct fuse_lowlevel_ops ops = {};
-  ops.init = FakeInit;
-  char arg0[] = "session_loop_test";
-  char *argv[] = {arg0};
-  struct fuse_args args = FUSE_ARGS_INIT(1, argv);
-  struct fuse_session *se = fuse_session_new(&args, &ops, sizeof(ops), &script);
-  EXPECT_NE(se, nullptr);
-  // libfuse writes its INIT reply through FakeWritev and reads nothing.
-  struct fuse_custom_io io = {};
-  io.read = NoLibfuseRead;
-  io.writev = FakeWritev;
-  absl::StatusOr<FileDescriptor> libfuse_fd =
-      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
-  EXPECT_THAT(libfuse_fd, absl_testing::IsOk());
-  EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
-                                   ReleaseDescriptor(std::move(*libfuse_fd))),
-            0);
   // The device the loop polls and reads (FakeSource).
   absl::StatusOr<FileDescriptor> device =
       before.idle_device
@@ -622,7 +591,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   {
     ScriptSink sink(script);
     FakeStatfs statfs(script);
-    SessionLoop loop(se, source, script.slot, sink, statfs, termination);
+    SessionLoop loop(source, script.slot, sink, statfs, termination);
     script.loop = &loop;
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
@@ -640,7 +609,6 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   script.exited = termination.IsSet();
   g_signalled_flag = nullptr;
   handlers.reset();
-  fuse_session_destroy(se);
   return served;
 }
 

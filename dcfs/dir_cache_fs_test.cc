@@ -2,11 +2,9 @@
 // DirCacheFS driven through forged FUSE requests, for interleavings that
 // only coroutines can produce in the daemon itself.
 //
-// The requests go through a real libfuse session with custom I/O (as
-// fuse_request_channel_test.cc explains: fuse_session_custom_io() plus
-// fuse_session_process_buf() with hand-built buffers, no kernel and no
-// mount) and through fuse_ops.cc's real dispatch table, so each op runs
-// exactly as it does in the daemon, against a real backing directory.
+// The requests, hand-built messages (no kernel and no mount), go through
+// the daemon's own SessionLoop and FuseDispatch, so each op runs exactly
+// as it does in the daemon, against a real backing directory.
 //
 // Interleaving: today dcfs serves one request at a time, but under the
 // planned coroutines every backing syscall is a suspension point at which
@@ -36,6 +34,8 @@
 
 #include "dcfs/dir_cache_fs.h"
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
@@ -53,7 +53,6 @@
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
-#include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -61,7 +60,6 @@
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
-#include <sys/uio.h>
 #include <sys/xattr.h>  // IWYU pragma: keep (XATTR_* macros)
 #include <unistd.h>
 
@@ -140,7 +138,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_init_policy.h"
-#include "dcfs/fuse_ops.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fusectl.h"
@@ -150,6 +147,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/sqlite.h"
@@ -171,8 +169,6 @@
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "dcfs/testonly/wrapper_calls.h"
-#include "fuse_kernel.h"
-#include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -1291,16 +1287,12 @@ class AtLookupEnd final : public ProtocolEvents {
   absl::AnyInvocable<void()> run_;
 };
 
-// libfuse's read of a session, which nothing calls: SessionLoop reads the
-// device itself, and libfuse answers only the INIT and DESTROY it is handed.
-ssize_t NoLibfuseRead(int, void *, size_t, void *) {
-  ADD_FAILURE() << "libfuse read the device";
-  errno = EIO;
-  return -1;
-}
-
 class DirCacheFSTest : public ::testing::Test {
  protected:
+  // A session of the harness: SessionLoop over a stand-in for /dev/fuse,
+  // as the daemon's (AddSession).
+  struct TestSession;
+
   void SetUp() override {
     // No periodic sync point in the middle of a test (a test may set
     // ctx_.writeback after this, as the kernel's settings would).
@@ -1327,7 +1319,8 @@ class DirCacheFSTest : public ::testing::Test {
 
   // Starts the filesystem over the source tree built so far: a fresh
   // cache (a database file beside the source tree, in WAL mode as main.cc
-  // has it), a DirCacheFS, and a libfuse session that has seen FUSE_INIT.
+  // has it), a DirCacheFS, and a session (NewSession) that has seen
+  // FUSE_INIT.
   // With `after_startup`, the cache is open and started already (a start
   // after a stop: Startup ran), and only the DirCacheFS and its session are
   // made.
@@ -1341,41 +1334,11 @@ class DirCacheFSTest : public ::testing::Test {
     }
 
     fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
-    ops_ = MakeFuseOps();
-    // As main.cc does: "-o" and the options joined.
-    std::string arg0 = "dir_cache_fs_test";
-    std::string dash_o = "-o";
-    std::string opts = absl::StrJoin(options_.mount_options, ",");
-    std::vector<char *> argv = {arg0.data()};
-    if (!opts.empty()) {
-      argv.push_back(dash_o.data());
-      argv.push_back(opts.data());
-    }
-    struct fuse_args args =
-        FUSE_ARGS_INIT(static_cast<int>(argv.size()), argv.data());
-    se_ = fuse_session_new(&args, &ops_, sizeof(ops_), fs_.get());
-    fuse_opt_free_args(&args);
-    ASSERT_NE(se_, nullptr);
-    fs_->set_session(se_);  // As main.cc does.
-    struct fuse_custom_io io = {};
-    // Requests come in through Send(), and SessionLoop reads what a test
-    // queued itself (QueueSource): libfuse reads nothing.
-    io.read = NoLibfuseRead;
-    // The I/O callbacks get the session's userdata, which is the
-    // DirCacheFS (fuse_ops.cc reaches it through fuse_req_userdata), so
-    // they reach this test through `current_`.
-    io.writev = [](int, struct iovec *iov, int count, void *) -> ssize_t {
-      return current_->Capture(iov, count);
-    };
-    ASSERT_OK_AND_ASSIGN(FileDescriptor dummy,
-                         BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
-    const int dummy_fd =
-        ReleaseDescriptor(std::move(dummy));  // the session owns it
     current_ = this;
-    ASSERT_EQ(fuse_session_custom_io(se_, &io, sizeof(io), dummy_fd), 0);
-    // dcfs decodes and serves every request but INIT and DESTROY, as the
-    // daemon does (main.cc): libfuse answers those two.
-    AddLoop(se_, Dispatch(fs_.get()));
+    // Requests come in through Send(), and SessionLoop reads what a test
+    // queued itself (QueueSource).
+    se_ = NewSession(fs_.get());
+    ASSERT_NE(se_, nullptr);
 
     struct fuse_init_in init_in = {};
     init_in.major = FUSE_KERNEL_VERSION;
@@ -1383,7 +1346,8 @@ class DirCacheFSTest : public ::testing::Test {
     // What DirCacheFS::Init requires (it refuses the INIT without POSIX
     // ACLs, DONT_MASK and HANDLE_KILLPRIV_V2) and what it uses.
     init_in.flags = FUSE_POSIX_ACL | FUSE_DONT_MASK | FUSE_HANDLE_KILLPRIV_V2 |
-                    FUSE_DO_READDIRPLUS | FUSE_EXPORT_SUPPORT | FUSE_IOCTL_DIR;
+                    FUSE_DO_READDIRPLUS | FUSE_EXPORT_SUPPORT |
+                    FUSE_HAS_IOCTL_DIR;
     init_body_.clear();
     AppendBytes(init_body_, init_in);
     Reply reply = Send(FUSE_INIT, 0, init_body_);
@@ -1426,7 +1390,7 @@ class DirCacheFSTest : public ::testing::Test {
     ctx_.kernel_cache = &NoKernelCache();
     if (se_ != nullptr) EndSession(se_);
     current_ = nullptr;
-    loops_.clear();
+    sessions_.clear();
     dispatches_.clear();
     fs_.reset();
     if (db_.Get() != nullptr) Observe(ctx_, &NoProtocolEvents());
@@ -1589,7 +1553,7 @@ class DirCacheFSTest : public ::testing::Test {
     return SendOn(se_, opcode, nodeid, body, uid, gid);
   }
   // Send, to another session (NewSession's).
-  Reply SendOn(struct fuse_session *se, uint32_t opcode, uint64_t nodeid,
+  Reply SendOn(TestSession *se, uint32_t opcode, uint64_t nodeid,
                std::string_view body, uid_t uid = 0, gid_t gid = 0) {
     const uint64_t unique = next_unique_++;
     std::string buf = RequestMessage(unique, opcode, nodeid, body, uid, gid);
@@ -1795,7 +1759,7 @@ class DirCacheFSTest : public ::testing::Test {
 
   // A FORGET of `n` of the kernel's lookups of `id` (no reply).
   void Forget(InodeId id, uint64_t n) { ForgetOn(se_, id, n); }
-  void ForgetOn(struct fuse_session *se, InodeId id, uint64_t n) {
+  void ForgetOn(TestSession *se, InodeId id, uint64_t n) {
     struct fuse_forget_in in = {};
     in.nlookup = n;
     std::string body;
@@ -1814,28 +1778,16 @@ class DirCacheFSTest : public ::testing::Test {
 
   // Hands `buf` to `se`'s loop as one message read from the device, as the
   // daemon's loop serves each (SessionLoop::ServeMessage).
-  void ProcessInMemory(struct fuse_session *se, std::string &buf) {
+  static void ProcessInMemory(TestSession *se, std::string &buf) {
     LoopFor(se).ServeMessage(std::span<const char>(buf.data(), buf.size()));
   }
 
   // The end of `se`, as the daemon's (main.cc): its loop's Finish (the
-  // handler's Destroy, if an INIT was answered and no DESTROY ran it), then
-  // libfuse's session goes.
-  void EndSession(struct fuse_session *se) {
-    LoopFor(se).Finish();
-    fuse_session_destroy(se);
-  }
+  // handler's Destroy, if an INIT was answered and no DESTROY ran it).
+  static void EndSession(TestSession *se) { LoopFor(se).Finish(); }
 
   // The loop serving `se` (Start's, NewSession's).
-  SessionLoop &LoopFor(struct fuse_session *se) {
-    auto it = loops_.find(se);
-    if (it == loops_.end()) {
-      ADD_FAILURE() << "a session with no loop";
-      AddLoop(se, Dispatch(fs_.get()));
-      it = loops_.find(se);
-    }
-    return *it->second;
-  }
+  static SessionLoop &LoopFor(TestSession *se) { return *se->loop; }
 
   // The handler of `fs`'s requests, as main.cc's (FuseDispatch).
   RequestHandler &Dispatch(DirCacheFS *fs) {
@@ -1843,20 +1795,11 @@ class DirCacheFSTest : public ::testing::Test {
     return *dispatches_.back();
   }
 
-  // Serves `se` from now on with `handler`, reading the queued messages
-  // (QueueSource) and writing its replies where libfuse's go (Capture).
-  void AddLoop(struct fuse_session *se, RequestHandler &handler) {
-    sources_.push_back(std::make_unique<QueueSource>(fuse_session_fd(se)));
-    loops_[se] =
-        std::make_unique<SessionLoop>(se, *sources_.back(), ctx_.request_unique,
-                                      capture_sink_, handler, termination_);
-  }
-
   // A BATCH_FORGET of (id, n) pairs (no reply).
   void BatchForget(const std::vector<std::pair<InodeId, uint64_t>> &forgets) {
     BatchForgetOn(se_, forgets);
   }
-  void BatchForgetOn(struct fuse_session *se,
+  void BatchForgetOn(TestSession *se,
                      const std::vector<std::pair<InodeId, uint64_t>> &forgets) {
     struct fuse_batch_forget_in in = {};
     in.count = static_cast<uint32_t>(forgets.size());
@@ -2352,12 +2295,10 @@ class DirCacheFSTest : public ::testing::Test {
   // is: the checker, the counter and, after StartTrace, the recorder.
   CostCounter counter_;
   std::unique_ptr<Observers> observers_;
-  fuse_lowlevel_ops ops_{};
-  struct fuse_session *se_ = nullptr;
+  TestSession *se_ = nullptr;
 
  private:
-  // Where dcfs's own replies and notifications go: where libfuse's custom
-  // io writes them too (Capture).
+  // Where dcfs's replies and notifications go (Capture).
   class CaptureSink final : public ReplySink {
    public:
     absl::Status Write(std::span<const struct iovec> parts) override {
@@ -2371,13 +2312,13 @@ class DirCacheFSTest : public ::testing::Test {
     }
   };
   CaptureSink capture_sink_;
-  // A loop's device: its session's descriptor, /dev/null (Start's,
-  // NewSession's), which the loop polls, read from the messages "the
-  // kernel" queued (ReadQueued).
+  // A loop's device: its session's descriptor, /dev/null, which the loop
+  // polls, read from the messages "the kernel" queued (ReadQueued).
   class QueueSource final : public MessageSource {
    public:
-    explicit QueueSource(int fd) : fd_(fd) {}
-    const FileDescriptor &fd() const override { return fd_.get(); }
+    // `fd` is not owned and must outlive this.
+    explicit QueueSource(const FileDescriptor &fd) : fd_(fd) {}
+    const FileDescriptor &fd() const override { return fd_; }
     absl::StatusOr<size_t> Read(std::span<char> buffer) override {
       ssize_t n = current_->ReadQueued(buffer.data(), buffer.size());
       if (n < 0) return ErrnoToStatus(errno, "the device's read");
@@ -2385,18 +2326,45 @@ class DirCacheFSTest : public ::testing::Test {
     }
 
    private:
-    // The session owns its descriptor.
-    BorrowedFd fd_;
+    const FileDescriptor &fd_;
   };
+
+ protected:
+  struct TestSession {
+    // The stand-in for /dev/fuse: /dev/null, which DirCacheFS's passthrough
+    // registrations reach (set_device; the harness fakes them).
+    FileDescriptor device;
+    std::unique_ptr<QueueSource> source;
+    std::unique_ptr<SessionLoop> loop;
+  };
+
+  // A session served by `handler`, reading the queued messages
+  // (QueueSource) and writing its replies to Capture; null if /dev/null
+  // cannot be opened.
+  TestSession *AddSession(RequestHandler &handler) {
+    absl::StatusOr<FileDescriptor> device =
+        BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
+    if (!device.ok()) {
+      ADD_FAILURE() << "opening /dev/null: " << device.status();
+      return nullptr;
+    }
+    auto session = std::make_unique<TestSession>();
+    session->device = *std::move(device);
+    session->source = std::make_unique<QueueSource>(session->device);
+    session->loop =
+        std::make_unique<SessionLoop>(*session->source, ctx_.request_unique,
+                                      capture_sink_, handler, termination_);
+    sessions_.push_back(std::move(session));
+    return sessions_.back().get();
+  }
+
+ private:
   // The loops' termination flag, which no handler sets here: the harness
   // installs none (session_loop_test's TerminationSignalsTest has them).
   TerminationFlag termination_;
-  // The handlers, devices and loops of the sessions (Start's,
-  // NewSession's).
+  // The handlers and sessions (Start's, NewSession's).
   std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
-  std::vector<std::unique_ptr<QueueSource>> sources_;
-  absl::flat_hash_map<struct fuse_session *, std::unique_ptr<SessionLoop>>
-      loops_;
+  std::vector<std::unique_ptr<TestSession>> sessions_;
 
   ssize_t Capture(struct iovec *iov, int count) {
     std::string out;
@@ -2600,37 +2568,14 @@ class DirCacheFSTest : public ::testing::Test {
   void QueueDeviceGone() { kernel_reads_.emplace_back(); }
   // Queues the FUSE_INTERRUPT the kernel sends for request `unique` (its
   // caller got a signal).
-  // A second session over `fs` (the same forged I/O as Start's), with
-  // extra command-line arguments, its requests served by `handler` (else
-  // by a FuseDispatch of `fs`'s, as the daemon's); null on failure.
-  struct fuse_session *NewSession(DirCacheFS *fs,
-                                  std::vector<std::string> extra,
-                                  RequestHandler *handler = nullptr) {
-    std::vector<std::string> words = {"dir_cache_fs_test"};
-    words.insert(words.end(), extra.begin(), extra.end());
-    std::vector<char *> argv;
-    argv.reserve(words.size());
-    for (std::string &w : words) argv.push_back(w.data());
-    struct fuse_args args =
-        FUSE_ARGS_INIT(static_cast<int>(argv.size()), argv.data());
-    struct fuse_session *se = fuse_session_new(&args, &ops_, sizeof(ops_), fs);
-    fuse_opt_free_args(&args);
+  // A session over `fs` (Start's, or a second one), its requests served by
+  // `handler` (else by a FuseDispatch of `fs`'s, as the daemon's); null on
+  // failure. `fs` registers passthrough files on its device, as main.cc
+  // sets it.
+  TestSession *NewSession(DirCacheFS *fs, RequestHandler *handler = nullptr) {
+    TestSession *se = AddSession(handler != nullptr ? *handler : Dispatch(fs));
     if (se == nullptr) return nullptr;
-    struct fuse_custom_io io = {};
-    io.read = NoLibfuseRead;
-    io.writev = [](int, struct iovec *iov, int count, void *) -> ssize_t {
-      return current_->Capture(iov, count);
-    };
-    absl::StatusOr<FileDescriptor> dummy =
-        BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
-    if (!dummy.ok() ||
-        fuse_session_custom_io(se, &io, sizeof(io),
-                               ReleaseDescriptor(std::move(*dummy))) != 0) {
-      fuse_session_destroy(se);
-      return nullptr;
-    }
-    fs->set_session(se);  // As main.cc does.
-    AddLoop(se, handler != nullptr ? *handler : Dispatch(fs));
+    fs->set_device(se->device);
     return se;
   }
 
@@ -2934,10 +2879,10 @@ TEST_F(DirCacheFSTest, TheEndOfASessionWithNoAnsweredInitRunsNoDestroy) {
   DestroyCounter counter;
   observers_->Add(&counter);
   // A second session over the same DirCacheFS, which no INIT reached.
-  struct fuse_session *se = NewSession(fs_.get(), {});
+  TestSession *se = NewSession(fs_.get());
   ASSERT_NE(se, nullptr);
   EndSession(se);
-  fs_->set_session(se_);  // NewSession gave it the other one.
+  fs_->set_device(se_->device);  // NewSession gave it the other one.
   observers_->Remove(&counter);
   EXPECT_EQ(counter.destroying, 0);
 }
@@ -10226,7 +10171,7 @@ TEST_F(DirCacheFSTest, NoPassthroughIsAWarningAtInit) {
   AllLogCapture capture;
   Start();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
-                          "FUSE_CAP_PASSTHROUGH NOT granted"),
+                          "FUSE_PASSTHROUGH NOT granted"),
             1)
       << capture.Dump();
 }
@@ -18786,25 +18731,6 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// A refused FUSE_INIT ends the loop with -EPROTO, as libfuse's own loop
-// does (its private se->error): here the session asks for max_read=4096
-// and DirCacheFS does not ("init() and fuse_session_new() requested
-// different maximum read size").
-TEST_F(DirCacheFSTest, RefusedInitEndsTheLoopWithEproto) {
-  Start();
-  // Its own Context: a DirCacheFS points its Context at its own state.
-  MountFds mounts;
-  Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS other(ctx, options_);
-  struct fuse_session *se = NewSession(&other, {"-o", "max_read=4096"});
-  ASSERT_NE(se, nullptr);
-  QueueInit();
-  {
-    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
-  }
-  fuse_session_destroy(se);
-}
-
 // default_permissions is required (README, "Flags"): a DirCacheFS whose
 // mount options lack it refuses the mount, naming the option, and the loop
 // ends with -EPROTO as for any refused INIT.
@@ -18815,14 +18741,14 @@ TEST_F(DirCacheFSTest, MountWithoutDefaultPermissionsIsRefused) {
   DirCacheFS::Options options = options_;
   options.mount_options = {"allow_other", "suid"};
   DirCacheFS other(ctx, options);
-  struct fuse_session *se = NewSession(&other, {});
+  TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
   QueueInit();
   {
     EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
-  fuse_session_destroy(se);
+  EndSession(se);
   EXPECT_THAT(capture.lines, Contains(HasSubstr("default_permissions")))
       << absl::StrJoin(capture.lines, "\n");
 }
@@ -18835,16 +18761,16 @@ TEST_F(DirCacheFSTest, DefaultOptionsAreRefused) {
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS other(ctx, DirCacheFS::Options{});
-  struct fuse_session *se = NewSession(&other, {});
+  TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   QueueInit();
   {
     EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
-  fuse_session_destroy(se);
+  EndSession(se);
 }
 
-// A kernel that does not offer FUSE_CAP_DONT_MASK (or FUSE_CAP_POSIX_ACL)
+// A kernel that does not offer FUSE_DONT_MASK (or FUSE_POSIX_ACL)
 // would check permissions differently from the backing filesystem: Init()
 // fails, naming it, and the INIT is refused.
 TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
@@ -18852,20 +18778,20 @@ TEST_F(DirCacheFSTest, InitWithoutDontMaskIsRefused) {
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS other(ctx, options_);
-  struct fuse_session *se = NewSession(&other, {});
+  TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL);
   {
     EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
-  fuse_session_destroy(se);
+  EndSession(se);
   EXPECT_THAT(capture.lines, Contains(AllOf(HasSubstr("FAILED_PRECONDITION"),
-                                            HasSubstr("FUSE_CAP_DONT_MASK"))))
+                                            HasSubstr("FUSE_DONT_MASK"))))
       << absl::StrJoin(capture.lines, "\n");
 }
 
-// A kernel that does not offer FUSE_CAP_HANDLE_KILLPRIV_V2 (protocol 7.33,
+// A kernel that does not offer FUSE_HANDLE_KILLPRIV_V2 (protocol 7.33,
 // Linux 5.11, older than every kernel dcfs supports) would
 // remove setuid and setgid by its own pre-6.2 rule, which dcfs no longer
 // works around: Init() fails, naming it, and the INIT is refused.
@@ -18874,38 +18800,18 @@ TEST_F(DirCacheFSTest, InitWithoutHandleKillprivV2IsRefused) {
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS other(ctx, options_);
-  struct fuse_session *se = NewSession(&other, {});
+  TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
   QueueInit(FUSE_POSIX_ACL | FUSE_DONT_MASK);
   {
     EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
   }
-  fuse_session_destroy(se);
+  EndSession(se);
   EXPECT_THAT(capture.lines,
               Contains(AllOf(HasSubstr("FAILED_PRECONDITION"),
-                             HasSubstr("FUSE_CAP_HANDLE_KILLPRIV_V2"))))
+                             HasSubstr("FUSE_HANDLE_KILLPRIV_V2"))))
       << absl::StrJoin(capture.lines, "\n");
-}
-
-// libfuse builds capable_ext from the FUSE_CAP_* bits it defines alone
-// (do_init), all below bit 32 in 3.18.2, so whatever the kernel offers, the
-// highest unoffered bit, which fuse_ops.cc's Init wants to refuse an INIT, is
-// never offered: a kernel offering every flag is refused all the same.
-TEST_F(DirCacheFSTest, InitOfferingEveryFlagIsStillRefused) {
-  Start();
-  MountFds mounts;
-  Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-  DirCacheFS::Options options = options_;
-  options.mount_options = {"allow_other", "suid"};
-  DirCacheFS other(ctx, options);
-  struct fuse_session *se = NewSession(&other, {});
-  ASSERT_NE(se, nullptr);
-  QueueInit(~uint32_t{0}, ~uint32_t{0});
-  {
-    EXPECT_EQ(ErrnoOf(LoopFor(se).Run()), EPROTO);
-  }
-  fuse_session_destroy(se);
 }
 
 // The body of an INIT of protocol `major`.`minor` offering what
@@ -18929,14 +18835,14 @@ TEST_F(DirCacheFSTest, AnInitBelowMinor41IsRefusedWithEproto) {
   MountFds mounts;
   Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
   DirCacheFS other(ctx, options_);
-  struct fuse_session *se = NewSession(&other, {});
+  TestSession *se = NewSession(&other);
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
   // chosen: Linux 6.11's minor, the newest refused.
   constexpr uint32_t kMinor611 = 40;
-  EXPECT_EQ(SendOn(se, FUSE_INIT, 0, InitBody(FUSE_KERNEL_VERSION, kMinor611))
-                .error,
-            -EPROTO);
+  EXPECT_EQ(
+      SendOn(se, FUSE_INIT, 0, InitBody(FUSE_KERNEL_VERSION, kMinor611)).error,
+      -EPROTO);
   EndSession(se);
   EXPECT_THAT(capture.lines,
               Contains(AllOf(HasSubstr("7.40"), HasSubstr("Linux 6.12"))))
@@ -18959,7 +18865,7 @@ TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = &counter;
     DirCacheFS other(ctx, options_);
-    struct fuse_session *se = NewSession(&other, {});
+    TestSession *se = NewSession(&other);
     ASSERT_NE(se, nullptr);
     EXPECT_EQ(
         SendOn(se, FUSE_INIT, 0, InitBody(major, FUSE_KERNEL_MINOR_VERSION))
@@ -18977,43 +18883,82 @@ TEST_F(DirCacheFSTest, AnInitOfAnotherMajorIsRefusedWithEproto) {
 // (kFuseProtocolMinor).
 TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
   Start();
+  // A depth known exactly is declared as it is; one not known exactly as
+  // at least one layer, libfuse's FUSE_BACKING_STACKED_OVER.
+  struct Depth {
+    StackDepth backing;
+    uint32_t declared = 0;
+  };
   for (const InitCase &c : InitCases()) {
-    SCOPED_TRACE(c.name);
-    MountFds mounts;
-    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
-    DirCacheFS::Options options = options_;
-    options.backing_stack_depth = {
-        .at_least = static_cast<int>(c.max_backing_stack_depth),
-        .exact = true};
-    DirCacheFS other(ctx, options);
-    struct fuse_session *se = NewSession(&other, {});
-    ASSERT_NE(se, nullptr);
-    InitOffer offer = {.major = kFuseProtocolMajor,
-                       .minor = c.minor,
-                       .max_readahead = c.max_readahead,
-                       .flags = c.flags};
-    ASSERT_OK_AND_ASSIGN(InitChoice choice,
-                         ChooseInit(offer, c.max_backing_stack_depth,
-                                    syscalls::page_size()));
-    WireBytes<kFuseInitOutSize> expected =
-        EncodeInit(choice.grants, choice.limits);
-    struct fuse_init_in in = {};
-    in.major = kFuseProtocolMajor;
-    in.minor = c.minor;
-    in.max_readahead = c.max_readahead;
-    in.flags = static_cast<uint32_t>(c.flags);
-    // flags2 is the upper half of the 64-bit flags.
-    constexpr int kFlags2Shift = 32;
-    in.flags2 = static_cast<uint32_t>(c.flags >> kFlags2Shift);
-    std::string body;
-    AppendBytes(body, in);
-    Reply reply = SendOn(se, FUSE_INIT, 0, body);
-    EXPECT_EQ(reply.error, 0);
-    EXPECT_EQ(absl::BytesToHexString(reply.payload),
-              absl::BytesToHexString(
-                  std::string_view(expected.data(), expected.size())));
-    EndSession(se);
+    for (const Depth &depth :
+         {Depth{.backing = {.at_least =
+                                static_cast<int>(c.max_backing_stack_depth),
+                            .exact = true},
+                .declared = c.max_backing_stack_depth},
+          Depth{.backing = {.at_least = 0, .exact = false}, .declared = 1}}) {
+      SCOPED_TRACE(absl::StrCat(c.name, " ", depth.backing));
+      MountFds mounts;
+      Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+      DirCacheFS::Options options = options_;
+      options.backing_stack_depth = depth.backing;
+      DirCacheFS other(ctx, options);
+      TestSession *se = NewSession(&other);
+      ASSERT_NE(se, nullptr);
+      InitOffer offer = {.major = kFuseProtocolMajor,
+                         .minor = c.minor,
+                         .max_readahead = c.max_readahead,
+                         .flags = c.flags};
+      ASSERT_OK_AND_ASSIGN(
+          InitChoice choice,
+          ChooseInit(offer, depth.declared, syscalls::page_size()));
+      WireBytes<kFuseInitOutSize> expected =
+          EncodeInit(choice.grants, choice.limits);
+      struct fuse_init_in in = {};
+      in.major = kFuseProtocolMajor;
+      in.minor = c.minor;
+      in.max_readahead = c.max_readahead;
+      in.flags = static_cast<uint32_t>(c.flags);
+      // flags2 is the upper half of the 64-bit flags.
+      constexpr int kFlags2Shift = 32;
+      in.flags2 = static_cast<uint32_t>(c.flags >> kFlags2Shift);
+      std::string body;
+      AppendBytes(body, in);
+      Reply reply = SendOn(se, FUSE_INIT, 0, body);
+      EXPECT_EQ(reply.error, 0);
+      EXPECT_EQ(absl::BytesToHexString(reply.payload),
+                absl::BytesToHexString(
+                    std::string_view(expected.data(), expected.size())));
+      EndSession(se);
+    }
   }
+}
+
+// A DirCacheFS given no FUSE device (main.cc gives it the device once the
+// mount has opened it) registers no backing file: an open is served
+// without passthrough, by dcfs itself.
+TEST_F(DirCacheFSTest, ADirCacheFSWithNoDeviceRegistersNoBackingFile) {
+  WriteFile(Path("f"));
+  Start();
+  Passthrough().enabled = true;
+  ASSERT_OK_AND_ASSIGN(InodeId before, Id("f"));
+  auto [with_device, with_device_fh] = Open(before, O_RDONLY);
+  ASSERT_EQ(with_device.error, 0);
+  // The control: with its device, the open asked for a backing id.
+  ASSERT_GT(Passthrough().asked, 0);
+  EXPECT_EQ(Release(before, with_device_fh).error, 0);
+  Passthrough().asked = 0;
+  // A start after a stop (Start(true)), but the session's device is never
+  // given to the DirCacheFS.
+  EndSession(se_);
+  fs_ = std::make_unique<DirCacheFS>(ctx_, options_);
+  se_ = AddSession(Dispatch(fs_.get()));
+  ASSERT_NE(se_, nullptr);
+  ASSERT_EQ(Send(FUSE_INIT, 0, init_body_).error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_EQ(Passthrough().asked, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // FORGET and BATCH_FORGET reply with fuse_reply_none, once: nothing is
@@ -19075,23 +19020,25 @@ class LiveHandler final : public RequestHandler {
       fr.ReplyErrno(ENOSYS).IgnoreError();
     }
   }
-  // The live session's end runs DirCacheFS's Destroy, as the daemon's.
+  // The live session's INIT and end are DirCacheFS's, as the daemon's.
+  absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
+    return Live().fs->Init(offer);
+  }
   void Destroy() override { FuseDispatch(*Live().fs).Destroy(); }
 };
 
 class FuseRequestLiveTest : public DirCacheFSTest {
  protected:
   // A session served by LiveHandler; it has seen FUSE_INIT.
-  struct fuse_session *LiveSession() {
+  TestSession *LiveSession() {
     Live().fs = fs_.get();
-    struct fuse_session *se = NewSession(fs_.get(), {}, &live_);
+    TestSession *se = NewSession(fs_.get(), &live_);
     if (se == nullptr) return nullptr;
     QueueInit();
     QueueDeviceGone();
-    // INIT served, then the device's end.
+    // INIT served, then the device's end; the tests go on sending on it
+    // (SendOn).
     EXPECT_THAT(LoopFor(se).Run(), IsOk());
-    // The end exited the session; the tests go on sending on it (SendOn).
-    fuse_session_reset(se);
     return se;
   }
 
@@ -19103,7 +19050,7 @@ class FuseRequestLiveTest : public DirCacheFSTest {
 // is refused (Internal) instead of reaching libfuse with a freed request.
 TEST_F(FuseRequestLiveTest, ReplyOnASpentRequestFailsRatherThanCrashing) {
   Start();
-  struct fuse_session *se = LiveSession();
+  TestSession *se = LiveSession();
   ASSERT_NE(se, nullptr);
   struct fuse_getattr_in in = {};
   std::string body;
@@ -19118,7 +19065,7 @@ TEST_F(FuseRequestLiveTest, ReplyOnASpentRequestFailsRatherThanCrashing) {
 // which a later reply still answers.
 TEST_F(FuseRequestLiveTest, ReplyFailureRejectsAnOkStatus) {
   Start();
-  struct fuse_session *se = LiveSession();
+  TestSession *se = LiveSession();
   ASSERT_NE(se, nullptr);
   EXPECT_EQ(SendOn(se, FUSE_STATFS, kRootInode, "").error, -EPERM);
   EXPECT_EQ(Live().first.code(), absl::StatusCode::kInternal);
@@ -19138,7 +19085,7 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
   auto [again, entry_again] = Lookup(kRootInode, "f");
   ASSERT_EQ(again.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
-  struct fuse_session *se = LiveSession();
+  TestSession *se = LiveSession();
   ASSERT_NE(se, nullptr);
   WarningCapture capture;
   ForgetOn(se, f, 1);
@@ -21897,7 +21844,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              MountFds mounts;
              Context ctx{.db = r.db_, .mounts = mounts, .rng = r.bitgen_};
              DirCacheFS other(ctx, r.options_);
-             struct fuse_session *se = r.NewSession(&other, {});
+             TestSession *se = r.NewSession(&other);
              ASSERT_NE(se, nullptr);
              struct fuse_init_in in = {};
              in.major = FUSE_KERNEL_VERSION;
@@ -21909,7 +21856,7 @@ std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
              AppendBytes(body, in);
              r.Measured(
                  [&] { EXPECT_EQ(r.SendOn(se, FUSE_INIT, 0, body).error, 0); });
-             r.EndSession(se);
+             EndSession(se);
            }},
       {.name = "destroy",
        .request = RequestIndex<DestroyRequest>(),

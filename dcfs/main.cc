@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// libfuse's API version, for its mount (fuse_lowlevel.h), until slice f.
+#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
+
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -52,7 +55,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
-#include "dcfs/fuse_ops.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
@@ -328,9 +330,10 @@ struct MountRequest {
   DaemonDirs &dirs;
 };
 
-// The text of the last ERROR logged while it lives: DirCacheFS::Init logs
-// why it refuses the kernel's FUSE_INIT (libfuse gives it no way to say so),
-// and the wrapper should print that, not just "fuse_session_loop: -71".
+// The text of the last ERROR logged while it lives: SessionLoop logs why it
+// refuses the kernel's FUSE_INIT (DirCacheFS::Init's reason, or the
+// protocol's version), and the wrapper should print that, not just the
+// loop's EPROTO.
 class LastErrorSink : public absl::LogSink {
  public:
   LastErrorSink() { absl::AddLogSink(this); }
@@ -651,7 +654,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
   DirCacheFS::Options opts{
-      .max_read = mount_opts->max_read,
       // default_permissions and allow_other ahead of
       // --fuse_opt's; Init() checks the first is there.
       .mount_options = mount_opts->options,
@@ -689,13 +691,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     fuse_opt_free_args(&fuse_args);
   };
 
-  struct fuse_lowlevel_ops ops = MakeFuseOps();
+  // libfuse mounts and holds the device; it is handed no message
+  // (SessionLoop answers every one), so it needs no op and no userdata.
+  struct fuse_lowlevel_ops ops = {};
   struct fuse_session *session =
-      fuse_session_new(&fuse_args, &ops, sizeof(ops), &fs);
+      fuse_session_new(&fuse_args, &ops, sizeof(ops), nullptr);
   if (session == nullptr) {
     return InternalErrorBuilder() << "fuse_session_new failed";
   }
-  fs.set_session(session);
 
   // The handlers serve the start and the shutdown: a signal ends the wait
   // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
@@ -739,8 +742,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // fuse_session_unmount, which unmounts the mount point by path (libfuse
   // 3.18.2, lib/mount.c:fuse_kern_unmount); the session's end is the
   // connection's (AbortConnection) and fuse_session_destroy. Only
-  // fuse_session_unmount (or a FUSE_DESTROY, never sent to a plain fuse
-  // mount) frees the mountpoint string fuse_session_mount strdup'd: it
+  // fuse_session_unmount (or libfuse's answer to a DESTROY, which it no
+  // longer sees) frees the mountpoint string fuse_session_mount strdup'd: it
   // stays until the daemon exits. Before the loop serves: no INIT was
   // answered, so no Destroy is due.
   auto end_session = [&] {
@@ -777,18 +780,19 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // From here a dead connection that shows this run's number has gone.
   fs.NoteOwnConnection(*held);
 
-  // libfuse's loop, plus draining /dev/fuse at an interruption point so that a
+  // The session loop, draining /dev/fuse at an interruption point so that a
   // request sees its own FUSE_INTERRUPT (dcfs/session_loop.h). The wrapper
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
-  // dcfs reads the device, decodes and serves every message but INIT,
-  // which libfuse answers, and writes the replies (dcfs/session_loop.h).
-  // The session owns the device's descriptor.
+  // dcfs reads the device, decodes and serves every message, and writes
+  // the replies (dcfs/session_loop.h). The session owns the device's
+  // descriptor, which also registers passthrough backing files.
   BorrowedFd device(fuse_session_fd(session));
+  fs.set_device(device.get());
   DeviceMessageSource messages(device.get());
   DeviceReplySink replies(device.get());
   FuseDispatch dispatch(fs);
-  SessionLoop loop(session, messages, ctx.request_unique, replies, dispatch,
+  SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
                    termination);
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
@@ -1092,7 +1096,7 @@ int Main(int argc, char *argv[]) {
   // The backing create(2)-family syscalls (backing.h's MkdirAt/MknodAt/
   // CreateAt) run with the caller's umask, switched to around each one
   // (AsCaller; the kernel sends it with the request, see
-  // FUSE_CAP_DONT_MASK in DirCacheFS::Init). The daemon's own umask is set
+  // FUSE_DONT_MASK in DirCacheFS::Init). The daemon's own umask is set
   // to 0 so that whatever it inherited from its launching shell (typically
   // 022) can never alter a mode on the backing filesystem -- found via
   // pjdfstest before the per-request umask existed (open/02.t, open/03.t:

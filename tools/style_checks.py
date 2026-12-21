@@ -422,11 +422,12 @@ FIXTURE_RE = re.compile(
     r"^(?:.*/)?(?P<rule>[a-z_]+?)(?:_layer)?"
     r"(?P<kind>_bad|_good|_exempt_test|_exempt)?\.cc$")
 # A fixture that must sit at a real file's path, for a matcher that exempts
-# by file name: <rule>_paths/dcfs/<name>.cc (the BUILD glob names only dcfs/).
-# It is checked as a _bad file, so its HIT lines are the whole report and a
-# file without any marks is the matcher's silence there.
+# by file name: <rule>_paths/dcfs/<name>.cc or <rule>_paths/dcfs/testonly/
+# <name>.cc (the BUILD glob names only those). It is checked as a _bad file,
+# so its HIT lines are the whole report and a file without any marks is the
+# matcher's silence there.
 PATHS_FIXTURE_RE = re.compile(
-    r"^(?:.*/)?(?P<rule>[a-z_]+)_paths/dcfs/[a-z_]+\.cc$")
+    r"^(?:.*/)?(?P<rule>[a-z_]+)_paths/dcfs/(?:testonly/)?[a-z_]+\.cc$")
 
 
 def fixture_problems(findings, sources):
