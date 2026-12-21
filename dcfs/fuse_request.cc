@@ -153,9 +153,7 @@ absl::StatusOr<OpenReply> ToOpenReply(const fuse_file_info &fi) {
 
 }  // namespace
 
-absl::Status FuseRequest::ReplyOpen(const fuse_file_info &fi) {
-  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
-  ASSIGN_OR_RETURN(OpenReply open, ToOpenReply(fi));
+absl::Status FuseRequest::ReplyOpen(const OpenReply &open) {
   return SendBody(EncodeOpen(open), "fuse_reply_buf (open)");
 }
 

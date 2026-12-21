@@ -49,6 +49,11 @@ Ino ToIno(fuse_ino_t ino) { return static_cast<Ino>(ino); }
 // libfuse's node id as DirCacheFS's own (the same number).
 InodeId ToInodeId(fuse_ino_t ino) { return static_cast<InodeId>(ino); }
 
+// The open flags of the file libfuse's `fi` is (its f_flags at the request).
+uint32_t FlagsOf(const fuse_file_info &fi) {
+  return static_cast<uint32_t>(fi.flags);
+}
+
 // The bits of libfuse's `to_set` that AttrChanges names one by one. libfuse
 // passes on others too (FUSE_SET_ATTR_KILL_SGID, lib/fuse_lowlevel.c:
 // _do_setattr, libfuse 3.18.2): AttrChanges::unnamed_bits.
@@ -330,14 +335,20 @@ void Link(fuse_req_t req, fuse_ino_t ino, fuse_ino_t newparent,
 // of its do_* handler), never null, unlike Getattr and Setattr above.
 void Open(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
   Serve(req, {.op = Op::kOpen, .ino = ToIno(ino)},
-        [&](DirCacheFS &fs, FuseRequest &fr) { return fs.Open(fr, ino, *fi); });
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Open(fr, ToInodeId(ino), {.flags = FlagsOf(*fi)});
+        });
 }
 
 void Read(fuse_req_t req, fuse_ino_t ino, size_t size, off_t off,
           fuse_file_info *fi) {
   Serve(req, {.op = Op::kRead, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Read(fr, ino, size, off, *fi);
+          return fs.Read(fr, ToInodeId(ino),
+                         {.fh = fi->fh,
+                          .offset = static_cast<uint64_t>(off),
+                          .size = static_cast<uint32_t>(size),
+                          .flags = FlagsOf(*fi)});
         });
 }
 
@@ -345,65 +356,80 @@ void Write(fuse_req_t req, fuse_ino_t ino, const char *buf, size_t size,
            off_t off, fuse_file_info *fi) {
   Serve(req, {.op = Op::kWrite, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Write(fr, ino, std::span<const char>(buf, size), off, *fi);
+          return fs.Write(fr, ToInodeId(ino),
+                          {.fh = fi->fh,
+                           .offset = static_cast<uint64_t>(off),
+                           .data = std::span<const char>(buf, size),
+                           .flags = FlagsOf(*fi),
+                           .cache = fi->writepage != 0});
         });
 }
 
 void Flush(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
-  Serve(
-      req, {.op = Op::kFlush, .ino = ToIno(ino)},
-      [&](DirCacheFS &fs, FuseRequest &fr) { return fs.Flush(fr, ino, *fi); });
+  Serve(req, {.op = Op::kFlush, .ino = ToIno(ino)},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Flush(fr, ToInodeId(ino),
+                          {.fh = fi->fh, .lock_owner = fi->lock_owner});
+        });
 }
 
 void Release(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
   Serve(req, {.op = Op::kRelease, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Release(fr, ino, *fi);
+          return fs.Release(fr, ToInodeId(ino),
+                            {.fh = fi->fh,
+                             .flags = FlagsOf(*fi),
+                             .flush = fi->flush != 0,
+                             .flock_unlock = fi->flock_release != 0,
+                             .lock_owner = fi->lock_owner});
         });
 }
 
 void Fsync(fuse_req_t req, fuse_ino_t ino, int datasync, fuse_file_info *fi) {
   Serve(req, {.op = Op::kFsync, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsync(fr, ino, datasync, *fi);
+          return fs.Fsync(fr, ToInodeId(ino),
+                          {.fh = fi->fh, .datasync = datasync != 0});
         });
 }
 
-void Opendir(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
+// OPENDIR, READDIR, READDIRPLUS and RELEASEDIR read none of libfuse's
+// fuse_file_info.
+void Opendir(fuse_req_t req, fuse_ino_t ino, fuse_file_info * /*fi*/) {
   Serve(req, {.op = Op::kOpendir, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Opendir(fr, ino, *fi);
+          return fs.Opendir(fr, ToInodeId(ino));
         });
 }
 
 void Readdir(fuse_req_t req, fuse_ino_t ino, size_t size, off_t off,
-             fuse_file_info *fi) {
+             fuse_file_info * /*fi*/) {
   Serve(req, {.op = Op::kReaddir, .ino = ToIno(ino), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdir(fr, ino, size, off, *fi);
+          return fs.Readdir(fr, ToInodeId(ino), size, off);
         });
 }
 
 void Readdirplus(fuse_req_t req, fuse_ino_t ino, size_t size, off_t off,
-                 fuse_file_info *fi) {
+                 fuse_file_info * /*fi*/) {
   Serve(req, {.op = Op::kReaddirplus, .ino = ToIno(ino), .offset = off},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdirplus(fr, ino, size, off, *fi);
+          return fs.Readdirplus(fr, ToInodeId(ino), size, off);
         });
 }
 
-void Releasedir(fuse_req_t req, fuse_ino_t ino, fuse_file_info *fi) {
+void Releasedir(fuse_req_t req, fuse_ino_t ino, fuse_file_info * /*fi*/) {
   Serve(req, {.op = Op::kReleasedir, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Releasedir(fr, ino, *fi);
+          return fs.Releasedir(fr, ToInodeId(ino));
         });
 }
 
 void Fsyncdir(fuse_req_t req, fuse_ino_t ino, int datasync,
-              fuse_file_info *fi) {
+              fuse_file_info * /*fi*/) {
   Serve(req, {.op = Op::kFsyncdir, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsyncdir(fr, ino, datasync, *fi);
+          return fs.Fsyncdir(fr, ToInodeId(ino), {.datasync = datasync != 0});
         });
 }
 
@@ -463,7 +489,11 @@ void Fallocate(fuse_req_t req, fuse_ino_t ino, int mode, off_t offset,
                off_t length, fuse_file_info *fi) {
   Serve(req, {.op = Op::kFallocate, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fallocate(fr, ino, mode, offset, length, *fi);
+          return fs.Fallocate(fr, ToInodeId(ino),
+                              {.fh = fi->fh,
+                               .offset = static_cast<uint64_t>(offset),
+                               .length = static_cast<uint64_t>(length),
+                               .mode = static_cast<uint32_t>(mode)});
         });
 }
 
@@ -472,8 +502,14 @@ void CopyFileRange(fuse_req_t req, fuse_ino_t ino_in, off_t off_in,
                    fuse_file_info *fi_out, size_t len, int flags) {
   Serve(req, {.op = Op::kCopyFileRange, .ino = ToIno(ino_out)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.CopyFileRange(fr, ino_in, off_in, *fi_in, ino_out, off_out,
-                                  *fi_out, len, flags);
+          return fs.CopyFileRange(fr, ToInodeId(ino_in),
+                                  {.fh_in = fi_in->fh,
+                                   .off_in = off_in,
+                                   .nodeid_out = ino_out,
+                                   .fh_out = fi_out->fh,
+                                   .off_out = off_out,
+                                   .length = len,
+                                   .flags = static_cast<uint64_t>(flags)});
         });
 }
 
@@ -481,7 +517,10 @@ void Lseek(fuse_req_t req, fuse_ino_t ino, off_t off, int whence,
            fuse_file_info *fi) {
   Serve(req, {.op = Op::kLseek, .ino = ToIno(ino)},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Lseek(fr, ino, off, whence, *fi);
+          return fs.Lseek(fr, ToInodeId(ino),
+                          {.fh = fi->fh,
+                           .offset = off,
+                           .whence = static_cast<uint32_t>(whence)});
         });
 }
 
@@ -509,7 +548,7 @@ void SyncIoctl(fuse_req_t req) {
 }
 
 void Ioctl(fuse_req_t req, fuse_ino_t ino, unsigned int cmd, void *arg,
-           fuse_file_info *fi, unsigned flags, const void *in_buf,
+           fuse_file_info * /*fi*/, unsigned flags, const void *in_buf,
            size_t in_bufsz, size_t out_bufsz) {
   if (cmd == kDcfsIocSync) {
     SyncIoctl(req);
@@ -526,7 +565,7 @@ void Ioctl(fuse_req_t req, fuse_ino_t ino, unsigned int cmd, void *arg,
          .ioctl_arg = ioctl_arg},
         [&](DirCacheFS &fs, FuseRequest &fr) {
           return fs.Ioctl(
-              fr, ino, cmd, reinterpret_cast<uint64_t>(arg), fi, flags,
+              fr, ToInodeId(ino), cmd, reinterpret_cast<uint64_t>(arg), flags,
               std::string_view(static_cast<const char *>(in_buf), in_bufsz),
               out_bufsz);
         });

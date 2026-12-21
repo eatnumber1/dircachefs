@@ -220,11 +220,8 @@ constexpr int32_t kBackingId = 3;
 TEST(FuseRequestTest, ReplyOpenSendsItsBodyThroughFuseReplyBuf) {
   BufReplies().clear();
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
-  fuse_file_info fi = {};
-  fi.fh = kHandle;
-  fi.backing_id = kBackingId;
-  ASSERT_TRUE(req.ReplyOpen(fi).ok());
   OpenReply open{.fh = kHandle, .backing_id = kBackingId};
+  ASSERT_TRUE(req.ReplyOpen(open).ok());
   WireBytes<kFuseOpenOutSize> expected = EncodeOpen(open);
   EXPECT_THAT(BufReplies(), ::testing::ElementsAre(std::string(std::string_view(
                                 expected.data(), expected.size()))));
@@ -251,16 +248,16 @@ TEST(FuseRequestTest, ReplyErrnoZeroIsAnEmptySuccessNotAnError) {
   EXPECT_THAT(ErrnoReplies(), ::testing::ElementsAre(ENOENT));
 }
 
-// OpenReply carries a handle and a backing id and no other open flag; a
-// fuse_file_info with one set is refused before anything is sent, and the
-// request stays unspent for the failure reply the handler sends.
-TEST(FuseRequestTest, ReplyOpenRefusesAnOpenFlagItDoesNotCarry) {
+// OpenReply carries a handle and a backing id and no other open flag, so
+// ReplyOpen cannot be asked for one; CREATE's reply still takes libfuse's
+// fuse_file_info, and one with a flag set is refused before anything is sent,
+// the request staying unspent for the failure reply the handler sends.
+TEST(FuseRequestTest, ReplyCreateRefusesAnOpenFlagItDoesNotCarry) {
   BufReplies().clear();
   ErrnoReplies().clear();
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
   fuse_file_info fi = {};
   fi.direct_io = 1;
-  EXPECT_FALSE(req.ReplyOpen(fi).ok());
   EXPECT_FALSE(req.ReplyCreate(EntryReply{}, fi).ok());
   EXPECT_TRUE(BufReplies().empty());
   EXPECT_FALSE(req.replied());

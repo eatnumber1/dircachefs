@@ -187,24 +187,27 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Link(FuseRequest &req, InodeId src, InodeId newparent,
                     std::string_view newname);
 
-  absl::Status Open(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
-  absl::Status Read(FuseRequest &req, fuse_ino_t ino, size_t size, off_t off,
-                    fuse_file_info &fi);
-  absl::Status Write(FuseRequest &req, fuse_ino_t ino,
-                     std::span<const char> buf, off_t off, fuse_file_info &fi);
-  absl::Status Flush(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
-  absl::Status Release(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
-  absl::Status Fsync(FuseRequest &req, fuse_ino_t ino, int datasync,
-                     fuse_file_info &fi);
+  absl::Status Open(FuseRequest &req, InodeId id, const OpenRequest &request);
+  absl::Status Read(FuseRequest &req, InodeId ino, const ReadRequest &request);
+  absl::Status Write(FuseRequest &req, InodeId ino,
+                     const WriteRequest &request);
+  absl::Status Flush(FuseRequest &req, InodeId ino,
+                     const FlushRequest &request);
+  absl::Status Release(FuseRequest &req, InodeId ino,
+                       const ReleaseRequest &request);
+  absl::Status Fsync(FuseRequest &req, InodeId ino,
+                     const FsyncRequest &request);
 
-  absl::Status Opendir(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
-  absl::Status Readdir(FuseRequest &req, fuse_ino_t ino, size_t size, off_t off,
-                       fuse_file_info &fi);
-  absl::Status Readdirplus(FuseRequest &req, fuse_ino_t ino, size_t size,
-                           off_t off, fuse_file_info &fi);
-  absl::Status Releasedir(FuseRequest &req, fuse_ino_t ino, fuse_file_info &fi);
-  absl::Status Fsyncdir(FuseRequest &req, fuse_ino_t ino, int datasync,
-                        fuse_file_info &fi);
+  // OPENDIR, READDIR and RELEASEDIR read none of the kernel's open: a
+  // directory has no handle of its own (Opendir replies an OpenReply with
+  // none).
+  absl::Status Opendir(FuseRequest &req, InodeId id);
+  absl::Status Readdir(FuseRequest &req, InodeId dir, size_t size, off_t off);
+  absl::Status Readdirplus(FuseRequest &req, InodeId dir, size_t size,
+                           off_t off);
+  absl::Status Releasedir(FuseRequest &req, InodeId ino);
+  absl::Status Fsyncdir(FuseRequest &req, InodeId id,
+                        const FsyncdirRequest &request);
 
   absl::Status Statfs(FuseRequest &req, InodeId id);
 
@@ -224,17 +227,15 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Create(FuseRequest &req, fuse_ino_t parent,
                       std::string_view name, mode_t mode, fuse_file_info &fi);
 
-  absl::Status Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
-                         off_t offset, off_t length, fuse_file_info &fi);
+  absl::Status Fallocate(FuseRequest &req, InodeId id,
+                         const FallocateRequest &request);
 
   // Step 23.4. copy_file_range(2) between two open files: the backing
   // filesystem's own copy on their shared backing fds (on btrfs and xfs, a
   // reflink where it can), with the destination's write-through
   // bookkeeping (as a declined Write: phase 1, the copy, refreshes).
-  absl::Status CopyFileRange(FuseRequest &req, fuse_ino_t ino_in, off_t off_in,
-                             fuse_file_info &fi_in, fuse_ino_t ino_out,
-                             off_t off_out, fuse_file_info &fi_out, size_t len,
-                             int flags);
+  absl::Status CopyFileRange(FuseRequest &req, InodeId ino_in,
+                             const CopyFileRangeRequest &request);
 
   // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence
   // the kernel sends: it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and
@@ -246,8 +247,8 @@ class DirCacheFS : private Bookkeeping {
   // in the kernel's page cache, not yet in the backing's holes, so it is
   // answered as the kernel does without this operation, from the size
   // alone (fs/fuse/file.c: fuse_lseek): all data, ENXIO at the size.
-  absl::Status Lseek(FuseRequest &req, fuse_ino_t ino, off_t offset, int whence,
-                     fuse_file_info &fi);
+  absl::Status Lseek(FuseRequest &req, InodeId ino,
+                     const LseekRequest &request);
 
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
   // dir_cache_fs.cc's kForwardedIoctls, which says what each one is to dcfs:
@@ -255,9 +256,9 @@ class DirCacheFS : private Bookkeeping {
   // FS_IOC_SHUTDOWN, whose flag is read at `arg` in the caller's memory).
   // Anything else: ENOTTY. (FICLONE, FICLONERANGE and FIDEDUPERANGE never
   // arrive: the VFS handles them itself, and FUSE has no remap_file_range.)
-  absl::Status Ioctl(FuseRequest &req, fuse_ino_t ino, unsigned int cmd,
-                     uint64_t arg, fuse_file_info *fi, unsigned int flags,
-                     std::string_view in, size_t out_size);
+  absl::Status Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
+                     uint64_t arg, unsigned int flags, std::string_view in,
+                     size_t out_size);
 
   // Step 23.4. O_TMPFILE: an unnamed file in `parent`'s backing directory,
   // opened (like Create) and recorded as a row with no dentry
@@ -938,7 +939,8 @@ class DirCacheFS : private Bookkeeping {
   // protocol event, with what dcfs keeps for it now.
   void NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg = 0);
   // Open() of a file that is not a boundary stub.
-  absl::Status OpenInode(FuseRequest &req, InodeId id, fuse_file_info &fi);
+  absl::Status OpenInode(FuseRequest &req, InodeId id,
+                         const OpenRequest &request);
 
   // One shared backing descriptor per inode with at least one dcfs open on
   // it. The kernel refuses a second, different backing file for one inode
