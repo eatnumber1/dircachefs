@@ -8,6 +8,7 @@
 // Observed in the mount table (proc_pid_mountinfo(5): the per-mount options
 // are the sixth field).
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -21,7 +22,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
+#include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -137,8 +140,17 @@ TEST(MountFlagsMirrorTest, ALooserRequestIsRefusedByName) {
                         .mountpoint = std::string(kMnt),
                         .cache_db = absl::StrCat(TestTmp(), "/loose.db"),
                         .generic_flags = {"suid"}});
-  EXPECT_THAT(mount, absl_testing::StatusIs(
-                         testing::_, testing::HasSubstr("suid is refused")));
+  // A usage error (exit 1), not a failed mount (32), and refused before any
+  // state is touched: no cache database was made.
+  EXPECT_THAT(mount,
+              absl_testing::StatusIs(
+                  testing::_,
+                  testing::AllOf(testing::HasSubstr("suid is refused"),
+                                 testing::HasSubstr("exited with status 1 "))));
+  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(),
+                                         absl::StrCat(TestTmp(), "/loose.db"))
+                              .status()),
+            ENOENT);
   EXPECT_THAT(StrictFlagsOf(kMnt),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(BackingUmount2(src, 0), IsOk());

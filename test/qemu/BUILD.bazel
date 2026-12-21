@@ -8704,7 +8704,9 @@ qemu_cc_test(
     deps = [
         ":guest",
         "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
         "//dcfs:proc_file",
+        "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
