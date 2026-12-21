@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The requests the guest trace faults need (test/qemu/BUILD.bazel,
+// TRACE_DAEMON_FAULTS), run on a traced daemon with one fault, whose trace
+// validation must reject the trace of the kind it breaks: nodeids looked
+// up and forgotten, a writable open of an immutable file that dcfs must
+// refuse, an entry replied again. The steps pass with or without a fault.
+#include <fcntl.h>
+#include <linux/fs.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// guest/init made the mount point and the directory of the cache database.
+constexpr std::string_view kMnt = "/mnt";
+
+std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
+
+absl::Status SetFlags(const FileDescriptor &fd, int flags) {
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
+}
+
+// d, f and g are nodeids 2, 3 and 4 (the root is 1): the order they are
+// made in. The FORGETs come from the dropped caches, the entry replied
+// again from the lookup of f after them.
+TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
+  std::string src = absl::StrCat(TestTmp(), "/src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start({.source = src,
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = "/cache/dcfs.db"}));
+  ASSERT_THAT(Mkdir(Mnt("d")), IsOk());
+  ASSERT_THAT(WriteFile(Mnt("d/f"), "f\n"), IsOk());
+  {
+    // chosen: the mode of a file anyone may read.
+    constexpr mode_t kMode = 0644;
+    ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
+                         syscalls::open(Mnt("d/g"), O_RDWR | O_CREAT, kMode));
+    ASSERT_THAT(SetFlags(read_write, FS_IMMUTABLE_FL), IsOk());
+    // EPERM from dcfs's re-check of a writable open on a shared read-write
+    // descriptor; a fault that blinds it lets the open through.
+    syscalls::open(Mnt("d/g"), O_WRONLY).IgnoreError();
+    ASSERT_THAT(SetFlags(read_write, 0), IsOk());
+  }
+  ASSERT_THAT(DropCaches(src), IsOk());
+  ASSERT_THAT(syscalls::stat(Mnt("d/f")), IsOk());
+  EXPECT_THAT(mount->Unmount(), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs

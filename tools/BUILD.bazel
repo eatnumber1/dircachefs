@@ -2926,6 +2926,9 @@ WRAP_BINARIES = [
     "//dcfs:fsck_test_bin",
     "//dcfs:fusectl_test_bin",
     "//dcfs:main_static_hold",
+    "//dcfs:main_static_traced_fault_forget_one_more",
+    "//dcfs:main_static_traced_fault_generation_moves",
+    "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:session_loop_test_bin",
     "//dcfs:sqlite_durable_test_bin",
     "//dcfs:startup_channel_fault_test_bin",
@@ -2949,6 +2952,18 @@ UNCOUNTED_WRAP_BINARIES = {
         "and startup_window_test wait for the event its hold hooks send, and " +
         "hang when a hook never fires"
     ),
+} | {
+    "//dcfs:main_static_traced_fault_" + fault: (
+        "the traced daemon, not a gtest binary: its " +
+        "//test/qemu:trace_daemon_fault_" + fault + "_test passes only if " +
+        "trace validation rejects the faulted event, which a wrapper that " +
+        "never fires does not make"
+    )
+    for fault in [
+        "forget_one_more",
+        "generation_moves",
+        "recheck_blind",
+    ]
 }
 
 wrap_manifest(

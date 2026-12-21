@@ -6342,6 +6342,71 @@ TRACED_GUEST_SCRIPTS = {
     for script, spec in TRACED_GUEST_SCRIPTS.items()
 ]
 
+# The guests' negative controls: the traced daemon with one fault each
+# (//dcfs's TRACE_DAEMON_WRAPS, a link-time --wrap), running
+# guest/trace_fault_driver_test.cc, whose trace of the kind the fault breaks
+# validation must reject at the faulted event. The driver's own steps pass
+# with or without the fault; its runs (trace_fault_driver_*) only make the
+# initramfs, so they are manual. A trace is named as its file is, the
+# trace's name made safe (e2e:/cache/dcfs.db is e2e__cache_dcfs.db); the
+# driver makes d, f and g as nodeids 2, 3 and 4.
+TRACE_DAEMON_FAULTS = {
+    # A FORGET taking one lookup more: f's nodeid trace, at its FORGET
+    # (lifetime.tla: the kernel held fewer lookups).
+    "forget_one_more": dict(
+        trace = "life/e2e__cache_dcfs.db@3",
+        event = "\"ev\":\"forget\"",
+    ),
+    # The immutable flag hidden from the re-check: g's file trace, at the
+    # writable open that went through (reval.tla: it must be refused).
+    "recheck_blind": dict(
+        trace = "reval/e2e__cache_dcfs.db@4",
+        event = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":0",
+    ),
+    # A generation moved by a lookup: f's identity trace, at its second entry
+    # reply (ident.tla's NoBadInode).
+    "generation_moves": dict(
+        trace = "ident/e2e__cache_dcfs.db@3",
+        event = "\"ev\":\"reply\",\"via\":\"lookup\"",
+    ),
+}
+
+[
+    qemu_cc_test(
+        name = "trace_fault_driver_" + fault,
+        size = "small",
+        srcs = ["guest/trace_fault_driver_test.cc"],
+        dcfs = "//dcfs:main_static_traced_fault_" + fault,
+        disks = [("vdb", "ext4", "320M")],
+        tags = ["manual"],
+        deps = [
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "@absl//absl/status",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fault in TRACE_DAEMON_FAULTS
+]
+
+[
+    tla_trace_test(
+        name = "trace_daemon_fault_%s_test" % fault,
+        size = "small",
+        disks = ["vdb:ext4:320M"],
+        expect_reject = spec["trace"],
+        expect_reject_event = spec["event"],
+        initramfs = ":trace_fault_driver_%s.cpio.gz" % fault,
+        lock = True,
+        unit = True,
+    )
+    for fault, spec in TRACE_DAEMON_FAULTS.items()
+]
+
 # removed_test's C++ body on the traced daemon, for trace_removed_test: its
 # nodeid traces check a real kernel's FORGET counts against lifetime.tla.
 # removed_test_ext4 is the plain run; this one only makes the initramfs.

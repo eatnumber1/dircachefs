@@ -17,6 +17,9 @@
 //dcfs:main_static
 //dcfs:main_static_hold
 //dcfs:main_static_traced
+//dcfs:main_static_traced_fault_forget_one_more
+//dcfs:main_static_traced_fault_generation_moves
+//dcfs:main_static_traced_fault_recheck_blind
 //dcfs:mountpoints
 //dcfs:mounts_below
 
@@ -56,6 +59,9 @@
 //test/qemu:cost_report
 //test/qemu:fds_never_paths_test_bin
 //test/qemu:shutdown_abort_test_bin
+//test/qemu:trace_fault_driver_forget_one_more_bin
+//test/qemu:trace_fault_driver_generation_moves_bin
+//test/qemu:trace_fault_driver_recheck_blind_bin
 //test/qemu:flight_channel_sender
 //test/qemu:flight_reader
 //test/qemu:flight_recorder

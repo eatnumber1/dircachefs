@@ -3510,6 +3510,51 @@ cc_binary(
     deps = MAIN_DEPS + ["//dcfs/testonly:main_recorder"],
 )
 
+# The traced daemon with one fault each, for the guests' negative controls
+# (test/qemu/BUILD.bazel, TRACE_DAEMON_FAULTS): a link-time --wrap of the
+# mangled names below (dcfs/testonly/fault_trace_*.cc say what each does),
+# whose trace of one kind validation must reject.
+TRACE_DAEMON_WRAPS = {
+    "forget_one_more": [
+        # DirCacheFS::Forget and DirCacheFS::ForgetMulti.
+        "_ZN4dcfs10DirCacheFS6ForgetERNS_11FuseRequestElm",
+        "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_11FuseRequestENSt3__14span" +
+        "IKNS_9ForgetOneELm18446744073709551615EEE",
+    ],
+    "recheck_blind": [
+        # IoctlFd(const FileDescriptor &, unsigned, string_view, size_t).
+        "_ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_" +
+        "viewIcNS3_11char_traitsIcEEEEm",
+    ],
+    "generation_moves": [
+        # LookupOrPopulate.
+        "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_" +
+        "viewIcNS2_11char_traitsIcEEEE",
+    ],
+}
+
+[
+    cc_binary(
+        name = "main_static_traced_fault_" + fault,
+        testonly = 1,
+        srcs = ["main.cc"],
+        features = select({
+            "//test/qemu:asan_build": [],
+            "//test/qemu:ubsan_build": [],
+            "//test/qemu:msan_build": [],
+            "//conditions:default": ["fully_static_link"],
+        }),
+        linkopts = ["-Wl,--wrap=" + symbol for symbol in symbols],
+        linkstatic = True,
+        visibility = ["//test/qemu:__pkg__", "//tools:__pkg__"],
+        deps = MAIN_DEPS + [
+            "//dcfs/testonly:main_recorder",
+            "//dcfs/testonly:fault_trace_" + fault,
+        ],
+    )
+    for fault, symbols in TRACE_DAEMON_WRAPS.items()
+]
+
 # The testonly checking build of :main_static (step 26.2; docs/design.md,
 # "Runtime invariant checks"): the same code, linked with
 # MainProtocolEvents() of dcfs/testonly/main_invariant_checker.cc: the

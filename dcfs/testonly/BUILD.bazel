@@ -480,6 +480,48 @@ cc_library(
     ],
 )
 
+# The faults of the traced daemon's guest trace tests (//dcfs's
+# main_static_traced_fault_*, test/qemu/BUILD.bazel's TRACE_DAEMON_FAULTS):
+# each a link-time --wrap, one per kind of trace the guests write.
+cc_library(
+    name = "fault_trace_forget_one_more",
+    testonly = 1,
+    srcs = ["fault_trace_forget_one_more.cc"],
+    alwayslink = True,
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:fuse_wire",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "fault_trace_recheck_blind",
+    testonly = 1,
+    srcs = ["fault_trace_recheck_blind.cc"],
+    alwayslink = True,
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:syscalls",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "fault_trace_generation_moves",
+    testonly = 1,
+    srcs = ["fault_trace_generation_moves.cc"],
+    alwayslink = True,
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # A plain-data Bookkeeping that the invariant checker's tests edit.
 cc_library(
     name = "fake_bookkeeping",
