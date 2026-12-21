@@ -1366,8 +1366,21 @@ class FixedCachesTouchedTest(unittest.TestCase):
         self.assertEqual(len([s for s in steps(read(WORKFLOWS[0]))
                               if s["name"] == "Save Bazel caches"]), 3)
 
+    def test_no_cache_save_runs_on_a_pull_request(self):
+        # A pull request's entry is scoped to its ref, so main never restores
+        # it, yet it counts against the shared quota, and it is saved just
+        # when the request changes a key: the case that evicts main's caches.
+        saving = [s for s in steps(read(WORKFLOWS[0]))
+                  if (s["uses"] or "").startswith("actions/cache/save@")]
+        self.assertGreater(len(saving), 20)
+        self.assertEqual(
+            [f"{s['job']}: {s['name']}" for s in saving
+             if "github.event_name == 'push'" not in (s["if"] or "")], [])
+
     def test_a_save_that_a_pull_request_would_run_is_rejected(self):
-        text = read(WORKFLOWS[0]).replace(
+        text = read(WORKFLOWS[0])
+        at = text.index("name: Save Bazel caches")
+        text = text[:at] + text[at:].replace(
             " && github.event_name == 'push'", "", 1)
         self.assertTrue(pushless_saves(text))
 

@@ -53,8 +53,9 @@
 # push adds entries and GitHub evicts the least recently accessed across all of
 # them; the fixed caches survive only because every push's `kernels` and `fast`
 # jobs restore (touch) the kernel, LLVM and repository caches before any save,
-# and the test pins that. Only a push saves a disk cache (`github.event_name ==
-# 'push'`); pull requests restore read-only, so they cannot evict main's caches.
+# and the test pins that. Only a push saves any cache (`github.event_name ==
+# 'push'`); pull requests restore read-only: an entry of theirs is scoped to
+# their ref, so main cannot restore it, yet it counts against the quota.
 # The repository cache (the downloaded
 # archives, without the 12 GB of extracted repositories that prepare.sh puts
 # in an unsaved directory) is saved once per lock-file change.
@@ -260,19 +261,19 @@ jobs:
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Save the kernel cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
           key: ${{ steps.kernels.outputs.cache-primary-key }}
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -366,7 +367,7 @@ jobs:
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Save the kernel cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
@@ -399,13 +400,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -532,13 +533,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -635,7 +636,7 @@ jobs:
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
       - name: Save the kernel cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
@@ -704,14 +705,14 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
 
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -781,7 +782,7 @@ jobs:
           path: ci-profile
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1259,13 +1260,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1374,7 +1375,7 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1476,13 +1477,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1586,13 +1587,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1694,13 +1695,13 @@ jobs:
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
           key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
-        if: ${{ !cancelled() && inputs.cold != true && steps.llvmcache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
