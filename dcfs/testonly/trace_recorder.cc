@@ -130,12 +130,13 @@ std::vector<Ino> Distinct(IdsFn ids) {
 
 TraceRecorder::TraceRecorder(const FileDescriptor &fd, std::string trace,
                              bool files, bool lifetimes, bool identities,
-                             bool directories, Recording recording)
+                             bool directories,
+                             std::optional<DaemonProcess> daemon)
     : fd_(fd),
       // A daemon process's name is fixed at its first RunStarting.
-      trace_(recording == Recording::kDaemonProcess ? "" : trace),
+      trace_(daemon.has_value() ? "" : trace),
       base_trace_(std::move(trace)),
-      recording_(recording),
+      daemon_(std::move(daemon)),
       files_enabled_(files),
       lifetimes_enabled_(lifetimes),
       identities_enabled_(identities),
@@ -1627,8 +1628,8 @@ void TraceRecorder::RunStarting(Context &ctx) {
   Enter("RunStarting");
   absl::StatusOr<bool> clean = GetCleanShutdown(ctx.db);
   CHECK_OK(clean.status());
-  if (recording_ == Recording::kDaemonProcess) {
-    if (trace_.empty()) trace_ = DatabaseTraceName(ctx);
+  if (daemon_.has_value()) {
+    if (trace_.empty()) StartDaemonProcess(ctx);
     // An earlier process of the boot may have begun the trace of any nodeid
     // that has a row (a nodeid is never handed out again: AUTOINCREMENT,
     // ident.tla's Target = FALSE); one whose row is gone has no step left
@@ -2033,7 +2034,7 @@ void TraceRecorder::LifeRunLines(Context &ctx, std::string_view cause,
   }
 }
 
-std::string TraceRecorder::DatabaseTraceName(Context &ctx) const {
+std::string TraceRecorder::DatabasePath(Context &ctx) {
   absl::StatusOr<sqlite3::Statement *> list = ctx.db.Prepared(
       "SELECT file FROM pragma_database_list WHERE name = 'main'");
   CHECK_OK(list.status());
@@ -2044,13 +2045,23 @@ std::string TraceRecorder::DatabaseTraceName(Context &ctx) const {
   CHECK_OK((*list)->Reset());
   // The daemon's cache database is a file ("" names an in-memory one).
   CHECK(!file.empty()) << "a daemon's cache database has no file name";
-  std::string_view name = file;
+  return file;
+}
+
+std::string TraceRecorder::DatabaseTraceName(std::string_view base,
+                                             std::string_view path) {
+  std::string_view name = path;
   name = name.substr(name.rfind('/') + 1);
   absl::ConsumeSuffix(&name, ".db");
-  // A trace name has no spaces (the line's fields are space-separated).
-  return absl::StrCat(base_trace_, ".",
-                      absl::StrReplaceAll(name, {{" ", "_"}}));
+  return absl::StrCat(base, ".", absl::StrReplaceAll(name, {{" ", "_"}}));
 }
+
+void TraceRecorder::StartDaemonProcess(Context &ctx) {
+  trace_ = DatabaseTraceName(base_trace_, DatabasePath(ctx));
+  run_ = 0;
+}
+
+std::string TraceRecorder::PathOf(Context & /*ctx*/, Ino /*id*/) { return ""; }
 
 bool TraceRecorder::LifeWritten(Ino id) const {
   return lifetimes_enabled_ && (lives_.contains(id) || carried_.contains(id));

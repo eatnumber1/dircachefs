@@ -1244,28 +1244,30 @@ class DaemonProcessTest : public TraceRecorderTest {
     ASSERT_THAT(SetCleanShutdown(db_, clean), IsOk());
     recorder_ = std::make_unique<TraceRecorder>(
         fd_, "test", /*files=*/true, /*lifetimes=*/true, /*identities=*/true,
-        /*directories=*/true, TraceRecorder::Recording::kDaemonProcess);
+        /*directories=*/true, Daemon());
     ctx_.events = recorder_.get();
     recorder_->RunStarting(ctx_);
     recorder_->Recovered(ctx_);
     recorder_->RunStarted(ctx_);
   }
 
+  // As main_recorder.cc makes it, with the run numbers beside the trace.
+  TraceRecorder::DaemonProcess Daemon() const {
+    return {.run_dir = absl::StrCat(path_, "_runs")};
+  }
+
   // The lines of kind `tag` (DCFS-LIFE, ...) of `id` in this database's
   // traces.
   std::vector<std::string> Of(std::string_view tag, InodeId id) {
-    std::string_view base = path_;
-    base = base.substr(base.rfind('/') + 1);
-    return LinesWithPrefix(
-        absl::StrCat(tag, " test.", base, "_cache ", id, " "));
+    return LinesWithPrefix(absl::StrCat(tag, " test:", path_, "_cache.db ",
+                                        id, " "));
   }
 };
 
 // A boot's daemon processes all append to one file, and a boot may use
 // several cache databases (lifecycle.sh does), each with its own root of
 // nodeid 1: each database's traces are named by it, the given name and the
-// database's file name without ".db", so that two databases' traces of one
-// inode number are two traces.
+// database's path.
 TEST_F(DaemonProcessTest, TracesAreNamedByTheCacheDatabase) {
   StartProcess(/*clean=*/true);
   EXPECT_THAT(Of("DCFS-TRACE", kRootInode),
@@ -1273,13 +1275,61 @@ TEST_F(DaemonProcessTest, TracesAreNamedByTheCacheDatabase) {
   EXPECT_THAT(LinesWithPrefix("DCFS-TRACE test "), IsEmpty());
 }
 
+// The whole path names the traces: two databases of one file name in two
+// directories are two traces; a byte a trace name may not have is '_'.
+TEST(DatabaseTraceNameTest, IsTheWholePathMadeSafe) {
+  EXPECT_EQ(TraceRecorder::DatabaseTraceName("e2e", "/a/x.db"), "e2e:/a/x.db");
+  EXPECT_NE(TraceRecorder::DatabaseTraceName("e2e", "/a/x.db"),
+            TraceRecorder::DatabaseTraceName("e2e", "/b/x.db"));
+  EXPECT_EQ(TraceRecorder::DatabaseTraceName("e2e", "/c d/x@y.db"),
+            "e2e:/c_d/x_y.db");
+}
+
+// Each daemon process of a database stamps its lines with its run number,
+// one more than the last process's (the splitter starts a file's trace
+// again only where the run changes, tools/trace_validate.cc).
+TEST_F(DaemonProcessTest, EachProcessStampsItsLinesWithItsRunNumber) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(92, S_IFREG | 0644));
+  StartProcess(/*clean=*/true);
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  StartProcess(/*clean=*/false);
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  std::vector<std::string> lines = Of("DCFS-LIFE", f);
+  ASSERT_THAT(Evs(lines), ::testing::ElementsAre("restart", "start", "begin",
+                                                 "lookup", "crash", "start",
+                                                 "begin", "lookup"));
+  for (size_t i = 0; i < lines.size(); ++i) {
+    EXPECT_THAT(lines[i], HasSubstr(i < 4 ? "{\"run\":1," : "{\"run\":2,"))
+        << i;
+  }
+}
+
+// A cut line says where the trace was: the path of its directory, or file,
+// where the trace began (CheckCutList keys a cut on it, not on an inode
+// number, which the order of a listing decides).
+TEST_F(TraceRecorderTest, ACutLineCarriesThePathWhereItsTraceBegan) {
+  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(kRootInode, "d1", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(LinkDentry(ctx_, d1, "f", f), IsOk());
+  StartTrace(/*files=*/true);
+  recorder_->FileOpened(ctx_, f, O_RDWR, /*shared=*/false, absl::OkStatus(),
+                        ReadWrite(1, 1));
+  recorder_->FileOpened(ctx_, f, O_WRONLY, /*shared=*/true,
+                        ErrnoToStatus(ESTALE, "gone"), ReadWrite(1, 1));
+  EXPECT_THAT(FileLines(f), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                                           HasSubstr("\"path\":\"/d1/f\""))));
+  ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
+  Tick();
+  EXPECT_THAT(Lines(d1), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                                        HasSubstr("\"path\":\"/d1\""))));
+}
+
 // A line before the run's start would be no database's: the recorder stops
 // the daemon rather than write it under a name no trace has.
 TEST_F(DaemonProcessTest, ALineBeforeTheRunsStartStopsTheDaemon) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(91, S_IFREG | 0644));
   TraceRecorder recorder(fd_, "test", /*files=*/false, /*lifetimes=*/true,
-                         /*identities=*/false, /*directories=*/true,
-                         TraceRecorder::Recording::kDaemonProcess);
+                         /*identities=*/false, /*directories=*/true, Daemon());
   // gtest's EXPECT_DEATH expands to an unbraced if.
   // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
   EXPECT_DEATH(Step(recorder, ctx_, f, LifetimeStep::kLookup, 0, Kept(1)),

@@ -110,18 +110,16 @@ namespace dcfs {
 
 class TraceRecorder final : public ProtocolEvents {
  public:
-  // What the recorder's traces span.
-  enum class Recording {
-    // One recorder sees every step of its traces (a test that installs
-    // it).
-    kOneRecorder,
-    // One daemon process of a guest boot (main_recorder.cc), whose daemon
-    // processes all append to one file. The traces are named
-    // `<trace>.<cache database file without ".db">` at the first
-    // RunStarting (a boot may use several databases); at each RunStarting
-    // every nodeid with a row is carried_
-    // (formal/README.md:trace-validation-of-nodeids).
-    kDaemonProcess,
+  // A recorder that is one daemon process of a guest boot
+  // (main_recorder.cc), whose daemon processes all append to one file. Its
+  // traces are named DatabaseTraceName(trace, the cache database's path) at
+  // its first RunStarting; there it takes its run number, one more than the
+  // last daemon process's of that database, from a file of `run_dir`
+  // (the instance lock keeps two processes of one database apart), and
+  // stamps every line with it ("run"); and at each RunStarting every nodeid
+  // with a row is carried_ (formal/README.md:trace-validation-of-nodeids).
+  struct DaemonProcess {
+    std::string run_dir;
   };
 
   // Writes lines to `fd` (not owned; each line is one write(2)) under the
@@ -132,7 +130,14 @@ class TraceRecorder final : public ProtocolEvents {
   TraceRecorder(const FileDescriptor &fd ABSL_ATTRIBUTE_LIFETIME_BOUND,
                 std::string trace, bool files = false, bool lifetimes = false,
                 bool identities = false, bool directories = true,
-                Recording recording = Recording::kOneRecorder);
+                std::optional<DaemonProcess> daemon = std::nullopt);
+
+  // A daemon process's trace name: `<base>:<the database's path>`, every
+  // byte but a letter, digit, '.', '_', '-' or '/' made '_' (a trace name
+  // has no spaces). The whole path, so two databases of one file name in
+  // two directories are two traces.
+  static std::string DatabaseTraceName(std::string_view base,
+                                       std::string_view path);
 
   // Begins the trace of every directory now in the cache. For a test that
   // sets Context::events itself, once its setup is done and nothing is in
@@ -302,6 +307,7 @@ class TraceRecorder final : public ProtocolEvents {
   };
 
   struct Dir {
+    std::string path;     // PathOf where its trace began, for its cut line
     std::string last;     // the state in its last line
     State last_state;     // the same, as a State
     bool dead = false;    // cut, unexplained or gone: no more lines
@@ -407,7 +413,10 @@ class TraceRecorder final : public ProtocolEvents {
   // the name the recorder was made with.
   std::string trace_;
   std::string base_trace_;
-  Recording recording_;
+  std::optional<DaemonProcess> daemon_;
+  // A daemon process's run number (DaemonProcess), 0 until its first
+  // RunStarting; 0 for any other recorder, whose lines carry none.
+  int64_t run_ = 0;
   std::vector<Frame> frames_;
   std::map<Ino, Dir> dirs_;
   bool shutdown_ = false;
@@ -452,6 +461,7 @@ class TraceRecorder final : public ProtocolEvents {
   // The files' traces (formal/reval.tla).
   struct FileTrace {
     bool dead = false;  // cut: no more lines
+    std::string path;   // PathOf where its trace began, for its cut line
   };
   bool files_enabled_ = false;
   bool lifetimes_enabled_ = false;
@@ -471,11 +481,17 @@ class TraceRecorder final : public ProtocolEvents {
   // Writes `line` (one write(2) per call).
   void WriteLine(const std::string &line);
 
-  // A daemon process's (Recording::kDaemonProcess): the nodeids that had a
-  // row at a RunStarting, whose traces an earlier process may have begun.
+  // A daemon process's (DaemonProcess): the nodeids that had a row at a
+  // RunStarting, whose traces an earlier process may have begun.
   std::set<Ino> carried_;
-  // `<base>.<the cache database's file name without ".db">`.
-  std::string DatabaseTraceName(Context &ctx) const;
+  // The cache database's path, as SQLite names it.
+  static std::string DatabasePath(Context &ctx);
+  // A daemon process's first RunStarting: its name and its run number.
+  void StartDaemonProcess(Context &ctx);
+  // The path of `id`, from the present dentries up to the root ("/" for
+  // the root), or "?" if a name on the way has no present row: a trace's
+  // stable name for its cuts (CheckCutList), read where it begins.
+  static std::string PathOf(Context &ctx, Ino id);
   // Whether `id`'s lifetime (identity) steps are written: its trace began
   // in this process, or it is carried_ (and the kind is recorded at all).
   bool LifeWritten(Ino id) const;

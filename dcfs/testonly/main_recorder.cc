@@ -4,12 +4,12 @@
 // or to /dev/console (the QEMU guest's serial log, which outlives a killed
 // daemon and is where the host collects the trace) if that is unset. Every
 // kind of trace (directories', files', nodeids' and their identities'), as
-// one daemon process of the boot (TraceRecorder::Recording::kDaemonProcess):
-// the traces are named $DCFS_TRACE_ID, or "e2e", then a dot and the cache
-// database's file name without ".db" ("e2e.dcfs"); with the invariant
-// checker and
-// the cost counter of the checking build (testonly/checking_observers.h:
-// a traced run is checked too). See dcfs/protocol_events.h.
+// one daemon process of the boot (TraceRecorder::DaemonProcess): the traces
+// are named $DCFS_TRACE_ID, or "e2e", then the cache database's path
+// ("e2e:/cache/dcfs.db"), and the run numbers are kept in kRunDir, in the
+// guest's /tmp, which lasts the boot; with the invariant checker and the
+// cost counter of the checking build (testonly/checking_observers.h: a
+// traced run is checked too). See dcfs/protocol_events.h.
 
 #include <fcntl.h>
 
@@ -27,6 +27,13 @@
 #include "dcfs/testonly/trace_recorder.h"
 
 namespace dcfs {
+namespace {
+
+// chosen: a directory of the guest's /tmp, which no test reads and every
+// guest (e2e and unit) has.
+constexpr char kRunDir[] = "/tmp/dcfs-trace-runs";
+
+}  // namespace
 
 ProtocolEvents &MainProtocolEvents() {
   static Observers *observers = [] {
@@ -46,7 +53,7 @@ ProtocolEvents &MainProtocolEvents() {
         {new TraceRecorder(*fd, id != nullptr && *id != '\0' ? id : "e2e",
                            /*files=*/true, /*lifetimes=*/true,
                            /*identities=*/true, /*directories=*/true,
-                           TraceRecorder::Recording::kDaemonProcess),
+                           TraceRecorder::DaemonProcess{.run_dir = kRunDir}),
          &CheckingObservers()});
   }();
   return *observers;
