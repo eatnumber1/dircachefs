@@ -16,3 +16,65 @@ genrule(
     cmd = "cp $< $@",
     visibility = ["//dcfs:__pkg__"],
 )
+
+# include/uapi/linux/fuse.h of each kernel the repository builds, read out of
+# its pinned tarball (MODULE.bazel, linux_*_tarball) and not vendored, so that
+# a kernel bump re-checks itself: //dcfs:fuse_wire_layout_check compiles the
+# table of what fuse_wire reads and writes against each of them. The tools are
+# the kernel build's (third_party/linux/linux.bzl): Debian's tar, which finds
+# its xz beside it.
+[genrule(
+    name = "fuse_h_" + series,
+    srcs = ["@linux_%s_tarball//file" % series],
+    outs = ["kernel_%s/include/linux/fuse.h" % series],
+    cmd = """
+set -eu
+tar=$(execpath //third_party/debian:tar)
+PATH="$$PWD/$${tar%%/*}"
+export PATH
+tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
+    linux-%s/include/uapi/linux/fuse.h > $@
+""" % (series, release),
+    tools = [
+        "//third_party/debian:tar",
+        "//third_party/debian:trixie_host_tree",
+        "//third_party/debian:xz",
+    ],
+    visibility = ["//dcfs:__pkg__"],
+) for series, release in [
+    ("6_12", "6.12.122"),
+    ("6_18", "6.18.68"),
+    ("latest", "7.3.9"),
+]]
+
+# The vendored header is the newest built kernel's, byte for byte: the pin
+# is "the header of the newest tested kernel" (README.md), and this fails the
+# build where a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it
+# behind. A later kernel whose header differs from the pin is a pin bump
+# (README.md, "Updating the pin"). The output is read by
+# //dcfs:fuse_wire_layout_check_latest, so that the build of it runs this.
+genrule(
+    name = "pin_is_newest_kernel",
+    srcs = [
+        ":fuse_h",
+        ":fuse_h_latest",
+    ],
+    outs = ["pin_is_newest_kernel.h"],
+    cmd = """
+set -eu
+cmp=$(execpath //third_party/debian:cmp)
+PATH="$$PWD/$${cmp%/*}"
+export PATH
+if ! cmp -s $(location :fuse_h) $(location :fuse_h_latest); then
+  echo "third_party/linux_uapi: the vendored fuse.h differs from the header" >&2
+  echo "of the newest built kernel (linux_latest_tarball): update the pin" >&2
+  exit 1
+fi
+echo "// The vendored fuse.h is the newest built kernel's." > $@
+""",
+    tools = [
+        "//third_party/debian:cmp",
+        "//third_party/debian:trixie_host_tree",
+    ],
+    visibility = ["//dcfs:__pkg__"],
+)

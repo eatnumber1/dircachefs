@@ -931,6 +931,76 @@ cc_test(
     ],
 )
 
+# The layout of each kernel's FUSE protocol header against the one fuse_wire
+# compiles against: fuse_layout_facts.inc, the facts dcfs depends on, is
+# compiled once per header into a table (fuse_layout_facts_*.cc), and
+# fuse_layout_test compares each kernel's with the vendored header's. The
+# kernels' headers are read out of their pinned tarballs
+# (//third_party/linux_uapi:fuse_h_*), so a kernel bump re-checks itself.
+# Each table's library depends on its own header only: two would put two
+# `<linux/fuse.h>` on one include path. 6.12 (protocol 7.41) lacks the
+# 7.45 facts, so only the others include them.
+cc_library(
+    name = "fuse_layout_facts",
+    hdrs = ["fuse_layout_facts.h"],
+)
+
+[
+    (
+        cc_library(
+            name = "fuse_layout_header_" + series,
+            hdrs = ["//third_party/linux_uapi:fuse_h_" + series],
+            strip_include_prefix = "/third_party/linux_uapi/kernel_%s/include" % series,
+        ),
+        cc_library(
+            name = "fuse_layout_facts_" + series,
+            srcs = [
+                "fuse_layout_facts.inc",
+                "fuse_layout_facts_7_45.inc",
+                "fuse_layout_facts_%s.cc" % series,
+            ] + (
+                # The vendored header is the newest kernel's, byte for byte:
+                # this fails the build where a kernel bump leaves it behind.
+                ["//third_party/linux_uapi:pin_is_newest_kernel"] if series == "latest" else []
+            ),
+            deps = [
+                ":fuse_layout_facts",
+                ":fuse_layout_header_" + series,
+            ],
+        ),
+    )
+    for series in ["6_12", "6_18", "latest"]
+]
+
+cc_library(
+    name = "fuse_layout_facts_vendored",
+    srcs = [
+        "fuse_layout_facts.inc",
+        "fuse_layout_facts_7_45.inc",
+        "fuse_layout_facts_vendored.cc",
+    ],
+    deps = [
+        ":fuse_layout_facts",
+        ":linux_uapi_fuse",
+    ],
+)
+
+cc_test(
+    name = "fuse_layout_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fuse_layout_test.cc"],
+    deps = [
+        ":fuse_layout_facts",
+        ":fuse_layout_facts_6_12",
+        ":fuse_layout_facts_6_18",
+        ":fuse_layout_facts_latest",
+        ":fuse_layout_facts_vendored",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What dcfs answers a FUSE_INIT (fuse_init_policy.h), for fuse_wire to
 # encode.
 cc_library(

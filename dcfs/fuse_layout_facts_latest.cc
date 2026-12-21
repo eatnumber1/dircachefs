@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// The facts of the include/uapi/linux/fuse.h of the latest kernel
+// (//third_party/linux_uapi:fuse_h_latest).
+#include <span>
+
+#include "dcfs/fuse_layout_facts.h"
+#include "dcfs/fuse_layout_facts.inc"
+#include "dcfs/fuse_layout_facts_7_45.inc"
+
+namespace dcfs {
+
+std::span<const Fact> KernelLatestFacts() { return kFacts; }
+std::span<const Fact> KernelLatestLateFacts() { return kLateFacts; }
+
+}  // namespace dcfs
