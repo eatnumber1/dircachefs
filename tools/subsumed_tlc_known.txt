@@ -14,5 +14,4 @@
 //formal:atime_view_noidle_w4_test //formal:atime_view_noview_w4_test
 //formal:atime_view_noimage_w1_test //formal:atime_view_noview_w4_test
 //formal:atime_view_noimage_w4_test //formal:atime_view_noview_w4_test
-//formal:atime_view_onlyfsnap_w1_test //formal:atime_view_noview_w4_test
 //formal:atime_view_onlyfsnap_w4_test //formal:atime_view_noview_w4_test
