@@ -53,6 +53,14 @@ constexpr Case kCases[] = {
     {.line = "suid,nosuid", .want = "rw,nosuid"},
     {.line = "nosuid,suid", .want = "rw,suid"},
     {.line = "defaults,suid,dev,exec", .want = "rw,suid,dev,exec"},
+    // A quoted label: libmount keeps the quotes and the comma of an option it
+    // does not know whole, and takes an SELinux option it knows (context=)
+    // for itself, so that the helper never sees it.
+    {.line = R"(dcfs.context="a:b:c:s0:c1,c2")",
+     .want = R"(rw,dcfs.context="a:b:c:s0:c1,c2")"},
+    {.line = R"(dcfs.context="a:b:c:s0:c1,c2",dcfs.ro)",
+     .want = R"(rw,dcfs.context="a:b:c:s0:c1,c2",dcfs.ro)"},
+    {.line = R"(context="a:b:c:s0:c1,c2")", .want = "rw"},
 };
 
 // What a check says: one line, read by run-qemu.sh.

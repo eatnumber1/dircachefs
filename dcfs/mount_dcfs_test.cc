@@ -66,10 +66,27 @@ TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
                               R"(dcfs.context="a:s0:c1,c2",ro)"}),
       IsOkAndHolds(Field(&HelperArgs::options,
                          ElementsAre(R"(dcfs.context="a:s0:c1,c2")", "ro"))));
-  // An unbalanced quote keeps the rest in the option.
+  // Only a quote right after the `=` opens one: a quote inside a value (a
+  // cache path with one) is the value's, and its commas still split. libmount
+  // gives such an option up altogether, so this is for a direct call.
   EXPECT_THAT(
-      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o", R"(a"b,c,d)"}),
-      IsOkAndHolds(Field(&HelperArgs::options, ElementsAre(R"(a"b,c,d)"))));
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
+                              R"(dcfs.cache_db=/c/a"b,dcfs.foreground)"}),
+      IsOkAndHolds(
+          Field(&HelperArgs::options,
+                ElementsAre(R"(dcfs.cache_db=/c/a"b)", "dcfs.foreground"))));
+}
+
+// A quote that opens a value and never closes would swallow the options after
+// it without a word: a usage error that names the option.
+TEST(ParseHelperArgsTest, AnUnterminatedQuoteIsAUsageError) {
+  absl::StatusOr<HelperArgs> parsed = ParseHelperArgs(Strings{
+      "/dev/sdb1", "/data", "-o", R"(ro,dcfs.context="a,dcfs.foreground)"});
+  EXPECT_THAT(parsed,
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       AllOf(HasSubstr("dcfs.context"),
+                             HasSubstr("double quote is never closed"))));
+  EXPECT_EQ(ExitStatusFor(parsed.status()), 1);
 }
 
 TEST(SplitHelperOptionsTest, AQuotedContextLosesItsQuotes) {

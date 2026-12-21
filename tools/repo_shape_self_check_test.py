@@ -5292,6 +5292,29 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.assertIn("dcfs/mount_dcfs.cc:2: reads the setting "
                       "`option dcfs.vmodule`", problems[0])
 
+    def test_every_option_of_the_parser_is_a_setting_but_mount8s_own(self):
+        parser = (
+            "absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(\n"
+            "    std::span<const std::string> options) {\n"
+            "  if (option == \"remount\") return split;\n"
+            "  if (option == \"allow_other\") return split;\n"
+            "  if (option == \"rw\") return split;\n"
+            "  if (option == \"ro\") return split;\n"
+            "  if (option == \"sync\") return split;\n"
+            "  return split;\n"
+            "}\n")
+        problems = self.problems({"dcfs/mount_dcfs.cc": parser},
+                                 "option ro | russ, 2026-12-21 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("reads the setting `option sync`", problems[0])
+
+    def test_a_row_for_an_option_nothing_reads_is_stale(self):
+        problems = self.problems({"dcfs/mount_dcfs.cc": "int x;\n"},
+                                 "option nosuid | russ, 2026-12-21 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists `option nosuid`, which no shipped source reads",
+                      problems[0])
+
     def test_a_generic_mount_flag_is_an_option_without_the_prefix(self):
         parser = (
             "FlagRequest *GenericFlagRequest(MountFlagRequest &flags,\n"

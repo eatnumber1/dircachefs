@@ -43,6 +43,8 @@ constexpr std::string_view kMnt = "/mnt";
 // the fifth, the per-mount options the sixth.
 constexpr size_t kMountPointField = 4;
 constexpr size_t kOptionsField = 5;
+// After the `-` that ends the optional fields: fstype, source, super options.
+constexpr size_t kSuperOptionsAfterDash = 3;
 
 // The nosuid, nodev and noexec among the per-mount options of the topmost
 // mount at `mountpoint`.
@@ -70,6 +72,39 @@ absl::StatusOr<std::vector<std::string>> StrictFlagsOf(
     return absl::NotFoundError(absl::StrCat("no mount at ", mountpoint));
   }
   return flags;
+}
+
+// The super options (the last field of mountinfo) of the topmost mount at
+// `mountpoint`: what the kernel took of the options dcfs gave libfuse.
+absl::StatusOr<std::vector<std::string>> SuperOptionsOf(
+    std::string_view mountpoint) {
+  absl::StatusOr<std::string> table = ReadMountinfo();
+  if (!table.ok()) return table.status();
+  std::vector<std::string> options;
+  bool found = false;
+  for (std::string_view line : absl::StrSplit(*table, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() <= kOptionsField ||
+        fields[kMountPointField] != mountpoint) {
+      continue;
+    }
+    found = true;
+    options.clear();
+    // The separator `-` ends the optional fields; fstype, source and the
+    // super options follow it.
+    for (size_t i = kOptionsField + 1;
+         i + kSuperOptionsAfterDash < fields.size(); ++i) {
+      if (fields[i] != "-") continue;
+      for (std::string_view option :
+           absl::StrSplit(fields[i + kSuperOptionsAfterDash], ',')) {
+        options.emplace_back(option);
+      }
+    }
+  }
+  if (!found) {
+    return absl::NotFoundError(absl::StrCat("no mount at ", mountpoint));
+  }
+  return options;
 }
 
 // SOURCE bound onto itself with `flags` (a MS_NOSUID, ... mask): a backing
@@ -103,6 +138,23 @@ void ExpectMirrored(std::string_view name, uint64_t flags,
     EXPECT_THAT(mount->Unmount(), IsOk());
   }
   EXPECT_THAT(BackingUmount2(src, 0), IsOk());
+}
+
+// dcfs gives libfuse default_permissions (the kernel checks the permissions
+// from the attributes dcfs reports) and allow_other (every user may reach the
+// mount): the kernel shows both among the super options.
+TEST(MountFlagsMirrorTest, TheMountKeepsDefaultPermissionsAndAllowOther) {
+  std::string src = absl::StrCat(TestTmp(), "/mine");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> mount,
+      DcfsMount::Start({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/mine.db")}));
+  EXPECT_THAT(SuperOptionsOf(kMnt),
+              absl_testing::IsOkAndHolds(testing::IsSupersetOf(
+                  {"default_permissions", "allow_other"})));
+  EXPECT_THAT(mount->Unmount(), IsOk());
 }
 
 TEST(MountFlagsMirrorTest, ABackingWithNoneGivesNone) {

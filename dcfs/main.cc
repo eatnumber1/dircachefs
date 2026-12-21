@@ -707,8 +707,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   RETURN_IF_ERROR(NoteMountpointsInCache(ctx, mountpoints_on_backing));
 
   DirCacheFS::Options opts{
-      // default_permissions and allow_other ahead of
-      // --fuse_opt's; Init() checks the first is there.
+      // default_permissions and allow_other; Init() checks the first is
+      // there.
       .mount_options = mount_options,
       .backing_stack_depth = backing_stack_depth,
       // A copy: it shares the one descriptor.

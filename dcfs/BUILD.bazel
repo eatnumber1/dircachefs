@@ -2050,6 +2050,17 @@ qemu_cc_test(
     ],
 )
 
+cc_test(
+    name = "mount_options_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mount_options_test.cc"],
+    deps = [
+      ":mount_options",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "file_handle",
     visibility = ["//dcfs/testonly:__pkg__"],

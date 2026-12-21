@@ -67,7 +67,7 @@ absl::StatusOr<bool> RequestCapabilities(struct fuse_conn_info &conn,
   // Unset for the same reason (do_init() turns it on by default whenever
   // the kernel offers it: LL_SET_DEFAULT(1, FUSE_CAP_OVER_IO_URING)), and
   // this one is not optional: with FUSE_URING_ENABLE=1 in the environment
-  // or -o io_uring (which --fuse_opt would pass through), libfuse would
+  // or -o io_uring (which dcfs no longer passes on), libfuse would
   // then serve requests from one io_uring queue thread per CPU, calling
   // these handlers concurrently. dcfs is single-threaded by design: its
   // state (the open-file maps, open_for_write_, the SQLite connection, the
