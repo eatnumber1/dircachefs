@@ -184,8 +184,15 @@ def load_exemptions(text):
     return exemptions
 
 
+def is_test_source(name):
+    """A test source or a test-only helper: what coverage measures is the
+    code under test, so these are never judged (as coverage_gate.sh)."""
+    return name.endswith("_test.cc") or "/testonly/" in name
+
+
 def checked(name, prefixes):
-    return name.startswith(prefixes) and name.endswith(CODE_SUFFIXES)
+    return (name.startswith(prefixes) and name.endswith(CODE_SUFFIXES)
+            and not is_test_source(name))
 
 
 def record_required(name):
@@ -196,9 +203,7 @@ def record_required(name):
     pass (docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md, "The
     fail-open case").
     A header has its lines in the records of the objects that include it."""
-    if name.endswith("_test.cc") or "/testonly/" in name:
-        return False
-    return name.endswith(".cc")
+    return name.endswith(".cc") and not is_test_source(name)
 
 
 def branch_order(key):
