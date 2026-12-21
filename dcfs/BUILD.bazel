@@ -178,6 +178,7 @@ qemu_cc_test(
     deps = [
       ":lifetime",
       ":lifetime_table",
+      "@absl//absl/container:flat_hash_map",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",

@@ -7,8 +7,10 @@
 #include "dcfs/lifetime_table.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -221,6 +223,35 @@ TEST(LifetimeTableTest, DestroyReconcilesThenDropsTheRecordsInNodeidOrder) {
                     Field(&Table::DropRecord::give_row_back, false))))));
   EXPECT_EQ(table.Counted(kHeld), std::nullopt);
   EXPECT_FALSE(table.HasRecord(kFile));
+}
+
+// `id`'s count in `counts`, found by key.
+std::optional<uint64_t> CountIn(
+    const absl::flat_hash_map<Ino, uint64_t> &counts, Ino id) {
+  auto it = counts.find(id);
+  if (it == counts.end()) return std::nullopt;
+  return it->second;
+}
+
+TEST(LifetimeTableTest, CountsAreEveryNodeidTheKernelHolds) {
+  Table table(/*max_held=*/1);
+  for (Ino id : {kFile, kFile, kOther}) {
+    ASSERT_THAT(table.Step(Table::EntryReplied{.id = id}),
+                IsOkAndHolds(IsEmpty()));
+  }
+  // Looked at by key and size only: a matcher over the whole table would
+  // walk it in hash order (tools/unordered_walk_sites.txt).
+  const absl::flat_hash_map<Ino, uint64_t> &counts = table.Counts();
+  EXPECT_EQ(counts.size(), 2u);
+  EXPECT_THAT(CountIn(counts, kFile), Optional(2u));
+  EXPECT_THAT(CountIn(counts, kOther), Optional(1u));
+  // A nodeid leaves with its last lookup.
+  ASSERT_THAT(table.Step(Table::Forgot{.forget = {.id = kOther, .n = 1}}),
+              IsOkAndHolds(SizeIs(3)));
+  EXPECT_EQ(counts.size(), 1u);
+  EXPECT_EQ(CountIn(counts, kOther), std::nullopt);
+  ASSERT_THAT(table.Step(Table::Destroyed{}), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(counts.size(), 0u);
 }
 
 TEST(LifetimeTableTest, AnInputWhileAHoldIsAskedForIsRefused) {

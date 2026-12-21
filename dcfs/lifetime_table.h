@@ -225,6 +225,11 @@ class LifetimeTable {
     if (it == lookups_.end()) return std::nullopt;
     return it->second;
   }
+  // Every nodeid the kernel holds, with its count (the bookkeeping's
+  // LookupEntries and ForEachLookup). A hash table, for O(1) counting at
+  // every entry reply: a walk of it takes a sorted copy (SortedKeys), never
+  // its own order (tools/unordered_walk_sites.txt).
+  const absl::flat_hash_map<Ino, uint64_t> &Counts() const { return lookups_; }
   // Whether a removed record answers for `id`.
   bool HasRecord(Ino id) const { return records_.contains(id); }
   // What the table keeps for `id`, as the lifetime traces carry it (refs is
