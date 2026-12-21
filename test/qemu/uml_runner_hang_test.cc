@@ -141,6 +141,35 @@ TEST_F(UmlRunnerHangTest, AGuestThatHangsIsDumpedAndFailsAtItsLimit) {
   EXPECT_LT(said, dumped) << outcome.output;
 }
 
+// The host's view of the guest's processes (uml_host_procs.h) is in the output
+// after the dump and before the result: the fake kernel is the one process. Its
+// CPU and share are not asserted: they are the host's, and the arithmetic is
+// uml_host_procs_test's.
+TEST_F(UmlRunnerHangTest, AHungGuestsHostProcessesAreRecordedAfterTheDump) {
+  Outcome outcome = Run({"--limit", std::string(kShortLimit)});
+  std::size_t said = outcome.output.find("HANG-SUSPECTED: the guest passed");
+  std::size_t ended = outcome.output.find("DCFS-UML-DUMP-END");
+  std::size_t recorded = outcome.output.find("UML-HOST-PROC pid=");
+  std::size_t result = outcome.output.find("== RESULT:");
+  ASSERT_NE(recorded, std::string::npos) << outcome.output;
+  EXPECT_LT(said, recorded) << outcome.output;
+  EXPECT_LT(ended, recorded) << outcome.output;
+  EXPECT_LT(recorded, result) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              AllOf(HasSubstr("comm=fake_uml_consol state=S syscall="),
+                    HasSubstr(" wchan="), HasSubstr(" min_flt="),
+                    HasSubstr(" maj_flt="), HasSubstr(" cpu_s="),
+                    HasSubstr(" age_s="), HasSubstr(" share=")))
+      << outcome.output;
+}
+
+// A guest that ends before its limit has no record of host processes.
+TEST_F(UmlRunnerHangTest, AGuestThatEndsInTimeHasNoHostProcessRecord) {
+  Outcome outcome =
+      Run({"--limit", std::string(kExpectHangLimit)}, /*finishes=*/true);
+  EXPECT_THAT(outcome.output, Not(HasSubstr("UML-HOST-PROC")));
+}
+
 // A hang expected, as meant, passes: the dump is whole.
 TEST_F(UmlRunnerHangTest, AHangExpectedAndDumpedPasses) {
   Outcome outcome =

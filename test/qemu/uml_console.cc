@@ -22,6 +22,7 @@
 #include "absl/time/time.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
+#include "test/qemu/uml_host_procs.h"
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -31,6 +32,9 @@ namespace {
 // How much of the console is read at once: 64 KiB, the default capacity of
 // the pipe the console is (pipe(7)).
 constexpr std::size_t kConsoleReadBytes = 65536;
+
+// The host's /proc, where the guest's address spaces are processes.
+constexpr std::string_view kHostProc = "/proc";
 
 // The clock the limit is read from, or why it could not be read (said here,
 // and then there is no limit).
@@ -82,6 +86,14 @@ bool OnLimit(UmlLimitWatch *watch, std::string *pending, UmlVerdict *verdict) {
                     "limit; asking it for its tasks\n");
   std::optional<absl::Duration> now = MonotonicNow();
   if (now.has_value()) watch->dump_end_at = *now + watch->dump_wait;
+  // Before the dump is asked for: the sysrq work disturbs what is measured.
+  if (watch->kernel_pid > 0) {
+    std::optional<double> age;
+    if (now.has_value() && watch->read_from.has_value()) {
+      age = absl::ToDoubleSeconds(*now - *watch->read_from);
+    }
+    watch->host_procs = TakeHostProcSnapshot(kHostProc, watch->kernel_pid, age);
+  }
   absl::Status sent = SendUmlDump(watch->directory);
   if (!sent.ok()) {
     watch->send_error = absl::StrCat("no dump: ", sent.ToString());
@@ -147,6 +159,14 @@ Step OneStep(const FileDescriptor &console, std::string *pending,
   return CopyChunk(console, pending, watch, verdict) ? Step::kGo : Step::kEnded;
 }
 
+// Says what the host's processes of the guest were when the limit passed.
+void AnnounceHostProcs(const UmlLimitWatch &watch) {
+  if (!watch.host_procs.has_value()) return;
+  for (const std::string &line : HostProcLines(*watch.host_procs)) {
+    UmlAnnounce(absl::StrCat(line, "\n"));
+  }
+}
+
 }  // namespace
 
 void UmlAnnounce(std::string_view text) {
@@ -158,10 +178,12 @@ void StreamUmlConsole(const FileDescriptor &console, UmlVerdict *verdict,
                       UmlLimitWatch *watch,
                       absl::FunctionRef<void()> kill_guest) {
   std::string pending;
+  watch->read_from = MonotonicNow();
   Step step = Step::kGo;
   while (step == Step::kGo && !verdict->Rebooted() && !watch->dump.Ended()) {
     step = OneStep(console, &pending, watch, verdict);
   }
+  AnnounceHostProcs(*watch);
   if (step != Step::kEnded) {
     kill_guest();
   } else if (!pending.empty()) {

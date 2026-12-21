@@ -438,6 +438,7 @@ int BootAndStream(const std::vector<std::string> &argv,
   close(pipe_fds[1]);
   if (pid < 0) return -1;
   dcfs::BorrowedFd console(pipe_fds[0]);
+  watch->kernel_pid = pid;
   StreamUmlConsole(console.get(), verdict, watch,
                    [pid] { dcfs::syscalls::kill(pid, SIGKILL).IgnoreError(); });
   close(pipe_fds[0]);

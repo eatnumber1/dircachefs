@@ -10079,6 +10079,38 @@ cc_library(
     ],
 )
 
+# What the host says of the processes of a hung UML guest (uml_host_procs.h).
+cc_library(
+    name = "uml_host_procs_lib",
+    testonly = 1,
+    srcs = ["uml_host_procs.cc"],
+    hdrs = ["uml_host_procs.h"],
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "uml_host_procs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_host_procs_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":uml_host_procs_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The runner's reading of a UML guest's console, up to its limit, and the dump
 # of a guest that passes it (uml_console.h).
 cc_library(
@@ -10087,6 +10119,7 @@ cc_library(
     srcs = ["uml_console.cc"],
     hdrs = ["uml_console.h"],
     deps = [
+        ":uml_host_procs_lib",
         ":uml_mconsole_lib",
         ":uml_verdict_lib",
         "//dcfs:syscalls",

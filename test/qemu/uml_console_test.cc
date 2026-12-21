@@ -23,6 +23,8 @@
 namespace dcfs {
 namespace {
 
+using ::testing::AllOf;
+using ::testing::ContainsRegex;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -50,6 +52,28 @@ TEST(UmlConsoleTest, ALimitPastIsCheckedBeforeAConsoleThatNeverEndsIsRead) {
   EXPECT_TRUE(watch.expired);
   EXPECT_THAT(watch.send_error, HasSubstr("no dump"));
   EXPECT_EQ(killer.count, 1);
+}
+
+// The host's view of the guest is said at the limit whether or not the dump
+// could be asked for (the guest here is this process).
+TEST(UmlConsoleTest, HostProcessesAreSaidEvenWhenTheDumpCouldNotBeAsked) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
+                       syscalls::open("/dev/zero", O_RDONLY));
+  UmlVerdict verdict;
+  UmlLimitWatch watch = {
+      .directory = absl::StrCat(::testing::TempDir(), "/no_guest"),
+      .limit_at = absl::ZeroDuration(),
+      .kernel_pid = syscalls::getpid()};
+  Killer killer;
+  testing::internal::CaptureStdout();
+  StreamUmlConsole(zero, &verdict, &watch, killer);
+  std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_THAT(watch.send_error, HasSubstr("no dump"));
+  EXPECT_THAT(
+      output,
+      AllOf(HasSubstr(absl::StrCat("UML-HOST-PROC pid=", syscalls::getpid())),
+            // The root's age is from the runner's own clock.
+            ContainsRegex("age_s=[0-9]+\\.[0-9]{2} share=[0-9]")));
 }
 
 // A console that ends by itself ends the loop: its lines are the verdict's,

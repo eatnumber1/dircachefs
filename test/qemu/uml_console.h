@@ -9,12 +9,16 @@
 // what the console shows after that request is the dump's, which the verdict
 // never sees: a guest that ends before its limit never has sysrq output in its
 // dmesg, and is judged exactly as a guest with no limit is.
+#include <sys/types.h>
+
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "absl/functional/function_ref.h"
 #include "absl/time/time.h"
 #include "dcfs/fd.h"
+#include "test/qemu/uml_host_procs.h"
 #include "test/qemu/uml_mconsole.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -39,6 +43,14 @@ struct UmlLimitWatch {
   bool expected = false;
   UmlHangDump dump;
   std::string send_error;
+  // The UML kernel's host process (0 for none known) and, once the limit has
+  // passed, its descendants as they were before the dump was asked for (the
+  // guest's address spaces, uml_host_procs.h).
+  pid_t kernel_pid = 0;
+  // When the loop started reading the console, a reading of CLOCK_MONOTONIC:
+  // the kernel was started just before, so the limit's age of it is from here.
+  std::optional<absl::Duration> read_from;
+  std::optional<HostProcSnapshot> host_procs;
 };
 
 // Says `text` at once through write(2), in the order of the console's own
@@ -53,8 +65,8 @@ void UmlAnnounce(std::string_view text);
 // (`watch->expired`) the dump is asked for and the lines after it go to
 // `watch->dump`, until its end line, the end of the console, or `dump_wait`
 // after the limit; or at once if the request could not be sent
-// (`watch->send_error`). Calls `kill_guest`
-// unless the console ended by itself.
+// (`watch->send_error`). The guest's host processes are said (UML-HOST-PROC)
+// before `kill_guest`, called unless the console ended by itself.
 void StreamUmlConsole(const FileDescriptor &console, UmlVerdict *verdict,
                       UmlLimitWatch *watch,
                       absl::FunctionRef<void()> kill_guest);
