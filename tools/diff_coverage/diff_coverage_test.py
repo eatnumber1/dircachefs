@@ -141,6 +141,25 @@ class GateTest(unittest.TestCase):
                      "dcfs/widget.cc:20: branch 0.1 was never taken:"):
             self.assertIn(want, out)
 
+    def test_test_sources_are_not_judged(self):
+        # Since --experimental_generate_llvm_lcov, Bazel's report carries a
+        # record for every instrumented source, test sources included, with
+        # real line counts; a test line the coverage run did not execute is
+        # not a finding, as coverage_gate.sh leaves test sources out too.
+        changed = {
+            "dcfs/widget_test.cc": [(3, "  helper();")],
+            "dcfs/testonly/fake.cc": [(4, "  return 0;")],
+            "dcfs/widget.cc": [(5, "  return 1;")],
+        }
+        coverage = {name: {("line", number): 0}
+                    for name, lines in changed.items()
+                    for number, _ in lines}
+        found, checked = diff_coverage_check.findings(changed, coverage)
+        self.assertEqual(
+            [(name, number) for name, number, _, _ in found],
+            [("dcfs/widget.cc", 5)])
+        self.assertEqual(checked, 1)
+
     def test_a_header_line_is_checked_too(self):
         status, out = check("header.diff")
         self.assertEqual(status, 1)
