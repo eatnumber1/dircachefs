@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -66,7 +66,7 @@ absl::StatusOr<std::string> LoadAllowlistContent() {
 }
 
 absl::Status AddEntry(std::string &current_sql, std::string_view raw_reason,
-                      absl::flat_hash_map<std::string, std::string> &out) {
+                      absl::btree_map<std::string, std::string> &out) {
   std::string_view reason = absl::StripAsciiWhitespace(raw_reason);
   if (reason.empty()) {
     return InvalidArgumentErrorBuilder()
@@ -82,9 +82,9 @@ absl::Status AddEntry(std::string &current_sql, std::string_view raw_reason,
   return absl::OkStatus();
 }
 
-absl::StatusOr<absl::flat_hash_map<std::string, std::string>> LoadAllowlist() {
+absl::StatusOr<absl::btree_map<std::string, std::string>> LoadAllowlist() {
   ASSIGN_OR_RETURN(std::string content, LoadAllowlistContent());
-  absl::flat_hash_map<std::string, std::string> allowlist;
+  absl::btree_map<std::string, std::string> allowlist;
   std::string current_sql;
 
   for (std::string_view line : absl::StrSplit(content, '\n')) {
@@ -152,11 +152,10 @@ class QueryPlanTest : public ::testing::Test {
   sqlite3::Connection db_;
 };
 
-void CheckStatement(
-    sqlite3::Connection &db, std::string_view sql,
-    const absl::flat_hash_map<std::string, std::string> &allowlist,
-    absl::flat_hash_set<std::string> &used_allowlist,
-    std::vector<std::string> &failures) {
+void CheckStatement(sqlite3::Connection &db, std::string_view sql,
+                    const absl::btree_map<std::string, std::string> &allowlist,
+                    absl::flat_hash_set<std::string> &used_allowlist,
+                    std::vector<std::string> &failures) {
   std::string norm_sql = NormalizeSql(sql);
   absl::StatusOr<PlanResult> plan = ExplainQueryPlan(db, sql);
   if (!plan.ok()) {

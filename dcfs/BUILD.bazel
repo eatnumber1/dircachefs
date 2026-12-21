@@ -3254,7 +3254,7 @@ qemu_cc_test(
       ":status",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
-      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

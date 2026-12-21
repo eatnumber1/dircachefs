@@ -68,12 +68,6 @@ dcfs/metadata_cache.cc|ClearDirty(ctx.fills.inflight)|unordered_walk|1
 # inserted into a btree_set, which the next loop walks in id order: sorted
 # before use
 dcfs/metadata_cache.cc|ClearDirty(ctx.fills.touched)|unordered_walk|1
-# the table is returned by value into a StatusOr, which is library code that
-# moves it: no walk
-dcfs/query_plan_test.cc|LoadAllowlist(allowlist)|unordered_walk|1
-# walks the test's allowlist to build the text of a failure message: the
-# order of its lines is the only thing it moves, no I/O or counter
-dcfs/query_plan_test.cc|TEST_F(allowlist)|unordered_walk|1
 # inserted into a btree_set, which the next loop walks in id order: sorted
 # before use
 dcfs/testonly/cache_vs_backing.cc|CheckXattrs(current)|unordered_walk|1
