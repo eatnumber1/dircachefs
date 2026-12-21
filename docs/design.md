@@ -2683,16 +2683,12 @@ directory returns 0.7-0.9 s after the signal (12.1 s without interruption
 points), and a SIGKILLed `find` of another one 0.7-1.0 s after the kill
 (under TCG: 1.2 s and 0.8 s).
 
-Owning the loop also means owning its end. libfuse refuses an `INIT` it
-cannot accept (a `max_read` the kernel did not offer, an old protocol
-version) by ending the session, and keeps the error in a private field;
-its own loop returns it, and `SessionLoop::Run` returns an `EPROTO` status
-when the message it just processed was `INIT` and the session has ended, so
-the daemon exits non-zero instead of reporting a clean unmount. dcfs's own
-refusal of an `INIT` (`DirCacheFS::Init` failing, e.g. without
-`default_permissions`) is a wanted capability bit libfuse did not offer,
-which libfuse refuses that way; one always exists, since libfuse 3.18.2
-offers only the `FUSE_CAP_*` bits it defines, all below bit 32.
+Owning the loop also means owning its end. dcfs refuses an `INIT` it
+cannot accept (an old protocol version, a required flag the kernel did not
+offer, `default_permissions` absent from the mount options) by ending the
+session: `SessionLoop::Run` returns an `EPROTO` status when the message it
+just processed was `INIT` and the session has ended, so the daemon exits
+non-zero instead of reporting a clean unmount.
 
 **The tri-state rule holds through it** (`formal/dcfs.tla`'s `Interrupt`,
 with `GuardsBalanced`; `formal/README.md`): an interrupted fill commits
