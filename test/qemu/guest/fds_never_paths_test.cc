@@ -577,7 +577,7 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   ASSERT_THAT(startup, testing::Not(IsEmpty()));
   EXPECT_THAT(startup.front(), StartsWith("<30>dcfs["));
   // A request after the mount, whose line reaches the logger: the lookup of
-  // "old" (fuse_ops.cc, LogRequest), logged after its reply, and then the
+  // "old" (fuse_dispatch.cc, LogRequest), logged after its reply, and then the
   // lookup of "marker", which ends the wait if the first was lost (the
   // logger's queue is far larger than these lines: see BindLogger's caller).
   ASSERT_THAT(syscalls::stat(Mnt("dir/old")), IsOk());

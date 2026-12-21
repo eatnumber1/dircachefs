@@ -11,8 +11,8 @@
 # ABI (tools/testutil.h), so the test builds those arrays itself.
 # The libfuse callbacks of the golden tests' recording ops
 # (dcfs/testonly/fuse_wire_libfuse.cc) take libfuse's const char * names, a
-# signature libfuse fixes; they go with libfuse (dcfs's own, fuse_ops.cc,
-# went when dcfs answered INIT itself).
+# signature libfuse fixes; dcfs's own callbacks went when it
+# answered INIT itself.
 # The char_pointer_string_paths/ fixtures sit at real paths and pin the
 # libfuse callback rule and the exits' silence.
 let charType anyOf(asString("char"), asString("const char"), asString("volatile char"), asString("const volatile char"))

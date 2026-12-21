@@ -104,8 +104,8 @@ it can be measured (`docs/style.md` 1.12).
 
 - **Recorded birth-time (btime) divergences.**
   - **Not served today.** A statx through dcfs omits `STATX_BTIME` even
-    when the backing reports it: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets
-    no `statx` op. This is deferred by R4 of the
+    when the backing reports it: `dcfs/fuse_dispatch.cc` does not
+    dispatch `FUSE_STATX`. This is deferred by R4 of the
     [btime design](/docs/plan/notes/btime-design-2026-11-02.md), not a
     permanent exception. It ends at plan step 25.40, "Support
     FUSE_STATX" (`docs/plan/phases/25-style-convergence.md`).

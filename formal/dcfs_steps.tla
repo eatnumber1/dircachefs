@@ -2,9 +2,9 @@
 ----------------------------- MODULE dcfs_steps -----------------------------
 EXTENDS dcfs_borndirty
 (***************************************************************************)
-(* A request arrives (fuse_ops.cc dispatching to DirCacheFS) and runs its *)
-(* first step. With KernelDirLock, the kernel holds D's lock across       *)
-(* lookups, readdirs and namespace mutations of D (i_rwsem, and FUSE's    *)
+(* A request arrives (fuse_dispatch.cc dispatching to DirCacheFS) and    *)
+(* runs its first step. With KernelDirLock, the kernel holds D's lock     *)
+(* across lookups, readdirs and namespace mutations of D (i_rwsem, and FUSE's *)
 (* per-directory lock without FUSE_CAP_PARALLEL_DIROPS); not across a     *)
 (* getattr or an fsync.                                                   *)
 (***************************************************************************)

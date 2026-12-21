@@ -33,7 +33,7 @@ the conversion is a copy: `std::string(view).c_str()` (russ: "This
 should mostly happen (or exclusively) in syscalls.h"); the other exits
 are the SQLite C API in `sqlite.cc`, the unix VFS's system calls
 `sqlite_files_at.cc` gives SQLite, and `fuse_reply_*` in
-`fuse_request.cc`/`fuse_ops.cc`. Nothing between an entry and an exit
+`fuse_request.cc`. Nothing between an entry and an exit
 holds a `char *` to a string. (`char *` as a byte buffer handed to
 `read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
 clang-query matcher `tools/style_matchers/char_pointer_string.query`
@@ -51,9 +51,10 @@ It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
 `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
 testutil's C entry points in-process, whose argv is `char *const[]` by C's
 ABI; and in
-`dcfs/fuse_ops.cc` only the parameters of a libfuse callback (a function
-whose first parameter is a `fuse_req_t`), not its body or its return
-type. The headers (`syscalls*.h`, `sqlite.h`,
+`dcfs/testonly/fuse_wire_libfuse.cc` only the parameters of a libfuse
+callback (a function whose first parameter is a `fuse_req_t`), not its
+body or its return type: dcfs's own callbacks went when it answered
+INIT itself. The headers (`syscalls*.h`, `sqlite.h`,
 `fuse_request.h`), `backing_syscalls.{h,cc}` and the tests get no
 exemption (russ, 2026-10-23: "backing_syscalls.cc is *not* an exit, it
 calls syscalls:: functions"). Sites not yet converted are listed in

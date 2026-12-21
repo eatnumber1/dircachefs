@@ -4846,7 +4846,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     }
     RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));
     // Replied already: the failure is returned for the request's log and its
-    // end (fuse_ops.cc's Serve), not to be sent again.
+    // end (fuse_dispatch.cc's Serve), not to be sent again.
     if (answer.result != 0) return ErrnoToStatus(-answer.result, "ioctl");
     return absl::OkStatus();
   }
@@ -4970,7 +4970,7 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
   // (fs/fuse/ioctl.c:fuse_do_ioctl copies only what the reply carries).
   RETURN_IF_ERROR(req.ReplyIoctl(result, ""));
   // Replied already: the failure is returned for the request's log and its
-  // end (fuse_ops.cc's Serve), not to be sent again.
+  // end (fuse_dispatch.cc's Serve), not to be sent again.
   if (result != 0) return ErrnoToStatus(-result, "ioctl");
   // A null pointer never stops (StopFilesystemFd), so a success had a flag.
   RET_CHECK(sent.has_value()) << "a stop with no flag succeeded";

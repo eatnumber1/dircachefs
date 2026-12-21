@@ -395,7 +395,7 @@ use it as design guidance rather than firm rules."
   should mostly happen (or exclusively) in syscalls.h"); the other exits
   are the SQLite C API in `sqlite.cc`, the unix VFS's system calls
   `sqlite_files_at.cc` gives SQLite, and `fuse_reply_*` in
-  `fuse_request.cc`/`fuse_ops.cc`. Nothing between an entry and an exit
+  `fuse_request.cc`. Nothing between an entry and an exit
   holds a `char *` to a string. (`char *` as a byte buffer handed to
   `read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
   clang-query matcher `tools/style_matchers/char_pointer_string.query`
@@ -413,9 +413,10 @@ use it as design guidance rather than firm rules."
   `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
   testutil's C entry points in-process, whose argv is `char *const[]` by C's
   ABI; and in
-  `dcfs/fuse_ops.cc` only the parameters of a libfuse callback (a function
-  whose first parameter is a `fuse_req_t`), not its body or its return
-  type. The headers (`syscalls*.h`, `sqlite.h`,
+  `dcfs/testonly/fuse_wire_libfuse.cc` only the parameters of a libfuse
+  callback (a function whose first parameter is a `fuse_req_t`), not its
+  body or its return type: dcfs's own callbacks went when it answered
+  INIT itself. The headers (`syscalls*.h`, `sqlite.h`,
   `fuse_request.h`), `backing_syscalls.{h,cc}` and the tests get no
   exemption (russ, 2026-10-23: "backing_syscalls.cc is *not* an exit, it
   calls syscalls:: functions"). Sites not yet converted are listed in
@@ -1042,8 +1043,9 @@ uses): they return a `kInternal` `StatusBuilder` and take `<<` context. Use
 callback, startup), a crash is still not the answer: the no-intentional-
 crashes rule applies (1.6b; `CHECK`, `LOG(FATAL)`, `abort`
 are out of production code, each needs russ's case-by-case approval). A
-value its source guarantees gets no check at all (1.10a): `fuse_ops.cc`
-dereferences the `fuse_file_info` and userdata libfuse hands it, with a
+value its source guarantees gets no check at all (1.10a): dcfs's libfuse
+callbacks (`fuse_ops.cc`, deleted with them) dereferenced the
+`fuse_file_info` and userdata libfuse hands it, with a
 comment saying where each comes from (25.9 had turned its 23
 `CHECK_NE(ptr, nullptr)` into unreachable `RET_CHECK`s; 25.9b deleted
 them). A failure a callback cannot return is handled in place, once:
@@ -1264,9 +1266,10 @@ until 2026-10-10; this section is it.)
   can call it; and `tools/style_matchers/exit_after_failed_restore.query`
   fails the build if that function does anything but log, flush the log
   sinks and `_Exit` (code added there would run as the wrong user). Every
-  other site is banned: `fuse_ops.cc`'s null checks were deleted (1.10a),
-  `FuseRequest::ReplyNone` refuses and logs a second
-  reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
+  other site is banned: the null checks of dcfs's libfuse callbacks
+  (`fuse_ops.cc`, deleted with them) were removed (1.10a),
+  `FuseRequest::ReplyNone` refuses and logs a second reply,
+  and `ForkSplit`'s parent returns the exit status that `ForkSplit`
   `_exit`s with. Any other fatal end of the daemon is a chain of failed
   `Status` returned up to and from `main()`, with no `exit` call (built
   by step 25.28d: a failed fsync of the cache's WAL ends the session loop

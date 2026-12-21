@@ -974,7 +974,7 @@ mutant is a finding about a missing test.
 
 **Scope.** C++: all of `dcfs/metadata_cache.cc` and `dcfs/backing.cc`; the
 functions of `dcfs/dir_cache_fs.cc` that call `Begin*`/`End*`/`Mark*` plus 13
-named ones; the functions of `dcfs/fuse_ops.cc` that call `FinishSyncPoint`
+named ones; the functions of `dcfs/fuse_dispatch.cc` that call `FinishSyncPoint`
 (`tools/mutation/scope.txt`). TLA+: `formal/dcfs.tla`, `ident`, `lifetime`,
 `reval` and the four trace modules (`tla_scope.txt`; `dcfs.tla` alone yields
 about 1,350 candidates).

@@ -562,7 +562,7 @@ prints. A request's first step runs inside `Arrive`.
 
 | Action | What it does | `docs/design.md` | dcfs |
 |---|---|---|---|
-| `Arrive` | A request arrives and runs its first step (taking D's lock if `KernelDirLock` and the request needs it) | Concurrency | `fuse_ops.cc` dispatch |
+| `Arrive` | A request arrives and runs its first step (taking D's lock if `KernelDirLock` and the request needs it) | Concurrency | `fuse_dispatch.cc` dispatch |
 | `LookupStep` | Cache lookup of a name: serve a known answer, else resolve it alone (listing complete) or list the directory | Population policy | `LookupOrPopulate`, `CachedLookup` |
 | `ResolveProbe` | Fill snapshot and probe of one name | Population policy, Concurrency (fill guards) | `ResolveName`, `BeginFill`, `ProbeChild` |
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way | same | `ResolveName`, `CanFill`, `SetNegative`/`LinkDentry` |
@@ -599,7 +599,7 @@ prints. A request's first step runs inside `Arrive`.
 | `SyncClearDirty` | Clear D's dirty row (normal durability) unless no step that persists it succeeded (`CoversD`, `DoneSteps`), or a mutation of D began or ended since the snapshot or is in flight; likewise E's and F's rows; forget `dirty.durable`; a client's request commits as the durable point and replies; a failed step's sync point replies `EIO` | Sync points | `ClearDirty` |
 | `CacheDurable` | Step 25.28b: the periodic sync point's durable point of the cache (an fsync of its WAL): every commit so far is durable (`dbOpts` becomes `{dbCur}`). At any moment no request is between two syscalls, which covers where the code runs it: after the reply of the request whose start ran the sync point, before the next request is read | Sync points (the cache's durable point) | `DirCacheFS::MakeCacheDurable`, `FinishSyncPoint`, `sqlite3::Connection::MakeDurable` |
 | (fsync, fsyncdir, first step), `FsyncReply` | Step 25.28b: the kernel's FSYNC of the file a name holds (`fsync`, step 12.8) or its FSYNCDIR of D (`fsyncdir`): the fsync passed through (`FsyncOnly`: what the regime's fsync makes durable, nothing more), then the cache's durable point (`CacheDurable`'s effect; `FsyncedCacheDurable` checks it, `known_bugs/fsync_skips_durable_point` leaves it out) and the reply. A sync point of a file, with no syncfs, the dirty set stays (`FsyncSyncPoint` is FALSE; `known_bugs/sync_by_file_fsync` sets it) | Sync points (fsync) | `DirCacheFS::Fsync`, `Fsyncdir`, `FsyncFd`, `FsyncDir` |
-| (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_ops.cc` WRITE through passthrough |
+| (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_dispatch.cc` WRITE through passthrough |
 | `InterruptArrives` | With `Interrupts` (step 22.5): the kernel's FUSE_INTERRUPT for a request in flight arrives, at any step, once (in the safety configurations, only where its next step reads it: `CanArriveWhereItMatters`). Nothing changes but the request's `intr`; it goes on to its next interruption point | Cancellation | libfuse's `do_interrupt` (`SessionLoop::Drain`) |
 | `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`, `PD_commit`: the population's reads abandoned, `PD_commit` standing for the checks between probe batches only; `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
@@ -1553,8 +1553,8 @@ right after the code the model's step stands for, with no backing syscall
 
 | Event (`ProtocolEvents::`) | Call site | Line | Model action (`Trace.tla`) | `docs/design.md` |
 |---|---|---|---|---|
-| `RequestBegin` / `RequestEnd` | `fuse_ops.cc` (`Serve`): dispatch, reply | `reply` (`errno`, and a lookup's `ans`) | which steps are one request; `T_Reply`: the model's request has replied, with the same errno class and answer (step 12.7b) | Concurrency |
-| `Replied` | `fuse_ops.cc` (`Serve`), after the reply: the errno sent (`FuseRequest::errno_sent`) | the `reply` line's `errno` | the class of the model's reply | Concurrency |
+| `RequestBegin` / `RequestEnd` | `fuse_dispatch.cc` (`Serve`): dispatch, reply | `reply` (`errno`, and a lookup's `ans`) | which steps are one request; `T_Reply`: the model's request has replied, with the same errno class and answer (step 12.7b) | Concurrency |
+| `Replied` | `fuse_dispatch.cc` (`Serve`), after the reply: the errno sent (`FuseRequest::errno_sent`) | the `reply` line's `errno` | the class of the model's reply | Concurrency |
 | `LookupAnswered` | `LookupOrPopulate`, before it returns | the `reply` line's `ans` (a lookup's) | the entry the model's lookup replied | Population policy |
 | `GetattrBegin` / `GetattrEnd` | `DirCacheFS::FreshAttr` | `attr_check`, `rdp_attr_check` | `Arrive` of a getattr (`GAFrom`); for Readdirplus's ".", part of its `RDFrom` (`T_ReaddirplusAttrCheck`) | Population policy; Concurrency (fill guards) |
 | `LookupBegin` / `LookupEnd` | `LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
@@ -1615,7 +1615,7 @@ Which requests are which model request, in D's trace:
   a readdirplus, at a later offset a readdir (a continuation has no "."
   entry, so it never refreshes D's attributes); MKNOD/MKDIR/SYMLINK/CREATE
   in D a create; a LINK into D of an unnamed `O_TMPFILE` file a linkcreate
-  (`Op::kLinkTmpfile`, which `fuse_ops.cc` picks when
+  (`Op::kLinkTmpfile`, which `fuse_dispatch.cc` picks when
   `DirCacheFS::IsUnnamedTmpfile`; step 23.4); UNLINK/RMDIR in D an unlink;
   RENAME within D with no flags a rename. TMPFILE in D is no request of
   D's (it changes nothing cached about D), nor are COPY_FILE_RANGE and
@@ -1781,7 +1781,7 @@ rename's errno from its syscall and its `ENOENT` before phase 1, `EAGAIN`,
 `EINTR`); otherwise it replies, and `T_Reply`
 requires its model request to have replied, so a frame that skipped a step
 is rejected there. The reply line carries the errno the request sent
-(`errno`: `FuseRequest::ReplyErrno` keeps it and `fuse_ops.cc`'s `Serve`
+(`errno`: `FuseRequest::ReplyErrno` keeps it and `fuse_dispatch.cc`'s `Serve`
 reports it, `Replied`; 0 for a reply that is not an error, so also for a
 negative entry; a frame inside a request, such as a getattr of its own,
 gives its status's errno instead; a request whose handler returned OK

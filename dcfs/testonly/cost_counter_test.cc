@@ -276,7 +276,7 @@ TEST_F(CostCounterTest, APinnedRootsCallIsNoBackingCall) {
   EXPECT_EQ(counter.counts().backing_calls, 1);
 }
 
-// A request that never replies through the checked path (fuse_ops.cc's
+// A request that never replies through the checked path (fuse_dispatch.cc's
 // Forget: FUSE has no reply for it) is begun and ended, and its end is the
 // one write it gets.
 TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {

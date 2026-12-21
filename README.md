@@ -1582,7 +1582,8 @@ dcfs is layered so that exactly one module touches the backing filesystem
 for request work:
 
 ```
-kernel FUSE <-> fuse_ops.cc -> DirCacheFS (dir_cache_fs.cc)
+kernel FUSE <-> session_loop.cc -> fuse_dispatch.cc -> DirCacheFS
+  (/dev/fuse, INIT, DESTROY)                      (dir_cache_fs.cc)
                                   |                    |
                                   v                    v
                         backing (backing.cc)    cache (metadata_cache.cc)

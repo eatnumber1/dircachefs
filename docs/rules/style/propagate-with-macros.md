@@ -27,8 +27,9 @@ uses): they return a `kInternal` `StatusBuilder` and take `<<` context. Use
 callback, startup), a crash is still not the answer: the no-intentional-
 crashes rule applies (1.6b; `CHECK`, `LOG(FATAL)`, `abort`
 are out of production code, each needs russ's case-by-case approval). A
-value its source guarantees gets no check at all (1.10a): `fuse_ops.cc`
-dereferences the `fuse_file_info` and userdata libfuse hands it, with a
+value its source guarantees gets no check at all (1.10a): dcfs's libfuse
+callbacks (`fuse_ops.cc`, deleted with them) dereferenced the
+`fuse_file_info` and userdata libfuse hands it, with a
 comment saying where each comes from (25.9 had turned its 23
 `CHECK_NE(ptr, nullptr)` into unreachable `RET_CHECK`s; 25.9b deleted
 them). A failure a callback cannot return is handled in place, once:

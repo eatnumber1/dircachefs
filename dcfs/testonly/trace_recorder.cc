@@ -321,7 +321,7 @@ void TraceRecorder::Close(
       } else if (why.empty()) {
         // What T_Reply compares with the model's reply (step 12.7b): the
         // errno the FUSE request sent (Replied), else the frame's status
-        // (a frame inside one, or no reply sent through fuse_ops); and a
+        // (a frame inside one, or no reply sent through fuse_dispatch); and a
         // lookup's answer.
         const int err = frame.sent_errno.value_or(ErrnoOf(status));
         Emit(ctx, dir, &req, "reply",

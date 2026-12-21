@@ -63,6 +63,14 @@ through `lib/fuse_uring.c`, which dcfs never runs.
 
 ## 1. What dcfs takes from libfuse today
 
+History (2026-12-21): this section describes dcfs as of 2026-12-19. Since
+slices d and e of F440, dcfs reads `/dev/fuse` and answers INIT and
+DESTROY itself (`dcfs/session_loop.cc:SessionLoop`), dispatches requests in
+`dcfs/fuse_dispatch.cc`, and `dcfs/fuse_ops.cc` is deleted: sections 1.2,
+1.3, 1.4 and 1.11 and every mention below of `fuse_ops.cc` or of libfuse
+handling INIT, DESTROY, signals or the device reads are what slices d and
+e replaced. libfuse still mounts (`fuse_session_new` and `fuse_session_mount`).
+
 Every libfuse symbol dcfs's production code names, grouped, with the wire
 structs of `include/uapi/linux/fuse.h` behind it and what libfuse does
 beyond copying fields. The code is `dcfs/main.cc:RunDaemon`,

@@ -299,7 +299,7 @@ using LifetimeFn = absl::FunctionRef<Lifetime()>;
 // DirCacheFS's in-memory bookkeeping, read-only, as the runtime invariant
 // checks' hooks (ProtocolEvents::CheckRequestEnd and the others) see it at a
 // moment the daemon is between two steps. DirCacheFS implements it
-// (DirCacheFS::bookkeeping(), which fuse_ops.cc passes to the hooks); the
+// (DirCacheFS::bookkeeping(), which fuse_dispatch.cc passes to the hooks); the
 // no-op observer never calls it, so production pays nothing. What the
 // observer sees is a view, never the maps: an observer checks it, a fake
 // can stand in for it.
@@ -435,11 +435,11 @@ class ProtocolEvents {
   // Finish): a recorder ends a request that failed differently from one
   // that succeeded without the steps it should have taken.
 
-  // A FUSE request (fuse_ops.cc), from dispatch to reply. The status is
+  // A FUSE request (fuse_dispatch.cc), from dispatch to reply. The status is
   // what was replied (OK also for a reply sent by the handler itself).
   virtual void RequestBegin(Context &ctx, const ProtocolRequest &request) {}
   virtual void RequestEnd(Context &ctx, const absl::Status &status) {}
-  // The request's reply was sent (fuse_ops.cc's Serve, right after it,
+  // The request's reply was sent (fuse_dispatch.cc's Serve, right after it,
   // before RequestEnd): `errnum` is the errno it carried, 0 for a reply that
   // is not an error, or kNotReplied if the handler returned OK
   // without replying (~FuseRequest then sends ECOMM). Model: the errno class
@@ -746,7 +746,7 @@ class ProtocolEvents {
   virtual void BackingCall(Context &ctx, std::string_view what,
                            absl::SourceLocation site) {}
 
-  // fuse_ops.cc: a request was dispatched (after the periodic sync point,
+  // fuse_dispatch.cc: a request was dispatched (after the periodic sync point,
   // before its handler), and its reply has been sent; FORGET and
   // BATCH_FORGET included. Requests nest when one runs inside another's
   // backing syscall (the forged-request harness does that today,
@@ -756,7 +756,7 @@ class ProtocolEvents {
   virtual void CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
                                const ProtocolRequest &request) {}
 
-  // fuse_ops.cc, inside a FORGET's or BATCH_FORGET's frame: the kernel is
+  // fuse_dispatch.cc, inside a FORGET's or BATCH_FORGET's frame: the kernel is
   // about to drop `nlookup` of its lookups of nodeid `ino` (before
   // DirCacheFS counts them down).
   virtual void CheckForgetting(Context &ctx, const Bookkeeping &fs,
@@ -771,12 +771,12 @@ class ProtocolEvents {
   // will see.
   virtual void CheckRunStarted(Context &ctx) {}
 
-  // fuse_ops.cc: DESTROY is about to call DirCacheFS::Destroy, which
+  // fuse_dispatch.cc: DESTROY is about to call DirCacheFS::Destroy, which
   // reconciles and empties the written files, the lookups and the removed
   // records: the last moment the bookkeeping is as the run left it.
   virtual void CheckDestroying(Context &ctx, const Bookkeeping &fs) {}
 
-  // fuse_ops.cc: DESTROY's DirCacheFS::Destroy has returned (the kernel
+  // fuse_dispatch.cc: DESTROY's DirCacheFS::Destroy has returned (the kernel
   // holds no nodeid any more).
   virtual void CheckDestroyed(Context &ctx, const Bookkeeping &fs) {}
 

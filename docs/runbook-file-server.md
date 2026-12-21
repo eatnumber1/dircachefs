@@ -284,7 +284,7 @@ journalctl -t dcfs -f
 ```
 
 An option change needs an unmount and a mount (README "Remounting"); an
-NFS export needs `exportfs -f` after. Lines to look for (`dcfs/fuse_ops.cc`
+NFS export needs `exportfs -f` after. Lines to look for (`dcfs/fuse_dispatch.cc`
 `LogRequest`, `dcfs/backing.cc`):
 
 - `<request> reached the backing: N calls, the first ...`: a request that

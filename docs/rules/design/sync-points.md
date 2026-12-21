@@ -83,7 +83,7 @@ Sync points run:
 
 - at the start of the first request the kernel's writeback period
   (`vm.dirty_writeback_centisecs`, 5 s by default) after the previous sync
-  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_ops.cc`); its
+  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_dispatch.cc`); its
   backing half (`syncfs`, `ClearDirty`) only for a row past the kernel's
   expiry for its kind ([A dirty row drives no syncfs before the kernel's
   own writeback](/docs/rules/design/dirty-row-no-sooner.md);
@@ -263,10 +263,11 @@ that fails replies `EIO`; the periodic sync point's durable point runs
 after its request's reply, and SQLite's checkpoint after a commit that
 stands, so those requests' replies are their own. The session loop serves
 nothing after that request (`SessionLoop::SetEndCheck`, main.cc), the
-stop's order runs (the FUSE connection aborted, then the session
-destroyed, whose `DESTROY` records nothing: `fuse_ops.cc`'s `Destroy`
-returns at once on a storage failure), with no clean shutdown, and the
-connection closes without SQLite's checkpoint on close. Then, with the
+stop's order runs (the FUSE connection aborted, then
+`SessionLoop::Finish` runs `Destroy`, which records nothing:
+`FuseDispatch::Destroy` returns at once on a storage
+failure), with no clean shutdown, and the connection closes without
+SQLite's checkpoint on close. Then, with the
 instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
 `dcfs.db-shm` to `*.poisoned`, the database first, over an older set
 (russ: "Maybe rename it to a .poisoned file for forensics at a later

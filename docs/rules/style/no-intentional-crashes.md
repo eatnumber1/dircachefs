@@ -50,9 +50,10 @@ until 2026-10-10; this section is it.)
   can call it; and `tools/style_matchers/exit_after_failed_restore.query`
   fails the build if that function does anything but log, flush the log
   sinks and `_Exit` (code added there would run as the wrong user). Every
-  other site is banned: `fuse_ops.cc`'s null checks were deleted (1.10a),
-  `FuseRequest::ReplyNone` refuses and logs a second
-  reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
+  other site is banned: the null checks of dcfs's libfuse callbacks
+  (`fuse_ops.cc`, deleted with them) were removed (1.10a),
+  `FuseRequest::ReplyNone` refuses and logs a second reply,
+  and `ForkSplit`'s parent returns the exit status that `ForkSplit`
   `_exit`s with. Any other fatal end of the daemon is a chain of failed
   `Status` returned up to and from `main()`, with no `exit` call (built
   by step 25.28d: a failed fsync of the cache's WAL ends the session loop

@@ -795,7 +795,7 @@ question is only whether they keep untested or dead code out.
   floor. A per-change gate is item 5 of step 25.39 (planned).
 - **Mutation.** `tools/mutation/mutate.py` mutates clang AST sites of
   `dcfs/metadata_cache.cc`, `dcfs/backing.cc`, the protocol paths of
-  `dcfs/dir_cache_fs.cc` and the sync-point calls in `dcfs/fuse_ops.cc`
+  `dcfs/dir_cache_fs.cc` and the sync-point calls in `dcfs/fuse_dispatch.cc`
   (`tools/mutation/scope.txt`: four files; the TLA+ model is mutated
   separately). A mutant that no
   test kills is a missing test or unnecessary code. CI runs it nightly for

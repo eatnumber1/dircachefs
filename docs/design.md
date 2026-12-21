@@ -191,8 +191,8 @@ it can be measured (`docs/style.md` 1.12).
 
 - **Recorded birth-time (btime) divergences.**
   - **Not served today.** A statx through dcfs omits `STATX_BTIME` even
-    when the backing reports it: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets
-    no `statx` op. This is deferred by R4 of the
+    when the backing reports it: `dcfs/fuse_dispatch.cc` does not
+    dispatch `FUSE_STATX`. This is deferred by R4 of the
     [btime design](/docs/plan/notes/btime-design-2026-11-02.md), not a
     permanent exception. It ends at plan step 25.40, "Support
     FUSE_STATX" (`docs/plan/phases/25-style-convergence.md`).
@@ -444,7 +444,7 @@ model that relies on it lists it as temporary
   umask, through `unshare(CLONE_FS)` ([Caller credentials](#caller-credentials)).
   Each worker thread has one io_uring ring and one SQLite connection
   ([Future work](#future-work)). Plan step: none numbered yet.
-- **dcfs requests `FUSE_CAP_PARALLEL_DIROPS` once it is multi-threaded**
+- **dcfs requests `FUSE_PARALLEL_DIROPS` once it is multi-threaded**
   (russ, 2026-10-31: "Dcfs will request parallel directory operations when
   it's multi-threaded."). Today it does not request it; what the kernel
   serializes today is in [Today](#today). Plan step: none numbered yet.
@@ -460,7 +460,7 @@ model that relies on it lists it as temporary
   (`fs/fuse/dev_uring.c:15-17`; `FUSE_INIT` offers it only if
   `fuse_uring_enabled()`, `fs/fuse/inode.c:1522-1523`; Linux v6.18), so it
   stays off until the guest or host sets `fuse.enable_uring=1`; dcfs will
-  set it itself (today `Init` unsets `FUSE_CAP_OVER_IO_URING`). libfuse
+  set it itself (today `Init` leaves out `FUSE_OVER_IO_URING`). libfuse
   3.18.2 owns its ring, one thread per CPU
   (`lib/fuse_uring.c:511,864-870`), and its public API cannot take a
   caller-owned ring: dcfs's coroutine ring would be a second ring unless
@@ -509,7 +509,7 @@ model that relies on it lists it as temporary
                        |
                  dcfs's session loop (session_loop.cc, one thread)
                        |
-               fuse_ops.cc: one static function per op;
+               fuse_dispatch.cc: one function per op;
                builds a FuseRequest, runs a sync point if due,
                calls DirCacheFS, replies an error on failure
                        |
@@ -2182,7 +2182,7 @@ Sync points run:
 
 - at the start of the first request the kernel's writeback period
   (`vm.dirty_writeback_centisecs`, 5 s by default) after the previous sync
-  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_ops.cc`); its
+  point (`DirCacheFS::MaybeSyncNow`, called from `fuse_dispatch.cc`); its
   backing half (`syncfs`, `ClearDirty`) only for a row past the kernel's
   expiry for its kind ([A dirty row drives no syncfs before the kernel's
   own writeback](/docs/rules/design/dirty-row-no-sooner.md);
@@ -2362,10 +2362,11 @@ that fails replies `EIO`; the periodic sync point's durable point runs
 after its request's reply, and SQLite's checkpoint after a commit that
 stands, so those requests' replies are their own. The session loop serves
 nothing after that request (`SessionLoop::SetEndCheck`, main.cc), the
-stop's order runs (the FUSE connection aborted, then the session
-destroyed, whose `DESTROY` records nothing: `fuse_ops.cc`'s `Destroy`
-returns at once on a storage failure), with no clean shutdown, and the
-connection closes without SQLite's checkpoint on close. Then, with the
+stop's order runs (the FUSE connection aborted, then
+`SessionLoop::Finish` runs `Destroy`, which records nothing:
+`FuseDispatch::Destroy` returns at once on a storage
+failure), with no clean shutdown, and the connection closes without
+SQLite's checkpoint on close. Then, with the
 instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
 `dcfs.db-shm` to `*.poisoned`, the database first, over an older set
 (russ: "Maybe rename it to a .poisoned file for forensics at a later
@@ -2488,13 +2489,13 @@ Recovery runs on either signal: a 0 flag, or a non-empty dirty set.
 ### Today
 
 dcfs serves one request at a time on one thread, in its own loop
-(`SessionLoop`, `dcfs/session_loop.h`), which hands each message to
-libfuse. `DirCacheFS::Init` explicitly unsets
-`FUSE_CAP_OVER_IO_URING`: libfuse enables it by default when the kernel
-offers it, and with `FUSE_URING_ENABLE=1` in the environment or
-`-o io_uring` it would serve requests from one thread per CPU, against
-state that has no locking. dcfs does not request
-`FUSE_CAP_PARALLEL_DIROPS`, so the kernel also serializes lookups and
+(`SessionLoop`, `dcfs/session_loop.h`), which reads `/dev/fuse` itself,
+answers `INIT` and `DESTROY`, and hands every other message to
+`FuseDispatch`. `DirCacheFS::Init` leaves out `FUSE_OVER_IO_URING`: its
+INIT reply never asks for it (`ChooseInit`), so the kernel sends no
+requests over io_uring, which would be served from one thread per CPU,
+against state that has no locking. dcfs does not request
+`FUSE_PARALLEL_DIROPS`, so the kernel also serializes lookups and
 readdirs per directory, except a lookup that revalidates a positive cached
 entry (row F1076).
 
@@ -2796,8 +2797,9 @@ backing filesystem's stack depth is at or above the connection's
 ### The stack depth dcfs declares
 
 At INIT dcfs declares its backing filesystem's own stack depth as
-`max_backing_stack_depth`; libfuse sends one more as `max_stack_depth`
-(lib/fuse_lowlevel.c:_do_init, libfuse 3.18.2), which is also the depth of
+`max_backing_stack_depth`; its INIT reply (`ChooseInit`) sends one more as
+`max_stack_depth` (as libfuse's did, lib/fuse_lowlevel.c:_do_init, libfuse
+3.18.2), which is also the depth of
 dcfs's own superblock (fs/fuse/inode.c:process_init_reply, Linux v7.3-rc7).
 There is no setting: dcfs works the depth out at startup
 (`BackingStackDepth` in `dcfs/mounts_below.h`), from the mount its SOURCE
@@ -2863,7 +2865,7 @@ the flags of the descriptor it goes through
 That fallback is the supported path for those files, not a stopgap, and it
 needs its own tests and model coverage.
 
-`FUSE_CAP_ATOMIC_O_TRUNC` is turned off, so an `O_TRUNC` open arrives as
+`FUSE_ATOMIC_O_TRUNC` is turned off, so an `O_TRUNC` open arrives as
 an OPEN followed by a separate `SETATTR(size=0)`, which the ordinary
 write-through setattr path handles.
 
@@ -3270,7 +3272,8 @@ limits:
   stored by then, `FinishRun` records a clean shutdown, and the next run
   serves the attributes as of `DESTROY` with nothing to tell it otherwise.
   (`DESTROY` also cannot wait for the mapping: the kernel sends it only for
-  fuseblk mounts, and libfuse calls it at session teardown.)
+  fuseblk mounts, and dcfs runs it at the session's end,
+  `SessionLoop::Finish`.)
 
 **When to remove it.** The fix belongs in the kernel: a passthrough
 mapping should keep the FUSE file referenced, so that RELEASE follows
@@ -3372,7 +3375,7 @@ Step 23.4.
   aborted (`AFileAttributeSetDropsTheKernelsCachedAttributes`).
   `FileAttributeIoctlsGoAsNatively` (`caller_capabilities_test`: mode and
   ctime by `stat` right after the set) and `copy_test`'s
-  `immutable-ctime` show it. dcfs requests `FUSE_CAP_IOCTL_DIR` for directories.
+  `immutable-ctime` show it. dcfs requests `FUSE_HAS_IOCTL_DIR` for directories.
 - **Discard and the label** (russ, 2026-12-11: "yes I want them. Behave like
   the backing."): `FITRIM`, `FS_IOC_GETFSLABEL` and `FS_IOC_SETFSLABEL` are
   forwarded too, on the same descriptor, as the caller
@@ -3516,7 +3519,7 @@ Step 23.4.
   ordinary `LINK` of that row (`open_by_handle_at` reaches the unlinked
   inode the descriptor holds), which to the directory is a create whose
   object is already known: the model's `linkcreate` (a create with no
-  probe), as which `fuse_ops.cc` reports it to the protocol events
+  probe), as which `fuse_dispatch.cc` reports it to the protocol events
   (`DirCacheFS::IsUnnamedTmpfile`). An `O_EXCL` one cannot be linked (the
   kernel refuses before asking dcfs). A tmpfile whose create fails after
   its row was recorded deletes the row again, and `StartRun` deletes the
@@ -4013,7 +4016,7 @@ clears setuid, and setgid where the file is group-executable or the
 caller is outside its group (`setattr_should_drop_suidgid`, fs/attr.c:63-77
 (Linux v7.3-rc7)); a chown clears setuid from anyone (`chown_common`,
 fs/open.c:816-818 (Linux v7.3-rc7)). dcfs negotiates
-`FUSE_CAP_HANDLE_KILLPRIV_V2`, which leaves that to the filesystem, and
+`FUSE_HANDLE_KILLPRIV_V2`, which leaves that to the filesystem, and
 `DirCacheFS::Init` refuses a kernel that does not offer it (protocol
 7.33, Linux 5.11; every kernel
 with FUSE passthrough has it), so there is one path. Without it
@@ -4046,7 +4049,7 @@ kernel sends with it:
   `usernsmapped` cases; F846, russ, 2026-11-10: "Fix dcfs to match"). The
   setuid bit still goes: it needs `CAP_FSETID` in the init namespace. An
   unreadable or unverifiable answer is "no capability", the safe side. An
-  `O_TRUNC` open is covered too: dcfs leaves `FUSE_CAP_ATOMIC_O_TRUNC`
+  `O_TRUNC` open is covered too: dcfs leaves `FUSE_ATOMIC_O_TRUNC`
   off, so the open arrives as the truncate's SETATTR, with the flag
   (`ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen`), and so is a
   truncate of a removed object
@@ -4158,7 +4161,7 @@ kernel sends with it:
   (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
   could set setuid with a chmod anyway; what it does not get is the
   native chown's removal. With no writable open it is the caller's chown,
-  but under `FUSE_CAP_HANDLE_KILLPRIV_V2` a non-owner's of a setuid or
+  but under `FUSE_HANDLE_KILLPRIV_V2` a non-owner's of a setuid or
   setgid file with `security.capability` still has the capability
   removed: `fuse_setattr` drops the mode change that setuid's removal makes
   (fs/fuse/dir.c (Linux v7.3-rc7)) before `setattr_prepare`'s
@@ -4204,16 +4207,16 @@ checks the caller's permissions against dcfs's cached attributes before a
 request is sent, which costs no backing I/O; the alternative, an `ACCESS`
 request per permission decision, would be a backing syscall per check or
 no more faithful than the kernel's own. `DirCacheFS::Init` refuses a mount
-whose options lack it (libfuse then refuses the `INIT` and the daemon
-exits non-zero), and `dcfs.fuse_opt=default_permissions` is rejected as
-redundant. Under it the kernel never sends `ACCESS`; `Access` stays as a
-fail-closed path: it replies `EACCES` and logs "ACCESS received:
+whose options lack it (`SessionLoop` then refuses the `INIT` with `EPROTO`
+and the daemon exits non-zero), and `dcfs.fuse_opt=default_permissions` is
+rejected as redundant. Under it the kernel never sends `ACCESS`; `Access`
+stays as a fail-closed path: it replies `EACCES` and logs "ACCESS received:
 default_permissions is not in effect". `ENOSYS` would be wrong there: the
 kernel takes it to mean "allow every `access(2)` from now on"
 (`fc->no_access`).
 
 **POSIX ACLs** are enforced by the kernel: dcfs requests
-`FUSE_CAP_POSIX_ACL`, and the kernel then fetches
+`FUSE_POSIX_ACL`, and the kernel then fetches
 `system.posix_acl_access` and `system.posix_acl_default` through
 `GETXATTR` (answered from the cache like any xattr; see below) and uses
 them in its permission checks. Without it the kernel would check the mode
@@ -4222,7 +4225,7 @@ named-user and named-group entries would be ignored. The kernel leaves the
 rest to the filesystem, and dcfs leaves it to the backing filesystem:
 setting an ACL updates the mode, a chmod rewrites the ACL (read back as a
 side effect), and a create inherits the parent's default ACL. dcfs refuses
-to mount if the kernel does not offer `FUSE_CAP_POSIX_ACL`.
+to mount if the kernel does not offer `FUSE_POSIX_ACL`.
 
 Setting the access ACL also clears setgid for a caller outside the file's
 group that lacks `CAP_FSETID` over it, root included
@@ -4256,7 +4259,7 @@ the other cases agree with the disk.
 
 **The umask.** Default ACL inheritance means the caller's umask must not
 be applied where the parent has a default ACL, so it cannot be applied
-before the request reaches dcfs. dcfs requests `FUSE_CAP_DONT_MASK`: the
+before the request reaches dcfs. dcfs requests `FUSE_DONT_MASK`: the
 kernel sends `CREATE`, `MKDIR` and `MKNOD` with the requested mode unmasked
 and the caller's umask alongside (`fuse_ctx::umask`), and `AsCaller` makes
 that the process umask around the backing syscall, so the backing
@@ -4343,7 +4346,7 @@ contents bypass the cache.
   `formal/dcfs_atime.tla`, "The capability xattr"). A present or unknown
   one is forgotten and read back. The kernel removes it through the mount
   before its own syscalls (`setattr_prepare`'s REMOVEXATTR, with
-  `FUSE_CAP_HANDLE_KILLPRIV_V2` too;
+  `FUSE_HANDLE_KILLPRIV_V2` too;
   `FuseRequestFactsTest.AChangeRemovesTheCapabilityThroughTheMountFirst`,
   `PassthroughCapabilityFactsTest.AWriteRemovesItThroughTheMount`), but an
   nfsd truncate is a SETATTR of the size with no `ATTR_KILL_PRIV`
@@ -4827,7 +4830,7 @@ without the helper syncs nothing (`limitations/app_sync_direct_remount.cfg`).
 *DCFS_IOC_SYNC* is the daemon's side, and a feature of its own: a program
 that needs what `syncfs(2)` of the backing gives, which `syncfs` of the
 dcfs mount does not (`limitations/app_sync_syncfs.cfg`), makes it on any
-file of the mount. `fuse_ops.cc` answers it before any other ioctl, on any
+file of the mount. `fuse_dispatch.cc` answers it before any other ioctl, on any
 node and from a 32-bit caller too (it has no argument), as a sync point of
 its own between requests, as the periodic one (`DirCacheFS::SyncNow`:
 `SyncBacking` whatever is due, then `MakeCacheDurable`), and replies 0
@@ -4923,7 +4926,7 @@ fork):
     session loop. `Init` requests
     export support, readdirplus, symlink caching, directory ioctls and
     passthrough; requires
-    POSIX ACLs, `FUSE_CAP_DONT_MASK` and `FUSE_CAP_HANDLE_KILLPRIV_V2`
+    POSIX ACLs, `FUSE_DONT_MASK` and `FUSE_HANDLE_KILLPRIV_V2`
     (refusing the mount without them);
     turns off atomic `O_TRUNC`, splice reads and FUSE-over-io_uring; and
     logs whether the kernel offered passthrough (whether it took dcfs's
@@ -4935,7 +4938,8 @@ fork):
 ### Shutdown
 
 `SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (dcfs's handlers,
-`dcfs/termination_signals.h`, with libfuse's rules: no `SA_RESTART`, a
+`dcfs/termination_signals.h`, which follow the rules libfuse's handlers
+had: no `SA_RESTART`, a
 signal the daemon inherited as ignored stays ignored for the whole run,
 and `SIGPIPE` gets a handler that does nothing), as do an external
 unmount and a failed fsync of the cache's WAL. While the loop runs
@@ -4954,11 +4958,13 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
 
 1. end the FUSE connection, so that no request can come any more (a
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
-   kernel cached still answers, below); remove the signal handlers and
-   destroy the session (`DirCacheFS::Destroy`, which keeps the holds of
-   the files still open). dcfs does not unmount (below): the mount stays,
-   dead, until the administrator's `umount`, said at INFO, or at ERROR if
-   dcfs never served it;
+   kernel cached still answers, below); run `DirCacheFS::Destroy` unless
+   a `DESTROY` already did (`SessionLoop::Finish`; it keeps the holds of
+   the files still open); remove the signal handlers and destroy the
+   session (libfuse's `fuse_session_destroy`, which now runs no callback).
+   dcfs does not unmount (below): the mount stays, dead, until the
+   administrator's `umount`, said at INFO, or at ERROR if dcfs never
+   served it;
 2. `FinishRun`, unless the cache's storage failed: a sync point
    (`syncfs`, empty the dirty set), a `TRUNCATE` WAL checkpoint, and, if
    the dirty set is then empty, `clean_shutdown = 1` committed durably. A
@@ -5021,7 +5027,7 @@ on `/dev/null`) and the wrapper can wait for it. Not `fuse_daemonize`
 redirect and always exits 0, so a mount that fails after the fork would
 look like a success to mount(8), fstab and systemd. Forking first
 also keeps fork out of a threaded process: no thread, SQLite connection or
-libfuse state exists yet to be inherited.
+FUSE session exists yet to be inherited.
 
 The daemon reports once over a socket pair (`dcfs/startup_channel.h`): "ready"
 from `SessionLoop` (`SetOnInit`) after the kernel's FUSE_INIT was answered
@@ -5030,12 +5036,13 @@ failure whose reason the wrapper prints), or the failure's text and exit
 status (`StartupReport`: `R`, or `E`, the status byte and the message),
 after any warnings for mount(8)'s standard error (`EncodeStartupWarning`:
 that the daemon's log is lost, for one). A
-refused INIT is the case where libfuse gives `init()` no way to say why, so
-`LastErrorSink` (an `absl::LogSink` that lives until the first INIT) keeps
-the text of the last ERROR logged, and the report uses it instead of
-"fuse_session_loop: -71". The wrapper prints a failure as one ERROR line on
-its own standard error and exits with the status; a daemon that dies without
-a word is reported with how it died (`waitpid`'s status). The reporter
+refused INIT ends the loop with `EPROTO` and no more than that, after
+`SessionLoop` logged the reason at ERROR, so `LastErrorSink` (an
+`absl::LogSink` that lives until the first INIT) keeps the text of the
+last ERROR logged, and the report uses it instead of the bare `EPROTO`.
+The wrapper prints a failure as one ERROR line on its own standard error
+and exits with the status; a daemon that dies without a word is reported
+with how it died (`waitpid`'s status). The reporter
 closes its end after the one report, so the wrapper sees the end of it, and
 a failure after "ready" is the daemon's own to log. The exit statuses are
 described under "The wrapper".
@@ -5087,8 +5094,8 @@ threshold shows, with an example of a line (the `I20261008 12:00:00.001234
 | `ERROR` (default) | the caller got an error dcfs produced, or dcfs refused its job | `E... fuse_request.cc] INTERNAL: RET_CHECK failure: Read on unknown handle 7` |
 | `WARNING` (default) | nothing failed for the caller, state is degraded or surprising | `W... backing.cc] inode 42: out-of-band change on the backing filesystem (unsupported): size 4096 -> 8192; adopting the new attributes` |
 | `INFO` (`--stderrthreshold=0`) | the lifecycle: start, recovery, sync points, shutdown, the first backing access after an idle period | `I... main.cc] dcfs 1.0 starting: source=/srv/media cache_db=/var/lib/dcfs/media.db mountpoint=/mnt/media mount_options=default_permissions foreground=true` |
-| `--v=1` | one line per request that reached the backing filesystem (the request, how many backing calls, the first), after the lines for the cache decisions behind it | `I... fuse_ops.cc] Lookup(ino=1, name="a") reached the backing: 3 calls, the first getdents64` |
-| `--v=2` | every request, with its reply | `I... fuse_ops.cc] Lookup(ino=1, name="a") -> OK` |
+| `--v=1` | one line per request that reached the backing filesystem (the request, how many backing calls, the first), after the lines for the cache decisions behind it | `I... fuse_dispatch.cc] Lookup(ino=1, name="a") reached the backing: 3 calls, the first getdents64` |
+| `--v=2` | every request, with its reply | `I... fuse_dispatch.cc] Lookup(ino=1, name="a") -> OK` |
 | `--v=3` | SQL statements and one line per step | `I... sqlite.cc] sqlite3_step: SELECT ...`, then `sqlite3_step: -> row` |
 
 The INFO lines: the start line (source, cache database, mount point and
@@ -5109,7 +5116,7 @@ would log a line after every five-second pause) between two requests that
 reached the backing filesystem, measured from the clock at each request's
 first backing call (`Context::first_backing_at`, read once per such request
 through `Context::clock`, no syscall). Blind spot: only requests served through
-`Serve` (`fuse_ops.cc`) count. Reads and writes of an open file go through
+`Serve` (`fuse_dispatch.cc`) count. Reads and writes of an open file go through
 FUSE passthrough and never reach dcfs, and FORGET, the sync points and the
 start's own reads do not go through `Serve`, so a daemon whose only traffic
 is passthrough I/O logs the line at the next request that does reach the
@@ -5158,7 +5165,7 @@ counters, with one no-op in production): `backing.cc` before each
 backing syscall it makes from a function holding a `Context` (and before
 each call into code without one that makes them: `FileHandle`,
 `GetDeviceId`, `AsCaller`, its descriptor-only helpers), `DirCacheFS`
-before each of those helpers it calls, `fuse_ops.cc` around every request
+before each of those helpers it calls, `fuse_dispatch.cc` around every request
 (after the reply) and every `FORGET` entry, `Startup` at its end (after
 its probe of the recovered rows; `StartRun` marks the run's start, with no
 check, so that the opens the harness keeps across it are left out), and

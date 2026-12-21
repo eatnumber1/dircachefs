@@ -346,9 +346,10 @@ struct Context {
   absl::Clock *clock = &absl::Clock::GetRealClock();
   // How often a request reached the backing filesystem so far (each
   // ProtocolEvents::BackingCall site), and the first such call since
-  // `first_backing_call` was last cleared. The request handler (fuse_ops.cc)
-  // reads the difference around a request for its `--v=1` line and for the
-  // INFO line about the first backing access after an idle period.
+  // `first_backing_call` was last cleared. The request handler
+  // (fuse_dispatch.cc) reads the difference around a request for its
+  // `--v=1` line and for the INFO line about the first backing access after
+  // an idle period.
   // `first_backing_call` is a view of the string literal each BackingCall
   // site passes, so it is safe to keep. `first_backing_at` is the clock then
   // (the idle line's time), read only for a request's first call.

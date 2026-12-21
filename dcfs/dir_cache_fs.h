@@ -272,11 +272,11 @@ class DirCacheFS : private Bookkeeping {
                        const TmpfileRequest &request);
 
   // Whether `id` is an unnamed file Tmpfile made and nothing has linked
-  // yet: a LINK of it is, to its new parent, a create (fuse_ops.cc reports
+  // yet: a LINK of it is, to its new parent, a create (fuse_dispatch.cc reports
   // it as one to the protocol events: the model's "linkcreate").
   bool IsUnnamedTmpfile(InodeId id) const;
 
-  // Called at the start of every request (see fuse_ops.cc): once the
+  // Called at the start of every request (see fuse_dispatch.cc): once the
   // kernel's writeback period (Context::writeback) has passed since the
   // last one, runs a sync point: the backing filesystems' syncfs and the
   // dirty set's clearing (if a row is due, SyncDue), and leaves the cache's
@@ -285,18 +285,17 @@ class DirCacheFS : private Bookkeeping {
   // row, at most once an expiry (after a failed syncfs with an expiry of
   // zero, not until a row is added). Logs a failure at WARNING
   // (WarnFailedSync): no request may fail over it. dcfs is single-threaded
-  // inside libfuse's blocking session loop, which offers no idle hook, so
-  // there is no timer: an idle daemon
-  // keeps a non-empty dirty set and its unsynced cache commits until its
-  // next request or a clean shutdown. That is safe; it only makes the
-  // re-read after a crash larger. The bound (step 25.28b,
+  // inside SessionLoop, which runs nothing while idle, so there is no timer:
+  // an idle daemon keeps a non-empty dirty set and its unsynced cache
+  // commits until its next request or a clean shutdown. That is safe; it only
+  // makes the re-read after a crash larger. The bound (step 25.28b,
   // formal/durability.tla's BoundAtRequestEnd): a request that starts while
   // a cache commit a power cut could lose is one period old ends with
   // every commit durable (no bound with no period); a durable point that
   // fails ends the daemon with the cache discarded.
   void MaybeSyncNow();
   // The sync point's last step, after the request's reply and before the
-  // next request is served (see fuse_ops.cc): the durable point
+  // next request is served (see fuse_dispatch.cc): the durable point
   // MaybeSyncNow left due. A failure is logged at ERROR, and the connection
   // holds it, which ends the session loop (main.cc).
   void FinishSyncPoint();
@@ -308,9 +307,9 @@ class DirCacheFS : private Bookkeeping {
   // request is durable on the backing (and every cache commit so far in
   // the cache). A failed durable point poisons the run, as
   // FinishSyncPoint's does. Run between requests, as MaybeSyncNow is
-  // (fuse_ops.cc): it is no step of a request on a node.
+  // (fuse_dispatch.cc): it is no step of a request on a node.
   absl::Status SyncNow();
-  // At the end of every request (see fuse_ops.cc), and before an entry
+  // At the end of every request (see fuse_dispatch.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
   // UpsertInode gave its row back to in this request (row F1632;
   // RemovedIdentities::NoteReinstated), now that the row's transaction has
@@ -334,7 +333,7 @@ class DirCacheFS : private Bookkeeping {
   void WarnFailedSync(absl::Time now, const absl::Status &failed);
 
   // Called by the request handler after a request that reached the backing
-  // filesystem (fuse_ops.cc): logs at INFO if the one before it was more
+  // filesystem (fuse_dispatch.cc): logs at INFO if the one before it was more
   // than kIdleThreshold before `at`, when the request first reached the
   // backing (Context::first_backing_at; "idle": see docs/design.md,
   // "Logging").
@@ -348,7 +347,7 @@ class DirCacheFS : private Bookkeeping {
 
   // The in-memory bookkeeping (lookup counts, written files, held
   // descriptors, removed records, shared backing files) as a read-only
-  // view: what fuse_ops.cc hands the runtime invariant checks' hooks
+  // view: what fuse_dispatch.cc hands the runtime invariant checks' hooks
   // (ProtocolEvents::CheckRequestEnd and the others; docs/design.md,
   // "Runtime invariant checks").
   const Bookkeeping &bookkeeping() const { return *this; }

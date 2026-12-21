@@ -5062,7 +5062,7 @@ class RequestOutcomes : public ProtocolEvents {
 // A forwarded ioctl that the backing failed is a failed request to the
 // protocol events and the request's log, though its reply is ReplyIoctl's
 // result with a buffer, not ReplyErrno: the end status and the reply's errno
-// (fuse_ops.cc's Serve; TraceRecorder's `errno`) are the backing's; a
+// (fuse_dispatch.cc's Serve; TraceRecorder's `errno`) are the backing's; a
 // success is 0 in both.
 TEST_F(DirCacheFSTest, AFailedForwardedIoctlIsAFailedRequest) {
   Start();
@@ -14463,7 +14463,7 @@ TEST_F(DirCacheFSDeathTest, ZeroLookupCountKept) {
 // A held descriptor dropped without telling the count. WrittenFiles keeps
 // the count and the entries together, so the daemon cannot make this state
 // and a request's check no longer counts the entries again; the check made
-// as DESTROY begins (fuse_ops.cc's Destroy), before Destroy empties them,
+// as DESTROY begins (FuseDispatch::Destroy), before Destroy empties them,
 // still does, and a bookkeeping that disagrees with itself fails it.
 TEST_F(DirCacheFSDeathTest, HeldDescriptorDroppedBehindTheCount) {
   Start();
