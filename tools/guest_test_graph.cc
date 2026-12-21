@@ -157,6 +157,8 @@ class GraphReader {
       rule_->timeout = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"guest_script\"")) {
       rule_->guest_script = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<string name=\"cmd\"")) {
+      rule_->cmd = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"generator_name\"")) {
       rule_->generator = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"generator_location\"")) {
@@ -234,10 +236,6 @@ std::string Sourced(std::string_view raw) {
       line.rfind('/') == std::string_view::npos ? 0 : line.rfind('/') + 1));
 }
 
-}  // namespace
-
-namespace {
-
 // The cc_binary rules that belong to the test: a test made in a list
 // comprehension has a binary whose generator is named for the binary, so the
 // binary named for the test counts too: `<label>_bin`, and for a UML target
@@ -253,7 +251,7 @@ std::vector<std::string> BinariesBeside(
   std::vector<std::string> binaries;
   for (const auto &[other, rule] : rules) {
     if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
-        (rule.generator == test.generator ||
+        ((!test.generator.empty() && rule.generator == test.generator) ||
          other == absl::StrCat(label, "_bin") || other == named) &&
         rule.location == test.location) {
       binaries.push_back(other);
@@ -355,6 +353,8 @@ std::vector<std::string> SourcedNames(const fs::path &script) {
   return names;
 }
 
+}  // namespace
+
 // The guest script a UML target runs, which uml_test_target passes as
 // `--e2e NAME`, or "".
 std::string E2eScript(const GuestRule &test) {
@@ -363,6 +363,8 @@ std::string E2eScript(const GuestRule &test) {
   if (e2e == test.args.end() || e2e + 1 == test.args.end()) return "";
   return absl::StrCat("//test/qemu:guest/", *(e2e + 1));
 }
+
+namespace {
 
 // A qemu_test's: its guest script and the files in its `data` that the script
 // sources, as far as they go.
@@ -405,16 +407,23 @@ std::vector<std::string> ScriptFiles(const std::string &label,
 // the cc_binary its macro call defines beside it, and the srcs and hdrs of the
 // libraries of the repository it links. A qemu_test's: its guest script and
 // the files in its `data` that the script sources, as far as they go.
+std::vector<std::string> GuestBinaries(
+    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+  const GuestRule &test = rules.at(label);
+  std::vector<std::string> binaries = BinariesBeside(label, test, rules);
+  if (test.kind == "_tla_trace_test") {
+    for (std::string &binary : TracedBinaries(label, test, rules)) {
+      binaries.push_back(std::move(binary));
+    }
+  }
+  return binaries;
+}
+
 std::vector<std::string> GuestOwnFiles(
     const std::string &label, const std::map<std::string, GuestRule> &rules,
     const fs::path &root, std::vector<std::string> *problems) {
   const GuestRule &test = rules.at(label);
-  std::vector<std::string> pending = BinariesBeside(label, test, rules);
-  if (test.kind == "_tla_trace_test") {
-    for (std::string &binary : TracedBinaries(label, test, rules)) {
-      pending.push_back(std::move(binary));
-    }
-  }
+  std::vector<std::string> pending = GuestBinaries(label, rules);
   std::set<std::string> seen;
   std::vector<std::string> files =
       LinkedFiles(rules, std::move(pending), &seen);

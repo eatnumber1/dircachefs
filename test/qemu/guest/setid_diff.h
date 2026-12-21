@@ -199,9 +199,6 @@ std::span<const SetidDivergence> SetidOperationDivergences();
 // The table's rows for the operations this build runs.
 const std::vector<SetidDivergence> &SetidDivergences();
 
-// Whether `name` matches `pattern` (a glob with * and ?).
-bool SetidNameMatches(std::string_view pattern, std::string_view name);
-
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SETID_DIFF_H_

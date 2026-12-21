@@ -58,6 +58,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/glob_match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -175,35 +176,6 @@ std::string SetidStateText(const SetidFileState &state) {
                          state.xattrs.empty()
                              ? std::string_view("-")
                              : absl::StrJoin(state.xattrs, ","));
-}
-
-bool SetidNameMatches(std::string_view pattern, std::string_view name) {
-  // A glob with * and ?, matched iteratively (misc-no-recursion): a literal
-  // or ? consumes one character, a * is remembered with where its match
-  // started, and on a mismatch the match of the last * is backed up by one
-  // character; the pattern must end in *s to match a consumed name.
-  size_t star = std::string_view::npos;  // the last * in the pattern
-  size_t star_name = 0;                  // where its match had started
-  size_t p = 0;
-  size_t n = 0;
-  while (n < name.size()) {
-    if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) {
-      ++p;
-      ++n;
-    } else if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      star_name = n;
-    } else if (star != std::string_view::npos) {
-      p = star + 1;
-      n = ++star_name;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.size() && pattern[p] == '*') {
-    ++p;
-  }
-  return p == pattern.size();
 }
 
 namespace {
@@ -1086,7 +1058,7 @@ Verdict Judge(std::span<const SetidDivergence> table, std::string_view name,
     return Verdict::kSame;
   }
   for (const SetidDivergence &d : table) {
-    if (SetidNameMatches(d.pattern, name)) {
+    if (GlobMatches(d.pattern, name)) {
       *row = &d;
       break;
     }
@@ -1281,14 +1253,14 @@ void RestatWarm(const SetidCaseSpec &c) {
 // Whether some case this run diverged, and its name is one the row covers.
 bool RowExercised(const SetidDivergence &d) {
   return absl::c_any_of(Records(), [&](const CaseRecord &r) {
-    return r.diverged && SetidNameMatches(d.pattern, r.name);
+    return r.diverged && GlobMatches(d.pattern, r.name);
   });
 }
 
 // Whether some row of the table covers the case named `name`.
 bool HasRow(std::string_view name) {
   return absl::c_any_of(SetidDivergences(), [&](const SetidDivergence &d) {
-    return SetidNameMatches(d.pattern, name);
+    return GlobMatches(d.pattern, name);
   });
 }
 
@@ -1362,18 +1334,8 @@ TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
   }
 }
 
-// The matcher and the verdicts, over a table of their own: they do not need
-// the mount, and the real table's rows may all be exercised or all gone.
-TEST(SetidDiffJudgeTest, NameMatchesGlobs) {
-  EXPECT_TRUE(SetidNameMatches("a*", "abc"));
-  EXPECT_TRUE(SetidNameMatches("a?c", "abc"));
-  EXPECT_TRUE(SetidNameMatches("*-cap*", "2666-root-write-cap-held"));
-  EXPECT_TRUE(SetidNameMatches("abc", "abc"));
-  EXPECT_FALSE(SetidNameMatches("a?c", "ac"));
-  EXPECT_FALSE(SetidNameMatches("abc", "abcd"));
-  EXPECT_FALSE(SetidNameMatches("*-cap", "x-cap-held"));
-}
-
+// The verdicts, over a table of their own: they do not need the mount, and
+// the real table's rows may all be exercised or all gone.
 TEST(SetidDiffJudgeTest, VerdictsOfAFakeTable) {
   std::vector<SetidDivergence> table = {{.pattern = "6*-x-write",
                                          .native = "ok 0:0 2666 -",

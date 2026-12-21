@@ -13,11 +13,15 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/testonly/glob_match.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
 
@@ -174,18 +178,259 @@ std::optional<Row> ParseRow(int line, std::string_view text,
   return row;
 }
 
-// The cases of the sources of a test rule.
-std::set<std::string> CasesOf(
-    const GuestRule &rule,
+}  // namespace
+
+GtestSource TestSource(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text) {
-  std::set<std::string> cases;
-  for (const std::string &src : rule.srcs) {
+  std::vector<std::string> sources = rules.at(label).srcs;
+  for (const std::string &binary : GuestBinaries(label, rules)) {
+    sources.insert(sources.end(), rules.at(binary).srcs.begin(),
+                   rules.at(binary).srcs.end());
+  }
+  GtestSource all;
+  for (const std::string &src : sources) {
     if (!absl::EndsWith(src, ".cc")) continue;
     std::optional<std::string> text = source_text(src);
-    if (text.has_value()) cases.merge(GtestCases(*text));
+    if (!text.has_value()) continue;
+    GtestSource one = ScanGtest(*text);
+    all.cases.merge(one.cases);
+    all.param_cases.merge(one.param_cases);
+    for (auto &[suite, prefixes] : one.prefixes) {
+      all.prefixes[suite].merge(prefixes);
+    }
   }
-  return cases;
+  return all;
+}
+
+std::set<std::string> TestCases(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    absl::FunctionRef<std::optional<std::string>(const std::string &)>
+        source_text) {
+  return TestSource(label, rules, source_text).cases;
+}
+
+namespace {
+
+// Whether `name` matches one of the `:`-separated glob patterns.
+bool AnyGlobMatches(std::string_view patterns, std::string_view name) {
+  std::vector<std::string_view> parts = absl::StrSplit(patterns, ':');
+  return absl::c_any_of(parts, [name](std::string_view pattern) {
+    return GlobMatches(pattern, name);
+  });
+}
+
+// The last --gtest_filter among the words of `args` (gtest takes the last
+// flag), if there is one.
+std::optional<std::string> LastFilterOf(std::string_view args) {
+  constexpr std::string_view kFlag = "--gtest_filter=";
+  std::optional<std::string> filter;
+  for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
+    if (absl::ConsumePrefix(&word, kFlag)) filter = std::string(word);
+  }
+  return filter;
+}
+
+// The arguments the guest of a unit test passes its binary: the first quoted
+// word after `--unit $@` in the command of its initramfs genrule
+// (test/qemu/qemu_cc_test.bzl, mkinitramfs.sh), or an error if the command
+// has no such word.
+absl::StatusOr<std::string> InitramfsArgsOf(const GuestRule &initramfs) {
+  std::string_view command = initramfs.cmd;
+  size_t unit = command.find("--unit $@");
+  size_t open =
+      unit == std::string_view::npos ? unit : command.find('\'', unit);
+  size_t close =
+      open == std::string_view::npos ? open : command.find('\'', open + 1);
+  if (close == std::string_view::npos) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the command of ", initramfs.name,
+                     " has no quoted arguments after `--unit $@`"));
+  }
+  return std::string(command.substr(open + 1, close - open - 1));
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> GtestArgsOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+  const GuestRule &test = rules.at(label);
+  if (test.kind == "cc_test" && !IsUmlGuestTest(test)) {
+    return absl::StrJoin(test.args, " ");
+  }
+  // A test the macros make passes its args to the guest in the command of its
+  // initramfs, which a UML target shares with its base.
+  const GuestRule *initramfs = GuestInitramfsOf(label, rules);
+  std::string_view stem = label;
+  if (initramfs == nullptr && absl::ConsumeSuffix(&stem, "_uml")) {
+    auto base = rules.find(absl::StrCat(stem, "_initramfs"));
+    if (base != rules.end()) initramfs = &base->second;
+  }
+  if (initramfs == nullptr) {
+    return absl::NotFoundError(
+        absl::StrCat("no initramfs genrule of ", label, " in the graph"));
+  }
+  return InitramfsArgsOf(*initramfs);
+}
+
+absl::StatusOr<std::optional<std::string>> GtestFilterOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+  absl::StatusOr<std::string> args = GtestArgsOf(label, rules);
+  if (!args.ok()) return args.status();
+  return LastFilterOf(*args);
+}
+
+bool GtestFilterRuns(std::string_view filter, std::string_view name) {
+  // gtest: patterns are `:`-separated; the first `-` ends the positive ones
+  // (an empty positive part is `*` only when there is a negative part, and
+  // with none an empty filter runs nothing).
+  std::vector<std::string_view> parts = absl::StrSplit(filter, '-');
+  std::string positive(
+      parts.front().empty() && parts.size() > 1 ? "*" : parts.front());
+  if (!AnyGlobMatches(positive, name)) return false;
+  if (parts.size() == 1) return true;
+  parts.erase(parts.begin());
+  return !AnyGlobMatches(absl::StrJoin(parts, "-"), name);
+}
+
+namespace {
+
+// Whether gtest skips the case as disabled (kDisableTestFilter, applied to
+// the suite and the test name).
+bool IsDisabledCase(std::string_view test_case) {
+  std::vector<std::string_view> names = absl::StrSplit(test_case, '.');
+  return absl::c_any_of(names, [](std::string_view name) {
+    return absl::StartsWith(name, "DISABLED_");
+  });
+}
+
+// The names gtest gives the case: itself, or for a TEST_P case an instance
+// `Prefix/Suite.Case/0` for each prefix of its suite (the filters that tell
+// instances apart are refused first: FilterNamesInstances). Empty if a TEST_P
+// case has no instantiation in the sources.
+std::vector<std::string> InstanceNames(const GtestSource &source,
+                                       const std::string &test_case) {
+  if (!source.param_cases.contains(test_case)) return {test_case};
+  std::vector<std::string> names;
+  auto prefixes =
+      source.prefixes.find(test_case.substr(0, test_case.find('.')));
+  if (prefixes == source.prefixes.end()) return names;
+  for (const std::string &prefix : prefixes->second) {
+    names.push_back(absl::StrCat(prefix, "/", test_case, "/0"));
+  }
+  return names;
+}
+
+// Whether a pattern of the filter picks an instance of the case: its last
+// `/` part has a digit or `?` (not just `*`) and what is before it matches the
+// case under one of its prefixes. How many instances a suite has is not in
+// the sources, so such a filter cannot be judged.
+bool FilterNamesInstances(std::string_view filter, const GtestSource &source,
+                          const std::string &test_case) {
+  if (!source.param_cases.contains(test_case)) return false;
+  auto prefixes =
+      source.prefixes.find(test_case.substr(0, test_case.find('.')));
+  if (prefixes == source.prefixes.end()) return false;
+  std::vector<std::string_view> patterns =
+      absl::StrSplit(filter, absl::ByAnyChar(":-"));
+  return absl::c_any_of(patterns, [&](std::string_view pattern) {
+    size_t slash = pattern.rfind('/');
+    if (slash == std::string_view::npos) return false;
+    std::string_view index = pattern.substr(slash + 1);
+    if (index.find_first_of("0123456789?") == std::string_view::npos) {
+      return false;
+    }
+    return absl::c_any_of(prefixes->second, [&](const std::string &prefix) {
+      return GlobMatches(pattern.substr(0, slash),
+                         absl::StrCat(prefix, "/", test_case));
+    });
+  });
+}
+
+// The case is the target's, but its --gtest_filter may leave it out, and
+// gtest skips a disabled one: it would then never run there, and the row
+// would prove nothing.
+void JudgeFilter(const Row &row, const Test &test, const GtestSource &source,
+                 const std::map<std::string, GuestRule> &rules,
+                 std::vector<Refusal> *problems) {
+  absl::StatusOr<std::string> args = GtestArgsOf(test.label, rules);
+  if (!args.ok()) {
+    Refuse(problems,
+           At(row.line,
+              Phrase("names the case ", test.test_case, " of ", test.label,
+                     ", whose --gtest_filter cannot be read: ",
+                     args.status().ToString(
+                         absl::StatusToStringMode::kWithNoExtraData))),
+           Phrase("name a test whose filter the check reads (the args of a "
+                  "cc_test, or the guest args in its initramfs command), or "
+                  "teach tools/known_bug_tests.cc this shape"));
+    return;
+  }
+  std::vector<std::string_view> words = absl::StrSplit(*args, ' ');
+  if (IsDisabledCase(test.test_case) &&
+      !absl::c_linear_search(words, "--gtest_also_run_disabled_tests")) {
+    Refuse(problems,
+           At(row.line,
+              Phrase("names the case ", test.test_case, " of ", test.label,
+                     ", which gtest skips as disabled (a suite or "
+                     "case named DISABLED_...)")),
+           Phrase("rename the case without DISABLED_, or name a target that "
+                  "passes --gtest_also_run_disabled_tests"));
+    return;
+  }
+  std::optional<std::string> filter = LastFilterOf(*args);
+  if (!filter.has_value()) return;
+  if (FilterNamesInstances(*filter, source, test.test_case)) {
+    Refuse(problems,
+           At(row.line, Phrase("names the case ", test.test_case, " of ",
+                               test.label, ", whose --gtest_filter=", *filter,
+                               " names instances of it, and the check does "
+                               "not know how many a suite has")),
+           Phrase("name a target whose filter does not name instances (a * "
+                  "in their place runs them all)"));
+    return;
+  }
+  std::vector<std::string> names = InstanceNames(source, test.test_case);
+  if (names.empty()) {
+    Refuse(problems,
+           At(row.line,
+              Phrase("names the case ", test.test_case, " of ", test.label,
+                     ", a parameterized case whose suite has no "
+                     "INSTANTIATE_TEST_SUITE_P in its sources")),
+           Phrase("name a case whose suite is instantiated there, so the "
+                  "check can judge the instances against the filter"));
+    return;
+  }
+  if (absl::c_any_of(names, [&filter](const std::string &name) {
+        return GtestFilterRuns(*filter, name);
+      })) {
+    return;
+  }
+  Refuse(problems,
+         At(row.line, Phrase("names the case ", test.test_case, " of ",
+                             test.label, ", which the test's --gtest_filter=",
+                             *filter, " excludes, so it never runs there")),
+         Phrase("name the target whose filter runs the case (its siblings in "
+                "BUILD.bazel run the others), or change the filter"));
+}
+
+// Whether the test is positively a shell guest: a test of a guest script, not
+// a gtest binary. A UML guest of an --e2e script, a trace test of a guest
+// script (not `unit`), a qemu_test that is not a --unit guest, and a host
+// shell test.
+bool IsShellGuest(const std::string &label,
+                  const std::map<std::string, GuestRule> &rules) {
+  const GuestRule &test = rules.at(label);
+  if (test.kind == "_tla_trace_test") return !test.unit;
+  if (IsUmlGuestTest(test)) return !E2eScript(test).empty();
+  // A host shell test has no gtest cases by its kind; a qemu_test guest is a
+  // shell guest unless it runs a unit binary.
+  // A test that runs a binary is no shell test, whatever its kind.
+  if (!GuestBinaries(label, rules).empty()) return false;
+  if (test.kind == "sh_test") return true;
+  if (test.kind != "_host_sh_test") return false;
+  return !IsGuestTest(test) || !absl::c_linear_search(test.args, "--unit");
 }
 
 void JudgeTest(
@@ -212,7 +457,30 @@ void JudgeTest(
                   "manual)"));
     return;
   }
-  std::set<std::string> cases = CasesOf(found->second, source_text);
+  GtestSource source = TestSource(test.label, rules, source_text);
+  const std::set<std::string> &cases = source.cases;
+  // A bare target is accepted only when it is positively a shell guest.
+  bool shell = IsShellGuest(test.label, rules);
+  if (cases.empty() && !(shell && test.test_case.empty())) {
+    if (shell) {
+      Refuse(problems,
+             At(row.line,
+                Phrase("names the case ", test.test_case, " of ", test.label,
+                       ", which is not a TEST, TEST_F or TEST_P of "
+                       "its sources")),
+             Phrase("spell the case as Suite.Case, as the source defines it, "
+                    "or name the target alone if it is a guest test"));
+      return;
+    }
+    Refuse(problems,
+           At(row.line, Phrase("names ", test.label,
+                               ", whose sources yield no gtest cases and "
+                               "which is not a shell guest test")),
+           Phrase("name a test target that defines TEST, TEST_F or TEST_P "
+                  "cases, or a guest shell test alone; a test whose binary "
+                  "the graph cannot find is refused"));
+    return;
+  }
   if (test.test_case.empty()) {
     if (!cases.empty()) {
       Refuse(problems,
@@ -226,16 +494,16 @@ void JudgeTest(
     }
     return;
   }
-  if (cases.contains(test.test_case)) return;
+  if (cases.contains(test.test_case)) {
+    JudgeFilter(row, test, source, rules, problems);
+    return;
+  }
   Refuse(
       problems,
       At(row.line, Phrase("names the case ", test.test_case, " of ", test.label,
                           ", which is not a TEST, TEST_F or TEST_P of its "
                           "sources")),
-      Phrase("spell the case as Suite.Case, as the source defines it",
-             cases.empty() ? ", or name the target alone if it is a "
-                             "guest test"
-                           : ""));
+      Phrase("spell the case as Suite.Case, as the source defines it"));
 }
 
 void JudgeLimitation(
@@ -459,11 +727,29 @@ std::string EnabledText(std::string_view source) {
   return out;
 }
 
-// Whether `rest` starts with TEST(, TEST_F( or TEST_P(, which it consumes.
-bool ConsumeTestMacro(std::string_view *rest) {
+// Whether `rest` starts with TEST(, TEST_F( or TEST_P(, which it consumes;
+// `param` says it was TEST_P.
+bool ConsumeTestMacro(std::string_view *rest, bool *param) {
   if (!absl::ConsumePrefix(rest, "TEST")) return false;
-  if (!absl::ConsumePrefix(rest, "_F")) absl::ConsumePrefix(rest, "_P");
+  *param = absl::ConsumePrefix(rest, "_P");
+  if (!*param) absl::ConsumePrefix(rest, "_F");
   return absl::ConsumePrefix(rest, "(");
+}
+
+// Whether `rest` starts with INSTANTIATE_TEST_SUITE_P( or the older
+// INSTANTIATE_TEST_CASE_P(, which it consumes.
+bool ConsumeInstantiate(std::string_view *rest) {
+  return absl::ConsumePrefix(rest, "INSTANTIATE_TEST_SUITE_P(") ||
+         absl::ConsumePrefix(rest, "INSTANTIATE_TEST_CASE_P(");
+}
+
+// The prefix and the suite of an INSTANTIATE_TEST_SUITE_P, from the text after
+// its `(`; both empty if it is not of the form `Prefix, Suite`.
+std::pair<std::string, std::string> InstantiationOf(std::string_view rest) {
+  std::string prefix(ConsumeWord(&rest));
+  rest = absl::StripLeadingAsciiWhitespace(rest);
+  if (prefix.empty() || !absl::ConsumePrefix(&rest, ",")) return {};
+  return {prefix, std::string(ConsumeWord(&rest))};
 }
 
 // The lines of formal/known_bug_model_only.txt (`BUG | WHY`) judged as rows:
@@ -608,10 +894,10 @@ std::vector<Refusal> UnlistedKnownBugProblems(
   return problems;
 }
 
-std::set<std::string> GtestCases(std::string_view source) {
+GtestSource ScanGtest(std::string_view source) {
   std::string enabled_text = EnabledText(source);
   source = enabled_text;
-  std::set<std::string> cases;
+  GtestSource scan;
   size_t at = 0;
   while (at < source.size()) {
     // A macro may break its line after the comma: `rest` is the rest of the
@@ -619,11 +905,22 @@ std::set<std::string> GtestCases(std::string_view source) {
     std::string_view rest =
         absl::StripLeadingAsciiWhitespace(source.substr(at));
     at = source.find('\n', at) + 1;  // the text ends with a line break
-    if (!ConsumeTestMacro(&rest)) continue;
-    std::string found = CaseAfterMacro(rest);
-    if (!found.empty()) cases.insert(found);
+    bool param = false;
+    if (ConsumeInstantiate(&rest)) {
+      auto [prefix, suite] = InstantiationOf(rest);
+      if (!suite.empty()) scan.prefixes[suite].insert(prefix);
+    } else if (ConsumeTestMacro(&rest, &param)) {
+      std::string found = CaseAfterMacro(rest);
+      if (found.empty()) continue;
+      scan.cases.insert(found);
+      if (param) scan.param_cases.insert(found);
+    }
   }
-  return cases;
+  return scan;
+}
+
+std::set<std::string> GtestCases(std::string_view source) {
+  return ScanGtest(source).cases;
 }
 
 std::vector<Refusal> KnownBugTestsProblems(

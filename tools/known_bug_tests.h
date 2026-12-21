@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "absl/status/statusor.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
 
@@ -76,6 +77,52 @@ std::vector<Refusal> KnownBugTestsProblems(
 // bugs of //formal:tlc_runs: the table would never ask for its row.
 std::vector<Refusal> UnlistedKnownBugProblems(
     const std::set<std::string> &declared, const std::set<std::string> &listed);
+
+// What the text of a source file defines of gtest: its cases (`Suite.Case`),
+// which of them are TEST_P, and the prefixes of each suite's
+// INSTANTIATE_TEST_SUITE_P (gtest names an instance `Prefix/Suite.Case/N`).
+struct GtestSource {
+  std::set<std::string> cases;
+  std::set<std::string> param_cases;
+  std::map<std::string, std::set<std::string>> prefixes;  // by suite
+};
+GtestSource ScanGtest(std::string_view source);
+
+// The arguments the test `label` runs its gtest binary with: its args (a
+// cc_test) or the guest args of the command of its initramfs genrule (the
+// macros pass the test's args there; a UML target uses its base's). An error
+// if the guest args cannot be found: the check does not guess.
+absl::StatusOr<std::string> GtestArgsOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules);
+
+// The --gtest_filter of the test `label` (the last one, as gtest takes it),
+// if it has one: in its args (a cc_test) or in the guest args of the command
+// of its initramfs genrule (the macros pass the test's args there; a UML
+// target uses its base's). An error if the guest args cannot be found: the
+// check does not guess a filter it cannot read.
+absl::StatusOr<std::optional<std::string>> GtestFilterOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules);
+
+// Whether a test of this name (`Suite.Case`) runs under the filter, by
+// gtest's rules (googletest's UnitTestFilter): `:`-separated patterns with
+// `*` and `?`, positive ones before the first `-` and negative ones after it;
+// an empty positive part is `*` if there is a negative part, and an empty
+// filter with no `-` runs nothing.
+bool GtestFilterRuns(std::string_view filter, std::string_view name);
+
+// The gtest source of the test `label`: that of the sources of the test's own
+// rule and of the binaries it runs (a qemu_cc_test is a runner whose binary
+// has the sources; GuestBinaries).
+GtestSource TestSource(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    absl::FunctionRef<std::optional<std::string>(const std::string &)>
+        source_text);
+
+// The cases of TestSource.
+std::set<std::string> TestCases(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    absl::FunctionRef<std::optional<std::string>(const std::string &)>
+        source_text);
 
 // The gtest cases (`Suite.Case`) that the text of a source file defines with
 // TEST, TEST_F or TEST_P.

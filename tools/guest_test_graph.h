@@ -52,6 +52,7 @@ struct GuestRule {
   std::string modules;       // the `modules` label attribute, if any
   std::string initramfs;     // a _tla_trace_test's initramfs label
   std::string guest_script;  // a _tla_trace_test's guest_script, if any
+  std::string cmd;           // a genrule's command
   bool unit = false;         // a _tla_trace_test's `unit = True`
   std::vector<std::string> outs;
   std::vector<std::string> tags;
@@ -66,6 +67,16 @@ std::map<std::string, GuestRule> ReadGuestGraph(const std::string &xml);
 // The file a label names, under the repository root.
 std::filesystem::path GuestPathOf(const std::string &label,
                                   const std::filesystem::path &root);
+
+// The cc_binary rules a test runs: those beside it (BinariesBeside) and, for
+// a _tla_trace_test, those its own initramfs packs. The one resolution of a
+// test's binary, for the checks that read its sources.
+std::vector<std::string> GuestBinaries(
+    const std::string &label, const std::map<std::string, GuestRule> &rules);
+
+// The guest script a UML target runs, which uml_test_target passes as
+// `--e2e NAME`, or "".
+std::string E2eScript(const GuestRule &test);
 
 // The labels of the sources of one guest test: a qemu_cc_test's binary and
 // the repository libraries it links, a qemu_test's guest script (a UML

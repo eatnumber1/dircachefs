@@ -4088,6 +4088,7 @@ _SETID_DIFF_OPS = [
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:capabilities",
+        "//dcfs/testonly:glob_match",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:fixed_array",

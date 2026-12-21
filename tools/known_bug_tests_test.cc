@@ -16,9 +16,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -32,62 +34,251 @@
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
 // A test rule of the graph with its sources, as a genquery prints it.
 std::string TestRule(std::string_view kind, std::string_view name,
-                     std::string_view source = "", bool manual = false) {
-  std::string srcs = manual ? "<list name=\"tags\">\n<string "
-                              "value=\"manual\"/>\n</list>\n"
-                            : "";
+                     std::string_view source = "", bool manual = false,
+                     std::string_view generator = "",
+                     std::string_view extra = "") {
+  std::string srcs = generator.empty() ? ""
+                                       : absl::StrCat(
+                                             "<string name=\"generator_name\" "
+                                             "value=\"",
+                                             generator, "\"/>\n");
+  srcs += manual ? "<list name=\"tags\">\n<string "
+                   "value=\"manual\"/>\n</list>\n"
+                 : "";
   if (!source.empty()) {
     srcs += absl::StrCat("<list name=\"srcs\">\n<label value=\"", source,
                          "\"/>\n</list>\n");
   }
   return absl::StrCat("<rule class=\"", kind, "\" name=\"", name, "\">\n", srcs,
-                      "</rule>\n");
+                      extra, "</rule>\n");
 }
+
+constexpr std::string_view kParamSource = R"(
+TEST_P(SlopeClassTest, IsBounded) {}
+TEST_P(Other, Case) {}
+TEST_P(Orphan, Case) {}
+TEST(Plain, Case) {}
+INSTANTIATE_TEST_SUITE_P(Classes, SlopeClassTest, Values(1, 2));
+INSTANTIATE_TEST_SUITE_P(
+    Wide, SlopeClassTest, Values(3));
+INSTANTIATE_TEST_CASE_P(Legacy, Other, Values(1));
+INSTANTIATE_TEST_SUITE_P(, Nameless, Values(1));
+INSTANTIATE_TEST_SUITE_P(NoComma Nope);
+INSTANTIATE_TEST_SUITE_P(Pfx, , Values(1));
+)";
 
 constexpr std::string_view kUnitSource =
     "TEST_F(DirCacheFSTest, ARelinkKeepsTheRow) {}\n"
     "TEST(DeadConnectionTest, NothingIsClosed) {}\n";
 
+// The genrule that makes a test's initramfs, with the guest args of the test
+// in its command, as mkinitramfs.sh --unit gets them (the quoted word after
+// the disk), whatever `args` says.
+std::string Initramfs(std::string_view test, std::string_view args) {
+  return absl::StrCat(R"(<rule class="genrule" name=")", test,
+                      R"(_initramfs">
+<string name="cmd" value="mk --unit $@ busybox init lib bin vdb:ext4 ')",
+                      args, R"(' ../../bin/y"/>
+</rule>
+)");
+}
+
+// The same, with a filter after the usual first word.
+std::string FilteredInitramfs(std::string_view test, std::string_view filter) {
+  return Initramfs(test, filter.empty() ? "--dcfs_wrappers=suite"
+                                        : absl::StrCat("--dcfs_wrappers=suite "
+                                                       "--gtest_filter=",
+                                                       filter));
+}
+
+// The args of a UML guest, as uml_test_target makes them.
+std::string UmlArgs(std::string_view label, bool e2e) {
+  return absl::StrCat(
+      "<list name=\"args\">\n<string value=\"--label\"/>\n"
+      "<string value=\"",
+      label,
+      "\"/>\n<string value=\"--needs\"/>\n<string "
+      "value=\"--provides\"/>\n",
+      e2e ? "<string value=\"--e2e\"/>\n<string "
+            "value=\"s.sh\"/>\n"
+          : "",
+      "</list>\n");
+}
+
+// The genrule that makes the initramfs of a trace test: it packs the binary.
+std::string TraceImage(std::string_view name, std::string_view out,
+                       std::string_view binary, std::string_view args) {
+  return absl::StrCat(R"(<rule class="genrule" name=")", name,
+                      R"(">
+<list name="outs">
+<output value=")",
+                      out, R"("/>
+</list>
+<list name="srcs">
+<label value=")",
+                      binary, R"("/>
+</list>
+<string name="cmd" value="mk --unit $@ busybox init lib bin vdb:ext4 ')",
+                      args,
+                      R"(' ../../bin/y"/>
+</rule>
+)");
+}
+
 // The graph the cases share: a unit test with sources, a guest test with
 // none, a library (no test) and a model test.
 std::map<std::string, dcfs::GuestRule> Graph() {
-  return dcfs::ReadGuestGraph(
-      absl::StrCat(TestRule("cc_test", "//t:unit_test", "//t:unit_test.cc"),
-                   TestRule("_host_sh_test", "//t:guest_test"),
-                   TestRule("cc_library", "//t:lib", "//t:lib.cc"),
-                   TestRule("cc_test", "//t:nosrc_test", "//t:missing.cc"),
-                   TestRule("cc_test", "//t:hdr_test", "//t:unit_test.h"),
-                   TestRule("cc_test", "//t:manual_test", "//t:unit_test.cc",
-                            /*manual=*/true),
-                   TestRule("py_test", "//t:other_test", "//t:other.py")));
+  return dcfs::ReadGuestGraph(absl::StrCat(
+      TestRule("cc_test", "//t:unit_test", "//t:unit_test.cc"),
+      TestRule("_host_sh_test", "//t:guest_test",
+               "//test/qemu:scripts/run-qemu.sh", false, "",
+               "<list name=\"args\">\n<string "
+               "value=\"--modules\"/>\n</list>\n"),
+      TestRule("cc_library", "//t:lib", "//t:lib.cc"),
+      TestRule("cc_test", "//t:nosrc_test", "//t:missing.cc"),
+      TestRule("cc_test", "//t:hdr_test", "//t:unit_test.h"),
+      TestRule("cc_test", "//t:nocases_test", "//t:nocases.cc"),
+      TestRule("_host_sh_test", "//t:macro_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:macro_test_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:macro_test", ""),
+      TestRule("cc_test", "//t:uml_case_uml", "", false, "",
+               UmlArgs("//t:uml_case_uml", false)),
+      TestRule("cc_binary", "//t:uml_case_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:uml_case", "-DeadConnectionTest.*"),
+      TestRule("cc_test", "//t:uml_noimg_uml", "", false, "",
+               UmlArgs("//t:uml_noimg_uml", false)),
+      TestRule("cc_binary", "//t:uml_noimg_bin", "//t:macro.cc"),
+      TestRule("_host_sh_test", "//t:unit_lost_test",
+               "//test/qemu:scripts/run-qemu.sh", false, "",
+               "<list name=\"args\">\n<string value=\"--modules\"/>\n"
+               "<string value=\"--unit\"/>\n</list>\n"),
+      TestRule("_host_sh_test", "//t:script_test", "//t:runner.sh"),
+      TestRule("sh_test", "//t:plain_sh_test", "//t:plain.sh"),
+      TestRule("_host_sh_test", "//t:param_neg_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_neg_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_neg_test",
+                        "-Classes/SlopeClassTest.*:Wide/SlopeClassTest.*"),
+      TestRule("_host_sh_test", "//t:param_pos_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_pos_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_pos_test", "SlopeTest.*"),
+      TestRule("_host_sh_test", "//t:param_other_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_other_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_other_test", "-Legacy/Other.Case/3"),
+      TestRule("_host_sh_test", "//t:param_wild_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_wild_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_wild_test", "Wide/SlopeClassTest.*/*"),
+      TestRule("_host_sh_test", "//t:param_mark_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_mark_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_mark_test",
+                        "Wide/SlopeClassTest.IsBounded/?"),
+      TestRule("_host_sh_test", "//t:param_one_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:param_one_test_bin", "//t:param.cc"),
+      FilteredInitramfs("//t:param_one_test", "Wide/SlopeClassTest.*/3"),
+      TestRule("_host_sh_test", "//t:disabled_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:disabled_test_bin", "//t:disabled.cc"),
+      FilteredInitramfs("//t:disabled_test", "*"),
+      TestRule("_host_sh_test", "//t:disabled_run_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:disabled_run_test_bin", "//t:disabled.cc"),
+      FilteredInitramfs("//t:disabled_run_test",
+                        "* --gtest_also_run_disabled_tests"),
+      TestRule("cc_test", "//t:uml_e2e_uml", "", false, "",
+               UmlArgs("//t:uml_e2e_uml", true)),
+      TestRule("cc_test", "//t:uml_lost_uml", "", false, "",
+               UmlArgs("//t:uml_lost_uml", false)),
+      TestRule("_tla_trace_test", "//t:trace_unit_test", "", false, "",
+               "<boolean name=\"unit\" value=\"true\"/>\n<label "
+               "name=\"initramfs\" value=\"//t:trace.cpio\"/>\n"),
+      TraceImage("//t:trace_img", "//t:trace.cpio", "//t:trace_bin",
+                 "--dcfs_wrappers=scenario "
+                 "--gtest_filter=DeadConnectionTest.NothingIsClosed"),
+      TestRule("cc_binary", "//t:trace_bin", "//t:macro.cc"),
+      TestRule("_tla_trace_test", "//t:trace_lost_test", "", false, "",
+               "<boolean name=\"unit\" value=\"true\"/>\n<label "
+               "name=\"initramfs\" value=\"//t:nowhere.cpio\"/>\n"),
+      TestRule("_tla_trace_test", "//t:trace_script_test", "", false, "",
+               "<label name=\"initramfs\" value=\"//t:script.cpio\"/>\n"),
+      TestRule("_host_sh_test", "//t:badcmd_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:badcmd_test_bin", "//t:macro.cc"),
+      "<rule class=\"genrule\" name=\"//t:badcmd_test_initramfs\">\n"
+      "<string name=\"cmd\" value=\"mk nothing quoted\"/>\n</rule>\n",
+      TestRule("_host_sh_test", "//t:last_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:last_test_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:last_test", "-Other.* --gtest_filter=Dead*"),
+      TestRule("_host_sh_test", "//t:blank_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:blank_test_bin", "//t:macro.cc"),
+      Initramfs("//t:blank_test", "--dcfs_wrappers=suite --gtest_filter="),
+      TestRule("_host_sh_test", "//t:neg_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:neg_test_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:neg_test",
+                        "-DirCacheFSTest.ARelinkKeepsTheRow:Other.*"),
+      TestRule("_host_sh_test", "//t:pos_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:pos_test_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:pos_test", "DeadConnectionTest.*-X.Y"),
+      TestRule("_host_sh_test", "//t:open_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:open_test_bin", "//t:macro.cc"),
+      FilteredInitramfs("//t:open_test", ""),
+      TestRule("cc_test", "//t:arg_test", "//t:unit_test.cc", false, "",
+               "<list name=\"args\">\n<string "
+               "value=\"--gtest_filter=-DeadConnectionTest.*\"/>"
+               "\n</list>\n"),
+      TestRule("_host_sh_test", "//t:empty_test", "//t:runner.sh"),
+      TestRule("cc_binary", "//t:empty_test_bin", "//t:nocases.cc"),
+      TestRule("_host_sh_test", "//t:made_test", "//t:runner.sh", false,
+               "make"),
+      TestRule("cc_binary", "//t:made_binary", "//t:macro.cc", false, "make"),
+      FilteredInitramfs("//t:made_test", ""),
+      TestRule("cc_test", "//t:manual_test", "//t:unit_test.cc",
+               /*manual=*/true),
+      TestRule("py_test", "//t:other_test", "//t:other.py")));
+}
+
+std::optional<std::string> Some(std::string_view text) {
+  return std::string(text);
+}
+
+// The text of a file of the fixture by its key, or none.
+std::optional<std::string> Find(const std::map<std::string, std::string> &files,
+                                const std::string &key) {
+  auto found = files.find(key);
+  return found == files.end() ? std::nullopt
+                              : std::optional<std::string>(found->second);
 }
 
 std::vector<std::string> Judge(std::string_view table,
                                const std::set<std::string> &bugs,
                                std::string_view model_only = "") {
   std::map<std::string, dcfs::GuestRule> rules = Graph();
+  std::map<std::string, std::string> sources = {
+      {"//t:unit_test.cc", std::string(kUnitSource)},
+      {"//t:lib.cc", std::string(kUnitSource)},
+      {"//t:unit_test.h", std::string(kUnitSource)},
+      {"//t:macro.cc", std::string(kUnitSource)},
+      {"//t:runner.sh", std::string(kUnitSource)},
+      {"//t:nocases.cc", "int main() {}\n"},
+      {"//t:param.cc", std::string(kParamSource)},
+      {"//t:plain.sh", "true\n"},
+      {"//t:disabled.cc",
+       "TEST(Off, DISABLED_Case) {}\nTEST(DISABLED_Suite, Case) {}\n"
+       "TEST(Plain, Case) {}\n"}};
+  std::map<std::string, std::string> row_files = {
+      {"F1", "F1\td\to\tw\tt\topen\n"},
+      {"F2", "F2\td\to\tw\tt\tclosed\n"},
+      {"F4", "F4\td\to\tw\tt\t\n"},
+      {"F5", "F5\td\to\tw\tt\tpending triage\n"}};
   return dcfs::TextsOfRealRules(dcfs::KnownBugTestsProblems(
       table, model_only, bugs, rules,
-      [](const std::string &label) -> std::optional<std::string> {
-        if (label == "//t:unit_test.cc") return std::string(kUnitSource);
-        if (label == "//t:lib.cc") return std::string(kUnitSource);
-        if (label == "//t:unit_test.h") return std::string(kUnitSource);
-        return std::nullopt;
-      },
-      [](const std::string &row) -> std::optional<std::string> {
-        if (row == "F1") return "F1\td\to\tw\tt\topen\n";
-        if (row == "F2") return "F2\td\to\tw\tt\tclosed\n";
-        if (row == "F4") return "F4\td\to\tw\tt\t\n";
-        if (row == "F5") return "F5\td\to\tw\tt\tpending triage\n";
-        return std::nullopt;
-      }));
+      [&sources](const std::string &label) { return Find(sources, label); },
+      [&row_files](const std::string &row) { return Find(row_files, row); }));
 }
 
 // The text a refusal of formal/known_bug_tests.txt ends with.
@@ -115,16 +306,19 @@ TEST(KnownBugTestsTest, TheCasesOfASourceAreItsTestMacros) {
 }
 
 TEST(KnownBugTestsTest, EveryKindOfRowPasses) {
-  EXPECT_THAT(Judge("# header\n\n"
-                    "a | //t:unit_test DirCacheFSTest.ARelinkKeepsTheRow\n"
-                    "b | //t:unit_test DeadConnectionTest.NothingIsClosed | "
-                    "//t:guest_test\n"
-                    "d | limitation: F1\n"
-                    "unmapped: e\n"
-                    "f | //t:other_test\n",
-                    {"a", "b", "c", "d", "e", "f"},
-                    "# header\nc | abstracts the kernel\n"),
-              IsEmpty());
+  EXPECT_THAT(
+      Judge("# header\n\n"
+            "a | //t:unit_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "b | //t:unit_test DeadConnectionTest.NothingIsClosed | "
+            "//t:guest_test\n"
+            "d | limitation: F1\n"
+            "unmapped: e\n"
+            "f | //t:uml_e2e_uml\n"
+            "g | //t:trace_script_test\n"
+            "h | //t:trace_unit_test DeadConnectionTest.NothingIsClosed\n",
+            {"a", "b", "c", "d", "e", "f", "g", "h"},
+            "# header\nc | abstracts the kernel\n"),
+      IsEmpty());
 }
 
 TEST(KnownBugTestsTest, ACaseOfASourceThatIsNotThereIsRefused) {
@@ -194,8 +388,10 @@ TEST(KnownBugTestsTest, TheModelOnlyListIsJudgedLikeTheTable) {
 
 TEST(KnownBugTestsTest, ATargetWithCasesIsNamedWithACase) {
   EXPECT_THAT(
-      Judge("a | //t:unit_test\nb | //t:hdr_test\nc | //t:hdr_test X.Y\n",
-            {"a", "b", "c"}),
+      Judge("a | //t:unit_test\nb | //t:macro_test\n"
+            "c | //t:macro_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "d | //t:macro_test X.Y\n",
+            {"a", "b", "c", "d"}),
       ElementsAre(
           absl::StrCat("formal/known_bug_tests.txt line 1 names //t:unit_test "
                        "with no case, but it has 2 gtest cases, so naming it "
@@ -204,12 +400,292 @@ TEST(KnownBugTestsTest, ATargetWithCasesIsNamedWithACase) {
                        "target with no gtest cases (a guest shell test) is "
                        "named alone",
                        kSee),
-          absl::StrCat("formal/known_bug_tests.txt line 3 names the case X.Y "
-                       "of //t:hdr_test, which is not a TEST, TEST_F or "
+          absl::StrCat("formal/known_bug_tests.txt line 2 names "
+                       "//t:macro_test with no case, but it has 2 gtest "
+                       "cases, so naming it alone claims that any of them "
+                       "fails; fix: name the case that fails, "
+                       "`//t:macro_test Suite.Case`; a target with no gtest "
+                       "cases (a guest shell test) is named alone",
+                       kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 4 names the case X.Y "
+                       "of //t:macro_test, which is not a TEST, TEST_F or "
                        "TEST_P of its sources; fix: spell the case as "
-                       "Suite.Case, as the source defines it, or name the "
-                       "target alone if it is a guest test",
+                       "Suite.Case, as the source defines it",
                        kSee)));
+}
+
+TEST(KnownBugTestsTest, ATestThatYieldsNoCasesIsRefusedUnlessItIsAShellGuest) {
+  std::string refusal = absl::StrCat(
+      "formal/known_bug_tests.txt line 1 names //t:nocases_test, whose "
+      "sources yield no gtest cases and which is not a shell guest test; "
+      "fix: name a test target that defines TEST, TEST_F or TEST_P cases, or "
+      "a guest shell test alone; a test whose binary the graph cannot find "
+      "is refused",
+      kSee);
+  auto refused = [&refusal](std::string_view target) {
+    return absl::StrReplaceAll(refusal, {{"//t:nocases_test", target}});
+  };
+  EXPECT_THAT(Judge("a | //t:nocases_test\n", {"a"}), ElementsAre(refusal));
+  EXPECT_THAT(Judge("a | //t:nocases_test X.Y\n", {"a"}), ElementsAre(refusal));
+  // Only a header has the cases: they are not the target's sources.
+  EXPECT_THAT(Judge("a | //t:hdr_test\n", {"a"}),
+              ElementsAre(refused("//t:hdr_test")));
+  // A target of another kind with no cases is no shell guest: it is not
+  // accepted by elimination.
+  EXPECT_THAT(Judge("a | //t:other_test\n", {"a"}),
+              ElementsAre(refused("//t:other_test")));
+  // A test with a binary that yields none.
+  EXPECT_THAT(Judge("a | //t:empty_test\n", {"a"}),
+              ElementsAre(refused("//t:empty_test")));
+  // A unit trace test and a UML unit guest whose binary the graph cannot
+  // find.
+  EXPECT_THAT(
+      Judge("a | //t:trace_lost_test\nb | //t:uml_lost_uml\n", {"a", "b"}),
+      ElementsAre(refused("//t:trace_lost_test"),
+                  absl::StrReplaceAll(
+                      refusal, {{"line 1", "line 2"},
+                                {"//t:nocases_test", "//t:uml_lost_uml"}})));
+  // A qemu_test that runs a unit binary the graph cannot find is no shell
+  // guest; a guest of a script, a trace test of a script and a host shell
+  // test, which by its kind has no gtest cases, are.
+  EXPECT_THAT(Judge("a | //t:unit_lost_test\nb | //t:script_test\n"
+                    "c | //t:guest_test\nd | //t:trace_script_test\n"
+                    "e | //t:plain_sh_test\n",
+                    {"a", "b", "c", "d", "e"}),
+              ElementsAre(refused("//t:unit_lost_test")));
+}
+
+TEST(KnownBugTestsTest, TheBinaryOfAGeneratedTestIsOfItsGenerator) {
+  EXPECT_THAT(
+      Judge("a | //t:made_test DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
+      IsEmpty());
+}
+
+TEST(KnownBugTestsTest, TheBinaryOfAUmlTargetIsTheBases) {
+  EXPECT_THAT(
+      Judge("a | //t:uml_case_uml DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
+      IsEmpty());
+}
+
+TEST(KnownBugTestsTest, AFilteredOutCaseIsRefused) {
+  std::string excluded =
+      " which the test's --gtest_filter=%s excludes, so it never runs there; "
+      "fix: name the target whose filter runs the case (its siblings in "
+      "BUILD.bazel run the others), or change the filter";
+  EXPECT_THAT(
+      Judge("a | //t:neg_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "b | //t:neg_test DeadConnectionTest.NothingIsClosed\n"
+            "c | //t:pos_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "d | //t:pos_test DeadConnectionTest.NothingIsClosed\n"
+            "e | //t:open_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "f | //t:arg_test DeadConnectionTest.NothingIsClosed\n"
+            "g | //t:arg_test DirCacheFSTest.ARelinkKeepsTheRow\n",
+            {"a", "b", "c", "d", "e", "f", "g"}),
+      ElementsAre(
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 1 names the case "
+              "DirCacheFSTest.ARelinkKeepsTheRow of //t:neg_test,",
+              absl::StrReplaceAll(excluded, {{"%s",
+                                              "-DirCacheFSTest.ARelinkKeepsThe"
+                                              "Row:Other.*"}}),
+              kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 3 names the case "
+                       "DirCacheFSTest.ARelinkKeepsTheRow of //t:pos_test,",
+                       absl::StrReplaceAll(
+                           excluded, {{"%s", "DeadConnectionTest.*-X.Y"}}),
+                       kSee),
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 6 names the case "
+              "DeadConnectionTest.NothingIsClosed of //t:arg_test,",
+              absl::StrReplaceAll(excluded, {{"%s", "-DeadConnectionTest.*"}}),
+              kSee)));
+}
+
+TEST(KnownBugTestsTest, GtestFiltersRunWhatGtestRuns) {
+  EXPECT_FALSE(dcfs::GtestFilterRuns("", "A.B"));  // an empty filter: nothing
+  EXPECT_TRUE(dcfs::GtestFilterRuns("*", "A.B"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns("A.*", "A.B"));
+  EXPECT_FALSE(dcfs::GtestFilterRuns("A.*", "C.B"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns("A.?:C.B", "C.B"));
+  EXPECT_FALSE(dcfs::GtestFilterRuns("A.?", "A.BC"));
+  EXPECT_FALSE(dcfs::GtestFilterRuns("-A.*", "A.B"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns("-A.*:C.*", "D.B"));
+  EXPECT_FALSE(dcfs::GtestFilterRuns("-A.*:C.*", "C.B"));
+  EXPECT_FALSE(dcfs::GtestFilterRuns("A.*-A.X", "A.X"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns("A.*-A.X", "A.Y"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns("-", "A.B"));  // all, less nothing
+  EXPECT_FALSE(dcfs::GtestFilterRuns("A.*-B.*-C.*", "C.X"));  // `-` in the rest
+}
+
+TEST(KnownBugTestsTest, ATargetsFilterIsTheLastOneOfItsGuestArgsOrArgs) {
+  auto rules = Graph();
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:open_test", rules),
+              IsOkAndHolds(std::optional<std::string>()));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:unit_test", rules),
+              IsOkAndHolds(std::optional<std::string>()));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:pos_test", rules),
+              IsOkAndHolds(Some("DeadConnectionTest.*-X.Y")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:last_test", rules),
+              IsOkAndHolds(Some("Dead*")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:blank_test", rules),
+              IsOkAndHolds(Some("")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:uml_case_uml", rules),
+              IsOkAndHolds(Some("-DeadConnectionTest.*")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:trace_unit_test", rules),
+              IsOkAndHolds(Some("DeadConnectionTest.NothingIsClosed")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:badcmd_test", rules),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("has no quoted arguments after `--unit $@`")));
+  EXPECT_THAT(
+      dcfs::GtestFilterOf("//t:trace_lost_test", rules),
+      StatusIs(absl::StatusCode::kNotFound,
+               HasSubstr("no initramfs genrule of //t:trace_lost_test")));
+}
+
+TEST(KnownBugTestsTest, ACaseOfAGeneratedBinaryIsJudgedByItsFilter) {
+  std::string excluded =
+      " which the test's --gtest_filter=%s excludes, so it never runs there; "
+      "fix: name the target whose filter runs the case (its siblings in "
+      "BUILD.bazel run the others), or change the filter";
+  EXPECT_THAT(
+      Judge("a | //t:uml_case_uml DeadConnectionTest.NothingIsClosed\n"
+            "b | //t:uml_case_uml DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "c | //t:trace_unit_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "d | //t:last_test DirCacheFSTest.ARelinkKeepsTheRow\n"
+            "e | //t:last_test DeadConnectionTest.NothingIsClosed\n"
+            "f | //t:blank_test DeadConnectionTest.NothingIsClosed\n"
+            "g | //t:badcmd_test DeadConnectionTest.NothingIsClosed\n"
+            "h | //t:uml_noimg_uml DeadConnectionTest.NothingIsClosed\n",
+            {"a", "b", "c", "d", "e", "f", "g", "h"}),
+      ElementsAre(
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 1 names the case "
+              "DeadConnectionTest.NothingIsClosed of //t:uml_case_uml,",
+              absl::StrReplaceAll(excluded, {{"%s", "-DeadConnectionTest.*"}}),
+              kSee),
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 3 names the case "
+              "DirCacheFSTest.ARelinkKeepsTheRow of //t:trace_unit_test,",
+              absl::StrReplaceAll(
+                  excluded, {{"%s", "DeadConnectionTest.NothingIsClosed"}}),
+              kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 4 names the case "
+                       "DirCacheFSTest.ARelinkKeepsTheRow of //t:last_test,",
+                       absl::StrReplaceAll(excluded, {{"%s", "Dead*"}}), kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 6 names the case "
+                       "DeadConnectionTest.NothingIsClosed of //t:blank_test,",
+                       absl::StrReplaceAll(excluded, {{"%s", ""}}), kSee),
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 7 names the case "
+              "DeadConnectionTest.NothingIsClosed of //t:badcmd_test, whose "
+              "--gtest_filter cannot be read: INVALID_ARGUMENT: the command of "
+              "//t:badcmd_test_initramfs has no quoted arguments after "
+              "`--unit $@`; fix: name a test whose filter the check reads "
+              "(the args of a cc_test, or the guest args in its initramfs "
+              "command), or teach tools/known_bug_tests.cc this shape",
+              kSee),
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 8 names the case "
+              "DeadConnectionTest.NothingIsClosed of //t:uml_noimg_uml, whose "
+              "--gtest_filter cannot be read: NOT_FOUND: no initramfs "
+              "genrule of //t:uml_noimg_uml in the graph; fix: name a test "
+              "whose filter the check reads (the args of a cc_test, or the "
+              "guest args in its initramfs command), or teach "
+              "tools/known_bug_tests.cc this shape",
+              kSee)));
+}
+
+TEST(KnownBugTestsTest, TheInstantiationsOfAParameterizedSuiteAreItsPrefixes) {
+  dcfs::GtestSource scan = dcfs::ScanGtest(kParamSource);
+  EXPECT_THAT(scan.cases,
+              UnorderedElementsAre("SlopeClassTest.IsBounded", "Other.Case",
+                                   "Orphan.Case", "Plain.Case"));
+  EXPECT_THAT(scan.param_cases,
+              UnorderedElementsAre("SlopeClassTest.IsBounded", "Other.Case",
+                                   "Orphan.Case"));
+  EXPECT_THAT(scan.prefixes.at("SlopeClassTest"),
+              UnorderedElementsAre("Classes", "Wide"));
+  EXPECT_THAT(scan.prefixes.at("Other"), UnorderedElementsAre("Legacy"));
+  EXPECT_EQ(scan.prefixes.count("Orphan"), 0u);
+  EXPECT_THAT(scan.prefixes,
+              testing::UnorderedElementsAre(testing::Key("SlopeClassTest"),
+                                            testing::Key("Other")));
+  EXPECT_THAT(dcfs::GtestCases(kParamSource), scan.cases);
+}
+
+TEST(KnownBugTestsTest, AParameterizedCaseIsJudgedByItsInstances) {
+  std::string excluded =
+      " which the test's --gtest_filter=%s excludes, so it never runs there; "
+      "fix: name the target whose filter runs the case (its siblings in "
+      "BUILD.bazel run the others), or change the filter";
+  auto line = [&excluded](int number, std::string_view name,
+                          std::string_view target, std::string_view filter) {
+    return absl::StrCat("formal/known_bug_tests.txt line ", number,
+                        " names the case ", name, " of ", target, ",",
+                        absl::StrReplaceAll(excluded, {{"%s", filter}}), kSee);
+  };
+  auto instances = [](int number, std::string_view target,
+                      std::string_view filter) {
+    return absl::StrCat(
+        "formal/known_bug_tests.txt line ", number,
+        " names the case SlopeClassTest.IsBounded of ", target,
+        ", whose --gtest_filter=", filter,
+        " names instances of it, and the check does not know how many a "
+        "suite has; fix: name a target whose filter does not name "
+        "instances (a * in their place runs them all)",
+        kSee);
+  };
+  EXPECT_THAT(
+      Judge("a | //t:param_neg_test SlopeClassTest.IsBounded\n"
+            "b | //t:param_pos_test SlopeClassTest.IsBounded\n"
+            "c | //t:param_one_test SlopeClassTest.IsBounded\n"
+            "d | //t:param_neg_test Other.Case\n"
+            "e | //t:param_neg_test Orphan.Case\n"
+            "f | //t:param_neg_test Plain.Case\n"
+            "g | //t:param_other_test SlopeClassTest.IsBounded\n"
+            "h | //t:param_wild_test SlopeClassTest.IsBounded\n"
+            "i | //t:param_mark_test SlopeClassTest.IsBounded\n",
+            {"a", "b", "c", "d", "e", "f", "g", "h", "i"}),
+      ElementsAre(
+          line(1, "SlopeClassTest.IsBounded", "//t:param_neg_test",
+               "-Classes/SlopeClassTest.*:Wide/SlopeClassTest.*"),
+          line(2, "SlopeClassTest.IsBounded", "//t:param_pos_test",
+               "SlopeTest.*"),
+          instances(3, "//t:param_one_test", "Wide/SlopeClassTest.*/3"),
+          absl::StrCat(
+              "formal/known_bug_tests.txt line 5 names the case "
+              "Orphan.Case of //t:param_neg_test, a parameterized case "
+              "whose suite has no INSTANTIATE_TEST_SUITE_P in its sources; "
+              "fix: name a case whose suite is instantiated there, so the "
+              "check can judge the instances against the filter",
+              kSee),
+          instances(9, "//t:param_mark_test",
+                    "Wide/SlopeClassTest.IsBounded/?")));
+}
+
+TEST(KnownBugTestsTest, ADisabledCaseNeverRunsUnlessTheTargetRunsThem) {
+  std::string disabled =
+      " which gtest skips as disabled (a suite or case named DISABLED_...); "
+      "fix: rename the case without DISABLED_, or name a target that passes "
+      "--gtest_also_run_disabled_tests";
+  EXPECT_THAT(
+      Judge("a | //t:disabled_test Off.DISABLED_Case\n"
+            "b | //t:disabled_test DISABLED_Suite.Case\n"
+            "c | //t:disabled_test Plain.Case\n"
+            "d | //t:disabled_run_test Off.DISABLED_Case\n"
+            "e | //t:disabled_run_test DISABLED_Suite.Case\n",
+            {"a", "b", "c", "d", "e"}),
+      ElementsAre(
+          absl::StrCat("formal/known_bug_tests.txt line 1 names the case "
+                       "Off.DISABLED_Case of //t:disabled_test,",
+                       disabled, kSee),
+          absl::StrCat("formal/known_bug_tests.txt line 2 names the case "
+                       "DISABLED_Suite.Case of //t:disabled_test,",
+                       disabled, kSee)));
+}
+
+TEST(KnownBugTestsTest, AGuestShellTestIsNamedAlone) {
+  EXPECT_THAT(Judge("a | //t:guest_test\n", {"a"}), IsEmpty());
 }
 
 TEST(KnownBugTestsTest, AManualTestIsRefused) {
@@ -339,10 +815,6 @@ TEST(KnownBugTestsTest, WhatTheLexerKeepsIsWhatTheCompilerReads) {
           "\"literal\" TEST(N, On) {}\n"),
       UnorderedElementsAre("A.On", "B.On", "C.On", "D.On", "E.On", "F.On",
                            "H.On", "J.On", "K.On", "L.On", "M.On", "N.On"));
-}
-
-TEST(KnownBugTestsTest, ASourceOfAnotherTypeHasNoCases) {
-  EXPECT_THAT(Judge("a | //t:hdr_test\n", {"a"}), IsEmpty());
 }
 
 TEST(KnownBugTestsTest, AKnownBugThatTlcRunsDoesNotListIsRefused) {
@@ -529,6 +1001,7 @@ std::string ReadFile(std::string_view variable) {
 // The tab-separated status of a follow-up row starts with `open` while the
 // row is open (docs/plan/followups/README.md).
 constexpr size_t kFewestKnownBugs = 100;
+constexpr size_t kFewestCases = 100;
 
 std::optional<std::string> TextOfRow(const std::string &id) {
   return Slurp(absl::StrCat("docs/plan/followups/", id, ".tsv"));
@@ -556,6 +1029,83 @@ TEST(RealTreeTest, TheTableMatchesTheModelAndTheTests) {
       rules, [](const std::string &label) { return Slurp(PathOf(label)); },
       TextOfRow);
   EXPECT_THAT(problems, IsEmpty()) << dcfs::Report(problems);
+}
+
+TEST(RealTreeTest, ADirCacheFsTestYieldsItsCases) {
+  auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
+  std::set<std::string> cases = dcfs::TestCases(
+      "//dcfs:dir_cache_fs_test", rules,
+      [](const std::string &label) { return Slurp(PathOf(label)); });
+  EXPECT_THAT(cases.size(), testing::Gt(kFewestCases));
+  EXPECT_THAT(
+      cases, testing::IsSupersetOf(
+                 {"DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid",
+                  "DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOut"
+                  "TheRow",
+                  "DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRow"
+                  "Back",
+                  "DirCacheFSTest.ReaddirplusListsWhatWasCompleteWhenChecked",
+                  "AtimeTest.ReadThenStatServesTheBackingsAtimeExactly",
+                  "AtimeTest.OpenThatReadsNothingLeavesTheAtime",
+                  "AtimeTest.GetattrWhileHeldServesTheRead",
+                  "AtimeTest.NoatimeFlagIsRespected"}));
+}
+
+TEST(RealTreeTest, ADirCacheFsTestsFilterLeavesOutTheSweeps) {
+  auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
+  absl::StatusOr<std::optional<std::string>> filter =
+      dcfs::GtestFilterOf("//dcfs:dir_cache_fs_test", rules);
+  ASSERT_THAT(filter, IsOk());
+  std::string text = filter->value_or("");
+  EXPECT_FALSE(dcfs::GtestFilterRuns(text, "FaultSitesTest.AnyCase"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns(
+      text, "DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid"));
+  absl::StatusOr<std::optional<std::string>> sweep =
+      dcfs::GtestFilterOf("//dcfs:dir_cache_fs_fault_sites_test", rules);
+  ASSERT_THAT(sweep, IsOk());
+  EXPECT_TRUE(
+      dcfs::GtestFilterRuns(sweep->value_or(""), "FaultSitesTest.AnyCase"));
+}
+
+// The unit trace tests run dir_cache_fs_test's binary, through the initramfs
+// that packs it, with a filter of their own.
+TEST(RealTreeTest, ATraceTestYieldsTheCasesAndTheFilterOfItsBinary) {
+  auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
+  for (std::string_view name : {"dir_cache_fs_trace_a_test"}) {
+    std::string label = absl::StrCat("//dcfs:", name);
+    ASSERT_TRUE(rules.contains(label)) << label;
+    EXPECT_THAT(dcfs::TestCases(label, rules,
+                                [](const std::string &source) {
+                                  return Slurp(PathOf(source));
+                                })
+                    .size(),
+                testing::Gt(kFewestCases))
+        << label;
+    absl::StatusOr<std::optional<std::string>> filter =
+        dcfs::GtestFilterOf(label, rules);
+    ASSERT_THAT(filter, IsOk()) << label;
+    EXPECT_TRUE(filter->has_value()) << label;
+  }
+}
+
+// SlopeClassTest is a TEST_P instantiated as Classes: dir_cache_fs_test's
+// filter leaves out Classes/SlopeClassTest.* and the slope target runs it.
+TEST(RealTreeTest, AParameterizedCaseIsJudgedByItsInstancesInTheTree) {
+  auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
+  std::string table =
+      "slope_a | //dcfs:dir_cache_fs_test SlopeClassTest.IsBoundedByANPlusB\n"
+      "slope_b | //dcfs:dir_cache_fs_slope_test "
+      "SlopeClassTest.IsBoundedByANPlusB\n";
+  std::vector<dcfs::Refusal> problems = dcfs::KnownBugTestsProblems(
+      table, "", {"slope_a", "slope_b"}, rules,
+      [](const std::string &label) { return Slurp(PathOf(label)); }, TextOfRow);
+  ASSERT_EQ(problems.size(), 1u) << dcfs::Report(problems);
+  EXPECT_THAT(
+      problems.front().text(),
+      testing::StartsWith("formal/known_bug_tests.txt line 1 names the case "
+                          "SlopeClassTest.IsBoundedByANPlusB of "
+                          "//dcfs:dir_cache_fs_test, which the test's "
+                          "--gtest_filter=-FaultSitesTest.*:"));
 }
 
 TEST(RealTreeTest, TheUnmappedRowsOnlyShrink) {

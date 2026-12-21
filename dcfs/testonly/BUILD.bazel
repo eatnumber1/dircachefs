@@ -52,6 +52,28 @@ cc_library(
     ],
 )
 
+# The one glob matcher of the tests and their checks (glob_match.h).
+cc_library(
+    name = "glob_match",
+    srcs = ["glob_match.cc"],
+    hdrs = ["glob_match.h"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
+    ],
+)
+
+cc_test(
+    name = "glob_match_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["glob_match_test.cc"],
+    deps = [
+        ":glob_match",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A backing descriptor for a test whose descriptor another call made
 # (backing_adopt.h). testonly, so no shipped target can depend on it:
 # tools/style_matchers/backing_access.query relies on that.
