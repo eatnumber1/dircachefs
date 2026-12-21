@@ -14583,6 +14583,69 @@ TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   }
 }
 
+// Records each lifetime step with what the daemon keeps after it.
+class LifetimeAfter : public ProtocolEvents {
+ public:
+  struct Step {
+    Ino id;
+    LifetimeStep step;
+    uint64_t arg;
+    uint64_t lookups;
+  };
+  void LifetimeChanged(Context &, Ino id, LifetimeStep step, uint64_t arg,
+                       LifetimeFn after) override {
+    steps.push_back(
+        {.id = id, .step = step, .arg = arg, .lookups = after().lookups});
+  }
+  std::vector<Step> steps;
+};
+
+// A FORGET of more lookups than dcfs counted (a reply it failed to count,
+// or a kernel bug) is taken as the last, and logged: the shipped daemon's
+// path, which the invariant checker's lookup-count check stops in the
+// other tests (DirCacheFSDeathTest.ForgetOfMoreLookupsThanCounted), so the
+// requests here go to a recorder instead.
+TEST_F(DirCacheFSTest, AForgetOfMoreThanCountedIsTakenAsTheLast) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  ASSERT_EQ(Book()->Lookups(g), std::nullopt);
+  LifetimeAfter after;
+  AllLogCapture capture;
+  ctx_.events = &after;
+  Forget(f, 2);
+  Forget(g, 1);
+  ctx_.events = &NoProtocolEvents();
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          absl::StrCat("FORGET of 2 lookups of nodeid ", f,
+                                       ", but only 1 counted")),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          absl::StrCat("FORGET of 1 lookups of nodeid ", g,
+                                       ", but only 0 counted")),
+            1)
+      << capture.Dump();
+  EXPECT_THAT(
+      after.steps,
+      ElementsAre(
+          AllOf(Field(&LifetimeAfter::Step::id, f),
+                Field(&LifetimeAfter::Step::step, LifetimeStep::kForgot),
+                Field(&LifetimeAfter::Step::arg, 2u),
+                Field(&LifetimeAfter::Step::lookups, 0u)),
+          AllOf(Field(&LifetimeAfter::Step::id, g),
+                Field(&LifetimeAfter::Step::step, LifetimeStep::kForgot),
+                Field(&LifetimeAfter::Step::lookups, 0u))));
+  EXPECT_EQ(Book()->Lookups(f), std::nullopt);
+  // Gone with it: the next lookup counts one again.
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_THAT(Book()->Lookups(f), Optional(1u));
+}
+
 // lookup_nodes is the number of inodes the daemon holds a kernel lookup for
 // (nlookup > 0), exact after each request: it rises with the LOOKUP that
 // hands out a node, and falls with the FORGET that drops its last lookup.
