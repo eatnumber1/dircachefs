@@ -3548,6 +3548,8 @@ py_test(
         "query=$(rootpath :dcfs_consumers_query)",
         "trace_bzl=$(rootpath trace.bzl)",
         "measured=$(rootpath tlc_measured.tsv)",
+        "subsumed=$(rootpath //tools:subsumed_tlc_known.txt)",
+        "runs=$(rootpath :tlc_runs_query)",
         "\"files=$(rootpaths :model_files)\"",
     ],
     data = [
@@ -3556,6 +3558,8 @@ py_test(
         "trace.bzl",
         ":dcfs_consumers_query",
         ":model_files",
+        ":tlc_runs_query",
+        "//tools:subsumed_tlc_known.txt",
         "//tools/mutation:BUILD.bazel",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

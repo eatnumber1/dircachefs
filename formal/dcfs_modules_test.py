@@ -598,6 +598,241 @@ def check_tlc_closure(query_xml, modules):
     return problems
 
 
+CFG_KEYWORDS = {
+    "CONSTANTS": "CONSTANTS",
+    "CONSTANT": "CONSTANTS",
+    "INVARIANTS": "INVARIANTS",
+    "INVARIANT": "INVARIANTS",
+    "PROPERTIES": "PROPERTIES",
+    "PROPERTY": "PROPERTIES",
+    "VIEW": "VIEW",
+    "SYMMETRY": "SYMMETRY",
+    "CONSTRAINTS": "CONSTRAINT",
+    "CONSTRAINT": "CONSTRAINT",
+    "ACTION_CONSTRAINTS": "ACTION_CONSTRAINT",
+    "ACTION_CONSTRAINT": "ACTION_CONSTRAINT",
+    "SPECIFICATION": "SPECIFICATION",
+    "INIT": "INIT",
+    "NEXT": "NEXT",
+    "CHECK_DEADLOCK": "CHECK_DEADLOCK",
+    "ALIAS": "ALIAS",
+    "POSTCONDITION": "POSTCONDITION",
+}
+CFG_TOKEN_RE = re.compile(r'"[^"]*"|<-|=|[^\s="<]+|<')
+CFG_ENTRY_RE = re.compile(r"^\w+$")
+CFG_UNKNOWN_KEYWORD_RE = re.compile(r"^[A-Z][A-Z_]{3,}$")
+# What a run is expected to print besides its configuration's checks: a run
+# with another expectation checks something else.
+OUTCOME_ATTRS = ("expect_violation", "expect_deadlock", "tlc_args",
+                 "expect_output")
+SUBSUMED_KNOWN = "tools/subsumed_tlc_known.txt"
+
+
+def parse_cfg(text):
+    """A TLC configuration as a dict: `constants` (name to operator and
+    value), `invariants` and `properties` (sets of names), `view` (a tuple,
+    empty with no VIEW) and `other` (every other keyword to its sorted
+    names). Tokens are as TLC reads them: whitespace and the comments of TLA+
+    separate them, a keyword starts a section wherever it stands, and a
+    string is one token. Raises ValueError on an unknown keyword at the start
+    of a line."""
+    text = re.sub(r"\(\*.*?\*\)", "", text, flags=re.S)
+    cfg = {"constants": {}, "invariants": set(), "properties": set(),
+           "view": (), "other": {}}
+    tokens = []
+    for raw in text.splitlines():
+        line = re.sub(r"\\\*.*", "", raw)
+        for number, token in enumerate(CFG_TOKEN_RE.findall(line)):
+            tokens.append((token, number == 0))
+    sections = {}
+    section = None
+    for token, first in tokens:
+        if token in CFG_KEYWORDS:
+            section = CFG_KEYWORDS[token]
+            sections.setdefault(section, [])
+        elif first and CFG_UNKNOWN_KEYWORD_RE.match(token):
+            raise ValueError(f"unknown configuration keyword {token}")
+        elif section:
+            sections[section].append(token)
+    for section, words in sections.items():
+        if section == "CONSTANTS":
+            i = 0
+            while i < len(words):
+                if (i + 1 >= len(words) or words[i + 1] not in ("=", "<-")
+                        or not CFG_ENTRY_RE.match(words[i])):
+                    raise ValueError(f"unreadable CONSTANTS near {words[i]}")
+                j = i + 2
+                while j < len(words) and not (
+                    j + 1 < len(words) and words[j + 1] in ("=", "<-")
+                    and CFG_ENTRY_RE.match(words[j])
+                ):
+                    j += 1
+                cfg["constants"][words[i]] = (words[i + 1],
+                                              " ".join(words[i + 2:j]))
+                i = j
+        elif section == "INVARIANTS":
+            cfg["invariants"].update(words)
+        elif section == "PROPERTIES":
+            cfg["properties"].update(words)
+        elif section == "VIEW":
+            cfg["view"] = tuple(sorted(set(words)))
+        else:
+            cfg["other"][section] = tuple(sorted(set(words)))
+    return cfg
+
+
+def cfg_subsumes(big, small, exact=False):
+    """Whether a run of `big` checks every state and transition, and every
+    invariant and property, that a run of `small` does: the same constants,
+    constraints and symmetry, no fewer invariants and properties, and no VIEW
+    (which merges states) or the same one. Different VIEWs and SYMMETRYs are
+    not compared. With `exact`, the invariants, properties and VIEW must be
+    equal: a run that expects a failure passes on any one check that
+    fails."""
+    if exact:
+        same = (big["invariants"] == small["invariants"]
+                and big["properties"] == small["properties"]
+                and big["view"] == small["view"])
+    else:
+        same = (small["invariants"] <= big["invariants"]
+                and small["properties"] <= big["properties"]
+                and (not big["view"] or big["view"] == small["view"]))
+    return (same and big["constants"] == small["constants"]
+            and big["other"] == small["other"])
+
+
+def _outcome(rule):
+    """What a _tlc_test expects of TLC, as its query XML says: the
+    attributes of OUTCOME_ATTRS, and the committed coverage report."""
+    out = {}
+    for el in rule:
+        name = el.get("name")
+        if name in OUTCOME_ATTRS or name == "coverage":
+            out[name] = (
+                el.get("value"),
+                tuple(c.get("value") for c in el),
+            )
+    return out
+
+
+def _expects_failure(rule):
+    out = _outcome(rule)
+    return bool(
+        out.get("expect_violation", ("",))[0]
+        or out.get("expect_deadlock", ("",))[0] == "true"
+    )
+
+
+def _workers(rule):
+    """The workers of a run: its own, else its resource class's."""
+    attrs = {el.get("name"): el.get("value") for el in rule}
+    return attrs.get("workers") or attrs.get("resources")
+
+
+def subsumed_pairs(query_xml, cfgs):
+    """The pairs (A, B) of _tlc_test targets where B's run checks all that
+    A's does (cfg_subsumes), as (pairs, problems). Both run the same spec
+    over the same .tla files and expect the same outcome and coverage
+    report. Without a VIEW on B the number of workers does not matter (TLC
+    explores the same states); with one it must be equal, since a VIEW keeps
+    the first state it meets of those it merges, and which that is depends
+    on the workers. A run that expects a failure is subsumed only by one with
+    the same checks and VIEW. `cfgs` maps a config label to its text, and a
+    generated configuration (a genrule's label) is read through the genrule's
+    output. Two runs that subsume each other make one pair, the lesser name
+    first."""
+    problems = []
+    runs = {}
+    root = ET.fromstring(query_xml)
+    outputs = {
+        r.get("name"): r.find("list[@name='outs']")[0].get("value")
+        for r in root.findall("rule")
+        if r.get("class") == "genrule"
+    }
+    for rule in root.findall("rule"):
+        if rule.get("class") != "_tlc_test":
+            continue
+        name = rule.get("name")
+        labels = {
+            el.get("name"): el.get("value") for el in rule.findall("label")
+        }
+        srcs = {
+            el.get("value")
+            for lst in rule.findall("list")
+            if lst.get("name") == "srcs"
+            for el in lst.findall("label")
+            if el.get("value").endswith(".tla")
+        }
+        config = outputs.get(labels.get("config"), labels.get("config"))
+        text = cfgs.get(config)
+        if text is None:
+            problems.append(f"{name}: its config {config} was not found "
+                            "among the model files")
+            continue
+        try:
+            cfg = parse_cfg(text)
+        except ValueError as e:
+            problems.append(f"{name}: {e}; fix: teach parse_cfg of "
+                            "formal/dcfs_modules_test.py the keyword")
+            continue
+        key = (labels.get("spec"), frozenset(srcs),
+               tuple(sorted(_outcome(rule).items())))
+        runs[name] = (key, cfg, _workers(rule), _expects_failure(rule))
+    pairs = []
+
+    def subsumes(big, small):
+        (key_b, cfg_b, workers_b, fails), (key_s, cfg_s, workers_s, _) = (
+            runs[big], runs[small])
+        if key_b != key_s or not cfg_subsumes(cfg_b, cfg_s, fails):
+            return False
+        return not cfg_b["view"] or workers_b == workers_s
+
+    for a in sorted(runs):
+        for b in sorted(runs):
+            if a == b or not subsumes(b, a):
+                continue
+            if subsumes(a, b) and a > b:
+                continue
+            pairs.append((a, b))
+    return pairs, problems
+
+
+def check_subsumed_known(pairs, known_text):
+    """A pair not in the list `known_text` is a problem, and so is a row of
+    the list that is not a pair now, one that is not two labels, and a row
+    that stands twice: the list only shrinks, and a row for a run no longer
+    subsumed would hide a new one."""
+    problems = []
+    known = set()
+    for line in known_text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        row = tuple(line.split())
+        if len(row) != 2:
+            problems.append(f"{SUBSUMED_KNOWN}: the row `{line}` is not "
+                            "two test labels; fix: write `TEST SUBSUMER`")
+        elif row in known:
+            problems.append(f"{SUBSUMED_KNOWN}: the row `{line}` stands "
+                            "twice; fix: delete one")
+        else:
+            known.add(row)
+    for a, b in pairs:
+        if (a, b) not in known:
+            problems.append(
+                f"{a} is subsumed by {b}: same spec, constants and "
+                f"constraints; {b}'s invariants and properties include "
+                f"{a}'s; {b} has no VIEW or the same one. Fix: delete {a} "
+                f"(a Weakens line names {b}), or list the pair as a row "
+                f"`{a} {b}` of {SUBSUMED_KNOWN} with a Grows line"
+            )
+    for row in sorted(known - set(pairs)):
+        problems.append(
+            f"{SUBSUMED_KNOWN}: the row `{' '.join(row)}` is no longer "
+            "subsumed; fix: delete the row"
+        )
+    return problems
+
+
 def read_text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -704,6 +939,306 @@ class TlcClosureTest(unittest.TestCase):
             query.count('class="_tlc_test"'), 0, "no target was checked"
         )
         self.assertEqual(check_tlc_closure(query, modules), [])
+
+
+CFG_BASE = """\\* a comment
+SPECIFICATION Spec
+CONSTANTS
+    Names = {"a"}
+    Mode = "seq"
+INVARIANTS
+    TypeOK
+    Safe
+PROPERTIES
+    Live
+"""
+
+
+class SubsumedTlcTest(unittest.TestCase):
+    """A target whose run checks nothing another target's does not is
+    flagged (F4016): a test may be deleted when its Weakens line shows what
+    subsumes it, and this finds the candidates."""
+
+    PAIR = [("//formal:a_test", "//formal:b_test")]
+
+    @staticmethod
+    def xml(targets):
+        """`targets` maps a name to (config label, extra attributes)."""
+        out = []
+        for name, (config, extra) in targets.items():
+            out.append(
+                f'<rule class="_tlc_test" name="//formal:{name}">'
+                '<label name="spec" value="//formal:MC.tla"/>'
+                f'<label name="config" value="//formal:{config}"/>'
+                '<list name="srcs"><label value="//formal:MC.tla"/>'
+                '<label value="//formal:dcfs.tla"/></list>'
+                f"{extra}</rule>"
+            )
+        return "<query>" + "".join(out) + "</query>"
+
+    def found(self, a_cfg, b_cfg, a_extra="", b_extra=""):
+        xml = self.xml(
+            {
+                "a_test": ("a.cfg", a_extra),
+                "b_test": ("b.cfg", b_extra),
+            }
+        )
+        cfgs = {"//formal:a.cfg": a_cfg, "//formal:b.cfg": b_cfg}
+        return subsumed_pairs(xml, cfgs)
+
+    def test_the_larger_run_with_no_view_subsumes_the_viewed_one(self):
+        small = CFG_BASE + "VIEW V\n"
+        self.assertEqual(self.found(small, CFG_BASE), (self.PAIR, []))
+
+    def test_more_invariants_and_properties_still_subsume(self):
+        big = CFG_BASE.replace("Safe", "Safe\n    Extra").replace(
+            "Live", "Live\n    Extra2"
+        )
+        small = CFG_BASE + "VIEW V\n"
+        self.assertEqual(self.found(small, big), (self.PAIR, []))
+
+    def test_the_same_view_is_subsumed_but_not_a_different_one(self):
+        big = CFG_BASE.replace("Safe", "Safe\n    Extra")
+        self.assertEqual(
+            self.found(CFG_BASE + "VIEW V\n", big + "VIEW V\n"),
+            (self.PAIR, []),
+        )
+        self.assertEqual(
+            self.found(CFG_BASE + "VIEW V\n", big + "VIEW W\n"), ([], [])
+        )
+
+    def test_a_view_on_the_larger_run_only_is_not_flagged(self):
+        pairs, _ = self.found(CFG_BASE, CFG_BASE + "VIEW V\n")
+        self.assertEqual(pairs, [("//formal:b_test", "//formal:a_test")])
+
+    def test_different_constants_are_not_flagged(self):
+        other = CFG_BASE.replace('"seq"', '"par"')
+        self.assertEqual(self.found(CFG_BASE + "VIEW V\n", other), ([], []))
+        extra = CFG_BASE.replace("Mode =", "More = 1\n    Mode =")
+        self.assertEqual(self.found(CFG_BASE + "VIEW V\n", extra), ([], []))
+
+    def test_a_missing_invariant_or_property_is_not_flagged(self):
+        no_safe = CFG_BASE.replace("    Safe\n", "")
+        no_live = CFG_BASE.replace("PROPERTIES\n    Live\n", "")
+        small = CFG_BASE + "VIEW V\n"
+        self.assertEqual(self.found(small, no_safe), ([], []))
+        self.assertEqual(self.found(small, no_live), ([], []))
+
+    def test_a_different_constraint_or_symmetry_is_not_flagged(self):
+        small = CFG_BASE + "VIEW V\n"
+        for line in ("CONSTRAINT C\n", "ACTION_CONSTRAINT C\n",
+                     "SYMMETRY S\n"):
+            self.assertEqual(self.found(small, CFG_BASE + line), ([], []))
+            self.assertEqual(
+                self.found(small + line, CFG_BASE + line.replace(" ", " Z")),
+                ([], []),
+            )
+
+    def test_a_different_expected_outcome_is_not_flagged(self):
+        small = CFG_BASE + "VIEW V\n"
+        bug = '<string name="expect_violation" value="Invariant X"/>'
+        self.assertEqual(self.found(small, CFG_BASE, b_extra=bug), ([], []))
+
+    def test_a_different_spec_or_module_list_is_not_flagged(self):
+        xml = self.xml(
+            {"a_test": ("a.cfg", ""), "b_test": ("b.cfg", "")}
+        ).replace(
+            '<label name="spec" value="//formal:MC.tla"/>'
+            '<label name="config" value="//formal:b.cfg"/>',
+            '<label name="spec" value="//formal:MC2.tla"/>'
+            '<label name="config" value="//formal:b.cfg"/>',
+        )
+        cfgs = {"//formal:a.cfg": CFG_BASE + "VIEW V\n",
+                "//formal:b.cfg": CFG_BASE}
+        self.assertEqual(subsumed_pairs(xml, cfgs), ([], []))
+        xml = self.xml(
+            {"a_test": ("a.cfg", ""), "b_test": ("b.cfg", "")}
+        ).replace('<label value="//formal:dcfs.tla"/></list>'
+                  '</rule></query>', "</list></rule></query>")
+        self.assertEqual(subsumed_pairs(xml, cfgs), ([], []))
+
+    def test_identical_runs_are_one_pair_and_workers_do_not_matter(self):
+        xml = self.xml({"a_test": ("a.cfg", ""), "b_test": ("b.cfg", "")})
+        cfgs = {"//formal:a.cfg": CFG_BASE, "//formal:b.cfg": CFG_BASE}
+        self.assertEqual(subsumed_pairs(xml, cfgs), (self.PAIR, []))
+        w1 = '<int name="workers" value="1"/>'
+        w4 = '<int name="workers" value="4"/>'
+        self.assertEqual(
+            self.found(CFG_BASE, CFG_BASE, w1, w4), (self.PAIR, [])
+        )
+
+    def test_a_missing_or_unreadable_cfg_is_a_problem(self):
+        xml = self.xml({"a_test": ("a.cfg", "")})
+        pairs, problems = subsumed_pairs(xml, {})
+        self.assertEqual(pairs, [])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("//formal:a_test", problems[0])
+        odd = CFG_BASE + "NOVELKEYWORD x\n"
+        _, problems = self.found(odd, CFG_BASE)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("NOVELKEYWORD", problems[0])
+
+    def test_workers_must_be_equal_under_a_view(self):
+        viewed = CFG_BASE + "VIEW V\n"
+        w1 = '<int name="workers" value="1"/>'
+        w4 = '<int name="workers" value="4"/>'
+        self.assertEqual(self.found(viewed, viewed, w1, w4), ([], []))
+        self.assertEqual(self.found(viewed, viewed, w1, w1), (self.PAIR, []))
+        # No VIEW on B: B explores every state, whatever its workers.
+        self.assertEqual(self.found(viewed, CFG_BASE, w1, w4), (self.PAIR, []))
+
+    def test_workers_default_to_the_class_under_a_view(self):
+        viewed = CFG_BASE + "VIEW V\n"
+        small = '<string name="resources" value="small"/>'
+        default = '<string name="resources" value="default"/>'
+        self.assertEqual(
+            self.found(viewed, viewed, small, default), ([], [])
+        )
+
+    def test_an_expected_failure_needs_the_same_checks_and_view(self):
+        bug = '<string name="expect_violation" value="Invariant X"/>'
+        generic = (
+            '<string name="expect_violation" '
+            'value="Temporal properties were violated"/>'
+        )
+        deadlock = '<boolean name="expect_deadlock" value="true"/>'
+        big = CFG_BASE.replace("Live", "Live\n    Other")
+        for extra in (bug, generic, deadlock):
+            # A under a VIEW, B with none.
+            self.assertEqual(
+                self.found(CFG_BASE + "VIEW V\n", CFG_BASE, extra, extra),
+                ([], []),
+            )
+            # B checks more than A.
+            self.assertEqual(self.found(CFG_BASE, big, extra, extra), ([], []))
+            # The same checks and view: a pair.
+            self.assertEqual(
+                self.found(CFG_BASE, CFG_BASE, extra, extra), (self.PAIR, [])
+            )
+
+    def test_other_outcome_attributes_must_be_equal(self):
+        for a, b in (
+            ('<list name="tlc_args"><string value="-x"/></list>', ""),
+            ('<boolean name="expect_deadlock" value="true"/>', ""),
+            ('<list name="expect_output"><string value="o"/></list>', ""),
+            ('<list name="tlc_args"><string value="-x"/></list>',
+             '<list name="tlc_args"><string value="-y"/></list>'),
+        ):
+            self.assertEqual(
+                self.found(CFG_BASE, CFG_BASE, a, b), ([], []), (a, b)
+            )
+
+    def test_different_coverage_reports_are_not_a_pair(self):
+        cov1 = '<label name="coverage" value="//formal:one.txt"/>'
+        cov2 = '<label name="coverage" value="//formal:two.txt"/>'
+        self.assertEqual(self.found(CFG_BASE, CFG_BASE, cov1, cov2), ([], []))
+        self.assertEqual(self.found(CFG_BASE, CFG_BASE, cov1, ""), ([], []))
+        self.assertEqual(
+            self.found(CFG_BASE, CFG_BASE, cov1, cov1), (self.PAIR, [])
+        )
+
+    def test_a_generated_config_is_read_through_its_genrule(self):
+        xml = self.xml({"a_test": ("gen_a", ""), "b_test": ("gen_b", "")})
+        genrules = "".join(
+            f'<rule class="genrule" name="//formal:gen_{x}">'
+            f'<list name="outs"><label value="//formal:gen_{x}.cfg"/></list>'
+            "</rule>"
+            for x in "ab"
+        )
+        xml = xml.replace("</query>", genrules + "</query>")
+        cfgs = {"//formal:gen_a.cfg": CFG_BASE + "VIEW V\n",
+                "//formal:gen_b.cfg": CFG_BASE}
+        self.assertEqual(subsumed_pairs(xml, cfgs), (self.PAIR, []))
+
+    def test_a_space_inside_a_string_constant_matters(self):
+        spaced = CFG_BASE.replace('{"a"}', '{"a b"}')
+        joined = CFG_BASE.replace('{"a"}', '{"ab"}')
+        self.assertNotEqual(
+            parse_cfg(spaced)["constants"], parse_cfg(joined)["constants"]
+        )
+        self.assertEqual(
+            self.found(spaced + "VIEW V\n", joined), ([], [])
+        )
+
+    def test_the_parser_tokenizes_as_tlc_does(self):
+        want = parse_cfg("INVARIANTS TypeOK\nPROPERTIES Live\n")
+        self.assertEqual(want["invariants"], {"TypeOK"})
+        # A tab after a keyword.
+        self.assertEqual(parse_cfg("INVARIANT\tTypeOK\nPROPERTY\tLive\n"), want)
+        # Two keywords on one line.
+        self.assertEqual(parse_cfg("INVARIANT TypeOK PROPERTY Live\n"), want)
+        # An indented keyword ends the CONSTANTS section.
+        got = parse_cfg("CONSTANTS\n    N = 1\n    INVARIANT TypeOK\n")
+        self.assertEqual(got["invariants"], {"TypeOK"})
+        self.assertEqual(got["constants"], {"N": ("=", "1")})
+
+    def test_the_parser_reads_comments_continuations_and_arrows(self):
+        got = parse_cfg(
+            "(* INVARIANT Hidden\n   PROPERTY Hidden *)\n"
+            "INVARIANT TypeOK \\* PROPERTY Hidden\n"
+            "CONSTANT N =\n  {1,\n   2}\n  M <- Impl\n"
+        )
+        self.assertEqual(got["invariants"], {"TypeOK"})
+        self.assertEqual(got["properties"], set())
+        self.assertEqual(
+            got["constants"],
+            parse_cfg("CONSTANTS N = {1, 2} M <- Impl")["constants"],
+        )
+        self.assertEqual(got["constants"]["M"], ("<-", "Impl"))
+
+    def test_singular_and_plural_keywords_are_one_section(self):
+        for one, many in (("CONSTRAINT", "CONSTRAINTS"),
+                          ("ACTION_CONSTRAINT", "ACTION_CONSTRAINTS")):
+            self.assertEqual(
+                parse_cfg(f"{one} C\n"), parse_cfg(f"{many} C\n")
+            )
+            self.assertEqual(parse_cfg(f"{one} C\n")["other"], {one: ("C",)})
+
+    def test_a_duplicate_or_malformed_row_in_the_list_is_refused(self):
+        row = "//formal:a_test //formal:b_test\n"
+        problems = check_subsumed_known(self.PAIR, "# x\n" + row + row)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("twice", problems[0])
+        problems = check_subsumed_known(self.PAIR, "# x\n//formal:a_test\n")
+        self.assertTrue(any("two" in p for p in problems), problems)
+
+    def test_a_pair_that_is_listed_passes(self):
+        known = (
+            "# known\n# shrink-only: lines\n"
+            "//formal:a_test //formal:b_test\n"
+        )
+        self.assertEqual(check_subsumed_known(self.PAIR, known), [])
+
+    def test_a_new_pair_is_refused_naming_both_tests(self):
+        problems = check_subsumed_known(self.PAIR, "# shrink-only: lines\n")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("//formal:a_test is subsumed by //formal:b_test",
+                      problems[0])
+        self.assertIn("tools/subsumed_tlc_known.txt", problems[0])
+
+    def test_a_stale_row_is_refused(self):
+        known = "# shrink-only: lines\n//formal:a_test //formal:b_test\n"
+        problems = check_subsumed_known([], known)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no longer subsumed", problems[0])
+        self.assertIn("//formal:a_test //formal:b_test", problems[0])
+
+    def test_the_real_targets_have_no_new_subsumed_run(self):
+        cfgs = {}
+        for path in ARGS["files"].split():
+            if path.endswith(".cfg"):
+                cfgs["//formal:" + path.partition("formal/")[2]] = read_text(
+                    path
+                )
+        pairs, problems = subsumed_pairs(read_text(ARGS["runs"]), cfgs)
+        for a, b in pairs:
+            print(
+                f"{a} is subsumed by {b}: same spec, constants and "
+                "constraints; the invariants and properties of "
+                f"{b} include {a}'s; {b} has no VIEW or the same one"
+            )
+        problems += check_subsumed_known(pairs, read_text(ARGS["subsumed"]))
+        self.assertEqual(problems, [])
 
 
 class UnitChecksTest(unittest.TestCase):
@@ -1102,6 +1637,8 @@ if __name__ == "__main__":
             "query",
             "trace_bzl",
             "measured",
+            "subsumed",
+            "runs",
         ):
             ARGS[k] = v
         else:

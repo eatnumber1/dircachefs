@@ -39,6 +39,12 @@ exports_files(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The known subsumed formal tests, read by //formal:dcfs_modules_test.
+exports_files(
+    ["subsumed_tlc_known.txt"],
+    visibility = ["//formal:__pkg__"],
+)
+
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
 # //test/qemu:handles_test / test/qemu/guest/handles.sh), which is where the
