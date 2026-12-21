@@ -3955,10 +3955,9 @@ qgroup limits (`APassthroughWriteUsesRootsReserve` pins the reserve).
 Stores through a passthrough mapping are the faulting task's own
 (`backing_file_mmap` puts the credentials on around the mmap alone), as
 natively. dcfs asks for no writeback cache (`DirCacheFS::Init`), and no
-option turns it on: libfuse 3.18.2 knows `writeback_cache` only as a
-connection option (lib/helper.c), which dcfs never parses, and
-`fuse_session_new` refuses an option it does not know, so a
-`dcfs.fuse_opt=writeback_cache` fails the mount.
+option turns it on: dcfs answers the `INIT` itself and never asks for
+`FUSE_WRITEBACK_CACHE`, and no libfuse option reaches the mount (there is no
+`dcfs.fuse_opt`).
 
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the
@@ -4204,9 +4203,9 @@ request is sent, which costs no backing I/O; the alternative, an `ACCESS`
 request per permission decision, would be a backing syscall per check or
 no more faithful than the kernel's own. `DirCacheFS::Init` refuses a mount
 whose options lack it (`SessionLoop` then refuses the `INIT` with `EPROTO`
-and the daemon exits non-zero), and `dcfs.fuse_opt=default_permissions` is
-rejected as redundant. Under it the kernel never sends `ACCESS`; `Access`
-stays as a fail-closed path: it replies `EACCES` and logs "ACCESS received:
+and the daemon exits non-zero). Under it the kernel never sends `ACCESS`;
+`Access` stays as a fail-closed path: it replies `EACCES` and logs "ACCESS
+received:
 default_permissions is not in effect". `ENOSYS` would be wrong there: the
 kernel takes it to mean "allow every `access(2)` from now on"
 (`fc->no_access`).
@@ -4403,7 +4402,7 @@ one file.
 **Option split** (decision 6; `dcfs/mount_dcfs.{h,cc}`, pure functions with
 unit tests). Options are not shared: each belongs to the layer it
 configures. `dcfs.<name>` is dcfs's own options
-(`ro`, `foreground`, `cache_db`, `fuse_opt`, `mountpoints`; `cache_dir`
+(`ro`, `foreground`, `cache_db`, `context`, `mountpoints`; `cache_dir`
 is refused until the instance identity exists) and the settable Abseil
 logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v` and
 `vmodule`; dcfs defines none of its own). An unknown `dcfs.`
@@ -4712,6 +4711,44 @@ to remember it. So dcfs always passes it, and a `dcfs.allow_other` or bare
 a stale line is noticed rather than silently meaning something different from
 what it says.
 
+**Why dcfs passes no libfuse option and no `max_read`** (russ, 2026-12-21:
+"Per the "no knobs" rule, we should determine what the correct max_read
+setting is ourselves."; then "We should get rid of the pass-through and just
+have a dcfs.context=. That removes all the explicit refusals too."). The
+kernel's `max_read` (`fs/fuse/inode.c`, `fuse_fill_super_common`, default
+unbounded, at least 4096) only caps the bytes of one `READ` (a direct-I/O
+request, `fuse_direct_io`; from v7.3 a readahead request,
+`fuse_folios_need_send`); it does not touch the readahead window, which is
+the `max_readahead` dcfs echoes from the kernel's offer, nor `READDIR`.
+Left unset, a `READ` is bounded by the `max_pages` dcfs grants at `INIT` (256
+pages), and a regular file's reads go through passthrough and never reach the
+daemon. A smaller value only splits reads and no larger one has an effect, so
+nothing dcfs observes selects a value: dcfs passes none. So no option of
+libfuse or of the kernel (`blksize`, `fsname`, `subtype`, the SELinux
+options but `context=`) reaches the mount from a user: dcfs names its own
+mount (`fsname=` the source, `subtype=dcfs`), mounts type `fuse` (the kernel
+takes `blksize` only for `fuseblk`), and the block size applications see is
+each backing file's.
+
+**Why the dcfs mount has the backing's `nosuid`, `nodev` and `noexec`**
+(russ, 2026-12-21: "yes we should mirror the backing's no-suid no-dev and
+no-exec"; "the mount helper may apply mount's generic flags to make our mount
+stricter, yes."). libfuse forced `nosuid,nodev` on every mount; behave like
+the backing says the dcfs mount has the backing mount's flags, read once from
+the clone's `fstatvfs` at the start (kernel_facts_clone_test.cc,
+`TheCloneHasTheSourcesMountFlagsAtCloneTime`), and `mount.dcfs` takes
+`nosuid`, `nodev` and `noexec` of a first mount as a request that can only
+make it stricter: each flag is the backing's or the administrator's, and a
+`suid`, `dev` or `exec` where the backing has the opposite is refused by name
+before anything is made (libmount adds none of them itself:
+mount_libmount_options_test pins it). `nosuid` also disables file
+capabilities, so over a backing without it the dcfs mount honours set-id
+bits, device nodes and file capabilities, as the backing does. The
+superblock-level `SB_I_NOEXEC` and `SB_I_NODEV` that statvfs does not show
+exist on pseudo file systems and on superblocks owned by a non-initial user
+namespace; dcfs refuses a child user namespace and such a backing is not a
+realistic SOURCE.
+
 **fsck.dcfs** (step 15.5; russ, 2026-10-09: "add support for the sixth field of
 fstab, so you can do fsck via fstab on a filesystem that's set up via dcfs").
 `fsck -A` runs `fsck.<type> FLAGS SOURCE` for a line whose passno is not 0, with
@@ -4916,8 +4953,9 @@ fork):
     are handed to `DirCacheFS::KeepForDeadConnections` ("The dead
     connection", under "Access times").
 12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
-    `allow_other` is always on"), plus `dcfs.fuse_opt`, `fsname`,
-    `subtype=dcfs` and `ro` if `dcfs.ro`;
+    `allow_other` is always on"), plus `dcfs.context`, `fsname`,
+    `subtype=dcfs` and `ro` if `dcfs.ro`, and the backing mount's `nosuid`,
+    `nodev` and `noexec` ("Why the dcfs mount has the backing's flags");
     install dcfs's signal handlers (`dcfs/termination_signals.h`); run the
     session loop. `Init` requests
     export support, readdirplus, symlink caching, directory ioctls and
@@ -5361,7 +5399,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `deployment_test` | An administrator's layout over dcfs: a filesystem mounted below `SOURCE` before the start, or after dcfs listed the name, is served as the covered directory; its mount bound over that name of the dcfs mount costs no request, nor does anything under it; a walk of the cached tree after the kernel's caches are dropped makes no backing call; `umount` of dcfs under the bind is `EBUSY`, and unmounting the bind and then dcfs ends with status 0 and a clean shutdown. ext4, xfs and btrfs. |
 | `kernel_facts_clone_test_<fs>`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
 | `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and reach the daemon as no READ request for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
-| `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `dcfs.fuse_opt`, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
+| `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `dcfs.fuse_opt` refused as unknown, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
 | `handles_test` | NFS-style handles via `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and nonzero and stable otherwise; handles survive a restart; a doctored generation, a recycled inode number and a wiped database each give `ESTALE`. |
 | `setattr_test` | chmod (file, directory, FIFO; `EOPNOTSUPP` on a symlink), chown, truncate and utimes land on the backing filesystem and are then served from the cache with zero sectors, also after a restart. |
 | `create_test` | mkdir, create, mknod, symlink and link, including error cases; the whole tree's listing agrees with the backing filesystem; zero sectors for a full metadata pass over everything created. |

@@ -277,9 +277,8 @@ that moment. It must run as root: FUSE passthrough needs `CAP_SYS_ADMIN`, `open_
 
 A daemonized dcfs (the default) logs to syslog; see [Logging](#logging). With
 `dcfs.foreground` dcfs stays in the foreground and logs to standard error
-only. A comma ends an option, so values of `dcfs.fuse_opt` and
-`dcfs.vmodule` cannot contain one (give `dcfs.fuse_opt` once per libfuse
-option). `mount.dcfs` is also installed as `mount.fuse.dcfs`, the name
+only. A comma ends an option, so the value of `dcfs.vmodule` cannot contain
+one. `mount.dcfs` is also installed as `mount.fuse.dcfs`, the name
 `mount(8)` looks for when it remounts a mount of type `fuse.dcfs`.
 
 To fill the cache up front, for example after the first mount or before you
@@ -309,7 +308,7 @@ A remount changes only the dcfs mount's read-only state and ignores them.
 | `dcfs.ro` | off | Mount dcfs read-only. `mount -o remount,dcfs.ro` toggles it, and `-o remount` alone makes it read-write again, without touching the underlying mount. |
 | `dcfs.foreground` | off | Stay in the foreground (debugging, tests). |
 | `dcfs.mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory of its own, refuses changes at or below it with `EROFS`, never caches what is below it, and forgets what it had cached there at each start. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
-| `dcfs.fuse_opt` | (empty) | An extra mount option passed to libfuse, e.g. `dcfs.fuse_opt=max_read=65536`; give the option once per libfuse option. `default_permissions` is always added, and required: dcfs makes no permission checks of its own and relies on the kernel's, from the attributes it caches (docs/design.md, "Caller credentials"), so naming it here is an error. `allow_other` is always added too (see below), and naming it is an error as well. `auto_unmount` is refused: a dead dcfs mount stays in place (see "After a crash" below), so that nothing writes to the backing behind it. |
+| `dcfs.context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting, and refusing the other three."); dcfs quotes it for the kernel, so a label with the commas of an MLS range works. Accepted only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `dcfs.context` with the warning below, and it takes effect only at a first mount. |
 
 **`allow_other` is always on** (step 15.8). dcfs passes `allow_other` and
 `default_permissions` to the kernel itself. FUSE's default, that only the

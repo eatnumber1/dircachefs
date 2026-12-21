@@ -2442,7 +2442,7 @@ ext4, xfs and btrfs.
 - `lifecycle_test` (`guest/lifecycle.sh`): step 3.5's daemon lifecycle and
   CLI -- usage/option validation, a missing or non-directory SOURCE, a
   cache database refused because it belongs to a different filesystem,
-  `dcfs.fuse_opt` (good, bad and redundant options), a clean SIGTERM
+  `dcfs.fuse_opt` refused as unknown, a clean SIGTERM
   shutdown (exit 0, unmounted, WAL checkpointed), mounting dcfs back over
   its own SOURCE, and restarting against a previously-used cache
   database. All of it through `mount.dcfs -o dcfs.cache_db=...,
