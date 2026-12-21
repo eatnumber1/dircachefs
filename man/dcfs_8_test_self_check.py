@@ -22,7 +22,7 @@ OPTIONS
   dcfs.cache_db (required)
   dcfs.ro (default: off)
   dcfs.foreground (default: off)
-  dcfs.fuse_opt (default: (empty))
+  dcfs.context (default: (none))
 FLAGS
   dcfs.stderrthreshold (default WARNING): ...
   dcfs.v (default 0): ...

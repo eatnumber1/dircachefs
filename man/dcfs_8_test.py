@@ -14,7 +14,7 @@ DEFAULTS = {
 # man/flags_consistency_test.py keeps the README honest).
 FLAGS = [
     "stderrthreshold", "v",
-    "cache_db", "ro", "foreground", "fuse_opt",
+    "cache_db", "ro", "foreground", "context",
 ]
 SECTIONS = [
     "NAME", "SYNOPSIS", "OPTIONS", "FLAGS", "EXAMPLE",
