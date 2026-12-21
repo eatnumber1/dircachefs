@@ -4,7 +4,7 @@
 #
 # Exercises main.cc's command-line validation, startup ordering (source
 # opened before the cache database is touched, a foreign cache database is
-# refused with an actionable message), -o passthrough (spelled --fuse_opt),
+# refused with an actionable message), dcfs.fuse_opt refused as unknown,
 # clean SIGTERM shutdown (WAL checkpointed, mount gone, exit 0), mounting
 # dcfs back over its own SOURCE, and restarting against a previously-used
 # cache database.
@@ -227,44 +227,18 @@ else
 	fail foreign-db-first-mount "daemon did not mount within 10s"
 fi
 
-# --- fuse-opt: --fuse_opt passthrough, good and bad options ---------------
+# --- fuse-opt: the pass-through is gone (russ, 2026-12-21: "We should get rid
+# of the pass-through and just have a dcfs.context=."): an option naming it
+# is an unknown option, a usage error (exit 1), and nothing is mounted. ------
 
 DB_FUSEOPT=/cache/fuseopt.db
-if start_daemon /tmp/fuseopt-good.log "$MNT" "$SRC" "$DB_FUSEOPT" "$MNT" \
-		--fuse_opt=max_read=65536; then
-	pass fuse-opt-good-mount
-	if awk -v mnt="$MNT" '$2 == mnt { print $4 }' /proc/mounts | grep -q 'max_read=65536'; then
-		pass fuse-opt-good-visible
-	else
-		fail fuse-opt-good-visible "max_read=65536 not in /proc/mounts options"
-	fi
-	stop_daemon
-else
-	fail fuse-opt-good-mount "daemon did not mount within 10s"
-fi
-
-# Under `timeout`: should a regression mount, the foreground daemon would
-# otherwise keep the command substitution waiting until the guest's timeout.
-# A failed start exits 32 (fuse_session_new failed); a run cut short by
-# `timeout` exits otherwise, and fails.
-OUT=$(timeout 10 "$MOUNT_DCFS" -o "dcfs.cache_db=$DB_FUSEOPT,dcfs.foreground,dcfs.fuse_opt=bogus_option_xyz" "$SRC" "$MNT" 2>&1)
-RC=$?
-if [ "$RC" -eq 32 ] && [ "$(mount_count "$MNT")" -eq 0 ]; then
-	pass fuse-opt-bad-rejected
-else
-	fail fuse-opt-bad-rejected "rc=$RC mount_count=$(mount_count "$MNT") out=$OUT"
-	umount "$MNT" 2>/dev/null || true
-fi
-
-# default_permissions is dcfs's own and required: naming it is a usage
-# error (exit 1, before anything is opened), not passed through twice.
-OUT=$(timeout 10 "$MOUNT_DCFS" -o "dcfs.cache_db=$DB_FUSEOPT,dcfs.foreground,dcfs.fuse_opt=suid,dcfs.fuse_opt=default_permissions" "$SRC" "$MNT" 2>&1)
+OUT=$(timeout 10 "$MOUNT_DCFS" -o "dcfs.cache_db=$DB_FUSEOPT,dcfs.foreground,dcfs.fuse_opt=suid" "$SRC" "$MNT" 2>&1)
 RC=$?
 if [ "$RC" -eq 1 ] && [ "$(mount_count "$MNT")" -eq 0 ] &&
-	printf '%s\n' "$OUT" | grep -q "default_permissions is redundant"; then
-	pass fuse-opt-default-permissions-rejected
+	printf '%s\n' "$OUT" | grep -q "Unknown option dcfs.fuse_opt=suid"; then
+	pass fuse-opt-unknown-option
 else
-	fail fuse-opt-default-permissions-rejected "rc=$RC mount_count=$(mount_count "$MNT") out=$OUT"
+	fail fuse-opt-unknown-option "rc=$RC mount_count=$(mount_count "$MNT") out=$OUT"
 	umount "$MNT" 2>/dev/null || true
 fi
 

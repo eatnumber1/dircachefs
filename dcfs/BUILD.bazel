@@ -1563,6 +1563,32 @@ cc_test(
     ],
 )
 
+# dcfs.context: the SELinux label of the dcfs mount.
+cc_library(
+    name = "mount_context",
+    hdrs = ["mount_context.h"],
+    srcs = ["mount_context.cc"],
+    deps = [
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "mount_context_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mount_context_test.cc"],
+    deps = [
+      ":mount_context",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "mount_options",
     hdrs = ["mount_options.h"],

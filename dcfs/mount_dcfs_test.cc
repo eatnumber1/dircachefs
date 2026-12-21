@@ -281,20 +281,63 @@ TEST(SplitHelperOptionsTest, ABooleanTakesOnlyItsFourValues) {
                        HasSubstr("dcfs.ro=maybe takes 0, 1, true or false")));
 }
 
-TEST(SplitHelperOptionsTest, CacheDbAndFuseOptNeedAValue) {
+TEST(SplitHelperOptionsTest, CacheDbNeedsAValue) {
   EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("dcfs.cache_db needs a path")));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.fuse_opt="}),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("needs a libfuse mount option")));
 }
 
-TEST(SplitHelperOptionsTest, FuseOptAccumulates) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.fuse_opt=max_read=65536",
-                                         "dcfs.fuse_opt=suid"}),
-              IsOkAndHolds(Field(&HelperOptions::fuse_options,
-                                 ElementsAre("max_read=65536", "suid"))));
+// russ, 2026-12-21: "We should get rid of the pass-through and just have a
+// dcfs.context=." dcfs.fuse_opt is an unknown option now, a usage error:
+// an fstab line that still has one is noticed, not passed to libfuse.
+TEST(SplitHelperOptionsTest, FuseOptIsAnUnknownOption) {
+  for (std::string_view option : {"dcfs.fuse_opt=max_read=65536",
+                                  "dcfs.fuse_opt=suid", "dcfs.fuse_opt="}) {
+    SCOPED_TRACE(option);
+    absl::StatusOr<HelperOptions> split =
+        SplitHelperOptions(Strings{std::string(option)});
+    EXPECT_THAT(
+        split,
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 AllOf(HasSubstr(absl::StrCat("Unknown option ", option)),
+                       HasSubstr("dcfs.context"),
+                       Not(HasSubstr("dcfs.fuse_opt, ")))));
+    EXPECT_EQ(ExitStatusFor(split.status()), 1);
+  }
+}
+
+// dcfs.context=VALUE is the label of the dcfs mount, the one mount option a
+// user may give (russ, 2026-12-21: "Ok to context= as the one approved
+// setting, and refusing the other three.").
+TEST(SplitHelperOptionsTest, ContextIsTheLabelOfTheMount) {
+  EXPECT_THAT(
+      SplitHelperOptions(Strings{"dcfs.context=system_u:object_r:t:s0"}),
+      IsOkAndHolds(Field(&HelperOptions::context,
+                         Optional(Eq("system_u:object_r:t:s0")))));
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db=/c.db"}),
+              IsOkAndHolds(Field(&HelperOptions::context, Eq(std::nullopt))));
+  for (std::string_view empty : {"dcfs.context", "dcfs.context="}) {
+    EXPECT_THAT(SplitHelperOptions(Strings{std::string(empty)}),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr(absl::StrCat(empty, " needs a label"))))
+        << empty;
+  }
+}
+
+// A remount cannot change the label (selinux_sb_remount: "unable to change
+// security options during remount"), and libmount merges fstab's options
+// into every remount: it is ignored with the warning, as the options of the
+// underlying mount are.
+TEST(SplitHelperOptionsTest, ARemountIgnoresTheContext) {
+  absl::StatusOr<HelperOptions> split = SplitHelperOptions(
+      Strings{"remount", "dcfs.context=system_u:object_r:t"});
+  ASSERT_THAT(split, absl_testing::IsOk());
+  EXPECT_THAT(UnhonoredNativeOptions(*split),
+              ElementsAre("dcfs.context=system_u:object_r:t"));
+  absl::StatusOr<HelperOptions> first =
+      SplitHelperOptions(Strings{"dcfs.context=system_u:object_r:t"});
+  ASSERT_THAT(first, absl_testing::IsOk());
+  EXPECT_THAT(UnhonoredNativeOptions(*first), IsEmpty());
 }
 
 TEST(SplitHelperOptionsTest, MountpointsAccumulate) {

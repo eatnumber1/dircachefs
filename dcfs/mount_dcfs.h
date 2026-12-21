@@ -142,6 +142,9 @@ struct HelperOptions {
   std::optional<std::string> cache_db;
   // dcfs.fuse_opt, once per use: libfuse mount options.
   std::vector<std::string> fuse_options;
+  // dcfs.context: the SELinux label of the dcfs mount (the kernel's
+  // `context=`), a first mount only.
+  std::optional<std::string> context;
   // dcfs.mountpoints, once per use: names of SOURCE's root that a mount is
   // expected to cover, which dcfs serves as empty directories (README
   // "Binding a raw directory over its name").
