@@ -158,14 +158,24 @@ constexpr KindSpec SpecOf(Kind kind) {
   return {.tag = "DCFS-IDENT ", .prefix = "ident/", .module = "IdentTrace"};
 }
 
-// The lines of `serial`, without their CRs, that start with `tag`.
+// The recorder lines of `serial` with `tag`, without their CRs: each from
+// its tag to the end of its line. The recorder writes a line, newline
+// included, in one write (TraceRecorder::WriteBytes), and a tty takes one
+// write whole before another's (drivers/tty/tty_io.c:iterate_tty_write, Linux
+// v6.18, holds tty_write_lock over it, unless a signal cuts it short), so
+// another writer of the console that writes a line in pieces (stdio's
+// unbuffered stderr, as testutil waitcount's) may put its first piece before
+// the tag, and its next on the line after. A line cut by a signal or by a
+// kernel message is still lost or broken.
 std::vector<std::string> TaggedLines(std::string_view serial,
                                      std::string_view tag) {
   std::vector<std::string> lines;
   for (std::string_view line : absl::StrSplit(serial, '\n')) {
     std::string clean(line);
     std::erase(clean, '\r');
-    if (absl::StartsWith(clean, tag)) lines.push_back(std::move(clean));
+    if (size_t at = clean.find(tag); at != std::string::npos) {
+      lines.push_back(clean.substr(at));
+    }
   }
   return lines;
 }
