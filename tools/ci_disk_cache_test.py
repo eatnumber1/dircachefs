@@ -616,6 +616,14 @@ def kernel_problems(text, bazelrc, targets):
                 out.append(f"{where}: the kernel build's sanitizer config "
                            f"{sorted(configs(build))} is not the Test "
                            f"step's {sorted(configs(first))}")
+            if "--remote_download_outputs=all" not in run:
+                # The kernel step's disk cache is not the Test step's: an
+                # output left remote-only (the *_provides.txt of a kernel,
+                # the debian trees its genrules use as tools) is "Lost
+                # inputs no longer available remotely" there (CI run
+                # 50719294952).
+                out.append(f"{where}: the kernel build does not pass "
+                           "--remote_download_outputs=all")
             if sorted(set(LABEL.findall(run))) != expected:
                 out.append(f"{where}: the kernel build's targets are not "
                            "the kernels of test/env/kernel.bzl and uml_6_18")
@@ -727,7 +735,8 @@ def _job(name, flags, test, saver=False):
           key: bazel-kernels-v1-${{{{ steps.kernelkey.outputs.hash }}}}
       - name: Build the kernels
         id: kernelbuild
-{when}        run: bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache{flags} \
+{when}        run: bazel build --remote_download_outputs=all \
+          --disk_cache=$HOME/.cache/bazel-kernel-cache{flags} \
           $DCFS_KERNEL_TARGETS
 {save}      - name: Test
         run: {test}
@@ -797,13 +806,15 @@ KERNEL_FIXTURES = (
                          "        run: bazel test //x\n", 1),
      "the kernel build step is not before the Test step", 4),
     ("a kernel build with a test-only config",
-     lambda t: t.replace("bazel build --disk_cache", "bazel build "
-                         "--config=fast --disk_cache", 1),
+     lambda t: t.replace("--disk_cache", "--config=fast --disk_cache", 1),
      "which .bazelrc defines only for test"),
     ("a kernel build with another sanitizer than the tests",
      lambda t: t.replace("bazel-kernel-cache --config=asan",
                          "bazel-kernel-cache"),
      "is not the Test step's", 2),
+    ("a kernel build that leaves its outputs remote-only",
+     lambda t: _without(t, "--remote_download_outputs=all ", 1),
+     "does not pass --remote_download_outputs=all"),
     ("a kernel build of the wrong targets",
      lambda t: t.replace("  DCFS_KERNEL_TARGETS: //k:a //k:b",
                          "  DCFS_KERNEL_TARGETS: //k:a"),

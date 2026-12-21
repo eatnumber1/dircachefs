@@ -98,6 +98,18 @@
 # base: neither has a kernel step (tools/ci_disk_cache_test.py).
 # (No QEMU build exists: qemu-system comes from the Debian tree, fetched.)
 #
+# The kernel step passes --remote_download_outputs=all. Bazel 9's default,
+# toplevel, downloads only the named targets' outputs from a disk cache hit
+# and records every other output (a kernel's *_provides.txt, the debian
+# trees and tree_links its genrules use as tools) in the output base as
+# remote-only, held by the kernel cache. The Test step's disk cache is
+# another directory: an action that misses there and needs such an output
+# fails with "Lost inputs no longer available remotely" (runs 50696102686
+# and 50719294952: xfstests, ubsan). After Bazel's own retry of the xfstests
+# build the guests booted without their tools (the cause of that is not
+# established). `all` leaves every output in the output base, where the
+# Test step finds it.
+#
 # The extracted toolchain (step 26.16b): unpacking @dcfs_llvm took 3 to 8
 # minutes in every Bazel job of run 37973594236 (fast 199 s, presubmit 456 s,
 # coverage 263 s, about 250 s in each shard's `cquery`, 9 shards; see
@@ -253,7 +265,7 @@ jobs:
           key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
       - name: Build the kernels
         id: kernelbuild
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Save the kernel cache
         if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -395,7 +407,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -516,7 +528,7 @@ jobs:
           key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
       - name: Build the kernels
         id: kernelbuild
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
       - name: Save the kernel cache
         if: ${{ !cancelled() && inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -935,7 +947,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
@@ -1078,7 +1090,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.backing }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
@@ -1201,7 +1213,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -1332,7 +1344,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -1461,7 +1473,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
@@ -1803,7 +1815,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_NOISY_CONFIG $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_NOISY_CONFIG $DCFS_KERNEL_TARGETS
       - name: Self-check, the guests are noisy (fails if the knob did not take effect)
         # A noisy run whose guests were quiet would report nothing and mean
         # nothing: this target passes only when the guest has two vCPUs, the
@@ -1925,7 +1937,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
       - name: Report the accelerator
@@ -2014,7 +2026,7 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }}, ${{ matrix.backing }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
