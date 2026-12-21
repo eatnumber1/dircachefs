@@ -6661,11 +6661,13 @@ cc_test(
     srcs = ["require_commands_test.cc"],
     data = [
         "guest/lib.sh",
+        "guest/pynfs.sh",
         "//test/env:busybox",
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
+        "PYNFS_SH": "$(rootpath guest/pynfs.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [

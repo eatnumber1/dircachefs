@@ -15,6 +15,9 @@ FAILED=0
 # GUEST_COMMANDS is the busybox initramfs's set, not this Debian one --
 # guest/nfs.sh names its own for the same reason). mount and umount are
 # /usr/bin's; the runner execs each by absolute path.
+# testutil is in /usr/local/bin (install_dcfs_into), which the chroot PATH
+# lacks: it is named by its path, or every run reports it missing (the exec
+# below drops FAILED, so the run goes on).
 require_commands python3 rpcbind rpc.idmapd rpc.nfsd rpc.mountd exportfs \
-	mount umount testutil
+	mount umount /usr/local/bin/testutil
 exec /opt/pynfs/runner "$@"

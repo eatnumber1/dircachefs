@@ -52,6 +52,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -924,6 +925,23 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
               status);
 }
 
+// With several boots, says how much of the guest limit has gone when boot
+// `boot` starts at `start`. The limit counts from the runner's start and is
+// shared by the disks' formatting and every boot, so a boot killed at the limit
+// after a few seconds of its own wall (guest wall) is a slow earlier part, and
+// this line says which.
+void AnnounceBootStart(const Options &options, int boot,
+                       const absl::StatusOr<timespec> &start) {
+  if (options.boot_count < 2 || !start.ok()) return;
+  absl::Duration spent =
+      options.limit - (options.limit_at - absl::DurationFromTimespec(*start));
+  dcfs::UmlAnnounce(absl::StrFormat(
+      "uml_runner: boot %d of %d starts %.1f s into the guest limit of %.0f s "
+      "(shared by all the boots)\n",
+      boot, options.boot_count, absl::ToDoubleSeconds(spent),
+      absl::ToDoubleSeconds(options.limit)));
+}
+
 // After a boot with a coverage disk (letter `coverage_letter`, in
 // `directory`): the profiles the guest wrote there become the boot's lcov file
 // in COVERAGE_DIR (cov_collect, as run-qemu.sh runs it). "" when they did,
@@ -1038,6 +1056,7 @@ std::optional<std::string> RunBoot(
   }
   absl::StatusOr<timespec> start =
       dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
+  AnnounceBootStart(options, boot, start);
   UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
                                                 : dcfs::UmlMode::kShell);
   verdict.ExpectBound(options.expect_bound);

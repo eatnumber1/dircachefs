@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
@@ -27,6 +28,8 @@
 
 namespace dcfs {
 namespace {
+
+using ::testing::ContainsRegex;
 
 constexpr std::size_t kBlock = 512;
 // The tar header fields TarOf sets (POSIX ustar): the size in octal and the
@@ -255,6 +258,21 @@ TEST_F(UmlRunnerCoverageTest, EachOfSeveralBootsHasItsOwnLcov) {
   EXPECT_TRUE(FileSize(Path("coverage/uml-__t_a_b_uml-boot1.dat")).ok())
       << outcome.output;
   EXPECT_TRUE(FileSize(Path("coverage/uml-__t_a_b_uml-boot2.dat")).ok())
+      << outcome.output;
+}
+
+// The limit is shared by every boot and counts from the runner's start, so a
+// boot killed at it after a few seconds of its own wall is explained by the
+// line each boot says of how far into the limit it starts.
+TEST_F(UmlRunnerCoverageTest,
+       EachOfSeveralBootsSaysHowFarIntoTheLimitItStarts) {
+  Outcome outcome = Run(true, {}, "profdata", {"--boots", "2"});
+  EXPECT_THAT(outcome.output,
+              ContainsRegex("uml_runner: boot 1 of 2 starts [0-9.]+ s into "
+                            "the guest limit of [0-9]+ s \\(shared by all "
+                            "the boots\\)"))
+      << outcome.output;
+  EXPECT_THAT(outcome.output, ContainsRegex("uml_runner: boot 2 of 2 starts "))
       << outcome.output;
 }
 

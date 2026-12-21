@@ -305,8 +305,11 @@ GUEST_LIMITS = {
     "//test/qemu:power_test_xfs": ("moderate", 166, 10.6, 38.4, "2026-12-19", "plain"),
     "//test/qemu:pressure_probe_test": ("moderate", 90, 4.9, 105.2, "2026-12-19", "coverage"),
     "//test/qemu:pynfs_0_test_uml": ("moderate", 35, 36.5, 44.6, "2026-12-19", "plain"),
-    "//test/qemu:pynfs_1_test_uml": ("short", 35, 18.4, 22.5, "2026-12-19", "coverage"),
-    "//test/qemu:pynfs_2_test_uml": ("short", 35, 18.4, 22.3, "2026-12-19", "plain"),
+    # Two boots under one limit, like pynfs_2_test_uml, which a slow host
+    # killed at the short limit (boot 1 at 21.5 s against 7-10 s usually):
+    # the same host kills this one, so it moves with it (2026-12-21).
+    "//test/qemu:pynfs_1_test_uml": ("moderate", 35, 18.4, 22.5, "2026-12-19", "coverage"),
+    "//test/qemu:pynfs_2_test_uml": ("moderate", 36, 18.4, 45.0, "2026-12-21", "plain"),
     "//test/qemu:pynfs_3_test_uml": ("moderate", 34, 18.5, 23.1, "2026-12-19", "coverage"),
     "//test/qemu:pynfs_rpc_timeout_call_thread_test": ("moderate", 96, 8.35, 26.8, "2026-12-19", "plain"),
     "//test/qemu:pynfs_rpc_timeout_test": ("short", 96, 7.8, 16.7, "2026-12-19", "plain"),
