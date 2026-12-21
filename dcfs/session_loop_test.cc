@@ -37,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/base/log_severity.h"
@@ -124,6 +125,9 @@ struct Script {
   // The unique a draining statfs begins its interruption points under (0:
   // its own).
   uint64_t point_unique = 0;
+  // For each LOOKUP the handler served: its name as decoded, then the same
+  // view read again after its interruption point drained the device.
+  std::vector<std::string> lookup_names;
 };
 
 // The prefix of a Script::requests entry for a read that fails (ReadFails).
@@ -251,14 +255,25 @@ class ScriptSink final : public ReplySink {
 // The handler of the requests SessionLoop hands on: a STATFS at whose
 // interruption point the loop drains the device, as DirCacheFS's ops do
 // through Context::interrupts, the first Script::draining_statfs times; it
-// records the unique it ran under, and answers ENOENT. The test sends no
-// other request it hands on.
+// records the unique it ran under, and answers ENOENT. And a LOOKUP, whose
+// name is a view into the message served: it records the name before and
+// after one interruption point (Script::lookup_names), and answers ENOENT.
+// The test sends no other request it hands on.
 class FakeStatfs final : public RequestHandler {
  public:
   explicit FakeStatfs(Script &script) : script_(script) {}
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     FuseRequest fr(sink, request);
     script_.uniques.push_back(script_.slot);
+    if (const auto *lookup = std::get_if<LookupRequest>(&request.body)) {
+      script_.lookup_names.emplace_back(lookup->name);
+      script_.loop->Begin(request.header.unique);
+      script_.interrupted.push_back(script_.loop->Interrupted());
+      script_.loop->End();
+      script_.lookup_names.emplace_back(lookup->name);
+      EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
+      return;
+    }
     if (script_.draining_statfs > 0) {
       --script_.draining_statfs;
       int points = std::exchange(script_.points_in_first_statfs, 1);
@@ -334,6 +349,14 @@ std::string RawMessage(uint32_t opcode, uint64_t unique,
   Append(out, hdr);
   out.append(args);
   return out;
+}
+
+// A FUSE_LOOKUP of `name` in the root, of unique `unique`: the name with
+// its terminating NUL (include/uapi/linux/fuse.h: FUSE_LOOKUP).
+std::string LookupMessage(uint64_t unique, std::string_view name) {
+  std::string args(name);
+  args.push_back('\0');
+  return RawMessage(FUSE_LOOKUP, unique, args);
 }
 
 // `message` with its header's len set to `len`.
@@ -725,6 +748,29 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
   EXPECT_THAT(script.events,
               ElementsAre("poll", "init", "write", "on_init", "poll", "write",
                           "poll", "write", "poll"));
+}
+
+// A request's decoded name points into the message being served (the
+// decoder's result points into it), and a drain inside the request reads
+// the next message ahead: into a buffer of its own, so the name served is
+// still the request's after the drain, and the message read ahead, served
+// next, is whole. Fails if a drain reads into the buffer the request being
+// served was read into: the first LOOKUP's name would read the second's.
+TEST(SessionLoopDrainTest, ADrainLeavesTheRequestBeingServedIntact) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kReadAhead = kFirst + kUniqueStep;
+  // Names of one length, so that the second's bytes would fall exactly on
+  // the first's.
+  script.requests = {InitRequest(), LookupMessage(kFirst, "first"),
+                     LookupMessage(kReadAhead, "other"), ""};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kReadAhead));
+  EXPECT_THAT(script.lookup_names,
+              ElementsAre("first", "first", "other", "other"));
+  EXPECT_THAT(script.interrupted, ElementsAre(false, false));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "write", "write"));
 }
 
 // A drain that finds the device gone (ENODEV: the mount unmounted) ends the

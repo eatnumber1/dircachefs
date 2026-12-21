@@ -255,8 +255,8 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
                               // A refused INIT ends the session (ServeNext).
                               // libfuse's own flag, which only its refusal
                               // sets here (_do_init's fuse_session_exit):
-                              // nothing else in dcfs sets it, and its read
-                              // sets it on ENODEV only after the INIT.
+                              // nothing else in dcfs sets it, and libfuse
+                              // reads nothing (the loop reads the device).
                               if (fuse_session_exited(se_) == 0) {
                                 state_ = SessionState::kInitialized;
                               }

@@ -280,7 +280,9 @@ class SessionLoop final : public Interrupts, public KernelCache {
   std::vector<uint64_t> serving_;
   // The buffers the loop's reads fill: ReadBufferSize's bytes each
   // (dcfs/fuse_init_policy.h), so every request the kernel may send after
-  // the INIT reply fits. Invariant: a message being served points into
+  // the INIT reply fits (a reply libfuse writes until dcfs answers INIT:
+  // its max_write is at most kMaxWritePages pages too, as ReadBufferSize's
+  // comment says). Invariant: a message being served points into
   // buffer_ (ServeNext's read) or into a string of queued_ (moved out to
   // serve it), never into drain_buffer_, so a drain, which reads into
   // drain_buffer_ alone, never overwrites the bytes of a request being
