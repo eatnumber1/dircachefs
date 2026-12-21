@@ -564,6 +564,7 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
       {"expect_failure", &options->expect_failure},
       {"cut_list", &options->cut_list},
       {"cut_list_suite", &options->cut_list_suite},
+      {"exact_list", &options->exact_list},
   };
   size_t equals = line.find('=');
   if (equals == std::string_view::npos) {
@@ -595,7 +596,13 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
 
 // What a UML guest needs of its options.
 absl::Status CheckUmlOptions(const TraceValidateOptions &options) {
-  if (!options.uml) return absl::OkStatus();
+  if (!options.uml) {
+    if (!options.exact_list.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << "exact_list is for a uml guest, whose runs repeat exactly";
+    }
+    return absl::OkStatus();
+  }
   if (options.launcher.empty()) {
     return InvalidArgumentErrorBuilder() << "uml needs a launcher, not a log";
   }
@@ -609,6 +616,11 @@ absl::Status CheckUmlOptions(const TraceValidateOptions &options) {
              << " among its guest_args (the runner's time-travel=ext and "
                 "seeded disks)";
     }
+  }
+  if (options.exact_list.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "a uml guest needs exact_list (its runs repeat exactly, so "
+              "their numbers are pinned: test/qemu/trace_exact.txt)";
   }
   return absl::OkStatus();
 }
@@ -1098,10 +1110,18 @@ std::string StringField(std::string_view json, std::string_view opening) {
   return std::string(rest.substr(0, std::min(end, rest.size())));
 }
 
-// A run's cuts: (list line, where it fell), in the order of the list lines.
-std::vector<std::pair<std::string, std::string>> CutsOf(
-    const TraceSplit &split, std::string_view suite) {
-  std::vector<std::pair<std::string, std::string>> cuts;
+// A cut of a run: its list line, where it fell (for a report) and the events
+// of its trace before it.
+struct RunCut {
+  std::string line;
+  std::string where;
+  int64_t events = 0;
+  auto operator<=>(const RunCut &) const = default;
+};
+
+// A run's cuts, in the order of the list lines.
+std::vector<RunCut> CutsOf(const TraceSplit &split, std::string_view suite) {
+  std::vector<RunCut> cuts;
   std::map<std::string, int> seen;
   for (size_t i = 0; i < split.ends.size(); ++i) {
     const auto &[key, json] = split.ends[i];
@@ -1111,8 +1131,11 @@ std::vector<std::pair<std::string, std::string>> CutsOf(
     std::string what =
         absl::StrCat(suite, " ", kind, " ", WhyOf(json), " at ", PathOf(json));
     std::string line = absl::StrCat(what, " #", ++seen[what]);
-    cuts.emplace_back(line, absl::StrCat(key, " after ", split.end_events[i],
-                                         " events: ", json));
+    cuts.push_back(RunCut{
+        .line = line,
+        .where = absl::StrCat(key, " after ", split.end_events[i],
+                              " events: ", json),
+        .events = split.end_events[i]});
   }
   // The #n of a line counts its kind, why and path in the order the cuts
   // came in, which may not be the order of the lines.
@@ -1125,8 +1148,8 @@ std::vector<std::pair<std::string, std::string>> CutsOf(
 std::vector<std::string> CutLines(const TraceSplit &split,
                                   std::string_view suite) {
   std::vector<std::string> lines;
-  for (auto &[line, where] : CutsOf(split, suite)) {
-    lines.push_back(std::move(line));
+  for (RunCut &cut : CutsOf(split, suite)) {
+    lines.push_back(std::move(cut.line));
   }
   return lines;
 }
@@ -1141,14 +1164,14 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
   }
   absl::StrAppend(&check.report, kName, "the cuts of ", suite,
                   " (test/qemu/trace_cuts.txt), and where each fell:\n");
-  for (const auto &[line, where] : CutsOf(split, suite)) {
-    absl::StrAppend(&check.report, "  ", line, ": ", where, "\n");
-    auto found = expected.find(line);
+  for (const RunCut &cut : CutsOf(split, suite)) {
+    absl::StrAppend(&check.report, "  ", cut.line, ": ", cut.where, "\n");
+    auto found = expected.find(cut.line);
     if (found != expected.end()) {
       expected.erase(found);
       continue;
     }
-    absl::StrAppend(&check.report, kName, "CUT NOT LISTED: ", line,
+    absl::StrAppend(&check.report, kName, "CUT NOT LISTED: ", cut.line,
                     " (a new cut: list it with a Grows: trailer, or fix "
                     "what made it)\n");
     ++check.bad_cuts;
@@ -1171,9 +1194,145 @@ int64_t TraceTally::ValidatedOf(std::string_view module) const {
   return found == kinds_.end() ? 0 : found->second.validated;
 }
 
-CutCheck CheckExact(const TraceSplit &, const TraceTally &, std::string_view,
-                    std::string_view) {
-  return CutCheck{};  // stub: red tests first
+namespace {
+
+// What the exact list pins for one suite: by kind (the TLC module) the valid
+// traces and the validated events, by cut (its list line less the suite) the
+// events before it.
+struct Pins {
+  std::map<std::string, std::pair<int64_t, int64_t>> kinds;
+  std::map<std::string, int64_t> cuts;
+  bool any = false;
+};
+
+// Reads the lines of `suite` in `expected` into `pins`; each line it cannot
+// read, or that repeats one, is a bad cut of `check`.
+Pins ReadPins(std::string_view suite, std::string_view expected,
+              CutCheck *check) {
+  Pins pins;
+  std::string prefix = absl::StrCat(suite, " ");
+  auto unreadable = [&](std::string_view line, std::string_view why) {
+    absl::StrAppend(&check->report, kName, "EXACT MISMATCH: ", suite, ": ", why,
+                    ": ", line, "\n");
+    ++check->bad_cuts;
+  };
+  for (std::string_view line : Lines(expected)) {
+    std::string_view rest = line;
+    if (!absl::ConsumePrefix(&rest, prefix)) continue;
+    pins.any = true;
+    if (absl::ConsumePrefix(&rest, "cut ")) {
+      size_t after = rest.rfind(" after ");
+      int64_t events = 0;
+      if (after == std::string_view::npos ||
+          !absl::SimpleAtoi(rest.substr(after + 7), &events)) {
+        unreadable(line, "a cut line needs `after <events>`");
+      } else if (!pins.cuts.emplace(rest.substr(0, after), events).second) {
+        unreadable(line, "the cut is pinned twice");
+      }
+    } else if (absl::ConsumePrefix(&rest, "kind ")) {
+      std::vector<std::string_view> words = absl::StrSplit(rest, ' ');
+      int64_t valid = 0;
+      int64_t events = 0;
+      if (words.size() != 5 || words[1] != "valid" || words[3] != "events" ||
+          !absl::SimpleAtoi(words[2], &valid) ||
+          !absl::SimpleAtoi(words[4], &events)) {
+        unreadable(line, "a kind line is `kind <module> valid N events M`");
+      } else if (!pins.kinds
+                      .emplace(std::string(words[0]),
+                               std::make_pair(valid, events))
+                      .second) {
+        unreadable(line, "the kind is pinned twice");
+      }
+    } else {
+      unreadable(line, "a line is a `kind` or a `cut` line");
+    }
+  }
+  return pins;
+}
+
+// One difference between a run and its pins.
+void Mismatch(CutCheck *check, std::string_view what, std::string_view said) {
+  absl::StrAppend(&check->report, kName, "EXACT MISMATCH: ", what, ": ", said,
+                  "\n");
+  ++check->bad_cuts;
+}
+
+}  // namespace
+
+CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
+                    std::string_view suite, std::string_view expected) {
+  CutCheck check;
+  Pins pins = ReadPins(suite, expected, &check);
+  if (!pins.any) {
+    Mismatch(&check, suite, "no line of the exact list");
+    return check;
+  }
+  std::set<std::string> unreached;
+  for (const auto &[module, numbers] : pins.kinds) unreached.insert(module);
+  for (std::string_view module :
+       {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
+    std::string what = absl::StrCat(suite, " kind ", module);
+    int64_t valid = tally.ValidOf(module);
+    int64_t events = tally.ValidatedOf(module);
+    auto pinned = pins.kinds.find(std::string(module));
+    if (pinned == pins.kinds.end()) {
+      Mismatch(&check, what,
+               absl::StrCat("no pinned count, actual ", valid,
+                            " valid traces"));
+      continue;
+    }
+    unreached.erase(std::string(module));
+    auto [pinned_valid, pinned_events] = pinned->second;
+    if (pinned_valid == 0 || pinned_events == 0) {
+      Mismatch(&check, what,
+               "pinned at 0 (a daemon's run has valid traces of every kind)");
+      continue;
+    }
+    if (pinned_valid != valid) {
+      Mismatch(&check, what,
+               absl::StrCat("expected ", pinned_valid,
+                            " valid traces, actual ", valid));
+    }
+    if (pinned_events != events) {
+      Mismatch(&check, what,
+               absl::StrCat("expected ", pinned_events,
+                            " events validated, actual ", events));
+    }
+  }
+  for (const std::string &module : unreached) {
+    Mismatch(&check, absl::StrCat(suite, " kind ", module),
+             "pinned, but the daemon's recorder writes no such kind");
+  }
+  std::string prefix = absl::StrCat(suite, " ");
+  std::map<std::string, int64_t> pinned_cuts = pins.cuts;
+  for (const RunCut &cut : CutsOf(split, suite)) {
+    std::string key = cut.line.substr(prefix.size());
+    std::string what = absl::StrCat(suite, " cut ", key);
+    auto pinned = pinned_cuts.find(key);
+    if (pinned == pinned_cuts.end()) {
+      Mismatch(&check, what,
+               absl::StrCat("no pinned position, actual after ", cut.events,
+                            " events"));
+      continue;
+    }
+    if (pinned->second != cut.events) {
+      Mismatch(&check, what,
+               absl::StrCat("expected after ", pinned->second,
+                            " events, actual ", cut.events));
+    }
+    pinned_cuts.erase(pinned);
+  }
+  for (const auto &[key, events] : pinned_cuts) {
+    Mismatch(&check, absl::StrCat(suite, " cut ", key),
+             absl::StrCat("pinned after ", events,
+                          " events, the run has no such cut"));
+  }
+  if (check.bad_cuts == 0) {
+    absl::StrAppend(&check.report, kName, "the pinned numbers of ", suite,
+                    " hold: ", pins.kinds.size(), " kinds, ", pins.cuts.size(),
+                    " cuts (test/qemu/trace_exact.txt)\n");
+  }
+  return check;
 }
 
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
@@ -1218,6 +1377,11 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
   std::vector<CutCheck> more;
   if (!options.cut_list.empty()) {
     more.push_back(CheckCutList(split, options.cut_list_suite, cut_list));
+  }
+  // A UML guest repeats exactly, so its numbers are pinned; a QEMU guest's
+  // move by a few from run to run, and keep the rule above.
+  if (options.uml) {
+    more.push_back(CheckExact(split, tally, options.cut_list_suite, exact));
   }
   for (const CutCheck &each : more) {
     absl::StrAppend(&check.report, each.report);

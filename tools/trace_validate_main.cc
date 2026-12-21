@@ -215,8 +215,13 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
     ASSIGN_OR_RETURN(cut_list, dcfs::ReadFileToString(
                                    dcfs::Absolute(cwd, options.cut_list)));
   }
-  dcfs::CutCheck run =
-      dcfs::CheckRun(split, tally, options, cut_list, root_contents);
+  std::string exact_list;
+  if (!options.exact_list.empty()) {
+    ASSIGN_OR_RETURN(exact_list, dcfs::ReadFileToString(
+                                     dcfs::Absolute(cwd, options.exact_list)));
+  }
+  dcfs::CutCheck run = dcfs::CheckRun(split, tally, options, cut_list,
+                                      root_contents, exact_list);
   say->Say(run.report);
   say->Say(tally.Summary());
   say->Say(tally.Table(split));

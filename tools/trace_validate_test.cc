@@ -576,7 +576,7 @@ TEST(ParseOptionsTest, AUmlGuestNeedsNoRunQemuAndNoLog) {
   absl::StatusOr<TraceValidateOptions> options = ParseTraceValidateOptions(
       absl::StrCat(kBase,
                    "uml=true\nlauncher=x\nguest_arg=--time-travel=ext\n"
-                   "guest_arg=--seed\nguest_arg=dcf5\n"));
+                   "guest_arg=--seed\nguest_arg=dcf5\nexact_list=e\n"));
   ASSERT_TRUE(options.ok()) << options.status();
   EXPECT_TRUE(options->uml);
   EXPECT_THAT(
@@ -1304,6 +1304,36 @@ TEST(CheckExactTest, AZeroCountFails) {
   EXPECT_GE(check.bad_cuts, 1);
   EXPECT_THAT(check.report, HasSubstr("trace_validate: EXACT MISMATCH: s kind "
                                       "Trace: pinned at 0"));
+}
+
+// A line of the suite the check cannot read, or that pins twice, fails the
+// run rather than being skipped: a typo cannot loosen the check.
+TEST(CheckExactTest, ALineItCannotReadOrAThingPinnedTwiceFails) {
+  auto with = [](std::string_view line) {
+    return CheckExact(ExactSplit(), AllKinds(), "s",
+                      absl::StrCat(kExactMatching, line, "\n"));
+  };
+  EXPECT_THAT(with("s cut dir link: x at /e #1").report,
+              HasSubstr("s: a cut line needs `after <events>`"));
+  EXPECT_THAT(with("s cut dir link: x at /e #1 after many").report,
+              HasSubstr("s: a cut line needs `after <events>`"));
+  EXPECT_THAT(with("s kind Trace valid 1").report,
+              HasSubstr("s: a kind line is `kind <module> valid N events M`"));
+  EXPECT_THAT(with("s kind Trace valid x events 2").report,
+              HasSubstr("s: a kind line is `kind <module> valid N events M`"));
+  EXPECT_THAT(with("s dir link: x at /d #1 after 1").report,
+              HasSubstr("s: a line is a `kind` or a `cut` line"));
+  EXPECT_THAT(with("s cut dir link: x at /d #1 after 1").report,
+              HasSubstr("s: the cut is pinned twice"));
+  EXPECT_THAT(with("s kind Trace valid 1 events 2").report,
+              HasSubstr("s: the kind is pinned twice"));
+  EXPECT_EQ(with("s kind Trace valid 1 events 2").bad_cuts, 1);
+  // A kind the daemon's recorder does not write is not a pin of anything.
+  CutCheck unknown = with("s kind Gone valid 1 events 2");
+  EXPECT_EQ(unknown.bad_cuts, 1);
+  EXPECT_THAT(unknown.report,
+              HasSubstr("s kind Gone: pinned, but the daemon's recorder "
+                        "writes no such kind"));
 }
 
 // A UML guest (options.uml) is held to its exact list by CheckRun: its

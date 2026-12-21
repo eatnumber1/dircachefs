@@ -200,6 +200,8 @@ def _tla_trace_test_impl(ctx):
                 "cut_list=" + sp(ctx.file.cut_list),
                 "cut_list_suite=" + ctx.attr.cut_list_suite,
             ] if ctx.file.cut_list else []
+        ) + (
+            ["exact_list=" + sp(ctx.file.exact_list)] if ctx.file.exact_list else []
         ),
     )
     refusal = tla_trace_cut_list_refusal(
@@ -237,6 +239,8 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_tla,
     ] + ctx.files._dcfs_tla + (
         [ctx.file.cut_list] if ctx.file.cut_list else []
+    ) + (
+        [ctx.file.exact_list] if ctx.file.exact_list else []
     )
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     deps = [
@@ -355,6 +359,15 @@ _tla_trace_test = rule(
         ),
         "cut_list_suite": attr.string(
             doc = "The suite whose lines of `cut_list` the run's cuts are.",
+        ),
+        "exact_list": attr.label(
+            allow_single_file = True,
+            doc = "The exact numbers of the runs that repeat exactly " +
+                  "(test/qemu/trace_exact.txt): a `uml` run's valid traces " +
+                  "and events of each kind and the events before each cut " +
+                  "must be exactly the lines of `cut_list_suite` in it " +
+                  "(tools/trace_validate.h, CheckExact). A uml test needs " +
+                  "it and no other has it.",
         ),
         "expect_reject": attr.string(
             doc = "The fault-injection test: the trace " +
@@ -486,6 +499,10 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
           `cut_list_suite` (in kwargs, required with it) must be exactly the
           run's cuts (tools/trace_validate.h, CheckCutList); the categories
           it lists are the ones allowed, so no `allow_cuts` beside it.
+      exact_list: (in kwargs) test/qemu/trace_exact.txt, for a `uml` test
+          (which needs it) and no other: the exact valid traces and events
+          of each kind and the events before each cut of the suite
+          (tools/trace_validate.h, CheckExact).
       **kwargs: the rest of _tla_trace_test's attributes and the test's.
     """
     refusal = tla_trace_timeout_refusal(name, "timeout" in kwargs)
