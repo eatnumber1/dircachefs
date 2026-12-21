@@ -3510,6 +3510,53 @@ TEST_F(PerBuildTest, AnMsanRowRunsTheTestsUnderConfigMsan) {
                                      kTest, "\n")));
 }
 
+// The rows `cost` and `max` are checked in every build (uml_runner): a
+// file that has them runs its tests under asan, ubsan and coverage, and not
+// under msan, which those UML tests are incompatible with.
+TEST_F(PerBuildTest, ACostRowRunsTheTestsUnderEveryBuildButMsan) {
+  Measured({"plain", "cost"});
+  Result run = Passes(Tests());
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=ubsan")));
+  EXPECT_EQ(Log(".coverage"), CoverageRun());
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=msan")));
+}
+
+TEST_F(PerBuildTest, AMaxRowRunsTheTestsUnderEveryBuildButMsan) {
+  Measured({"plain", "max"});
+  Result run = Passes(Tests());
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=ubsan")));
+  EXPECT_EQ(Log(".coverage"), CoverageRun());
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=msan")));
+}
+
+// Rows of cost, max and a named build together run each build once.
+TEST_F(PerBuildTest, CostMaxAndNamedRowsRunEachBuildOnce) {
+  Measured({"plain", "cost", "max", "asan"});
+  Result run = Passes(Tests());
+  EXPECT_EQ(Count(Log(), "--config=asan"), 1u);
+  EXPECT_EQ(Count(Log(), "--config=ubsan"), 1u);
+  EXPECT_EQ(Log(".coverage"), CoverageRun());
+}
+
+// A plain row is AFTER's: no per-build run for it.
+TEST_F(PerBuildTest, APlainRowRunsNoPerBuildTest) {
+  Measured({"plain"});
+  Result run = Passes(Tests());
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=asan")));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+// A test that coverage skips as incompatible is skipped for a cost row, not
+// refused: only a row of the build coverage itself asks for the run.
+TEST_F(PerBuildTest, ACostRowSkipsATestIncompatibleWithCoverage) {
+  Measured({"plain", "cost"});
+  Result run = Passes(Tests({{"FAKE_INCOMPATIBLE", std::string(kTest)}}));
+  EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
 // A build the file has no rows for is not run, and not asked for: msan, like
 // ubsan, runs only where a file of expected numbers holds its rows.
 TEST_F(PerBuildTest, ABuildWithNoRowsIsNotRun) {
@@ -3556,12 +3603,12 @@ TEST_F(PerBuildTest, ABuildThatFailsIsRefusedWithWhatBroke) {
 TEST_F(PerBuildTest, ABuildWithNoKnownRunRefusesNamingTheFileAndTheBuild) {
   Measured({"plain", "asan", "coverage-asan"});
   Result run = Refuses(
-      absl::StrCat(
-          "history gate: REFUSED: ", kFile,
-          " has rows for the build coverage-asan, which the gate has "
-          "no way to run (it runs asan, ubsan, msan and coverage); fix: "
-          "delete those rows, or teach tools/history_gate_main.cc "
-          "(kPerBuilds) to run that build\n"),
+      absl::StrCat("history gate: REFUSED: ", kFile,
+                   " has rows for the build coverage-asan, which the gate has "
+                   "no way to run (it runs plain, cost, max, asan, ubsan, msan "
+                   "and coverage); fix: "
+                   "delete those rows, or teach tools/history_gate_main.cc "
+                   "(kPerBuilds) to run that build\n"),
       Tests());
   EXPECT_THAT(Log(), HasSubstr(TestRun("--config=asan")));
   EXPECT_THAT(Log(), Not(HasSubstr("every_test")));

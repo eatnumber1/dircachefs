@@ -604,6 +604,8 @@ class Gate {
       std::map<std::string, std::vector<std::string>> *files);
   bool ExpectedFile(const std::string &label, std::string *path,
                     std::vector<std::string> *named);
+  // Files whose coverage run comes only from `cost` or `max` rows.
+  std::set<std::string> cost_only_coverage_;
   bool FileTests(const std::string &label,
                  std::map<std::string, std::set<std::string>> *tests,
                  std::map<std::string, std::vector<std::string>> *files);
@@ -1937,6 +1939,14 @@ std::vector<std::string> Gate::TreeTargets() const {
   return targets;
 }
 
+// Rows named cost and max are checked in every build (uml_runner): `named`
+// gets the builds the UML tests are compatible with, which leaves out msan.
+void AddCostBuilds(std::vector<std::string> *named) {
+  for (std::string_view each : {"asan", "ubsan", "coverage"}) {
+    if (!absl::c_linear_search(*named, each)) named->emplace_back(each);
+  }
+}
+
 // The builds that the rows of the file `label` are for, besides plain, which
 // AFTER runs: the builds kPerBuilds runs. A build it does not run refuses the
 // range, naming the file. False once a failure ended the gate.
@@ -1958,17 +1968,26 @@ bool Gate::ExpectedFile(const std::string &label, std::string *path,
                          " has rows for: ", absl::StrJoin(rows, ", ")));
   for (const std::string &build : rows) {
     if (build == "plain") continue;
+    if (build == "cost" || build == "max") {
+      AddCostBuilds(named);
+      continue;
+    }
     if (absl::c_none_of(kPerBuilds, [&](const PerBuild &known) {
           return known.name == build;
         })) {
       refusals_.push_back(absl::StrCat(
           *path, " has rows for the build ", build,
-          ", which the gate has no way to run (it runs asan, ubsan, msan "
-          "and coverage); fix: delete those rows, or teach "
+          ", which the gate has no way to run (it runs plain, cost, max, "
+          "asan, ubsan, msan and coverage); fix: delete those rows, or teach "
           "tools/history_gate_main.cc (kPerBuilds) to run that build"));
       continue;
     }
-    named->push_back(build);
+    if (!absl::c_linear_search(*named, build)) named->push_back(build);
+  }
+  if (!absl::c_linear_search(rows, "coverage") &&
+      (absl::c_linear_search(rows, "cost") ||
+       absl::c_linear_search(rows, "max"))) {
+    cost_only_coverage_.insert(*path);
   }
   return true;
 }
@@ -2228,6 +2247,12 @@ bool Gate::CoverageSet(const std::vector<std::string> &targets,
     return false;
   }
   if (dropped.empty()) return true;
+  // Rows of cost and max ask for no coverage run of a test it cannot run.
+  if (absl::c_all_of(files, [&](const std::string &file) {
+        return cost_only_coverage_.contains(file);
+      })) {
+    return true;
+  }
   refusals_.push_back(absl::StrCat(
       "the coverage rows of ", absl::StrJoin(files, ", "),
       " are held by tests that CI's coverage run does not run: ",
