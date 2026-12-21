@@ -22,6 +22,7 @@
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
@@ -306,6 +307,11 @@ struct Context {
   // not, a sync point that finds it read-only fails (SyncBacking,
   // steps 11.5, 11.5b).
   bool source_read_only_at_start = false;
+  // The source mount's nosuid, nodev and noexec as they are when this run
+  // starts (InitRoot): the dcfs mount has the same (russ, 2026-12-21). A
+  // later bind remount of the source's mount is not seen, as with the atime
+  // policy.
+  MountFlags source_mount_flags;
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (SyncfsFailsOnStoppedSource of its release and f_type, read
   // by InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point

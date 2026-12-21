@@ -62,6 +62,7 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
@@ -671,9 +672,13 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::string fsname = absl::StrCat(
       "fsname=",
       absl::StrReplaceAll(args.spec, {{"\\", "\\\\"}, {",", "\\,"}}));
+  // The backing mount's nosuid, nodev and noexec, first, so that a
+  // dcfs.fuse_opt=suid (still passed through) clears the flag as before.
   std::vector<std::string> fuse_option_list = {
-      "-o",          absl::StrJoin(opts.mount_options, ","), "-o", fsname, "-o",
-      "subtype=dcfs"};
+      "-o", absl::StrJoin(LibfuseMountFlags(ctx.source_mount_flags), ","),
+      "-o", absl::StrJoin(opts.mount_options, ","),
+      "-o", fsname,
+      "-o", "subtype=dcfs"};
   if (options.read_only) {
     fuse_option_list.emplace_back("-o");
     fuse_option_list.emplace_back("ro");

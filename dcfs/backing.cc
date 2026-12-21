@@ -72,6 +72,7 @@
 #include "dcfs/kernel_release.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_flags.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
@@ -987,6 +988,7 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
+  ctx.source_mount_flags = MountFlagsOf(vfs);
   // ctx.mounts holds only the source's filesystem (the clone has no mounts
   // below it, and a subvolume is refused), so this one value serves every
   // mount fd the sync point visits.

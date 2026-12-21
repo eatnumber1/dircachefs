@@ -375,9 +375,14 @@ record, a refused start, a failed recovery probe; an errno answer such as
 `ENOENT`, `ESTALE` or `EINTR` is not logged); warnings are what it noticed or survived (out-of-band changes,
 recovery after an unclean shutdown, a loose cache mode).
 
-libfuse mounts with `nosuid,nodev` by default. Pass `dcfs.fuse_opt=suid`
-and `dcfs.fuse_opt=dev` if setuid binaries or device nodes on the backing
-tree must work through the mount.
+The dcfs mount has the backing mount's `nosuid`, `nodev` and `noexec`, as
+they are when dcfs starts: set when the backing mount has them, absent when it
+has not (russ, 2026-12-21: "yes we should mirror the backing's no-suid
+no-dev and no-exec"). A backing mounted without `nosuid` and `nodev` gives a
+dcfs mount on which setuid binaries and device nodes work, as they do on the
+backing; before, dcfs always mounted `nosuid,nodev`. To make them stricter,
+mount the backing stricter (a later bind remount of it is not seen: stop dcfs
+and start it again).
 
 ### Example
 
