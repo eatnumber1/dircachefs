@@ -77,6 +77,21 @@ TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
                 ElementsAre(R"(dcfs.cache_db=/c/a"b)", "dcfs.foreground"))));
 }
 
+// Only the first `=` of an option is its name's end: a quote after a later one
+// is the value's, and an option may end at its `=`.
+TEST(ParseHelperArgsTest, TheEdgesOfTheOptionSplit) {
+  EXPECT_THAT(
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
+                              R"(dcfs.cache_db=/c/a="b,dcfs.foreground)"}),
+      IsOkAndHolds(
+          Field(&HelperArgs::options,
+                ElementsAre(R"(dcfs.cache_db=/c/a="b)", "dcfs.foreground"))));
+  EXPECT_THAT(
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o", "ro,dcfs.context="}),
+      IsOkAndHolds(
+          Field(&HelperArgs::options, ElementsAre("ro", "dcfs.context="))));
+}
+
 // A quote that opens a value and never closes would swallow the options after
 // it without a word: a usage error that names the option.
 TEST(ParseHelperArgsTest, AnUnterminatedQuoteIsAUsageError) {
