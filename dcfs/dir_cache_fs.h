@@ -103,8 +103,9 @@ class DirCacheFS : private Bookkeeping {
 
   // The FUSE device serving this DirCacheFS, which registers backing files
   // for passthrough (RegisterBackingFile); not owned, and it must outlive
-  // the serving. main.cc sets it before the loop serves; without one,
-  // nothing is registered and dcfs serves every file's I/O itself.
+  // the serving. main.cc sets it before the loop serves (the mount opens
+  // the device after the DirCacheFS is made, so it cannot be a
+  // constructor argument); an open without one fails its RET_CHECK.
   void set_device(const FileDescriptor &device) { device_ = &device; }
 
   // The reply to the kernel's INIT `offer` (fuse_init_policy.h's ChooseInit
@@ -1099,8 +1100,12 @@ class DirCacheFS : private Bookkeeping {
 
   // Asks the kernel to serve `fd`'s object's reads and writes itself
   // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or 0
-  // for dcfs to serve them. Never an error: a refusal is a fallback.
+  // for dcfs to serve them. Never an error: a refusal is a fallback. Needs
+  // the device: its callers ask CheckDevice first.
   int RegisterBackingFile(const FileDescriptor &fd);
+  // A failed RET_CHECK if the DirCacheFS has no device (set_device), which
+  // main.cc rules out: it sets one before the loop serves.
+  absl::Status CheckDevice() const;
   // Undoes RegisterBackingFile's registration of `backing_id`, a positive id
   // it returned (FUSE_DEV_IOC_BACKING_CLOSE on the session's device).
   absl::Status CloseBackingFile(int backing_id);

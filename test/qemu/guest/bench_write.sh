@@ -7,8 +7,8 @@ BENCH_ARGS="$BENCH_ARGS --dcfs_flags=--v=2,--stderrthreshold=0"
 BENCH_ARGS="$BENCH_ARGS --benchmark_min_time=100x"
 BENCH_ARGS="$BENCH_ARGS --benchmark_filter=^(Setid)?Write/(backing|dcfs)$"
 LOG=/tmp/dcfs-bench.log
-REPLIED='s/^.*fuse_ops.cc:[0-9]*\] \([A-Za-z]*\)(.*) -> .*$/\1/p'
-REACHED='s/^.*fuse_ops.cc:[0-9]*\] \([A-Za-z]*\)(.*) reached the .*$/\1/p'
+REPLIED='s/^.*fuse_dispatch.cc:[0-9]*\] \([A-Za-z]*\)(.*) -> .*$/\1/p'
+REACHED='s/^.*fuse_dispatch.cc:[0-9]*\] \([A-Za-z]*\)(.*) reached the .*$/\1/p'
 after_bench() {
 	echo "--- requests served, by operation ---"
 	sed -n "$REPLIED" "$LOG" | sort | uniq -c

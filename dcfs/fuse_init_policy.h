@@ -22,9 +22,12 @@ namespace dcfs {
 // (lib/fuse_i.h, libfuse 3.18.2), so max_write is this many pages.
 inline constexpr uint16_t kMaxWritePages = 256;
 
-// The oldest protocol dcfs serves: Linux 6.12's, 7.41, the minimum kernel
-// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 3). The decoder
-// assumes its layout; SessionLoop refuses an INIT below it.
+// The oldest protocol dcfs serves: Linux 6.12's, 7.41, the oldest kernel
+// tested, which russ ruled the minimum (2026-10-18;
+// docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 3). A policy,
+// not a layout need: no request struct the decoder reads changed size
+// from 7.33 on (the note's section 5). SessionLoop refuses an INIT below
+// it.
 inline constexpr uint32_t kMinimumProtocolMinor = 41;
 
 // A buffer every request fits in after an INIT reply of max_write at most

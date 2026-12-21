@@ -290,8 +290,8 @@ absl::Status SessionLoop::AnswerInit(uint64_t unique, const InitOffer &offer) {
   // Protocol 7 is the only major (include/uapi/linux/fuse.h:
   // FUSE_KERNEL_VERSION, Linux v7.3-rc7); libfuse refused a lower one and
   // answered a higher one with its own version for a second INIT, which no
-  // kernel dcfs serves sends. Below 7.41 the decoder's layouts are not the
-  // kernel's (fuse_init_policy.h: kMinimumProtocolMinor).
+  // kernel dcfs serves sends. Below 7.41 is a kernel older than the minimum
+  // russ ruled (fuse_init_policy.h: kMinimumProtocolMinor).
   if (offer.major != kFuseProtocolMajor ||
       offer.minor < kMinimumProtocolMinor) {
     return FailedPreconditionErrorBuilder()

@@ -3013,6 +3013,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
 
 absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
     InodeId id) {
+  RETURN_IF_ERROR(CheckDevice());
   // A removed object (step 23.2) is reopened through the descriptor its
   // record holds (an open of /proc/<pid>/fd/<n> of an O_PATH descriptor on
   // an unlinked file); anything else by handle.
@@ -3132,8 +3133,18 @@ absl::Status DirCacheFS::ReopenToWrite(BackingFile &shared, int flags) {
   return absl::OkStatus();
 }
 
+absl::Status DirCacheFS::CheckDevice() const {
+  // Invariant: main.cc gives the DirCacheFS its device (set_device) before
+  // the loop serves the first request, and only a request registers a
+  // backing file.
+  RET_CHECK(device_ != nullptr)
+      << "no FUSE device to register backing files on";
+  return absl::OkStatus();
+}
+
 int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
-  if (device_ == nullptr || passthrough_off_.load()) return 0;
+  // device_ is set: each caller's CheckDevice.
+  if (passthrough_off_.load()) return 0;
   absl::StatusOr<int> id = RegisterPassthroughBackingFile(*device_, fd);
   if (id.ok()) return *id;
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
@@ -4975,6 +4986,7 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
 absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
                                  const TmpfileRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "tmpfile");
+  RETURN_IF_ERROR(CheckDevice());
   int open_flags = static_cast<int>(request.flags);
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
