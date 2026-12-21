@@ -669,6 +669,8 @@ constexpr uint64_t kCopyFlags = 5;
 constexpr std::string_view kWritten = "hello";
 constexpr std::string_view kXattrValue = "abc";
 constexpr std::string_view kIoctlIn = "io";
+// chosen: a name longer than NAME_MAX (255).
+constexpr size_t kLongName = 300;
 
 // A message as the kernel sends it: fuse_in_header for `opcode` on `node`,
 // then `args`.
@@ -762,6 +764,9 @@ std::vector<std::pair<std::string, std::string>> DecodeMessages() {
                          .out_size = kSize};
   return {
       {"lookup", Message(FUSE_LOOKUP, kNode, Name("a"))},
+      // A name beyond NAME_MAX, which libfuse takes whole (strlen).
+      {"lookup_long_name",
+       Message(FUSE_LOOKUP, kNode, Name(std::string(kLongName, 'n')))},
       {"forget",
        Message(FUSE_FORGET, kNode, Raw(fuse_forget_in{.nlookup = kNlookup}))},
       {"batch_forget",

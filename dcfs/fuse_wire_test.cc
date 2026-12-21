@@ -308,6 +308,31 @@ TEST(FuseWireDecodeTest, AnEmptyNameIsAName) {
   EXPECT_EQ(DecodeAs<LookupRequest>(lookup_message).name, "");
 }
 
+// A name has no maximum length here: one longer than NAME_MAX (255) is
+// taken whole, as libfuse 3.18.2 took it (strlen: golden lookup_long_name);
+// the kernel refuses such a name before FUSE sees it (fs/namei.c, Linux
+// v7.3-rc7: ENAMETOOLONG).
+TEST(FuseWireDecodeTest, ANameLongerThanNameMaxIsTakenWhole) {
+  // chosen: beyond NAME_MAX.
+  constexpr size_t kLongName = 300;
+  std::string name(kLongName, 'n');
+  std::string lookup_message = Message(FUSE_LOOKUP, Name(name));
+  EXPECT_EQ(DecodeAs<LookupRequest>(lookup_message).name, name);
+}
+
+// The header's padding is not read: a nonzero one changes nothing, as
+// libfuse 3.18.2 never read it either.
+TEST(FuseWireDecodeTest, TheHeadersPaddingIsNotRead) {
+  std::string message = Message(FUSE_LOOKUP, Name("a"));
+  fuse_in_header in = {};
+  std::memcpy(&in, message.data(), sizeof(in));
+  // chosen: every bit set.
+  constexpr uint16_t kEveryBit = 0xffff;
+  in.padding = kEveryBit;
+  std::string padded = Raw(in) + message.substr(sizeof(in));
+  EXPECT_EQ(DecodeAs<LookupRequest>(padded).name, "a");
+}
+
 // ---- Requests on nodes ----
 
 TEST(FuseWireDecodeTest, Forgets) {
@@ -887,6 +912,28 @@ TEST(FuseWireDecodeTest, EveryNamedRequestTakesExactlyItsNames) {
       ExpectRefused(Message(
           request.opcode, request.header.substr(0, request.header.size() - 1)));
     }
+  }
+}
+
+// A grown opcode header before a name cannot be told from the name: the
+// kernel sends such a header at the size the daemon's minor knows
+// (FUSE_COMPAT_MKNOD_IN_SIZE: fs/fuse/dev.c:fuse_adjust_compat, Linux
+// v7.3-rc7), so none comes from a correct kernel. If one came, its new
+// fields are read as the name: zeros end the (empty) first name early and
+// leave bytes after the last, refused; other bytes start the name, which
+// is then misread.
+TEST(FuseWireDecodeTest, AGrownHeaderBeforeANameIsReadAsTheName) {
+  for (const Named &request : NamedRequests()) {
+    if (request.header.empty()) continue;
+    SCOPED_TRACE(request.opcode);
+    // chosen: one 64-bit field's worth of growth.
+    constexpr size_t kGrowth = sizeof(uint64_t);
+    std::string names = Names(request.names);
+    ExpectRefused(Message(request.opcode,
+                          request.header + std::string(kGrowth, '\0') + names));
+    std::string misread_message = Message(
+        request.opcode, request.header + std::string(kGrowth, 'g') + names);
+    EXPECT_THAT(Decode(misread_message), IsOk());
   }
 }
 
