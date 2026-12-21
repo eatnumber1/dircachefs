@@ -190,6 +190,8 @@ unmapped: reboot_kept_past_start
 unmapped: recover_clears_dirty_first
 unmapped: recovery_clears_dirty
 unmapped: recovery_skips_late_close
+unmapped: relink_held_mark_unheld
+unmapped: relink_held_unmarked
 unmapped: rename_cross_fast_path
 unmapped: rename_drops_dst_early
 unmapped: rename_e_not_dirty
@@ -249,3 +251,11 @@ unmapped: sync_written_row_on_commit
 unmapped: tristate_f1_unguarded_fills
 unmapped: tristate_f4_restore_complete
 unmapped: unlink_reply_eagain
+kcache_relink_writer_untracked | //dcfs:dir_cache_fs_test
+kcache_relink_mapping_untracked | //dcfs:dir_cache_fs_test
+kcache_relink_reinstated_current | //dcfs:dir_cache_fs_test
+kcache_relink_reinstated_by_resolve | //dcfs:dir_cache_fs_test
+kcache_relink_reinstated_by_readdirplus | //dcfs:dir_cache_fs_test
+kcache_relink_unlink_drops_written | //dcfs:dir_cache_fs_test
+relink_destroy_reinstated_current | //dcfs:dir_cache_fs_test
+lifetime_relink_untracked | //dcfs:dir_cache_fs_test
