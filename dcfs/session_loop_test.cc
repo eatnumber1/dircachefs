@@ -84,6 +84,9 @@ struct Script {
   std::vector<bool> interrupted;
   // How many of the statfs requests, first first, drain the device.
   int draining_statfs = 1;
+  // How many interruption points the first draining statfs has: each
+  // drains the device and asks whether the statfs was interrupted.
+  int points_in_first_statfs = 1;
   // The slot SessionLoop publishes the request's unique in
   // (Context::request_unique), and what it held as each op ran.
   uint64_t slot = 0;
@@ -127,6 +130,10 @@ ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
   return static_cast<ssize_t>(request.size());
 }
 
+// The bit an INTERRUPT's unique, and a reply to it, has over its request's
+// (fs/fuse/dev.c:FUSE_INT_REQ_BIT, Linux v7.3-rc7).
+constexpr uint64_t kInterruptBit = 1;
+
 ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
   auto *script = static_cast<Script *>(userdata);
   ssize_t total = 0;
@@ -141,6 +148,13 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
       errno = script->notify_errno;
       return -1;
     }
+    return total;
+  }
+  // EAGAIN, which no op here replies: libfuse's answer to an INTERRUPT of a
+  // request it has not begun (3.18.2 lib/fuse_lowlevel.c:check_interrupt).
+  if (out.error == -EAGAIN) {
+    script->events.emplace_back(
+        absl::StrCat("EAGAIN to ", out.unique & ~kInterruptBit));
     return total;
   }
   script->events.emplace_back("write");
@@ -165,8 +179,11 @@ void FakeStatfs(fuse_req_t req, fuse_ino_t) {
   script->uniques.push_back(script->slot);
   if (script->draining_statfs > 0) {
     --script->draining_statfs;
+    int points = std::exchange(script->points_in_first_statfs, 1);
     script->loop->Begin(req);
-    script->interrupted.push_back(script->loop->Interrupted());
+    for (int i = 0; i < points; ++i) {
+      script->interrupted.push_back(script->loop->Interrupted());
+    }
     script->loop->End();
     if (std::exchange(script->term_after_drain, false)) {
       EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
@@ -183,8 +200,13 @@ void Append(std::string &out, const T &value) {
   out.append(reinterpret_cast<const char *>(&value), sizeof(value));
 }
 
+// The kernel's uniques step by two from an even one: bit 0 marks an
+// INTERRUPT (fs/fuse/dev.c:fuse_get_unique_locked, fs/fuse/fuse_dev_i.h:
+// FUSE_REQ_ID_STEP and FUSE_INT_REQ_BIT, Linux v7.3-rc7), so a test of
+// interrupts uses even uniques alone.
+constexpr uint64_t kUniqueStep = 2;
 // The unique of InitRequest().
-constexpr uint64_t kInitUnique = 1;
+constexpr uint64_t kInitUnique = kUniqueStep;
 
 std::string InitRequest() {
   struct fuse_in_header hdr = {};
@@ -201,7 +223,7 @@ std::string InitRequest() {
 }
 
 // A FUSE_STATFS of the root (it has no body), of unique `unique`.
-std::string StatfsRequest(uint64_t unique = kInitUnique + 1) {
+std::string StatfsRequest(uint64_t unique = kInitUnique + kUniqueStep) {
   struct fuse_in_header hdr = {};
   hdr.opcode = FUSE_STATFS;
   hdr.unique = unique;
@@ -209,6 +231,22 @@ std::string StatfsRequest(uint64_t unique = kInitUnique + 1) {
   hdr.len = static_cast<uint32_t>(sizeof(hdr));
   std::string out;
   Append(out, hdr);
+  return out;
+}
+
+// The FUSE_INTERRUPT the kernel sends for request `target`: the target's
+// unique with kInterruptBit set, and the target in the body
+// (fs/fuse/dev.c:fuse_read_interrupt, Linux v7.3-rc7).
+std::string InterruptMessage(uint64_t target) {
+  struct fuse_in_header hdr = {};
+  struct fuse_interrupt_in in = {};
+  in.unique = target;
+  hdr.opcode = FUSE_INTERRUPT;
+  hdr.unique = target | kInterruptBit;
+  hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(in));
+  std::string out;
+  Append(out, hdr);
+  Append(out, in);
   return out;
 }
 
@@ -509,8 +547,8 @@ TEST(SessionLoopDrainTest, AnEmptyDeviceAtTheLoopsReadIsNoError) {
 // fails if Run serves the queued request without looking at the extras.
 TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
   Script script;
-  constexpr uint64_t kFirst = kInitUnique + 1;
-  constexpr uint64_t kReadAhead = kInitUnique + 2;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kReadAhead = kFirst + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst),
                      StatfsRequest(kReadAhead)};
   EXPECT_THAT(RunLoop(script, /*set_callback=*/true, {.record_polls = true}),
@@ -521,6 +559,37 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
   EXPECT_THAT(script.events,
               ElementsAre("poll", "init", "write", "on_init", "poll", "write",
                           "poll", "write", "poll"));
+}
+
+// An INTERRUPT of a request read ahead marks it, and is answered nothing:
+// with one thread every interrupt names the request served or one read
+// ahead (kernel_facts_fuse_interrupt_test.cc: the kernel queues one only
+// for a request read, and none after its reply). Fails while libfuse owns
+// the interrupts: it answers the INTERRUPT of a request it has not begun
+// EAGAIN when it begins another (3.18.2 lib/fuse_lowlevel.c:
+// check_interrupt), and the second request read ahead runs unmarked.
+TEST(SessionLoopDrainTest, AnInterruptOfARequestReadAheadMarksIt) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  constexpr uint64_t kThird = kSecond + kUniqueStep;
+  // The first statfs's interruption points read the second and the third
+  // ahead, then the third's INTERRUPT; the device is then empty. All three
+  // statfs drain.
+  constexpr int kPoints = 3;
+  script.requests = {
+      InitRequest(),         StatfsRequest(kFirst),    StatfsRequest(kSecond),
+      StatfsRequest(kThird), InterruptMessage(kThird), ""};
+  script.draining_statfs = kPoints;
+  script.points_in_first_statfs = kPoints;
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques,
+              ElementsAre(kInitUnique, kFirst, kSecond, kThird));
+  // The first statfs's three points, then the second's and the third's.
+  EXPECT_THAT(script.interrupted,
+              ElementsAre(false, false, false, false, true));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
+                                         "write", "write"));
 }
 
 // A device whose status flags cannot be set stops the loop with fcntl's errno,
@@ -541,9 +610,9 @@ TEST(SessionLoopDrainTest, ADeviceThatCannotBeMadeNonBlockingStopsTheLoop) {
 // read ahead stays unserved.
 TEST(SessionLoopEndCheckTest, AFailedCheckEndsTheLoopAfterTheRequest) {
   Script script;
-  constexpr uint64_t kFirst = kInitUnique + 1;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst),
-                     StatfsRequest(kFirst + 1)};
+                     StatfsRequest(kFirst + kUniqueStep)};
   // Fails once the first statfs has run.
   absl::Status failed = absl::DataLossError("the cache failed");
   absl::Status served =
@@ -578,7 +647,7 @@ TEST(SessionLoopEndCheckTest, AFailedCheckAfterAnExtraEndsTheLoop) {
 // looked up. Any other refusal is returned.
 TEST(SessionLoopDropTest, AnInodeTheKernelDoesNotHoldHasNothingToDrop) {
   Script script;
-  constexpr uint64_t kFirst = kInitUnique + 1;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst)};
   script.draining_statfs = 0;
   script.statfs_drops = true;
@@ -639,9 +708,10 @@ TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
 // _fuse_session_receive_buf).
 TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherRequest) {
   Script script;
-  constexpr uint64_t kFirst = kInitUnique + 1;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst),
-                     StatfsRequest(kFirst + 1)};
+                     StatfsRequest(kSecond)};
   script.draining_statfs = 0;
   // The second wait: the INIT has been answered.
   EXPECT_THAT(RunLoop(script, /*set_callback=*/true,
@@ -651,7 +721,7 @@ TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherRequest) {
   EXPECT_THAT(script.uniques, ElementsAre(kInitUnique));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
   EXPECT_THAT(script.requests,
-              ElementsAre(StatfsRequest(kFirst), StatfsRequest(kFirst + 1)));
+              ElementsAre(StatfsRequest(kFirst), StatfsRequest(kSecond)));
   EXPECT_TRUE(script.exited);
 }
 
@@ -662,10 +732,11 @@ TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherRequest) {
 // connection, ENOTCONN only at the connection's end), or reads on.
 TEST(SessionLoopSignalTest, ARequestReadAheadIsAnsweredBeforeTheEnd) {
   Script script;
-  constexpr uint64_t kFirst = kInitUnique + 1;
-  constexpr uint64_t kReadAhead = kInitUnique + 2;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kReadAhead = kFirst + kUniqueStep;
   script.requests = {InitRequest(), StatfsRequest(kFirst),
-                     StatfsRequest(kReadAhead), StatfsRequest(kReadAhead + 1)};
+                     StatfsRequest(kReadAhead),
+                     StatfsRequest(kReadAhead + kUniqueStep)};
   script.term_after_drain = true;
   // The read-ahead request drains too: after the signal, which has exited
   // the session, its drain must read nothing (Drain), or the loop would
@@ -677,7 +748,8 @@ TEST(SessionLoopSignalTest, ARequestReadAheadIsAnsweredBeforeTheEnd) {
   EXPECT_THAT(script.interrupted, ElementsAre(false, false));
   EXPECT_THAT(script.events,
               ElementsAre("init", "write", "on_init", "write", "write"));
-  EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kReadAhead + 1)));
+  EXPECT_THAT(script.requests,
+              ElementsAre(StatfsRequest(kReadAhead + kUniqueStep)));
   EXPECT_TRUE(script.exited);
 }
 
