@@ -29,6 +29,12 @@ Rules listed in REPORT_ONLY are counted and printed, never failed: one with
 too many findings for an allowlist, and door_twin_call, whose reports are the
 calls twin_list_problems reads, not faults.
 
+The matcher `unordered_walk` (F3003) reports every walk of an Abseil or std
+hash table; its sites in dcfs/ are keyed `path|function(container)|
+unordered_walk|count` and compared with tools/unordered_walk_sites.txt, a list
+of its own that only shrinks, where each line has a comment above it saying why
+the walk's order cannot escape (`unordered_walk_problems`).
+
 The matcher `thin_syscall_twin` (25.57) has an allowlist of its own,
 tools/thin_syscall_twin_sites.txt, in the same format: its sites are the calls
 of a thin `syscalls::` function that has a `Backing*` twin, made
@@ -59,6 +65,14 @@ FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 THIN_TWIN_RULE = "thin_syscall_twin"
 DOOR_CALL_RULE = "door_twin_call"
+UNORDERED_RULE = "unordered_walk"
+# The tree whose walks are counted: the matcher reports in every tree of OURS
+# (its path filter is `ours`, like every matcher's); only dcfs/ is judged.
+UNORDERED_SCOPE = "dcfs/"
+UNORDERED_ALLOWLIST = "tools/unordered_walk_sites.txt"
+UNORDERED_FIX = ("walk a sorted copy (a vector: for (id : SortedKeys(table))), "
+                 "or, where the order cannot escape, add a line with its "
+                 "reason in the comment directly above to")
 THIN_TWIN_FIX = ("call the Backing* twin; a site on dcfs's own descriptors "
                  "is a deliberate edit of")
 STYLE_ALLOWLIST = "tools/style_checks_allow.txt"
@@ -96,6 +110,7 @@ MATCHER_RULES = (
     "status_uninitialized",
     "thin_syscall_twin",
     "top_level_namespace",
+    "unordered_walk",
 )
 
 TIDY_RE = re.compile(
@@ -106,6 +121,7 @@ QUERY_RE = re.compile(
     r"\{(?P<first>\d+):\d+-(?P<last>\d+):\d+\}: "
     r"note: \"(?P<rule>[^\"]+)\" binds here$")
 SOURCE_RE = re.compile(r"^\s*\d+ \|(?P<text>.*)$")
+CARET_RE = re.compile(r"^\s*\|(?P<text>.*)$")
 # A diagnostic line of clang itself, in either tool's output.
 ERROR_RE = re.compile(r": (?:fatal )?error: |^Error while processing")
 CALLEE_RE = re.compile(r"((?:operator\W+|~?\w+)(?:::(?:operator\W+|~?\w+))*)\s*\(")
@@ -190,10 +206,39 @@ def parse_query(text):
             if rule == DOOR_CALL_RULE and number + 1 < len(lines):
                 source = SOURCE_RE.match(lines[number + 1])
                 text = source.group("text") if source else ""
+            if rule == UNORDERED_RULE and number + 1 < len(lines):
+                source = SOURCE_RE.match(lines[number + 1])
+                caret = (CARET_RE.match(lines[number + 2])
+                         if number + 2 < len(lines) else None)
+                text = container_at(source.group("text") if source else "",
+                                    caret.group("text") if caret else "")
             findings.append(
                 Finding(path, int(match.group("line")),
                         int(match.group("col")), rule, text))
     return findings, functions, failures
+
+
+CONTAINER_RE = re.compile(
+    r"[*&(]*(?P<name>[A-Za-z_]\w*(?:(?:\.|->|::)[A-Za-z_]\w*)*)(?P<call>\(\))?")
+
+
+def container_at(source_text, caret_text):
+    """The table a walk names, read from the two lines clang-query printed
+    under the match: the source line and the line of `^~~~`, both what
+    follows their `|`. The caret stands under the first character of the
+    expression, so the name is read from the same offset of the source line
+    (its column is not used: the printed line is indented by the tool).
+    `ctx.fills.inflight` for `for (auto &x : *ctx.fills.inflight) {`; `?`
+    when the expression does not start with a name."""
+    at = caret_text.find("^")
+    match = CONTAINER_RE.match(source_text[at:]) if at >= 0 else None
+    if not match:
+        return "?"
+    name = match.group("name")
+    begun = re.fullmatch(r"(.*)(?:\.|->)c?r?begin", name)
+    if match.group("call") and begun:
+        return begun.group(1)  # `table.begin()`: the table
+    return name + (match.group("call") or "")
 
 
 def enclosing_function(functions, path, line):
@@ -249,8 +294,12 @@ def keyed(findings, functions):
     """{(file, function, check): count}."""
     counts = collections.Counter()
     for f in findings:
-        counts[(f.file, enclosing_function(functions, f.file, f.line),
-                f.rule)] += 1
+        name = enclosing_function(functions, f.file, f.line)
+        if f.rule == UNORDERED_RULE:
+            if not f.file.startswith(UNORDERED_SCOPE):
+                continue
+            name = "%s(%s)" % (name, f.message)
+        counts[(f.file, name, f.rule)] += 1
     return counts
 
 
@@ -327,6 +376,39 @@ def split_thin_twin(counts):
     rest = {k: v for k, v in counts.items() if k[2] != THIN_TWIN_RULE}
     thin = {k: v for k, v in counts.items() if k[2] == THIN_TWIN_RULE}
     return rest, thin
+
+
+def split_unordered_walk(counts):
+    """(the counts of every other rule, those of unordered_walk)."""
+    rest = {k: v for k, v in counts.items() if k[2] != UNORDERED_RULE}
+    walks = {k: v for k, v in counts.items() if k[2] == UNORDERED_RULE}
+    return rest, walks
+
+
+def unordered_walk_problems(text):
+    """Problems with the lines of tools/unordered_walk_sites.txt: each data
+    line has, directly above it, a comment of at least MIN_REASON_WORDS words
+    that says why the walk's order cannot escape. A blank line, the
+    `# shrink-only:` marker and another data line end a comment block, so a
+    reason is never shared and never the list's own header."""
+    problems = []
+    reason = []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("# shrink-only:"):
+            reason = []
+        elif line.startswith("#"):
+            reason.append(line)
+        else:
+            if not has_reason(" ".join(reason)):
+                problems.append(
+                    "%s:%d: %s has no reason above it; fix: write a comment "
+                    "line directly above that says why the order of this "
+                    "walk cannot reach I/O, a statement step, a LOG or a "
+                    "counter, or sort the walk and delete the line"
+                    % (UNORDERED_ALLOWLIST, number, line))
+            reason = []
+    return problems
 
 
 def split_report_only(counts):
@@ -791,7 +873,7 @@ def tidy_denials(text):
 
 
 def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
-               thin_allowlist_text):
+               thin_allowlist_text, walk_allowlist_text=""):
     """Problems of the files in `scope` (a set of workspace paths) alone.
 
     The same checks as `run`, with the same allowlist and configuration, over
@@ -803,11 +885,13 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
     the translation units of every target that includes it, and these are
     only some of them. `sources` is {path: text}; only the scope's are read.
     The sites of thin_syscall_twin are compared with `thin_allowlist_text`,
-    as `run` does, lines of files in the scope only."""
+    as `run` does, lines of files in the scope only; so are those of
+    unordered_walk, with `walk_allowlist_text`."""
     findings, functions, failures = read_outputs(output_paths)
     counts = keyed([f for f in findings if f.file in scope], functions)
     enforced, _ = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)
+    enforced, walks = split_unordered_walk(enforced)
     allowed = {key: count
                for key, count in parse_allowlist(allowlist_text).items()
                if key[0] in scope}
@@ -815,12 +899,18 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
         key: count
         for key, count in parse_allowlist(thin_allowlist_text).items()
         if key[0] in scope}
+    walk_allowed = {
+        key: count
+        for key, count in parse_allowlist(walk_allowlist_text).items()
+        if key[0] in scope}
     return (failures + tidy_denials(tidy_config_text) +
             suppression_problems({path: text for path, text in sources.items()
                                   if path in scope}) +
             compare(enforced, allowed, stale_suffixes=(".cc",),
                     way_out=new_way_out) +
             compare(thin, thin_allowed, THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX,
+                    stale_suffixes=(".cc",)) +
+            compare(walks, walk_allowed, UNORDERED_ALLOWLIST, UNORDERED_FIX,
                     stale_suffixes=(".cc",)))
 
 
@@ -953,10 +1043,11 @@ def unanalysed_problems(expected_text, output_paths):
 
 def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
         thin_allowlist_text, twin_query_text=None, expected_text="",
-        raw_query_text=None, raw_names_text=None):
+        raw_query_text=None, raw_names_text=None, walk_allowlist_text=""):
     """(problems, report lines). `sources` is {path: text} of our C++;
     `macros_text` is tools/approved_macros.txt (25.64);
     `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
+    `walk_allowlist_text` is tools/unordered_walk_sites.txt (F3003);
     `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
     names is checked against the Backing* functions' calls;
     `expected_text` lists
@@ -974,12 +1065,16 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     counts = keyed(findings, functions)
     enforced, report = split_report_only(counts)
     enforced, thin = split_thin_twin(enforced)
+    enforced, walks = split_unordered_walk(enforced)
     problems = (failures + tidy_denials(tidy_config_text) +
                 suppression_problems(sources) +
                 compare(enforced, parse_allowlist(allowlist_text),
                         way_out=new_way_out) +
                 compare(thin, parse_allowlist(thin_allowlist_text),
-                        THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX))
+                        THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX) +
+                compare(walks, parse_allowlist(walk_allowlist_text),
+                        UNORDERED_ALLOWLIST, UNORDERED_FIX) +
+                unordered_walk_problems(walk_allowlist_text))
     problems += unanalysed_problems(expected_text, output_paths)
     if twin_query_text is not None:
         problems += twin_list_problems(twin_query_text,

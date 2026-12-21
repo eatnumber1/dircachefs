@@ -1,0 +1,42 @@
+# docs/style.md 1.2, the Abseil hash containers: an absl::flat_hash_*,
+# node_hash_* or std::unordered_* table is walked in an order that follows a
+# hash seeded by an address, so by the binary's layout; the order of a walk
+# that reaches I/O, a statement step, a LOG or a counter makes the exact I/O
+# of a test move with unrelated code (rows F1638, F3003). Reported, for a
+# table or an object of a class derived from one, in dcfs/:
+#  - a range-for over it;
+#  - a call of its begin(), cbegin(), rbegin() or crbegin(), also through a
+#    pointer (an iterator loop);
+#  - any call or construction that is passed the whole table as an argument
+#    into code that is not ours (the argument's type decides, not the callee,
+#    because the begin() of absl::StrJoin, std::ranges::for_each,
+#    std::views::keys, std::begin, absl::erase_if or a range constructor is
+#    called inside a library header that `ours` filters out). A function of
+#    ours that takes the table is not reported at its calls: this query
+#    reports a walk of its parameter inside its body, and a function template
+#    of ours that walks a generic range where it is instantiated with a table.
+#    Not reported either, whatever the callee: the order-free callees of
+#    unorderedWalkOrderFree: size, empty, contains, find, count, swap, a
+#    move, a comparison, the table's own member functions and operators (its
+#    [] included), and the sorting helpers SortedKeys, EraseInOrder and
+#    CollectSorted.
+# A lookup (find, at, contains), an insert and an erase by key are not walks.
+# A walk of a sorted copy is not reported, because it is a walk of a vector:
+# `for (id : SortedKeys(table))`. The walk that builds the copy is reported,
+# and lists the reason "sorted before use". The report binds the table's
+# expression, so the source line and caret name it (tools/style_checks.py
+# reads the container from them); the begin() and end() a range-for itself
+# calls, on its hidden range variable, are not reports of their own. The path
+# filter is the checker's: it counts the sites of dcfs/ only, against
+# tools/unordered_walk_sites.txt, which only shrinks; each line has a reason
+# above it why the order cannot escape.
+let unorderedWalkClass cxxRecordDecl(isSameOrDerivedFrom(hasAnyName("::absl::flat_hash_map", "::absl::flat_hash_set", "::absl::node_hash_map", "::absl::node_hash_set", "::std::unordered_map", "::std::unordered_set", "::std::unordered_multimap", "::std::unordered_multiset")))
+let unorderedWalkTable hasType(unorderedWalkClass)
+let unorderedWalkPointer hasType(pointerType(pointee(hasDeclaration(unorderedWalkClass))))
+match cxxForRangeStmt(hasRangeInit(ignoringParenImpCasts(expr(unorderedWalkTable).bind("unordered_walk"))), ours)
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasAnyName("begin", "cbegin", "rbegin", "crbegin"))), on(ignoringParenImpCasts(expr(unorderedWalkTable, unless(declRefExpr(to(varDecl(isImplicit()))))).bind("unordered_walk"))), ours)
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasAnyName("begin", "cbegin", "rbegin", "crbegin"))), on(ignoringParenImpCasts(expr(unorderedWalkPointer).bind("unordered_walk"))), ours)
+
+let unorderedWalkOrderFree anyOf(functionDecl(hasAnyName("size", "ssize", "empty", "contains", "find", "count", "swap", "::std::move", "::std::forward", "::std::addressof", "::std::as_const", "::std::exchange", "::absl::implicit_cast", "SortedKeys", "EraseInOrder", "CollectSorted")), functionDecl(hasAnyOverloadedOperatorName("==", "!=")), cxxMethodDecl(ofClass(unorderedWalkClass)))
+match callExpr(unless(callee(unorderedWalkOrderFree)), unless(callee(functionDecl(ours))), unless(cxxOperatorCallExpr(callee(cxxMethodDecl()), hasArgument(0, unorderedWalkTable))), hasAnyArgument(ignoringParenImpCasts(expr(unorderedWalkTable).bind("unordered_walk"))), ours)
+match cxxConstructExpr(unless(hasType(unorderedWalkClass)), unless(hasDeclaration(cxxConstructorDecl(ours))), hasAnyArgument(ignoringParenImpCasts(expr(unorderedWalkTable).bind("unordered_walk"))), ours)

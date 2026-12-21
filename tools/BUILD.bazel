@@ -2374,7 +2374,8 @@ py_library(
 # LLVM's tools as Bazel actions, cached per file). Fails on a finding that
 # tools/style_checks_allow.txt does not list, and on a listed one that is gone
 # (the list only shrinks); the sites of thin_syscall_twin have a list of their
-# own, tools/thin_syscall_twin_sites.txt. Report-only rules are printed, never
+# own, tools/thin_syscall_twin_sites.txt, and so do those of unordered_walk,
+# tools/unordered_walk_sites.txt (a reason above each line). Report-only rules are printed, never
 # failed. The test itself only reads the outputs, so it is cheap; building them
 # is the cost, once per changed file and its headers.
 py_test(
@@ -2384,6 +2385,7 @@ py_test(
     args = [
         "allowlist=$(rootpath style_checks_allow.txt)",
         "thin_allowlist=$(rootpath thin_syscall_twin_sites.txt)",
+        "walk_allowlist=$(rootpath unordered_walk_sites.txt)",
         "raw_names=$(rootpath raw_syscalls_names.txt)",
         "$(rootpaths //tools/style_matchers:matchers)",
         "macros=$(rootpath approved_macros.txt)",
@@ -2406,6 +2408,7 @@ py_test(
         "raw_syscalls_names.txt",
         "style_checks_allow.txt",
         "thin_syscall_twin_sites.txt",
+        "unordered_walk_sites.txt",
         "//:.clang-tidy",
         "//tools/style_matchers:matchers",
         "//bench:style_findings",

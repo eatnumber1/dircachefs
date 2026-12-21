@@ -55,7 +55,7 @@ def read(path):
 class ScopedVerdictTest(unittest.TestCase):
 
     def verdict(self, scope, tidy=TIDY_A, query=QUERY_A, allowlist=ALLOWLIST,
-                sources=None, thin_allowlist=""):
+                sources=None, thin_allowlist="", walk_allowlist=""):
         with tempfile.TemporaryDirectory() as root:
             paths = []
             for name, text in (("a.cc.tidy.txt", tidy),
@@ -65,7 +65,8 @@ class ScopedVerdictTest(unittest.TestCase):
                     f.write(text)
                 paths.append(path)
             return style_checks.run_scoped(paths, scope, allowlist, CONFIG,
-                                           sources or {}, thin_allowlist)
+                                           sources or {}, thin_allowlist,
+                                           walk_allowlist)
 
     def test_a_finding_the_allowlist_does_not_list_is_refused(self):
         problems = self.verdict({"dcfs/a.cc"}, allowlist="")
@@ -190,6 +191,34 @@ Match #2:
         self.assertEqual([], self.verdict(
             {"dcfs/a.cc"},
             thin_allowlist="dcfs/other.cc|Elsewhere|thin_syscall_twin|1\n"))
+
+    WALK_QUERY = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:19:{14:19-14:25}: note: "unordered_walk" binds here
+   14 |    for (auto &x : files_) {
+      |                   ^~~~~~
+"""
+    WALK_LINE = ("# a sum, order does not matter\n"
+                 "dcfs/a.cc|Backing::Open(files_)|unordered_walk|1\n")
+
+    def test_an_unordered_walk_in_the_scope_is_refused_by_its_own_list(self):
+        problems = self.verdict({"dcfs/a.cc"}, query=self.WALK_QUERY)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("new: dcfs/a.cc|Backing::Open(files_)|unordered_walk|1",
+                      problems[0])
+        self.assertIn("tools/unordered_walk_sites.txt", problems[0])
+
+    def test_a_listed_unordered_walk_passes(self):
+        self.assertEqual([], self.verdict(
+            {"dcfs/a.cc"}, query=self.WALK_QUERY,
+            walk_allowlist=self.WALK_LINE))
+
+    def test_an_unordered_walk_that_is_gone_is_stale_in_its_list(self):
+        problems = self.verdict({"dcfs/a.cc"}, walk_allowlist=self.WALK_LINE)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("stale: dcfs/a.cc|"), problems)
+        self.assertIn("tools/unordered_walk_sites.txt", problems[0])
 
     def test_a_report_only_rule_never_fails(self):
         query = QUERY_A + """

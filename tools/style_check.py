@@ -173,7 +173,8 @@ def main(argv):
         output_paths(bin_dir, plan_.units), plan_.scope,
         read(os.path.join(workspace, "tools", "style_checks_allow.txt")),
         read(os.path.join(workspace, ".clang-tidy")), sources,
-        read(os.path.join(workspace, "tools", "thin_syscall_twin_sites.txt")))
+        read(os.path.join(workspace, "tools", "thin_syscall_twin_sites.txt")),
+        read(os.path.join(workspace, "tools", "unordered_walk_sites.txt")))
     for problem in problems:
         print(problem, file=sys.stderr)
     print("style_check: %d translation unit(s), %d file(s) judged, %d "

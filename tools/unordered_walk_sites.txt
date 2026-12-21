@@ -1,0 +1,126 @@
+# The walks of an Abseil or std hash table in dcfs/ that
+# tools/style_matchers/unordered_walk.query reports, and the reason why the
+# order of each cannot escape: a table's order follows a hash seeded by an
+# address, so it must not reach I/O, a statement step, a syscalls:: wrapper,
+# a LOG or a counter (rows F1638, F3003). One line per site, keyed as the
+# style allowlist is (never by line number):
+#
+#     path|function(container)|unordered_walk|count
+#
+# with a comment of its own directly above that says why; a shared or missing
+# reason is refused (style_checks.py, unordered_walk_problems). The list only
+# shrinks: a new walk is fixed (walk a sorted copy: for (id : SortedKeys(t))),
+# or, if its order truly cannot escape, listed here with its reason; a line
+# whose walk is gone must be deleted.
+# shrink-only: bar-count
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+dcfs/backing.cc|SyncBacking(ctx.dead_held)|unordered_walk|1
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+dcfs/backing.cc|SyncBacking(ctx.open_for_write)|unordered_walk|1
+# copied into `keep`, whose only use is ClearDirty's btree_set: sorted
+# before use
+dcfs/backing.cc|SyncBacking(ctx.unmarked_holds)|unordered_walk|1
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+dcfs/backing_test.cc|TEST_F(ctx_.dirty.durable)|unordered_walk|2
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+dcfs/dir_cache_fs.cc|DirCacheFS::ForEachLookup(lookups_)|unordered_walk|1
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+dcfs/dir_cache_fs.cc|DirCacheFS::ForEachOpenFile(open_files_)|unordered_walk|1
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+dcfs/dir_cache_fs.cc|DirCacheFS::ForEachOpenForWrite(open_for_write_)|unordered_walk|1
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+dcfs/dir_cache_fs.cc|DirCacheFS::ForEachSharedFile(backing_files_)|unordered_walk|1
+# the sorted copy itself: the keys are collected and absl::c_sort'ed
+# before anything uses them
+dcfs/dir_cache_fs.cc|SortedKeys(table)|unordered_walk|1
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+dcfs/dir_cache_fs_test.cc|TEST_F(ctx.dead_held)|unordered_walk|2
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.dead_held)|unordered_walk|13
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.dirty.durable)|unordered_walk|2
+# a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
+# order shows only in a failure message, no I/O or counter
+dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.fills.inflight)|unordered_walk|5
+# the table is built from an initializer list into a static NoDestructor,
+# then only looked up by name: no walk
+dcfs/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
+# copied into the snapshot, whose only reader is ClearDirty, which puts it
+# in a btree_set: sorted before use
+dcfs/metadata_cache.cc|BeginSync(ctx.open_for_write)|unordered_walk|1
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+dcfs/metadata_cache.cc|ClearDirty(ctx.fills.inflight)|unordered_walk|1
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+dcfs/metadata_cache.cc|ClearDirty(ctx.fills.touched)|unordered_walk|1
+# the table is returned by value into a StatusOr, which is library code that
+# moves it: no walk
+dcfs/query_plan_test.cc|LoadAllowlist(allowlist)|unordered_walk|1
+# walks the test's allowlist to build the text of a failure message: the
+# order of its lines is the only thing it moves, no I/O or counter
+dcfs/query_plan_test.cc|TEST_F(allowlist)|unordered_walk|1
+# inserted into a btree_set, which the next loop walks in id order: sorted
+# before use
+dcfs/testonly/cache_vs_backing.cc|CheckXattrs(current)|unordered_walk|1
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+dcfs/testonly/fake_bookkeeping.h|ForEachLookup(lookups)|unordered_walk|1
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+dcfs/testonly/fake_bookkeeping.h|ForEachOpenForWrite(open_for_write)|unordered_walk|1
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+dcfs/testonly/fake_bookkeeping.h|ForEachRemoved(removed)|unordered_walk|1
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+dcfs/testonly/fake_bookkeeping.h|ForEachSharedFile(shared)|unordered_walk|1
+# a fake's replay of its copy to the callback: the callback's callers (the
+# invariant checker's CollectSorted, a fake bookkeeping's copy read only
+# by those same callers, a count) take no order from it
+dcfs/testonly/fake_bookkeeping.h|ForEachWritten(written)|unordered_walk|1
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckChanged(rows)|unordered_walk|1
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything(ctx.dirty.durable)|unordered_walk|1
+# inserted into the `interest` set, which the checker walks through
+# SortedKeys: sorted before use
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything(ctx.open_for_write)|unordered_walk|1
+# inserted into stale_opens_, a set that is only looked up and erased by
+# key: no order
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRunStarting(ctx.open_files)|unordered_walk|1
+# inserted into stale_opens_, a set that is only looked up and erased by
+# key: no order
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRunStarting(ctx.open_for_write)|unordered_walk|1
+# the predicate is a pure lookup in two other tables: whatever order it
+# runs in erases the same ids
+dcfs/testonly/invariant_checker.cc|InvariantChecker::ForgetReleasedStaleOpens(stale_opens_)|unordered_walk|1
+# the sorted copy itself: the keys are collected and absl::c_sort'ed
+# before anything uses them
+dcfs/testonly/invariant_checker.cc|SortedKeys(table)|unordered_walk|1
+# walks the table to hand each entry to a callback: the callback's callers
+# (the invariant checker's CollectSorted, a fake bookkeeping's copy read
+# only by those same callers, a count) take no order from it
+dcfs/written_files.cc|WrittenFiles::ForEach(entries_)|unordered_walk|1
+# a count of the entries that hold a descriptor: addition has no order
+dcfs/written_files_test.cc|Holding(entries)|unordered_walk|1

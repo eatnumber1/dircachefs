@@ -297,6 +297,134 @@ class ThinSyscallTwinTest(unittest.TestCase):
         self.assertIn("tools/thin_syscall_twin_sites.txt", problems[0])
 
 
+WALK_QUERY = """\
+Match #1:
+
+./dcfs/a.cc:10:1:{10:1-20:2}: note: "function" binds here
+   10 |  absl::Status Cache::Evict(int n) {
+      |  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Match #2:
+
+./dcfs/a.cc:12:31:{12:31-12:37}: note: "unordered_walk" binds here
+   12 |    for (const auto &[id, f] : files_) {
+      |                               ^~~~~~
+
+Match #3:
+
+./dcfs/a.cc:15:22:{15:22-15:40}: note: "unordered_walk" binds here
+   15 |    absl::c_for_each(*ctx.fills.inflight, Run);
+      |                      ^~~~~~~~~~~~~~~~~~
+
+Match #4:
+
+./tools/b.cc:12:25:{12:25-12:29}: note: "unordered_walk" binds here
+   12 |    for (const auto &x : seen) {
+      |                         ^~~~
+"""
+WALK_FILES = ("dcfs/a.cc|Cache::Evict(files_)|unordered_walk|1\n"
+              "dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|unordered_walk|1\n")
+
+
+class UnorderedWalkTest(unittest.TestCase):
+    """A walk of an Abseil or std hash table in dcfs/ (F3003): keyed by
+    function and container, compared with tools/unordered_walk_sites.txt,
+    a list of its own that only shrinks and gives each line a reason."""
+
+    def run_with(self, walk_allowlist, allowlist=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "a.cc.query.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(WALK_QUERY)
+            return style_checks.run(
+                [path], allowlist, "Checks: 'misc-a'\nWarningsAsErrors: '*'\n",
+                {}, "", "", walk_allowlist_text=walk_allowlist)
+
+    def test_the_rule_is_a_matcher_and_its_counts_are_split_off(self):
+        self.assertIn("unordered_walk", style_checks.MATCHER_RULES)
+        other = ("dcfs/a.cc", "F", "banned_std")
+        walk = ("dcfs/a.cc", "F(files_)", "unordered_walk")
+        rest, walks = style_checks.split_unordered_walk({walk: 1, other: 2})
+        self.assertEqual({other: 2}, rest)
+        self.assertEqual({walk: 1}, walks)
+
+    def test_the_container_is_read_under_the_caret(self):
+        def read(line, name):
+            # The two lines clang-query prints, each after its `| `.
+            return style_checks.container_at(
+                "  " + line, "  " + " " * line.index(name) + "^~~~")
+
+        self.assertEqual("files_", read("   for (auto &x : files_) {",
+                                        "files_"))
+        self.assertEqual("ctx.fills.inflight",
+                         read("   for (auto &x : *ctx.fills.inflight) {",
+                              "*ctx"))
+        self.assertEqual("a->b_", read("  for (x : a->b_) {", "a->b_"))
+        self.assertEqual("Table()", read("  for (x : Table()) {", "Table"))
+        self.assertEqual("?", read("  for (x : {1, 2}) {", "{1"))
+        self.assertEqual("?", style_checks.container_at("  x", ""))
+
+    def test_listed_sites_pass_and_only_dcfs_is_judged(self):
+        problems, report = self.run_with(
+            "# shrink-only: bar-count\n"
+            "# a sum: addition does not care about the order\n"
+            "dcfs/a.cc|Cache::Evict(files_)|unordered_walk|1\n"
+            "# a lookup of each key in another table, no effect\n"
+            "dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|unordered_walk|1\n")
+        self.assertEqual([], problems)
+        self.assertTrue([r for r in report if "unordered_walk" in r])
+
+    def test_an_unlisted_walk_fails_and_says_how_to_fix_it(self):
+        problems, _ = self.run_with("")
+        self.assertEqual(2, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "new: dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|"
+            "unordered_walk|1 (0 known) -- walk a sorted copy"), problems)
+        self.assertIn("SortedKeys", problems[0])
+        self.assertIn("reason in the comment directly above", problems[0])
+        self.assertIn("tools/unordered_walk_sites.txt", problems[0])
+        self.assertNotIn("tools/style_checks_allow.txt", problems[0])
+
+    def test_a_walk_listed_only_in_the_style_allowlist_still_fails(self):
+        problems, _ = self.run_with("", allowlist=WALK_FILES)
+        self.assertTrue([p for p in problems if p.startswith("new: ")],
+                        problems)
+
+    def test_a_walk_that_is_gone_is_stale(self):
+        problems, _ = self.run_with(
+            "# shrink-only: bar-count\n"
+            "# a sum, order does not matter\n"
+            "dcfs/a.cc|Cache::Evict(files_)|unordered_walk|1\n"
+            "# a max, order does not matter\n"
+            "dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|unordered_walk|1\n"
+            "# a sum, order does not matter\n"
+            "dcfs/a.cc|Cache::Evict(gone_)|unordered_walk|1\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "stale: dcfs/a.cc|Cache::Evict(gone_)|unordered_walk|1"),
+                        problems)
+        self.assertIn("tools/unordered_walk_sites.txt", problems[0])
+
+    def test_a_line_with_no_reason_above_it_is_refused(self):
+        problems, _ = self.run_with(
+            "# The header of the list, then its marker:\n"
+            "# shrink-only: bar-count\n"
+            "dcfs/a.cc|Cache::Evict(files_)|unordered_walk|1\n"
+            "# a sum, order does not matter\n"
+            "dcfs/a.cc|Cache::Evict(ctx.fills.inflight)|unordered_walk|1\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("unordered_walk_sites.txt:3:", problems[0])
+        self.assertIn("has no reason above it", problems[0])
+
+    def test_a_reason_is_not_shared_by_two_lines(self):
+        problems = style_checks.unordered_walk_problems(
+            "# one reason for the first line only\n"
+            "dcfs/a.cc|A(x)|unordered_walk|1\n"
+            "dcfs/a.cc|B(y)|unordered_walk|1\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(":3:", problems[0])
+
+
 DOOR_QUERY = """\
 Match #1:
 

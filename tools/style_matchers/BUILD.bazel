@@ -48,6 +48,7 @@ cc_library(
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/container:node_hash_map",
         "@absl//absl/flags:flag",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
