@@ -985,15 +985,43 @@ cc_library(
     visibility = ["//dcfs/testonly:__pkg__"],
 )
 
+# fuse_wire_request_golden.txt as a string constant
+# (fuse_wire_request_golden.h), as fuse_wire_golden_h.
+genrule(
+    name = "fuse_wire_request_golden_h",
+    srcs = ["fuse_wire_request_golden.txt"],
+    outs = ["fuse_wire_request_golden.h"],
+    cmd = "{ " +
+          "echo '// Generated from dcfs/fuse_wire_request_golden.txt.'; " +
+          "echo '#ifndef DCFS_FUSE_WIRE_REQUEST_GOLDEN_H_'; " +
+          "echo '#define DCFS_FUSE_WIRE_REQUEST_GOLDEN_H_'; " +
+          "echo '#include <string_view>'; " +
+          "echo 'inline constexpr std::string_view kFuseWireRequestGoldens ='; " +
+          "echo 'R\"golden('; " +
+          "cat $<; " +
+          "echo ')golden\";'; " +
+          "echo '#endif'; " +
+          "} > $@",
+)
+
+cc_library(
+    name = "fuse_wire_request_golden",
+    hdrs = [":fuse_wire_request_golden_h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
+)
+
 # fuse_wire's encoding of every golden case against fuse_wire_golden.txt,
-# libfuse's (dcfs/testonly/fuse_wire_cases.h).
+# libfuse's (dcfs/testonly/fuse_wire_cases.h), and its decoding of every
+# request against fuse_wire_request_golden.txt, libfuse's.
 cc_test(
     name = "fuse_wire_golden_test",
     size = "small",
     timeout = "short",
     srcs = ["fuse_wire_golden_test.cc"],
     deps = [
+      ":fuse_wire",
       ":fuse_wire_golden",
+      ":fuse_wire_request_golden",
       "//dcfs/testonly:fuse_wire_cases",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",

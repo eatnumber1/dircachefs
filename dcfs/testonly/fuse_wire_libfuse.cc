@@ -623,8 +623,9 @@ std::vector<std::string> FilledOps(const struct fuse_lowlevel_ops &ops) {
   return filled;
 }
 
-// chosen: distinct values for every field, so that a field read from the
-// wrong place shows; a uid, gid and pid in the header of each message.
+// chosen: distinct values for every field of a message, header and body,
+// so that a field read from the wrong place shows; a uid, gid and pid in
+// the header of each message.
 constexpr uint64_t kNode = 7;
 constexpr uint64_t kOtherNode = 13;
 constexpr uint64_t kFh = 11;
@@ -644,8 +645,16 @@ constexpr uint64_t kTime = 1700000000;
 constexpr uint32_t kNanoseconds = 999999999;
 constexpr uint64_t kAboveTheClamp = 0xfffff001;
 constexpr uint32_t kIoctlCmd = 0x80086601;
-constexpr uint64_t kIoctlArg = 0x1000;
+constexpr uint64_t kIoctlArg = 0x7ffe1000;
 constexpr uint32_t kFlags = 3;
+// A SETATTR's new owner and group, unlike the caller's.
+constexpr uint32_t kOwnerUid = 2000;
+constexpr uint32_t kOwnerGid = 200;
+// SETXATTR's flags, unlike its value's size (XATTR_REPLACE).
+constexpr uint32_t kXattrFlags = 2;
+// COPY_FILE_RANGE's flags, unlike every other field of it (the kernel sends
+// the caller's, which copy_file_range(2) takes as 0 today).
+constexpr uint64_t kCopyFlags = 5;
 constexpr std::string_view kWritten = "hello";
 constexpr std::string_view kXattrValue = "abc";
 constexpr std::string_view kIoctlIn = "io";
@@ -688,8 +697,8 @@ fuse_setattr_in Setattr(uint32_t valid) {
   in.ctime = kTime + 2;
   in.ctimensec = kNanoseconds - 2;
   in.mode = kMode;
-  in.uid = kCallerUid;
-  in.gid = kCallerGid;
+  in.uid = kOwnerUid;
+  in.gid = kOwnerGid;
   return in;
 }
 
@@ -715,14 +724,14 @@ std::vector<std::pair<std::string, std::string>> DecodeMessages() {
                          .lock_owner = kLockOwner,
                          .flags = kOpenFlags};
   fuse_setxattr_in setxattr = {
-      .size = static_cast<uint32_t>(kXattrValue.size()), .flags = kFlags};
+      .size = static_cast<uint32_t>(kXattrValue.size()), .flags = kXattrFlags};
   fuse_copy_file_range_in copy = {.fh_in = kFh,
                                   .off_in = kOffset,
                                   .nodeid_out = kOtherNode,
                                   .fh_out = kOtherFh,
                                   .off_out = kSize,
                                   .len = kAboveTheClamp,
-                                  .flags = 0};
+                                  .flags = kCopyFlags};
   fuse_batch_forget_in batch = {.count = 2};
   fuse_forget_one one = {.nodeid = kNode, .nlookup = kNlookup};
   fuse_forget_one two = {.nodeid = kOtherNode, .nlookup = kNlookup + 1};

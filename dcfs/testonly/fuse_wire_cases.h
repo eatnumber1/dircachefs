@@ -166,6 +166,22 @@ std::string FormatGoldens(const GoldenSet &goldens);
 // The cases of a golden file's text.
 absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text);
 
+// A request as the kernel sends it, and what libfuse hands dcfs's op for
+// it, as Describe spells a decoded request.
+struct DecodeCase {
+  std::string name;
+  std::string message;
+  std::string libfuse;
+};
+
+// dcfs/fuse_wire_request_golden.txt's text of `cases`: a header comment,
+// then one line per case, its name, its message in hex and libfuse's
+// decoding of it.
+std::string FormatRequestGoldens(const std::vector<DecodeCase> &cases);
+// The cases of a request golden file's text.
+absl::StatusOr<std::vector<DecodeCase>> ParseRequestGoldens(
+    std::string_view text);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FUSE_WIRE_CASES_H_

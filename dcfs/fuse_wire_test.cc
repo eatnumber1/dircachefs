@@ -72,6 +72,16 @@ constexpr uint64_t kGeneration = 28;
 constexpr int32_t kBackingId = 31;
 constexpr uint64_t kLarge = uint64_t{1} << 40;
 constexpr std::string_view kData = "hello";
+// Body fields that a header field of the same type must not equal, so that
+// a decoder reading the header's in their place fails: a SETATTR's new
+// owner and group (not the caller's kUid and kGid), a BATCH_FORGET's node
+// (not the header's kNode), an INTERRUPT's target (not its own kUnique).
+constexpr uint32_t kOwnerUid = 2000;
+constexpr uint32_t kOwnerGid = 200;
+constexpr uint64_t kForgetNode = 21;
+constexpr uint64_t kTargetUnique = 44;
+// COPY_FILE_RANGE's flags, unlike every other field of it.
+constexpr uint64_t kCopyFlags = 5;
 // The largest device numbers glibc's and the kernel's encodings agree on:
 // a 12-bit major and a 20-bit minor (include/linux/kdev_t.h:new_encode_dev,
 // Linux v7.3-rc7).
@@ -302,13 +312,13 @@ TEST(FuseWireDecodeTest, Forgets) {
   EXPECT_EQ(DecodeAs<ForgetRequest>(forget_message).nlookup, kNlookup);
 
   fuse_batch_forget_in batch = {.count = 2};
-  fuse_forget_one one = {.nodeid = kNode, .nlookup = kNlookup};
+  fuse_forget_one one = {.nodeid = kForgetNode, .nlookup = kNlookup};
   fuse_forget_one two = {.nodeid = kOtherNode, .nlookup = kOtherNlookup};
   std::string batch_message =
       Message(FUSE_BATCH_FORGET, Raw(batch) + Raw(one) + Raw(two));
   BatchForgetRequest forgets = DecodeAs<BatchForgetRequest>(batch_message);
   ASSERT_EQ(forgets.forgets.size(), 2u);
-  EXPECT_EQ(forgets.forgets[0].nodeid, kNode);
+  EXPECT_EQ(forgets.forgets[0].nodeid, kForgetNode);
   EXPECT_EQ(forgets.forgets[0].nlookup, kNlookup);
   EXPECT_EQ(forgets.forgets[1].nodeid, kOtherNode);
   EXPECT_EQ(forgets.forgets[1].nlookup, kOtherNlookup);
@@ -323,9 +333,10 @@ TEST(FuseWireDecodeTest, ABatchForgetWhoseCountIsNotItsArrayIsRefused) {
 }
 
 TEST(FuseWireDecodeTest, AnInterruptNamesItsTarget) {
-  fuse_interrupt_in interrupt = {.unique = kUnique};
+  fuse_interrupt_in interrupt = {.unique = kTargetUnique};
   std::string interrupt_message = Message(FUSE_INTERRUPT, Raw(interrupt));
-  EXPECT_EQ(DecodeAs<InterruptRequest>(interrupt_message).target, kUnique);
+  EXPECT_EQ(DecodeAs<InterruptRequest>(interrupt_message).target,
+            kTargetUnique);
 }
 
 TEST(FuseWireDecodeTest, GetattrHasAHandleOnlyUnderGetattrFh) {
@@ -343,8 +354,8 @@ fuse_setattr_in SomeSetattr(uint32_t valid) {
   in.fh = kFh;
   in.size = kOffset;
   in.mode = kMode;
-  in.uid = kUid;
-  in.gid = kGid;
+  in.uid = kOwnerUid;
+  in.gid = kOwnerGid;
   in.atime = kTime;
   in.atimensec = kNanoseconds;
   in.mtime = kTime + 1;
@@ -360,8 +371,8 @@ TEST(FuseWireDecodeTest, SetattrCarriesItsValues) {
   SetattrRequest request = DecodeAs<SetattrRequest>(mode_message);
   EXPECT_EQ(request.size, kOffset);
   EXPECT_EQ(request.mode, kMode);
-  EXPECT_EQ(request.uid, kUid);
-  EXPECT_EQ(request.gid, kGid);
+  EXPECT_EQ(request.uid, kOwnerUid);
+  EXPECT_EQ(request.gid, kOwnerGid);
   EXPECT_EQ(request.atime, kTime);
   EXPECT_EQ(request.atimensec, kNanoseconds);
   EXPECT_EQ(request.mtime, kTime + 1);
@@ -648,9 +659,10 @@ TEST(FuseWireDecodeTest, ANarrowCopyIsClampedAndAWideOneIsNot) {
                                   .fh_out = kOtherFh,
                                   .off_out = kSize,
                                   .len = kNarrowCopyLimit + 1,
-                                  .flags = 0};
+                                  .flags = kCopyFlags};
   std::string narrow_message = Message(FUSE_COPY_FILE_RANGE, Raw(copy));
   CopyFileRangeRequest narrow = DecodeAs<CopyFileRangeRequest>(narrow_message);
+  EXPECT_EQ(narrow.flags, kCopyFlags);
   EXPECT_EQ(narrow.fh_in, kFh);
   EXPECT_EQ(narrow.off_in, static_cast<int64_t>(kOffset));
   EXPECT_EQ(narrow.nodeid_out, kOtherNode);

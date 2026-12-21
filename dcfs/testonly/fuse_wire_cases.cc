@@ -75,12 +75,16 @@ struct stat SomeStat() {
   st.st_ino = kIno;
   st.st_mode = S_IFREG | kMode;
   st.st_nlink = 2;
-  st.st_uid = kSize;
+  // chosen: unlike every other field, st_blksize's kSize included.
+  constexpr uid_t kOwnerUid = 2000;
+  st.st_uid = kOwnerUid;
   st.st_gid = kMode;
   st.st_rdev = makedev(kLargestMajor, kLargestMinor);
   st.st_size = static_cast<off_t>(kLarge);
   st.st_blksize = kSize;
-  st.st_blocks = static_cast<blkcnt_t>(kGeneration);
+  // chosen: unlike an entry's generation (kGeneration).
+  constexpr blkcnt_t kBlocks = 24;
+  st.st_blocks = kBlocks;
   st.st_atim = {.tv_sec = -1, .tv_nsec = 1};
   st.st_mtim = {.tv_sec = kTime, .tv_nsec = 2};
   st.st_ctim = {.tv_sec = kTime + 1, .tv_nsec = kNanoseconds};
@@ -267,12 +271,15 @@ std::vector<DirentCase> DirentCases() {
   for (const DirentInput &entry : names) {
     all += DirentWriter::Size(entry.name.size());
   }
+  // chosen: next offsets unlike the entry's generation (kGeneration) and
+  // every other field.
+  constexpr uint64_t kPlusOffset = 40;
   DirentInput plus = {
       .name = "plus1",
-      .next_offset = kGeneration,
+      .next_offset = kPlusOffset,
       .plus = SomeEntry(absl::InfiniteDuration(), absl::InfiniteDuration())};
   DirentInput negative = {
-      .name = "plus2", .next_offset = kGeneration + 1, .plus = EntryCase{}};
+      .name = "plus2", .next_offset = kPlusOffset + 1, .plus = EntryCase{}};
   size_t plus_size = DirentWriter::PlusSize(plus.name.size());
   return {
       {.name = "dirents", .size = all, .entries = names},
@@ -586,6 +593,50 @@ absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text) {
     goldens.emplace_back(std::string(fields[0]), std::move(bytes));
   }
   return goldens;
+}
+
+std::string FormatRequestGoldens(const std::vector<DecodeCase> &cases) {
+  std::string text =
+      "# libfuse 3.18.2's decoding of each request of\n"
+      "# dcfs/testonly/fuse_wire_libfuse.cc's DecodeMessages: a name, the\n"
+      "# message in hex as the kernel sends it, then the arguments libfuse\n"
+      "# hands the op, as dcfs/testonly/fuse_wire_cases.h's Describe spells\n"
+      "# them. Made by\n"
+      "#   bazel run //dcfs/testonly:fuse_wire_golden_gen -- requests \\\n"
+      "#     > dcfs/fuse_wire_request_golden.txt\n"
+      "# and kept when libfuse leaves the build, as the record of its\n"
+      "# decoding (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).\n"
+      "# Not a list that only shrinks: a case is added or changed with its\n"
+      "# decoder, and the file is made, never edited.\n"
+      "# shrink-only: no\n";
+  for (const DecodeCase &c : cases) {
+    absl::StrAppend(&text, c.name, " ", absl::BytesToHexString(c.message), " ",
+                    c.libfuse, "\n");
+  }
+  return text;
+}
+
+absl::StatusOr<std::vector<DecodeCase>> ParseRequestGoldens(
+    std::string_view text) {
+  std::vector<DecodeCase> cases;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (line.starts_with('#')) continue;
+    // The name, the message and the decoding; the decoding has spaces of
+    // its own, so it is the rest of the line.
+    constexpr size_t kFields = 3;
+    std::vector<std::string_view> fields = absl::StrSplit(
+        line, absl::MaxSplits(' ', static_cast<int>(kFields) - 1));
+    std::string message;
+    if (fields.size() != kFields ||
+        !absl::HexStringToBytes(fields[1], &message)) {
+      return InvalidArgumentErrorBuilder()
+             << "not a request golden line (a name, hex, a decoding): " << line;
+    }
+    cases.push_back({.name = std::string(fields[0]),
+                     .message = std::move(message),
+                     .libfuse = std::string(fields[2])});
+  }
+  return cases;
 }
 
 }  // namespace dcfs

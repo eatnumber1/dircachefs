@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The golden file is libfuse 3.18.2's encoding, and //dcfs:fuse_wire decodes
-// every request as libfuse does (docs/plan/notes/own-fuse-protocol-
-// 2026-12-19.md, section 4.1). That fuse_wire encodes as the golden file
-// records is fuse_wire_golden_test's. A guest test only because it links
-// libfuse (tools/host_tests_kernel_layer.txt); it needs no kernel.
+// The golden files are libfuse 3.18.2's encoding of the replies and its
+// decoding of the requests (docs/plan/notes/own-fuse-protocol-2026-12-19.md,
+// section 4.1). That fuse_wire encodes and decodes as they record is
+// fuse_wire_golden_test's. A guest test only because it links libfuse
+// (tools/host_tests_kernel_layer.txt); it needs no kernel.
 #include <cstddef>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -13,8 +12,8 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
-#include "dcfs/fuse_wire.h"
 #include "dcfs/fuse_wire_golden.h"
+#include "dcfs/fuse_wire_request_golden.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/fuse_wire_libfuse.h"
 #include "gmock/gmock.h"
@@ -60,16 +59,22 @@ TEST(FuseWireDifferentialTest, TheDifferentialCoversEveryOpDcfsFills) {
   }
 }
 
-TEST(FuseWireDifferentialTest, FuseWireDecodesAsLibfuseDoes) {
-  absl::StatusOr<std::vector<DecodeCase>> cases = LibfuseDecodings();
-  ASSERT_THAT(cases, IsOk());
-  for (const DecodeCase &c : *cases) {
-    SCOPED_TRACE(c.name);
-    absl::StatusOr<DecodedRequest> decoded =
-        DecodeDeviceMessage(std::span(c.message.data(), c.message.size()),
-                            SessionState::kInitialized);
-    ASSERT_THAT(decoded, IsOk());
-    EXPECT_EQ(Describe(*decoded), c.libfuse);
+// The request golden file is libfuse's decoding: what fuse_wire_golden_test
+// holds fuse_wire's to once libfuse leaves.
+TEST(FuseWireDifferentialTest, TheRequestGoldenFileIsLibfusesDecoding) {
+  absl::StatusOr<std::vector<DecodeCase>> goldens =
+      ParseRequestGoldens(kFuseWireRequestGoldens);
+  ASSERT_THAT(goldens, IsOk());
+  absl::StatusOr<std::vector<DecodeCase>> libfuse = LibfuseDecodings();
+  ASSERT_THAT(libfuse, IsOk());
+  ASSERT_EQ(goldens->size(), libfuse->size())
+      << "run //dcfs/testonly:fuse_wire_golden_gen -- requests";
+  for (size_t i = 0; i < goldens->size(); ++i) {
+    SCOPED_TRACE((*goldens)[i].name);
+    EXPECT_EQ((*goldens)[i].name, (*libfuse)[i].name);
+    EXPECT_EQ(absl::BytesToHexString((*goldens)[i].message),
+              absl::BytesToHexString((*libfuse)[i].message));
+    EXPECT_EQ((*goldens)[i].libfuse, (*libfuse)[i].libfuse);
   }
 }
 

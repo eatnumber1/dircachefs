@@ -989,8 +989,11 @@ cc_library(
     ],
 )
 
-# Prints dcfs/fuse_wire_golden.txt from libfuse's encoding:
+# Prints dcfs/fuse_wire_golden.txt from libfuse's encoding, and
+# dcfs/fuse_wire_request_golden.txt from its decoding:
 #   bazel run //dcfs/testonly:fuse_wire_golden_gen > dcfs/fuse_wire_golden.txt
+#   bazel run //dcfs/testonly:fuse_wire_golden_gen -- requests \
+#     > dcfs/fuse_wire_request_golden.txt
 cc_binary(
     name = "fuse_wire_golden_gen",
     testonly = 1,
@@ -1013,8 +1016,8 @@ qemu_cc_test(
     deps = [
         ":fuse_wire_cases",
         ":fuse_wire_libfuse",
-        "//dcfs:fuse_wire",
         "//dcfs:fuse_wire_golden",
+        "//dcfs:fuse_wire_request_golden",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
