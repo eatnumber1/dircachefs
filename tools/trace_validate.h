@@ -286,33 +286,25 @@ class TraceTally {
   std::map<std::string, KindTally> kinds_;
 };
 
-// The exact expectations of a run that repeats exactly (a UML guest's): the
-// lines of `expected` (the text of test/qemu/trace_exact.txt: `#` comments,
-// blank lines, and lines of every suite) that start with `suite` and a space
-// are, each,
-//   `<suite> kind <module> valid <N> events <M>`: the run has exactly N valid
-//       traces of the kind the TLC module checks, holding M events, or
-//   `<suite> cut <cut line of trace_cuts.txt> after <E>`: the cut the line
-//       keys (CutLines) falls after E events of its trace.
-// Compared both ways, each difference one bad cut, its report naming the
-// suite, the kind or cut, the expected number and the actual one. A suite
-// with no line at all, a kind of the daemon's four without its line, a
-// number of 0 (the run has traces), a cut without its line and a line the
-// run does not reach each fail.
+// The pinned numbers of a run that repeats exactly (a UML guest's): the lines
+// of `expected` (test/qemu/trace_exact.txt) of `suite` are `<suite> kind
+// <module> valid N events M` (the run's valid traces of a kind and the events
+// in them) or `<suite> cut <cut line less its suite> after E` (the events
+// before that cut, CutLines). Compared both ways: each difference is one bad
+// cut, its report naming the suite, kind or cut, the expected and the actual
+// number. No line of the suite, a kind of the four without one, a 0, a cut
+// without one and a line no cut reaches each fail.
 CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
                     std::string_view suite, std::string_view expected);
 
 // Everything the run is judged by besides TLC's verdicts (tally.Passed):
 // the split's problems, the cuts and the root (CheckCuts, its categories
 // the cut list's if there is one), the cut list (CheckCutList), from its
-// text ("" when the options name none) and the root trace's file; and the
-// declaration TraceValidateOptions::daemon against the log both ways: a
-// declared daemon's run needs a line with a run number (TraceSplit::daemon)
-// and a valid trace of every kind its recorder writes
-// (dcfs/testonly/main_recorder.cc: all four), so a guest that stops
-// writing a kind fails; a log with run numbers needs the declaration. A UML
-// guest's run (options.uml) is also held to CheckExact of the text of its
-// `exact_list` (`exact`), and a UML guest with no such text fails.
+// text ("" when the options name none) and the root trace's file; the
+// declaration `daemon` against the log both ways: a daemon's run needs run
+// numbers and a valid trace of each of the recorder's four kinds
+// (dcfs/testonly/main_recorder.cc), and run numbers need the declaration;
+// and a UML guest's CheckExact of `exact`, its `exact_list`'s text.
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
                   std::string_view cut_list, std::string_view root_contents,

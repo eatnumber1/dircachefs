@@ -7,8 +7,8 @@
 # (formal/RevalTrace.tla), the path where the trace began ("?" if a name on
 # the way had no present row then), n counting alike cuts of the suite from
 # 1. Not the event a cut falls at: the counts of events differ by a few
-# from one QEMU run to the next; the UML path (rows F4018, F3024) makes them
-# exact, and then the position can be part of the key.
+# from one QEMU run to the next. The UML twins repeat exactly, and
+# trace_exact.txt pins where each of their cuts falls (rows F4018, F3024).
 # shrink-only: lines
 
 crash dir cross-directory-rename: a rename across directories at / #1

@@ -6345,7 +6345,9 @@ TRACED_GUEST_SCRIPTS = {
 # F3024): the virtual clock, not the host's, drives writeback, FORGET
 # batching and the sync points, so a suite's traces are the same bytes in
 # every run, where a QEMU run's counts move by a few. Each is the QEMU
-# target's twin, `<name>_uml`, with its cut list and root.
+# target's twin, `<name>_uml`, with its cut list and root, and, because its
+# runs repeat exactly, trace_exact.txt: the exact valid traces and events of
+# each kind and the events before each cut (CheckExact).
 [
     tla_trace_test(
         name = "trace_%s_test_uml" % script,
@@ -6353,6 +6355,7 @@ TRACED_GUEST_SCRIPTS = {
         cut_list = "trace_cuts.txt",
         cut_list_suite = script,
         disks = spec["disks"],
+        exact_list = "trace_exact.txt",
         expected_skips = spec.get("expected_skips", {}),
         guest_script = "%s.sh" % script,
         initramfs = ":initramfs_traced",

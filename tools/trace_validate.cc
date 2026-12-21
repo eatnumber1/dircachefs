@@ -1131,11 +1131,11 @@ std::vector<RunCut> CutsOf(const TraceSplit &split, std::string_view suite) {
     std::string what =
         absl::StrCat(suite, " ", kind, " ", WhyOf(json), " at ", PathOf(json));
     std::string line = absl::StrCat(what, " #", ++seen[what]);
-    cuts.push_back(RunCut{
-        .line = line,
-        .where = absl::StrCat(key, " after ", split.end_events[i],
-                              " events: ", json),
-        .events = split.end_events[i]});
+    cuts.push_back(
+        RunCut{.line = line,
+               .where = absl::StrCat(key, " after ", split.end_events[i],
+                                     " events: ", json),
+               .events = split.end_events[i]});
   }
   // The #n of a line counts its kind, why and path in the order the cuts
   // came in, which may not be the order of the lines.
@@ -1205,47 +1205,69 @@ struct Pins {
   bool any = false;
 };
 
+// What is wrong with the rest of a `cut` line (`<cut key> after <events>`),
+// or "" when it is pinned into `pins`.
+std::string_view PinCut(std::string_view rest, Pins *pins) {
+  constexpr std::string_view kAfter = " after ";
+  size_t after = rest.rfind(kAfter);
+  int64_t events = 0;
+  if (after == std::string_view::npos ||
+      !absl::SimpleAtoi(rest.substr(after + kAfter.size()), &events)) {
+    return "a cut line needs `after <events>`";
+  }
+  if (!pins->cuts.emplace(rest.substr(0, after), events).second) {
+    return "the cut is pinned twice";
+  }
+  return "";
+}
+
+// What is wrong with the rest of a `kind` line (`<module> valid N events
+// M`), or "" when it is pinned into `pins`.
+std::string_view PinKind(std::string_view rest, Pins *pins) {
+  // The words: module, "valid", N, "events", M.
+  constexpr size_t kWords = 5;
+  constexpr size_t kValidWord = 1;
+  constexpr size_t kValidCount = 2;
+  constexpr size_t kEventsWord = 3;
+  constexpr size_t kEventsCount = 4;
+  std::vector<std::string_view> words = absl::StrSplit(rest, ' ');
+  int64_t valid = 0;
+  int64_t events = 0;
+  if (words.size() != kWords || words[kValidWord] != "valid" ||
+      words[kEventsWord] != "events" ||
+      !absl::SimpleAtoi(words[kValidCount], &valid) ||
+      !absl::SimpleAtoi(words[kEventsCount], &events)) {
+    return "a kind line is `kind <module> valid N events M`";
+  }
+  if (!pins->kinds.emplace(std::string(words[0]), std::make_pair(valid, events))
+           .second) {
+    return "the kind is pinned twice";
+  }
+  return "";
+}
+
 // Reads the lines of `suite` in `expected` into `pins`; each line it cannot
 // read, or that repeats one, is a bad cut of `check`.
 Pins ReadPins(std::string_view suite, std::string_view expected,
               CutCheck *check) {
   Pins pins;
   std::string prefix = absl::StrCat(suite, " ");
-  auto unreadable = [&](std::string_view line, std::string_view why) {
-    absl::StrAppend(&check->report, kName, "EXACT MISMATCH: ", suite, ": ", why,
-                    ": ", line, "\n");
-    ++check->bad_cuts;
-  };
   for (std::string_view line : Lines(expected)) {
     std::string_view rest = line;
     if (!absl::ConsumePrefix(&rest, prefix)) continue;
     pins.any = true;
+    std::string_view wrong;
     if (absl::ConsumePrefix(&rest, "cut ")) {
-      size_t after = rest.rfind(" after ");
-      int64_t events = 0;
-      if (after == std::string_view::npos ||
-          !absl::SimpleAtoi(rest.substr(after + 7), &events)) {
-        unreadable(line, "a cut line needs `after <events>`");
-      } else if (!pins.cuts.emplace(rest.substr(0, after), events).second) {
-        unreadable(line, "the cut is pinned twice");
-      }
+      wrong = PinCut(rest, &pins);
     } else if (absl::ConsumePrefix(&rest, "kind ")) {
-      std::vector<std::string_view> words = absl::StrSplit(rest, ' ');
-      int64_t valid = 0;
-      int64_t events = 0;
-      if (words.size() != 5 || words[1] != "valid" || words[3] != "events" ||
-          !absl::SimpleAtoi(words[2], &valid) ||
-          !absl::SimpleAtoi(words[4], &events)) {
-        unreadable(line, "a kind line is `kind <module> valid N events M`");
-      } else if (!pins.kinds
-                      .emplace(std::string(words[0]),
-                               std::make_pair(valid, events))
-                      .second) {
-        unreadable(line, "the kind is pinned twice");
-      }
+      wrong = PinKind(rest, &pins);
     } else {
-      unreadable(line, "a line is a `kind` or a `cut` line");
+      wrong = "a line is a `kind` or a `cut` line";
     }
+    if (wrong.empty()) continue;
+    absl::StrAppend(&check->report, kName, "EXACT MISMATCH: ", suite, ": ",
+                    wrong, ": ", line, "\n");
+    ++check->bad_cuts;
   }
   return pins;
 }
@@ -1257,16 +1279,10 @@ void Mismatch(CutCheck *check, std::string_view what, std::string_view said) {
   ++check->bad_cuts;
 }
 
-}  // namespace
-
-CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
-                    std::string_view suite, std::string_view expected) {
+// The run's valid traces and validated events of each kind against the pins.
+CutCheck CompareKinds(std::string_view suite, const Pins &pins,
+                      const TraceTally &tally) {
   CutCheck check;
-  Pins pins = ReadPins(suite, expected, &check);
-  if (!pins.any) {
-    Mismatch(&check, suite, "no line of the exact list");
-    return check;
-  }
   std::set<std::string> unreached;
   for (const auto &[module, numbers] : pins.kinds) unreached.insert(module);
   for (std::string_view module :
@@ -1276,9 +1292,9 @@ CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
     int64_t events = tally.ValidatedOf(module);
     auto pinned = pins.kinds.find(std::string(module));
     if (pinned == pins.kinds.end()) {
-      Mismatch(&check, what,
-               absl::StrCat("no pinned count, actual ", valid,
-                            " valid traces"));
+      Mismatch(
+          &check, what,
+          absl::StrCat("no pinned count, actual ", valid, " valid traces"));
       continue;
     }
     unreached.erase(std::string(module));
@@ -1290,8 +1306,8 @@ CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
     }
     if (pinned_valid != valid) {
       Mismatch(&check, what,
-               absl::StrCat("expected ", pinned_valid,
-                            " valid traces, actual ", valid));
+               absl::StrCat("expected ", pinned_valid, " valid traces, actual ",
+                            valid));
     }
     if (pinned_events != events) {
       Mismatch(&check, what,
@@ -1303,6 +1319,13 @@ CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
     Mismatch(&check, absl::StrCat(suite, " kind ", module),
              "pinned, but the daemon's recorder writes no such kind");
   }
+  return check;
+}
+
+// The events before each of the run's cuts against the pins.
+CutCheck CompareCuts(const TraceSplit &split, std::string_view suite,
+                     const Pins &pins) {
+  CutCheck check;
   std::string prefix = absl::StrCat(suite, " ");
   std::map<std::string, int64_t> pinned_cuts = pins.cuts;
   for (const RunCut &cut : CutsOf(split, suite)) {
@@ -1326,6 +1349,24 @@ CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
     Mismatch(&check, absl::StrCat(suite, " cut ", key),
              absl::StrCat("pinned after ", events,
                           " events, the run has no such cut"));
+  }
+  return check;
+}
+
+}  // namespace
+
+CutCheck CheckExact(const TraceSplit &split, const TraceTally &tally,
+                    std::string_view suite, std::string_view expected) {
+  CutCheck check;
+  Pins pins = ReadPins(suite, expected, &check);
+  if (!pins.any) {
+    Mismatch(&check, suite, "no line of the exact list");
+    return check;
+  }
+  for (const CutCheck &part :
+       {CompareKinds(suite, pins, tally), CompareCuts(split, suite, pins)}) {
+    absl::StrAppend(&check.report, part.report);
+    check.bad_cuts += part.bad_cuts;
   }
   if (check.bad_cuts == 0) {
     absl::StrAppend(&check.report, kName, "the pinned numbers of ", suite,

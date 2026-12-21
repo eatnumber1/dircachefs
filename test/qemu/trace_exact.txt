@@ -1,0 +1,69 @@
+# The exact numbers of the traced guest suites that repeat exactly: the UML
+# twins (`trace_<suite>_test_uml`; formal/README.md, "Trace validation";
+# tools/trace_validate.h, CheckExact). Under UML time travel with seeded
+# disks a suite's DCFS-TRACE lines are the same bytes in every run (five
+# runs of each, 2026-12-21: rows F4018, F3024), so a run must show exactly
+# these, in both directions, and a suite with no line here fails. The QEMU
+# twins' counts move by a few from run to run and keep the rule of
+# trace_cuts.txt and CheckRun (one valid trace of each kind).
+# FORMAT, one line per fact, the suite first:
+#   `<suite> kind <module> valid <N> events <M>`: the valid traces of the
+#       kind the TLC module checks (Trace for a directory's, RevalTrace for
+#       a file's, LifetimeTrace for a nodeid's, IdentTrace for its
+#       identity), and the events they hold. Neither is 0.
+#   `<suite> cut <kind> <category>: <detail> at <path> #<n> after <E>`: the
+#       cut of that key in trace_cuts.txt (without its suite) falls after E
+#       events of its trace.
+# Not a list that only shrinks, nor one that only grows: a number moves when
+# the code, a guest script or the model really changes what a suite
+# records, and then the line is edited in the same change, so review sees
+# the coverage move. The cuts' keys stay in trace_cuts.txt, which does only
+# shrink.
+# shrink-only: no
+
+crash kind Trace valid 6 events 241
+crash kind RevalTrace valid 14 events 36
+crash kind LifetimeTrace valid 17 events 152
+crash kind IdentTrace valid 17 events 224
+crash cut dir cross-directory-rename: a rename across directories at / #1 after 86
+crash cut dir cross-directory-rename: a rename across directories at ? #1 after 50
+crash cut dir dir-itself: a mutation of the directory itself at /d/sub #1 after 2
+crash cut dir link: a link into the directory at /d2 #1 after 16
+
+create kind Trace valid 4 events 241
+create kind RevalTrace valid 2 events 4
+create kind LifetimeTrace valid 8 events 91
+create kind IdentTrace valid 8 events 97
+create cut dir link: a link into the directory at / #1 after 78
+
+lifecycle kind Trace valid 13 events 277
+lifecycle kind RevalTrace valid 1 events 2
+lifecycle kind LifetimeTrace valid 29 events 120
+lifecycle kind IdentTrace valid 29 events 123
+
+power kind Trace valid 5 events 465
+power kind RevalTrace valid 3 events 6
+power kind LifetimeTrace valid 13 events 172
+power kind IdentTrace valid 13 events 199
+
+rename kind Trace valid 9 events 433
+rename kind RevalTrace valid 4 events 8
+rename kind LifetimeTrace valid 26 events 553
+rename kind IdentTrace valid 26 events 589
+rename cut dir cross-directory-rename: a rename across directories at /dA #1 after 34
+rename cut dir dir-itself: a mutation of the directory itself at /d1 #1 after 49
+rename cut dir dir-itself: a mutation of the directory itself at /dempty #1 after 38
+rename cut dir dir-itself: a mutation of the directory itself at /dsrc #1 after 36
+rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 24
+rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 26
+rename cut dir link: a link into the directory at / #1 after 68
+
+setattr kind Trace valid 3 events 259
+setattr kind RevalTrace valid 1 events 2
+setattr kind LifetimeTrace valid 5 events 93
+setattr kind IdentTrace valid 5 events 146
+
+write kind Trace valid 4 events 452
+write kind RevalTrace valid 13 events 67
+write kind LifetimeTrace valid 16 events 279
+write kind IdentTrace valid 16 events 332

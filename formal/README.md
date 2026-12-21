@@ -1749,12 +1749,22 @@ may end at: a guest suite each of its cuts, exactly, in
 only shrinks: a new cut fails the run, and so does a listed one the run no
 longer reaches; each keyed on its category, its detail and the path where
 its trace began, not on the event it falls at, whose count differs by a
-few from one QEMU run to the next until the UML path of row F4018 makes it
-exact), another test the categories (`allow_cuts`): any other cut fails
-it. A daemon's run (its lines carry run numbers) must also have at least
-one valid trace of each kind (`tools/trace_validate.h:CheckRun`), so that a
-guest that stops writing a kind fails; exact counts wait for runs that
-repeat exactly (row F3024). A step the model *forbids* is never a cut: it
+few from one QEMU run to the next), another test the categories
+(`allow_cuts`): any other cut fails it. A daemon's run (its lines carry
+run numbers) must also have at least one valid trace of each kind
+(`tools/trace_validate.h:CheckRun`), so that a guest that stops writing a
+kind fails. A UML run repeats exactly, so it is held to more
+(`CheckExact`, row F3024): `test/qemu/trace_exact.txt` pins, per UML suite,
+the valid traces and the validated events of each of the four kinds and the
+events before each cut, and the run must show exactly those, in both
+directions; the failure names the suite, the kind or cut, the expected
+number and the actual one. A UML suite with no line there, a kind without
+its line, a pin of 0 and a cut not pinned each fail, and the options of a
+`uml` test need `exact_list` (and no other test has it), so the check
+cannot be dropped silently. The file is neither shrink-only nor grow-only:
+a number moves only by an edit that review sees. Still inexact: the QEMU
+twins (counts move by a few), and the fault controls and unit guests, which
+have no UML path yet. A step the model *forbids* is never a cut: it
 is written as a
 line for the model to reject (a syscall before phase 1, a phase 1 before
 the resolve, a second phase 1, a step of the wrong kind of request), or,
