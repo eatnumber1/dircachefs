@@ -172,7 +172,7 @@ TEST(SplitTracesTest, EachKindIsItsOwnModuleAndKeepsEveryLine) {
                                      R"({"ev":"cut"})"
                                      "\n");
   // A name's unsafe characters are replaced, in the file's name.
-  EXPECT_EQ(split.files[4].name, "ident/a_b@9");
+  EXPECT_EQ(split.files[4].name, "ident/a_2fb@9");
   EXPECT_EQ(split.files[4].module, "IdentTrace");
 }
 
@@ -637,8 +637,8 @@ TEST(SplitTracesTest, ANamesUnsafeCharactersAreReplacedInTheFilesName) {
       SplitTraces(R"(DCFS-TRACE a.b_c-d/e+f 2 {"ev":"begin","db":{}})"
                   "\n");
   ASSERT_EQ(split.files.size(), 1);
-  EXPECT_EQ(split.files[0].name, "a.b_c-d_e_f@2");
-  EXPECT_EQ(RootFileName("a.b_c-d/e+f@2"), "a.b_c-d_e_f@2");
+  EXPECT_EQ(split.files[0].name, "a.b_5fc-d_2fe_2bf@2");
+  EXPECT_EQ(RootFileName("a.b_c-d/e+f@2"), "a.b_5fc-d_2fe_2bf@2");
 }
 
 TEST(SplitTracesTest, ALineThatLacksFieldsIsCountedAndStartsNothing) {
@@ -1123,48 +1123,52 @@ TEST(CheckCutListTest, TheRunsCutsMustBeExactlyTheListedOnes) {
                         "boundary: y at /d #1"));
 }
 
-// The floors (test/qemu/trace_floors.txt): fewer valid traces of a kind than
-// its floor fails the run, and so does a kind the suite lists no floor for,
-// so a guest that stops writing a kind of trace fails.
-TEST(CheckFloorsTest, EachKindNeedsItsFloorOfValidTraces) {
+// A tally with one valid trace of each of `modules` ("Trace", ...).
+TraceTally ValidOf(std::vector<std::string> modules) {
   TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
-  TraceFile second = kTrace;
-  second.name = "t@3";
-  tally.Add(second, 0, TlcOutput(kValidDepth));
-  TraceFile life = {.name = "life/t@9",
-                    .module = "LifetimeTrace",
-                    .contents = kTrace.contents};
-  tally.Add(life, 0, TlcOutput(kValidDepth));
-  constexpr std::string_view kFloors =
-      "# A comment.\n"
-      "s Trace 2\n"
-      "s RevalTrace 0\n"
-      "s LifetimeTrace 1\n"
-      "s IdentTrace 0\n"
-      "other Trace 9\n";
-  EXPECT_EQ(tally.CheckFloors(kFloors, "s").bad_cuts, 0);
+  for (const std::string &module : modules) {
+    tally.Add(TraceFile{.name = absl::StrCat(module, "/t@2"),
+                        .module = module,
+                        .contents = kTrace.contents},
+              0, TlcOutput(kValidDepth));
+  }
+  return tally;
+}
 
-  CutCheck below = tally.CheckFloors(
-      "s Trace 3\ns RevalTrace 0\ns LifetimeTrace 1\ns IdentTrace 1\n", "s");
-  EXPECT_EQ(below.bad_cuts, 2);
-  EXPECT_THAT(below.report,
-              HasSubstr("trace_validate: BELOW FLOOR: s Trace: 2 valid "
-                        "traces, the floor is 3"));
-  EXPECT_THAT(below.report,
-              HasSubstr("trace_validate: BELOW FLOOR: s IdentTrace: 0 valid "
-                        "traces, the floor is 1"));
-
-  CutCheck missing = tally.CheckFloors("s Trace 2\n", "s");
-  EXPECT_EQ(missing.bad_cuts, 3);
-  EXPECT_THAT(missing.report,
-              HasSubstr("trace_validate: NO FLOOR: s RevalTrace"));
+// A daemon's run (its lines carry run numbers: TraceRecorder::DaemonProcess)
+// must have at least one valid trace of every kind the daemon's recorder
+// writes, so a guest that stops writing a kind fails; a test's own recorder
+// (no run numbers) writes the kinds its scenario asks for, and is not held to
+// it.
+TEST(CheckRunTest, ADaemonsRunNeedsAValidTraceOfEveryKind) {
+  TraceSplit daemon =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":1,"ev":"lookup"})"
+                  "\n");
+  TraceValidateOptions options;
+  CutCheck only_dirs = CheckRun(daemon, ValidOf({"Trace"}), options, "", "");
+  EXPECT_EQ(only_dirs.bad_cuts, 3);
+  EXPECT_THAT(only_dirs.report,
+              HasSubstr("trace_validate: NO VALID TRACE: LifetimeTrace"));
+  EXPECT_EQ(CheckRun(daemon,
+                     ValidOf({"Trace", "RevalTrace", "LifetimeTrace",
+                              "IdentTrace"}),
+                     options, "", "")
+                .bad_cuts,
+            0);
+  TraceSplit harness = SplitTraces(R"(DCFS-TRACE t 2 {"ev":"begin","db":{}})"
+                                   "\n"
+                                   R"(DCFS-TRACE t 2 {"ev":"lookup"})"
+                                   "\n");
+  EXPECT_EQ(CheckRun(harness, ValidOf({"Trace"}), options, "", "").bad_cuts,
+            0);
 }
 
 // The run's judgement besides TLC's (what trace_validate_main.cc decides
-// by): a listed cut the run did not reach, a cut not listed, a floor not
-// reached and a problem of the split each fail it.
-TEST(CheckRunTest, ListsFloorsAndProblemsEachFailTheRun) {
+// by): a listed cut the run did not reach, a cut not listed and a problem of
+// the split each fail it.
+TEST(CheckRunTest, ListsAndProblemsEachFailTheRun) {
   TraceSplit split = SplitTraces(
       R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
       "\n"
@@ -1172,40 +1176,89 @@ TEST(CheckRunTest, ListsFloorsAndProblemsEachFailTheRun) {
       "\n"
       R"(DCFS-TRACE t 2 {"run":1,"c":"A","ev":"cut","why":"link: x","path":"/d"})"
       "\n");
-  TraceTally tally = MakeTally("", "");
-  tally.Add(kTrace, 0, TlcOutput(kValidDepth));
+  TraceTally tally =
+      ValidOf({"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"});
   TraceValidateOptions options;
   options.cut_list = "cuts.txt";
   options.cut_list_suite = "s";
-  options.floor_list = "floors.txt";
   constexpr std::string_view kCuts = "s dir link: x at /d #1\n";
-  constexpr std::string_view kFloors =
-      "s Trace 1\ns RevalTrace 0\ns LifetimeTrace 0\ns IdentTrace 0\n";
-  EXPECT_EQ(CheckRun(split, tally, options, kCuts, kFloors, "").bad_cuts, 0);
+  EXPECT_EQ(CheckRun(split, tally, options, kCuts, "").bad_cuts, 0);
   // A listed cut the run did not reach.
-  EXPECT_EQ(
-      CheckRun(split, tally, options,
-               absl::StrCat(kCuts, "s dir link: x at /e #1\n"), kFloors, "")
-          .bad_cuts,
-      1);
+  EXPECT_EQ(CheckRun(split, tally, options,
+                     absl::StrCat(kCuts, "s dir link: x at /e #1\n"), "")
+                .bad_cuts,
+            1);
   // A cut the list does not have (its category is allowed by no line).
-  EXPECT_EQ(CheckRun(split, tally, options, "", kFloors, "").bad_cuts, 2);
-  // A floor the run did not reach.
-  EXPECT_EQ(
-      CheckRun(split, tally, options, kCuts,
-               "s Trace 2\ns RevalTrace 0\ns LifetimeTrace 0\ns IdentTrace 0\n",
-               "")
-          .bad_cuts,
-      1);
+  EXPECT_EQ(CheckRun(split, tally, options, "", "").bad_cuts, 2);
   // A second begin within one run.
   TraceSplit twice =
       SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
                   "\n"
                   R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
                   "\n");
-  CutCheck problem = CheckRun(twice, tally, options, "", kFloors, "");
+  CutCheck problem = CheckRun(twice, tally, options, "", "");
   EXPECT_EQ(problem.bad_cuts, 1);
   EXPECT_THAT(problem.report, HasSubstr("t@2 begins twice in run 1"));
+}
+
+// Within any run, not only the one that began the trace: begin in run 1,
+// again in run 2 (a later process's first look: dropped and counted), and
+// again in run 2 (a broken promise).
+TEST(SplitTracesTest, ASecondBeginWithinALaterRunIsAProblemToo) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":2,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":2,"ev":"begin","db":{}})"
+                  "\n");
+  EXPECT_THAT(split.problems,
+              ElementsAre(HasSubstr("t@2 begins twice in run 2")));
+}
+
+TEST(SplitTracesTest, ABeginOfALaterRunOfADirectoryIsDroppedAndCounted) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE t 2 {"run":1,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-LIFE t 9 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-TRACE t 2 {"run":2,"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-LIFE t 9 {"run":2,"ev":"begin"})"
+                  "\n");
+  EXPECT_THAT(split.problems, testing::IsEmpty());
+  EXPECT_EQ(split.kinds["Trace"].repeats, 1);
+  EXPECT_EQ(split.kinds["LifetimeTrace"].repeats, 1);
+  EXPECT_EQ(split.files.size(), 2);
+}
+
+// A trace's file name is its trace's name made safe injectively: two
+// names never share a file ('_' and every unsafe byte as `_` and two hex
+// digits); RootFileName names a root's file the same way.
+TEST(SplitTracesTest, NamesAreMadeSafeInjectively) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-TRACE e2e:/a/x.db 2 {"ev":"begin","db":{}})"
+                  "\n"
+                  R"(DCFS-TRACE e2e:/a_x.db 2 {"ev":"begin","db":{}})"
+                  "\n");
+  ASSERT_EQ(split.files.size(), 2);
+  EXPECT_EQ(split.files[0].name, "e2e_3a_2fa_2fx.db@2");
+  EXPECT_EQ(split.files[1].name, "e2e_3a_2fa_5fx.db@2");
+  EXPECT_EQ(RootFileName("e2e:/a/x.db@2"), "e2e_3a_2fa_2fx.db@2");
+}
+
+// Two keys whose files would share a name (a file's later segment against a
+// trace of that name) is a problem of the run, never one trace for both.
+TEST(SplitTracesTest, TwoKeysOfOneFileNameAreAProblem) {
+  TraceSplit split =
+      SplitTraces(R"(DCFS-REVAL t 7 {"run":1,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7 {"run":2,"ev":"begin"})"
+                  "\n"
+                  R"(DCFS-REVAL t 7.2 {"run":2,"ev":"begin"})"
+                  "\n");
+  EXPECT_THAT(split.problems,
+              ElementsAre(HasSubstr("share the file name t@7.2")));
 }
 
 TEST(ListedCategoriesTest, AreTheCategoriesOfTheSuitesLines) {
@@ -1271,21 +1324,6 @@ TEST(ParseOptionsTest, ReadsTheCutListAndItsSuiteTogether) {
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(
       ParseTraceValidateOptions(absl::StrCat(kBase, "cut_list_suite=s\n")),
-      StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-// A floor list is of a suite: only beside a cut list, which names it.
-TEST(ParseOptionsTest, ReadsTheFloorListOnlyWithACutList) {
-  constexpr std::string_view kBase =
-      "java=j\nclasspath=c\nlock=false\ntrace_cfg=t\nreval_cfg=r\n"
-      "life_cfg=l\nident_cfg=i\nlog=l\n";
-  absl::StatusOr<TraceValidateOptions> options =
-      ParseTraceValidateOptions(absl::StrCat(
-          kBase, "cut_list=c.txt\ncut_list_suite=s\nfloor_list=f.txt\n"));
-  ASSERT_TRUE(options.ok()) << options.status();
-  EXPECT_EQ(options->floor_list, "f.txt");
-  EXPECT_THAT(
-      ParseTraceValidateOptions(absl::StrCat(kBase, "floor_list=f.txt\n")),
       StatusIs(absl::StatusCode::kInvalidArgument));
 }
 

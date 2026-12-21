@@ -132,12 +132,15 @@ class TraceRecorder final : public ProtocolEvents {
                 bool identities = false, bool directories = true,
                 std::optional<DaemonProcess> daemon = std::nullopt);
 
-  // A daemon process's trace name: `<base>:<the database's path>`, every
-  // byte but a letter, digit, '.', '_', '-' or '/' made '_' (a trace name
-  // has no spaces). The whole path, so two databases of one file name in
-  // two directories are two traces.
+  // A daemon process's trace name: `<base>:<the database's path>`, with '_'
+  // and every byte but a letter, digit, '.', '-' or '/' written as '_' and
+  // two hex digits (a trace name has no spaces). The whole path, and
+  // injectively, so two databases are two traces.
   static std::string DatabaseTraceName(std::string_view base,
                                        std::string_view path);
+  // The file of the run counter of the database at `path`, in the run
+  // directory: the path as DatabaseTraceName writes it, '/' escaped too.
+  static std::string RunCounterName(std::string_view path);
 
   // Begins the trace of every directory now in the cache. For a test that
   // sets Context::events itself, once its setup is done and nothing is in

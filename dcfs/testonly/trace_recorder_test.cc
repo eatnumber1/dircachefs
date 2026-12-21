@@ -1281,8 +1281,38 @@ TEST(DatabaseTraceNameTest, IsTheWholePathMadeSafe) {
   EXPECT_EQ(TraceRecorder::DatabaseTraceName("e2e", "/a/x.db"), "e2e:/a/x.db");
   EXPECT_NE(TraceRecorder::DatabaseTraceName("e2e", "/a/x.db"),
             TraceRecorder::DatabaseTraceName("e2e", "/b/x.db"));
-  EXPECT_EQ(TraceRecorder::DatabaseTraceName("e2e", "/c d/x@y.db"),
-            "e2e:/c_d/x_y.db");
+  // Injectively: '_' and each byte a trace name may not have are '_' and
+  // two hex digits, so "/c d" and "/c_d" are two names.
+  EXPECT_EQ(TraceRecorder::DatabaseTraceName("e2e", "/c d/x@y_z.db"),
+            "e2e:/c_20d/x_40y_5fz.db");
+  EXPECT_NE(TraceRecorder::DatabaseTraceName("e2e", "/c d"),
+            TraceRecorder::DatabaseTraceName("e2e", "/c_d"));
+}
+
+// The run counter's file, one per database, is named by the whole path
+// injectively too ('/' escaped as well): /cache/a/x.db and /cache/a_x.db
+// keep two counters.
+TEST(DatabaseTraceNameTest, TheRunCounterIsNamedInjectively) {
+  EXPECT_NE(TraceRecorder::RunCounterName("/cache/a/x.db"),
+            TraceRecorder::RunCounterName("/cache/a_x.db"));
+  EXPECT_EQ(TraceRecorder::RunCounterName("/cache/a_x.db"),
+            "_2fcache_2fa_5fx.db");
+}
+
+// A file with two present names: its path is the first in (parent, name)
+// order, whichever row the cache made first.
+TEST_F(TraceRecorderTest, APathOfAFileWithTwoNamesIsTheFirstInOrder) {
+  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(kRootInode, "d1", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId f, Make(20, S_IFREG | 0644));
+  ASSERT_THAT(LinkDentry(ctx_, d1, "b", f), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d1, "a", f), IsOk());
+  StartTrace(/*files=*/true);
+  recorder_->FileOpened(ctx_, f, O_RDWR, /*shared=*/false, absl::OkStatus(),
+                        ReadWrite(1, 1));
+  recorder_->FileOpened(ctx_, f, O_WRONLY, /*shared=*/true,
+                        ErrnoToStatus(ESTALE, "gone"), ReadWrite(1, 1));
+  EXPECT_THAT(FileLines(f), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                                           HasSubstr("\"path\":\"/d1/a\""))));
 }
 
 // Each daemon process of a database stamps its lines with its run number,

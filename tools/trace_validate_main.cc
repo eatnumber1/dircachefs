@@ -208,13 +208,8 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
     ASSIGN_OR_RETURN(cut_list, dcfs::ReadFileToString(
                                    dcfs::Absolute(cwd, options.cut_list)));
   }
-  std::string floor_list;
-  if (!options.floor_list.empty()) {
-    ASSIGN_OR_RETURN(floor_list, dcfs::ReadFileToString(
-                                     dcfs::Absolute(cwd, options.floor_list)));
-  }
-  dcfs::CutCheck run = dcfs::CheckRun(split, tally, options, cut_list,
-                                      floor_list, root_contents);
+  dcfs::CutCheck run =
+      dcfs::CheckRun(split, tally, options, cut_list, root_contents);
   say->Say(run.report);
   say->Say(tally.Summary());
   say->Say(tally.Table(split));

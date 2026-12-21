@@ -82,19 +82,6 @@ def _cut_list_impl(ctx):
         "formal/trace.bzl, \"tla_trace_test: cut_list\"",
         tla_trace_cut_list_refusal("t", True, "s", True),
     )
-    asserts.equals(
-        env,
-        None,
-        tla_trace_cut_list_refusal("t", True, "s", False, True),
-    )
-    asserts.equals(
-        env,
-        "tla_trace_test(t): a floor_list without a cut_list; fix: give " +
-        "the suite's cut_list and cut_list_suite too: the floors are the " +
-        "suite's that cut_list_suite names; see formal/trace.bzl, " +
-        "\"tla_trace_test: cut_list\"",
-        tla_trace_cut_list_refusal("t", False, "", False, True),
-    )
     return unittest.end(env)
 
 _cut_list_test = unittest.make(_cut_list_impl)

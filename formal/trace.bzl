@@ -164,10 +164,6 @@ def _tla_trace_test_impl(ctx):
                 "cut_list=" + sp(ctx.file.cut_list),
                 "cut_list_suite=" + ctx.attr.cut_list_suite,
             ] if ctx.file.cut_list else []
-        ) + (
-            [
-                "floor_list=" + sp(ctx.file.floor_list),
-            ] if ctx.file.floor_list else []
         ),
     )
     refusal = tla_trace_cut_list_refusal(
@@ -175,7 +171,6 @@ def _tla_trace_test_impl(ctx):
         bool(ctx.file.cut_list),
         ctx.attr.cut_list_suite,
         bool(ctx.attr.allow_cuts),
-        bool(ctx.file.floor_list),
     )
     if refusal:
         fail(refusal)
@@ -204,11 +199,9 @@ def _tla_trace_test_impl(ctx):
         ctx.file._ident_trace_tla,
         ctx.file._ident_trace_cfg,
         ctx.file._ident_tla,
-    ] + ctx.files._dcfs_tla + [
-        f
-        for f in [ctx.file.cut_list, ctx.file.floor_list]
-        if f
-    ]
+    ] + ctx.files._dcfs_tla + (
+        [ctx.file.cut_list] if ctx.file.cut_list else []
+    )
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
     deps = [
         ctx.attr._validate,
@@ -295,12 +288,6 @@ _tla_trace_test = rule(
         ),
         "cut_list_suite": attr.string(
             doc = "The suite whose lines of `cut_list` the run's cuts are.",
-        ),
-        "floor_list": attr.label(
-            allow_single_file = True,
-            doc = "test/qemu/trace_floors.txt: the floors of the valid " +
-                  "traces of each kind for `cut_list_suite` " +
-                  "(tools/trace_validate.h, TraceTally::CheckFloors).",
         ),
         "expect_reject": attr.string(
             doc = "The fault-injection test: the trace " +
@@ -421,9 +408,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
       cut_list: (in kwargs) test/qemu/trace_cuts.txt, whose lines of
           `cut_list_suite` (in kwargs, required with it) must be exactly the
           run's cuts (tools/trace_validate.h, CheckCutList); the categories
-          it lists are the ones allowed, so no `allow_cuts` beside it;
-          `floor_list` (in kwargs), test/qemu/trace_floors.txt, the
-          suite's floors of valid traces of each kind, only with it.
+          it lists are the ones allowed, so no `allow_cuts` beside it.
       **kwargs: the rest of _tla_trace_test's attributes and the test's.
     """
     refusal = tla_trace_timeout_refusal(name, "timeout" in kwargs)

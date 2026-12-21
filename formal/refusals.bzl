@@ -35,20 +35,8 @@ def tla_trace_timeout_refusal(name, has_timeout):
         )
     return None
 
-def tla_trace_cut_list_refusal(
-        name,
-        has_cut_list,
-        suite,
-        has_allow_cuts,
-        has_floor_list = False):
+def tla_trace_cut_list_refusal(name, has_cut_list, suite, has_allow_cuts):
     """Why tla_trace_test(name) refuses its cut list attributes, or None."""
-    if has_floor_list and not has_cut_list:
-        return refusal(
-            "tla_trace_test(%s): a floor_list without a cut_list" % name,
-            "give the suite's cut_list and cut_list_suite too: the floors " +
-            "are the suite's that cut_list_suite names",
-            "formal/trace.bzl, \"tla_trace_test: cut_list\"",
-        )
     if has_cut_list != bool(suite):
         return refusal(
             "tla_trace_test(%s): cut_list and cut_list_suite go together" %

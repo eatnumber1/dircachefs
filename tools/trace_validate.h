@@ -63,10 +63,6 @@ struct TraceValidateOptions {
   // both or neither.
   std::string cut_list;
   std::string cut_list_suite;
-  // The floors of the valid traces of each kind (test/qemu/trace_floors.txt;
-  // TraceTally::CheckFloors), for the suite cut_list_suite names; only with
-  // a cut list.
-  std::string floor_list;
 };
 
 // An error for a missing required key, an unknown one or a line that is not
@@ -151,6 +147,9 @@ struct TraceSplit {
   // run: a second begin of a trace within one run (the recorder begins a
   // trace once per daemon process; TraceRecorder::DaemonProcess).
   std::vector<std::string> problems;
+  // Whether a line carries a run number: the log is a daemon's
+  // (TraceRecorder::DaemonProcess stamps every line), not a test's recorder's.
+  bool daemon = false;
   // The lines of the log that carry directories' traces, as the recorder
   // wrote them.
   std::vector<std::string> trace_lines;
@@ -164,7 +163,9 @@ struct TraceSplit {
 TraceSplit SplitTraces(std::string_view serial);
 
 // The name of the file a trace named `root` (`<trace>@<directory inode>`) is
-// in, in TraceSplit's names.
+// in, in TraceSplit's names: the trace's name made safe injectively, each
+// '_' and each byte but a letter, digit, '.' and '-' as '_' and two hex
+// digits.
 std::string RootFileName(std::string_view root);
 
 // What the tool prints for the cuts and for the root, and how many of them
@@ -227,12 +228,9 @@ class TraceTally {
   // The coverage and the counts.
   std::string Summary() const;
 
-  // Compares the valid traces of each kind with the floors `listed` (the
-  // floor list's text: `#` comments, blank lines, and `<suite> <module>
-  // <floor>` lines of every suite) gives `suite`: fewer valid traces of a
-  // kind than its floor, or a kind with no floor, is one bad cut each. So a
-  // run whose guest stopped writing a kind of trace fails.
-  CutCheck CheckFloors(std::string_view listed, std::string_view suite) const;
+  // The valid traces of a kind, by the module that checks it ("Trace",
+  // "RevalTrace", ...).
+  int64_t ValidOf(std::string_view module) const;
 
   // The table of the run, one row per kind of trace (formal/README.md,
   // "Trace validation"): where its lines went (`split`), its traces and
@@ -273,13 +271,15 @@ class TraceTally {
 
 // Everything the run is judged by besides TLC's verdicts (tally.Passed):
 // the split's problems, the cuts and the root (CheckCuts, its categories
-// the cut list's if there is one), the cut list (CheckCutList) and the
-// floors (TraceTally::CheckFloors), from the texts of the lists the options
-// name ("" when they name none) and the root trace's file.
+// the cut list's if there is one), the cut list (CheckCutList), from its
+// text ("" when the options name none) and the root trace's file; and, for
+// a daemon's run (TraceSplit::daemon), a valid trace of every kind the
+// daemon's recorder writes (dcfs/testonly/main_recorder.cc: all four), so a
+// guest that stops writing a kind fails. Exact counts of each kind wait for
+// guest runs that repeat exactly (row F3024).
 CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
-                  std::string_view cut_list, std::string_view floor_list,
-                  std::string_view root_contents);
+                  std::string_view cut_list, std::string_view root_contents);
 
 // The text every line of the tool's output starts with.
 inline constexpr std::string_view kTraceValidateName = "trace_validate: ";

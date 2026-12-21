@@ -2091,6 +2091,10 @@ std::string TraceRecorder::DatabaseTraceName(std::string_view base,
   return absl::StrCat(base, ":", Safe(path, "/"));
 }
 
+std::string TraceRecorder::RunCounterName(std::string_view path) {
+  return Safe(path, "");
+}
+
 void TraceRecorder::StartDaemonProcess(Context &ctx,
                                        const DaemonProcess &daemon) {
   std::string path = DatabasePath(ctx);
@@ -2105,7 +2109,7 @@ void TraceRecorder::StartDaemonProcess(Context &ctx,
   absl::Status made = BackingMkdirat(DirFd::Cwd(), daemon.run_dir, kDirMode);
   CHECK(made.ok() || ErrnoOf(made) == EEXIST) << made;
   absl::StatusOr<FileDescriptor> counter = BackingOpenat(
-      DirFd::Cwd(), absl::StrCat(daemon.run_dir, "/", Safe(path, "")),
+      DirFd::Cwd(), absl::StrCat(daemon.run_dir, "/", RunCounterName(path)),
       O_RDWR | O_CREAT, kFileMode);
   CHECK_OK(counter.status());
   // chosen: room for any int64_t in decimal (at most 20 digits).

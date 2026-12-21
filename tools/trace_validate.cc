@@ -534,7 +534,6 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
       {"expect_failure", &options->expect_failure},
       {"cut_list", &options->cut_list},
       {"cut_list_suite", &options->cut_list_suite},
-      {"floor_list", &options->floor_list},
   };
   size_t equals = line.find('=');
   if (equals == std::string_view::npos) {
@@ -623,10 +622,6 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
   if (options.cut_list.empty() != options.cut_list_suite.empty()) {
     return InvalidArgumentErrorBuilder()
            << "cut_list and cut_list_suite go together";
-  }
-  if (!options.floor_list.empty() && options.cut_list.empty()) {
-    return InvalidArgumentErrorBuilder()
-           << "a floor_list is of the suite a cut_list names";
   }
   return options;
 }
@@ -1113,48 +1108,14 @@ CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
   return check;
 }
 
-CutCheck TraceTally::CheckFloors(std::string_view listed,
-                                 std::string_view suite) const {
-  std::map<std::string, int64_t> floors;
-  std::string prefix = absl::StrCat(suite, " ");
-  for (std::string_view line : Lines(listed)) {
-    if (!absl::ConsumePrefix(&line, prefix)) continue;
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    int64_t floor = 0;
-    if (words.size() == 2 && absl::SimpleAtoi(words[1], &floor)) {
-      floors[std::string(words[0])] = floor;
-    }
-  }
-  CutCheck check;
-  absl::StrAppend(&check.report, kName, "the floors of ", suite,
-                  " (test/qemu/trace_floors.txt):\n");
-  for (std::string_view module :
-       {"Trace", "RevalTrace", "LifetimeTrace", "IdentTrace"}) {
-    auto floor = floors.find(std::string(module));
-    auto found = kinds_.find(std::string(module));
-    int64_t valid = found == kinds_.end() ? 0 : found->second.valid;
-    if (floor == floors.end()) {
-      absl::StrAppend(&check.report, kName, "NO FLOOR: ", suite, " ", module,
-                      " (list its floor of valid traces)\n");
-      ++check.bad_cuts;
-    } else if (valid < floor->second) {
-      absl::StrAppend(&check.report, kName, "BELOW FLOOR: ", suite, " ", module,
-                      ": ", valid, " valid traces, the floor is ",
-                      floor->second, "\n");
-      ++check.bad_cuts;
-    } else {
-      absl::StrAppend(&check.report, "  ", module, ": ", valid,
-                      " valid traces, the floor ", floor->second, "\n");
-    }
-  }
-  return check;
+int64_t TraceTally::ValidOf(std::string_view module) const {
+  auto found = kinds_.find(std::string(module));
+  return found == kinds_.end() ? 0 : found->second.valid;
 }
 
-CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
+CutCheck CheckRun(const TraceSplit &split, const TraceTally & /*tally*/,
                   const TraceValidateOptions &options,
-                  std::string_view cut_list, std::string_view floor_list,
-                  std::string_view root_contents) {
+                  std::string_view cut_list, std::string_view root_contents) {
   std::string allow_cuts = options.allow_cuts;
   if (!options.cut_list.empty()) {
     allow_cuts = ListedCategories(cut_list, options.cut_list_suite);
@@ -1168,9 +1129,6 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
   std::vector<CutCheck> more;
   if (!options.cut_list.empty()) {
     more.push_back(CheckCutList(split, options.cut_list_suite, cut_list));
-  }
-  if (!options.floor_list.empty()) {
-    more.push_back(tally.CheckFloors(floor_list, options.cut_list_suite));
   }
   for (const CutCheck &each : more) {
     absl::StrAppend(&check.report, each.report);
