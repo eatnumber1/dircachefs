@@ -3540,6 +3540,32 @@ MiB gave the same counts and bytes for every disk):
   Linux v6.18.68 charges `sched_yield` 1000 ns of virtual time in
   `handle_syscall` (`time_travel_ndelay`): it is no jiffy of the scheduler's
   clock.
+- The hang dump's count of calls.
+  `third_party/linux/0007-um-ext-syscall-counts-in-the-dump.patch` keeps,
+  per task in `thread_struct`, the system calls made since the task last saw
+  virtual time advance and the number and return value of the last
+  (`tt_note_syscall`, `handle_syscall`), and `show_stack` prints them in the
+  dump (sysrq-t and -w) as a line that begins `tt:` with N, the last nr and
+  ret (x86-64 numbers; kill is 62). Only the dump reads them; no time is
+  charged and no pick moves. The 16 bytes are `thread_struct.request`'s, in
+  a union (a larger task_struct moved the rows by its addresses). A task
+  runnable in user space, with no I/O and the clock still, is the spinner of
+  0004's and 0006's limits when N is large. `sysrq_count_test_uml` expects
+  that line (`expect_dump`) from a guest that makes 5000 failing `kill` calls
+  and blocks. A spin on `access` of a name that is not there made a negative
+  dentry per call and, the clock still, RCU never freed them: the guest ran
+  out of memory in 6 s, and with 0008 it still does (measured: out of memory
+  before the 4000000th call).
+- The bound on calls with no step.
+  `third_party/linux/0008-um-ext-bound-on-calls-without-a-step.patch`: when
+  a task's count of 0007 reaches 4000000 (20 times the 168960 the dcfs
+  daemon reached in the cancel tests under asan, the largest of the four
+  builds), the guest prints a `tt-bound:` line (comm, pid, count, last nr and
+  ret) and charges a tick (10 ms), so that
+  the loops 0004 and 0006 accept to hang end: a sleeper's timer fires. The
+  runner fails a guest that has such a line unless the target declares it
+  (`expect_bound`, `tt_bound_test_uml`). A step of 1000 ns would move no
+  jiffy.
 - The scheduler's clock. `arch/um/os-Linux/skas/process.c`, `userspace`, adds
   a jiffy to `tt_extra_sched_jiffies`, which `sched_clock` reads, every
   `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (10000) kernel/user switches of a

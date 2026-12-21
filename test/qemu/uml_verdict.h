@@ -357,6 +357,14 @@ class UmlVerdict {
 
   void Feed(std::string_view line);
 
+  // Declares the guest a spinner (--expect-bound): the kernel's bound
+  // (third_party/linux/0008) is meant to fire in it, and a line it prints
+  // ("tt-bound: <comm> pid <pid>: <count> syscalls without a step, last
+  // nr=<nr> ret=<ret>") matches `pattern`, an RE2 pattern found anywhere in
+  // the line. Without it (an empty `pattern`) any such line fails the run,
+  // naming the first.
+  void ExpectBound(std::string pattern) { bound_pattern_ = std::move(pattern); }
+
   // Whether /init ran a second time: the guest restarted itself.
   bool Rebooted() const { return boots_ > 1; }
 
@@ -415,6 +423,8 @@ class UmlVerdict {
   std::string StartFailureReason() const;
   // The part of Feed that only CutFailureReason reads.
   void FeedCutLine(std::string_view line);
+  // The part of Feed that only BoundFailureReason reads.
+  void FeedBoundLine(std::string_view line);
   // The part of Feed that only HangFailureReason reads.
   void FeedRunLine(std::string_view line);
   // The part of Feed that only Skips reads.
@@ -426,7 +436,13 @@ class UmlVerdict {
   // The part of Feed that only LostProfile reads.
   void FeedCoverageLine(std::string_view line);
 
+  // "" when no bound line contradicts what was declared (ExpectBound), else
+  // why.
+  std::string BoundFailureReason() const;
+
   UmlMode mode_;
+  std::string bound_pattern_, first_bound_;
+  bool bound_matched_ = false;
   std::string last_exit_, first_failure_, oom_, invariant_, lost_profile_;
   // The line UML prints when it adds the host's randomized brk gap to the
   // guest's memory (arch/um/kernel/um_arch.c, linux_main, before

@@ -33,6 +33,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "re2/re2.h"
 #include "test/qemu/cut_boot.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/skip_check.h"
@@ -408,6 +409,8 @@ std::string UmlCutBootsProblem(const std::vector<bool> &cuts) {
 std::string UmlVerdict::StartFailureReason() const {
   if (Rebooted()) return "the guest rebooted (its /init ran twice)";
   if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
+  std::string bound = BoundFailureReason();
+  if (!bound.empty()) return bound;
   if (!memory_gap_.empty()) {
     return absl::StrCat(
         "the kernel added the host's brk gap to the guest's memory ('",
@@ -988,6 +991,18 @@ void UmlVerdict::FeedCutLine(std::string_view line) {
   if (line == kUmlCutArmedMarker && first_failure_.empty()) armed_ = true;
 }
 
+// What the kernel's bound prints (third_party/linux/0008).
+constexpr std::string_view kTtBoundMarker = "tt-bound: ";
+
+void UmlVerdict::FeedBoundLine(std::string_view line) {
+  size_t at = line.find(kTtBoundMarker);
+  if (at == std::string_view::npos) return;
+  std::string_view bound = line.substr(at);
+  if (first_bound_.empty()) first_bound_ = std::string(bound);
+  bound_matched_ = bound_matched_ || (!bound_pattern_.empty() &&
+                                      RE2::PartialMatch(bound, bound_pattern_));
+}
+
 void UmlVerdict::FeedRunLine(std::string_view line) {
   if (absl::StrContains(line, "[ RUN      ]")) saw_run_ = true;
 }
@@ -1010,6 +1025,7 @@ void UmlVerdict::Feed(std::string_view line) {
     first_failure_ = std::string(line);
   }
   if (oom_.empty() && IsOutOfMemory(line)) oom_ = std::string(line);
+  FeedBoundLine(line);
   if (memory_gap_.empty() && absl::StartsWith(line, "Adding ") &&
       absl::EndsWith(line,
                      " bytes to physical memory to account for "
@@ -1065,6 +1081,22 @@ void UmlVerdict::FeedCoverageLine(std::string_view line) {
   if (lost_profile_.empty() && absl::StrContains(line, "LLVM Profile Error")) {
     lost_profile_ = std::string(line);
   }
+}
+
+std::string UmlVerdict::BoundFailureReason() const {
+  if (bound_pattern_.empty()) {
+    if (first_bound_.empty()) return "";
+    return absl::StrCat(
+        "the kernel's time-travel bound fired in a guest not declared to "
+        "spin (expect_bound): ",
+        first_bound_);
+  }
+  if (bound_matched_) return "";
+  return absl::StrCat(
+      "the guest is declared to spin but no tt-bound line "
+      "matched ",
+      bound_pattern_,
+      first_bound_.empty() ? " (none came)" : absl::StrCat(": ", first_bound_));
 }
 
 std::string UmlVerdict::HangFailureReason(bool require_run) const {

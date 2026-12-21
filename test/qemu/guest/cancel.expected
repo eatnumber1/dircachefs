@@ -18,19 +18,19 @@ plain | full-listing-reads | count | 1392
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
 plain | disk1-read | requests | 101
-plain | disk1-read | bytes | 5196800
+plain | disk1-read | bytes | 5180416
 plain | disk2-read | requests | 1786
 plain | disk2-read | bytes | 7305216
 plain | disk1-write | requests | 77
-plain | disk1-write | bytes | 10321920
+plain | disk1-write | bytes | 10305536
 plain | disk1-flush | requests | 31
 plain | disk1-flush | bytes | 0
 plain | disk2-write | requests | 1361
 plain | disk2-write | bytes | 200531968
 plain | disk2-flush | requests | 53
 plain | disk2-flush | bytes | 0
-plain | clock-at-end | ns | 1700000008485168827
-plain | rng-at-end | hash | 8797051086308317399
+plain | clock-at-end | ns | 1700000008495168827
+plain | rng-at-end | hash | 3878634116943136469
 
 # Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
 # may only fall (plain's measurement).

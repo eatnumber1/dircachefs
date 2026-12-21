@@ -11,6 +11,7 @@
 // N times and compares TT-LOG lines. --limit, --expect-hang: uml_mconsole.h.
 #include <fcntl.h>
 #include <linux/prctl.h>
+#include <poll.h>
 // include-cleaner attributes CLOCK_MONOTONIC to this header,
 // not <ctime>.
 #include <bits/time.h>
@@ -18,6 +19,7 @@
 // (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
+#include <sys/poll.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -144,6 +146,11 @@ struct Options {
   absl::Duration dump_wait = absl::ZeroDuration();
   // --expect-hang: the guest hangs on purpose (a hang as meant passes).
   bool expect_hang = false;
+  // --expect-dump PATTERN: with --expect-hang, a line the dump must have.
+  std::string expect_dump;
+  // --expect-bound PATTERN: the guest spins on purpose and the kernel's bound
+  // fires (UmlVerdict::ExpectBound).
+  std::string expect_bound;
   std::string scripts;
   bool time_travel = false;
   // --time-travel=ext: the kernel's `time-travel=ext:` with the disk behind
@@ -256,6 +263,8 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--mkfs-btrfs", &options->mkfs_btrfs},
       {"--mem", &options->mem},
       {"--limit", &options->limit_text},
+      {"--expect-dump", &options->expect_dump},
+      {"--expect-bound", &options->expect_bound},
       {"--guest-init", &options->guest_init},
       {"--guest-wrapper", &options->guest_wrapper},
       {"--label", &options->label},
@@ -469,6 +478,8 @@ std::string EchoRequestLog(const std::string &directory) {
 struct TimeTravelHost {
   pid_t pid = -1;
   dcfs::FileDescriptor channel;
+  // Its wait status, once ReportHost has reaped it.
+  std::optional<int> reaped;
 };
 
 // Starts the time-travel host for the disks of `options` in `directory`,
@@ -560,9 +571,51 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
 // gone, and returns its wait status (-1 if it cannot be had).
 int FinishHost(TimeTravelHost *host) {
   host->channel = dcfs::FileDescriptor();
+  if (host->reaped.has_value()) return *host->reaped;
   int status = 0;
   absl::StatusOr<pid_t> reaped = dcfs::syscalls::waitpid(host->pid, &status, 0);
   return reaped.ok() && *reaped == host->pid ? status : -1;
+}
+
+// How long ReportHost waits for the host to answer SIGTERM.
+constexpr int kHostReportWaitMs = 5000;
+
+// Whether the process of `exited` (its pidfd) ended within `milliseconds`.
+bool HostExitedWithin(const absl::StatusOr<dcfs::FileDescriptor> &exited,
+                      int milliseconds) {
+  return exited.ok() &&
+         dcfs::syscalls::poll(*exited, POLLIN, milliseconds).value_or(0) != 0;
+}
+
+// At the limit of a hung guest, before it is killed (a kill resets the host's
+// socket, and the state the host would report is lost): asks the host to stop
+// with SIGTERM, which makes it write its report (its last messages, what the
+// controller waits for, each disk's requests in flight; the host's standard
+// error) and end, and waits for it to end, so that the report is in the output
+// before what follows. The host sees SIGTERM only in its polls: one stuck
+// outside them (a busy loop, a send to a full socket) never answers, so the
+// wait is bounded, by the runner's wall time (an efficiency, not a verdict:
+// the verdict was fixed at the limit), and then the host is killed.
+void ReportHost(TimeTravelHost *host) {
+  dcfs::UmlAnnounce("uml_runner: asking the time-travel host for its report\n");
+  absl::StatusOr<dcfs::FileDescriptor> exited =
+      dcfs::syscalls::pidfd_open(host->pid);
+  dcfs::syscalls::kill(host->pid, SIGTERM).IgnoreError();
+  if (!HostExitedWithin(exited, kHostReportWaitMs)) {
+    dcfs::syscalls::kill(host->pid, SIGKILL).IgnoreError();
+    dcfs::UmlAnnounce(
+        "uml_runner: no host report: the time-travel host did not answer "
+        "SIGTERM\n");
+  }
+  int status = 0;
+  absl::StatusOr<pid_t> reaped = dcfs::syscalls::waitpid(host->pid, &status, 0);
+  host->reaped = reaped.ok() && *reaped == host->pid ? status : -1;
+}
+
+// Has `watch` ask `host`, if there is one, for its report at the limit.
+void ReportHostAtLimit(std::optional<TimeTravelHost> *host,
+                       dcfs::UmlLimitWatch *watch) {
+  if (host->has_value()) watch->report_host = [host] { ReportHost(&**host); };
 }
 
 // Pads `archive` with zeros to the alignment of the next archive.
@@ -987,10 +1040,13 @@ std::optional<std::string> RunBoot(
       dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
   UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
                                                 : dcfs::UmlMode::kShell);
+  verdict.ExpectBound(options.expect_bound);
   dcfs::UmlLimitWatch watch = {.directory = directory,
                                .limit_at = options.limit_at,
                                .dump_wait = options.dump_wait,
                                .expected = options.expect_hang};
+  watch.dump.Expect(options.expect_dump);
+  ReportHostAtLimit(&host, &watch);
   int status = BootAndStream(command, environment, &verdict, &watch, directory);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   *time_log = verdict.TimeLog();

@@ -1,0 +1,71 @@
+UML: in external time travel a task that makes four million calls with virtual time standing still is given a step, and the guest says so.
+
+Linux v6.18, arch/um/kernel/skas/syscall.c, handle_syscall. 0004 and 0006
+accept that a task that makes calls that succeed, fail with a definitive
+errno, or wake another task without blocking, runs forever with virtual time
+standing still: no tick, so the scheduler keeps it (update_curr,
+kernel/sched/fair.c, sees a delta_exec of 0) and no timer of the virtual
+clock fires. Two hangs of a dcfs guest under asan froze for about 230 s
+that way, and nothing named the call.
+
+0007 counts, per task, the calls since the task last saw virtual time
+change (tt_note_syscall, arch/um/kernel/time.c). When the count reaches
+TT_BOUND_SYSCALLS, 4000000, the call prints one console line
+
+  tt-bound: <comm> pid <pid>: <count> syscalls without a step, last nr=<nr> ret=<ret>
+
+and charges one scheduler tick (time_travel_ndelay(TICK_NSEC), 10 ms at
+HZ=100), and the count restarts. A step of 1000 ns, the unit 0004 charges a
+retry errno, moves no jiffy: a spinner would need 10000 firings, so the
+loop would still hold the CPU and the timers behind it would still not fire.
+A tick makes the timer interrupt due, so a sleeper's timer runs and the
+scheduler sees the spinner's runtime and may pick the task that woke.
+
+The constant is 4000000 for a largest count of 168960: the most one task
+made with no change of time in any time-travel=ext test target (43 targets,
+but the three guests of this patch; plain and coverage ran 43, asan and
+ubsan 20, the rest are not built under a sanitizer), measured with a print of each new
+maximum, to 256 under all but the plain build. It is the dcfs daemon
+(mount.dcfs) in cancel_inventory_test_uml under asan; the same test gave
+160256 plain, ubsan and coverage, cancel_test_uml 154624 to 163328, and no
+other target went past 78336 (xfstests_ext_rootfs_test_ext4_uml, plain; the
+pjdfstest chown shards 57344; fault_recover 12288; the rest at most 30976,
+or the boot's own 4608). 4000000 is 23 times the largest of all of
+them. A healthy run does not reach it; a spinner that made 5 million
+calls in 45 s of guest wall time reaches it in about 40 s. The run's
+verdict (UmlVerdict, test/qemu/uml_verdict.h) fails a guest that has such
+a line unless its target declares it a spinner (expect_bound).
+
+--- a/arch/um/kernel/time.c
++++ b/arch/um/kernel/time.c
+@@ -84,6 +84,16 @@
+  */
+ static unsigned int tt_time_epoch;
+ 
++/*
++ * The calls one task may make with virtual time standing still before the
++ * kernel gives it a step (tt_note_syscall). 20 times the most a task made in
++ * cancel_test_uml and cancel_inventory_test_uml (the dcfs daemon, the same in
++ * every boot), in the four builds, rounded up: plain 154748 and 160266,
++ * ubsan 154624 and 160256, coverage 154624 and 160256, asan 163840 and
++ * 168960 (the last three to 256).
++ */
++#define TT_BOUND_SYSCALLS 4000000u
++
+ void tt_note_syscall(int nr, unsigned long ret)
+ {
+ 	struct thread_struct *t = &current->thread;
+@@ -98,6 +108,13 @@
+ 	t->tt.syscalls++;
+ 	t->tt.last_nr = nr;
+ 	t->tt.last_ret = (int)ret;
++	if (t->tt.syscalls < TT_BOUND_SYSCALLS)
++		return;
++	printk(KERN_CRIT "tt-bound: %s pid %d: %u syscalls without a step, last nr=%d ret=%d\n",
++	       current->comm, task_pid_nr(current), t->tt.syscalls, nr,
++	       t->tt.last_ret);
++	t->tt.syscalls = 0;
++	time_travel_ndelay(TICK_NSEC);
+ }
+ 
+ void tt_show_syscalls(struct task_struct *task, const char *loglvl)

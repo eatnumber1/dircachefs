@@ -163,6 +163,45 @@ TEST_F(UmlRunnerHangTest, AHungGuestsHostProcessesAreRecordedAfterTheDump) {
       << outcome.output;
 }
 
+// The time-travel host's report (its last messages and what it waits for,
+// which the real host writes on SIGTERM) is in the output after the dump and
+// before the result: the runner asks for it at the limit, before the guest's
+// kill resets the host's socket and the state is lost. The fake host says
+// one line.
+TEST_F(UmlRunnerHangTest, AHungExtGuestsTimeTravelHostReportsAfterTheDump) {
+  Outcome outcome = Run(
+      {"--limit", std::string(kShortLimit), "--time-travel=ext",
+       "--time-travel-host", Absolute(TestEnvironmentValue("FAKE_UML_HOST")),
+       "--provides-ext", Path("provides")},
+      /*finishes=*/false, {{"FAKE_UML_HOST_ARGS", Path("host_args")}});
+  std::size_t ended = outcome.output.find("DCFS-UML-DUMP-END");
+  std::size_t reported = outcome.output.find("fake_uml_host: report");
+  std::size_t result = outcome.output.find("== RESULT:");
+  ASSERT_NE(reported, std::string::npos) << outcome.output;
+  EXPECT_LT(ended, reported) << outcome.output;
+  EXPECT_LT(reported, result) << outcome.output;
+}
+
+// A host that never sees SIGTERM (stuck outside its poll) is waited for a
+// bounded time only: the runner kills it, says so, still kills the guest and
+// gives the hang verdict.
+TEST_F(UmlRunnerHangTest, AHostThatIgnoresSigtermDoesNotHoldTheVerdict) {
+  Outcome outcome = Run(
+      {"--limit", std::string(kShortLimit), "--time-travel=ext",
+       "--time-travel-host", Absolute(TestEnvironmentValue("FAKE_UML_HOST")),
+       "--provides-ext", Path("provides")},
+      /*finishes=*/false,
+      {{"FAKE_UML_HOST_ARGS", Path("host_args")},
+       {"FAKE_UML_HOST_IGNORE_SIGTERM", "1"}});
+  EXPECT_THAT(outcome.output,
+              AllOf(HasSubstr("no host report: the time-travel host did not "
+                              "answer SIGTERM"),
+                    HasSubstr("== RESULT: FAIL (HANG-SUSPECTED (guest limit "
+                              "10 s)")))
+      << outcome.output;
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+}
+
 // A guest that ends before its limit has no record of host processes.
 TEST_F(UmlRunnerHangTest, AGuestThatEndsInTimeHasNoHostProcessRecord) {
   Outcome outcome =

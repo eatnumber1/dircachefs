@@ -117,6 +117,8 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         expect_hang = False,
+        expect_dump = "",
+        expect_bound = "",
         expect_deadlock = False,
         cpus = 1,
         block_size = None,
@@ -213,6 +215,16 @@ def qemu_cc_test(
             guest's management console, uml_mconsole.h). Refused with kill_on,
             and with a TIMEOUT of 20 s or less (expect_hang_refusal): such a
             boot has no dump.
+        expect_dump: with expect_hang, an RE2 pattern a line of the `<name>_uml`
+            target's dump must match (uml_runner --expect-dump; the QEMU
+            target's dump is not checked): what the test says the kernel
+            names, e.g. the task that spins. No `$` (Bazel expands it), no
+            single quote.
+        expect_bound: with `uml`, an RE2 pattern for the `<name>_uml`
+            target (uml_runner --expect-bound): the guest spins on purpose
+            and the kernel's bound (third_party/linux/0008) fires: a
+            "tt-bound:" line of its console must match. A guest not so
+            declared fails when the bound fires. No `$`, no single quote.
         expect_deadlock: the guest deadlocks on purpose (DCFS_EXPECT_DEADLOCK):
             the run passes if the guest's detector (guest/deadlock.h) found the
             deadlock and said so before the guest ended, in the QEMU target
@@ -625,6 +637,8 @@ def qemu_cc_test(
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,
             expect_hang = expect_hang,
+            expect_dump = expect_dump,
+            expect_bound = expect_bound,
             limit = env.get("TIMEOUT") if expect_hang else None,
             env = deadlock_env,
         )

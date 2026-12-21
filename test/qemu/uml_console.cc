@@ -185,6 +185,7 @@ void StreamUmlConsole(const FileDescriptor &console, UmlVerdict *verdict,
   }
   AnnounceHostProcs(*watch);
   if (step != Step::kEnded) {
+    if (watch->expired && watch->report_host) watch->report_host();
     kill_guest();
   } else if (!pending.empty()) {
     (watch->expired ? watch->dump.Feed(pending) : verdict->Feed(pending));

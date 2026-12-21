@@ -99,6 +99,35 @@ TEST(UmlVerdictTest, ALostProfileMidLineIsNamed) {
   EXPECT_EQ(verdict.LostProfile(), kLine);
 }
 
+// The kernel's bound (0008) fires in a guest that spins, and a guest that
+// does not spin is wrong if it does: the first line is named.
+constexpr std::string_view kBoundLine =
+    "tt-bound: spin pid 77: 4000000 syscalls without a step, last nr=21 "
+    "ret=-2";
+
+TEST(UmlVerdictTest, ABoundLineFailsAGuestNotDeclaredToSpin) {
+  EXPECT_THAT(Reason(Passed(absl::StrCat(kBoundLine, "\n"))),
+              AllOf(HasSubstr("not declared to spin"), HasSubstr(kBoundLine)));
+  EXPECT_THAT(Reason(Passed()), IsEmpty());
+}
+
+TEST(UmlVerdictTest, ADeclaredSpinnerNeedsABoundLineThatMatches) {
+  auto reason = [](std::string_view extra) {
+    UmlVerdict verdict;
+    verdict.ExpectBound("last nr=(21|269) ret=-2");
+    for (std::string_view line :
+         absl::StrSplit(Passed(extra), '\n', absl::SkipEmpty())) {
+      verdict.Feed(line);
+    }
+    return verdict.FailureReason(kExitedZero);
+  };
+  EXPECT_THAT(reason(absl::StrCat(kBoundLine, "\n")), IsEmpty());
+  EXPECT_THAT(reason(""), HasSubstr("none came"));
+  EXPECT_THAT(reason("[   1.0] tt-bound: x pid 1: 9 syscalls without a "
+                     "step, last nr=0 ret=0\n"),
+              HasSubstr("no tt-bound line matched"));
+}
+
 // A guest that hung as meant (--expect-hang): its test started, and nothing
 // failed before the limit. A shell test prints no [ RUN ] line, so the
 // line is required only when it is asked for.

@@ -92,6 +92,25 @@ TEST(UmlMconsoleTest, DumpNamesWhatIsMissing) {
             "the dump lacks the all-task header, a task line, its end line");
 }
 
+// What a hang test says the dump must name (--expect-dump): a pattern, found
+// anywhere in a line.
+TEST(UmlMconsoleTest, DumpNamesAWantedLineOrSaysItIsMissing) {
+  UmlHangDump dump;
+  dump.Expect("tt: [0-9]+ syscalls .* ret=-2$");
+  for (std::string_view line :
+       {"sysrq: Show Blocked State", "sysrq: Show State", "task:a pid:4",
+        "Call Trace:",
+        "tt: 12 syscalls since the last step, last nr=21 ret=0"}) {
+    dump.Feed(line);
+  }
+  dump.Feed(std::string(kUmlDumpEndLine));
+  EXPECT_EQ(dump.Problem(),
+            "the dump lacks a line matching tt: [0-9]+ syscalls .* ret=-2$");
+  dump.Feed(
+      "[  1.0] tt: 90000 syscalls since the last step, last nr=21 ret=-2");
+  EXPECT_THAT(dump.Problem(), IsEmpty());
+}
+
 TEST(UmlMconsoleTest, SendsTheRequestsToTheSocketOfTheConsole) {
   // A directory of over 150 bytes, more than a Unix socket's path holds (108):
   // the console is reached by the directory's descriptor.

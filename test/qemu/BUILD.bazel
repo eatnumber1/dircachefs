@@ -468,6 +468,48 @@ qemu_cc_test(
     ],
 )
 
+# A guest in time-travel=ext mode that makes a few thousand calls failing with
+# ESRCH (kill of a process that is not there) and then blocks: the dump of its
+# tasks (0007) names it, with a count of calls since virtual time last moved
+# (stale: time moves while the task is blocked, and the line says how many
+# times), kill (62) and -ESRCH.
+qemu_cc_test(
+    name = "sysrq_count_test",
+    size = "small",
+    srcs = ["sysrq_count_guest.cc"],
+    env = {"TIMEOUT": "60"},
+    expect_dump = "tt: [0-9]{4,} syscalls since the last step " +
+                  "[(]time has moved [0-9]+ times since[)], " +
+                  "last nr=62 ret=-3",
+    expect_hang = True,
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A guest in time-travel=ext mode that spins on kill(2) failing with ESRCH
+# while another task's timed sleep waits for the clock: the loop 0004 and 0006
+# accept to hang. The kernel's bound (0008) lets it through, and the log's
+# tt-bound line, which the target declares, names the spinner.
+qemu_cc_test(
+    name = "tt_bound_test",
+    size = "small",
+    srcs = ["tt_bound_guest.cc"],
+    expect_bound = "tt-bound: .* pid [0-9]+: [0-9]+ syscalls without a " +
+                   "step, last nr=62 ret=-3",
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The xfs a guest test is given has exchange-range and parent pointers: the
 # options of xfs_mkfs_options.bzl reach the runner's mkfs.
 qemu_cc_test(
@@ -9260,11 +9302,13 @@ cc_test(
     data = [
         ":fake_qemu",
         ":fake_uml_console",
+        ":fake_uml_host",
         ":uml_runner_main",
     ],
     env = {
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_UML_CONSOLE": "$(rootpath :fake_uml_console)",
+        "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -9321,12 +9365,14 @@ cc_binary(
         ":environment_of_this_process",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
+        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 
@@ -9513,6 +9559,7 @@ cc_library(
         ":uml_start",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -10075,6 +10122,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@re2",
     ],
 )
 

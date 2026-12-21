@@ -300,6 +300,8 @@ def uml_test_target(
         expected_skips_asan = {},
         expected_skips_msan = {},
         expect_hang = False,
+        expect_dump = "",
+        expect_bound = "",
         limit = None):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
@@ -371,6 +373,14 @@ def uml_test_target(
         expect_hang: the guest hangs on purpose (uml_runner --expect-hang): the
             run passes if it hung as meant and its dump is whole. Needs a
             `limit` over 20 s.
+        expect_dump: with expect_hang, an RE2 pattern (uml_runner
+            --expect-dump) that a line of the dump must match, as the tt line
+            of the time-travel kernel names a task that spins on calls. No `$`
+            (Bazel expands it) and no single quote.
+        expect_bound: an RE2 pattern (uml_runner --expect-bound): the guest
+            spins on purpose and the kernel's bound (0008) fires in it: a
+            "tt-bound:" line of the console must match. Without it a firing
+            fails the run. No `$` and no single quote.
         limit: the guest's limit in seconds (uml_runner --limit), or None for
             Bazel's.
     """
@@ -388,6 +398,10 @@ def uml_test_target(
     ]
     limit_args = ["--limit", str(limit)] if limit else []
     hang_args = ["--expect-hang"] if expect_hang else []
+    if expect_bound:
+        hang_args += ["--expect-bound", "'" + expect_bound + "'"]
+    if expect_dump:
+        hang_args += ["--expect-dump", "'" + expect_dump + "'"]
     e2e_args = ["--e2e", e2e_script] if e2e_script else []
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []

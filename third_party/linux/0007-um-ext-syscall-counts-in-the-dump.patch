@@ -1,0 +1,212 @@
+UML: in external time travel a hung guest's dump names the system calls of each task since virtual time last moved.
+
+Linux v6.18, arch/um/kernel/skas/syscall.c, handle_syscall. 0004 and 0006
+accept that a task that makes calls that succeed, or fail with an errno that
+is not a retry, or wakes another task without blocking, runs while virtual
+time stands still: the guest is runnable in user space, does no I/O and its
+clock does not move. sysrq-t shows such a task as R in user space and
+nothing names the call (TT-REQ logs only requests to the controller).
+
+In TT_MODE_EXTERNAL from SYSTEM_RUNNING on, handle_syscall calls
+tt_note_syscall (arch/um/kernel/time.c, declared in
+arch/um/include/shared/kern_util.h) after each call in the syscall table,
+and after the delay and the schedule() 0004 charges for a retry errno.
+Four fields of the task's thread_struct
+(arch/um/include/asm/processor-generic.h) are kept: the epoch of virtual
+time the task last saw (a count of the changes of time_travel_time, kept in
+time_travel_set_time), the calls made since (reset when the epoch at a call
+differs from the one seen: the task has observed an advance), the number
+and the low 32 bits of the return value of the last call. They are 16
+bytes in a union with `request`, which new_thread_handler reads once as a
+kernel thread starts and which a task that runs calls is past
+(new_thread_handler clears the fields after it; copy_thread's INIT_THREAD
+zeroes a new task's). The union is not for thrift: 32 more bytes in the
+task_struct, and 16, moved the disk reads, the clock at the end and the
+random hash of cancel_test_uml (measured, plain build, with the kernel's
+load segments of the same pages), by the addresses of what the kernel
+allocates. Nothing reads the fields but the dump, and nothing charges time
+or changes a pick.
+
+show_stack (arch/um/kernel/sysrq.c), which sched_show_task calls for every
+task of sysrq-t and of sysrq-w, prints through tt_show_syscalls, in ext
+mode from SYSTEM_RUNNING on, before the stack:
+
+  tt: N syscalls since the last step (current), last nr=X ret=Y
+  tt: N syscalls since the last step (time has moved K times since), ...
+
+nr is the x86-64 system call number (access is 21, faccessat 269, kill 62),
+ret the low 32 bits of the value as a signed int. "(current)": the task has
+seen no change of time since its last call, so a large N is a spinner, a
+task that makes calls while virtual time stands still. "(time has moved K
+times since)": time has changed K times (a count of changes of
+time_travel_time, tt_time_epoch) since its last call, so N is old: a task
+that made N calls and then blocked reads like that. A kernel thread is skipped (the bytes are
+request's). For a task not running the fields are of its last call; the
+dump reads them without a lock, which is a diagnosis.
+
+--- a/arch/um/kernel/time.c
++++ b/arch/um/kernel/time.c
+@@ -72,6 +72,52 @@
+ 		system_state < SYSTEM_RUNNING);
+ }
+ 
++/*
++ * What a hung guest's dump says of each task's system calls (show_stack,
++ * arch/um/kernel/sysrq.c): in ext mode, from SYSTEM_RUNNING on, how many the
++ * task made since it last saw virtual time advance, and the number and the
++ * return value of the last. A task spins on calls while time stands still
++ * (0004, 0006: the loops that hang) when the count is large and the
++ * dump shows no I/O. Kept per task in thread_struct, read and written by the
++ * task itself on its way out of a call; the dump reads another task's, which
++ * is a diagnosis, not a decision.
++ */
++static unsigned int tt_time_epoch;
++
++void tt_note_syscall(int nr, unsigned long ret)
++{
++	struct thread_struct *t = &current->thread;
++
++	if (time_travel_mode != TT_MODE_EXTERNAL ||
++	    system_state < SYSTEM_RUNNING)
++		return;
++	if (t->tt.seen_epoch != tt_time_epoch) {
++		t->tt.seen_epoch = tt_time_epoch;
++		t->tt.syscalls = 0;
++	}
++	t->tt.syscalls++;
++	t->tt.last_nr = nr;
++	t->tt.last_ret = (int)ret;
++}
++
++void tt_show_syscalls(struct task_struct *task, const char *loglvl)
++{
++	unsigned int moved;
++
++	if (time_travel_mode != TT_MODE_EXTERNAL ||
++	    system_state < SYSTEM_RUNNING || (task->flags & PF_KTHREAD))
++		return;
++	moved = tt_time_epoch - task->thread.tt.seen_epoch;
++	if (moved == 0)
++		printk("%stt: %u syscalls since the last step (current), last nr=%u ret=%d\n",
++		       loglvl, task->thread.tt.syscalls,
++		       task->thread.tt.last_nr, task->thread.tt.last_ret);
++	else
++		printk("%stt: %u syscalls since the last step (time has moved %u times since), last nr=%u ret=%d\n",
++		       loglvl, task->thread.tt.syscalls, moved,
++		       task->thread.tt.last_nr, task->thread.tt.last_ret);
++}
++
+ static void time_travel_set_time(unsigned long long ns)
+ {
+ 	if (unlikely(ns < time_travel_time))
+@@ -80,6 +126,8 @@
+ 	else if (unlikely(ns >= S64_MAX))
+ 		panic("The system was going to sleep forever, aborting");
+ 
++	if (ns != time_travel_time)
++		tt_time_epoch++;
+ 	time_travel_time = ns;
+ }
+ 
+@@ -745,6 +793,15 @@
+ 	time_travel_start_set = true;
+ }
+ #else /* CONFIG_UML_TIME_TRAVEL_SUPPORT */
++
++void tt_note_syscall(int nr, unsigned long ret)
++{
++}
++
++void tt_show_syscalls(struct task_struct *task, const char *loglvl)
++{
++}
++
+ #define time_travel_start_set 0
+ #define time_travel_start 0
+ #define time_travel_time 0
+--- a/arch/um/kernel/skas/syscall.c
++++ b/arch/um/kernel/skas/syscall.c
+@@ -94,6 +94,7 @@
+ 				um_udelay(1);
+ 			schedule();
+ 		}
++		tt_note_syscall(syscall, ret);
+ 	}
+ 
+ out:
+--- a/arch/um/kernel/sysrq.c
++++ b/arch/um/kernel/sysrq.c
+@@ -12,6 +12,7 @@
+ #include <linux/sched/task_stack.h>
+ 
+ #include <asm/stacktrace.h>
++#include <kern_util.h>
+ #include <os.h>
+ 
+ static void _print_addr(void *data, unsigned long address, int reliable)
+@@ -32,6 +33,7 @@
+ 	struct pt_regs *segv_regs = current->thread.segv_regs;
+ 	int i;
+ 
++	tt_show_syscalls(task ?: current, loglvl);
+ 	if (!stack)
+ 		stack = get_stack_pointer(task, segv_regs);
+ 
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -118,6 +118,8 @@
+ 
+ 	fn = current->thread.request.thread.proc;
+ 	arg = current->thread.request.thread.arg;
++	/* The hang dump's counts (time.c, tt_note_syscall) share those bytes. */
++	memset(&current->thread.tt, 0, sizeof(current->thread.tt));
+ 
+ 	/*
+ 	 * callback returns only if the kernel thread execs a process
+--- a/arch/um/include/shared/kern_util.h
++++ b/arch/um/include/shared/kern_util.h
+@@ -54,6 +54,9 @@
+ extern int __uml_cant_sleep(void);
+ extern int get_current_pid(void);
+ extern int tt_count_userspace_iterations(void);
++struct task_struct;
++extern void tt_note_syscall(int nr, unsigned long ret);
++extern void tt_show_syscalls(struct task_struct *task, const char *loglvl);
+ extern int copy_from_user_proc(void *to, void *from, int size);
+ extern char *uml_strdup(const char *string);
+ 
+--- a/arch/um/include/asm/processor-generic.h
++++ b/arch/um/include/asm/processor-generic.h
+@@ -24,12 +24,27 @@
+ 	struct task_struct *prev_sched;
+ 	struct arch_thread arch;
+ 	jmp_buf switch_buf;
+-	struct {
++	/*
++	 * request is read once, by new_thread_handler, as a kernel thread
++	 * starts (copy_thread sets it); a task that runs system calls is past
++	 * that. The hang dump's counts of its calls (time.c, tt_note_syscall)
++	 * take the same 16 bytes: a larger task_struct moved the disk reads and
++	 * the random hash of cancel_test_uml (measured), by its addresses.
++	 */
++	union {
+ 		struct {
+-			int (*proc)(void *);
+-			void *arg;
+-		} thread;
+-	} request;
++			struct {
++				int (*proc)(void *);
++				void *arg;
++			} thread;
++		} request;
++		struct {
++			unsigned int seen_epoch;
++			unsigned int syscalls;
++			unsigned short last_nr;
++			int last_ret;
++		} tt;
++	};
+ 
+ 	void *segv_continue;
+ 

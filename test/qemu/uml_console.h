@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/time/time.h"
 #include "dcfs/fd.h"
@@ -51,6 +52,10 @@ struct UmlLimitWatch {
   // the kernel was started just before, so the limit's age of it is from here.
   std::optional<absl::Duration> read_from;
   std::optional<HostProcSnapshot> host_procs;
+  // Called once the dump is done and before the guest is killed, for a guest
+  // past its limit: asks the time-travel host (ext mode) for its report, which
+  // it can only give while the guest's socket is still open. Empty for none.
+  absl::AnyInvocable<void()> report_host;
 };
 
 // Says `text` at once through write(2), in the order of the console's own

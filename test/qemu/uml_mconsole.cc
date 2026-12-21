@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -16,6 +17,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/syscalls_extra.h"
+#include "re2/re2.h"
 
 namespace dcfs {
 namespace {
@@ -78,6 +80,14 @@ void UmlHangDump::Feed(std::string_view line) {
   all_ = all_ || absl::StrContains(line, "sysrq: Show State");
   task_ = task_ || absl::StrContains(line, "task:");
   trace_ = trace_ || absl::StrContains(line, "Call Trace:");
+  for (Wanted &wanted : wanted_) {
+    wanted.seen = wanted.seen || RE2::PartialMatch(line, wanted.pattern);
+  }
+}
+
+void UmlHangDump::Expect(std::string pattern) {
+  if (pattern.empty()) return;
+  wanted_.push_back({.pattern = std::move(pattern)});
 }
 
 std::string UmlHangDump::Problem() const {
@@ -90,6 +100,9 @@ std::string UmlHangDump::Problem() const {
   want(task_, "a task line");
   want(trace_, "a call trace");
   want(ended_, "its end line");
+  for (const Wanted &wanted : wanted_) {
+    want(wanted.seen, absl::StrCat("a line matching ", wanted.pattern));
+  }
   return missing.empty() ? "" : absl::StrCat("the dump lacks ", missing);
 }
 

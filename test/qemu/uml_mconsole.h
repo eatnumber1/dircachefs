@@ -46,6 +46,12 @@ class UmlHangDump {
  public:
   void Feed(std::string_view line);
 
+  // The dump must also have a line that matches `pattern` (an RE2 pattern,
+  // found anywhere in the line): what a hang test says the kernel names, as
+  // the tt line of 0007 names a task that spins on calls. May be called more
+  // than once, before the lines come. An empty pattern wants nothing.
+  void Expect(std::string pattern);
+
   // Whether the line that ends the dump (kUmlDumpEndLine) came.
   bool Ended() const { return ended_; }
 
@@ -59,6 +65,11 @@ class UmlHangDump {
   bool all_ = false;
   bool task_ = false;
   bool trace_ = false;
+  struct Wanted {
+    std::string pattern;
+    bool seen = false;
+  };
+  std::vector<Wanted> wanted_;
 };
 
 }  // namespace dcfs

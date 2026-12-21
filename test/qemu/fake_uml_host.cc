@@ -5,7 +5,16 @@
 // the runner closes its end of the socket (the runner's standard input and
 // output). It serves nothing, so a guest that connects finds no one. The
 // file that FAKE_UML_HOST_REQUESTS names, if any, is what it prints to its
-// standard error: the request log of a host that served a guest.
+// standard error: the request log of a host that served a guest. On SIGTERM,
+// as the real host does at the runner's limit, it reports on standard error
+// ("fake_uml_host: report") and ends with status 1; with
+// FAKE_UML_HOST_IGNORE_SIGTERM it never answers.
+#include <bits/types/sigset_t.h>
+#include <poll.h>
+#include <sys/poll.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
+
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -15,8 +24,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/time/time.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/environment.h"
@@ -28,6 +39,34 @@ namespace {
 // numbers as uml_time_travel_host_main.cc).
 constexpr int kRunnerDescriptor = 0;
 constexpr int kShutWrite = 1;
+
+// Blocks SIGTERM and returns a descriptor that polls readable when it comes.
+absl::StatusOr<dcfs::FileDescriptor> BlockTerminate() {
+  sigset_t terminate_signals;
+  sigemptyset(&terminate_signals);
+  sigaddset(&terminate_signals, SIGTERM);
+  absl::Status blocked =
+      dcfs::syscalls::pthread_sigmask(SIG_BLOCK, terminate_signals);
+  if (!blocked.ok()) return blocked;
+  return dcfs::syscalls::signalfd(terminate_signals);
+}
+
+// Waits for the runner to close its end (0), or for SIGTERM, which it reports
+// (1); `ignore_terminate`: a host stuck outside its poll, which never sees the
+// signal (SIGTERM stays blocked).
+int Serve(const dcfs::FileDescriptor &runner,
+          const dcfs::FileDescriptor &terminate, bool ignore_terminate) {
+  if (!ignore_terminate) {
+    std::vector<dcfs::syscalls::PollEntry> entries = {
+        {.fd = runner, .events = POLLIN}, {.fd = terminate, .events = POLLIN}};
+    if (!dcfs::syscalls::poll(entries, absl::InfiniteDuration()).ok()) return 1;
+    if (entries[1].revents != 0) {
+      absl::FPrintF(stderr, "fake_uml_host: report\n");
+      return 1;
+    }
+  }
+  return dcfs::ReadAll(runner).ok() ? 0 : 1;
+}
 
 }  // namespace
 
@@ -52,9 +91,15 @@ int main(int argc, char **argv) {
     }
     absl::FPrintF(stderr, "%s", *requests);
   }
+  absl::StatusOr<dcfs::FileDescriptor> terminate = BlockTerminate();
+  if (!terminate.ok()) {
+    absl::FPrintF(stderr, "fake_uml_host: %s\n", terminate.status().ToString());
+    return 1;
+  }
   absl::FPrintF(stdout, "READY\n");
   if (std::fflush(stdout) != 0 || !dcfs::Shutdown(*runner, kShutWrite).ok()) {
     return 1;
   }
-  return dcfs::ReadAll(*runner).ok() ? 0 : 1;
+  return Serve(*runner, *terminate,
+               environment->Get("FAKE_UML_HOST_IGNORE_SIGTERM").has_value());
 }
