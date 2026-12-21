@@ -3401,7 +3401,8 @@ fork):
 12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
     `allow_other` is always on"), plus `dcfs.fuse_opt`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`;
-    install libfuse's signal handlers; run the session loop. `Init` requests
+    install dcfs's signal handlers (`dcfs/termination_signals.h`); run the
+    session loop. `Init` requests
     export support, readdirplus, symlink caching, directory ioctls and
     passthrough; requires
     POSIX ACLs, `FUSE_CAP_DONT_MASK` and `FUSE_CAP_HANDLE_KILLPRIV_V2`
@@ -3415,12 +3416,15 @@ fork):
 
 ### Shutdown
 
-`SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (libfuse's
-handlers), as do an external unmount and a failed fsync of the cache's
-WAL. While the loop runs (`SessionLoop::Run`) the three signals are
-blocked on its thread, as on every other, and read from a signalfd that
-its every poll watches; libfuse's handlers serve only the start (a signal
-ends the wait for an earlier daemon's lock) and the time after the loop.
+`SIGTERM`, `SIGINT` or `SIGHUP` stop the session loop (dcfs's handlers,
+`dcfs/termination_signals.h`, with libfuse's rules: no `SA_RESTART`, a
+signal the daemon inherited as ignored stays ignored, and `SIGPIPE` gets
+a handler that does nothing), as do an external unmount and a failed
+fsync of the cache's WAL. While the loop runs (`SessionLoop::Run`) the
+three signals are blocked on its thread, as on every other, and read from
+a signalfd that its every poll watches; the handlers serve only the start
+(a signal ends the wait for an earlier daemon's lock) and the time after
+the loop.
 A signal during a request interrupts none of its syscalls: the request is
 answered, and the next poll reports the signal. The loop then reads no
 further request, even one that poll reported with it; a request already

@@ -39,6 +39,7 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/termination_signals.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
 
@@ -69,9 +70,8 @@ absl::optional_ref<const FileDescriptor> Pollable(const FileDescriptor *fd) {
   return *fd;
 }
 
-// The signals libfuse's handlers end the session on (libfuse 3.18.2,
-// lib/fuse_signals.c:teardown_sigs; its exit_handler calls
-// fuse_session_exit and nothing else).
+// The signals that end the session (dcfs/termination_signals.h, whose
+// handlers serve the time outside Run).
 sigset_t TeardownSignals() {
   sigset_t set;
   // Fail only for a null set or an invalid signal (sigsetops(3)).
@@ -99,8 +99,13 @@ absl::Status DeviceReplySink::Write(std::span<const struct iovec> parts) {
 }
 
 SessionLoop::SessionLoop(struct fuse_session *se, uint64_t &unique_out,
-                         ReplySink &sink, RequestHandler &handler)
-    : se_(se), unique_out_(unique_out), sink_(sink), handler_(handler) {}
+                         ReplySink &sink, RequestHandler &handler,
+                         TerminationFlag &termination)
+    : se_(se),
+      unique_out_(unique_out),
+      sink_(sink),
+      handler_(handler),
+      termination_(termination) {}
 
 SessionLoop::~SessionLoop() {
   for (ReadAhead &read_ahead : queued_) std::free(read_ahead.buf.mem);
@@ -111,14 +116,14 @@ absl::Status SessionLoop::Run() {
   // on this thread (dcfs makes no other thread; a sanitizer runtime's
   // blocks them), so they stay pending until the loop reads them from signals_,
   // which its every poll watches: a signal can neither be spent between the
-  // look at fuse_session_exited and the wait, nor wait behind a stream of
-  // requests. One delivered before this block has marked the session exited
-  // already, which the first look sees. pthread_sigmask(3) fails only with
-  // EINVAL, for an invalid `how`.
+  // look at Ended and the wait, nor wait behind a stream of requests. One
+  // delivered before this block has set the termination flag already
+  // (dcfs/termination_signals.h), which the first look sees.
+  // pthread_sigmask(3) fails only with EINVAL, for an invalid `how`.
   ASSIGN_OR_RETURN(mask_before_run_,
                    syscalls::pthread_sigmask_old(SIG_BLOCK, TeardownSignals()));
   // A signal still pending (one that came after the last poll) is delivered
-  // here to libfuse's handler, which marks the session exited again.
+  // here to the daemon's handler, which sets the flag again.
   absl::Cleanup restore_mask = [this] {
     syscalls::pthread_sigmask(SIG_SETMASK, mask_before_run_).IgnoreError();
   };
@@ -133,8 +138,8 @@ absl::Status SessionLoop::Run() {
   absl::Cleanup free_fbuf = [&fbuf] { std::free(fbuf.mem); };
   while (true) {
     // A request read ahead has left the kernel: it is answered even after
-    // the session has exited, or its caller would get no reply.
-    if (fuse_session_exited(se_) != 0 && queued_.empty()) {
+    // the session has ended, or its caller would get no reply.
+    if (Ended() && queued_.empty()) {
       return NothingLeftUnanswered();
     }
     if (queued_.empty()) {
@@ -236,6 +241,10 @@ void SessionLoop::ServeMessage(std::span<const char> message) {
   std::visit(absl::Overload{[&](const InitRequest &) {
                               ProcessInLibfuse(message);
                               // A refused INIT ends the session (ServeNext).
+                              // libfuse's own flag, which only its refusal
+                              // sets here (_do_init's fuse_session_exit):
+                              // nothing else in dcfs sets it, and its read
+                              // sets it on ENODEV only after the INIT.
                               if (fuse_session_exited(se_) == 0) {
                                 state_ = SessionState::kInitialized;
                               }
@@ -329,8 +338,9 @@ absl::StatusOr<bool> SessionLoop::PollAndServeExtras(bool with_device,
   // The termination signals, last (Run).
   fds.push_back({.fd = Pollable(&signals_), .events = POLLIN});
   absl::StatusOr<int> ready = syscalls::poll(fds, timeout);
-  // A signal with a handler that runs on this thread (libfuse's do_nothing
-  // for SIGPIPE) before anything was ready: nothing was read or served, so
+  // A signal with a handler that runs on this thread (SIGPIPE's, which does
+  // nothing: dcfs/termination_signals.h) before anything was ready: nothing
+  // was read or served, so
   // nothing is lost, and the loop looks at the session again.
   if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) return false;
   RETURN_IF_ERROR(ready.status()) << "polling /dev/fuse and the extras";
@@ -348,15 +358,16 @@ absl::StatusOr<bool> SessionLoop::PollAndServeExtras(bool with_device,
 
 void SessionLoop::TakeTerminationSignals() {
   // One read takes one of the pending signals; any other is taken by the
-  // next poll's read, or, if Run returns first, delivered to libfuse's
-  // handler when Run restores the mask, which exits the session too. The
-  // read follows a POLLIN, so it does not wait; its failure leaves the
-  // signal pending, with the same end.
+  // next poll's read, or, if Run returns first, delivered to the daemon's
+  // handler when Run restores the mask, which sets the flag too. The read
+  // follows a POLLIN, so it does not wait; its failure leaves the signal
+  // pending, with the same end.
   syscalls::signalfd_read(signals_).IgnoreError();
-  // What libfuse's handler does (3.18.2 lib/fuse_signals.c:exit_handler);
-  // the se->error it also sets is read only by fuse_session_loop.
-  fuse_session_exit(se_);
+  // What the handler does (dcfs/termination_signals.h).
+  termination_.Set();
 }
+
+bool SessionLoop::Ended() const { return termination_.IsSet() || device_gone_; }
 
 void SessionLoop::Begin(uint64_t unique) { serving_.push_back(unique); }
 
@@ -396,7 +407,7 @@ void SessionLoop::Drain() {
   // take them back.
   // The session owns its descriptor.
   BorrowedFd session_fd(fuse_session_fd(se_));
-  while (fuse_session_exited(se_) == 0) {
+  while (!Ended()) {
     // The poll spares the read, and libfuse's allocation of a whole request
     // buffer for it, when nothing is there. It promises nothing: what it saw
     // can be taken back before the read, which on the non-blocking device
@@ -411,6 +422,11 @@ void SessionLoop::Drain() {
     const int res = fuse_session_receive_buf(se_, &buf);
     if (res <= 0) {  // -EAGAIN (taken back), -EINTR, the device gone
       std::free(buf.mem);
+      // 0: ENODEV, the connection gone (libfuse's read returns 0 otherwise
+      // only for a session its own INIT refusal exited, after which Run
+      // has ended). Run ends once the request being served is answered, as
+      // ServeNext's read of ENODEV ends it.
+      if (res == 0) device_gone_ = true;
       return;
     }
     auto size = static_cast<size_t>(res);

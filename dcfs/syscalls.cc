@@ -540,12 +540,23 @@ absl::StatusOr<int> signalfd_read(const FileDescriptor &fd) {
   return static_cast<int>(info.ssi_signo);
 }
 
-absl::Status sigaction(int, SignalHandler) {
-  return absl::UnimplementedError("sigaction");
+absl::Status sigaction(int sig, SignalHandler handler) {
+  struct sigaction action = {};
+  action.sa_handler = handler;
+  // sigemptyset(3) fails only for a null set.
+  sigemptyset(&action.sa_mask);
+  if (::sigaction(sig, &action, nullptr) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("sigaction(", sig, ")"));
+  }
+  return absl::OkStatus();
 }
 
-absl::StatusOr<SignalHandler> sigaction_handler(int) {
-  return absl::UnimplementedError("sigaction_handler");
+absl::StatusOr<SignalHandler> sigaction_handler(int sig) {
+  struct sigaction action = {};
+  if (::sigaction(sig, nullptr, &action) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("sigaction(", sig, ")"));
+  }
+  return action.sa_handler;
 }
 
 absl::Status setresuid(uid_t real, uid_t effective, uid_t saved) {

@@ -155,6 +155,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/termination_signals.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
@@ -1830,8 +1831,8 @@ class DirCacheFSTest : public ::testing::Test {
   // Serves `se` from now on with `handler`, writing its replies where
   // libfuse's go (Capture).
   void AddLoop(struct fuse_session *se, RequestHandler &handler) {
-    loops_[se] = std::make_unique<SessionLoop>(se, ctx_.request_unique,
-                                               capture_sink_, handler);
+    loops_[se] = std::make_unique<SessionLoop>(
+        se, ctx_.request_unique, capture_sink_, handler, termination_);
   }
 
   // A BATCH_FORGET of (id, n) pairs (no reply).
@@ -2353,6 +2354,9 @@ class DirCacheFSTest : public ::testing::Test {
     }
   };
   CaptureSink capture_sink_;
+  // The loops' termination flag, which no handler sets here: the harness
+  // installs none (session_loop_test's TerminationSignalsTest has them).
+  TerminationFlag termination_;
   // The handlers and loops of the sessions (Start's, NewSession's).
   std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
   absl::flat_hash_map<struct fuse_session *, std::unique_ptr<SessionLoop>>

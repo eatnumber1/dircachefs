@@ -74,6 +74,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/syslog_sink.h"
+#include "dcfs/termination_signals.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
 #include "fuse_lowlevel.h"
@@ -697,13 +698,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   // The handlers serve the start and the shutdown: a signal ends the wait
   // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
-  // the handler has run: libfuse sets no SA_RESTART), and one that comes
-  // after the loop is merely marked. While the loop runs, the signals are
-  // blocked and read from its signalfd instead (SessionLoop::Run).
-  if (fuse_set_signal_handlers(session) != 0) {
-    fuse_session_destroy(session);
-    return InternalErrorBuilder() << "fuse_set_signal_handlers failed";
-  }
+  // the handler has run: no SA_RESTART), and one that comes after the loop
+  // is merely marked. While the loop runs, the signals are blocked and read
+  // from its signalfd instead (SessionLoop::Run). Put back to SIG_DFL by
+  // end_session, as libfuse's were, or when a start that fails before it
+  // returns.
+  TerminationFlag termination;
+  std::optional<TerminationSignals> handlers =
+      TerminationSignals::Install(termination);
 
   // Until the INIT is answered, the last ERROR is why a refused one failed.
   std::optional<LastErrorSink> last_error;
@@ -712,7 +714,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // there, resolving the path would ask this daemon, which is not serving yet.
   absl::StatusOr<std::string> canonical = CanonicalMountpoint(mountpoint);
   if (!canonical.ok()) {
-    fuse_remove_signal_handlers(session);
     fuse_session_destroy(session);
     return canonical.status();
   }
@@ -724,12 +725,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   absl::StatusOr<PendingDaemonFiles> pending =
       PrepareDaemonFiles(std::move(request.dirs.lock_dir));
   if (!pending.ok()) {
-    fuse_remove_signal_handlers(session);
     fuse_session_destroy(session);
     return pending.status();
   }
   if (fuse_session_mount(session, mountpoint) != 0) {
-    fuse_remove_signal_handlers(session);
     fuse_session_destroy(session);
     return InternalErrorBuilder()
            << "fuse_session_mount(" << mountpoint << ") failed";
@@ -744,7 +743,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // stays until the daemon exits.
   auto end_session = [&] {
     AbortConnection(session, request.dirs.dev_null);
-    fuse_remove_signal_handlers(session);
+    handlers.reset();
     fuse_session_destroy(session);
   };
   // The lock file whose flock the umount helper waits for, given the
@@ -784,7 +783,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // serves the rest and writes the replies (dcfs/session_loop.h).
   DeviceReplySink device(session);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(session, ctx.request_unique, device, dispatch);
+  SessionLoop loop(session, ctx.request_unique, device, dispatch, termination);
   loop.SetOnInit([&request, &last_error] {
     last_error.reset();
     request.reporter.Ready();

@@ -114,7 +114,7 @@ struct Script {
   // The errno the device's write of a notification fails with (0: none),
   // as the kernel's for one it refuses.
   int notify_errno = 0;
-  // Whether the session had exited when Run returned.
+  // Whether the termination flag was set when Run returned.
   bool exited = false;
   // Whether the first draining statfs sends the process SIGTERM once its
   // drain has read a request ahead.
@@ -123,6 +123,10 @@ struct Script {
   // its own).
   uint64_t point_unique = 0;
 };
+
+// A Script::requests entry for a read that finds the device gone, as after
+// an unmount, while more stays in the script.
+constexpr std::string_view kDeviceGone = "device gone";
 
 ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
   auto *script = static_cast<Script *>(userdata);
@@ -133,6 +137,10 @@ ssize_t FakeRead(int fd, void *buf, size_t size, void *userdata) {
   }
   std::string request = std::move(script->requests.front());
   script->requests.pop_front();
+  if (request == kDeviceGone) {
+    errno = ENODEV;
+    return -1;
+  }
   if (request.empty()) {
     // The session owns its descriptor.
     BorrowedFd device(fd);
@@ -355,9 +363,8 @@ std::string InterruptMessage(uint64_t target) {
   return out;
 }
 
-// The signals libfuse's handlers end the session on (libfuse 3.18.2,
-// lib/fuse_signals.c:teardown_sigs), as SigBlk bits (proc(5): bit N-1 for
-// signal N).
+// The signals that end the session (dcfs/termination_signals.h), as SigBlk
+// bits (proc(5): bit N-1 for signal N).
 constexpr uint64_t kTeardownBits = (uint64_t{1} << (SIGHUP - 1)) |
                                    (uint64_t{1} << (SIGINT - 1)) |
                                    (uint64_t{1} << (SIGTERM - 1));
@@ -385,16 +392,16 @@ absl::StatusOr<std::vector<std::string>> OtherThreads() {
   return tids;
 }
 
-// The session of a run with libfuse's signal handlers set
+// The termination flag of a run with the daemon's signal handlers set
 // (BeforeRun::handle_signals); the wrapper below acts only while it is set.
-struct fuse_session *g_signalled_session = nullptr;
+TerminationFlag *g_signalled_flag = nullptr;
 // How many waits without a timeout are left before the one the wrapper
 // sends SIGTERM before (0: none).
 int g_waits_before_term = 0;
 // Whether the device is idle (BeforeRun::idle_device): a wait entered with
-// the session already exited would then sleep for good.
+// the termination flag already set would then sleep for good.
 bool g_idle_device = false;
-// The waits without a timeout entered with the session already exited: the
+// The waits without a timeout entered with the flag already set: the
 // signal that ended it was spent, and the wait ends only when a request or
 // an extra comes.
 int g_lost_wakeups = 0;
@@ -411,12 +418,13 @@ int g_interrupted_waits = 0;
 // Then the device becomes readable, for the loop's next wait. Returns the
 // wait's result.
 int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
-  struct sigaction now = {};
-  EXPECT_EQ(sigaction(SIGPIPE, nullptr, &now), 0);
-  // libfuse catches SIGPIPE with a handler that does nothing (3.18.2
-  // lib/fuse_signals.c:do_nothing, not SIG_IGN, which would discard the
-  // signal when it is sent, and the wait would sleep for good).
-  if (now.sa_handler == SIG_IGN || now.sa_handler == SIG_DFL) {
+  absl::StatusOr<syscalls::SignalHandler> now =
+      syscalls::sigaction_handler(SIGPIPE);
+  EXPECT_THAT(now, IsOk());
+  // The daemon catches SIGPIPE with a handler that does nothing
+  // (dcfs/termination_signals.h), not SIG_IGN, which would discard the
+  // signal when it is sent, and the wait would sleep for good.
+  if (!now.ok() || *now == SIG_IGN || *now == SIG_DFL) {
     ADD_FAILURE() << "SIGPIPE has no handler";
     errno = EINTR;
     return -1;
@@ -441,11 +449,11 @@ int PipeDuringIdleWait(struct pollfd *fds, nfds_t nfds) {
 
 // SIGTERM to the process (process-directed, as `kill -TERM` sends it) just
 // before a wait, the latest moment a signal can come in. Whether the wait
-// must not be entered: the session has already exited and the device is
-// idle, so a real wait would sleep for good.
+// must not be entered: a handler has already set the termination flag and
+// the device is idle, so a real wait would sleep for good.
 bool TermBeforeWaitLosesIt() {
   EXPECT_THAT(syscalls::kill(syscalls::getpid(), SIGTERM), IsOk());
-  if (fuse_session_exited(g_signalled_session) == 0) return false;
+  if (!g_signalled_flag->IsSet()) return false;
   ++g_lost_wakeups;
   return g_idle_device;
 }
@@ -459,7 +467,7 @@ int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 // A wait in poll(2) without a timeout (a negative one): the loop's wait for
 // a request.
 int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
-  if (timeout < 0 && dcfs::g_signalled_session != nullptr &&
+  if (timeout < 0 && dcfs::g_signalled_flag != nullptr &&
       dcfs::g_waits_before_term > 0) {
     dcfs::g_waits_before_term -= 1;
     if (dcfs::g_waits_before_term == 0) {
@@ -487,7 +495,7 @@ namespace {
 
 // What has happened when Run starts.
 struct BeforeRun {
-  // fuse_session_exit, as a SIGTERM's handler calls it.
+  // The termination flag set, as a SIGTERM's handler sets it.
   bool exited = false;
   // How the session's stand-in for /dev/fuse, /dev/null, was opened.
   int device_flags = O_RDWR;
@@ -496,8 +504,8 @@ struct BeforeRun {
   bool record_polls = false;
   // The loop's end check (SetEndCheck), if any.
   absl::AnyInvocable<absl::Status()> end_check;
-  // Whether libfuse's signal handlers are set for the run, as main.cc sets
-  // them.
+  // Whether the daemon's signal handlers are set for the run, as main.cc
+  // sets them.
   bool handle_signals = false;
   // With them, the wait without a timeout (counting from 1) that the wrap
   // of poll sends SIGTERM just before (0: none).
@@ -532,15 +540,17 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
                                    ReleaseDescriptor(std::move(*dummy))),
             0);
-  if (before.exited) fuse_session_exit(se);
+  TerminationFlag termination;
+  if (before.exited) termination.Set();
+  std::optional<TerminationSignals> handlers;
   if (before.handle_signals) {
-    EXPECT_EQ(fuse_set_signal_handlers(se), 0);
+    handlers.emplace(TerminationSignals::Install(termination));
     g_lost_wakeups = 0;
     g_waits_before_term = before.term_before_wait;
     g_signal_before_wait = before.signal_before_wait;
     g_interrupted_waits = 0;
     g_idle_device = before.idle_device;
-    g_signalled_session = se;
+    g_signalled_flag = &termination;
   }
   // Outlives the loop, as AddOnReadable requires.
   absl::StatusOr<FileDescriptor> polled =
@@ -549,7 +559,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   {
     ScriptSink sink(script);
     FakeStatfs statfs(script);
-    SessionLoop loop(se, script.slot, sink, statfs);
+    SessionLoop loop(se, script.slot, sink, statfs, termination);
     script.loop = &loop;
     if (set_callback) {
       loop.SetOnInit([&script] { script.events.emplace_back("on_init"); });
@@ -563,11 +573,9 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
     served = loop.Run();
     script.loop = nullptr;
   }
-  script.exited = fuse_session_exited(se) != 0;
-  if (before.handle_signals) {
-    g_signalled_session = nullptr;
-    fuse_remove_signal_handlers(se);
-  }
+  script.exited = termination.IsSet();
+  g_signalled_flag = nullptr;
+  handlers.reset();
   fuse_session_destroy(se);
   return served;
 }
@@ -629,7 +637,8 @@ TEST(SessionLoopOnInitTest, NoCallbackIsFine) {
   EXPECT_THAT(RunLoop(script, /*set_callback=*/false), absl_testing::IsOk());
 }
 
-// An exited session ends the loop, OK.
+// A termination flag set before Run (a signal's handler ran before the loop
+// blocked the signals) ends the loop, OK.
 TEST(SessionLoopExitTest, AnExitedSessionEndsTheLoop) {
   Script script;
   script.requests = {InitRequest()};
@@ -683,6 +692,21 @@ TEST(SessionLoopDrainTest, ARequestReadAheadIsServedWithoutAnotherPoll) {
   EXPECT_THAT(script.events,
               ElementsAre("poll", "init", "write", "on_init", "poll", "write",
                           "poll", "write", "poll"));
+}
+
+// A drain that finds the device gone (ENODEV: the mount unmounted, or the
+// connection aborted through fusectl) ends the loop once the request being
+// served is answered: nothing after it is read. Fails if the loop reads on.
+TEST(SessionLoopDrainTest, ADeviceGoneAtADrainEndsTheLoopAfterTheRequest) {
+  Script script;
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kAfter = kFirst + kUniqueStep;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     std::string(kDeviceGone), StatfsRequest(kAfter)};
+  EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write"));
+  EXPECT_THAT(script.requests, ElementsAre(StatfsRequest(kAfter)));
 }
 
 // An INTERRUPT of a request read ahead marks it, and is answered nothing:
@@ -1009,10 +1033,10 @@ TEST(SessionLoopDropTest, AnInodeTheKernelDoesNotHoldHasNothingToDrop) {
   EXPECT_EQ(StatusToErrno(refused.drops[0]), EINVAL) << refused.drops[0];
 }
 
-// A termination signal after Run looked at the exited flag and before its
-// wait began must still end the wait (docs/design.md, "Shutdown"). Sent
-// process-directed at the last moment before the wait. Fails if libfuse's
-// handler can run outside the wait: the session has then exited before a
+// A termination signal after Run looked at the termination flag and before
+// its wait began must still end the wait (docs/design.md, "Shutdown"). Sent
+// process-directed at the last moment before the wait. Fails if the
+// daemon's handler can run outside the wait: the flag is then set before a
 // wait that nothing ends (the device stands for an idle mount).
 TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
   // Every other thread (a sanitizer runtime's; dcfs makes none) blocks
@@ -1036,7 +1060,7 @@ TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
       IsOk());
   EXPECT_EQ(g_waits_before_term, 0) << "no wait without a timeout";
   EXPECT_EQ(g_lost_wakeups, 0)
-      << "the session exited before the wait: it would have slept";
+      << "the flag was set before the wait: it would have slept";
   EXPECT_TRUE(script.exited);
   EXPECT_THAT(script.events, ::testing::IsEmpty());
 }
@@ -1045,9 +1069,7 @@ TEST(SessionLoopSignalTest, ATerminationSignalJustBeforeAnIdleWaitEndsIt) {
 // reads no further request: the loop ends with the rest left in the kernel,
 // which the connection's end fails. Fails if the signal waits until the
 // device is idle (the loop would serve every request), or if the loop reads
-// the request the wait reported: libfuse drops a message it reads for an
-// exited session unanswered (3.18.2 lib/fuse_lowlevel.c:
-// _fuse_session_receive_buf).
+// the request the wait reported (left in the script otherwise).
 TEST(SessionLoopSignalTest, ATerminationSignalStartsNoFurtherRequest) {
   Script script;
   constexpr uint64_t kFirst = kInitUnique + kUniqueStep;

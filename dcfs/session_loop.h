@@ -57,6 +57,7 @@
 #include "dcfs/fuse_wire.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
+#include "dcfs/termination_signals.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
@@ -74,21 +75,23 @@ class DeviceReplySink final : public ReplySink {
 
 class SessionLoop final : public Interrupts, public KernelCache {
  public:
-  // `se`, `unique_out`, `sink` and `handler` are not owned and must outlive
-  // this. While a message is served, `unique_out` holds its unique
-  // (Context::request_unique), and the value it held before afterwards (0
-  // outside a request). Replies and notifications go to `sink`; requests
-  // but INIT, DESTROY and INTERRUPT go to `handler`.
+  // `se`, `unique_out`, `sink`, `handler` and `termination` are not owned
+  // and must outlive this. While a message is served, `unique_out` holds its
+  // unique (Context::request_unique), and the value it held before
+  // afterwards (0 outside a request). Replies and notifications go to
+  // `sink`; requests but INIT, DESTROY and INTERRUPT go to `handler`.
+  // `termination` is the flag the daemon's termination-signal handlers set
+  // (dcfs/termination_signals.h), and Run sets it on a signal it reads.
   SessionLoop(struct fuse_session *se, uint64_t &unique_out, ReplySink &sink,
-              RequestHandler &handler);
+              RequestHandler &handler, TerminationFlag &termination);
   ~SessionLoop() override;
   SessionLoop(const SessionLoop &) = delete;
   SessionLoop &operator=(const SessionLoop &) = delete;
   SessionLoop(SessionLoop &&) = delete;
   SessionLoop &operator=(SessionLoop &&) = delete;
 
-  // fuse_session_loop: serves requests until the session exits or the
-  // device is gone (OK), or until a refused FUSE_INIT (EPROTO), a failed
+  // fuse_session_loop: serves requests until a termination signal comes or
+  // the device is gone (OK), or until a refused FUSE_INIT (EPROTO), a failed
   // read of the device (its errno) or a failed end check (its status). The
   // device is made non-blocking first (fcntl's errno), so the loop waits only
   // in poll. SIGHUP, SIGINT and SIGTERM are blocked on this thread while Run
@@ -190,6 +193,9 @@ class SessionLoop final : public Interrupts, public KernelCache {
   uint64_t &unique_out_;
   ReplySink &sink_;
   RequestHandler &handler_;
+  TerminationFlag &termination_;
+  // Whether a drain's read found the device gone (ENODEV).
+  bool device_gone_ = false;
   // What the decoder accepts next: INIT until libfuse has answered one, and
   // again after a DESTROY (libfuse's got_init: lib/fuse_lowlevel.c:
   // fuse_req_opcode_sanity_ok, libfuse 3.18.2).
@@ -211,12 +217,15 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // Both: a poll(2) of /dev/fuse (if `with_device`), the valid extras and
   // signals_ for up to `timeout`, then each readable extra served: whether
   // /dev/fuse is readable now (false after a signal: a termination signal
-  // has exited the session, which Run looks at first).
+  // has ended the session, which Run looks at first).
   absl::StatusOr<bool> PollAndServeExtras(bool with_device,
                                           absl::Duration timeout);
-  // Reads the pending termination signals from signals_ and exits the
-  // session, as libfuse's handler of them does.
+  // Reads the pending termination signals from signals_ and sets the
+  // termination flag, as the handler of them does.
   void TakeTerminationSignals();
+  // Whether the session has ended: a termination signal came, or a drain
+  // found the device gone. Run then serves what it read ahead and stops.
+  bool Ended() const;
   // The calling thread's signal mask before Run blocked the termination
   // signals, which Run restores.
   sigset_t mask_before_run_{};

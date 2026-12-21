@@ -796,7 +796,9 @@ v7.3-rc7; the feature is minor 7.42, Linux 6.14):
    same end and marks it done.
 7. **Signals:** `SIGHUP`, `SIGINT` and `SIGTERM` are blocked and read from
    a `signalfd` that `SessionLoop` polls beside the device (one more
-   extra), and dcfs sets `SIGPIPE` to ignored itself, as libfuse did.
+   extra), and dcfs gives `SIGPIPE` a handler that does nothing, as
+   libfuse did (its `do_nothing`, not `SIG_IGN`: a `SIGPIPE` then ends a
+   wait with `EINTR`; corrected in slice e1, Product's ruling 2026-12-21).
    This closes the window of section 1.11 by construction: a pending
    signal makes the descriptor readable.
 
