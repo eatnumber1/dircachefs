@@ -28,6 +28,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/fuse_wire_cases.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -245,10 +246,13 @@ TEST(FuseWireDecodeTest, AnOpcodeHeaderCutShortIsRefused) {
   ExpectRefused(Message(FUSE_OPEN, Raw(open).substr(0, sizeof(open) - 1)));
 }
 
+// Bytes past a name: a later argument comes as an extension
+// (fuse_in_header's total_extlen, struct fuse_ext_header:
+// include/uapi/linux/fuse.h, Linux v7.3-rc7), never as bytes after the last
+// one.
+// Bytes past an opcode header with nothing after it are a grown header
+// (ALongerHeaderWithNothingAfterItIsReadByItsPrefix).
 TEST(FuseWireDecodeTest, BytesPastTheLastArgumentAreRefused) {
-  ExpectRefused(Message(FUSE_READLINK, "x"));
-  fuse_open_in open = {};
-  ExpectRefused(Message(FUSE_OPEN, Raw(open) + "x"));
   ExpectRefused(Message(FUSE_LOOKUP, Name("a") + "x"));
 }
 
@@ -414,6 +418,37 @@ TEST(FuseWireDecodeTest, SetattrChangesAreTheKernelsBitsButLockownerAndFh) {
   EXPECT_FALSE(request.changes.size);
   EXPECT_FALSE(request.changes.mtime_now);
   EXPECT_FALSE(request.changes.kill_suidgid);
+}
+
+// libfuse 3.18.2's FUSE_SET_ATTR_KILL_SGID, a bit of the valid word no
+// FATTR_* names, which libfuse passes on (lib/fuse_lowlevel.c:_do_setattr).
+constexpr uint32_t kKillSgidBit = uint32_t{1} << 12;
+// chosen: a bit above every FATTR_* (the highest is FATTR_KILL_SUIDGID, bit
+// 11: include/uapi/linux/fuse.h, Linux v7.3-rc7), which libfuse masks off.
+constexpr uint32_t kLaterBit = uint32_t{1} << 20;
+
+// A valid bit AttrChanges does not name makes the request one that changes
+// something dcfs does not make (AttrChanges::unnamed_bits), so it is never
+// a SETATTR that sets nothing, which runs a chown(-1, -1)
+// (dcfs/backing.h:SetsNothing): bit 12, as libfuse passes it on, and every
+// bit above 11, which libfuse would mask off and no kernel sends today. Of
+// the FATTR_* bits, FATTR_FH is the handle and FATTR_LOCKOWNER is dropped,
+// as libfuse drops it: neither is a change.
+TEST(FuseWireDecodeTest, AValidBitNoChangeNamesIsAnUnnamedChange) {
+  for (uint32_t bit : {kKillSgidBit, kLaterBit}) {
+    SCOPED_TRACE(bit);
+    std::string message = Message(FUSE_SETATTR, Raw(SomeSetattr(bit)));
+    EXPECT_TRUE(DecodeAs<SetattrRequest>(message).changes.unnamed_bits);
+  }
+  for (uint32_t bits :
+       {uint32_t{0}, uint32_t{FATTR_FH}, uint32_t{FATTR_LOCKOWNER},
+        uint32_t{FATTR_MODE | FATTR_UID | FATTR_GID | FATTR_SIZE | FATTR_ATIME |
+                 FATTR_MTIME | FATTR_ATIME_NOW | FATTR_MTIME_NOW | FATTR_CTIME |
+                 FATTR_KILL_SUIDGID}}) {
+    SCOPED_TRACE(bits);
+    std::string message = Message(FUSE_SETATTR, Raw(SomeSetattr(bits)));
+    EXPECT_FALSE(DecodeAs<SetattrRequest>(message).changes.unnamed_bits);
+  }
 }
 
 TEST(FuseWireDecodeTest, MknodAndMkdirCarryTheUmask) {
@@ -742,13 +777,63 @@ TEST(FuseWireDecodeTest, EveryFixedRequestIsAcceptedWhole) {
   }
 }
 
-TEST(FuseWireDecodeTest, EveryOpcodeHeaderCutShortOrGrownIsRefused) {
+TEST(FuseWireDecodeTest, EveryOpcodeHeaderCutShortIsRefused) {
   for (const Fixed &request : FixedRequests()) {
     SCOPED_TRACE(request.opcode);
     ExpectRefused(Message(request.opcode,
                           request.args.substr(0, request.args.size() - 1)));
-    ExpectRefused(Message(request.opcode, request.args + "x"));
     ExpectRefused(Message(request.opcode, ""));
+  }
+}
+
+// Whether a payload follows `opcode`'s header: WRITE's data, IOCTL's input,
+// BATCH_FORGET's array (empty in FixedRequests).
+bool APayloadFollows(uint32_t opcode) {
+  return opcode == FUSE_WRITE || opcode == FUSE_IOCTL ||
+         opcode == FUSE_BATCH_FORGET;
+}
+
+// What a later kernel appends to a struct it grows at its end.
+std::string Grown(std::string_view args) {
+  // chosen: one 64-bit field's worth, none of whose bytes is zero.
+  constexpr size_t kGrowth = sizeof(uint64_t);
+  return std::string(args) + std::string(kGrowth, '\x7f');
+}
+
+// The kernel grows a struct at its end and sends it grown to a daemon of
+// any minor where nothing follows it (fuse_read_in at 7.9 has no
+// FUSE_COMPAT_*_IN_SIZE: include/uapi/linux/fuse.h, Linux v7.3-rc7); libfuse
+// 3.18.2 reads the prefix. Where a name or data follows, the kernel sends
+// the size the daemon's minor knows (fs/fuse/dev.c:fuse_adjust_compat,
+// fs/fuse/file.c:fuse_write_args_fill, fs/fuse/xattr.c:fuse_setxattr), and
+// a longer header could not be told from the payload: such a request is
+// taken at its exact size (AGrownHeaderBeforeAPayloadIsRefused).
+TEST(FuseWireDecodeTest, ALongerHeaderWithNothingAfterItIsReadByItsPrefix) {
+  std::vector<Fixed> requests = FixedRequests();
+  for (uint32_t opcode : {uint32_t{FUSE_READLINK}, uint32_t{FUSE_STATFS},
+                          uint32_t{FUSE_DESTROY}}) {
+    requests.emplace_back(opcode, "");
+  }
+  for (const Fixed &request : requests) {
+    if (APayloadFollows(request.opcode)) continue;
+    SCOPED_TRACE(request.opcode);
+    std::string whole = Message(request.opcode, request.args);
+    std::string grown = Message(request.opcode, Grown(request.args));
+    absl::StatusOr<DecodedRequest> want = Decode(whole);
+    ASSERT_THAT(want, IsOk());
+    absl::StatusOr<DecodedRequest> got = Decode(grown);
+    ASSERT_THAT(got, IsOk());
+    EXPECT_EQ(Describe(*got), Describe(*want));
+  }
+}
+
+// A header followed by data or an array is taken at its exact size: a
+// longer one is refused, its bytes being taken for the payload's.
+TEST(FuseWireDecodeTest, AGrownHeaderBeforeAPayloadIsRefused) {
+  for (const Fixed &request : FixedRequests()) {
+    if (!APayloadFollows(request.opcode)) continue;
+    SCOPED_TRACE(request.opcode);
+    ExpectRefused(Message(request.opcode, request.args + "x"));
   }
 }
 

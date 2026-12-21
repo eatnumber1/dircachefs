@@ -153,8 +153,9 @@ GoldenSet FuseWireEncodings();
 // libfuse hands dcfs's ops (fuse_wire_libfuse.h): the op, the node, the
 // caller (with the umask libfuse sets in fuse_req_ctx only for MKNOD,
 // MKDIR, CREATE and TMPFILE), then the op's own fields as libfuse passes
-// them on (SETATTR's valid bits as libfuse masks them, FLUSH without the
-// flush flag libfuse adds, a copy's length after the clamp).
+// them on (SETATTR's valid bits AttrChanges names and whether it has another
+// that libfuse passes on, FLUSH without the flush flag libfuse adds, a
+// copy's length after the clamp).
 std::string Describe(const DecodedRequest &request);
 
 // `message`, an INIT reply, with libfuse's protocol minor (kLibfuseMinor).

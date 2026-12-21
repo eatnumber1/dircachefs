@@ -390,12 +390,13 @@ Described DescribeBody(const RequestBody &body) {
           },
           [](const SetattrRequest &r) -> Described {
             return D("setattr", 0,
-                     absl::StrCat(" valid=", absl::Hex(ValidBits(r.changes)),
-                                  Fh(r.fh), " mode=", r.mode, " uid=", r.uid,
-                                  " gid=", r.gid, " size=", r.size,
-                                  " atime=", r.atime, ".", r.atimensec,
-                                  " mtime=", r.mtime, ".", r.mtimensec,
-                                  " ctime=", r.ctime, ".", r.ctimensec));
+                     absl::StrCat(
+                         " valid=", absl::Hex(ValidBits(r.changes)),
+                         " unnamed=", static_cast<int>(r.changes.unnamed_bits),
+                         Fh(r.fh), " mode=", r.mode, " uid=", r.uid,
+                         " gid=", r.gid, " size=", r.size, " atime=", r.atime,
+                         ".", r.atimensec, " mtime=", r.mtime, ".", r.mtimensec,
+                         " ctime=", r.ctime, ".", r.ctimensec));
           },
           [](const ReadlinkRequest &) -> Described {
             return D("readlink", 0, "");

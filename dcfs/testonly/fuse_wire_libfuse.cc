@@ -358,19 +358,30 @@ void RecordForgetMulti(fuse_req_t req, size_t count,
 void RecordGetattr(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info *fi) {
   Answer(req, "getattr", ino, Fh(fi));
 }
+// The bits of libfuse's `to_set` that dcfs's AttrChanges names one by one;
+// it passes on one more, FUSE_SET_ATTR_KILL_SGID (lib/fuse_lowlevel.c:
+// _do_setattr, libfuse 3.18.2), which Describe shows as unnamed.
+constexpr uint32_t kNamedSetattrBits =
+    FUSE_SET_ATTR_MODE | FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID |
+    FUSE_SET_ATTR_SIZE | FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |
+    FUSE_SET_ATTR_ATIME_NOW | FUSE_SET_ATTR_MTIME_NOW | FUSE_SET_ATTR_CTIME |
+    FUSE_SET_ATTR_KILL_SUID;
+
 void RecordSetattr(fuse_req_t req, fuse_ino_t ino, struct stat *attr,
                    int to_set, struct fuse_file_info *fi) {
+  auto valid = static_cast<uint32_t>(to_set);
   Answer(req, "setattr", ino,
-         absl::StrCat(" valid=", absl::Hex(static_cast<uint32_t>(to_set)),
-                      Fh(fi), " mode=", attr->st_mode, " uid=", attr->st_uid,
-                      " gid=", attr->st_gid,
-                      " size=", static_cast<uint64_t>(attr->st_size),
-                      " atime=", static_cast<uint64_t>(attr->st_atim.tv_sec),
-                      ".", attr->st_atim.tv_nsec,
-                      " mtime=", static_cast<uint64_t>(attr->st_mtim.tv_sec),
-                      ".", attr->st_mtim.tv_nsec,
-                      " ctime=", static_cast<uint64_t>(attr->st_ctim.tv_sec),
-                      ".", attr->st_ctim.tv_nsec));
+         absl::StrCat(
+             " valid=", absl::Hex(valid & kNamedSetattrBits),
+             " unnamed=", static_cast<int>((valid & ~kNamedSetattrBits) != 0),
+             Fh(fi), " mode=", attr->st_mode, " uid=", attr->st_uid, " gid=",
+             attr->st_gid, " size=", static_cast<uint64_t>(attr->st_size),
+             " atime=", static_cast<uint64_t>(attr->st_atim.tv_sec), ".",
+             attr->st_atim.tv_nsec,
+             " mtime=", static_cast<uint64_t>(attr->st_mtim.tv_sec), ".",
+             attr->st_mtim.tv_nsec,
+             " ctime=", static_cast<uint64_t>(attr->st_ctim.tv_sec), ".",
+             attr->st_ctim.tv_nsec));
 }
 void RecordReadlink(fuse_req_t req, fuse_ino_t ino) {
   Answer(req, "readlink", ino, "");
@@ -684,6 +695,14 @@ std::string Name(std::string_view name) {
   return absl::StrCat(name, std::string_view("\0", 1));
 }
 
+// `header` with bytes after it that no struct of protocol 7.46 has: what a
+// later kernel appends when it grows a struct at its end.
+std::string Longer(std::string_view header) {
+  // chosen: one 64-bit field's worth, none of whose bytes is zero.
+  constexpr size_t kGrowth = sizeof(uint64_t);
+  return absl::StrCat(header, std::string(kGrowth, '\x7f'));
+}
+
 fuse_setattr_in Setattr(uint32_t valid) {
   fuse_setattr_in in = {};
   in.valid = valid;
@@ -823,6 +842,49 @@ std::vector<std::pair<std::string, std::string>> DecodeMessages() {
       {"copy_file_range_64",
        Message(FUSE_COPY_FILE_RANGE_64, kNode, Raw(copy))},
       {"tmpfile", Message(FUSE_TMPFILE, kNode, Raw(create) + Name("/"))},
+      // A valid bit no FATTR_* names that libfuse passes on (its own
+      // FUSE_SET_ATTR_KILL_SGID; lib/fuse_lowlevel.c:_do_setattr).
+      {"setattr_kill_sgid",
+       Message(FUSE_SETATTR, kNode,
+               Raw(Setattr(FATTR_MODE | FUSE_SET_ATTR_KILL_SGID)))},
+      // A request whose arguments end with its opcode header (or that has
+      // none), with a longer header than the protocol's, as a later kernel
+      // grows one at its end; libfuse reads its prefix. One per struct.
+      {"forget_longer",
+       Message(FUSE_FORGET, kNode,
+               Longer(Raw(fuse_forget_in{.nlookup = kNlookup})))},
+      {"getattr_longer",
+       Message(FUSE_GETATTR, kNode,
+               Longer(Raw(fuse_getattr_in{.getattr_flags = FUSE_GETATTR_FH,
+                                          .fh = kFh})))},
+      {"setattr_longer",
+       Message(FUSE_SETATTR, kNode, Longer(Raw(Setattr(FATTR_SIZE))))},
+      {"readlink_longer", Message(FUSE_READLINK, kNode, Longer(""))},
+      {"open_longer", Message(FUSE_OPEN, kNode,
+                              Longer(Raw(fuse_open_in{.flags = kOpenFlags})))},
+      {"read_longer", Message(FUSE_READ, kNode, Longer(Raw(read)))},
+      {"release_longer", Message(FUSE_RELEASE, kNode, Longer(Raw(release)))},
+      {"fsync_longer", Message(FUSE_FSYNC, kNode, Longer(Raw(fsync)))},
+      {"flush_longer", Message(FUSE_FLUSH, kNode,
+                               Longer(Raw(fuse_flush_in{
+                                   .fh = kFh, .lock_owner = kLockOwner})))},
+      {"access_longer", Message(FUSE_ACCESS, kNode,
+                                Longer(Raw(fuse_access_in{.mask = kFlags})))},
+      {"listxattr_longer",
+       Message(FUSE_LISTXATTR, kNode,
+               Longer(Raw(fuse_getxattr_in{.size = kSize})))},
+      {"fallocate_longer",
+       Message(FUSE_FALLOCATE, kNode,
+               Longer(Raw(fuse_fallocate_in{.fh = kFh,
+                                            .offset = kOffset,
+                                            .length = kSize,
+                                            .mode = kFlags})))},
+      {"lseek_longer",
+       Message(FUSE_LSEEK, kNode,
+               Longer(Raw(fuse_lseek_in{
+                   .fh = kFh, .offset = kOffset, .whence = kFlags})))},
+      {"copy_file_range_longer",
+       Message(FUSE_COPY_FILE_RANGE_64, kNode, Longer(Raw(copy)))},
       // Last: libfuse serves nothing after DESTROY.
       {"destroy", Message(FUSE_DESTROY, 0, "")},
   };

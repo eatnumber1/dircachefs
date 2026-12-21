@@ -922,6 +922,7 @@ cc_test(
       ":fuse_wire",
       ":status",
       ":linux_uapi_fuse",
+      "//dcfs/testonly:fuse_wire_cases",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
