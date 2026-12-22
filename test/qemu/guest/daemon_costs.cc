@@ -84,6 +84,12 @@ absl::Status WaitForReleases(const DaemonCounters &daemon) {
                      none, "--", absl::StrCat(daemon.pid)});
 }
 
+absl::Status WaitForForgets(const DaemonCounters &daemon) {
+  return RunCommand({std::string(kTestutil), "waitcount", daemon.counters,
+                     "lookup_nodes-0==root_lookups-0", "--",
+                     absl::StrCat(daemon.pid)});
+}
+
 absl::Status CountInto(const std::string &counters) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the tests that start daemons are
   // single-threaded

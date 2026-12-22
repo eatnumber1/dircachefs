@@ -71,6 +71,40 @@ TEST(DaemonCostsTest, WaitForReleasesFailsWhenTheDaemonEnds) {
   EXPECT_THAT(mount->Crash(), IsOk());
 }
 
+// A file the caller holds open keeps the kernel's lookup of it, so its FORGET
+// never comes: the wait ends with an error when the daemon ends first, as
+// WaitForReleases does.
+TEST(DaemonCostsTest, WaitForForgetsFailsWhenTheDaemonEnds) {
+  std::string src = absl::StrCat(TestTmp(), "/forget-src");
+  std::string cached = "/mnt/forget-cached";
+  std::string cache_dir = "/tmp/forget-cache";
+  std::string counters = "/tmp/forget-counters";
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(Mkdir(cached), IsOk());
+  ASSERT_THAT(Mkdir(cache_dir), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "data"), IsOk());
+  ASSERT_THAT(CountInto(counters), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> mount,
+      DcfsMount::Start({.source = src,
+                        .mountpoint = cached,
+                        .cache_db = absl::StrCat(cache_dir, "/db")}));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       syscalls::open(absl::StrCat(cached, "/f"), O_RDONLY));
+  ASSERT_THAT(RunCommand({std::string(kTestutil), "waitcount", counters,
+                          "ok.OPEN>=1", "--", absl::StrCat(pid)}),
+              IsOk());
+  ASSERT_THAT(mount->Kill(), IsOk());
+
+  EXPECT_THAT(
+      WaitForForgets({.counters = counters, .mount = cached, .pid = pid}),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr(absl::StrCat("-- ", pid)),
+                     HasSubstr("exited with status 1"))));
+  EXPECT_THAT(mount->Crash(), IsOk());
+}
+
 // A window that holds only the kernel's FORGETs holds no request anyone made;
 // what else it holds, requests and backing calls, stays.
 TEST(DaemonCostsTest, WithoutForgetsLeavesEveryOtherCost) {

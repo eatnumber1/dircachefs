@@ -8667,9 +8667,12 @@ qemu_cc_test(
         name = "rename_diff_test" + ("" if fstype == "ext4" else "_" + fstype),
         size = "small",
         srcs = ["guest/rename_diff_test.cc"],
+        # testutil: waitcount waits on the daemon's counters file.
+        data = ["//tools:testutil"],
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
         deps = [
+            ":daemon_costs",
             ":guest",
             "//dcfs:backing_syscalls",
             "//dcfs:status",

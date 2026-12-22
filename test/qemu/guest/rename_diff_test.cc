@@ -15,11 +15,13 @@
 // name named".
 
 #include <fcntl.h>
+#include <linux/magic.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
+#include <sys/statfs.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -52,6 +54,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -626,6 +629,60 @@ TEST(RenameDiffCounterTest, SeesAReadOfTheBackingDevice) {
       << "the cost cgroup's counter did not see a read of the disk";
 }
 
+pid_t &DaemonPid() {
+  static pid_t pid = 0;
+  return pid;
+}
+
+// The daemon of the environment: its counters file (a path no other test of
+// this guest uses), its mount and its pid.
+DaemonCounters Daemon() {
+  return {.counters = "/tmp/rename-diff-counters",
+          .mount = std::string(kMnt),
+          .pid = DaemonPid()};
+}
+
+// The reads of the backing device that the cost cgroup is charged between the
+// close of the file `name` of the served tree and the daemon's last FORGET
+// that follows the drop of the caches (WaitForForgets). The file is open across
+// the rename, so that the kernel cannot send its FORGET before the close: the
+// rename replaces it (`replace`) or moves another file to a free name.
+absl::StatusOr<uint64_t> ReadsAtTheLastForget(std::string_view name,
+                                              bool replace) {
+  std::string dir = Path(kMnt, name);
+  RETURN_IF_ERROR(Mkdir(dir));
+  RETURN_IF_ERROR(WriteFile(Path(dir, "a"), "a"));
+  RETURN_IF_ERROR(WriteFile(Path(dir, "longer"), "longer"));
+  ASSIGN_OR_RETURN(FileDescriptor held,
+                   syscalls::open(Path(dir, "longer"), O_RDONLY));
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::Cwd(), Path(dir, "a"), DirFd::Cwd(),
+                                   Path(dir, replace ? "longer" : "b"), 0));
+  RETURN_IF_ERROR(DropCachesQuiesced(Src()));
+  ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests(kDevice));
+  RETURN_IF_ERROR(held.Close());
+  RETURN_IF_ERROR(DropCaches(Src()));
+  RETURN_IF_ERROR(WaitForForgets(Daemon()));
+  ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests(kDevice));
+  return after - before;
+}
+
+// Why CheckCase waits for the daemon's FORGETs before it samples the device:
+// the last FORGET of a replaced file makes the daemon close the descriptor it
+// kept for it (DirCacheFS::Forget), the backing filesystem frees the file
+// then, and on ext4 that reads its bitmaps, group descriptor and inode table
+// (measured: 17 requests with the caches dropped). A file the rename only
+// moved costs nothing at its FORGET. xfs frees in a worker outside the cost
+// cgroup and btrfs reads one request (measured), so only ext4 is pinned.
+TEST(RenameDiffForgetTest, ReplacedFileIsFreedAtItsLastForget) {
+  ASSERT_OK_AND_ASSIGN(uint64_t replaced, ReadsAtTheLastForget("held_r", true));
+  ASSERT_OK_AND_ASSIGN(uint64_t moved, ReadsAtTheLastForget("held_m", false));
+  EXPECT_EQ(moved, 0u) << "a moved file's FORGET read the device";
+  ASSERT_OK_AND_ASSIGN(struct statfs backing, syscalls::statfs(Src()));
+  if (backing.f_type == EXT4_SUPER_MAGIC) {
+    EXPECT_GE(replaced, 1u) << "ext4 freed a replaced file without a read";
+  }
+}
+
 class RenameDiffEnvironment : public ::testing::Environment {
  public:
   void SetUp() override { ASSERT_THAT(Prepare(), IsOk()); }
@@ -641,9 +698,12 @@ class RenameDiffEnvironment : public ::testing::Environment {
     RETURN_IF_ERROR(Mkdir(Twin()));
     RETURN_IF_ERROR(Mkdir(ReadOnlyMount("native")));
     RETURN_IF_ERROR(Mkdir(ReadOnlyMount("dcfs")));
+    RETURN_IF_ERROR(CountInto(Daemon().counters));
     ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
                                                .mountpoint = std::string(kMnt),
                                                .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
+    DaemonPid() = pid;
     return absl::OkStatus();
   }
 

@@ -565,8 +565,10 @@ absl::Status DropKernelCaches() {
 // operates on the backing directory without a daemon reference; lib.sh's
 // quiesce_daemon relies on a sleep-polling loop (sleep 0.1) watching
 // /proc/$PID/status context switches; under docs/rules/style/no-timers.md,
-// timers and sleep polling loops are banned in C++ helpers where the kernel
-// FUSE interface cannot signal completion of asynchronous FORGET requests.
+// timers and sleep polling loops are banned in C++ helpers. The daemon's
+// handling of the FORGETs the drop makes the kernel send is awaited by
+// WaitForForgets (daemon_costs.h), which a test that samples the backing
+// device after the drop calls next.
 absl::Status DropCachesQuiesced(std::string_view backing_dir) {
   RETURN_IF_ERROR(DropCaches(backing_dir));
   ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,

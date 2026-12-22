@@ -43,6 +43,19 @@ struct DaemonCounters {
 // open on the mount. An error, at once, if the daemon ends before then.
 absl::Status WaitForReleases(const DaemonCounters &daemon);
 
+// Waits until the daemon holds a kernel lookup of no inode but the mount's
+// root (testutil waitcount, lookup_nodes less root_lookups equal to 0). The
+// last FORGET of an object that was removed closes the descriptor the daemon
+// kept for it (DirCacheFS::Forget), which lets the backing filesystem free
+// the object and read its metadata: reads that fall in whatever window is
+// open when the FORGET is handled. After DropCachesQuiesced the kernel sends
+// the FORGETs of everything it holds, and this is the wait for the daemon to
+// have handled them all; the counters are written after a request ends, so
+// the closes are done. The caller holds nothing open on the mount and has no
+// subvolume or other mount below it that pins an inode. An error, at once,
+// if the daemon ends first.
+absl::Status WaitForForgets(const DaemonCounters &daemon);
+
 // What the daemon did, by counter: "request.<OP>" (but the barrier's
 // STATFS) and kBackingCalls, its calls on the backing filesystem.
 using Costs = std::map<std::string, uint64_t, std::less<>>;
@@ -56,9 +69,9 @@ absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
 
 // `costs` without the FORGETs and BATCH_FORGETs ("request.FORGET",
 // "request.BATCH_FORGET"): the kernel letting go of nodeids, which the FUSE
-// interface cannot order against a barrier (guest.cc, DropCachesQuiesced), so
-// one may fall in any window. The one rule for judging whether a window's
-// costs include a request someone made.
+// interface cannot order against a barrier, so one may fall in any window
+// unless the window follows a WaitForForgets. The one rule for judging whether
+// a window's costs include a request someone made.
 Costs WithoutForgets(Costs costs);
 
 }  // namespace dcfs
