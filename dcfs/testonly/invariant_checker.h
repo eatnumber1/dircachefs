@@ -315,10 +315,6 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status CheckRemoved(const Bookkeeping &fs, InodeId id);
   // open-count, over every open file and shared backing file.
   absl::Status CheckOpenCount(const Bookkeeping &fs);
-  // The first violation of open-count in inode order, for a state that
-  // CheckOpenCount's pass found to break it (`opening`: the opens in
-  // flight).
-  absl::Status CheckOpenCountInOrder(const Bookkeeping &fs, int opening);
 
   // Whether `id` is open for writing (Context::open_for_write), as the
   // checks see it: not if the open is older than the run (see

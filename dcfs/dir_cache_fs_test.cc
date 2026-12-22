@@ -15475,9 +15475,15 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotWalkTheWrittenEntries) {
 
 // A fake bookkeeping with `files` more files, each open once read-only and
 // counted by its shared backing file (the counts agree).
-static void AddFakeOpenFiles(FakeBookkeeping &book, size_t files) {
-  constexpr InodeId kFake = 2'000'000;
-  for (InodeId id = kFake; id < kFake + files; ++id) {
+constexpr InodeId kFakeFirstId = 2'000'000;
+constexpr size_t kOthersOpen = 200;
+constexpr InodeId kBrokenId = kFakeFirstId + 100;
+constexpr InodeId kUnsharedId = kFakeFirstId + 150;
+constexpr size_t kManyOpen = 3 * InvariantChecker::kRecountLimit;
+
+void AddFakeOpenFiles(FakeBookkeeping &book, size_t files) {
+  for (InodeId id = kFakeFirstId;
+       id < kFakeFirstId + static_cast<InodeId>(files); ++id) {
     book.shared[id] = Bookkeeping::SharedFile{.refs = 1, .writable_refs = 0};
     book.open_files.emplace_back(id, false);
   }
@@ -15489,23 +15495,22 @@ static void AddFakeOpenFiles(FakeBookkeeping &book, size_t files) {
 TEST_F(DirCacheFSTest, OpenCountFindsABrokenCountOfAnUntouchedFile) {
   Start();
   FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
-  AddFakeOpenFiles(book, 200);
+  AddFakeOpenFiles(book, kOthersOpen);
   ASSERT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
-  constexpr InodeId kBroken = 2'000'100;
-  book.shared.at(kBroken).refs = 0;
+  book.shared.at(kBrokenId).refs = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        ::testing::StartsWith(absl::StrCat(
-                           "open-count: inode ", kBroken,
+                           "open-count: inode ", kBrokenId,
                            "'s shared backing file has refs 0 and "
                            "writable_refs 0 but the kernel holds 1 open "
                            "files, 0 writable, 0 more opening"))));
-  book.shared.at(kBroken).refs = 1;
-  book.shared.erase(2'000'150);
+  book.shared.at(kBrokenId).refs = 1;
+  book.shared.erase(kUnsharedId);
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        ::testing::StartsWith(absl::StrCat(
-                           "open-count: inode ", 2'000'150,
+                           "open-count: inode ", kUnsharedId,
                            " has 1 open files but no shared backing "
                            "file"))));
 }
@@ -15516,8 +15521,7 @@ TEST_F(DirCacheFSTest, OpenCountFindsABrokenCountOfAnUntouchedFile) {
 TEST_F(DirCacheFSTest, OpenCountVisitsEachOpenFileOnce) {
   Start();
   FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
-  constexpr size_t kOpen = 3 * InvariantChecker::kRecountLimit;
-  AddFakeOpenFiles(book, kOpen);
+  AddFakeOpenFiles(book, kManyOpen);
   book.open_file_visits = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
   std::cout << "OPEN-FILE-VISITS open=" << book.open_files.size()

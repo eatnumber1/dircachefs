@@ -1375,8 +1375,9 @@ namespace {
 
 // Whether open-count holds, in one pass over the open files and one over
 // the shared backing files, with no sort: exactly the states
-// CheckOpenCountInOrder rejects, without saying which (it names the first
-// in inode order, which costs sorts that a state that holds never needs).
+// FirstOpenCountViolation rejects, without saying which (it names the
+// first in inode order, which costs sorts that a state that holds never
+// needs).
 bool OpenCountHolds(const Bookkeeping &fs, int opening) {
   absl::flat_hash_map<InodeId, OpenFiles> opens;
   fs.ForEachOpenFile([&](Ino ino, bool writable) {
@@ -1384,47 +1385,24 @@ bool OpenCountHolds(const Bookkeeping &fs, int opening) {
     ++counted.all;
     if (writable) ++counted.writable;
   });
-  size_t with_shared_file = 0;  // inodes of `opens` that have one
-  bool holds = true;
+  // Each shared backing file takes its inode's open files out of `opens`;
+  // what is left has no shared backing file.
+  std::vector<InodeId> faulty;
   fs.ForEachSharedFile([&](Ino ino, const Bookkeeping::SharedFile &shared) {
-    auto it = opens.find(static_cast<InodeId>(ino));
-    if (it != opens.end()) ++with_shared_file;
-    if (!CheckCounted(static_cast<InodeId>(ino),
-                      it == opens.end() ? OpenFiles{} : it->second, shared,
-                      opening)
-             .ok()) {
-      holds = false;
+    InodeId id = static_cast<InodeId>(ino);
+    OpenFiles counted;
+    if (auto it = opens.find(id); it != opens.end()) {
+      counted = it->second;
+      opens.erase(it);
     }
+    if (!CheckCounted(id, counted, shared, opening).ok()) faulty.push_back(id);
   });
-  return holds && with_shared_file == opens.size();
+  return faulty.empty() && opens.empty();
 }
 
-}  // namespace
-
-absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
-  // Every request's end, not only the interest's inodes: a request may
-  // count an open in another inode's entry (a CREATE that joins, row
-  // F3013), so every open file is looked at, in one pass (a sort of them,
-  // twice, for each request made the release of 1000 files take 411 s).
-  //
-  // An OPEN, CREATE or TMPFILE counts its reference before its waits (its
-  // BeginWriting, its hold) and adds its open file only at its reply, so a
-  // request that ends inside one (the harness runs requests inside others'
-  // syscalls) may see an entry count one open more than the open files:
-  // at most one more per such request in flight around the one ending (the
-  // innermost frame; none at a full check with no request in flight).
-  int opening = 0;
-  for (size_t i = 0; i + 1 < frames_.size(); ++i) {
-    if (OpensAFile(frames_[i].op)) ++opening;
-  }
-  if (OpenCountHolds(fs, opening)) return absl::OkStatus();
-  return CheckOpenCountInOrder(fs, opening);
-}
-
-absl::Status InvariantChecker::CheckOpenCountInOrder(const Bookkeeping &fs,
-                                                     int opening) {
-  // The violation to report, found in inode order so that its message does
-  // not depend on the hash maps' order.
+// The first violation of open-count in inode order, so that its message
+// does not depend on the hash maps' order.
+absl::Status FirstOpenCountViolation(const Bookkeeping &fs, int opening) {
   absl::flat_hash_map<InodeId, OpenFiles> opens = OpenFilesOf(fs);
   for (InodeId id : SortedKeys(opens)) {
     std::optional<Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
@@ -1441,6 +1419,27 @@ absl::Status InvariantChecker::CheckOpenCountInOrder(const Bookkeeping &fs,
     }
   }
   return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
+  // Every request's end, not only the interest's inodes: a request may
+  // count an open in another inode's entry (a CREATE that joins, row
+  // F3013), so every open file is looked at, in one pass.
+  //
+  // An OPEN, CREATE or TMPFILE counts its reference before its waits (its
+  // BeginWriting, its hold) and adds its open file only at its reply, so a
+  // request that ends inside one (the harness runs requests inside others'
+  // syscalls) may see an entry count one open more than the open files:
+  // at most one more per such request in flight around the one ending (the
+  // innermost frame; none at a full check with no request in flight).
+  int opening = 0;
+  for (size_t i = 0; i + 1 < frames_.size(); ++i) {
+    if (OpensAFile(frames_[i].op)) ++opening;
+  }
+  if (OpenCountHolds(fs, opening)) return absl::OkStatus();
+  return FirstOpenCountViolation(fs, opening);
 }
 
 absl::Status InvariantChecker::CheckRemoved(const Bookkeeping &fs, InodeId id) {
