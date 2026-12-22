@@ -594,12 +594,14 @@ absl::Status mount(const char *source, std::string_view target,
                    const char *fstype, unsigned long flags, const void *data);
 absl::Status umount2(std::string_view target, int flags);
 
-// quotactl(2): `cmd` is QCMD(subcmd, type), `special` the path of a block
-// special file (none: the commands that need no superblock). The special
-// file names a superblock by its device number (fs/quota/quota.c:
-// quotactl_block, lookup_bdev, user_get_super), which for an anonymous
-// device (FUSE's) needs no device behind it; the call returns ENODEV when no
-// superblock has the number, once any teardown of one has finished.
+// quotactl(2): `cmd` is QCMD(subcmd, type), `special` a block special file
+// (none: commands that need no superblock), which names a superblock by its
+// device number, anonymous (FUSE's) included (fs/quota/quota.c:quotactl_block,
+// fs/super.c:user_get_super). It waits for a teardown of that superblock in
+// progress (s_umount), then ENODEV. ENODEV is NOT "no superblock has the
+// number" on Linux 6.12 and 6.18: a stale dying one listed ahead of a live
+// one with the number answers ENODEV for it. Read ENODEV as gone only after
+// ENOSYS (alive, no quota operations) from the same file once it existed.
 absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
                       void *addr);
 

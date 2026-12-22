@@ -7,7 +7,10 @@
 // fuse_sb_destroy, fuse_conn_destroy, fuse_ctl_remove_conn), not at abort.
 // Kernel citations are path:symbol, read at Linux v6.12, v6.18 and
 // v7.3-rc7; the test runs on 6.12, 6.18 and the latest kernel.
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fuse.h>
 #include <linux/mount.h>
 #include <linux/quota.h>
 #include <linux/stat.h>
@@ -24,12 +27,15 @@
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -61,6 +67,7 @@
 #include "test/qemu/guest/deadlock.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/mem_sampler.h"
+#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
@@ -153,6 +160,12 @@ absl::StatusOr<std::vector<std::string>> Names(const FileDescriptor &mount) {
 // superblock's s_dev).
 absl::StatusOr<std::string> ConnectionOf(std::string_view mnt) {
   ASSIGN_OR_RETURN(struct stat root, BackingFstatat(DirFd::Cwd(), mnt));
+  // An anonymous device: major 0 (fs/super.c:get_anon_bdev). The probe's
+  // special file has the number st_dev gives, which is what the daemon reads.
+  if (major(root.st_dev) != 0) {
+    return absl::InternalError(
+        absl::StrCat("st_dev major ", major(root.st_dev)));
+  }
   return absl::StrCat(minor(root.st_dev));
 }
 
@@ -277,6 +290,10 @@ class BareMount {
     ASSIGN_OR_RETURN(
         struct statx root,
         BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+    if (root.stx_dev_major != 0) {
+      return absl::InternalError(
+          absl::StrCat("st_dev major ", root.stx_dev_major));
+    }
     ASSIGN_OR_RETURN(SuperProbe probe, SuperProbe::Make(root.stx_dev_minor));
     return std::unique_ptr<BareMount>(
         new BareMount(std::move(device), std::move(mnt), std::move(probe),
@@ -286,6 +303,7 @@ class BareMount {
   const std::string &mnt() const { return mnt_; }
   const std::string &conn() const { return conn_; }
   const SuperProbe &probe() const { return probe_; }
+  const FileDescriptor &device() const { return device_; }
 
   // A thread still serving at the end (a failed test) is ended by a lazy
   // unmount, which kills the superblock if nothing holds it.
@@ -960,8 +978,9 @@ enum Counter : size_t {
 // and 16, counted from 0).
 constexpr std::array<size_t, 5> kStatColumns = {0, 2, 4, 6, 15};
 
-absl::StatusOr<std::vector<uint64_t>> DiskCounters() {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/sys/block/vdb/stat"));
+absl::StatusOr<std::vector<uint64_t>> DiskCounters(std::string_view disk) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(absl::StrCat(
+                                         "/sys/block/", disk, "/stat")));
   std::vector<std::string_view> fields =
       absl::StrSplit(text, absl::ByAnyChar(" \n"), absl::SkipEmpty());
   if (fields.size() <= kStatColumns[kFlushIos]) {
@@ -976,6 +995,19 @@ absl::StatusOr<std::vector<uint64_t>> DiskCounters() {
     counters.push_back(value);
   }
   return counters;
+}
+
+// The counters of every block device of the guest, one after the other in
+// the order of their names: no device moves while the probe runs.
+absl::StatusOr<std::vector<uint64_t>> AllDiskCounters() {
+  ASSIGN_OR_RETURN(std::vector<std::string> disks, ListDirectory("/sys/block"));
+  absl::c_sort(disks);
+  std::vector<uint64_t> all;
+  for (const std::string &disk : disks) {
+    ASSIGN_OR_RETURN(std::vector<uint64_t> counters, DiskCounters(disk));
+    all.insert(all.end(), counters.begin(), counters.end());
+  }
+  return all;
 }
 
 // The probe asks of a superblock without touching a disk: with the guest
@@ -994,28 +1026,30 @@ TEST(FusectlFactsTest, TheProbeDoesNoIoOnTheDisk) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
       BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+  // The guest's disk (disks of the target) is among the devices compared.
+  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), "/sys/block/vdb"), IsOk());
   ASSERT_THAT(BackingSyncfs(disk), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> before, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> before, AllDiskCounters());
   for (int i = 0; i < kProbes; ++i) {
     ASSERT_EQ(bare->probe().Ask(), "ENOSYS");
   }
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> alive, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> alive, AllDiskCounters());
   EXPECT_EQ(alive, before) << "probes of a live superblock";
   ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> unmounted, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> unmounted, AllDiskCounters());
   for (int i = 0; i < kProbes; ++i) {
     ASSERT_EQ(bare->probe().Ask(), "ENODEV");
   }
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dead, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dead, AllDiskCounters());
   EXPECT_EQ(dead, unmounted) << "probes of a gone superblock";
   EXPECT_EQ(unmounted, before) << "the unmount";
 
   ASSERT_THAT(WriteStringToFile(Path(TestTmp(), "dirty"), "data\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dirty, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dirty, DiskCounters("vdb"));
   ASSERT_THAT(
       syscalls::quotactl(QCMD(Q_SYNC, USRQUOTA), std::nullopt, 0, nullptr),
       IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> synced, DiskCounters());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> synced, DiskCounters("vdb"));
   LOG(INFO) << "STOPPROOF quota sync of a dirty disk: write ios "
             << dirty[kWriteIos] << " -> " << synced[kWriteIos]
             << ", write sectors " << dirty[kWriteSectors] << " -> "
@@ -1023,6 +1057,187 @@ TEST(FusectlFactsTest, TheProbeDoesNoIoOnTheDisk) {
             << " -> " << synced[kFlushIos];
   EXPECT_GT(synced[kWriteIos], dirty[kWriteIos])
       << "the quota sync writes the dirty disk";
+}
+
+// `umount -f` of an idle mount aborts the connection before it unmounts
+// (fs/namespace.c:do_umount calls umount_begin, fs/fuse/inode.c:
+// fuse_umount_begin), so the serving thread's read fails ENODEV while the
+// superblock is still alive: its probe may say ENOSYS (a miss: the proof is
+// not made, which is the safe direction) or, if kill_sb has begun, wait and
+// say ENODEV with the directory gone. It never says ENODEV with the directory
+// present. systemd-shutdown's last pass unmounts so (umount2 with MNT_FORCE).
+TEST(FusectlFactsTest, AForcedUnmountOfAnIdleMountIsAMissOrProven) {
+  constexpr int kRounds = 50;  // chosen: both outcomes may show; a count
+  std::string mnt = Path(TestTmp(), "idle_force_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
+  int missed = 0;
+  int proven = 0;
+  for (int round = 0; round < kRounds; ++round) {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
+    bare->Serve(fusectl);
+    ASSERT_THAT(BackingUmount2(mnt, MNT_FORCE), IsOk());
+    const StopSight &sight = bare->Join();
+    EXPECT_EQ(sight.read_result, "ENODEV") << "round " << round;
+    if (sight.barrier == "ENOSYS") {
+      ++missed;
+    } else {
+      EXPECT_EQ(sight.barrier, "ENODEV") << "round " << round;
+      EXPECT_EQ(sight.lookup_after, "ENOENT") << "round " << round;
+      ++proven;
+    }
+    EXPECT_EQ(Lives(fusectl, bare->conn()), "ENOENT") << "round " << round;
+    EXPECT_EQ(bare->probe().Ask(), "ENODEV") << "round " << round;
+  }
+  LOG(INFO) << "STOPPROOF forced unmount of an idle mount: rounds=" << kRounds
+            << " missed=" << missed << " proven=" << proven;
+  RecordProperty("forced_missed", missed);
+  RecordProperty("forced_proven", proven);
+}
+
+// A file of the mount `other` open and one page of it mapped.
+struct MappedPage {
+  FileDescriptor file;
+  void *page;
+};
+
+absl::StatusOr<MappedPage> MapFirstPage(RawFuse &other) {
+  absl::StatusOr<MappedPage> mapped = absl::UnknownError("not mapped");
+  absl::Status served = other.Serve([&other, &mapped]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor opened,
+                     syscalls::open(other.In("f"), O_RDONLY));
+    ASSIGN_OR_RETURN(void *page, syscalls::mmap(nullptr, kPage, PROT_READ,
+                                                MAP_PRIVATE, opened, 0));
+    mapped.emplace(MappedPage{.file = std::move(opened), .page = page});
+    return absl::OkStatus();
+  });
+  RETURN_IF_ERROR(served);
+  return mapped;
+}
+
+absl::Status UnmapFirstPage(RawFuse &other, MappedPage mapped) {
+  return other.Serve([&mapped]() -> absl::Status {
+    RETURN_IF_ERROR(syscalls::munmap(mapped.page, kPage));
+    return mapped.file.Close();
+  });
+}
+
+// The server of the second mount: answers every request but the first READ,
+// which it holds (read_held) until `release`, then answers it and ends.
+void ServeHoldingTheFirstRead(RawFuse &server, absl::Notification &read_held,
+                              absl::Notification &release) {
+  for (;;) {
+    std::optional<std::string> message = server.Next();
+    if (!message.has_value()) return;
+    fuse_in_header header = {};
+    std::memcpy(&header, message->data(), sizeof(header));
+    bool is_read = header.opcode == FUSE_READ;
+    if (is_read) {
+      read_held.Notify();
+      release.WaitForNotification();
+    }
+    server.Take(*std::move(message));
+    if (is_read) return;
+  }
+}
+
+// A's serving thread: reads FUSE_INIT (its id goes to `init`), then reads
+// until the connection is aborted, and then looks at the connection, asks
+// the probe and looks again, telling `probe_starting` before the probe.
+void ServeUntilTheAbort(BareMount &bare, const FileDescriptor &fusectl,
+                        std::promise<uint64_t> &init,
+                        absl::Notification &probe_starting,
+                        std::atomic<bool> &probe_returned, StopSight &sight) {
+  constexpr size_t kRequestBuffer = size_t{1} << 20;  // chosen: libfuse's
+  std::vector<char> buffer(kRequestBuffer);
+  bool first = true;
+  for (;;) {
+    absl::StatusOr<size_t> n =
+        BackingRead(bare.device(), buffer.data(), buffer.size());
+    if (!n.ok()) {
+      sight.read_result = Result(n.status());
+      break;
+    }
+    if (first) {
+      fuse_in_header header = {};
+      std::memcpy(&header, buffer.data(), sizeof(header));
+      init.set_value(header.unique);
+    }
+    first = false;
+  }
+  sight.lookup_at_once = Lives(fusectl, bare.conn());
+  probe_starting.Notify();
+  sight.barrier = bare.probe().Ask();
+  probe_returned.store(true);
+  sight.lookup_after = Lives(fusectl, bare.conn());
+}
+
+// The reply to FUSE_INIT `unique`: the header from the stack and a body of
+// kInitBody bytes from `page`, a page of a file whose READ is held, so that
+// the write blocks in the page fault with the request locked.
+std::string AnswerInitFrom(const FileDescriptor &device, uint64_t unique,
+                           void *page) {
+  constexpr size_t kInitBody = 8;  // chosen: fuse_init_out may be short
+  fuse_out_header header = {
+      .len = sizeof(fuse_out_header) + kInitBody, .error = 0, .unique = unique};
+  std::array<struct iovec, 2> parts = {
+      {{.iov_base = &header, .iov_len = sizeof(header)},
+       {.iov_base = page, .iov_len = kInitBody}}};
+  return Result(
+      BackingWritev(device, parts.data(), static_cast<int>(parts.size()))
+          .status());
+}
+
+// Holds kill_sb between the abort and the removal of the directory, by events.
+// A's FUSE_INIT is answered from a page of a file on a second FUSE mount B,
+// whose READ the test holds: the write blocks in the page fault with the
+// request FR_LOCKED, and A's plain umount aborts (the serving read fails
+// ENODEV) then waits in fuse_wait_aborted (fs/fuse/dev.c:fuse_abort_conn
+// skips FR_LOCKED requests; INIT counts in fc->num_waiting). Then the
+// directory is still there (asserted), the probe cannot return, and after the
+// release it says ENODEV with the directory gone.
+TEST(FusectlFactsTest, TheProbeWaitsForAKillSbHeldInTheWaitForAbortedRequests) {
+  std::string mnt = Path(TestTmp(), "held_kill_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> other,
+                       RawFuse::Mount("held_kill_other", {}));
+  ASSERT_OK_AND_ASSIGN(MappedPage mapped, MapFirstPage(*other));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
+  absl::Notification read_held;
+  absl::Notification probe_starting;
+  absl::Notification release;
+  std::atomic<bool> probe_returned = false;
+  std::promise<uint64_t> init_unique;
+  std::future<uint64_t> init_read = init_unique.get_future();
+  StopSight sight;
+
+  std::thread other_server(ServeHoldingTheFirstRead, std::ref(*other),
+                           std::ref(read_held), std::ref(release));
+  std::thread reader(ServeUntilTheAbort, std::ref(*bare), std::cref(fusectl),
+                     std::ref(init_unique), std::ref(probe_starting),
+                     std::ref(probe_returned), std::ref(sight));
+  uint64_t unique = init_read.get();
+  std::future<std::string> written =
+      std::async(std::launch::async, AnswerInitFrom, std::cref(bare->device()),
+                 unique, mapped.page);
+  read_held.WaitForNotification();
+  std::future<std::string> unmounted = std::async(
+      std::launch::async, [&mnt] { return Result(BackingUmount2(mnt, 0)); });
+  probe_starting.WaitForNotification();
+  EXPECT_FALSE(probe_returned.load()) << "the probe returned before the fault";
+  EXPECT_EQ(sight.read_result, "ENODEV");
+  EXPECT_EQ(sight.lookup_at_once, "ok")
+      << "kill_sb is held before it removes the directory";
+  release.Notify();
+  EXPECT_EQ(unmounted.get(), "ok");
+  LOG(INFO) << "STOPPROOF held kill_sb: write " << written.get();
+  reader.join();
+  other_server.join();
+
+  EXPECT_EQ(sight.barrier, "ENODEV");
+  EXPECT_EQ(sight.lookup_after, "ENOENT");
+  EXPECT_THAT(UnmapFirstPage(*other, std::move(mapped)), IsOk());
 }
 
 }  // namespace

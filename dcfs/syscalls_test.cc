@@ -857,6 +857,16 @@ TEST(SyscallsMountTest, QuotactlOfANonBlockSpecialIsEnotblkNamingTheCall) {
   EXPECT_THAT(status, StatusIs(::testing::_, ::testing::HasSubstr("quotactl")));
 }
 
+// With no special file the call goes to no superblock: every command but
+// Q_SYNC is ENODEV (fs/quota/quota.c, SYSCALL_DEFINE4(quotactl): `!special`),
+// and Q_GETFMT reads and writes nothing.
+TEST(SyscallsMountTest, QuotactlWithNoSpecialIsEnodevForAnyCommandButSync) {
+  absl::Status status =
+      syscalls::quotactl(QCMD(Q_GETFMT, USRQUOTA), std::nullopt, 0, nullptr);
+  EXPECT_EQ(StatusToErrno(status), ENODEV);
+  EXPECT_THAT(status, StatusIs(::testing::_, ::testing::HasSubstr("quotactl")));
+}
+
 TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
