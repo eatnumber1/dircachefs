@@ -88,10 +88,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Only the Main session pushes and publishes (russ, 2026-12-22); confirm
   destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
-- Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu`; copy
-  borrowed files in full (russ, 2026-09-27).
-  [process](/docs/rules/process/dont-modify-linux.md),
-  [process](/docs/rules/process/borrowed-files-in-full.md)
+- Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
+  2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
 - No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
   pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code.
   Agents may use polling loops while working on a change.").

@@ -8,7 +8,8 @@ only activate when they're violated. Agents have limited context though".
 The list is the 216 rule files the inventory of 2026-12-10
 (`rule-mechanization/inventory.tsv`) called `checkable` or `partial` that
 still exist and still say `mechanized: none`: 100 of ours and 116 imported
-Google ones. Its fourth column has the check proposed for each. The inventory
+Google ones (one of ours, "borrowed files in full", was deleted the same day).
+Its fourth column has the check proposed for each. The inventory
 is a lead, not a fact: 31 of the 42 rules it called fully checked were not, so
 each rule is read before its check is built, and a few here may be done
 already. A star marks a check the inventory expects to give some false alarms:
@@ -73,7 +74,7 @@ in `MATCHER_FIXES`.
 `google/cpp-structs-vs-tuples`*, `google/cpp-thread-local`,
 `google/cpp-trailing-return`*.
 
-## 3. Scans of the tree and of commits (34)
+## 3. Scans of the tree and of commits (33)
 
 In `tools/repo_shape.py` or a C++ checker.
 
@@ -86,7 +87,7 @@ In `tools/repo_shape.py` or a C++ checker.
 `style/third-party-by-bazel`, `style/third-party-unmodified`,
 `style/tla-conventions`, `style/todo-topic`, `style/warnings-are-errors`,
 `agents/cd-into-lane`*, `licenses/test-only-code`,
-`process/borrowed-files-in-full`, `process/coauthor-trailer`,
+`process/coauthor-trailer`,
 `process/dont-modify-linux`*, `process/keys-stay-on-this-machine`*,
 `process/no-host-installs`*, `process/test-weakening`*,
 `google/cpp-file-comments`*, `google/cpp-file-names`,

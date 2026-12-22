@@ -153,7 +153,6 @@ Standing preferences russ gave in conversation, collected here from notes (2026-
   reached about 450k tokens on 2026-10-18; every resumed turn re-reads it). A
   judgement call case by case.
 <!-- rules: coauthor-trailer -->
-<!-- rules: borrowed-files-in-full -->
 
 
 ## Host installs (russ, 2026-10-24)

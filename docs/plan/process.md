@@ -1468,10 +1468,6 @@ its observability merged.
   naming your model in the final trailer block" (plus the session line), and
   never pastes a fixed trailer.
   The orchestrator's own commits carry its model (style 7).
-- **When borrowing files from another of russ's repositories, copy the files
-  in full; do not use git subtrees** (russ, 2026-09-27). `~/Sources/
-  fuse-generation-qemu` stays untouched (see the standing instructions
-  above).
 
 
 ## Host installs (russ, 2026-10-24)

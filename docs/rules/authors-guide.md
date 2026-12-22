@@ -504,7 +504,6 @@ text on one page is [docs/style.md](/docs/style.md).
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
-- [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 
 ## Host installs (russ, 2026-10-24)
 
