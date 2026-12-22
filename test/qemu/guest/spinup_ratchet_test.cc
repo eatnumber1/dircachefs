@@ -26,7 +26,11 @@
 //     daemon's own cache lacks must read the device. The flush is for a UML
 //     guest, whose kernel has no SMP: there drop_caches leaves the buffer heads
 //     of a CPU's last-used metadata blocks (ext4's inode table block) cached
-//     (see DropCaches). A window that starts with the backing not quiet, and
+//     (see FlushBuffers); the flush syncs the filesystem, so its cost must
+//     equal a flush of a clean backing (measured with the controls) or the
+//     window refuses to start: what was dirtied in the gap would be written
+//     there and counted in no window. A window that starts with the backing
+//     not quiet, and
 //     the forget window's own drop, leave it out: BLKFLSBUF syncs the
 //     filesystem, which would move or add what the window counts. The kernel's
 //     inodes and dentries stay, as in a real run, and so do the dcfs inodes
@@ -110,6 +114,10 @@
 //   6. Layout: not pinned on QEMU; mkfs's inode generations and timestamps for
 //      xfs and btrfs are not pinned on uml-tt.
 //   7. Kernels, filesystems and devices other than those tested.
+//   8. The power-cut window's start uses plain drop_caches, with no
+//      BLKFLSBUF (it would sync what the window counts): on a UML guest the
+//      buffer-head LRU keeps what it holds there, so UML and QEMU can differ
+//      in the reads of that window.
 
 #include <bits/time.h>
 #include <fcntl.h>
@@ -410,7 +418,9 @@ class Scenario {
   absl::Status UnmountBacking();
   absl::Status RemountBacking();
   absl::StatusOr<Seen> Read();
-  absl::Status DropCaches(bool whole, bool flush_buffers = true);
+  absl::Status FlushBuffers();
+  absl::Status FlushBuffersAtStart();
+  absl::Status DropCaches(bool whole);
   absl::Status Quiesce();
   absl::Status StartQuiesce();
   absl::Status CheckClean();
@@ -444,6 +454,7 @@ class Scenario {
   std::string cache_db_ = "/tmp/ratchet-cache/dcfs.db";
   std::string start_note_;
   Seen sync_control_;
+  Seen flush_control_;
   Seen unmount_control_;
 };
 
@@ -497,25 +508,41 @@ absl::Status Scenario::RemountBacking() {
   return absl::OkStatus();
 }
 
-// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
-// with `whole` the inodes and dentries too (3). Then the backing disk's
-// buffers are flushed. drop_caches leaves the buffer heads on a CPU's
-// buffer-head LRU (the metadata blocks a filesystem used last: ext4's inode
-// table block among them) to lru_add_drain_all, which drains them only in a
-// kernel built for SMP (mm/swap.c; Linux v6.12): a UML kernel is not, so
+// Flushes the backing disk's buffers. drop_caches leaves the buffer heads on
+// a CPU's buffer-head LRU (the metadata blocks a filesystem used last: ext4's
+// inode table block among them) to lru_add_drain_all, which drains them only
+// in a kernel built for SMP (mm/swap.c; Linux v6.12): a UML kernel is not, so
 // there an inode a window needs stayed cached and its read never reached the
 // disk, where a QEMU guest read it (the 4 reads of ext4's recovery against 0).
-// BLKFLSBUF drops them on both (invalidate_bdev invalidates the LRUs).
-absl::Status Scenario::DropCaches(bool whole, bool flush_buffers) {
-  // The ioctl also syncs the filesystem (the holder's sync operation; btrfs's
-  // commit reads its tree again), so it comes first, the drop after it, and
-  // never in a window's action or in a window that starts with the backing
-  // not quiet, where that sync would move or add what the window counts.
-  if (flush_buffers) {
-    ASSIGN_OR_RETURN(FileDescriptor disk,
-                     BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
-    RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(disk, 0).status());
-  }
+// BLKFLSBUF drops them on both (invalidate_bdev invalidates the LRUs). The
+// ioctl also syncs the filesystem (the holder's sync operation; btrfs's commit
+// reads its tree again), so it comes before the drops, and never in a window's
+// action or in a window that starts with the backing not quiet, where that
+// sync would move or add what the window counts. At a window's start its cost
+// is checked against the control (FlushBuffersAtStart).
+absl::Status Scenario::FlushBuffers() {
+  ASSIGN_OR_RETURN(FileDescriptor disk,
+                   BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
+  return BackingIoctl<BLKFLSBUF>(disk, 0).status();
+}
+
+// A window's start flush, which must cost what it costs a clean backing: the
+// start quiescence left the backing clean, so any difference was dirtied in
+// the gap (a late background RELEASE of a backing descriptor freeing an
+// unlinked inode; an inactivation left by the last window) and written by the
+// flush's sync, counted in no window. An error, not a wait.
+absl::Status Scenario::FlushBuffersAtStart() {
+  ASSIGN_OR_RETURN(Seen before, Read());
+  RETURN_IF_ERROR(FlushBuffers());
+  ASSIGN_OR_RETURN(Seen after, Read());
+  std::string problem = CheckFlushCost(Minus(after, before), flush_control_);
+  if (!problem.empty()) return absl::InternalError(problem);
+  return absl::OkStatus();
+}
+
+// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
+// with `whole` the inodes and dentries too (3).
+absl::Status Scenario::DropCaches(bool whole) {
   return WriteStringToFile(kDropCaches, whole ? "3" : "1");
 }
 
@@ -625,6 +652,18 @@ absl::Status Scenario::MeasureControls() {
   sync_control_ = costs[0];
   for (Seen &cost : costs) {
     ASSIGN_OR_RETURN(Seen before, Read());
+    RETURN_IF_ERROR(FlushBuffers());
+    ASSIGN_OR_RETURN(Seen after, Read());
+    cost = Minus(after, before);
+  }
+  if (costs[0] != costs[1]) {
+    return absl::InternalError(
+        absl::StrCat("two flushes of a clean backing's buffers cost ",
+                     costs[0].Words(), " and ", costs[1].Words()));
+  }
+  flush_control_ = costs[0];
+  for (Seen &cost : costs) {
+    ASSIGN_OR_RETURN(Seen before, Read());
     RETURN_IF_ERROR(UnmountBacking());
     ASSIGN_OR_RETURN(Seen after, Read());
     cost = Minus(after, before);
@@ -636,8 +675,9 @@ absl::Status Scenario::MeasureControls() {
                      " and ", costs[1].Words()));
   }
   unmount_control_ = costs[0];
-  std::printf("SPINUP-CONTROL quiescence %s | unmount %s\n",
-              sync_control_.Words().c_str(), unmount_control_.Words().c_str());
+  std::printf("SPINUP-CONTROL quiescence %s | flush %s | unmount %s\n",
+              sync_control_.Words().c_str(), flush_control_.Words().c_str(),
+              unmount_control_.Words().c_str());
   return absl::OkStatus();
 }
 
@@ -648,10 +688,12 @@ absl::Status Scenario::CheckColdReads() {
   constexpr std::string_view kData = "/src/d0/f0";
   constexpr std::string_view kInode = "/src/d1/f5";
   RETURN_IF_ERROR(Quiesce());
+  RETURN_IF_ERROR(FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_data, Read());
   RETURN_IF_ERROR(ReadFileToString(kData).status());
   ASSIGN_OR_RETURN(Seen after_data, Read());
+  RETURN_IF_ERROR(FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_inode, Read());
   RETURN_IF_ERROR(
@@ -660,6 +702,7 @@ absl::Status Scenario::CheckColdReads() {
   uint64_t data_reads = Minus(after_data, before_data).reads;
   uint64_t inode_reads = Minus(after_inode, before_inode).reads;
   // And every inode of a directory of ten files and a subdirectory.
+  RETURN_IF_ERROR(FlushBuffers());
   RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_walk, Read());
   RETURN_IF_ERROR(Walk("/src/d2"));
@@ -687,7 +730,8 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   // too: a start after a stop or a crash finds every cache cold, as after a
   // reboot.
   bool cold = mount_ == nullptr || !mount_->Running().ok();
-  RETURN_IF_ERROR(DropCaches(cold, quiet_start));
+  if (quiet_start) RETURN_IF_ERROR(FlushBuffersAtStart());
+  RETURN_IF_ERROR(DropCaches(cold));
   ASSIGN_OR_RETURN(Seen before, Read());
   const DcfsMount *was = mount_.get();
   size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -8,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -88,6 +91,35 @@ struct ParsedRow {
   Row row;
 };
 
+// That a key is PLATFORM.FS.ATIME.WINDOW.KIND with a platform, a filesystem
+// and an atime option the scenario runs: a misspelled one would never be
+// judged, nor reported as unused.
+absl::Status CheckKey(std::string_view key, std::string_view line) {
+  constexpr size_t kKeyParts = 5;
+  std::vector<std::string_view> parts = absl::StrSplit(key, '.');
+  if (parts.size() != kKeyParts) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "a row's key is not PLATFORM.FS.ATIME.WINDOW.KIND: ", line));
+  }
+  struct Field {
+    std::string_view name;
+    std::vector<std::string_view> allowed;
+  };
+  const std::array<Field, 3> fields = {
+      Field{"platform", {"uml-tt", "qemu"}},
+      Field{"filesystem", {"ext4", "xfs", "btrfs"}},
+      Field{"atime option", {"relatime", "noatime", "lazytime"}}};
+  for (size_t at = 0; at < fields.size(); ++at) {
+    if (!absl::c_linear_search(fields[at].allowed, parts[at])) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row's ", fields[at].name, " `", parts[at], "` is none of ",
+          absl::StrJoin(fields[at].allowed, ", "), ": ", line,
+          "; fix: spell it as the scenario names it, or delete the row"));
+    }
+  }
+  return absl::OkStatus();
+}
+
 // One line of the table that is not a comment or blank: `KEY COUNT`, then
 // optionally ` | reason`.
 absl::StatusOr<ParsedRow> ParseRow(std::string_view line) {
@@ -107,6 +139,7 @@ absl::StatusOr<ParsedRow> ParseRow(std::string_view line) {
     return absl::InvalidArgumentError(
         absl::StrCat("a row's key does not end in a kind of request: ", line));
   }
+  if (absl::Status key = CheckKey(words[0], line); !key.ok()) return key;
   std::string_view platform = words[0].substr(0, words[0].find('.'));
   if (!PlatformIsExact(platform) && parsed.row.count != 1) {
     return absl::InvalidArgumentError(absl::StrCat(
@@ -140,6 +173,22 @@ absl::StatusOr<Table> ParseTable(std::string_view text) {
 
 std::string RowText(std::string_view key, Req req, uint64_t count) {
   return absl::StrCat(key, ".", ReqName(req), " ", count);
+}
+
+std::string RowToWrite(std::string_view key, Req req, uint64_t got,
+                       bool exact) {
+  return RowText(key, req, exact ? got : 1);
+}
+
+std::string CheckFlushCost(const Seen &cost, const Seen &control) {
+  if (cost == control) return "";
+  return absl::StrCat(
+      "flushing the backing disk's buffers cost ", cost.Words(),
+      " where it costs a clean backing ", control.Words(),
+      ": something was dirtied between the window's start quiescence and the "
+      "flush, which wrote it where no window counts it; fix: find what ran "
+      "in between (a late RELEASE of a backing descriptor, an inactivation "
+      "left by the last window)");
 }
 
 std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
@@ -179,9 +228,7 @@ std::string JudgeWindow(std::string_view prefix, bool exact,
   for (Req req : kReqs) {
     uint64_t got = window.excess.Of(req);
     if (got != 0) {
-      // The row to write: a kinds-only platform's count is the nominal 1.
-      std::printf("SPINUP-ROW %s\n",
-                  RowText(key, req, exact ? got : 1).c_str());
+      std::printf("SPINUP-ROW %s\n", RowToWrite(key, req, got, exact).c_str());
     }
     uint64_t want = 0;
     auto row = table.find(absl::StrCat(key, ".", ReqName(req)));

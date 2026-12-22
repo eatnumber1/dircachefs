@@ -1331,6 +1331,7 @@ cc_library(
     srcs = ["guest/spinup_ratchet_judge.cc"],
     hdrs = ["guest/spinup_ratchet_judge.h"],
     deps = [
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
