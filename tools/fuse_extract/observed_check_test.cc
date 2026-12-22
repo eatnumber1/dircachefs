@@ -7,7 +7,12 @@
 // extractor missed. A `compat=adjusted` row is compared only when dcfs's
 // protocol minor (kFuseProtocolMinor) is at or above every minor the kernel's
 // fuse_adjust_compat tests (the table's `compat minor < ...` row, absent
-// when the stage is unconditional). The rest are listed.
+// when the stage is unconditional). The rest are listed. A refusal that
+// names no opcode (the C of the table's `incomplete opcodes` row) skips
+// nothing, though it may be a send of an opcode with derived rows: a key
+// that send made is then compared against those rows alone and may fail.
+// That is a false red at worst, never a false green: leaving a refusal out
+// only compares more keys.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

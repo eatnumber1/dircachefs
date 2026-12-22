@@ -1646,8 +1646,10 @@ enforces it and a fixture that fails without it:
    a `->` on the value as loaded, a direct call's argument (callees are
    not checked, assumption 9), a copy (an assignment's right, an
    initialiser, a return, an initialiser list), a comparison, a logical
-   operator, a condition, an operand of `sizeof` or `typeof`, or a value
-   its statement discards. Anything else, a store through
+   operator, a condition, an operand of `sizeof`, or a value its
+   statement discards. An operand of `typeof` is not among them: its
+   parent is a type, not a statement, so the walk finds no consumer and
+   the use is not a read. Anything else, a store through
    `(char *)name + 1` or `((char *)name)[0]` or `b->s + 1` included, is
    not a read. Fixtures: `vm_eq`,
    `AVariableDeclaredInALoopIsNotUnchanged`, `str_moved`,
