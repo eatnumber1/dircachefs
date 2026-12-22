@@ -305,7 +305,9 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
     const FunctionDecl *callee =
         call == nullptr ? nullptr : call->getDirectCallee();
     const auto *assembly = llvm::dyn_cast<clang::GCCAsmStmt>(s);
-    if (e != nullptr && e->getType()->isVariablyModifiedType()) {
+    // A static_assert's message literal has no type and is never evaluated.
+    if (e != nullptr && !e->getType().isNull() &&
+        e->getType()->isVariablyModifiedType()) {
       Refuse(std::string(kVariablyModified));
     } else if (callee != nullptr &&
                callee->hasAttr<clang::ReturnsTwiceAttr>()) {
