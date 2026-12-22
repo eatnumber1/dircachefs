@@ -1430,6 +1430,7 @@ cc_binary(
     srcs = ["history_gate_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        ":analyzer_dependents",
         ":environment",
         ":gate_child",
         ":history_gate_lib",
@@ -1685,6 +1686,34 @@ cc_test(
     ],
 )
 
+# The untagged targets that depend on the static analyzer's library: CI's
+# driver and the history gate refuse them with this one search.
+cc_library(
+    name = "analyzer_dependents",
+    srcs = ["analyzer_dependents.cc"],
+    hdrs = ["analyzer_dependents.h"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "analyzer_dependents_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["analyzer_dependents_test.cc"],
+    deps = [
+        ":analyzer_dependents",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # CI's test driver (it was a bash script): what it does is the driver
 # library's, over a Host; the system's host and the binary come after.
 cc_library(
@@ -1696,6 +1725,7 @@ cc_library(
     hdrs = ["ci_test_driver.h"],
     deps = [
         "@absl//absl/container:btree",
+        ":analyzer_dependents",
         "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

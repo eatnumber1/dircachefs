@@ -25,6 +25,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
+#include "tools/analyzer_dependents.h"
 #include "tools/ci_test_weights.h"
 
 namespace dcfs {
@@ -80,12 +81,9 @@ constexpr std::string_view kWithoutKvmExcluded[] = {
 constexpr std::string_view kSizeRanks[] = {"small", "medium", "large",
                                            "enormous"};
 
-// The tag of the targets of Clang's Static Analyzer library, which compile
-// from source (3,914 actions, 42 minutes on the remote executors): no listing
-// and no run of the whole suite includes them but the `static-analyzer` job's,
-// which asks for the tag (--tag=llvm_static_analyzer) and has a disk cache of
-// their outputs.
-constexpr std::string_view kStaticAnalyzerTag = "llvm_static_analyzer";
+// The tag of the targets of Clang's Static Analyzer library
+// (tools/analyzer_dependents.h): only the `static-analyzer` job asks for it.
+constexpr std::string_view kStaticAnalyzerTag = kAnalyzerTag;
 
 struct Options {
   std::string shard;
@@ -499,79 +497,56 @@ bool SkipsXfstests(const Options &options, const CiEnvironment &environment,
   return true;
 }
 
-// One round of the search for untagged targets that depend on the tagged
-// ones, the analyzer's library among them: the targets that depend directly
-// on the set S (the tagged targets and `found`) and are not in S. The tag
-// filters skip tagged targets only, not their dependents: an untagged one
-// would be listed and built by every job, compiling LLVM. A test_suite or a
-// genquery builds nothing it names, and //third_party/llvm:style_findings is
-// clang-tidy over sources: none is followed, since each is cut at the round
-// that would take it.
-std::string UntaggedDependentsQuery(std::span<const std::string> found) {
-  std::string tagged =
-      absl::StrCat("attr(tags, '", kStaticAnalyzerTag, "', //...)");
-  std::string set = found.empty()
-                        ? tagged
-                        : absl::StrCat("(", tagged, " + set(",
-                                       absl::StrJoin(found, " "), "))");
-  return absl::StrCat("rdeps(//..., ", set, ", 1) except ", set,
-                      " except kind('test_suite|genquery|style_findings', "
-                      "//...)");
-}
+// A query the host runs, for the search of tools/analyzer_dependents.h: a
+// failure of the host to run it is its status, and one that ran and exited
+// with a status is an error that keeps the exit status.
+class HostQuery {
+ public:
+  explicit HostQuery(CiHost &host) : host_(host) {}
 
-// Adds the targets one round printed, as --output=label_kind does
-// (`cc_library rule //x:y`, `generated file //x:y.txt`): each to `followed`,
-// and each but a generated file to `named`. A file is followed, since an
-// untagged rule may read it, and not named: it carries no tags, and its rule
-// is tagged or is itself named.
-void AddDependents(std::string_view printed, std::vector<std::string> *followed,
-                   std::vector<std::string> *named) {
-  for (std::string_view line :
-       absl::StrSplit(printed, '\n', absl::SkipWhitespace())) {
-    line = absl::StripAsciiWhitespace(line);
-    std::string label(line.substr(line.rfind(' ') + 1));
-    if (!absl::StartsWith(line, "generated file ")) named->push_back(label);
-    followed->push_back(std::move(label));
+  absl::StatusOr<std::string> operator()(std::span<const std::string> args) {
+    absl::StatusOr<CiProcessResult> queried = host_.Run(
+        Argv(kGate, std::vector<std::string>(args.begin(), args.end())), true);
+    if (!queried.ok()) return queried.status();
+    if (queried->exit_code != 0) {
+      exit_code_ = queried->exit_code;
+      return absl::InternalError(absl::StrCat("exit ", exit_code_));
+    }
+    return std::move(queried->output);
   }
-}
+
+  // The exit status of the query that failed, or 0 if the host did not run it.
+  int exit_code() const { return exit_code_; }
+
+ private:
+  CiHost &host_;
+  int exit_code_ = 0;
+};
 
 // The exit status of a run that must not go on because an untagged target
-// depends on the analyzer's library, or on a target that does, or none to go
-// on. The rounds go on until one finds nothing new: a chain costs one query
-// for each layer, and every layer is named at once.
+// depends on the analyzer's library, or on a target that does (the search is
+// tools/analyzer_dependents.h's, the history gate's too), or none to go on.
 std::optional<int> RefuseUntaggedDependents(const Options &options,
                                             CiHost &host) {
   if (options.tag == kStaticAnalyzerTag) return std::nullopt;
-  std::vector<std::string> followed;
-  std::vector<std::string> named;
-  size_t before = 0;
-  do {
-    before = followed.size();
+  HostQuery query(host);
+  absl::StatusOr<std::vector<std::string>> named =
+      FindUntaggedDependents(query);
+  if (!named.ok()) {
     // A query that ends with a status ends the run with it: it is the status
     // of a signal that stopped the gate, which the run passes on.
-    absl::StatusOr<CiProcessResult> queried =
-        host.Run(Argv(kGate, {"query", UntaggedDependentsQuery(followed),
-                              "--output=label_kind"}),
-                 true);
-    if (!queried.ok()) {
-      host.Err(absl::StrCat(kLogPrefix, queried.status().ToString(), "\n"));
+    if (query.exit_code() == 0) {
+      host.Err(absl::StrCat(kLogPrefix, named.status().ToString(), "\n"));
     }
-    if (!queried.ok() || queried->exit_code != 0) {
-      host.Err(absl::StrCat(
-          kLogPrefix,
-          "the query for targets that depend on the static analyzer failed: "
-          "a failed query is no answer, not an empty one\n"));
-      return queried.ok() ? queried->exit_code : 1;
-    }
-    AddDependents(queried->output, &followed, &named);
-  } while (followed.size() != before);
-  if (named.empty()) return std::nullopt;
-  host.Err(absl::StrCat(
-      kLogPrefix, "untagged targets depend on a ", kStaticAnalyzerTag,
-      " target (//third_party/llvm:static_analyzer): ",
-      absl::StrJoin(named, " "), "\nfix: tag them ", kStaticAnalyzerTag,
-      " (tools/ci_test_driver.cc kStaticAnalyzerTag), or drop their "
-      "dependency on //third_party/llvm:static_analyzer\n"));
+    host.Err(absl::StrCat(
+        kLogPrefix,
+        "the query for targets that depend on the static analyzer failed: "
+        "a failed query is no answer, not an empty one\n"));
+    return query.exit_code() != 0 ? query.exit_code() : 1;
+  }
+  if (named->empty()) return std::nullopt;
+  host.Err(absl::StrCat(kLogPrefix, UntaggedDependentsProblem(*named),
+                        "\nfix: ", UntaggedDependentsFix(), "\n"));
   return 1;
 }
 

@@ -190,7 +190,7 @@ test log, which `--test_output=errors` does not print for a passing test.
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `README.md`, "Continuous integration"; `.github/workflows/ci.yml` |
 | Weekly mutation | C++ mutants over six shards and TLA+ mutants over three | `.github/workflows/mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |

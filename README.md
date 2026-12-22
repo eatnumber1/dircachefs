@@ -1390,7 +1390,7 @@ the two sanitizer suites:
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
 | `mutation-nightly` | nightly, not per push (the daily schedule): every mutant of the C++ and TLA+ functions changed since the last passing nightly, in up to 36 shards (12 C++, 24 TLA+; none for a language whose scope files it did not touch); survivors are the `mutation-nightly-survivors` artifact (one `FILE:LINE OPERATOR FUNCTION` line each), and only a tooling error fails a shard | `mutation-nightly-range` |
-| `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
+| `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `fast` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
 | `asan` | `bazel test --config=asan` over every tier, in 3 shards | `fast` |

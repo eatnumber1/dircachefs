@@ -294,7 +294,7 @@ class HistoryGateTest : public ::testing::Test {
   void ForgetLogs() {
     for (std::string_view suffix :
          {"", ".order", ".tagged", ".env", ".analysis", ".argv", ".listing",
-          ".runset"}) {
+          ".runset", ".analyzer"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -3329,6 +3329,92 @@ TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {
   DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
   ExpectSignalEnds("HUP", kSighupExit, {deferred_base_, "HEAD"},
                    {{"FAKE_TAGGED_HANG", "1"}});
+}
+
+// The untagged targets that depend on the static analyzer's library
+// (history_gate_main.cc, AnalyzerDependents; the search is
+// tools/analyzer_dependents.h's, CI's test driver's too). The fake Bazel
+// answers them from FAKE_ANALYZER, round by round.
+class AnalyzerDependentsTest : public HistoryGateTest {
+ protected:
+  static constexpr size_t kShortId = 12;
+
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+               absl::StrCat(stub_, "/diff_coverage/check")});
+    Branch("analyzer", base_);
+    Change("docs", [&] { Append("README.md", "more\n"); });
+    ForgetLogs();
+  }
+
+  std::string Short() { return Rev("HEAD").substr(0, kShortId); }
+};
+
+TEST_F(AnalyzerDependentsTest, AnUntaggedDependentRefusesTheRangeBeforeAnyRun) {
+  Result run = Refuses(
+      absl::StrCat("history gate: REFUSED: untagged targets depend on a "
+                   "llvm_static_analyzer target "
+                   "(//third_party/llvm:static_analyzer): //x:lib //x:lib_test "
+                   "at ",
+                   Short(),
+                   "; fix: tag them llvm_static_analyzer "
+                   "(tools/ci_test_driver.cc kStaticAnalyzerTag), or drop "
+                   "their dependency on //third_party/llvm:static_analyzer\n"),
+      {{"FAKE_ANALYZER",
+        "cc_library rule //x:lib|generated file //x:lib.txt;"
+        "cc_test rule //x:lib_test"}});
+  // Three rounds: the chain is followed to its end, and each layer is named.
+  EXPECT_EQ(Count(Log(".analyzer"), "\n"), 3u);
+  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran after the refusal";
+  EXPECT_EQ(Log(), "") << "AFTER ran after the refusal";
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
+}
+
+TEST_F(AnalyzerDependentsTest, NoDependentPassesAndTheAnalysisFollows) {
+  Result run = Passes();
+  EXPECT_EQ(Count(Log(".analyzer"), "\n"), 1u);
+  EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
+}
+
+// A generated file is followed and not named: the rule that makes it is
+// tagged or named itself.
+TEST_F(AnalyzerDependentsTest, AGeneratedFileAloneIsNoRefusal) {
+  Passes({{"FAKE_ANALYZER", "generated file //x:lib.txt"}});
+  EXPECT_EQ(Count(Log(".analyzer"), "\n"), 2u);
+}
+
+// A failed query is no answer, not an empty one: no verdict (exit 2), also
+// for a round that follows one that found a target.
+TEST_F(AnalyzerDependentsTest, AQueryThatFailsIsNoVerdict) {
+  Result run = Expect(2,
+                      "the untagged targets that depend on the static "
+                      "analyzer cannot be listed at ",
+                      {base_, "HEAD"}, {{"FAKE_ANALYZER_STATUS", "7"}});
+  EXPECT_THAT(run.out, HasSubstr("bazel exit 7"));
+  EXPECT_EQ(Log(".analysis"), "") << "the analysis ran with no verdict";
+  ForgetLogs();
+  Expect(2, "cannot be listed at ", {base_, "HEAD"},
+         {{"FAKE_ANALYZER", "cc_library rule //x:lib"},
+          {"FAKE_ANALYZER_STATUS", "7"},
+          {"FAKE_ANALYZER_FAILS", "2"}});
+}
+
+// A signal while the query runs ends the gate with it, not as no verdict.
+TEST_F(AnalyzerDependentsTest, ASighupWhileTheQueryRunsPutsTheBranchBack) {
+  ExpectSignalEnds("HUP", kSighupExit, {base_, "HEAD"},
+                   {{"FAKE_ANALYZER_HANG", "1"}});
+}
+
+// CI's modes ask too: the driver's jobs refuse it there as well.
+TEST_F(AnalyzerDependentsTest, CiModesAskToo) {
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  Result run = Gate({"--pushed", base_, "HEAD"},
+                    {{"FAKE_ANALYZER", "cc_library rule //x:lib"}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("untagged targets depend on a "));
 }
 
 // The tests the gate runs, before and after the range (history_gate_main.cc,

@@ -30,6 +30,10 @@
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
 //   - the conditions of `Local-tests-deferred:` (history_gate.h);
+//   - the untagged targets that depend on the static analyzer's library
+//     (tools/analyzer_dependents.h, F4024), as CI's test driver refuses them:
+//     one to three `bazel query` calls at TIP, on every range and in CI's modes
+//     too, before the analysis of the tree;
 //   - the analysis of the tree under coverage (docs/coverage.md, "The analysis
 //     of the tree"), on every range: at TIP, CI's `bazel coverage` with
 //     --nobuild over the tests AFTER runs. A tree that cannot be analysed
@@ -142,6 +146,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -168,6 +173,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
+#include "tools/analyzer_dependents.h"
 #include "tools/command_runner.h"
 #include "tools/environment.h"
 #include "tools/gate_child.h"
@@ -596,6 +602,7 @@ class Gate {
   bool NarrowToCoverageRun(const std::string &file,
                            std::vector<std::string> *tests);
   bool TestStages();
+  bool AnalyzerDependents();
   bool CoverageAnalysis();
   void RefuseFailedCoverage(const std::vector<std::string> &judged,
                             const std::vector<std::string> &tests,
@@ -2259,6 +2266,35 @@ bool Gate::FormalModels() {
   return true;
 }
 
+// The untagged targets that depend on the static analyzer's library (the
+// header): a refusal with the names, as CI's test driver gives it; its search
+// is tools/analyzer_dependents.h's. The CI driver refuses them in every one of
+// its jobs, which the gate's pass did not foresee on 2026-12-22: it ran only
+// there. A query that fails is no verdict.
+bool Gate::AnalyzerDependents() {
+  std::int64_t started = Monotonic();
+  auto query = [this](std::span<const std::string> arguments) {
+    return BazelOutput(
+        std::vector<std::string>(arguments.begin(), arguments.end()));
+  };
+  absl::StatusOr<std::vector<std::string>> named =
+      dcfs::FindUntaggedDependents(query);
+  if (!named.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(
+        absl::StrCat("the untagged targets that depend on the static "
+                     "analyzer cannot be listed at TIP (",
+                     named.status().ToString(), "); fix: run the gate again"));
+  }
+  StageTime("analyzer dependents", Monotonic() - started);
+  if (named->empty()) return true;
+  refusals_.push_back(absl::StrCat(dcfs::UntaggedDependentsProblem(*named),
+                                   " at ", Short(tip_),
+                                   "; fix: ", dcfs::UntaggedDependentsFix()));
+  FlushRefusals();
+  return false;
+}
+
 // The analysis of the tree under coverage (the header): `bazel coverage
 // --nobuild` of the tree's tests with CI's flags, on every range: no list of
 // the files that can change the analysis is complete (a patch of a repository,
@@ -2305,14 +2341,18 @@ bool Gate::CoverageAnalysis() {
   return false;
 }
 
-// The stages that run tests, after the range checks: the analysis of the tree
-// under coverage, diff coverage, the formal models and AFTER. A refusal of
-// diff coverage ends the run before the tests.
+// The stages that run tests, after the range checks: the untagged dependents
+// of the static analyzer, the analysis of the tree under coverage, diff
+// coverage, the formal models and AFTER. A refusal of diff coverage ends the
+// run before the tests.
 bool Gate::TestStages() {
   // Every stage after this one reads the tree at TIP, and none leaves another
   // commit checked out: diff coverage's BuildAtBase puts TIP back, and the
   // stages that run tests only run them.
-  if (!AtTip() || !CoverageAnalysis() || !DiffCoverage()) return false;
+  if (!AtTip() || !AnalyzerDependents() || !CoverageAnalysis() ||
+      !DiffCoverage()) {
+    return false;
+  }
   if (!refusals_.empty()) {
     FlushRefusals();
     return false;
