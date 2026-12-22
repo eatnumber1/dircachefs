@@ -2397,27 +2397,36 @@ std::string StoreUse(const clang::BinaryOperator *store, const FunctionDecl *f,
       sent, IsSubject(rhs, f) ? "but its value is used" : kNotFollowed);
 }
 
-// Why `s` may write the bytes of a request's args through a union that
-// holds a request: it is a member of one, any member, or an initialiser of
-// one (F7); empty otherwise.
+// What a union of type `type` is to a request, when a use of one member may
+// write the args another member holds or points to; empty for any other type.
+std::string_view RequestUnion(clang::QualType type) {
+  if (!type->isUnionType()) {
+    return "";
+  }
+  if (HoldsRequest(type)) {
+    return "a union that holds a struct fuse_req";
+  }
+  return MayPointTo(type, "fuse_req")
+             ? "a union that points to a struct fuse_req"
+             : "";
+}
+
+// Why `s` may write the bytes of a request's args through a union: it is a
+// member, any member, or an initialiser of a RequestUnion (F7); empty
+// otherwise.
 std::string UnionUse(const Stmt *s, const ASTContext &context) {
-  const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
-  if (member != nullptr) {
+  std::string_view what;
+  std::string_view use;
+  if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(s)) {
     clang::QualType base = member->getBase()->getType();
-    base = member->isArrow() ? base->getPointeeType() : base;
-    if (base->isUnionType() && HoldsRequest(base)) {
-      return absl::StrCat("`", Text(member, context),
-                          "` is a member of a union that holds a struct "
-                          "fuse_req");
-    }
+    what = RequestUnion(member->isArrow() ? base->getPointeeType() : base);
+    use = "` is a member of ";
+  } else if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(s)) {
+    what = RequestUnion(list->getType());
+    use = "` sets ";
   }
-  const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
-  if (list != nullptr && list->getType()->isUnionType() &&
-      HoldsRequest(list->getType())) {
-    return absl::StrCat("`", Text(list, context),
-                        "` sets a union that holds a struct fuse_req");
-  }
-  return "";
+  return what.empty() ? ""
+                      : absl::StrCat("`", Text(s, context), use, what);
 }
 
 // The first argument of `call` that no parameter of its callee's prototype

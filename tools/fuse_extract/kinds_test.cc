@@ -429,5 +429,35 @@ int not_in_an_integer[2];
   EXPECT_EQ(variables, 9);
 }
 
+// A pointer to a record, or to one that holds it, is found in what a type
+// holds by value, past other pointers and the arrays between them; one in a
+// record a pointer leads to is not, nor is the record itself.
+TEST(KindsTest, ATypeMayPointToWhatItsPointersLeadTo) {
+  std::unique_ptr<clang::ASTUnit> unit = Parse(R"(
+struct target { int n; };
+struct holder { struct target t; };
+struct target *points_itself;
+struct { int n; struct holder *h[2]; } points_in_a_record;
+union { int n; struct target *(*t)[2]; } points_past_an_array;
+struct target ***points_past_pointers;
+struct target not_by_value;
+struct { struct { struct target *t; } *p; } not_in_a_record_pointed_to;
+struct { void *p; int *n; void (*f)(void); } not_to_other_types;
+)",
+                                               {"-std=gnu11"});
+  ASSERT_NE(unit, nullptr);
+  int variables = 0;
+  for (const clang::Decl *decl :
+       unit->getASTContext().getTranslationUnitDecl()->decls()) {
+    if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+      ++variables;
+      EXPECT_EQ(MayPointTo(var->getType(), "target"),
+                var->getName().starts_with("points"))
+          << var->getName().str();
+    }
+  }
+  EXPECT_EQ(variables, 7);
+}
+
 }  // namespace
 }  // namespace dcfs

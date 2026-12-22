@@ -13,6 +13,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -277,8 +278,9 @@ constexpr auto kAttributes = std::to_array<Line>({
      "it is not listed, which refuses the function's "
      "objects"},
     {clang::attr::TransparentUnion,
-     "its argument is a list UnionUse takes by "
-     "the union's type"},
+     "its argument is a list and a use of its parameter a member, which "
+     "UnionUse takes by the union's type: one that holds a request or a "
+     "pointer to one"},
     {clang::attr::AsmLabel,
      "Symbol, by which Definition finds a function; Invariant: a variable's "
      "register"},
@@ -765,24 +767,20 @@ std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
   return NotListed(absl::StrJoin(different, "`, `"), "language option");
 }
 
-bool MayHold(clang::QualType type, std::string_view name) {
+namespace {
+
+// Whether `is` holds of `type` or of a type it is made of by value: an
+// array's elements, a record's fields, an _Atomic's value.
+bool AnyHeld(clang::QualType type, absl::FunctionRef<bool(const Type *)> is) {
   std::vector<const Type *> work = {type->getUnqualifiedDesugaredType()};
   while (!work.empty()) {
     const Type *t = work.back();
     work.pop_back();
-    if (t->isScalarType()) {
-      continue;  // a number or an address
-    }
-    const clang::RecordDecl *record = t->getAsRecordDecl();
-    const auto *atomic = llvm::dyn_cast<clang::AtomicType>(t);
-    bool unknown =
-        atomic == nullptr &&
-        !IsListed(EngineKinds(), KindTable::kType, t->getTypeClass());
-    if (unknown ||
-        (record != nullptr && std::string_view(record->getName()) == name)) {
+    if (is(t)) {
       return true;
     }
-    if (atomic != nullptr) {
+    const clang::RecordDecl *record = t->getAsRecordDecl();
+    if (const auto *atomic = llvm::dyn_cast<clang::AtomicType>(t)) {
       work.push_back(atomic->getValueType()->getUnqualifiedDesugaredType());
     } else if (const clang::ArrayType *array = t->getAsArrayTypeUnsafe()) {
       work.push_back(array->getElementType()->getUnqualifiedDesugaredType());
@@ -794,6 +792,30 @@ bool MayHold(clang::QualType type, std::string_view name) {
     }
   }
   return false;
+}
+
+}  // namespace
+
+bool MayHold(clang::QualType type, std::string_view name) {
+  return AnyHeld(type, [&](const Type *t) {
+    const clang::RecordDecl *record = t->getAsRecordDecl();
+    // A scalar is a number or an address, whatever its kind.
+    bool unknown =
+        !t->isScalarType() && !llvm::isa<clang::AtomicType>(t) &&
+        !IsListed(EngineKinds(), KindTable::kType, t->getTypeClass());
+    return unknown ||
+           (record != nullptr && std::string_view(record->getName()) == name);
+  });
+}
+
+bool MayPointTo(clang::QualType type, std::string_view name) {
+  return AnyHeld(type, [&](const Type *t) {
+    const Type *at = t;
+    while (at->isPointerType() || (at != t && at->isArrayType())) {
+      at = at->getPointeeOrArrayElementType()->getUnqualifiedDesugaredType();
+    }
+    return at != t && MayHold(clang::QualType(at, 0), name);
+  });
 }
 
 bool IsAssemblyGiven(const Stmt *s, std::string_view name) {

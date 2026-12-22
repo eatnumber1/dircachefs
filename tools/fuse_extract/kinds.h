@@ -91,6 +91,11 @@ std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
 // not listed and no scalar, which is not looked into.
 bool MayHold(clang::QualType type, std::string_view name);
 
+// Whether `type` is, or holds by value, a pointer (to a pointer or to an
+// array of them, at any depth) to a type that MayHold a record named `name`.
+// A record's fields past the pointer are not followed to more pointers.
+bool MayPointTo(clang::QualType type, std::string_view name);
+
 // Whether `s` is assembly with an operand that MayHold a record named `name`,
 // or a pointer to one: it may store any field of it.
 bool IsAssemblyGiven(const clang::Stmt *s, std::string_view name);
