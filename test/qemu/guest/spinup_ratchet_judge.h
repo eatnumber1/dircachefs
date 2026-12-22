@@ -104,6 +104,13 @@ std::vector<std::string> Judge(std::string_view platform, std::string_view fs,
                                const std::vector<Observed> &windows,
                                Table &table);
 
+// The discard option in effect in the options of the filesystem mounted at
+// `mountpoint`, from /proc/self/mountinfo's text, or "" if there is none
+// ("discard", or btrfs's "discard=async"): a discard is a device request on
+// the filesystem's own clock. NotFound if no mount is at `mountpoint`.
+absl::StatusOr<std::string> DiscardOptionInEffect(std::string_view mountinfo,
+                                                  std::string_view mountpoint);
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SPINUP_RATCHET_JUDGE_H_

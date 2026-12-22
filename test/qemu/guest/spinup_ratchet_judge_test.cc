@@ -2,10 +2,12 @@
 #include "test/qemu/guest/spinup_ratchet_judge.h"
 
 #include <string>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -13,6 +15,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -138,6 +142,44 @@ TEST(SpinupRatchetTableTest, CommentsAndReasonsAreAllowed) {
       ParseTable("# a comment\n\numl-tt.w01.flushes 1 | the stop's syncfs\n");
   ASSERT_THAT(table.status(), IsOk());
   EXPECT_EQ(table->size(), 1u);
+}
+
+// /proc/self/mountinfo (man 5 proc): the mount options, then `- FSTYPE SOURCE
+// SUPER-OPTIONS`; the filesystem's own options (discard among them) are last.
+std::string MountinfoOf(std::string_view fs, std::string_view super_options) {
+  return absl::StrCat("24 1 253:0 / / rw,relatime - ext4 /dev/root rw\n",
+                      "30 24 254:32 / /src rw,noatime - ", fs, " /dev/vdc ",
+                      super_options, "\n");
+}
+
+TEST(SpinupRatchetDiscardTest, NoDiscardOptionIsNone) {
+  EXPECT_THAT(
+      DiscardOptionInEffect(MountinfoOf("ext4", "rw,commit=3600"), "/src"),
+      IsOkAndHolds(""));
+  EXPECT_THAT(
+      DiscardOptionInEffect(MountinfoOf("btrfs", "rw,nodiscard"), "/src"),
+      IsOkAndHolds(""));
+  EXPECT_THAT(
+      DiscardOptionInEffect(MountinfoOf("xfs", "rw,nodiscard,attr2"), "/src"),
+      IsOkAndHolds(""));
+}
+
+TEST(SpinupRatchetDiscardTest, ADiscardOptionIsNamed) {
+  EXPECT_THAT(DiscardOptionInEffect(MountinfoOf("ext4", "rw,discard"), "/src"),
+              IsOkAndHolds("discard"));
+  EXPECT_THAT(DiscardOptionInEffect(
+                  MountinfoOf("btrfs", "rw,discard=async,space_cache"), "/src"),
+              IsOkAndHolds("discard=async"));
+}
+
+TEST(SpinupRatchetDiscardTest, OnlyTheMountAtThePathIsLookedAt) {
+  // The root filesystem has a discard option, the backing does not.
+  std::string text =
+      "24 1 253:0 / / rw - ext4 /dev/root rw,discard\n"
+      "30 24 254:32 / /src rw - ext4 /dev/vdc rw\n";
+  EXPECT_THAT(DiscardOptionInEffect(text, "/src"), IsOkAndHolds(""));
+  EXPECT_THAT(DiscardOptionInEffect(text, "/elsewhere").status(),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST(SpinupRatchetTableTest, ACountIsOnlyForAPlatformThatComparesCounts) {
