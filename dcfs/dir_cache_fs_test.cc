@@ -15537,15 +15537,17 @@ TEST_F(DirCacheFSTest, OpenCountVisitsEachOpenFileOnce) {
 TEST_F(DirCacheFSTest, OpenCountLooksUpNoSharedFileWhenItHolds) {
   Start();
   FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  // The first check of a view sees its holds appear and looks them up.
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
   book.shared_file_lookups = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
-  size_t without =book.shared_file_lookups;  // the request's own
+  size_t without = book.shared_file_lookups;  // the request's own
   AddFakeOpenFiles(book, kOthersOpen);
   book.shared_file_lookups = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
   std::cout << "SHARED-FILE-LOOKUPS open=" << book.open_files.size()
-            << " lookups=" << book.shared_file_lookups
-            << " without=" << without << '\n';
+            << " lookups=" << book.shared_file_lookups << " without=" << without
+            << '\n';
   EXPECT_EQ(book.shared_file_lookups, without);
 }
 
