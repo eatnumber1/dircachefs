@@ -8,10 +8,19 @@
 # PATH` (in PATH, a getenv whose name is computed, environ, or getenv taken
 # by address; refused under dcfs/ for a computed getenv), `option dcfs.NAME`
 # (a mount option) or `arg PROGRAM -X` (a helper's command-line argument).
+# A `class NAME` row is a set of settings russ permitted whole, which the
+# scan does not see (a library's own sources, linked and not scanned): no
+# source reads it, so the "no longer read" rule exempts it, and the
+# banned-symbols check (tools/banned_symbols.txt) takes the references of
+# that class's objects without an allow line.
 # "unreviewed, seeded 2026-12-10" marks a row that was on main when the check
 # landed and that russ has not yet ruled on.
 # Each row is russ's approval; growth cites the row with his words.
 # shrink-only: bars:1 approval=russ
+
+# Classes of settings permitted whole (russ, 2026-12-22).
+class glibc | russ, 2026-12-22 ("Blanket exception for glibc knobs. Those are permitted to stay.") | glibc's and the dynamic loader's variables
+class llvm_runtime | russ, 2026-12-22 ("LLVM's C++ runtime is also a permitted set of knobs.") | libc++, libc++abi, libunwind and compiler-rt
 
 # Abseil's flags (russ, 2026-11-14: "All the debugging and logging flags can
 # stay, and anything else from Abseil.").

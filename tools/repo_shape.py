@@ -3254,7 +3254,7 @@ def approved_settings(root, sources):
     """Every setting the shipped binaries can read (setting_sites over
     `sources`, the C and C++ files //dcfs:shipped_sources lists) has a row
     in tools/approved_settings.txt (setting | approver and date | reason),
-    and every row names a setting that is still read
+    and every row but a `class` row names a setting that is still read
     (docs/rules/design/knobless.md: a setting exists only with russ's
     approval). Not seen: a file dcfs reads, a flag defined
     other than by ABSL_FLAG or as a FLAGS_ global, a name a
@@ -3306,7 +3306,8 @@ def approved_settings(root, sources):
             "decide it from what dcfs observes instead, or ask russ to "
             "approve the setting and add its row to %s" % list_path,
             SETTINGS_RULE))
-    for setting in sorted(listed - set(found)):
+    for setting in sorted(s for s in listed - set(found)
+                          if not s.startswith("class ")):
         problems.append(problem(
             list_path,
             "lists `%s`, which no shipped source reads" % setting,

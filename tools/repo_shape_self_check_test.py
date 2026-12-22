@@ -5314,6 +5314,15 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.assertIn("lists `option nosuid`, which no shipped source reads",
                       problems[0])
 
+    def test_an_env_row_nothing_reads_is_stale(self):
+        problems = self.problems(
+            {"dcfs/a.cc": 'const char *v = getenv("READ");\n'},
+            "env READ | russ, 2026-12-10 | why\n"
+            "env UNREAD | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists `env UNREAD`, which no shipped source reads",
+                      problems[0])
+
     def test_a_generic_mount_flag_is_an_option_without_the_prefix(self):
         parser = (
             "FlagRequest *GenericFlagRequest(MountFlagRequest &flags,\n"
@@ -5476,6 +5485,23 @@ class ApprovedSettingsTest(unittest.TestCase):
                     "env * x/a.cc | russ, 2026-12-10 | why\n")
                 self.assertEqual(1, len(problems), problems)
                 self.assertIn("reads the setting `env KNOB`", problems[0])
+
+    def test_a_class_row_needs_no_reader(self):
+        row = ('class glibc | russ, 2026-12-22 ("Blanket exception for '
+               'glibc knobs.") | glibc and the loader\n')
+        self.assertEqual([], self.problems({"x/a.cc": "int x;\n"}, row))
+
+    def test_a_class_row_needs_its_three_fields(self):
+        problems = self.problems({"x/a.cc": "int x;\n"},
+                                 "class glibc | russ, 2026-12-22 |\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("without three non-empty fields", problems[0])
+
+    def test_a_class_row_listed_twice_is_reported(self):
+        row = "class glibc | russ, 2026-12-22 | why\n"
+        problems = self.problems({"x/a.cc": "int x;\n"}, row + row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists `class glibc` 2 times", problems[0])
 
     def test_a_duplicate_row_is_reported(self):
         row = "flag knob | russ, 2026-12-10 | why\n"

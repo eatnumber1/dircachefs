@@ -54,3 +54,12 @@ can."
   `main` (glibc reads GLIBC_TUNABLES, the MALLOC_ variables, TZ and
   others itself; its sources are not among those scanned) or a setting read
   any other way; the correctness review (`dcfs-reviewer`) does.
+- Whole classes are permitted (russ, 2026-12-22: "Blanket exception for glibc
+  knobs. Those are permitted to stay." and "LLVM's C++ runtime is also a
+  permitted set of knobs."): the rows `class glibc` and `class llvm_runtime` of
+  tools/approved_settings.txt. Passing the environment on to a child dcfs execs
+  is no setting of dcfs (russ, 2026-12-22: "pass-through is permitted. Turning
+  a different program's knob that's not part of dcfs is not a dcfs knob, even
+  if the setting passes through dcfs"). The link-level ban on getenv and
+  environ (tools/banned_symbols.txt) enforces the rest: an object that reads
+  the environment needs an approved row.
