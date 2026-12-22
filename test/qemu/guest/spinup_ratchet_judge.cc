@@ -81,41 +81,59 @@ Observed CountWindow(std::string_view name, Kind kind, End end,
 
 bool PlatformIsExact(std::string_view platform) { return platform == "uml-tt"; }
 
+namespace {
+
+struct ParsedRow {
+  std::string key;
+  Row row;
+};
+
+// One line of the table that is not a comment or blank: `KEY COUNT`, then
+// optionally ` | reason`.
+absl::StatusOr<ParsedRow> ParseRow(std::string_view line) {
+  std::vector<std::string_view> words =
+      absl::StrSplit(line.substr(0, line.find(" | ")), ' ', absl::SkipEmpty());
+  ParsedRow parsed;
+  if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.row.count) ||
+      parsed.row.count == 0) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
+  }
+  bool known = false;
+  for (Req req : kReqs) {
+    known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
+  }
+  if (!known) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a row's key does not end in a kind of request: ", line));
+  }
+  std::string_view platform = words[0].substr(0, words[0].find('.'));
+  if (!PlatformIsExact(platform) && parsed.row.count != 1) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "a row of platform ", platform, " has the count ", parsed.row.count,
+        ", which nothing compares (only whether there are any requests of "
+        "the kind): ",
+        line, "; fix: write `", words[0], " 1`"));
+  }
+  parsed.key = std::string(words[0]);
+  return parsed;
+}
+
+}  // namespace
+
 absl::StatusOr<Table> ParseTable(std::string_view text) {
   Table rows;
   std::string last;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (line.empty() || line.front() == '#') continue;
-    std::vector<std::string_view> words = absl::StrSplit(
-        line.substr(0, line.find(" | ")), ' ', absl::SkipEmpty());
-    Row parsed;
-    if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.count) ||
-        parsed.count == 0) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
-    }
-    bool known = false;
-    for (Req req : kReqs) {
-      known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
-    }
-    if (!known) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row's key does not end in a kind of request: ", line));
-    }
-    std::string_view platform = words[0].substr(0, words[0].find('.'));
-    if (!PlatformIsExact(platform) && parsed.count != 1) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row of platform ", platform, " has the count ", parsed.count,
-          ", which nothing compares (only whether there are any requests of "
-          "the kind): ",
-          line, "; fix: write `", words[0], " 1`"));
-    }
-    if (!last.empty() && words[0] <= last) {
+    absl::StatusOr<ParsedRow> parsed = ParseRow(line);
+    if (!parsed.ok()) return parsed.status();
+    if (!last.empty() && parsed->key <= last) {
       return absl::InvalidArgumentError(absl::StrCat(
           "the rows are not in sorted order, with no duplicate, at: ", line));
     }
-    last = std::string(words[0]);
-    rows.emplace(last, parsed);
+    last = parsed->key;
+    rows.emplace(last, parsed->row);
   }
   return rows;
 }

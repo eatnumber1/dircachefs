@@ -113,13 +113,14 @@
 
 #include <bits/time.h>
 #include <fcntl.h>
-#include <linux/fs.h>
+#include <linux/fs.h>  // IWYU pragma: keep
 // include-cleaner looks for SIGTERM in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 
 #include <algorithm>
