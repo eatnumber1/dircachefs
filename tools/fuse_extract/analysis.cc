@@ -2216,16 +2216,19 @@ bool IsNull(const Expr *e, ASTContext &context) {
          Expr::NPCK_NotNull;
 }
 
-// Whether `init`, a semantic initialiser list, sets a struct fuse_req's
-// args to other than zero. A struct's semantic list holds one element per
-// named field, in order, each set (an unset one is an
-// ImplicitValueInitExpr): SemaInit.cpp, FillInEmptyInitializations resizes
-// it to numStructUnionElements and fills every field but an unnamed
-// bit-field. A union's holds one, the union being UnionUse's.
+// Whether `init`, a semantic initialiser list, may set a request's args: it
+// is a union's that holds a request, whichever member it sets, or a struct
+// fuse_req's that sets its args to other than zero. A struct's semantic
+// list holds one element per named field, in order, each set (an unset one
+// is an ImplicitValueInitExpr): SemaInit.cpp, FillInEmptyInitializations
+// resizes it to numStructUnionElements and fills every field but an unnamed
+// bit-field.
 bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
+  if (init->getType()->isUnionType()) {
+    return HoldsRequest(init->getType());
+  }
   const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
-  if (record == nullptr || record->getName() != "fuse_req" ||
-      record->isUnion()) {
+  if (record == nullptr || record->getName() != "fuse_req") {
     return false;
   }
   unsigned index = 0;
@@ -2244,13 +2247,16 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
   return false;
 }
 
-// Whether the semantic form of `list`, or a list within it, sets a struct
-// fuse_req's args to other than zero. `list` is a syntactic form, which
-// has a semantic one: the census, a RecursiveASTVisitor that does not visit
-// implicit code, visits syntactic forms only, and Sema pairs every list it
-// checks with the semantic form it builds (SemaInit.cpp, InitListChecker's
-// constructor; nested lists too, as AnalysisTest's nested lists show).
-// A null child is a statement's absent part (a for loop's).
+// Whether the semantic form of `list`, or a list within it, may set a
+// request's args (ArgsInitialised). The census visits a list's syntactic
+// form, not lists Sema makes where braces are left out, which only the
+// semantic form holds. Sema pairs a list with the one it builds for it, and
+// a nested one likewise (SemaInit.cpp: CheckSubElementType performs an
+// SK_ListInitialization, whose new InitListChecker calls setSyntacticForm).
+// A list with no semantic form of its own is a transparent union's, which
+// UnionUse takes by its type, or braces around one value, `{ {"x"} }`; the
+// census visits what it holds itself. A null child is a statement's absent
+// part (a for loop's).
 bool SetsRequestArgs(const clang::InitListExpr *list, ASTContext &context) {
   std::vector<const Stmt *> work = {list->getSemanticForm()};
   while (!work.empty()) {
@@ -2351,13 +2357,13 @@ std::string RequestUse(const Stmt *s, const FunctionDecl *f,
                         "` uses a request's args by a form the analysis "
                         "does not recognise");
   }
+  if (std::string why = UnionUse(s, context); !why.empty()) {
+    return why;
+  }
   const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
   if (list != nullptr && SetsRequestArgs(list, context)) {
     return absl::StrCat("`", Text(list, context),
                         "` sets a request's args in an initialiser");
-  }
-  if (std::string why = UnionUse(s, context); !why.empty()) {
-    return why;
   }
   const auto *cast = llvm::dyn_cast<clang::CastExpr>(s);
   return cast == nullptr ? "" : RequestCast(cast, context);
