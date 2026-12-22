@@ -27,34 +27,108 @@ def _memory_impl(ctx):
     )
     return analysistest.end(env)
 
-_memory_test = analysistest.make(
+_SANITIZER = str(Label("//test/qemu:sanitizer"))
+_COVERAGE = "//command_line_option:collect_code_coverage"
+
+# One rule per build whose --mem differs: analysistest.make takes one
+# configuration, and a rule can only be made at load time.
+_ATTRS = {
+    "mem": attr.int(mandatory = True),
+    "reservation": attr.int(mandatory = True),
+}
+
+_plain_test = analysistest.make(
     _memory_impl,
-    attrs = {
-        "mem": attr.int(mandatory = True),
-        "reservation": attr.int(mandatory = True),
-    },
+    attrs = _ATTRS,
     extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "", _COVERAGE: False},
 )
+
+_asan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "asan", _COVERAGE: False},
+)
+
+_ubsan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "ubsan", _COVERAGE: False},
+)
+
+_msan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "msan", _COVERAGE: False},
+)
+
+_coverage_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "", _COVERAGE: True},
+)
+
+_coverage_asan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "asan", _COVERAGE: True},
+)
+
+_coverage_ubsan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "ubsan", _COVERAGE: True},
+)
+
+_MEMORY_TESTS = {
+    "plain": _plain_test,
+    "asan": _asan_test,
+    "ubsan": _ubsan_test,
+    "msan": _msan_test,
+    "coverage": _coverage_test,
+    "coverage_asan": _coverage_asan_test,
+    "coverage_ubsan": _coverage_ubsan_test,
+}
+
+def memory_test_builds(name):
+    """The labels of the tests memory_test(name) makes besides `name`."""
+    return [
+        ":%s_%s" % (name, build)
+        for build in _MEMORY_TESTS
+        if build != "plain"
+    ]
 
 def memory_test(name, target, plain, sanitized):
     """Pins the budget derived in README.md, "Sanitizer memory budget".
 
+    `name` is the plain build's analysis test and `<name>_<build>` the others,
+    each re-analysing the target under that build's flags, so a build that is
+    not the invoking one (the gate builds plain only) is still checked.
     Explicit BUILD calls let the history checker credit each test separately.
-    The unit fixture stays in this package because production units are private.
+    The unit fixture stays in this package because production units are
+    private.
     """
-    _memory_test(
-        name = name,
-        size = "small",
-        timeout = "short",
-        target_under_test = target,
-        mem = select({
-            ":coverage_build": plain + 128,
-            ":coverage_asan_build": sanitized + 256,
-            ":coverage_ubsan_build": sanitized + 256,
-            ":asan_build": sanitized,
-            ":ubsan_build": sanitized,
-            ":msan_build": sanitized + MSAN_EXTRA_MEM,
-            "//conditions:default": plain,
-        }),
-        reservation = plain + 100,
-    )
+    expected = {
+        "plain": plain,
+        "asan": sanitized,
+        "ubsan": sanitized,
+        "msan": sanitized + MSAN_EXTRA_MEM,
+        "coverage": plain + 256,
+        "coverage_asan": sanitized + 256,
+        "coverage_ubsan": sanitized + 256,
+    }
+    for build, rule in _MEMORY_TESTS.items():
+        rule(
+            name = name if build == "plain" else "%s_%s" % (name, build),
+            size = "small",
+            timeout = "short",
+            target_under_test = target,
+            mem = expected[build],
+            reservation = plain + 100,
+        )

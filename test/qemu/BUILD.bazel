@@ -29,7 +29,7 @@ load(
     "manual_guest_tests_suite",
     "postsubmit_tests_suite",
 )
-load(":memory_test.bzl", "memory_test")
+load(":memory_test.bzl", "memory_test", "memory_test_builds")
 load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(
@@ -9506,7 +9506,11 @@ test_suite(
         ":memory_selection_test_e2e",
         ":memory_selection_test_write",
         ":memory_selection_test_large",
-    ],
+    ] + memory_test_builds("memory_selection_test_unit") +
+    memory_test_builds("memory_selection_test_daemon") +
+    memory_test_builds("memory_selection_test_e2e") +
+    memory_test_builds("memory_selection_test_write") +
+    memory_test_builds("memory_selection_test_large"),
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
