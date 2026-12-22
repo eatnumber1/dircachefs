@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <ctime>
 #include <initializer_list>
 #include <iostream>
 #include <string>
@@ -330,31 +329,85 @@ TEST(ShapeTableTest, ATableMayHaveOnlyThePinnedReleases) {
   EXPECT_THAT(MissingReleases(fourth), IsEmpty());
 }
 
-TEST(SourcesNewerThanTest, NamesTheSourcesChangedAfterTheLog) {
-  // A time of the log, and ones a nanosecond and a second either side.
-  constexpr time_t kSecond = 1000;
-  constexpr decltype(timespec::tv_nsec) kNano = 500;
-  constexpr timespec kLog = {.tv_sec = kSecond, .tv_nsec = kNano};
-  constexpr timespec kSameTime = kLog;
-  constexpr timespec kNanoLater = {.tv_sec = kSecond, .tv_nsec = kNano + 1};
-  constexpr timespec kSecondLater = {.tv_sec = kSecond + 1, .tv_nsec = 0};
-  constexpr timespec kSecondEarlier = {.tv_sec = kSecond - 1,
-                                       .tv_nsec = kNano + kNano};
-  EXPECT_EQ(
-      SourcesNewerThan(kLog, {{"a.cc", kSameTime}, {"b.cc", kSecondEarlier}}),
-      "");
-  std::string newer = SourcesNewerThan(
-      kLog,
-      {{"a.cc", kNanoLater}, {"b.cc", kSecondLater}, {"c.cc", kSecondEarlier}});
-  EXPECT_THAT(newer, HasSubstr("a.cc"));
-  EXPECT_THAT(newer, HasSubstr("b.cc"));
-  EXPECT_THAT(newer, Not(HasSubstr("c.cc")));
+TEST(VerdictTest, PassedNeedsEveryTestToHaveRunAndPassed) {
+  constexpr int kTests = 13;
+  EXPECT_EQ(Verdict(false, kTests, kTests, ""), kVerdictPassed);
+  EXPECT_EQ(Verdict(true, kTests, kTests, ""), kVerdictFailed);
+  EXPECT_EQ(Verdict(false, kTests, kTests, "a problem"), kVerdictFailed);
+  // A filter, a disabled or a skipped test: fewer tests ran than there are.
+  EXPECT_EQ(Verdict(false, 1, kTests, ""), kVerdictPartial);
+  // A failure is the worse word.
+  EXPECT_EQ(Verdict(true, 1, kTests, ""), kVerdictFailed);
+}
+
+TEST(ExtractBlocksTest, ABlockOfAPartialRunIsRefused) {
+  EXPECT_THAT(
+      ExtractBlocks(Block("6.18.68", kVerdictPartial, "A len=1\n")),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("partial")));
+}
+
+// What the regenerator makes of logs: the new table, or the refusal.
+constexpr std::string_view kOldTable = "# header\nkernel 6.12.122\nOLD len=0\n";
+
+std::string PinnedLog(std::string_view release, std::string_view verdict) {
+  return Block(release, verdict, "A len=1\n");
+}
+
+TEST(RegeneratedTableTest, IsTheBlocksUnderTheOldHeader) {
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       RegeneratedTable({PinnedLog("6.12.122", kVerdictPassed),
+                                         PinnedLog("6.18.68", kVerdictPassed),
+                                         PinnedLog("7.3.9", kVerdictPassed)},
+                                        kOldTable));
+  EXPECT_EQ(text,
+            "# header\nkernel 6.12.122\nA len=1\nkernel 6.18.68\nA len=1\n"
+            "kernel 7.3.9\nA len=1\n");
+}
+
+TEST(RegeneratedTableTest, RefusesALogOfARunThatDidNotPass) {
+  for (std::string_view verdict : {kVerdictFailed, kVerdictPartial}) {
+    EXPECT_THAT(
+        RegeneratedTable(
+            {PinnedLog("6.12.122", kVerdictPassed),
+             PinnedLog("6.18.68", verdict), PinnedLog("7.3.9", kVerdictPassed)},
+            kOldTable),
+        StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(verdict)));
+  }
+}
+
+TEST(RegeneratedTableTest, RefusesAKernelThatIsNotPinned) {
+  EXPECT_THAT(
+      RegeneratedTable({PinnedLog("6.12.122", kVerdictPassed),
+                        PinnedLog("6.18.68", kVerdictPassed),
+                        PinnedLog("7.3.9", kVerdictPassed),
+                        PinnedLog("6.6.1", kVerdictPassed)},
+                       kOldTable),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("6.6.1")));
+}
+
+TEST(RegeneratedTableTest, RefusesAPinnedKernelWithNoBlock) {
+  EXPECT_THAT(RegeneratedTable({PinnedLog("6.12.122", kVerdictPassed),
+                                PinnedLog("7.3.9", kVerdictPassed)},
+                               kOldTable),
+              StatusIs(absl::StatusCode::kNotFound, HasSubstr("6.18.68")));
+}
+
+TEST(RegeneratedTableTest, RefusesALogWithNoBlockOrATornOne) {
+  EXPECT_THAT(RegeneratedTable({"nothing\n"}, kOldTable),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(
+      RegeneratedTable({Block("6.12.122", kVerdictPassed, "A len=1\n", false)},
+                       kOldTable),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no END")));
 }
 
 TEST(InitReplyProblemTest, TheKeysAreValidOnlyWithFullStructsAndNoExtensions) {
   EXPECT_EQ(InitReplyProblem(kFirstFullStructsMinor, 0), "");
   EXPECT_EQ(InitReplyProblem(FUSE_KERNEL_MINOR_VERSION, FUSE_ASYNC_READ), "");
   EXPECT_THAT(InitReplyProblem(kFirstFullStructsMinor - 1, 0),
+              HasSubstr("shape keys are not valid"));
+  // No INIT reply recorded: nothing is known, which is a problem.
+  EXPECT_THAT(InitReplyProblem(kNoInitReply, 0),
               HasSubstr("shape keys are not valid"));
   for (uint64_t flag :
        {uint64_t{FUSE_SETXATTR_EXT}, uint64_t{FUSE_SECURITY_CTX},

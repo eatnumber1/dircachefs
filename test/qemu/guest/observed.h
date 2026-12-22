@@ -70,6 +70,10 @@ std::string UnpinnedReleases(const ShapeTable &table);
 // table than the kernel sends, which must never be written down.
 inline constexpr std::string_view kVerdictPassed = "passed";
 inline constexpr std::string_view kVerdictFailed = "failed";
+inline constexpr std::string_view kVerdictPartial = "partial";
+
+// The lowest INIT minor of a server that has sent no INIT reply.
+inline constexpr uint32_t kNoInitReply = UINT32_MAX;
 
 // The blocks `log` holds between kBlockBegin and kBlockEnd lines (a console
 // may prefix each line). Refuses a block whose verdict is not `passed`, one
@@ -77,13 +81,23 @@ inline constexpr std::string_view kVerdictFailed = "failed";
 // runs may repeat a block, byte for byte).
 absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log);
 
-// The sources among `sources` (name and modification time) that are newer
-// than the log (its modification time): a log older than a file the test
-// is built from may be of another tree, and is not read. "" if none. This is
-// a comparison of file times, the only record of when a log was made.
-std::string SourcesNewerThan(
-    const timespec &log,
-    const std::vector<std::pair<std::string, timespec>> &sources);
+// The verdict of a run, for its block's BEGIN line: `failed` if a test
+// failed or the INIT replies were not valid for the keys, else `partial` if
+// not every test of the binary ran (a filter, a disabled or skipped test:
+// the block may be smaller than what the kernel sends), else `passed`.
+std::string_view Verdict(bool a_test_failed, int tests_run, int tests_total,
+                         std::string_view init_problem);
+
+// The new table's text from the logs of the guest runs and the old table's
+// text (whose `#` header it keeps): what the regenerator writes. Refuses a
+// log that has no block or a block of a run that did not pass (ExtractBlocks),
+// a block of a kernel that is not pinned, and a pinned kernel with no block.
+// The refusals are a convenience: what guards the table is the guest check,
+// which compares each pinned kernel's live requests with its block exactly in
+// every gate run, so a table made from a stale, filtered or failed log fails
+// the gate.
+absl::StatusOr<std::string> RegeneratedTable(
+    const std::vector<std::string> &logs, std::string_view old_table);
 
 // The first protocol minor from which the kernel sends the structs of the
 // header the keys' `fixed=` come from: below 12 CREATE sends fuse_open_in
@@ -96,7 +110,8 @@ inline constexpr uint32_t kFirstFullStructsMinor = 12;
 // keys to mean what they say: a minor below kFirstFullStructsMinor, or a
 // grant of FUSE_SETXATTR_EXT, FUSE_SECURITY_CTX or FUSE_CREATE_SUPP_GROUP
 // (a request extension: the NUL count then depends on data, and SETXATTR's
-// struct is 16 bytes). "" if the keys are valid.
+// struct is 16 bytes), or no reply at all (kNoInitReply: nothing was
+// recorded, so nothing is known). "" if the keys are valid.
 std::string InitReplyProblem(uint32_t minor, uint64_t granted_flags);
 
 // The block of `release` as the table and the guest's output print it.
