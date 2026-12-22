@@ -458,6 +458,9 @@ EXEMPT = {
     # into ~/.cache/bazel-disk-cache before it runs.
     "mutation-nightly": "its mutate.py tests in a scratch output base",
     "mutation-nightly-report": "it only merges results (mutate.py report)",
+    # The analyzer's test is a host binary that boots no guest: it needs no
+    # kernel, and the job starts at once (StaticAnalyzerTest).
+    "static-analyzer": "its one test boots no guest",
     # The gate checks out each commit of the range and judges it by that
     # commit's own tree, whose kernels need not be this tree's.
     "history": "its gate builds the range's own commits",
@@ -964,6 +967,7 @@ INDEPENDENT_JOBS = {
     "kernels": "github.event_name != 'schedule'",
     "coverage": "github.event_name != 'schedule'",
     "reproducible": "github.event_name != 'schedule'",
+    "static-analyzer": "github.event_name != 'schedule'",
     "history": "!cancelled() && (github.event_name == 'push' || "
                "github.event_name == 'pull_request')",
 }
@@ -1219,14 +1223,18 @@ class NightlyMutationTest(unittest.TestCase):
 # kernels 34 to 60 minutes each in fast and coverage). The budget, in GB of
 # the compressed archives that actions/cache reports: the fixed caches here,
 # and below the saves of one push, which saved_bytes() counts from the
-# workflow (fast 4 GiB of files: 1.41 GB at most; presubmit's and full's six
-# shards 1 GiB each: 0.35 GB each; the sum 3.54 GB), so 8.76 GB in all.
+# workflow (fast 3 GiB of files: 1.06 GB at most; presubmit's and full's six
+# shards 1 GiB each: 0.35 GB each; the sum 3.19 GB), so 8.76 GB in all. The
+# static analyzer's cache (0.35 GB) made fast's 4 GiB (1.41 GB) too much with
+# the margin below: 9.11 GB and 1 GB is over 10; fast's trim is 3 GiB now.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
     ("repository cache (2.95 now; 3.99 for the older lock, run 50696102686)",
      4.00, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
     ("kernel caches, fast's key and coverage's (317208425 B each)", 0.32, 2),
+    ("static analyzer (2509290657 B of files, 342741663 B by zstd -3: the "
+     "outputs of //third_party/llvm:static_analyzer_test)", 0.35, 1),
 )
 FIXED_BYTES = int(sum(gb * n for _, gb, n in FIXED_GB) * 1000**3)
 # The disk caches of xfstests, asan, ubsan and msan are gone: in runs
@@ -1290,8 +1298,8 @@ class QuotaTest(unittest.TestCase):
 
     def test_the_budget_counts_each_saving_step_once_per_leg(self):
         text = read(WORKFLOWS[0])
-        # fast 4 GiB, presubmit and full 3 legs of 1 GiB each.
-        want = int((4 + 3 + 3) * 1024**3 * COMPRESSION)
+        # fast 3 GiB, presubmit and full 3 legs of 1 GiB each.
+        want = int((3 + 3 + 3) * 1024**3 * COMPRESSION)
         self.assertAlmostEqual(saved_bytes(text, read(PREPARE[0])), want,
                                delta=8)
 
@@ -1320,6 +1328,10 @@ TOUCHED_BY = {
     "kernels": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
     "fast": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
     "coverage": ("bazel-kernels-v1-",),
+    # Its cache is saved on a miss only, so every push's restore is what keeps
+    # it from being the least recently accessed entry (42 minutes remote, hours
+    # on a runner to rebuild).
+    "static-analyzer": ("bazel-repo-", "bazel-llvm-", "bazel-analyzer-v1-"),
 }
 
 
@@ -1360,6 +1372,8 @@ class FixedCachesTouchedTest(unittest.TestCase):
             "key: bazel-llvm-", "key: bazel-llvmx-")))
         self.assertTrue(untouched(text.replace(
             "key: bazel-kernels-v1-", "key: bazel-kernels-v2-")))
+        self.assertTrue(untouched(text.replace(
+            "key: bazel-analyzer-v1-", "key: bazel-analyzerx-v1-")))
 
     def test_only_a_push_saves_a_disk_cache(self):
         self.assertEqual(pushless_saves(read(WORKFLOWS[0])), [])
@@ -1383,6 +1397,132 @@ class FixedCachesTouchedTest(unittest.TestCase):
         text = text[:at] + text[at:].replace(
             " && github.event_name == 'push'", "", 1)
         self.assertTrue(pushless_saves(text))
+
+
+# The static analyzer's library is 3,914 actions (42 minutes on the remote
+# executors, a 224 MB binary): its targets carry this tag, no per-push job
+# builds or tests them, and one job of their own does.
+ANALYZER_TAG = "llvm_static_analyzer"
+ANALYZER_CACHE = "~/.cache/bazel-analyzer-cache"
+
+
+def analyzer_problems(text):
+    out = []
+    block = job_block(text, "static-analyzer")
+    if block is None:
+        return ["no job static-analyzer"]
+    if re.search(r"^    needs:", block, re.M):
+        out.append("the job waits for another: it needs no kernel")
+    timeout = re.search(r"^    timeout-minutes: (\d+)$", block, re.M)
+    # 42 minutes remote times the largest ratio of a runner to the remote
+    # executors (4.4, formal/BUILD.bazel), 185 minutes.
+    if not timeout or not 185 <= int(timeout.group(1)) <= 360:
+        out.append("the timeout is not between the cold estimate (185 "
+                   "minutes) and GitHub's limit (360)")
+    job_steps = [s for s in steps(text) if s["job"] == "static-analyzer"]
+    names = [s["name"] for s in job_steps]
+    if not any("prepare.sh" in (s["run"] or "") for s in job_steps):
+        out.append("the job does not run prepare.sh")
+    restores = [s for s in job_steps
+                if (s["uses"] or "").startswith("actions/cache/restore@")]
+    for prefix in ("bazel-repo-", "bazel-llvm-"):
+        if not any(f"key: {prefix}" in s["body"] for s in restores):
+            out.append(f"the job does not restore {prefix}")
+    own = [s for s in restores if ANALYZER_CACHE in s["body"]]
+    if len(own) != 1:
+        return out + ["the job has no restore of the analyzer's cache"]
+    restore = own[0]
+    key = re.search(r"^          key: (.*)$", restore["body"], re.M).group(1)
+    if not key.startswith("bazel-analyzer-v1-${{ hashFiles("):
+        out.append("the analyzer cache's key is not the versioned hash")
+    for pin in ("'MODULE.bazel'", "'MODULE.bazel.lock'", "'.bazelversion'",
+                "'third_party/llvm/*.bazel'"):
+        if pin not in key:
+            out.append(f"the analyzer cache's key does not hash {pin}")
+    if "restore-keys" in restore["body"]:
+        out.append("the analyzer cache restores an older entry: a miss must "
+                   "build it whole and save only that")
+    if "inputs.cold != true" not in (restore["if"] or ""):
+        out.append("the analyzer restore ignores `cold`")
+    saves_ = [s for s in job_steps
+              if (s["uses"] or "").startswith("actions/cache/save@")
+              and ANALYZER_CACHE in s["body"]]
+    build = [s for s in job_steps if "bazel build" in run_text(s)]
+    if len(saves_) != 1 or len(build) != 1:
+        return out + ["the job has not one build and one save of the "
+                      "analyzer's cache"]
+    save, build = saves_[0], build[0]
+    if not (job_steps.index(restore) < job_steps.index(build)
+            < job_steps.index(save)):
+        out.append("restore, build and save are not in that order")
+    for needle in (f"--disk_cache=$HOME/.cache/bazel-analyzer-cache",
+                   f"--build_tag_filters={ANALYZER_TAG}"):
+        if needle not in build["body"]:
+            out.append(f"the build lacks {needle}")
+    if "cache-hit != 'true'" not in (build["if"] or ""):
+        out.append("the build runs on a hit")
+    for needle in ("github.event_name == 'push'",
+                   "steps.analyzer.outputs.cache-hit != 'true'",
+                   f"steps.{build['id']}.outcome == 'success'",
+                   "inputs.cold != true"):
+        if needle not in (save["if"] or ""):
+            out.append(f"the analyzer save lacks {needle}")
+    tests = [s for s in job_steps if "ci_test_driver" in run_text(s)]
+    if len(tests) != 1 or f"--tag={ANALYZER_TAG}" not in run_text(tests[0]) \
+            or "--disk_cache=$HOME/.cache/bazel-analyzer-cache" \
+            not in run_text(tests[0]):
+        out.append("the test step is not the driver on the tag with the "
+                   "analyzer's disk cache")
+    elif job_steps.index(tests[0]) < job_steps.index(save):
+        out.append("the tests run before the cache is saved")
+    # No other job names the tag or the cache: a per-push job that built the
+    # analyzer would compile it from source on every run.
+    for job, body in job_texts(text).items():
+        if job != "static-analyzer" and (
+                ANALYZER_TAG in body or "bazel-analyzer" in body):
+            out.append(f"job {job} names the analyzer's tag or cache")
+    return out
+
+
+class StaticAnalyzerTest(unittest.TestCase):
+    def test_the_job_is_in_the_workflow_and_right(self):
+        self.assertEqual(analyzer_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_missing_job_is_rejected(self):
+        self.assertTrue(analyzer_problems("jobs:\n  fast:\n    steps:\n"))
+
+    def mutated(self, old, new):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  static-analyzer:\n")
+        self.assertIn(old, text[at:])
+        return text[:at] + text[at:].replace(old, new, 1)
+
+    def test_bad_jobs_are_rejected(self):
+        for old, new in (
+            ("    if: ${{ github.event_name != 'schedule' }}\n",
+             "    needs: kernels\n"
+             "    if: ${{ github.event_name != 'schedule' }}\n"),
+            ("timeout-minutes: 300", "timeout-minutes: 120"),
+            ("bazel-analyzer-v1-${{", "bazel-analyzer-v0-${{"),
+            ("'third_party/llvm/*.bazel'", "'third_party/llvm/x'"),
+            ("          key: bazel-analyzer-v1-",
+             "          restore-keys: bazel-analyzer-v1-\n"
+             "          key: bazel-analyzer-v1-"),
+            ("--build_tag_filters=llvm_static_analyzer", "--nobuild"),
+            ("steps.analyzer.outputs.cache-hit != 'true' && "
+             "steps.analyzerbuild", "steps.analyzerbuild"),
+            ("github.event_name == 'push' && steps.analyzer.outputs",
+             "steps.analyzer.outputs"),
+            ("--tag=llvm_static_analyzer --disk_cache", "--disk_cache"),
+        ):
+            self.assertTrue(analyzer_problems(self.mutated(old, new)), old)
+
+    def test_a_per_push_job_that_names_the_tag_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            "bazel run //tools:ci_test_driver -- --config=fast",
+            "bazel run //tools:ci_test_driver -- --config=fast "
+            "--tag=llvm_static_analyzer", 1)
+        self.assertTrue(analyzer_problems(text))
 
 
 if __name__ == "__main__":

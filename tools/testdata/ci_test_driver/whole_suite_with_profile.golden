@@ -21,6 +21,8 @@ call:
   [--experimental_profile_include_target_label]
   [--experimental_profile_include_primary_output]
   [--execution_log_compact_file=job.execlog.zst]
+  [--build_tag_filters=-llvm_static_analyzer]
+  [--test_tag_filters=-llvm_static_analyzer]
   [--config=fast]
   [--]
   [//...]

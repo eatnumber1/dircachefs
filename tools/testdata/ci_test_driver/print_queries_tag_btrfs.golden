@@ -4,7 +4,7 @@ DCFS_CI_PROFILE: unset
 exit status: 0
 profile directory made: none
 == standard output ==
-attr(size, '^large$', attr(tags, 'xfstests-btrfs', tests(//...))) except attr(tags, 'manual', tests(//...))
+attr(size, '^large$', attr(tags, 'xfstests-btrfs', tests(//...))) except attr(tags, 'manual|llvm_static_analyzer', tests(//...))
 == standard output and error, in the order written ==
-attr(size, '^large$', attr(tags, 'xfstests-btrfs', tests(//...))) except attr(tags, 'manual', tests(//...))
+attr(size, '^large$', attr(tags, 'xfstests-btrfs', tests(//...))) except attr(tags, 'manual|llvm_static_analyzer', tests(//...))
 == calls ==

@@ -4,13 +4,13 @@ DCFS_CI_PROFILE: unset
 exit status: 0
 profile directory made: none
 == standard output ==
-attr(size, '^small$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^medium$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^large$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^enormous$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
+attr(size, '^small$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^medium$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^large$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^enormous$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
 == standard output and error, in the order written ==
-attr(size, '^small$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^medium$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^large$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
-attr(size, '^enormous$', tests(//...)) except attr(tags, 'manual|xfstests', tests(//...))
+attr(size, '^small$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^medium$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^large$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
+attr(size, '^enormous$', tests(//...)) except attr(tags, 'manual|xfstests|llvm_static_analyzer', tests(//...))
 == calls ==

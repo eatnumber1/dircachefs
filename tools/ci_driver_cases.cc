@@ -91,6 +91,9 @@ std::vector<CiCase> CiCases() {
       Make("print_queries_xfstests_without_kvm",
            {"--print-queries", "--tag=xfstests-xfs", "--sizes=small"}));
   cases.push_back(
+      Make("print_queries_static_analyzer_tag",
+           {"--print-queries", "--tag=llvm_static_analyzer", "--sizes=small"}));
+  cases.push_back(
       Make("print_queries_no_sizes", {"--print-queries", "--sizes="}));
   cases.push_back(Make("whole_suite_without_kvm", {"--config=fast"}));
   cases.push_back(Make("whole_suite_with_kvm",
@@ -176,6 +179,9 @@ std::vector<CiCase> CiCases() {
                        {"--shard=1/2", "--shard=0/2", "--sizes=small",
                         "--sizes=medium,small", "--list"},
                        true));
+  cases.push_back(Make(
+      "tag_static_analyzer_runs_the_tagged_tests",
+      {"--tag=llvm_static_analyzer", "--sizes=small", "--disk_cache=/cache"}));
   cases.push_back(Make("tag_and_shard_list",
                        {"--tag=nfs", "--shard=0/2", "--sizes=large", "--list"},
                        true));

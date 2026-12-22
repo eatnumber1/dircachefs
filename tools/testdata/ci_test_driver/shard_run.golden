@@ -20,7 +20,7 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
   [python3]
@@ -39,7 +39,7 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
   [python3]
@@ -58,7 +58,7 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^large$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [attr(size, \'^large$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
   [python3]
@@ -77,7 +77,7 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^enormous$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [attr(size, \'^enormous$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
   [python3]

@@ -16,6 +16,8 @@ call:
   [bazel]
   [test]
   [--keep_going]
+  [--build_tag_filters=-llvm_static_analyzer]
+  [--test_tag_filters=-llvm_static_analyzer]
   [--config=msan]
   [--]
   [//...]

@@ -80,6 +80,13 @@ constexpr std::string_view kWithoutKvmExcluded[] = {
 constexpr std::string_view kSizeRanks[] = {"small", "medium", "large",
                                            "enormous"};
 
+// The tag of the targets of Clang's Static Analyzer library, which compile
+// from source (3,914 actions, 42 minutes on the remote executors): no listing
+// and no run of the whole suite includes them but the `static-analyzer` job's,
+// which asks for the tag (--tag=llvm_static_analyzer) and has a disk cache of
+// their outputs.
+constexpr std::string_view kStaticAnalyzerTag = "llvm_static_analyzer";
+
 struct Options {
   std::string shard;
   std::string tag;
@@ -130,16 +137,22 @@ std::vector<std::string> SizeList(const Options &options) {
 // tagged `manual` run only when asked for by name (the
 // stress_random_test_*): `bazel test //...` skips them, and so must this. With
 // --tag only the tests with that tag; without, none tagged `xfstests` (they
-// are the `xfstests` job's).
+// are the `xfstests` job's). Never one tagged `llvm_static_analyzer` unless
+// that is the tag asked for.
 std::string Query(const Options &options, std::string_view size) {
-  if (!options.tag.empty()) {
+  if (options.tag == kStaticAnalyzerTag) {
     return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
                         "', tests(//...))) except attr(tags, 'manual', "
                         "tests(//...))");
   }
+  if (!options.tag.empty()) {
+    return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
+                        "', tests(//...))) except attr(tags, 'manual|",
+                        kStaticAnalyzerTag, "', tests(//...))");
+  }
   return absl::StrCat("attr(size, '^", size,
-                      "$', tests(//...)) except attr(tags, "
-                      "'manual|xfstests', tests(//...))");
+                      "$', tests(//...)) except attr(tags, 'manual|xfstests|",
+                      kStaticAnalyzerTag, "', tests(//...))");
 }
 
 struct SuiteTest {
@@ -421,7 +434,8 @@ std::string LogLabel(std::span<const std::string> args) {
 // `bazel test` of `targets`, and when it fails the logs of the run kept.
 int RunTest(std::span<const std::string> args, const Options &options,
             const CiEnvironment &environment,
-            const std::vector<std::string> &targets, CiHost &host) {
+            const std::vector<std::string> &targets, bool whole_suite,
+            CiHost &host) {
   std::vector<std::string> test = {"test", "--keep_going"};
   if (!environment.profile.empty()) {
     absl::StatusOr<std::vector<std::string>> profile =
@@ -431,6 +445,14 @@ int RunTest(std::span<const std::string> args, const Options &options,
       return 1;
     }
     test.insert(test.end(), profile->begin(), profile->end());
+  }
+  if (whole_suite) {
+    // The whole suite is a pattern, which names the analyzer's library as
+    // well as its test: the listings leave both out by query, this by tag.
+    for (std::string_view flag :
+         {"--build_tag_filters=-", "--test_tag_filters=-"}) {
+      test.emplace_back(absl::StrCat(flag, kStaticAnalyzerTag));
+    }
   }
   test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
   test.emplace_back("--");
@@ -512,7 +534,7 @@ int DriveCiTest(std::span<const std::string> args,
     }
     return 0;
   }
-  return RunTest(args, options, environment, targets, host);
+  return RunTest(args, options, environment, targets, shard.empty(), host);
 }
 
 }  // namespace dcfs

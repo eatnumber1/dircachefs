@@ -13,5 +13,5 @@ call:
   [tools/agents/bazel_gate.py]
   [bazel]
   [query]
-  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests|llvm_static_analyzer\', tests(//...))]
   [--output=label]
