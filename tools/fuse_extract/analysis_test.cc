@@ -1085,7 +1085,8 @@ long stage_only(struct fuse_mount *fm) {
 
 // strlen+1 names a string only when the string's variable never changes,
 // the same element's value is that string, and `.len + 1` is a struct
-// qstr's, whose value is its name (D8; dir.c's `entry->d_name.len + 1`).
+// qstr's, whose value is its name (D8; dir.c's `entry->d_name.len + 1`,
+// and fuse_lookup_init's `name->len + 1` of a `const struct qstr *`).
 TEST(AnalysisTest, AStringSizeNeedsTheSameStringAsItsValue) {
   std::string op = "10[FUSE_UNLINK]";
   EXPECT_THAT(
@@ -1119,6 +1120,15 @@ long str_blob(struct fuse_mount *fm, const struct blob *b) {
   args.in_args[1].value = b->name;
   return fuse_simple_request(fm, &args);
 }
+long str_qstr(struct fuse_mount *fm, const struct qstr *name) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = name->len + 1;
+  args.in_args[1].value = name->name;
+  return fuse_simple_request(fm, &args);
+}
 long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
   struct fuse_args args = {};
   args.opcode = FUSE_UNLINK;
@@ -1141,6 +1151,8 @@ long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
                   "in_args[1].size: `b->len + 1` is not a constant, strlen+1 "
                   "or a variable the function never changes",
                   op),
+          Derived("str_qstr#1", "fuse_simple_request", op,
+                  "0[sizeof(struct fuse_zero_header)];cstr[name]", "-"),
           Derived("str_dentry#1", "fuse_simple_request", op,
                   "0[sizeof(struct fuse_zero_header)];cstr[entry->d_name]",
                   "-")));
