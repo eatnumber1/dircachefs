@@ -512,6 +512,7 @@ cc_library(
     deps = [
         "//dcfs:context",
         "//dcfs:escape",
+        "//dcfs:linux_uapi_fuse",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:protocol_events",
@@ -527,7 +528,6 @@ cc_library(
         "@absl//absl/strings",
         ":life_lines",
         ":trace_names",
-        "@libfuse//:libfuse",
         "@sqlite//:sqlite3",
     ],
 )
@@ -845,6 +845,7 @@ qemu_cc_test(
         "//dcfs:context",
         "//dcfs:device_id",
         "//dcfs:file_handle",
+        "//dcfs:linux_uapi_fuse",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -859,7 +860,6 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
-        "@libfuse//:libfuse",
     ],
 )
 

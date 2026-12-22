@@ -33,7 +33,6 @@ cc_library(
             "*_good.cc",
             "*_test.cc",
             "*_paths/dcfs/*.cc",
-            "*_paths/dcfs/testonly/*.cc",
             "testonly/*.cc",
             "testonly/*.h",
         ],

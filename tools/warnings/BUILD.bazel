@@ -86,7 +86,6 @@ filegroup(
     for name, target in {
         "absl": "@absl//absl/strings",
         "googletest": "@googletest//:gtest",
-        "libfuse": "@libfuse//:libfuse",
         "sqlite": "@sqlite//:sqlite3",
     }.items()
 ]

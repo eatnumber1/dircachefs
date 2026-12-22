@@ -3055,6 +3055,7 @@ cc_library(
         ":backing_probes",
         ":guest",
         "//dcfs:kernel_release",
+        "//dcfs:linux_uapi_fuse",
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:proc_status",
@@ -3084,7 +3085,6 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@googletest//:gtest",
-        "@libfuse//:libfuse",
     ],
 )
 

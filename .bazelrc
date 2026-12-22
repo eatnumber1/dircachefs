@@ -55,7 +55,7 @@ build --disk_cache=~/.cache/bazel-disk-cache
 build --experimental_disk_cache_gc_max_size=150G
 
 # Warnings: every warning in our code is an error, compile and link, and
-# external repositories (abseil, libfuse, liburing, numactl, SQLite, ...)
+# external repositories (abseil, liburing, SQLite, ...)
 # build with their own flags only. --per_file_copt takes `regex,-regex@flags`
 # (include, exclude); Bazel applies it to a source when its label OR its
 # path is included, so an external source (label `@@abseil-cpp+//...`, path
@@ -83,11 +83,7 @@ build --per_file_copt=google_benchmark[+]/@-Wno-thread-safety-analysis
 # Link statically everywhere (glibc stays dynamic in the shipped daemon, F1627;
 # the testonly main_static in the QEMU initramfs is fully static).
 # This also keeps Bazel from building a useless .so for every cc_binary's
-# first-party libraries under `//...`. The BCR libfuse shared library does not
-# link anyway (it never did, under ld.gold or lld 22): the overlay omits
-# -Wl,--version-script, and lld rejects the .symver-versioned symbols of
-# lib/fuse_versionscript in a -shared link ("symbol foo@FUSE_3.0 has undefined
-# version"); no libfuse .so is ever built with this flag.
+# first-party libraries under `//...`.
 build --dynamic_mode=off
 
 # PROJECT DECISION: dcfs requires root, so there is no host-side test

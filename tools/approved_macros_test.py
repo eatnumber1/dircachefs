@@ -58,7 +58,7 @@ class ApprovedMacrosTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             approved_macros.parse("NAME|third_party|2026-10-19|| ")
         kinds = {e[0]: e[1] for e in approved_macros.parse(read(PATHS["list"]))}
-        for name in ("FUSE_USE_VERSION", "CHECK", "LOG", "RETURN_IF_ERROR"):
+        for name in ("CHECK", "LOG", "RETURN_IF_ERROR"):
             self.assertEqual("third_party", kinds[name])
 
     def test_the_private_helper_of_assert_ok_and_assign_has_the_prefix(self):

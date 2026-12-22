@@ -6,7 +6,7 @@
 and carries the objects themselves as runfiles. //tools:banned_symbols_test
 reads `nm -u` of each, which attributes a banned symbol to the library that
 references it; the linked binary alone cannot (glibc's printf is in it
-because libfuse references it).
+because a library references it).
 """
 
 LinkedObjectsInfo = provider(

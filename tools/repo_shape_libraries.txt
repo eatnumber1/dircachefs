@@ -54,10 +54,8 @@ module:gloop | gloop | linked | linked by dcfs
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
 module:libaio | libaio | linked | linked by the testonly xfstests programs
-module:libfuse | libfuse | linked | linked by dcfs
 module:libpfm | libpfm | linked | linked by google_benchmark
-module:liburing | liburing | linked | linked by dcfs
-module:numactl | numactl | linked | linked by dcfs
+module:liburing | liburing | linked | linked by the testonly xfstests programs
 module:protobuf | protobuf | linked | linked by the tools and their tests
 module:re2 | re2 | linked | linked by the C++ tools
 module:simdjson | simdjson | linked | linked by the tools (graph_diff reads the build graph with it)

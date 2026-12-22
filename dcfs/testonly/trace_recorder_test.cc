@@ -8,17 +8,14 @@
 // directly, on an in-memory database; the lines are read back from a file
 // in TEST_TMPDIR.
 
-#include <linux/stat.h>
-#include <sys/types.h>
-
-#include <utility>
-
-#include "absl/status/status_macros.h"
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
+#include "dcfs/testonly/trace_recorder.h"
 
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <linux/fuse.h>
+#include <linux/stat.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -28,10 +25,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/random/random.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -50,8 +49,6 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
-#include "dcfs/testonly/trace_recorder.h"
-#include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -702,9 +699,9 @@ TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
               absl::OkStatus());
   FileRequest({.op = Op::kIoctl, .ino = kFile, .flags = FS_IOC_GETVERSION},
               absl::OkStatus());
-  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_SIZE},
+  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FATTR_SIZE},
               absl::OkStatus());
-  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_UID},
+  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FATTR_UID},
               ErrnoToStatus(EPERM, "x"));
   FileRequest({.op = Op::kFallocate, .ino = kFile}, ErrnoToStatus(EBADF, "x"));
   FileRequest({.op = Op::kWrite, .ino = kFile}, absl::OkStatus());

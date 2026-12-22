@@ -130,27 +130,6 @@ class StyleMatchersTest(unittest.TestCase):
                              "the testutil caller regex matches " + path +
                             "; fix: narrow the caller regex in "
                             "tools/style_matchers/char_pointer_string.query")
-        fuse = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/testonly/'
-                         r'fuse_wire_libfuse[^"]*)"\)', query)
-        self.assertTrue(fuse, "char_pointer_string.query has no libfuse "
-                        "callback regex; fix: give it an "
-                        "isExpansionInFileMatching(...) regex naming "
-                        "dcfs/testonly/fuse_wire_libfuse")
-        for path in ("dcfs/testonly/fuse_wire_libfuse.cc",
-                     "./dcfs/testonly/fuse_wire_libfuse.cc",
-                     "/x/execroot/_main/dcfs/testonly/fuse_wire_libfuse.cc"):
-            self.assertTrue(re.search(fuse.group(1), path),
-                            "the libfuse callback regex misses " + path +
-                            "; fix: widen it in "
-                            "tools/style_matchers/char_pointer_string.query")
-        for path in ("dcfs/fuse_ops.cc", "dcfs/fuse_dispatch.cc",
-                     "dcfs/fuse_request.cc", "dcfs/main.cc",
-                     "dcfs/testonly/fuse_wire_libfuse.h",
-                     "dcfs/testonly/fuse_wire_cases.cc"):
-            self.assertFalse(re.search(fuse.group(1), path),
-                             "the libfuse callback regex matches " + path +
-                           "; fix: narrow it in "
-                           "tools/style_matchers/char_pointer_string.query")
 
     def test_the_raw_syscall_matcher_exempts_the_wrapper_files(self):
         """The file regex of raw_syscall.query must match the files of the

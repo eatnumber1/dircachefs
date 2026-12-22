@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
 #include "dcfs/testonly/trace_recorder.h"
 
-#include <fcntl.h>      // O_ACCMODE, O_APPEND
-#include <linux/fs.h>   // FS_IOC_*, FS_*_FL
-#include <sys/types.h>  // mode_t, off_t
+#include <fcntl.h>       // O_ACCMODE, O_APPEND
+#include <linux/fs.h>    // FS_IOC_*, FS_*_FL
+#include <linux/fuse.h>  // FATTR_*
+#include <sys/types.h>   // mode_t, off_t
 
 #include <cerrno>
 #include <cstddef>
@@ -39,7 +38,6 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/life_lines.h"
 #include "dcfs/testonly/trace_names.h"
-#include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
 
 namespace dcfs {
 namespace {
@@ -1956,8 +1954,7 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
       // A change of the mode or owner: what the kernel's permission check
       // reads (the model's "mode", left free: the trace does not know the
       // caller).
-      if ((request.flags &
-           (FUSE_SET_ATTR_MODE | FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID)) != 0) {
+      if ((request.flags & (FATTR_MODE | FATTR_UID | FATTR_GID)) != 0) {
         FileLine(id, "chmod", errno_field);
       }
       break;

@@ -7,13 +7,13 @@
 # few changes edit it. A row comes only with a change that links GPL or
 # LGPL code statically into a shipped binary; gpl-no-linking.md admits
 # such a link only with a row, and the list is meant to shrink. A row goes
-# with the change that ends its link: F440 closes the libfuse rows, F439
-# the numactl rows. glibc has no rows: it is never admitted (F1627).
+# with the change that ends its link (F440 closed the libfuse and numactl
+# rows). glibc has no rows: it is never admitted (F1627).
 #
 # FORMAT, one row per (binary, library, licence):
 #   binary | library | licence | walk | closed by | reason
 # binary: the shipped cc_binary (SHIPPED_BINARIES of tools/BUILD.bazel).
-# library: the repository of the label (@@libfuse+).
+# library: the repository of the label (@@name+).
 # licence: the SPDX id tools/licenses.json declares.
 # walk: label (found by walking the binary's link inputs, with
 #   --dynamic_mode=off linking every cc_library statically).

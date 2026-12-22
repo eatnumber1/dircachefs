@@ -1,8 +1,8 @@
 # liburing (patched)
 
-Why: libfuse (the BCR module) depends on liburing for FUSE over io_uring, so
-every dcfs binary links it (a transitive dependency, not a `bazel_dep` of
-ours).
+Why: the testonly xfstests programs of the guest link liburing
+(`third_party/xfstests/README.md`); no dcfs binary does (libfuse, which
+did, left in F440).
 
 ## Pin
 

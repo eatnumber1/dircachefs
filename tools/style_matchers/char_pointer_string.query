@@ -9,12 +9,8 @@
 # test/qemu/waitexit_test.cc is exempt by file: it calls testutil's C entry
 # points in-process (for its --wrap fakes), whose argv is char *const[] by C's
 # ABI (tools/testutil.h), so the test builds those arrays itself.
-# The libfuse callbacks of the golden tests' recording ops
-# (dcfs/testonly/fuse_wire_libfuse.cc) take libfuse's const char * names, a
-# signature libfuse fixes; dcfs's own callbacks went when it
-# answered INIT itself.
 # The char_pointer_string_paths/ fixtures sit at real paths and pin the
-# libfuse callback rule and the exits' silence.
+# exits' silence.
 let charType anyOf(asString("char"), asString("const char"), asString("volatile char"), asString("const volatile char"))
 let charPointer pointerType(pointee(hasCanonicalType(charType)))
 let charPointers anyOf(charPointer, pointerType(pointee(hasCanonicalType(charPointer))), arrayType(hasElementType(hasCanonicalType(charPointer))))
@@ -22,9 +18,7 @@ let charPointerTemplate recordType(hasDeclaration(classTemplateSpecializationDec
 let charPointerType hasCanonicalType(type(anyOf(charPointers, charPointerTemplate, referenceType(pointee(hasCanonicalType(type(charPointerTemplate)))))))
 let exitFile isExpansionInFileMatching("(^|/)dcfs/(syscalls(_flock|_process)?|sqlite|sqlite_files_at|fuse_request)[.]cc$")
 let testutilCaller isExpansionInFileMatching("(^|/)test/qemu/waitexit_test[.]cc$")
-let libfuseCallbackFile isExpansionInFileMatching("(^|/)dcfs/testonly/fuse_wire_libfuse[.]cc$")
-let libfuseCallback functionDecl(hasParameter(0, hasType(asString("fuse_req_t"))))
-match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(isMain()))), unless(allOf(libfuseCallbackFile, hasDeclContext(libfuseCallback))), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
+match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(isMain()))), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
 match fieldDecl(hasType(charPointerType), unless(isInstantiated()), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
 match varDecl(hasType(charPointerType), unless(parmVarDecl()), unless(isImplicit()), unless(isInstantiated()), unless(matchesName("(^|::)(absl_[a-z_]*internal_|dcfs_rc_ops_)")), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
 match functionDecl(returns(charPointerType), unless(isImplicit()), unless(isInstantiated()), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")

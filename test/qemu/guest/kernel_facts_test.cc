@@ -37,6 +37,7 @@
 #include <linux/capability.h>
 #include <linux/falloc.h>  // FALLOC_FL_*
 #include <linux/fs.h>      // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
+#include <linux/fuse.h>
 #include <linux/magic.h>
 #include <linux/nsfs.h>
 #include <linux/posix_acl.h>
@@ -120,7 +121,6 @@
 #include "dcfs/testonly/dm_device.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
-#include "fuse_kernel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"

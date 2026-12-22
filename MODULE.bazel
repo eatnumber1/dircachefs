@@ -4,9 +4,8 @@ module(name = "dircachefs", version = "0.1.0")
 bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
-bazel_dep(name = "libfuse", version = "3.18.2")
 # libaio and liburing: linked only into the testonly xfstests programs of the
-# guest (third_party/xfstests/README.md); liburing is also libfuse's.
+# guest (third_party/xfstests/README.md).
 bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
 bazel_dep(name = "liburing", version = "2.14")
 bazel_dep(name = "rules_cc", version = "0.2.25")
@@ -988,18 +987,11 @@ single_version_override(
     version = "1.11.1",
 )
 
-# liburing (libfuse's dependency): see third_party/liburing/README.md.
+# liburing: see third_party/liburing/README.md.
 single_version_override(
     module_name = "liburing",
     patch_strip = 1,
     patches = ["//third_party/liburing:0001-absolute-cc-for-configure.patch"],
-)
-
-# numactl (libfuse's dependency): see third_party/numactl/README.md.
-single_version_override(
-    module_name = "numactl",
-    patch_strip = 1,
-    patches = ["//third_party/numactl:0001-no-version-script.patch"],
 )
 
 # The kernel.org release the 6.18 User-Mode Linux kernel is built from

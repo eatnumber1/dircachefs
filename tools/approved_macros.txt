@@ -60,7 +60,6 @@ DCFS_RET_CHECK_ELSE_BLOCKER_|exempt|2026-10-19||orchestrator, under russ 2026-10
 DCFS_ASSERT_OK_AND_ASSIGN_IMPL|prefixed|2026-10-19|declares a name in its caller's scope and returns from the test body on failure|orchestrator, under russ 2026-10-19 (internal helper of ASSERT_OK_AND_ASSIGN)
 CONCAT|exempt|2026-10-19|a function cannot generate an identifier|russ, 2026-10-19: "preprocessor concatenation is useful for many macros (maybe we only have one, but it is generally useful). So maybe it should stand on its own and get an exemption? I'd actually exempt it from the DCFS_ rule too and just call it CONCAT"
 DCFS_CONCAT_INNER|prefixed|2026-10-19||orchestrator, under russ 2026-10-19 (internal helper of CONCAT)
-FUSE_USE_VERSION|third_party|2026-10-19||libfuse (reads the name before its headers)
 DCFS_BACKSTOP|prefixed|2026-10-19||existing, pending 25.63 review: candidate (dir_cache_fs_test.cc, test-local)
 E|exempt|2026-10-19||existing, pending 25.63 review: candidate (errno.cc, a local X-macro, unprefixed)
 F|exempt|2026-10-19||existing, pending 25.63 review: candidate (log_open_flags.h, a local X-macro, unprefixed)

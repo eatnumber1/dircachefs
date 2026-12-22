@@ -30,8 +30,6 @@
 // interleavings the hooks make are the reason to: they are the ones the
 // model checks and today's single thread never produces.
 
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
 #include "dcfs/dir_cache_fs.h"
 
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
