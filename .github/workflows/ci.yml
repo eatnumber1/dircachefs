@@ -190,6 +190,15 @@
 # matches); saved on a miss only; `cold` neither restores nor saves, so it
 # still extracts. `reproducible` (two builds in output bases of their own)
 # and `osv` do not use it.
+#
+# The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
+# release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
+# sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
+# save reads from there and removes): every job that restores the repository
+# cache restores the extracted toolchain too, so Bazel never asks for the
+# archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
+# overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
+# restore-keys do not bring the old one back; the old one ages out by itself.
 
 name: CI
 
@@ -299,9 +308,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
         if: ${{ inputs.cold != true }}
@@ -342,8 +351,15 @@ jobs:
         with:
           path: ~/.cache/bazel-kernel-cache
           key: ${{ steps.kernels.outputs.cache-primary-key }}
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -395,9 +411,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -488,8 +504,15 @@ jobs:
           name: test-logs-fast
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -551,9 +574,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -623,8 +646,15 @@ jobs:
           name: test-logs-presubmit-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -680,9 +710,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Restore only: the instrumented build's actions are its own, so the
       # job saves nothing (the six jobs that do save, 14 keys of up to 4 GiB
       # of files each per commit, see "Quota" at the top, may already exceed
@@ -804,8 +834,15 @@ jobs:
           name: test-logs-coverage
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -847,9 +884,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
         if: ${{ inputs.cold != true }}
@@ -908,8 +945,15 @@ jobs:
           name: test-logs-static-analyzer
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -946,9 +990,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Reproducible build
         shell: bash
         # The verdict line goes to a log for the badge step (26.28); the
@@ -985,8 +1029,15 @@ jobs:
           name: bazel-profile-reproducible
           path: ci-profile
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1147,9 +1198,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -1296,9 +1347,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1382,9 +1433,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -1474,8 +1525,15 @@ jobs:
           name: test-logs-full-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1536,9 +1594,19 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
+      # Step 26.16b: the extracted @dcfs_llvm (see the top of this file). With
+      # the archive out of the repository cache, this job would download it.
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
       - name: Restore Bazel caches (fast's, read-only)
         id: cache
         if: ${{ inputs.cold != true }}
@@ -1591,8 +1659,15 @@ jobs:
           name: test-logs-xfstests-${{ matrix.backing }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1630,9 +1705,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -1695,8 +1770,15 @@ jobs:
           name: test-logs-asan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1742,9 +1824,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -1807,8 +1889,15 @@ jobs:
           name: test-logs-ubsan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1852,9 +1941,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         id: llvmcache
@@ -1917,8 +2006,15 @@ jobs:
           name: test-logs-msan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Save the repository cache
+      - name: Leave the LLVM release archive out of the repository cache
+        id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        run: |
+          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
+          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
+          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+      - name: Save the repository cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -1959,9 +2055,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Check ignores and pinned commits, generate the SBOMs and git roots
         run: ./.github/ci/osv.sh
       - name: Scanner self-check (libfuse 3.2.0 must be found, CVE-2018-10906)
@@ -2180,9 +2276,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
         if: ${{ inputs.cold != true }}
@@ -2312,9 +2408,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2398,9 +2494,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2489,9 +2585,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -23,8 +23,11 @@ Two things keep it from happening again, and this checks both:
     repository's entries cannot be deleted from a lane.
 """
 
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 WORKFLOWS = []  # set from the command line: workflow=<path>, repeated
@@ -1363,8 +1366,9 @@ class NightlyMutationTest(unittest.TestCase):
 # the analyzer's 0.45 GB; fast's 4 GiB (1.41 GB) was too much with the margin.
 QUOTA_BYTES = 10 * 1000**3
 FIXED_GB = (
-    ("repository cache (2.95 now; 3.99 for the older lock, run 50696102686)",
-     4.00, 1),
+    ("repository cache (1.74: the 3.68 of 2026-12-22 less the 1.94 GB LLVM "
+     "archive that the push drops before the save; 3.99 for the older lock "
+     "before it, run 50696102686)", 1.80, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
     ("kernel caches, fast's key and coverage's (317208425 B each)", 0.32, 2),
     ("static analyzer (the outputs of //third_party/llvm:static_analyzer_test "
@@ -1434,6 +1438,14 @@ class QuotaTest(unittest.TestCase):
         self.assertTrue(PREPARE)
         self.assertEqual(
             quota_problems(read(WORKFLOWS[0]), read(PREPARE[0])), [])
+
+    def test_the_repository_cache_is_budgeted_without_the_llvm_archive(self):
+        # 3,679 MB with the 1,939 MB archive (run of 2026-12-22): the cache
+        # the drop step leaves is under 2 GB, and the budget says so.
+        repo = [gb for what, gb, _ in FIXED_GB
+                if what.startswith("repository cache")]
+        self.assertEqual(len(repo), 1)
+        self.assertLess(repo[0], 2.0)
 
     def test_the_budget_counts_each_saving_step_once_per_leg(self):
         text = read(WORKFLOWS[0])
@@ -1959,6 +1971,162 @@ class FastRunsTheTreeChecksTest(unittest.TestCase):
     def test_a_tag_filter_in_fast_config_is_rejected(self):
         self.assertTrue(self.problems(
             bazelrc=self.bazelrc + "test:fast --test_tag_filters=-x\n"))
+
+
+# The LLVM release archive (1.94 GB, the sha256 `llvm_distribution` pins in
+# MODULE.bazel) is incompressible and more than half of the repository cache
+# (3,679 MB of bazel-repo-*, 2026-12-22); the jobs restore the extracted
+# repository (bazel-llvm-*) and never ask for it, so a push drops it before
+# the save. Caches cannot be overwritten, so the smaller one has a key prefix
+# of its own, and its restore-keys do not bring the old one back.
+# The shape of MODULE.bazel's llvm_distribution call that the drop step's sed
+# reads (tools/cache_trust_allow.txt only shrinks, so the test is not handed
+# MODULE.bazel; the step itself fails when the pin has another shape).
+MODULE_SHAPE = (
+    'llvm_distribution(\n    name = "dcfs_llvm",\n    llvm_major_version = '
+    '"22",\n    runtime_debs = {\n        "https://x/y.deb": [\n'
+    '            "' + "3" * 64 + '",\n            "lib",\n        ],\n'
+    '    },\n    sha256 = "' + "d" * 64 + '",\n    url = "https://x/'
+    'LLVM-22.1.8-Linux-X64.tar.xz",\n)\n')
+REPO_KEY = re.compile(
+    r"key: bazel-repo-(v\d+-)?\$\{\{ hashFiles\('MODULE\.bazel\.lock'\) \}\}")
+# Jobs and workflows that restore bazel-repo- and not bazel-llvm-, each with
+# its reason: they build in output bases of their own, or need no toolchain.
+NO_LLVM_RESTORE = {
+    "reproducible": "two builds in output bases of their own",
+    "osv": "scans the lock files; builds nothing",
+}
+
+
+def drop_command(step):
+    """The shell command of a drop step, or None."""
+    return run_text(step) if "content_addressable" in run_text(step) else None
+
+
+def repo_cache_problems(text, saving=True):
+    """`saving`: the workflow saves the repository cache (ci.yml; mutation.yml
+    only restores it)."""
+    out = []
+    all_steps = steps(text)
+    saves_ = [s for s in all_steps if s["name"] == "Save the repository cache"]
+    if saving and not saves_:
+        out.append("no save of the repository cache")
+    for save in saves_:
+        before = all_steps[all_steps.index(save) - 1]
+        cmd = drop_command(before)
+        if cmd is None:
+            out.append(f"job {save['job']}: the step before the repository "
+                       "cache's save does not drop the LLVM archive")
+            continue
+        if not before["id"]:
+            out.append(f"job {save['job']}: the drop has no id")
+        elif save["if"] != before["if"].replace(
+                " }}", f" && steps.{before['id']}.outcome == 'success' }}}}"):
+            out.append(f"job {save['job']}: the save's `if` is not the "
+                       "drop's and its success: a failed drop would save "
+                       "the big cache under a key that cannot be replaced")
+        if "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/" \
+                not in cmd or "MODULE.bazel" not in cmd \
+                or "sha256" not in cmd or "/file" not in cmd \
+                or '"${#hash}" = 64' not in cmd:
+            out.append(f"job {save['job']}: the drop does not remove the "
+                       "pinned archive of the repository cache by its hash "
+                       "read from MODULE.bazel")
+        if "df0e1ecf" in cmd:
+            out.append(f"job {save['job']}: the drop copies the hash")
+    for job, body in job_texts(text).items():
+        if "path: ~/.cache/bazel-repo-cache" in body \
+                and "restore@" in body and "key: bazel-llvm-" not in body \
+                and job not in NO_LLVM_RESTORE:
+            out.append(f"job {job} restores bazel-repo- and not bazel-llvm-")
+    for m in re.finditer(r"^( *)key: (bazel-repo-.*)$", text, re.M):
+        if not REPO_KEY.search(m.group(0)) or "bazel-repo-v2-" not in m.group(0):
+            out.append(f"repository cache key {m.group(2)} is not the v2 one")
+    for m in re.finditer(r"restore-keys: \|\n((?: +bazel-repo-.*\n)+)", text):
+        if "bazel-repo-v2-" not in m.group(1) \
+                or m.group(1).count("bazel-repo-") != 1:
+            out.append("a restore-keys of bazel-repo- brings the old, "
+                       "bigger cache back")
+    return out
+
+
+class RepoCacheTest(unittest.TestCase):
+    def test_the_archive_is_dropped_and_the_key_is_new(self):
+        for workflow in WORKFLOWS:
+            self.assertEqual(
+                repo_cache_problems(read(workflow),
+                                    saving=workflow.endswith("ci.yml")), [],
+                workflow)
+
+    def drop_step(self):
+        """The one text of the drop steps: every job's is the same, so a run
+        of it stands for them all."""
+        texts = {run_text(step) for step in steps(read(WORKFLOWS[0]))
+                 if drop_command(step)}
+        self.assertEqual(len(texts), 1, texts)
+        return texts.pop().split("\n", 1)[1]  # past the `|`
+
+    def run_drop(self, module_text, names, script=None):
+        """Run the drop step's own `run` text over a MODULE.bazel and a
+        repository cache holding the files `names`; returns the exit status
+        and what is left."""
+        with tempfile.TemporaryDirectory() as home:
+            with open(os.path.join(home, "MODULE.bazel"), "w") as f:
+                f.write(module_text)
+            top = os.path.join(home, ".cache/bazel-repo-cache/"
+                               "content_addressable/sha256")
+            for name in names:
+                os.makedirs(os.path.join(top, name))
+                with open(os.path.join(top, name, "file"), "w") as f:
+                    f.write("x")
+            done = subprocess.run(
+                ["bash", "-e", "-c", script or self.drop_step()], cwd=home,
+                env={"HOME": home, "PATH": os.environ["PATH"]},
+                capture_output=True, text=True, check=False)
+            return done.returncode, sorted(
+                n for n in os.listdir(top)
+                if os.path.exists(os.path.join(top, n, "file")))
+
+    def test_the_step_removes_the_pinned_archive_and_nothing_else(self):
+        pinned, other = "d" * 64, "e" * 64
+        self.assertEqual(self.run_drop(MODULE_SHAPE, [pinned, other]),
+                         (0, [other]))
+
+    def test_the_step_fails_and_removes_nothing_without_a_pin(self):
+        pinned, other = "d" * 64, "e" * 64
+        bad = MODULE_SHAPE.replace(f'    sha256 = "{pinned}",\n', "")
+        status, left = self.run_drop(bad, [pinned, other])
+        self.assertNotEqual(status, 0)
+        self.assertEqual(left, sorted([pinned, other]))
+
+    def test_a_broken_pattern_is_caught_by_the_run(self):
+        pinned, other = "d" * 64, "e" * 64
+        broken = self.drop_step().replace("sha256 = ", "sha257 = ")
+        self.assertNotEqual(broken, self.drop_step())
+        status, left = self.run_drop(MODULE_SHAPE, [pinned, other], broken)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(left, sorted([pinned, other]))
+
+    def test_a_save_that_ignores_a_failed_drop_is_rejected(self):
+        text = read(WORKFLOWS[0]).replace(
+            " && steps.repodrop.outcome == 'success'", "", 1)
+        self.assertTrue(repo_cache_problems(text))
+
+    def test_a_save_without_the_drop_is_rejected(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("      - name: Leave the LLVM release archive out")
+        end = text.index("      - name: Save the repository cache", at)
+        self.assertTrue(repo_cache_problems(text[:at] + text[end:]))
+
+    def test_the_old_key_and_a_job_without_the_llvm_restore_are_rejected(self):
+        text = read(WORKFLOWS[0])
+        self.assertTrue(repo_cache_problems(
+            text.replace("bazel-repo-v2-${{", "bazel-repo-${{", 1)))
+        self.assertTrue(repo_cache_problems(
+            text.replace("            bazel-repo-v2-\n",
+                         "            bazel-repo-\n", 1)))
+        self.assertTrue(repo_cache_problems(
+            text.replace("key: bazel-llvm-", "key: bazel-llvmx-")))
 
 
 if __name__ == "__main__":

@@ -52,9 +52,18 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
+      # The extracted @dcfs_llvm (ci.yml, step 26.16b): the repository cache no
+      # longer holds the release archive, so without this the job downloads it.
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
       - name: Restore the disk cache (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -174,9 +183,18 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-repo-
+            bazel-repo-v2-
+      # The extracted @dcfs_llvm (ci.yml, step 26.16b): the repository cache no
+      # longer holds the release archive, so without this the job downloads it.
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
       - name: Restore the disk cache (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
