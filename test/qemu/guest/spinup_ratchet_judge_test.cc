@@ -51,7 +51,7 @@ TEST(SpinupRatchetCountTest, BelowTheControlInOneKindIsAProblemNotClamped) {
   EXPECT_EQ(window.excess, (Seen{.writes = 2}));
   Table table;
   int spinups = 0;
-  EXPECT_THAT(JudgeWindow("p.", true, window, table, &spinups),
+  EXPECT_THAT(JudgeWindow("uml-tt.", true, window, table, &spinups),
               HasSubstr("less than the control"));
 }
 
@@ -73,63 +73,81 @@ TEST(SpinupRatchetJudgeTest, AWindowBelowItsControlIsAProblem) {
   window.excess_ok = false;
   Table table;
   int spinups = 0;
-  EXPECT_THAT(JudgeWindow("p.", true, window, table, &spinups),
+  EXPECT_THAT(JudgeWindow("uml-tt.", true, window, table, &spinups),
               HasSubstr("less than the control"));
 }
 
 TEST(SpinupRatchetJudgeTest, MoreReadsAndFewerWritesIsARegression) {
   // The row has 2 writes; the window has 2 reads and no writes: the totals are
   // the same, and both kinds are wrong, the reads for the worse.
-  Table table = *ParseTable("p.w01-made.writes 2\n");
+  Table table = *ParseTable("uml-tt.w01-made.writes 2\n");
   int spinups = 0;
   std::string problem =
-      JudgeWindow("p.", true, Made({.reads = 2}), table, &spinups);
+      JudgeWindow("uml-tt.", true, Made({.reads = 2}), table, &spinups);
   EXPECT_THAT(problem, HasSubstr("saw 2 reads"));
   EXPECT_THAT(problem, HasSubstr("remove it"));
-  EXPECT_THAT(problem, HasSubstr("lower the row to `p.w01-made.writes 0`"));
+  EXPECT_THAT(problem,
+              HasSubstr("lower the row to `uml-tt.w01-made.writes 0`"));
 }
 
 TEST(SpinupRatchetJudgeTest, KindsOnlyIgnoresTheCounts) {
-  Table table = *ParseTable("p.w01-made.writes 1\n");
+  Table table = *ParseTable("qemu.w01-made.writes 1\n");
   int spinups = 0;
-  EXPECT_EQ(JudgeWindow("p.", false, Made({.writes = 2}), table, &spinups), "");
+  EXPECT_EQ(JudgeWindow("qemu.", false, Made({.writes = 2}), table, &spinups),
+            "");
   EXPECT_EQ(spinups, 1);
 }
 
 TEST(SpinupRatchetJudgeTest, AnExactRowIsHeldBothWays) {
-  Table table = *ParseTable("p.w01-made.writes 1\n");
+  Table table = *ParseTable("uml-tt.w01-made.writes 1\n");
   int spinups = 0;
-  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 2}), table, &spinups),
-              HasSubstr("remove it"));
-  Table again = *ParseTable("p.w01-made.writes 2\n");
-  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 1}), again, &spinups),
-              HasSubstr("lower the row"));
+  EXPECT_THAT(
+      JudgeWindow("uml-tt.", true, Made({.writes = 2}), table, &spinups),
+      HasSubstr("remove it"));
+  Table again = *ParseTable("uml-tt.w01-made.writes 2\n");
+  EXPECT_THAT(
+      JudgeWindow("uml-tt.", true, Made({.writes = 1}), again, &spinups),
+      HasSubstr("lower the row"));
 }
 
 TEST(SpinupRatchetTableTest, ARowThatIsNotAKeyAndACountIsRefused) {
-  EXPECT_THAT(ParseTable("p.w01-made.writes\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes two\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes 0\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("p.w01-made.writes 1 2\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes two\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 0\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 1 2\n").status(), Not(IsOk()));
 }
 
 TEST(SpinupRatchetTableTest, AKeyWithNoKindOfRequestIsRefused) {
-  EXPECT_THAT(ParseTable("p.w01-made.syncs 1\n").status().ToString(),
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.syncs 1\n").status().ToString(),
               HasSubstr("kind of request"));
 }
 
 TEST(SpinupRatchetTableTest, RowsOutOfOrderOrTwiceAreRefused) {
-  EXPECT_THAT(ParseTable("p.w02.reads 1\np.w01.reads 1\n").status().ToString(),
+  EXPECT_THAT(ParseTable("uml-tt.w02.reads 1\numl-tt.w01.reads 1\n")
+                  .status()
+                  .ToString(),
               HasSubstr("sorted"));
-  EXPECT_THAT(ParseTable("p.w01.reads 1\np.w01.reads 1\n").status().ToString(),
+  EXPECT_THAT(ParseTable("uml-tt.w01.reads 1\numl-tt.w01.reads 1\n")
+                  .status()
+                  .ToString(),
               HasSubstr("sorted"));
 }
 
 TEST(SpinupRatchetTableTest, CommentsAndReasonsAreAllowed) {
   absl::StatusOr<Table> table =
-      ParseTable("# a comment\n\np.w01.flushes 1 | the stop's syncfs\n");
+      ParseTable("# a comment\n\numl-tt.w01.flushes 1 | the stop's syncfs\n");
   ASSERT_THAT(table.status(), IsOk());
   EXPECT_EQ(table->size(), 1u);
+}
+
+TEST(SpinupRatchetTableTest, ACountIsOnlyForAPlatformThatComparesCounts) {
+  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 5\n").status(), IsOk());
+  std::string refused =
+      ParseTable("qemu.w01-made.writes 5\n").status().ToString();
+  EXPECT_THAT(refused, HasSubstr("qemu.w01-made.writes 5"));
+  EXPECT_THAT(refused, HasSubstr("fix: "));
+  EXPECT_THAT(refused, HasSubstr("`qemu.w01-made.writes 1`"));
+  EXPECT_THAT(ParseTable("qemu.w01-made.writes 1\n").status(), IsOk());
 }
 
 }  // namespace
