@@ -158,9 +158,8 @@ TEST(KindsTest, AKindInsideAnotherIsRefusedByItself) {
       {clang::Type::Attributed, clang::Type::MemberPointer});
   listed[static_cast<size_t>(KindTable::kDeclaration)].insert(
       clang::Decl::CXXRecord);
-  std::unique_ptr<clang::ASTUnit> qualified =
-      Parse("void f(int __attribute__((address_space(3))) *p) {}",
-            {"-std=gnu11"});
+  std::unique_ptr<clang::ASTUnit> qualified = Parse(
+      "void f(int __attribute__((address_space(3))) *p) {}", {"-std=gnu11"});
   ASSERT_NE(qualified, nullptr);
   EXPECT_THAT(UnlistedInDeclarations(*qualified, listed),
               Optional(HasSubstr("does not list: type qualifier")));
@@ -224,10 +223,9 @@ void f(void *p) { { int n = 1; } goto *p; l: p = &&l; })",
 // "FIXME: Implement __finally support", NYS), and buildCFG then returns
 // null. SEH parses for a Windows target only.
 TEST(KindsTest, AFunctionClangBuildsNoCfgOfIsRefused) {
-  std::unique_ptr<clang::ASTUnit> unit =
-      Parse("void seh(void) { __try { } __finally { } }",
-            {"-std=gnu11", "--target=x86_64-pc-windows-msvc",
-             "-fms-extensions"});
+  std::unique_ptr<clang::ASTUnit> unit = Parse(
+      "void seh(void) { __try { } __finally { } }",
+      {"-std=gnu11", "--target=x86_64-pc-windows-msvc", "-fms-extensions"});
   ASSERT_NE(unit, nullptr);
   std::unique_ptr<clang::CFG> cfg = CfgOf(LastFunction(*unit));
   EXPECT_EQ(cfg, nullptr);

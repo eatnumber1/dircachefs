@@ -3037,9 +3037,12 @@ struct fuse_args {
   struct fuse_in_arg in_args[4]; struct fuse_arg out_args[2];
 };
 struct fuse_req { struct fuse_args *args; };
+static void to_req(struct fuse_req *req, struct fuse_args *args) {
+  req->args = args;
+}
 long wait_send(struct fuse_args *args) {
   struct fuse_req req;
-  req.args = args;
+  to_req(&req, args);
   return 0;
 }
 long in_element(void) {
@@ -3062,7 +3065,8 @@ long value(void *p) {
   EXPECT_THAT(
       RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
       IsOkAndHolds(UnorderedElementsAreArray(
-          AllOf({Escaped("in_element", why), Escaped("out_element", why),
+          AllOf({Escaped("in_element", why),
+                 Escaped("out_element", why),
                  {Derived("value#1", "wait_send", "1", "-", "-", "-",
                           kDefaultFlags, "none")}}))));
 }

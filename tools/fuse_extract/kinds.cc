@@ -65,18 +65,21 @@ constexpr auto kDeclarations = std::to_array<Line>({
     {Decl::ParmVar, "IsSubject, ParamIndex, Invariant"},
     {Decl::Record, "types only: IsRecord, MayHold, Overlay"},
     {Decl::Field, "FieldUse, FieldBits, FieldUnchanged"},
-    {Decl::IndirectField, "names an anonymous record's member, whose use is "
-                          "a MemberExpr of each field on the way"},
+    {Decl::IndirectField,
+     "names an anonymous record's member, whose use is "
+     "a MemberExpr of each field on the way"},
     {Decl::Enum, "types only"},
     {Decl::EnumConstant, "a constant: Int"},
     {Decl::Typedef, "types only, looked through"},
-    {Decl::Label, "a name in scope, which wait_event's __label__ declares; a "
-                  "jump to it is an edge of the CFG (CFG.cpp, VisitDeclStmt)"},
+    {Decl::Label,
+     "a name in scope, which wait_event's __label__ declares; a "
+     "jump to it is an edge of the CFG (CFG.cpp, VisitDeclStmt)"},
     {Decl::StaticAssert, "not evaluated"},
     {Decl::Empty, "nothing"},
-    {Decl::FileScopeAsm, "assembly outside every function, which can name no "
-                         "local object; a function it defines has no body "
-                         "(design: ways to lose a path, 1)"},
+    {Decl::FileScopeAsm,
+     "assembly outside every function, which can name no "
+     "local object; a function it defines has no body "
+     "(design: ways to lose a path, 1)"},
 });
 
 constexpr auto kStatements = std::to_array<Line>({
@@ -95,12 +98,14 @@ constexpr auto kStatements = std::to_array<Line>({
     {Stmt::LabelStmtClass, "the CFG's edges"},
     {Stmt::ReturnStmtClass, "the CFG's edges, ConsumesHarmlessly"},
     {Stmt::DeclStmtClass, "Transfer, one variable each in the CFG"},
-    {Stmt::AttributedStmtClass, "its attribute is listed, its statement is "
-                                "visited (CFG.cpp, VisitAttributedStmt)"},
-    {Stmt::GCCAsmStmtClass, "an operand is a use that is no load: an escape; "
-                            "one that is a request, IsAssemblyGiven; an asm "
-                            "goto is no terminator listed below, which refuses "
-                            "the function's objects"},
+    {Stmt::AttributedStmtClass,
+     "its attribute is listed, its statement is "
+     "visited (CFG.cpp, VisitAttributedStmt)"},
+    {Stmt::GCCAsmStmtClass,
+     "an operand is a use that is no load: an escape; "
+     "one that is a request, IsAssemblyGiven; an asm "
+     "goto is no terminator listed below, which refuses "
+     "the function's objects"},
     {Stmt::DeclRefExprClass, "RefsTo, UseOf"},
     {Stmt::IntegerLiteralClass, "Int"},
     {Stmt::CharacterLiteralClass, "Int"},
@@ -111,13 +116,16 @@ constexpr auto kStatements = std::to_array<Line>({
     {Stmt::BinaryOperatorClass, "by operator, below"},
     {Stmt::CompoundAssignOperatorClass, "by operator, below"},
     {Stmt::ConditionalOperatorClass, "Alternatives, Carried"},
-    {Stmt::BinaryConditionalOperatorClass, "no Alternatives, no Carried: Top, "
-                                           "or not only read; the CFG's edges "
-                                           "with no guard"},
-    {Stmt::OpaqueValueExprClass, "the first operand of ?: named again, which "
-                                 "is visited where it is written"},
-    {Stmt::OffsetOfExprClass, "a number; an index in it is visited, and in "
-                              "the CFG or an escape (Checked)"},
+    {Stmt::BinaryConditionalOperatorClass,
+     "no Alternatives, no Carried: Top, "
+     "or not only read; the CFG's edges "
+     "with no guard"},
+    {Stmt::OpaqueValueExprClass,
+     "the first operand of ?: named again, which "
+     "is visited where it is written"},
+    {Stmt::OffsetOfExprClass,
+     "a number; an index in it is visited, and in "
+     "the CFG or an escape (Checked)"},
     {Stmt::UnaryExprOrTypeTraitExprClass, "by trait, below"},
     {Stmt::TypeTraitExprClass, "by trait, below"},
     {Stmt::ArraySubscriptExprClass, "FieldUse, ElementUse, Dereferences"},
@@ -125,16 +133,20 @@ constexpr auto kStatements = std::to_array<Line>({
     {Stmt::CallExprClass, "CallUse, CallClosureRows, Unmatched"},
     {Stmt::ImplicitCastExprClass, "by cast, below"},
     {Stmt::CStyleCastExprClass, "by cast, below"},
-    {Stmt::CompoundLiteralExprClass, "an object that is no root: a use of it "
-                                     "is kNotFollowed; its list, below"},
+    {Stmt::CompoundLiteralExprClass,
+     "an object that is no root: a use of it "
+     "is kNotFollowed; its list, below"},
     {Stmt::InitListExprClass, "InitialFields, SetsRequestArgs, UnionUse"},
-    {Stmt::DesignatedInitExprClass, "the syntactic form of a list's element, "
-                                    "which SetsRequestArgs reads semantically"},
+    {Stmt::DesignatedInitExprClass,
+     "the syntactic form of a list's element, "
+     "which SetsRequestArgs reads semantically"},
     {Stmt::ImplicitValueInitExprClass, "InitialFields, ArgsInitialised"},
-    {Stmt::GenericSelectionExprClass, "the arm not selected is no element of "
-                                      "the CFG: Checked"},
-    {Stmt::ChooseExprClass, "the arm not chosen is no element of the CFG: "
-                            "Checked"},
+    {Stmt::GenericSelectionExprClass,
+     "the arm not selected is no element of "
+     "the CFG: Checked"},
+    {Stmt::ChooseExprClass,
+     "the arm not chosen is no element of the CFG: "
+     "Checked"},
     {Stmt::ConstantExprClass, "a constant: Int"},
     {Stmt::StmtExprClass, "ValueUnused, Carried; the CFG's order"},
 });
@@ -144,12 +156,14 @@ constexpr auto kCasts = std::to_array<Line>({
     {clang::CK_ArrayToPointerDecay, "FieldUse, OnlyRead"},
     {clang::CK_FunctionToPointerDecay, "IsCallee, CalledIndirectly"},
     {clang::CK_BuiltinFnToFnPtr, "a builtin's callee: by builtin, below"},
-    {clang::CK_NoOp, "CarriesValue; keeps the value and its type but for "
-                     "qualifiers"},
+    {clang::CK_NoOp,
+     "CarriesValue; keeps the value and its type but for "
+     "qualifiers"},
     {clang::CK_BitCast, "RequestCast, CarriesValue"},
     {clang::CK_NullToPointer, "IsNull"},
-    {clang::CK_IntegralToPointer, "CarriesValue; a request made of an "
-                                  "integer: design, ways to lose a path, 13"},
+    {clang::CK_IntegralToPointer,
+     "CarriesValue; a request made of an "
+     "integer: design, ways to lose a path, 13"},
     {clang::CK_PointerToIntegral, "RequestCast, CarriesValue"},
     {clang::CK_PointerToBoolean, "whether it is null: no address is kept"},
     {clang::CK_ToVoid, "the value is dropped"},
@@ -226,8 +240,9 @@ constexpr auto kTypes = std::to_array<Line>({
     {Type::Paren, "sugar, looked through"},
     {Type::Typedef, "sugar, looked through"},
     {Type::Decayed, "sugar of the pointer; the array it was is visited"},
-    {Type::TypeOfExpr, "sugar; a use in its operand has a type for parent, "
-                       "so it is an escape and not only read (Parent)"},
+    {Type::TypeOfExpr,
+     "sugar; a use in its operand has a type for parent, "
+     "so it is an escape and not only read (Parent)"},
     {Type::TypeOf, "sugar, looked through"},
     {Type::Auto, "sugar of the type deduced"},
     {Type::PredefinedSugar, "sugar of size_t and the like"},
@@ -255,19 +270,23 @@ constexpr auto kBuiltinTypes = std::to_array<Line>({
 });
 
 constexpr auto kAttributes = std::to_array<Line>({
-    {clang::attr::Cleanup, "Census, CalledIndirectly; the CFG's element for "
-                           "it is not listed, which refuses the function's "
-                           "objects"},
-    {clang::attr::TransparentUnion, "its argument is a list UnionUse takes by "
-                                    "the union's type"},
-    {clang::attr::AsmLabel, "Engine::Definition: a function's symbol is not "
-                            "its name; a variable's register"},
+    {clang::attr::Cleanup,
+     "Census, CalledIndirectly; the CFG's element for "
+     "it is not listed, which refuses the function's "
+     "objects"},
+    {clang::attr::TransparentUnion,
+     "its argument is a list UnionUse takes by "
+     "the union's type"},
+    {clang::attr::AsmLabel,
+     "Definition: a function's symbol is not its name; "
+     "Invariant: a variable's register"},
     {clang::attr::FallThrough, "nothing: a warning's"},
     {clang::attr::Aligned, "layout, which Clang computes; no offset is used"},
     {clang::attr::Packed, "layout, which Clang computes; no offset is used"},
-    {clang::attr::GNUInline, "where a body is emitted, not what it does; "
-                             "another body for an extern inline: design, ways "
-                             "to lose a path, 3"},
+    {clang::attr::GNUInline,
+     "where a body is emitted, not what it does; "
+     "another body for an extern inline: design, ways "
+     "to lose a path, 3"},
     {clang::attr::AlwaysInline, "where a body is emitted, not what it does"},
     {clang::attr::Section, "where a symbol is placed"},
     {clang::attr::Used, "whether a symbol is kept"},
@@ -295,12 +314,15 @@ constexpr auto kAttributes = std::to_array<Line>({
 constexpr std::string_view kACall = "CallUse, as a callee with no body";
 
 constexpr auto kBuiltinFunctions = std::to_array<Line>({
-    {ID::BI__builtin_constant_p, "HoldsUnevaluated: its argument is not "
-                                 "evaluated"},
-    {ID::BI__builtin_object_size, "its argument is no element of the CFG "
-                                  "(CFG.cpp, VisitCallExpr): Checked"},
-    {ID::BI__builtin_unreachable, "the path ends (CFG.cpp): design, ways to "
-                                  "lose a path, 6"},
+    {ID::BI__builtin_constant_p,
+     "HoldsUnevaluated: its argument is not "
+     "evaluated"},
+    {ID::BI__builtin_object_size,
+     "its argument is no element of the CFG "
+     "(CFG.cpp, VisitCallExpr): Checked"},
+    {ID::BI__builtin_unreachable,
+     "the path ends (CFG.cpp): design, ways to "
+     "lose a path, 6"},
     {ID::BI__builtin_expect, kACall},
     {ID::BI__builtin_prefetch, kACall},
     {ID::BI__builtin_return_address, kACall},
@@ -330,8 +352,9 @@ constexpr auto kBuiltinFunctions = std::to_array<Line>({
     {ID::BIstrcpy, kACall},
     {ID::BIstrrchr, kACall},
     {ID::BIstrstr, kACall},
-    {ID::BIstrlen, "StrlenPlusOne, by its name; else as a callee with no "
-                   "body"},
+    {ID::BIstrlen,
+     "StrlenPlusOne, by its name; else as a callee with no "
+     "body"},
 });
 
 constexpr auto kCfgElements = std::to_array<Line>({
@@ -386,8 +409,9 @@ constexpr auto kLanguageOptions = std::to_array<Line>({
     {kOptionTrivialAutoVarInit, "InitialFields: no initialiser is Top"},
     {kOptionMaxBitIntWidth, "a limit; _BitInt is not listed"},
     {kOptionGNUCVersion, "the preprocessor's __GNUC__"},
-    {kOptionMicrosoftExt, "anonymous tagged members; its other nodes are not "
-                          "listed"},
+    {kOptionMicrosoftExt,
+     "anonymous tagged members; its other nodes are not "
+     "listed"},
     {kOptionAsmBlocks, "MSAsmStmt is not listed"},
     {kOptionDeclSpecKeyword, "an attribute, listed or not"},
     {kOptionExperimentalLateParseAttributes, "an attribute, listed or not"},
@@ -580,8 +604,8 @@ class Walk final : public clang::ConstDynamicRecursiveASTVisitor {
   bool TypeStep(clang::QualType type, std::vector<clang::QualType> &work) {
     // Past const, volatile and restrict: an address space and the like.
     if (type.hasLocalNonFastQualifiers()) {
-      return Refuse(absl::StrCat("type qualifier ",
-                                 type.getQualifiers().getAsString()));
+      return Refuse(
+          absl::StrCat("type qualifier ", type.getQualifiers().getAsString()));
     }
     const Type *t = type.getTypePtr();
     if (!Check(KindTable::kType, t->getTypeClass(), "type ",
@@ -695,9 +719,9 @@ std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
                                           const ListedKinds &listed) {
   clang::LangOptions plain;
   std::vector<std::string> includes;
-  clang::LangOptions::setLangDefaults(plain, clang::Language::C,
-                                      context.getTargetInfo().getTriple(),
-                                      includes, clang::LangStandard::lang_gnu11);
+  clang::LangOptions::setLangDefaults(
+      plain, clang::Language::C, context.getTargetInfo().getTriple(), includes,
+      clang::LangStandard::lang_gnu11);
   std::vector<unsigned> expected = OptionValues(plain);
   std::vector<unsigned> given = OptionValues(context.getLangOpts());
   for (unsigned option = 0; option < given.size(); ++option) {
@@ -725,7 +749,8 @@ bool MayHold(clang::QualType type, std::string_view name) {
       return true;
     } else if (const clang::ArrayType *array = t->getAsArrayTypeUnsafe()) {
       work.push_back(array->getElementType()->getUnqualifiedDesugaredType());
-    } else if (record != nullptr && std::string_view(record->getName()) == name) {
+    } else if (record != nullptr &&
+               std::string_view(record->getName()) == name) {
       return true;
     } else if (record != nullptr) {
       for (const clang::FieldDecl *field :

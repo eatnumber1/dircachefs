@@ -862,7 +862,8 @@ std::vector<const VarDecl *> Engine::Roots(const FunctionDecl *f) {
 // parameter, or a local whose initialiser the CFG runs at most once, that is
 // only ever read, never written or address-taken. Its references are the
 // census's, so one in a type counts (step 4). An initialiser the CFG does
-// not hold is not known to run once.
+// not hold is not known to run once, and a variable in a register by name (an
+// asm label) may be changed by assembly that does not name it.
 bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   const Facts &facts = FactsOf(f);
   const Expr *init = var->hasInit() ? var->getInit()->IgnoreParens() : nullptr;
@@ -870,7 +871,8 @@ bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
               (init != nullptr && facts.once.contains(init));
   bool scalar =
       var->getType()->isIntegerType() || var->getType()->isPointerType();
-  if (!scalar || !var->hasLocalStorage() || !once) {
+  if (!scalar || !var->hasLocalStorage() || !once ||
+      var->hasAttr<clang::AsmLabelAttr>()) {
     return false;
   }
   return absl::c_all_of(RefsTo(var, f), [&](const clang::DeclRefExpr *ref) {
@@ -1582,8 +1584,13 @@ Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
   const Stmt *parent = ParentStmt(element, context);
   if (const auto *part = llvm::dyn_cast_or_null<clang::MemberExpr>(parent)) {
     const auto *field = llvm::dyn_cast<clang::FieldDecl>(part->getMemberDecl());
-    if (part->getMemberDecl()->getName() == "size") {
+    std::string name = part->getMemberDecl()->getName().str();
+    if (name == "size") {
       return SlotUse(part, slot, group, field, f, key);
+    }
+    if (name != "value") {
+      return Escape(
+          absl::StrCat("the field ", name, " of an element is not known"));
     }
     if (group == 0) {  // in_args[i].value
       return SlotUse(part, slot < 0 ? -1 : slot - kInSize0 + kInValue0,
