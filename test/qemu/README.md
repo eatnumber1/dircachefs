@@ -869,7 +869,11 @@ By CI run 48782633172 the images had grown to 92-94 MiB of shmem at the unit
 guests' 256 MiB (cap 108) and 117 MiB at 320 MiB (`MemTotal` 278, cap 139), and
 29 tests lost profiles or hit `No space left on device`; `plain_cov_extra` is
 now 128, which keeps every one of them under 40% of `MemTotal` in tmpfs (the
-share run-qemu.sh warns at). A coverage run that loses a profile fails
+share run-qemu.sh warns at). In the sweep of 2026-12-22 the images had grown
+again: readdir_boundary_test at 384 MiB had 154 MiB of shmem (cap 177) and
+lost a profile to `No space left on device`; `plain_cov_extra` is now 256, as
+the sanitizer coverage builds have (`cov_extra`), and the test peaks at the same
+154 MiB with 270 MiB available. A coverage run that loses a profile fails
 (`run-qemu.sh`, "lost a coverage profile").
 Raise `plain_cov_extra`, not one test's `mem`, when the instrumented images
 grow: every guest shares them.
