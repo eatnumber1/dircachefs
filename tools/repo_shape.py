@@ -1781,10 +1781,12 @@ def cxx_comment_lines(text):
     inside a string is not a comment (like code_only, a raw string with a
     quote in it is not understood)."""
     comments = {}
+    first, counted = 1, 0  # The line of `counted`, an offset into `text`.
     for match in COMMENT_OR_STRING_RE.finditer(text):
         if match.group(0)[0] in "\"'":
             continue
-        first = text.count("\n", 0, match.start()) + 1
+        first += text.count("\n", counted, match.start())
+        counted = match.start()
         for offset, piece in enumerate(match.group(0).split("\n")):
             comments[first + offset] = piece
     bare = COMMENT_OR_STRING_RE.sub(
@@ -1891,8 +1893,7 @@ def ascii_files(root, tracked):
 
 def count_non_ascii_lines(data):
     """How many lines of `data` (bytes) hold a byte above 0x7F."""
-    return sum(1 for line in data.split(b"\n")
-               if any(byte > 0x7F for byte in line))
+    return sum(1 for line in data.split(b"\n") if not line.isascii())
 
 
 def ascii_only(root, tracked=None):
@@ -1939,9 +1940,10 @@ def citation_problem_line(line, after="", report=False):
     version may stand. A `report` (a review or a report,
     KERNEL_LINE_EXEMPT) keeps its lines (docs/rules/style/cite-by-symbol.md
     item 3)."""
-    if HOST_CITATION_RE.search(line):
+    # Both patterns name `linux`; the test spares most lines two searches.
+    if "linux" in line and HOST_CITATION_RE.search(line):
         return True
-    host = HOST_ROOT_RE.search(line)
+    host = "linux" in line and HOST_ROOT_RE.search(line)
     for match in KERNEL_PATH_RE.finditer(line):
         if host:
             return True
@@ -4113,8 +4115,16 @@ ATTEMPT_WORDS = frozenset({"attempt", "attempts", "retry", "retries", "tries"})
 # Every sleep call and attempt name has one of these in its text, whatever its
 # case (lowercase `tries` only at a word start, so `entries` does not match):
 # a file without any has no loop to report and its loops are not looked at.
-WAITING_WORDS_RE = re.compile(
-    r"(?i:sleep|attempt|retr(?:y|ies))|(?:(?<![a-z])tries|Tries|TRIES)")
+TRIES_RE = re.compile(r"(?<![a-z])tries|Tries|TRIES")
+
+
+def has_waiting_words(text):
+    lower = text.lower()
+    return (any(word in lower
+                for word in ("sleep", "attempt", "retry", "retries")) or
+            ("tries" in lower and TRIES_RE.search(text) is not None))
+
+
 # One word of a camelCase or snake_case identifier: `kMaxAttempts` is k, Max,
 # Attempts; a digit stays with its word.
 WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
@@ -4223,7 +4233,7 @@ def python_loops(text):
     whose test compares an attempt-named variable; a for over range or
     count with one). Raises SyntaxError."""
     tree = ast.parse(text)
-    if not WAITING_WORDS_RE.search(text):
+    if not has_waiting_words(text):
         return []
     found = []
     for node in ast.walk(tree):
@@ -4275,7 +4285,7 @@ def shell_loops(text):
     a while, until, for or select whose own body (not a nested loop's) runs
     sleep, or whose header counts attempts (a comparison of an attempt-named
     variable, or `for attempt in ...`)."""
-    if not WAITING_WORDS_RE.search(text):
+    if not has_waiting_words(text):
         return []
     stack = []
     found = []
@@ -4383,7 +4393,7 @@ def cxx_loops(text):
     attempt-named identifier compared or stepped). A scan of the text with
     comments and strings blanked (code_only): the clang-query matchers see no
     comments, and the approval is a comment."""
-    if not WAITING_WORDS_RE.search(text):
+    if not has_waiting_words(text):
         return []
     code = code_only(text)
     loops = []

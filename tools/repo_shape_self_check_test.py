@@ -2515,7 +2515,7 @@ class WaitingLoopsTest(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 self.assertTrue(repo_shape.attempt_name(name))
-                self.assertTrue(repo_shape.WAITING_WORDS_RE.search(name))
+                self.assertTrue(repo_shape.has_waiting_words(name))
         for name in ("entries", "countries", "ENTRIES"):
             with self.subTest(name=name):
                 self.assertFalse(repo_shape.attempt_name(name))
