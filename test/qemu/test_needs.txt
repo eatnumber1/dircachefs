@@ -430,6 +430,12 @@
 //test/qemu:kernel_facts_clone_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_clone_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_failslab_test | fail_alloc | guest/kernel_facts_failslab_test.cc makes failslab fail the kernel's atomic allocations through /sys/kernel/debug/failslab
+//test/qemu:kernel_facts_fusectl_test | io_counters | guest/kernel_facts_fusectl_test.cc DiskCounters compares the disk's request counters across the probe
+//test/qemu:kernel_facts_fusectl_test | virtio_disk_names | guest/kernel_facts_fusectl_test.cc DiskCounters reads /sys/block/vdb/stat
+//test/qemu:kernel_facts_fusectl_test_6_12 | io_counters | guest/kernel_facts_fusectl_test.cc DiskCounters compares the disk's request counters across the probe
+//test/qemu:kernel_facts_fusectl_test_6_12 | virtio_disk_names | guest/kernel_facts_fusectl_test.cc DiskCounters reads /sys/block/vdb/stat
+//test/qemu:kernel_facts_fusectl_test_latest | io_counters | guest/kernel_facts_fusectl_test.cc DiskCounters compares the disk's request counters across the probe
+//test/qemu:kernel_facts_fusectl_test_latest | virtio_disk_names | guest/kernel_facts_fusectl_test.cc DiskCounters reads /sys/block/vdb/stat
 //test/qemu:kernel_facts_held_fd_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_held_fd_test.cc:86 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:kernel_facts_held_fd_test_btrfs | io_counters | guest/kernel_facts_held_fd_test.cc:86 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_held_fd_test_btrfs | module_btrfs | the modules bundle has btrfs

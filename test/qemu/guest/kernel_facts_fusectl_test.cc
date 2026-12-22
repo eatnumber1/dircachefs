@@ -9,15 +9,21 @@
 // v7.3-rc7; the test runs on 6.12, 6.18 and the latest kernel.
 #include <fcntl.h>
 #include <linux/mount.h>
+#include <linux/quota.h>
 #include <linux/stat.h>
+#include <sched.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
+#include <sys/types.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
@@ -25,12 +31,15 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -38,6 +47,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/synchronization/notification.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/fusectl.h"
@@ -205,6 +215,220 @@ absl::StatusOr<std::vector<std::string>> GoneEvents(std::string_view name) {
 absl::Status MakeFile(std::string_view path) {
   return WriteStringToFile(path, "test-data\n");
 }
+
+// Asks the kernel whether a superblock has the device number of a mount, with
+// quotactl(2) given a block special file of that number (fs/quota/quota.c:
+// SYSCALL_DEFINE4(quotactl), quotactl_block: lookup_bdev takes the special
+// file's i_rdev, user_get_super finds the superblock by s_dev and takes its
+// s_umount, which kill_sb holds exclusively to the end of
+// generic_shutdown_super; a superblock that is dying or gone is NULL, ENODEV; a
+// live one reaches do_quotactl, whose `!sb->s_qcop` is ENOSYS for FUSE, before
+// anything is read or written: Linux v6.12, v6.18, v7.3-rc7). The node is made
+// in a tmpfs of the probe's own, held detached, and opened O_PATH: it names the
+// device number and holds no filesystem of the mount's.
+class SuperProbe {
+ public:
+  static absl::StatusOr<SuperProbe> Make(unsigned int minor_number) {
+    ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen("tmpfs", 0));
+    RETURN_IF_ERROR(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE));
+    ASSIGN_OR_RETURN(FileDescriptor tmpfs, syscalls::fsmount(context, 0, 0));
+    RETURN_IF_ERROR(
+        BackingMknodat(tmpfs, "dev", S_IFBLK | 0600, makedev(0, minor_number)));
+    ASSIGN_OR_RETURN(FileDescriptor node, BackingOpenat(tmpfs, "dev", O_PATH));
+    return SuperProbe(std::move(tmpfs), std::move(node));
+  }
+
+  // "ENOSYS": a superblock with the number is alive. "ENODEV": none is (or
+  // the kernel has no block layer: a caller asks of a live mount first).
+  std::string Ask() const {
+    std::string path = ProcFdPath(node_);
+    return Result(
+        syscalls::quotactl(QCMD(Q_GETFMT, USRQUOTA), path.c_str(), 0, nullptr));
+  }
+
+ private:
+  SuperProbe(FileDescriptor tmpfs, FileDescriptor node)
+      : tmpfs_(std::move(tmpfs)), node_(std::move(node)) {}
+
+  FileDescriptor tmpfs_;
+  FileDescriptor node_;
+};
+
+// What a serving thread saw when the device read of a FUSE mount failed.
+struct StopSight {
+  std::string realtime;        // whether the thread is a real-time one
+  std::string read_result;     // the errno of the read that ended the service
+  std::string lookup_at_once;  // the connection's directory, then
+  std::string barrier;         // the probe, then
+  std::string lookup_after;    // the directory after it
+};
+
+// A FUSE mount served by the test alone: it reads the requests (FUSE_INIT, the
+// only one before anything is looked up) and answers none. Mounted on `mnt`
+// with the connection's number known, and a probe of it.
+class BareMount {
+ public:
+  static absl::StatusOr<std::unique_ptr<BareMount>> Make(std::string mnt) {
+    ASSIGN_OR_RETURN(FileDescriptor device,
+                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+    std::string data = FuseMountData(device);
+    RETURN_IF_ERROR(BackingMount("bare", mnt, "fuse", 0, data.c_str()));
+    // AT_STATX_DONT_SYNC: the root answers from its inode, with no request.
+    ASSIGN_OR_RETURN(
+        struct statx root,
+        BackingStatx(DirFd::Cwd(), mnt, AT_STATX_DONT_SYNC, STATX_BASIC_STATS));
+    ASSIGN_OR_RETURN(SuperProbe probe, SuperProbe::Make(root.stx_dev_minor));
+    return std::unique_ptr<BareMount>(
+        new BareMount(std::move(device), std::move(mnt), std::move(probe),
+                      absl::StrCat(root.stx_dev_minor)));
+  }
+
+  const std::string &mnt() const { return mnt_; }
+  const std::string &conn() const { return conn_; }
+  const SuperProbe &probe() const { return probe_; }
+
+  // A thread still serving at the end (a failed test) is ended by a lazy
+  // unmount, which kills the superblock if nothing holds it.
+  ~BareMount() {
+    if (!thread_.joinable()) return;
+    BackingUmount2(mnt_, MNT_DETACH).IgnoreError();
+    thread_.join();
+  }
+  BareMount(const BareMount &) = delete;
+  BareMount &operator=(const BareMount &) = delete;
+  BareMount(BareMount &&) = delete;
+  BareMount &operator=(BareMount &&) = delete;
+
+  // Serves on a thread until a device read fails, then looks at the
+  // connection in `fusectl`: at once, through the probe, and again. Returns
+  // once the thread has read the one request.
+  void Serve(const FileDescriptor &fusectl) {
+    thread_ = std::thread([this, &fusectl] {
+      // A real-time thread runs as soon as the abort wakes it, at the next
+      // point the kernel lets the unmounting task be preempted, which the
+      // guest's one CPU would otherwise give it only after the unmount.
+      sight_.realtime = Result(syscalls::sched_setscheduler(0, SCHED_FIFO, 1));
+      std::vector<char> buf(kRequestBuffer);
+      bool first = true;
+      for (;;) {
+        absl::StatusOr<size_t> n = BackingRead(device_, buf.data(), buf.size());
+        if (!n.ok()) {
+          sight_.read_result = Result(n.status());
+          break;
+        }
+        if (first) read_one_.Notify();
+        first = false;
+      }
+      sight_.lookup_at_once = Lives(fusectl, conn_);
+      sight_.barrier = probe_.Ask();
+      sight_.lookup_after = Lives(fusectl, conn_);
+    });
+    read_one_.WaitForNotification();
+  }
+
+  // The sight of the thread, once it has ended.
+  const StopSight &Join() {
+    thread_.join();
+    return sight_;
+  }
+
+ private:
+  // chosen: libfuse's default buffer, room for the largest request.
+  static constexpr size_t kRequestBuffer = 1 << 20;
+
+  BareMount(FileDescriptor device, std::string mnt, SuperProbe probe,
+            std::string conn)
+      : device_(std::move(device)),
+        mnt_(std::move(mnt)),
+        probe_(std::move(probe)),
+        conn_(std::move(conn)) {}
+
+  FileDescriptor device_;
+  std::string mnt_;
+  SuperProbe probe_;
+  std::string conn_;
+  std::thread thread_;
+  absl::Notification read_one_;
+  StopSight sight_;
+};
+
+// A child process in a mount namespace of its own, with a private copy of
+// the mount at `mnt`, which it unmounts (in its namespace) when told.
+class Child {
+ public:
+  // Forks the child and returns once it holds its namespace and is waiting.
+  static absl::StatusOr<Child> InOwnNamespace(const std::string &mnt) {
+    ASSIGN_OR_RETURN(auto sockets,
+                     syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid == 0) {
+      sockets.first.Close().IgnoreError();
+      RunChild(sockets.second, mnt);
+    }
+    // Each side closes the other's end, so that a death is an end of file.
+    RETURN_IF_ERROR(sockets.second.Close());
+    Child child(pid, std::move(sockets.first));
+    ASSIGN_OR_RETURN(char ready, child.Receive());
+    if (ready != 'r') return absl::InternalError("the child has no namespace");
+    return child;
+  }
+
+  Child(Child &&other) noexcept
+      : pid_(std::exchange(other.pid_, 0)), socket_(std::move(other.socket_)) {}
+  Child &operator=(Child &&) = delete;
+  Child(const Child &) = delete;
+  Child &operator=(const Child &) = delete;
+
+  // The socket closed, the child ends by the end of its read.
+  ~Child() {
+    if (pid_ == 0) return;
+    socket_.Close().IgnoreError();
+    syscalls::waitpid(pid_, nullptr, 0).status().IgnoreError();
+  }
+
+  // Tells the child to unmount its copy and returns once it has: the unmount
+  // of the last mount of the superblock, a call that returns after kill_sb.
+  absl::Status Unmount() {
+    char go = 'g';
+    RETURN_IF_ERROR(BackingWrite(socket_, &go, 1).status());
+    ASSIGN_OR_RETURN(char done, Receive());
+    if (done != 'd') return absl::InternalError("the child's unmount failed");
+    return absl::OkStatus();
+  }
+
+ private:
+  Child(pid_t pid, FileDescriptor socket)
+      : pid_(pid), socket_(std::move(socket)) {}
+
+  absl::StatusOr<char> Receive() {
+    char byte = 0;
+    ASSIGN_OR_RETURN(size_t n, BackingRead(socket_, &byte, 1));
+    if (n != 1) return absl::InternalError("the child ended");
+    return byte;
+  }
+
+  // In the child, which has the test's one thread: calls only the syscall
+  // layer, and ends with _exit.
+  [[noreturn]] static void RunChild(const FileDescriptor &socket,
+                                    const std::string &mnt) {
+    absl::Status status = syscalls::unshare(CLONE_NEWNS);
+    if (status.ok()) {
+      status =
+          BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr);
+    }
+    char ready = status.ok() ? 'r' : 'f';
+    char go = 0;
+    if (BackingWrite(socket, &ready, 1).ok() && status.ok() &&
+        BackingRead(socket, &go, 1).ok() && go == 'g') {
+      char done = BackingUmount2(mnt, 0).ok() ? 'd' : 'f';
+      BackingWrite(socket, &done, 1).status().IgnoreError();
+    }
+    syscalls::_exit(0);
+  }
+
+  pid_t pid_;
+  FileDescriptor socket_;
+};
 
 // A detached fusectl mount lists the connections /sys/fs/fuse/connections
 // lists: those made before it and after it, with or without fusectl mounted
@@ -376,6 +600,18 @@ enum class Hold {
   // file (fs/backing-file.c:backing_file_mmap, vma_set_file), which holds
   // the FUSE file's path (backing_file_open's path_get).
   kMapping,
+  // A bind mount of the mount: the original is unmounted, the clone's last
+  // mount ends it.
+  kBind,
+  // The test process's current directory in the mount, then `umount -l`;
+  // a chdir out of it ends it.
+  kCwd,
+  // A second mount namespace's copy of the mount (made private); the
+  // original is unmounted, and the copy's unmount in that namespace ends it.
+  kNamespace,
+  // An open_tree(2) clone held by a descriptor (a detached mount); the
+  // original is unmounted, and the descriptor's close ends it.
+  kOpenTree,
 };
 
 // How the daemon left the mount: killed (the connection aborted, no
@@ -419,9 +655,47 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
   // The mapping holds the backing file, not the descriptor (fs/fuse/
   // passthrough.c:fuse_passthrough_mmap). A close while the daemon lives is
   // answered (FUSE_FLUSH, FUSE_RELEASE).
-  if (hold == Hold::kAttached || hold == Hold::kMapping) {
+  if (hold != Hold::kOpenDetached && hold != Hold::kClosedFirst) {
     EXPECT_THAT(file.Close(), IsOk());
   }
+  std::string bound = Path(TestTmp(), absl::StrCat("held_bound_", tag));
+  std::unique_ptr<FileDescriptor> tree;
+  std::unique_ptr<FileDescriptor> home;
+  std::unique_ptr<Child> other_namespace;
+  switch (hold) {
+    case Hold::kBind:
+      ASSERT_THAT(Mkdir(bound), IsOk());
+      ASSERT_THAT(BackingMount(mnt.c_str(), bound, nullptr, MS_BIND, nullptr),
+                  IsOk());
+      break;
+    case Hold::kCwd: {
+      absl::StatusOr<FileDescriptor> cwd =
+          BackingOpenat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY);
+      ASSERT_THAT(cwd, IsOk());
+      home = std::make_unique<FileDescriptor>(*std::move(cwd));
+      ASSERT_THAT(syscalls::chdir(mnt), IsOk());
+      break;
+    }
+    case Hold::kNamespace: {
+      absl::StatusOr<Child> child = Child::InOwnNamespace(mnt);
+      ASSERT_THAT(child, IsOk());
+      other_namespace = std::make_unique<Child>(*std::move(child));
+      break;
+    }
+    case Hold::kOpenTree: {
+      absl::StatusOr<FileDescriptor> clone =
+          syscalls::open_tree(DirFd::Cwd(), mnt, OPEN_TREE_CLONE);
+      ASSERT_THAT(clone, IsOk());
+      tree = std::make_unique<FileDescriptor>(*std::move(clone));
+      break;
+    }
+    default:
+      break;
+  }
+  unsigned int connection_number = 0;
+  ASSERT_TRUE(absl::SimpleAtoi(conn, &connection_number));
+  ASSERT_OK_AND_ASSIGN(SuperProbe probe, SuperProbe::Make(connection_number));
+  ASSERT_EQ(probe.Ask(), "ENOSYS");
   if (stop == Stop::kKill) {
     ASSERT_THAT(daemon->Kill(), IsOk());
   } else {
@@ -430,6 +704,7 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
   }
   EXPECT_THAT(daemon->Reap(), IsOk());
   EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the daemon's end";
+  EXPECT_EQ(probe.Ask(), "ENOSYS") << "after the daemon's end";
 
   switch (hold) {
     case Hold::kAttached:
@@ -460,11 +735,36 @@ void ExpectTheConnectionLivesWhileHeld(Hold hold, Stop stop) {
       EXPECT_THAT(Drain(notify), IsOkAndHolds(IsEmpty()));
       EXPECT_THAT(syscalls::munmap(mapping, length), IsOk());
       break;
+    case Hold::kBind:
+      ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+      EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the original's unmount";
+      EXPECT_EQ(probe.Ask(), "ENOSYS");
+      ASSERT_THAT(BackingUmount2(bound, 0), IsOk());
+      break;
+    case Hold::kCwd:
+      ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
+      EXPECT_EQ(Lives(fusectl, conn), "ok") << "after umount -l";
+      EXPECT_EQ(probe.Ask(), "ENOSYS");
+      ASSERT_THAT(syscalls::fchdir(*home), IsOk());
+      break;
+    case Hold::kNamespace:
+      ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+      EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the original's unmount";
+      EXPECT_EQ(probe.Ask(), "ENOSYS");
+      ASSERT_THAT(other_namespace->Unmount(), IsOk());
+      break;
+    case Hold::kOpenTree:
+      ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+      EXPECT_EQ(Lives(fusectl, conn), "ok") << "after the original's unmount";
+      EXPECT_EQ(probe.Ask(), "ENOSYS");
+      ASSERT_THAT(tree->Close(), IsOk());
+      break;
   }
   // The last hold gone, the superblock is killed before the call that let
   // it go returns (the detached mount's last mntput runs cleanup_mnt as task
   // work on the way back to user space: fs/namespace.c:mntput_no_expire).
   EXPECT_EQ(Lives(fusectl, conn), "ENOENT") << "after the last hold";
+  EXPECT_EQ(probe.Ask(), "ENODEV") << "after the last hold";
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> gone, GoneEvents(conn));
   EXPECT_THAT(Drain(notify), IsOkAndHolds(gone));
 }
@@ -487,6 +787,26 @@ TEST(FusectlFactsTest, ClosedWhileAttachedAfterAKill) {
 
 TEST(FusectlFactsTest, MappingAfterUmountLAfterAKill) {
   ExpectTheConnectionLivesWhileHeld(Hold::kMapping, Stop::kKill);
+}
+
+TEST(FusectlFactsTest, MappingAfterUmountLAfterATerm) {
+  ExpectTheConnectionLivesWhileHeld(Hold::kMapping, Stop::kTerm);
+}
+
+TEST(FusectlFactsTest, BindMountAfterATerm) {
+  ExpectTheConnectionLivesWhileHeld(Hold::kBind, Stop::kTerm);
+}
+
+TEST(FusectlFactsTest, CwdAfterUmountLAfterATerm) {
+  ExpectTheConnectionLivesWhileHeld(Hold::kCwd, Stop::kTerm);
+}
+
+TEST(FusectlFactsTest, AnotherNamespaceAfterATerm) {
+  ExpectTheConnectionLivesWhileHeld(Hold::kNamespace, Stop::kTerm);
+}
+
+TEST(FusectlFactsTest, OpenTreeCloneAfterATerm) {
+  ExpectTheConnectionLivesWhileHeld(Hold::kOpenTree, Stop::kTerm);
 }
 
 // A passthrough read through a dead mount reads the backing file and moves
@@ -527,6 +847,182 @@ TEST(FusectlFactsTest, APassthroughReadOnADeadMountMovesTheBackingAtime) {
       << "after the read";
   EXPECT_EQ(Result(reader.Close()), "ENOTCONN");
   EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
+}
+
+// The barrier row of the stop-time proof. A plain umount(2) of the last mount
+// aborts the connection inside kill_sb (fs/fuse/inode.c:fuse_kill_sb_anon,
+// fuse_sb_destroy, fuse_conn_destroy: fuse_abort_conn, fuse_wait_aborted,
+// then under fuse_mutex fuse_ctl_remove_conn), with the superblock's s_umount
+// held for writing (fs/super.c:deactivate_super), so the thread serving the
+// mount sees its device read fail while the connection's directory may still
+// be there. The probe's user_get_super takes s_umount shared, so it returns
+// only after kill_sb has finished with the superblock; the lookup after it
+// is then exact. Each round is a fresh mount and umount; the first lookup is
+// recorded, not asserted: it is the race.
+TEST(FusectlFactsTest, TheProbeWaitsForAPlainUnmountsTeardown) {
+  // chosen: enough rounds for the first lookup to see both outcomes if the
+  // kernel lets it; one round is a mount, an unmount and a thread.
+  constexpr int kRounds = 200;
+  std::string mnt = Path(TestTmp(), "barrier_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
+  int gone_at_once = 0;
+  int still_there_at_once = 0;
+  for (int round = 0; round < kRounds; ++round) {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
+    ASSERT_EQ(bare->probe().Ask(), "ENOSYS") << "round " << round;
+    ASSERT_EQ(Lives(fusectl, bare->conn()), "ok") << "round " << round;
+    bare->Serve(fusectl);
+    ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+    const StopSight &sight = bare->Join();
+    EXPECT_EQ(sight.realtime, "ok");
+    EXPECT_EQ(sight.read_result, "ENODEV") << "round " << round;
+    EXPECT_EQ(sight.barrier, "ENODEV") << "round " << round;
+    EXPECT_EQ(sight.lookup_after, "ENOENT") << "round " << round;
+    if (sight.lookup_at_once == "ENOENT") ++gone_at_once;
+    if (sight.lookup_at_once == "ok") ++still_there_at_once;
+    EXPECT_THAT(sight.lookup_at_once, ::testing::AnyOf("ok", "ENOENT"))
+        << "round " << round;
+  }
+  LOG(INFO) << "STOPPROOF rounds=" << kRounds
+            << " first_lookup_gone=" << gone_at_once
+            << " first_lookup_still_there=" << still_there_at_once;
+  RecordProperty("first_lookup_gone", gone_at_once);
+  RecordProperty("first_lookup_still_there", still_there_at_once);
+}
+
+// An abort that is not a kill_sb ends the device read too, and the barrier
+// returns with the superblock alive: the probe says so and the directory
+// stays, until the last mount goes.
+enum class AbortBy {
+  // The connection's `abort` file (fs/fuse/control.c:fuse_conn_abort_write).
+  kAbortFile,
+  // `umount -f` of a busy mount (fs/fuse/inode.c:fuse_umount_begin), which
+  // fails EBUSY and leaves the mount.
+  kForcedUnmount,
+};
+
+void ExpectAnAbortLeavesTheMount(AbortBy how) {
+  std::string mnt =
+      Path(TestTmp(), absl::StrCat("abort_mnt_", static_cast<int>(how)));
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fusectl, DetachedFusectl());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
+  std::optional<FileDescriptor> holder;
+  bare->Serve(fusectl);
+  if (how == AbortBy::kAbortFile) {
+    ASSERT_THAT(MountFusectlAtSys(), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor abort_file,
+        BackingOpenat(DirFd::Cwd(), Path(Path(kFusectl, bare->conn()), "abort"),
+                      O_WRONLY));
+    ASSERT_THAT(BackingWrite(abort_file, "1", 1), IsOkAndHolds(1));
+  } else {
+    ASSERT_OK_AND_ASSIGN(
+        holder, BackingOpenat(DirFd::Cwd(), mnt, O_PATH | O_DIRECTORY));
+    EXPECT_EQ(Result(BackingUmount2(mnt, MNT_FORCE)), "EBUSY");
+  }
+  const StopSight &sight = bare->Join();
+  // The same errno as kill_sb's: fc->aborted, which makes it ECONNABORTED,
+  // is set by the abort file only when the mount has the abort_err option
+  // (fs/fuse/control.c:fuse_conn_abort_write), which dcfs does not give.
+  EXPECT_EQ(sight.read_result, "ENODEV");
+  EXPECT_EQ(sight.lookup_at_once, "ok");
+  EXPECT_EQ(sight.barrier, "ENOSYS") << "the barrier returned: it is alive";
+  EXPECT_EQ(sight.lookup_after, "ok");
+  EXPECT_EQ(Lives(fusectl, bare->conn()), "ok");
+  if (holder.has_value()) ASSERT_THAT(holder->Close(), IsOk());
+  ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+  EXPECT_EQ(Lives(fusectl, bare->conn()), "ENOENT");
+  EXPECT_EQ(bare->probe().Ask(), "ENODEV");
+  ASSERT_THAT(UnmountFusectlAtSys(), IsOk());
+}
+
+TEST(FusectlFactsTest, TheAbortFileLeavesTheDirectoryAndTheBarrierReturns) {
+  ExpectAnAbortLeavesTheMount(AbortBy::kAbortFile);
+}
+
+TEST(FusectlFactsTest, AForcedUnmountLeavesTheDirectoryAndTheBarrierReturns) {
+  ExpectAnAbortLeavesTheMount(AbortBy::kForcedUnmount);
+}
+
+// The counters of the guest's disk, the one TEST_TMPDIR is on
+// (/sys/block/vdb/stat; Documentation/block/stat.rst): read I/Os, read
+// sectors, write I/Os, write sectors, flush I/Os.
+enum Counter : size_t {
+  kReadIos,
+  kReadSectors,
+  kWriteIos,
+  kWriteSectors,
+  kFlushIos,
+};
+// The column of each counter in the stat file (stat.rst's fields 1, 3, 5, 7
+// and 16, counted from 0).
+constexpr std::array<size_t, 5> kStatColumns = {0, 2, 4, 6, 15};
+
+absl::StatusOr<std::vector<uint64_t>> DiskCounters() {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/sys/block/vdb/stat"));
+  std::vector<std::string_view> fields =
+      absl::StrSplit(text, absl::ByAnyChar(" \n"), absl::SkipEmpty());
+  if (fields.size() <= kStatColumns[kFlushIos]) {
+    return absl::InternalError("short stat");
+  }
+  std::vector<uint64_t> counters;
+  for (size_t index : kStatColumns) {
+    uint64_t value = 0;
+    if (!absl::SimpleAtoi(fields[index], &value)) {
+      return absl::InternalError(absl::StrCat("stat field ", index));
+    }
+    counters.push_back(value);
+  }
+  return counters;
+}
+
+// The probe asks of a superblock without touching a disk: with the guest
+// disk's data all written and nothing else running, its request counters do
+// not move across many probes of a live and of a dead superblock. The quota
+// sync of every superblock (quotactl with no special file, the other
+// iterate_supers walker without sync's whole-disk write) is not as quiet: it
+// runs ext4's sync_fs (fs/quota/dquot.c:dquot_quota_sync), so the counters it
+// moves are logged.
+TEST(FusectlFactsTest, TheProbeDoesNoIoOnTheDisk) {
+  constexpr int kProbes = 1000;
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  std::string mnt = Path(TestTmp(), "io_mnt");
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<BareMount> bare, BareMount::Make(mnt));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor disk,
+      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingSyncfs(disk), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> before, DiskCounters());
+  for (int i = 0; i < kProbes; ++i) {
+    ASSERT_EQ(bare->probe().Ask(), "ENOSYS");
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> alive, DiskCounters());
+  EXPECT_EQ(alive, before) << "probes of a live superblock";
+  ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> unmounted, DiskCounters());
+  for (int i = 0; i < kProbes; ++i) {
+    ASSERT_EQ(bare->probe().Ask(), "ENODEV");
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dead, DiskCounters());
+  EXPECT_EQ(dead, unmounted) << "probes of a gone superblock";
+  EXPECT_EQ(unmounted, before) << "the unmount";
+
+  ASSERT_THAT(WriteStringToFile(Path(TestTmp(), "dirty"), "data\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> dirty, DiskCounters());
+  ASSERT_THAT(
+      syscalls::quotactl(QCMD(Q_SYNC, USRQUOTA), std::nullopt, 0, nullptr),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> synced, DiskCounters());
+  LOG(INFO) << "STOPPROOF quota sync of a dirty disk: write ios "
+            << dirty[kWriteIos] << " -> " << synced[kWriteIos]
+            << ", write sectors " << dirty[kWriteSectors] << " -> "
+            << synced[kWriteSectors] << ", flush ios " << dirty[kFlushIos]
+            << " -> " << synced[kFlushIos];
+  EXPECT_GT(synced[kWriteIos], dirty[kWriteIos])
+      << "the quota sync writes the dirty disk";
 }
 
 }  // namespace
