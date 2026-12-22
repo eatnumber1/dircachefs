@@ -436,6 +436,7 @@ cc_test(
     srcs = ["log_open_flags_test.cc"],
     deps = [
       ":log_open_flags",
+        "@absl//absl/container:btree",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
@@ -627,6 +628,7 @@ wrapped_qemu_cc_test(
       "@absl//absl/cleanup",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+        "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )
@@ -1073,6 +1075,7 @@ cc_test(
         ":fuse_layout_facts_6_18",
         ":fuse_layout_facts_latest",
         ":fuse_layout_facts_vendored",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -1398,6 +1401,7 @@ wrapped_qemu_cc_test(
       ":status",
       ":backing_syscalls",
       "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",

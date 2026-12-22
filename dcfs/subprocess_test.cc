@@ -32,6 +32,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -717,7 +718,8 @@ TEST_F(DieWithCallerTest, TheChildIsKilledWhenTheCallerIsKilled) {
   std::array<char, kPidBytes> text = {};
   ASSERT_OK_AND_ASSIGN(size_t read,
                        BackingRead(reading, text.data(), text.size()));
-  pid_t program = std::stoi(std::string(text.data(), read));
+  pid_t program = 0;
+  ASSERT_TRUE(absl::SimpleAtoi(std::string_view(text.data(), read), &program));
   ASSERT_THAT(syscalls::kill(caller, SIGKILL), IsOk());
   int wait_status = 0;
   ASSERT_THAT(syscalls::waitpid(caller, &wait_status, 0), IsOk());

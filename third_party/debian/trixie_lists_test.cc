@@ -8,12 +8,12 @@
 // whole `depends_on`, and a dependency that is neither listed nor in
 // NotNeeded() fails here instead. MODULE, LOCK and PACKAGES are the paths.
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -31,11 +31,11 @@ namespace {
 using ::testing::IsEmpty;
 using ::testing::Not;
 
-using Lists = std::map<std::string, std::set<std::string>>;
+using Lists = absl::btree_map<std::string, absl::btree_set<std::string>>;
 
 // Left out on purpose: no program of ours needs them.
-const std::set<std::string> &NotNeeded() {
-  static const std::set<std::string> kNotNeeded = {
+const absl::btree_set<std::string> &NotNeeded() {
+  static const absl::btree_set<std::string> kNotNeeded = {
       // python3 (xfsprogs' xfs_scrub_all, fio's helper scripts) and what only
       // it and its libraries pull in.
       "python3", "python3-minimal", "python3.13", "python3.13-minimal",
@@ -59,29 +59,31 @@ const std::set<std::string> &NotNeeded() {
 
 // Left out of one set only, so that another set gaining one of them as a
 // dependency still fails here.
-const std::set<std::string> &NotNeededIn(const std::string &set) {
-  static const std::map<std::string, std::set<std::string>> kNotNeededIn = {
-      // acct's init script (/etc/init.d/acct) sources them; nothing here
-      // runs an init script, and accton is run by name.
-      {"trixie_xfstests", {"lsb-base", "sysvinit-utils"}},
-      // The -dev packages link static libraries into two test-only
-      // programs: the shared libraries, and the C library's headers, are the
-      // toolchain's sysroot's.
-      {"trixie_xfstests_build",
-       {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
-        "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
-        "libgcc-s1", "linux-libc-dev", "rpcsvc-proto", "libuuid1"}}};
-  static const std::set<std::string> kNone;
+const absl::btree_set<std::string> &NotNeededIn(const std::string &set) {
+  static const absl::btree_map<std::string, absl::btree_set<std::string>>
+      kNotNeededIn = {
+          // acct's init script (/etc/init.d/acct) sources them; nothing here
+          // runs an init script, and accton is run by name.
+          {"trixie_xfstests", {"lsb-base", "sysvinit-utils"}},
+          // The -dev packages link static libraries into two test-only
+          // programs: the shared libraries, and the C library's headers, are
+          // the
+          // toolchain's sysroot's.
+          {"trixie_xfstests_build",
+           {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
+            "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",
+            "libgcc-s1", "linux-libc-dev", "rpcsvc-proto", "libuuid1"}}};
+  static const absl::btree_set<std::string> kNone;
   auto found = kNotNeededIn.find(set);
   return found == kNotNeededIn.end() ? kNone : found->second;
 }
 
 // The quoted names in `text` between the first `open` after `from` and the
 // next `]`.
-std::set<std::string> QuotedNames(std::string_view text, size_t from) {
+absl::btree_set<std::string> QuotedNames(std::string_view text, size_t from) {
   size_t begin = text.find('[', from);
   size_t end = text.find(']', begin);
-  std::set<std::string> names;
+  absl::btree_set<std::string> names;
   for (std::string_view line :
        absl::StrSplit(text.substr(begin, end - begin), '\n')) {
     line = absl::StripAsciiWhitespace(line);
@@ -111,9 +113,9 @@ Lists ListsIn(std::string_view text, std::string_view before,
 // `"urls": [` and the url, `"depends_on": [` and one `"/suite/pkg:amd64=ver"`
 // per line, in that order (third_party/debian/scripts/lock_debs.sh reads it
 // the same way).
-std::map<std::string, std::set<std::string>> Dependencies(
+absl::btree_map<std::string, absl::btree_set<std::string>> Dependencies(
     std::string_view lock) {
-  std::map<std::string, std::set<std::string>> result;
+  absl::btree_map<std::string, absl::btree_set<std::string>> result;
   std::string package;
   bool in_urls = false;
   bool in_depends = false;
@@ -225,13 +227,13 @@ TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
                        ScriptReadFile(ScriptPathFromEnv("LINUX_BZL")));
   size_t used = linux_bzl.find("\n_USED = [");
   ASSERT_NE(used, std::string::npos);
-  std::set<std::string> wrappers;
+  absl::btree_set<std::string> wrappers;
   for (std::string_view name :
        absl::StrSplit(ScriptEnv("WRAPPERS"), ' ', absl::SkipEmpty())) {
     wrappers.emplace(name);
   }
-  std::set<std::string> needed = {"awk",     "bc", "bison",  "dd",     "diff",
-                                  "install", "m4", "pahole", "python3"};
+  absl::btree_set<std::string> needed = {
+      "awk", "bc", "bison", "dd", "diff", "install", "m4", "pahole", "python3"};
   for (std::string_view part : absl::StrSplit(
            linux_bzl.substr(used, linux_bzl.find(']', used) - used), '"')) {
     // Every second piece of a split at the quotes is a quoted name.

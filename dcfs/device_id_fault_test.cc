@@ -20,11 +20,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <optional>
 #include <string>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -48,7 +48,7 @@ struct Faults {
   // fstatfs reports this f_type (for every descriptor) instead of the real one.
   std::optional<int64_t> fstatfs_type;
   // An ioctl request that fails with this errno.
-  std::map<unsigned long, int> ioctl_errno;
+  absl::btree_map<unsigned long, int> ioctl_errno;
   // FS_IOC_GETFSUUID succeeds, reporting this uuid length (the uuid is
   // kFakeUuid's bytes).
   std::optional<uint8_t> getfsuuid_len;

@@ -28,13 +28,13 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
@@ -178,9 +178,9 @@ std::vector<std::string> LinesOf(const std::string &output,
 }
 
 // The words of those lines.
-std::set<std::string> WordsOf(const std::string &output,
-                              const std::string &path) {
-  std::set<std::string> words;
+absl::btree_set<std::string> WordsOf(const std::string &output,
+                                     const std::string &path) {
+  absl::btree_set<std::string> words;
   for (const std::string &line : LinesOf(output, path)) {
     for (std::string_view word :
          absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty())) {

@@ -18,9 +18,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +26,8 @@
 
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -185,7 +185,8 @@ runpy.run_path("testserver.py", run_name="__main__")
 )";
 
 // Keyed by suite and code: the code spaces of the two suites overlap.
-using OutcomeMap = std::map<std::pair<PynfsSuite, std::string>, PynfsOutcome>;
+using OutcomeMap =
+    absl::btree_map<std::pair<PynfsSuite, std::string>, PynfsOutcome>;
 
 void Log(std::string_view msg) {
   absl::PrintF("pynfs_runner: %s\n", msg);
@@ -431,16 +432,16 @@ absl::StatusOr<std::vector<std::string>> CmdlineCodes() {
 struct SuiteRequest {
   Suite suite;
   // Its test codes, and the codes and flags together.
-  std::set<std::string> codes;
-  std::set<std::string> known;
-  std::set<std::string> names;
+  absl::btree_set<std::string> codes;
+  absl::btree_set<std::string> known;
+  absl::btree_set<std::string> names;
 };
 
 // One pynfs run: testserver.py against the current export, its pickle read
 // back with the suite's own testmod.
 absl::StatusOr<std::vector<PynfsResult>> RunSuite(
     const Tools &tools, const Suite &suite, std::string_view phase,
-    const std::set<std::string> &request) {
+    const absl::btree_set<std::string> &request) {
   std::string_view id = PynfsSuiteId(suite.suite);
   std::string prefix = absl::StrCat(kWork, "/", phase, "-", id);
   std::string pickle = absl::StrCat(prefix, ".pickle");
@@ -487,8 +488,8 @@ absl::StatusOr<std::vector<PynfsResult>> RunSuite(
 // --showflags (they also exercise the generated modules end to end, so a
 // generation failure is named here and not halfway through the first run).
 struct Vocabulary {
-  std::set<std::string> codes;
-  std::set<std::string> known;
+  absl::btree_set<std::string> codes;
+  absl::btree_set<std::string> known;
 };
 
 absl::StatusOr<Vocabulary> SuiteVocabulary(const Tools &tools,
@@ -817,10 +818,10 @@ struct Tally {
   int skips = 0;
   int expected = 0;
   int uncovered = 0;
-  std::set<std::string> uncovered_rows;
+  absl::btree_set<std::string> uncovered_rows;
   int failures = 0;
   // The baseline entries some code matched.
-  std::set<const PynfsBaselineEntry *> matched;
+  absl::btree_set<const PynfsBaselineEntry *> matched;
 };
 
 // One code's verdict, counted in `tally` and printed as the guest TEST and
@@ -887,7 +888,7 @@ void Judge(const std::vector<PynfsBaselineEntry> &baseline, PynfsSuite suite,
 Tally Compare(const std::vector<PynfsBaselineEntry> &baseline,
               const std::vector<SuiteRequest> &requests, bool full_run,
               const Differential &diff) {
-  std::set<std::pair<PynfsSuite, std::string>> touched;
+  absl::btree_set<std::pair<PynfsSuite, std::string>> touched;
   auto collect = [&touched](const OutcomeMap &outcomes) {
     for (const auto &[key, outcome] : outcomes) {
       if (Touched(outcome)) touched.insert(key);

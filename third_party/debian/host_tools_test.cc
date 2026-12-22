@@ -12,12 +12,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -81,7 +81,7 @@ class HostToolsTest : public testing::Test {
       input_file = Path("stdin");
       EXPECT_THAT(ScriptWriteFile(input_file, input), IsOk());
     }
-    std::map<std::string, std::string> merged = {
+    absl::btree_map<std::string, std::string> merged = {
         {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
     for (const auto &[name, value] : extra) {
       merged[name] = value;
@@ -173,7 +173,7 @@ class HostToolsTest : public testing::Test {
     return paths;
   }
 
-  std::map<std::string, std::string> tools_;
+  absl::btree_map<std::string, std::string> tools_;
   std::string tmp_;
 };
 

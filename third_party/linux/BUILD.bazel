@@ -188,6 +188,7 @@ cc_library(
     srcs = ["qemu_boot_needs.cc"],
     hdrs = ["qemu_boot_needs.h"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],
 )
@@ -379,6 +380,7 @@ cc_test(
     deps = [
         "//dcfs:syscalls_process",
         "//tools:script_test",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

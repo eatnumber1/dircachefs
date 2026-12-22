@@ -730,6 +730,7 @@ cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -765,6 +766,7 @@ cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

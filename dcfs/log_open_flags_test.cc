@@ -3,9 +3,9 @@
 
 #include <fcntl.h>
 
-#include <map>
 #include <string>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
 
@@ -34,7 +34,7 @@ TEST(LogOpenFlagsTest, SeparatesNamesWithBars) {
 // reorder the log line). Twelve flags: a hash order equal to the flag order
 // by chance is one in many millions.
 TEST(LogOpenFlagsTest, NamesComeInTheOrderOfTheirFlagValues) {
-  std::map<int, std::string> expected_by_value = {
+  absl::btree_map<int, std::string> expected_by_value = {
       {O_WRONLY, "O_WRONLY"},       {O_CREAT, "O_CREAT"},
       {O_EXCL, "O_EXCL"},           {O_NOCTTY, "O_NOCTTY"},
       {O_TRUNC, "O_TRUNC"},         {O_APPEND, "O_APPEND"},
@@ -46,7 +46,7 @@ TEST(LogOpenFlagsTest, NamesComeInTheOrderOfTheirFlagValues) {
   for (const auto &[value, name] : expected_by_value) flags |= value;
   // O_WRONLY also sets bits of O_ACCMODE, which the log names as well, at
   // its own value.
-  std::map<int, std::string> printed = expected_by_value;
+  absl::btree_map<int, std::string> printed = expected_by_value;
   printed.emplace(O_ACCMODE, "O_ACCMODE");
   std::string expected;
   for (const auto &[value, name] : printed) {

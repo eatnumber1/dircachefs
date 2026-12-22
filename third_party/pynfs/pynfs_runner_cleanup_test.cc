@@ -15,8 +15,6 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
-#include <map>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +22,8 @@
 
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -53,18 +53,18 @@ struct Child {
 };
 
 struct FakeGuest {
-  std::map<std::string, int> faults;
-  std::map<std::string, int> calls;
-  std::map<std::string, std::string> mounts;
-  std::map<std::string, bool> exports;
-  std::map<pid_t, Child> children;
-  std::map<int, pid_t> pidfds;
+  absl::btree_map<std::string, int> faults;
+  absl::btree_map<std::string, int> calls;
+  absl::btree_map<std::string, std::string> mounts;
+  absl::btree_map<std::string, bool> exports;
+  absl::btree_map<pid_t, Child> children;
+  absl::btree_map<int, pid_t> pidfds;
   // The wait status a child ends with (0, a clean exit, when absent), and the
   // children that already ended before anything signalled them.
-  std::map<pid_t, int> wait_statuses;
-  std::set<pid_t> exited_early;
+  absl::btree_map<pid_t, int> wait_statuses;
+  absl::btree_set<pid_t> exited_early;
   // The text of a file the runner reads under /tmp/pynfs (empty when absent).
-  std::map<std::string, std::string> files;
+  absl::btree_map<std::string, std::string> files;
   // Every command and testserver.py run, and every fork, in order.
   std::vector<std::string> trace;
   // What the guest's files and testserver.py give. The runner's inputs:
@@ -73,15 +73,15 @@ struct FakeGuest {
   std::string test_list = "LOCK1\n";
   std::string cmdline;
   // The codes each suite ("40", "41") knows.
-  std::map<std::string, std::string> codes = {{"40", "LOCK1\nLOCK2\n"},
-                                              {"41", "LOCK1\nLOCK2\n"}};
+  absl::btree_map<std::string, std::string> codes = {{"40", "LOCK1\nLOCK2\n"},
+                                                     {"41", "LOCK1\nLOCK2\n"}};
   // By results file ("/tmp/pynfs/<phase>-<suite>.pickle"): the results
   // reader's lines, and how testserver.py and the reader ended.
-  std::map<std::string, std::string> results;
-  std::map<std::string, int> testserver_statuses;
+  absl::btree_map<std::string, std::string> results;
+  absl::btree_map<std::string, int> testserver_statuses;
   // The command line of every testserver.py run.
   std::vector<std::vector<std::string>> testserver_argvs;
-  std::map<std::string, int> reader_statuses;
+  absl::btree_map<std::string, int> reader_statuses;
 
   static std::string Pickle(std::string_view phase, std::string_view suite) {
     return absl::StrCat("/tmp/pynfs/", phase, "-", suite, ".pickle");

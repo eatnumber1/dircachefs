@@ -2,13 +2,13 @@
 #include "third_party/linux/qemu_boot_needs.h"
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -23,8 +23,8 @@ constexpr std::string_view kResultOpen = " [";
 constexpr std::string_view kResultClose = "]";
 
 // The needs of the `need | why` rows of `provides`.
-std::set<std::string> ProvidedNeeds(std::string_view provides) {
-  std::set<std::string> needs;
+absl::btree_set<std::string> ProvidedNeeds(std::string_view provides) {
+  absl::btree_set<std::string> needs;
   for (std::string_view line : absl::StrSplit(provides, '\n')) {
     line = absl::StripAsciiWhitespace(line);
     if (line.empty() || line.starts_with('#')) continue;
@@ -37,9 +37,9 @@ std::set<std::string> ProvidedNeeds(std::string_view provides) {
 // The checks of `output`: need (lower case) to what the guest printed in the
 // brackets after it. A line that does not parse, and a need with a second
 // line, are problems (`problems`): the first of two lines must not hide.
-std::map<std::string, std::string> Checks(std::string_view output,
-                                          std::vector<std::string> &problems) {
-  std::map<std::string, std::string> checks;
+absl::btree_map<std::string, std::string> Checks(
+    std::string_view output, std::vector<std::string> &problems) {
+  absl::btree_map<std::string, std::string> checks;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
     line = absl::StripTrailingAsciiWhitespace(line);
     std::string_view whole = line;
@@ -65,9 +65,9 @@ std::vector<std::string> NeedProblems(
     std::string_view output, std::string_view provides,
     std::span<const std::string_view> exempt) {
   std::vector<std::string> problems;
-  std::set<std::string> provided = ProvidedNeeds(provides);
-  std::set<std::string> skipped(exempt.begin(), exempt.end());
-  std::map<std::string, std::string> checks = Checks(output, problems);
+  absl::btree_set<std::string> provided = ProvidedNeeds(provides);
+  absl::btree_set<std::string> skipped(exempt.begin(), exempt.end());
+  absl::btree_map<std::string, std::string> checks = Checks(output, problems);
   for (const auto &[need, result] : checks) {
     if (!provided.contains(need) || skipped.contains(need)) {
       problems.push_back(

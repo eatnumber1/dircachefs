@@ -6,12 +6,12 @@
 // the field, and prints both values.
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/fuse_layout_facts.h"
 #include "gtest/gtest.h"
@@ -27,7 +27,7 @@ constexpr std::string_view kCompatSetxattrSize = "FUSE_COMPAT_SETXATTR_IN_SIZE";
 
 struct Header {
   std::string kernel;
-  std::map<std::string_view, Fact> facts;
+  absl::btree_map<std::string_view, Fact> facts;
 };
 
 Header ReadHeader(std::string_view kernel, std::span<const Fact> facts,
