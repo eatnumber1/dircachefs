@@ -5459,6 +5459,48 @@ docs/conformance.md) run against ext4, xfs and btrfs, one target each;
 `enospc_cache_test`, `release_leak_test` and `readdir_boundary_test` run
 on ext4, and `subvolume_test` on btrfs.
 
+### Whose cgroup a write is charged to
+
+The guests have no `CONFIG_MEMCG`, so no cgroup writeback: a bio is charged
+to the cgroup of the task that submits it (`bio_associate_blkg`, from
+`current`), not to the one that dirtied the page. The cost counters
+(`io.stat`'s `wbytes`, and the `blk_cgroup_bio_start` probe of
+`test/qemu/cost_bpf.c`, which count the same bios) therefore count the pages a
+task of the cgroup writes out itself, with `fsync` or `fdatasync`, and not
+the ones a flusher thread, `jbd2` or a `sync(2)` writes (`sync_inodes_sb`
+queues the work to the flusher): those are charged to the root cgroup, and
+no counter of the cgroup shows them. `cost_collection_test`'s loop of 128
+`pwrite` and `fsync` pairs of one page expects all 128 bios in the cgroup, so
+nothing else may write that page between the two calls.
+
+On Linux 6.12.122 something did, in 10 of 420 runs (2026-12-22): the first
+dirty inode of an idle disk wakes its flusher at once even with
+`vm.dirty_writeback_centisecs` at 0 (`wb_wakeup_delayed` in
+`fs/fs-writeback.c` queues the work with a timeout of 0), the flusher's
+`wb_check_background_flush` writes in background writeback while
+`wb_over_bg_thresh` is true, and for a disk that has recorded no writeout the
+disk's share of the background threshold is 0 (`__wb_calc_thresh` in
+`mm/page-writeback.c`: the fraction `fprop_fraction_percpu` gives it, times the
+global threshold), so one dirty page is over it. One or two pages of the loop
+went out in a `kworker` bio, the `fsync` then found them clean, and the
+cgroup's `excluded_bytes` came out at 516096 instead of 524288, with
+`raw_bytes` and `io.stat` agreeing (the kernel never charged them to the
+cgroup). A trace of `block_bio_queue` and `writeback_start` showed the
+`kworker` bio (`W 12728 + 8 [kworker/u8:2]`) before the test's `fsync` had
+one. 6.18.68 and 7.3.9 did not wake the flusher in 400 loops each. The test
+sets the disk's `min_ratio` (`/sys/class/bdi/MAJ:MIN/min_ratio`), which
+`__wb_calc_thresh` adds to the share: half of the background threshold is far
+above the pages the loop dirties, and below 100 (`__bdi_set_min_ratio` refuses
+100).
+
+What this means for the exact rows of the cost line (`dcfs_write_bytes`,
+`dcfs_writes`): they are the bytes of the bios the daemon's own tasks submit
+(its `fsync` calls). They are exact for a run that is deterministic, as a UML
+time-travel run is, but they are not a count of what the daemon's pages cost
+the disk if a flusher or a `syncfs` writes some of them, and the rows do not
+say when that happened. Making the counters fail closed on it (a probe of the
+bios of other cgroups whose inode a task of the cgroup has opened) is open.
+
 ## Known gaps
 
 These are known and accepted for now; the README's Limitations section
