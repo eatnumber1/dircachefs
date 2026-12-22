@@ -9,8 +9,8 @@ order: 210
 layout: bullet
 title: A ported test takes a behavior sentence
 index: tests
-index_order: 220
-index_with: test-comments
+index_order: 210
+index_text: A test ported from a script is named by a behavior sentence (orchestrator ruling, 2026-10-18).
 ---
 
 **A test ported from a script takes a behavior sentence as its name**, like

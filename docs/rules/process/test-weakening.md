@@ -4,7 +4,7 @@ kind: local
 mechanized: none
 audience: [author, orchestrator, correctness]
 strength: rule
-purpose: Not stated.
+purpose: A weakened test still passes but protects less (russ, 2026-12-22: "yes, a weakened test still passes but protects less").
 who: [everyone]
 applies_when: You delete, loosen, narrow or skip a test, or change a value it expects.
 waits_for: [F1247, F1254, F1323, F1603]

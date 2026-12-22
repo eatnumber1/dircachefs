@@ -460,7 +460,7 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
-- [Never push](/docs/rules/process/never-push.md)
+- [Only Main pushes and publishes](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
 
 ## Rules for every agent
@@ -687,8 +687,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Cite this repository by symbol, not by
   line](/docs/rules/style/cite-by-symbol.md)
 - [Comment length](/docs/rules/style/comments-length.md)
-- [No plan-step number in a
-  comment](/docs/rules/style/no-step-numbers-in-comments.md)
+- [A comment stands alone](/docs/rules/style/no-step-numbers-in-comments.md)
 - [/* */ only for argument
   names](/docs/rules/style/block-comments-argument-names.md)
 - [Sync-point terms](/docs/rules/style/sync-point-terms.md)
@@ -735,7 +734,6 @@ text on one page is [docs/style.md](/docs/style.md).
 ## 2. Tests
 
 - [Test first](/docs/rules/style/test-first.md)
-- [A test comment has no step number](/docs/rules/style/test-comments.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)

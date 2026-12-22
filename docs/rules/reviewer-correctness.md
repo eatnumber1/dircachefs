@@ -305,7 +305,6 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
-- [A test comment has no step number](/docs/rules/style/test-comments.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)

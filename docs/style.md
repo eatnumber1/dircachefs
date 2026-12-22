@@ -1824,7 +1824,16 @@ not in a sweep.
   `tools/repo_shape_comment_blocks.txt`, a list that only shrinks. It reads
   the comments of `.c`, `.cc`, `.h`, `.py`, `.sh` and `.bzl` files and BUILD
   files; a `.tla` comment is not scanned.
-- **No plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
+- **A comment stands alone: a reader understands it without opening another
+  file** (russ, 2026-12-22, on step numbers that open test comments: it "is
+  actually about long-distance jumps. If a reader needs to open another file to
+  find out what the comment means (such as "step 5") that's a worse comment than
+  one which stands-alone"). It holds in tests too: the test's name states the
+  behaviour, and the comment does not open with a step. A source or a row a
+  comment names is for a reader who wants more, never what the comment needs to
+  make sense.
+
+  **So no plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
   `.bzl` and BUILD files): "step 23.2" is a ledger reference that goes stale
   and tells the reader nothing about the code; the commit that introduced the
   line names the step, and the comment says the non-obvious why. The same
@@ -1885,14 +1894,15 @@ not in a sweep.
     object built once over variants (the first rule).
 - `Status` returns with `RETURN_IF_ERROR` are the normal shape of error
   handling and are not what this rule is about (section 1.6).
-- **One way to do each thing** (russ, 2026-10-10, after a duplicate mechanism
-  was found in backing.cc's xattr writes, which kept a `/proc` reopen beside
-  the path form that already served every file type). When a change adds a
-  mechanism (a second way to reach an object, a second code path for a case),
-  ask whether it subsumes an existing one. If it does, remove the old one in
-  the same change; if you leave both, say why in your report. A reviewer asks
-  of every diff: after it, is there still one way to do each thing it
-  touches? A new mechanism that subsumes an older one, left in place, is a
+- **One way to do each thing** (an agent's rule; russ, 2026-12-22: "you came up
+  with it, but I agree with the rule"; written on 2026-10-10, after russ asked
+  about a duplicate mechanism in backing.cc's xattr writes, which kept a `/proc`
+  reopen beside the path form that already served every file type). When a
+  change adds a mechanism (a second way to reach an object, a second code path
+  for a case), ask whether it subsumes an existing one. If it does, remove the
+  old one in the same change; if you leave both, say why in your report. A
+  reviewer asks of every diff: after it, is there still one way to do each thing
+  it touches? A new mechanism that subsumes an older one, left in place, is a
   finding.
 
 ### 1.10a Every branch names its reachable cause; no code for the impossible
@@ -2183,9 +2193,6 @@ necessary, but if you think one is necessary, come to me."
   reason naming a need. (That is Mechanization's reading of "every
   commit"; russ may correct it.) The tests left out are run on main after
   the landing, and a red one is fixed first.
-- **A test comment does not start with its step number.** The test name
-  states the behavior and the commit names the step (russ, 2026-10-17).
-  Existing prefixes go when the test is touched.
 - **Test against the minimum supported kernel.** See
   [design](/docs/rules/design/test-minimum-kernel.md).
 - **Every test of dcfs runs in a QEMU guest as root**: `qemu_cc_test` for
@@ -2856,11 +2863,9 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   warning batch (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for a
   fix step of `docs/plan/review-fixes.md` (never a finding label such as
   `N4:`). No trailing period; at most 72 columns.
-  (Church's reading, 2026-11-07, not russ's words, under principle settles
-  question: russ's
-  2026-10-18 rule names the unit of work, and a row is that unit where no
-  step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
-  had no form and borrowed `plan:`.)
+  The format is the agents' own (russ, 2026-12-22: "that's entirely your
+  construction, but having some structure is fine with me so I didn't change
+  it"); the row form is Church's, 2026-11-07.
 
   `//tools:commit_subjects_test` (`//tools:commit_subjects`) checks
   that the subject starts with a listed step or row prefix (and not a
@@ -2906,7 +2911,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   being written, so history keeps its old messages.
   A commit that weakens a test carries a `Weakens:` trailer
   (docs/rules/process/test-weakening.md).
-  Never push.
+  Only Main pushes.
 
 ## 8. No test-only things in production code
 

@@ -85,14 +85,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   from its wording, and what cannot be traced is named "not traced" (russ,
   2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
   F1075). [process](/docs/rules/process/chesterton-fence.md)
-- Never push, open pull requests, publish or send anything outside the
-  repository (russ, 2026-10-05), except Main's fast-forward push of main to
-  origin (russ, 2026-12-20); confirm destructive actions first.
-  [process](/docs/rules/process/never-push.md),
+- Only the Main session pushes and publishes (russ, 2026-12-22); confirm
+  destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
-- Do not modify `~/Sources/linux`, `~/Sources/libfuse` or
-  `~/Sources/fuse-generation-qemu`; copy borrowed files in full (russ,
-  2026-09-27). [process](/docs/rules/process/dont-modify-linux.md),
+- Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu`; copy
+  borrowed files in full (russ, 2026-09-27).
+  [process](/docs/rules/process/dont-modify-linux.md),
   [process](/docs/rules/process/borrowed-files-in-full.md)
 - No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
   pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code.

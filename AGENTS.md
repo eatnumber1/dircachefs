@@ -47,9 +47,9 @@ code, not as rules. Each item below links the rule files it replaces.
    (`AGENTS.local.md`, docker-is-production).
 2. Never print, log or send a credential
    ([keys stay here](docs/rules/process/keys-stay-on-this-machine.md)).
-3. Never push or publish unless russ asks; the one standing exception is
-   Main's fast-forward push of `main` to `origin` (russ, 2026-12-20)
-   ([never push](docs/rules/process/never-push.md)).
+3. Only Main pushes and publishes (russ, 2026-12-22); it pushes `main` to
+   `origin`, by fast-forward only
+   ([who pushes](docs/rules/process/never-push.md)).
 4. Stop a process only by its exact, checked PID
    ([kill only your own](docs/rules/process/kill-only-your-own.md),
    [no pkill of yourself](docs/rules/agents/no-pkill-self.md)).

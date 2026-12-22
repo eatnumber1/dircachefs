@@ -436,8 +436,7 @@ the guide. A rule a check enforces is in
 - [Cite this repository by symbol, not by
   line](/docs/rules/style/cite-by-symbol.md)
 - [Comment length](/docs/rules/style/comments-length.md)
-- [No plan-step number in a
-  comment](/docs/rules/style/no-step-numbers-in-comments.md)
+- [A comment stands alone](/docs/rules/style/no-step-numbers-in-comments.md)
 - [/* */ only for argument
   names](/docs/rules/style/block-comments-argument-names.md)
 - [Sync-point terms](/docs/rules/style/sync-point-terms.md)
@@ -481,7 +480,6 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
-- [A test comment has no step number](/docs/rules/style/test-comments.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)

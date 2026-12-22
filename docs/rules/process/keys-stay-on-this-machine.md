@@ -4,7 +4,7 @@ kind: local
 mechanized: none
 audience: [orchestrator, author, correctness]
 strength: rule
-purpose: Not stated.
+purpose: A leaked key cannot be taken back (russ, 2026-12-22, on that reason: "correct").
 who: [everyone]
 applies_when: You handle a key, a cookie or any other credential, or output that may hold one.
 section: no-trust-gate-bypass

@@ -93,8 +93,8 @@ indexes to read for which task.
   including rows and text that agents read, is deleted, not kept for history
   (russ, 2026-10-10 and 2026-11-20).
   [style 1.10a](/docs/rules/style/reachable-cause.md)
-- One way to do each thing (russ, 2026-10-10).
-  [style 1.10](/docs/rules/style/one-way-to-do-each-thing.md)
+- One way to do each thing (an agent's rule; russ, 2026-12-22: "I agree with the
+  rule"). [style 1.10](/docs/rules/style/one-way-to-do-each-thing.md)
 - One abstraction over variants; branching is discouraged, not forbidden (russ,
   2026-10-08). [style 1.10](/docs/rules/style/one-abstraction-over-variants.md),
   [style 1.10](/docs/rules/style/branching-discouraged.md)

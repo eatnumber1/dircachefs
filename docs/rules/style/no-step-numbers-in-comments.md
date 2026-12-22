@@ -8,13 +8,22 @@ waits_for: [F571]
 section: 1.9
 order: 90
 layout: bullet
-title: No plan-step number in a comment
+title: A comment stands alone
 index: style
 index_order: 510
-index_text: No plan-step number in a code comment, nor a follow-up row's sub-step form such as F207.2; a module docstring names its plan step as python-modules says (plan step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step forms and the docstring boundary by Church, the rules foreman, 2026-11-06).
+index_text: A comment makes sense without opening another file (russ, 2026-12-22): no plan-step number in a code comment, nor a follow-up row's sub-step form such as F207.2; a module docstring names its plan step as python-modules says (plan step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step forms and the docstring boundary by Church, the rules foreman, 2026-11-06).
 ---
 
-**No plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
+**A comment stands alone: a reader understands it without opening another
+file** (russ, 2026-12-22, on step numbers that open test comments: it "is
+actually about long-distance jumps. If a reader needs to open another file to
+find out what the comment means (such as "step 5") that's a worse comment than
+one which stands-alone"). It holds in tests too: the test's name states the
+behaviour, and the comment does not open with a step. A source or a row a
+comment names is for a reader who wants more, never what the comment needs to
+make sense.
+
+**So no plan-step number in a code comment** (`.c`, `.cc`, `.h`, `.py`, `.sh`,
 `.bzl` and BUILD files): "step 23.2" is a ledger reference that goes stale
 and tells the reader nothing about the code; the commit that introduced the
 line names the step, and the comment says the non-obvious why. The same

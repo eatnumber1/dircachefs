@@ -25,11 +25,9 @@ instructions; `style:` and `warnings:` for a mechanical reformat or a
 warning batch (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for a
 fix step of `docs/plan/review-fixes.md` (never a finding label such as
 `N4:`). No trailing period; at most 72 columns.
-(Church's reading, 2026-11-07, not russ's words, under principle settles
-question: russ's
-2026-10-18 rule names the unit of work, and a row is that unit where no
-step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
-had no form and borrowed `plan:`.)
+The format is the agents' own (russ, 2026-12-22: "that's entirely your
+construction, but having some structure is fine with me so I didn't change
+it"); the row form is Church's, 2026-11-07.
 
 `//tools:commit_subjects_test` (`//tools:commit_subjects`) checks
 that the subject starts with a listed step or row prefix (and not a
