@@ -53,9 +53,10 @@
 //     formal/, a file of third_party/tlaplus/ or the pin of the TLC jar in
 //     MODULE.bazel changed); AFTER leaves out the manual ones. Right after
 //     diff coverage, before AFTER; a failure refuses the range;
-//   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
-//     they need no build of the product, and one that fails refuses the
-//     range, with all their failures, before the whole tree runs;
+//   - the named checks of kAfterExtra, at TIP, right after the cheap checks
+//     (not in CI's modes, see below): they need no build of the product, and
+//     one that fails refuses the range, with all their failures, before the
+//     whole tree runs;
 //   - AFTER (not in CI's modes, see below): at TIP, `bazel test
 //     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
 //     tests build only what they need, so a library no test depends on could
@@ -72,10 +73,16 @@
 // gate's to judge (russ, 2026-12-14: "Test-first becomes a review question:
 // one reader checks that each behaviour change has a test that fails without
 // it. Running every test on the tip and the weakening check stay.").
-// CI's modes (--pushed and --pull-request) run everything above except AFTER:
-// presubmit, full, asan and ubsan run the tests, on runners with a cache,
-// while one runner with none got 75 of 1487 tests in 40 minutes (run
-// 49463938087, cancelled at its limit). The gate says AFTER was not run. A
+// CI's modes (--pushed and --pull-request) run everything above except AFTER
+// and the named checks of kAfterExtra, which CI's `fast` job runs on the same
+// push (and pull request; tools/ci_disk_cache_test.py pins that every one is
+// in its run), and presubmit, full, asan and ubsan run the tests, on runners
+// with a cache. One runner with none got 75 of 1487 tests in 40 minutes (run
+// 49463938087, cancelled at its limit), and the checks took 5690 s of the
+// 5805 s of run 51099173520 (history's runner restores presubmit's disk cache
+// alone, so it rebuilt style_checks_test's 4,321 actions). The gate says both
+// were not run. On a push `fast` checks out the commit the gate judges as TIP
+// (github.sha); on a pull request, GitHub's merge commit, not the head. A
 // range passed so is no landing pass: it is never recorded, and --record-in
 // is refused with the modes. The mode is what skips AFTER, not a flag, so no
 // landing can skip it; the gate of BASE is handed the mode with the range.
@@ -1434,6 +1441,19 @@ bool Gate::OpenLog() {
 // or as the remote and the local part. Every Bazel command goes through
 // tools/agents/bazel_gate.py, which starts it at once.
 bool Gate::After() {
+  if (!mode_.empty()) {
+    // CI's modes run neither the named tree checks nor the tests. The `fast`
+    // job runs the eight checks on the same push and pull request (a
+    // runner with presubmit's disk cache only rebuilt nearly all of
+    // style_checks_test here: 5690 s of the 5805 s of run 51099173520), and
+    // presubmit, full, asan and ubsan run the tests. TestStages has put TIP
+    // out already, and nothing after this reads Bazel's log.
+    Say("history gate: tree checks: not run in CI's modes; CI's `fast` job "
+        "runs them");
+    Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
+        "and ubsan run the tests");
+    return true;
+  }
   if (!OpenLog()) return false;
   // Where the whole-tree run goes (the header): `remote` and `local` are the
   // two invocations; with --local there is one, and a deferred range leaves
@@ -1449,13 +1469,6 @@ bool Gate::After() {
   if (!AfterRun("checks", false, extra)) return false;
   StageTime("tree checks", secs_checks_);
   if (!failures_.empty()) return RefuseFailures();
-  if (!mode_.empty()) {
-    // CI's modes: the tests are run by presubmit, full, asan and ubsan, on
-    // runners with a cache; one runner with none cannot finish them here.
-    Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
-        "and ubsan run the tests");
-    return true;
-  }
   // `//...` joins the roots in the first run, so that a target no test
   // depends on (a library, a binary) is built too, as `bazel test //...` does
   // when it is not --build_tests_only: a build failure refuses with the

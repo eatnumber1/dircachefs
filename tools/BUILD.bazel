@@ -1618,6 +1618,9 @@ py_test(
         "prepare=$(rootpath //:.github/ci/prepare.sh)",
         "bazelrc=$(rootpath //:.bazelrc)",
         "kernel_target=//third_party/linux:uml_6_18",
+        "gate_source=$(rootpath history_gate_main.cc)",
+        "tools_build=$(rootpath BUILD.bazel)",
+        "driver_source=$(rootpath ci_test_driver.cc)",
     ] + [
         "kernel_target=//third_party/linux:" + kernel
         for kernel in KERNELS.values()
@@ -1627,6 +1630,9 @@ py_test(
         "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
         "//:.github/workflows/mutation.yml",
+        "BUILD.bazel",
+        "ci_test_driver.cc",
+        "history_gate_main.cc",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

@@ -1782,6 +1782,185 @@ class SibylfsWeeklyTest(unittest.TestCase):
                           if SIBYLFS_TAG in b], ["sibylfs-weekly"])
 
 
+# The history gate's named tree checks (kAfterExtra of history_gate_main.cc)
+# are run by the `fast` job and not by the `history` job, which in CI's modes
+# leaves them out (2026-12-22: they took 5690 s of its 5805 s). So the job
+# that runs them must run all of them, on every push and pull request.
+GATE_SOURCE = []  # set from the command line: gate_source=<path>
+TOOLS_BUILD = []  # set from the command line: tools_build=<path>
+DRIVER_SOURCE = []  # set from the command line: driver_source=<path>
+# The tags the test driver leaves out of `--config=fast`'s run.
+DRIVER_EXCLUDED_TAGS = ("manual", "xfstests", "llvm_static_analyzer")
+
+
+def after_extra_labels(source):
+    """The labels of kAfterExtra, read from the gate's source."""
+    m = re.search(r"kAfterExtra\s*=\s*std::to_array<std::string_view>\(\s*\{"
+                  r"(.*?)\}\);", source, re.S)
+    return re.findall(r'"(//[^"]+)"', m.group(1)) if m else []
+
+
+def driver_exclusions(source):
+    """The labels of kWithoutKvmExcluded and kSanitizerWeeklyTests, which the
+    test driver leaves out of some runs, read from its source."""
+    out = {}
+    for name in ("kWithoutKvmExcluded", "kSanitizerWeeklyTests"):
+        m = re.search(r"constexpr std::string_view %s\[\] = \{(.*?)\};"
+                      % name, source, re.S)
+        out[name] = re.findall(r'"(//[^"]+)"', m.group(1)) if m else None
+    return out
+
+
+# A filter on which tests Bazel runs, on any line that applies to every run.
+TEST_FILTER = re.compile(r"--(test_tag_filters|test_size_filters|"
+                         r"test_timeout_filters|test_lang_filters)\b")
+
+
+def bazelrc_filter_problems(bazelrc):
+    out = []
+    for line in bazelrc.splitlines():
+        if re.match(r"(test|build|common)(:fast)?\s", line) and \
+                TEST_FILTER.search(line) and \
+                line != "test:fast --test_size_filters=small":
+            out.append(f".bazelrc filters the tests of every run: {line}")
+    return out
+
+
+def rule_text(build, name):
+    """The text of the rule of BUILD text `build` named `name`, or None."""
+    m = re.search(r'^[a-z_]+\(\n(?:(?!^\)).*\n)*?    name = "%s",\n'
+                  r'(?:(?!^\)).*\n)*^\)' % re.escape(name), build, re.M)
+    return m.group(0) if m else None
+
+
+def fast_problems(workflow, bazelrc, build, labels, driver=None):
+    """Why `fast` would not run every label on a push and a pull request."""
+    out = bazelrc_filter_problems(bazelrc)
+    for name, left_out in (driver or {}).items():
+        if left_out is None:
+            out.append(f"{name} was not read from the test driver")
+            continue
+        for label in labels:
+            if label in left_out:
+                out.append(f"{label} is in {name}, which the driver leaves "
+                           "out of some runs")
+    if not labels:
+        out.append("no label of kAfterExtra was read")
+    job_conditions(workflow)  # fills job_conditions.all
+    fast = job_conditions.all.get("fast")
+    kernels = job_conditions.all.get("kernels")
+    if not fast or not kernels:
+        return ["no fast or kernels job"]
+    for event in ("push", "pull_request"):
+        for result in ("success", "failure"):
+            kernels_runs = runs(kernels["if"], "skipped", event)
+            if not kernels_runs or not runs(fast["if"], result, event):
+                out.append(f"fast does not run on {event} "
+                           f"(kernels {result})")
+    block = job_block(workflow, "fast") or ""
+    runs_ = re.findall(r"^        run: (.*)$", block, re.M)
+    want = ("exec python3 -I tools/agents/bazel_gate.py bazel run "
+            "//tools:ci_test_driver -- --config=fast")
+    if want not in runs_:
+        out.append("fast has no unfiltered `ci_test_driver -- --config=fast` "
+                   "step")
+    fast_flags = re.findall(r"^test:fast (.*)$", bazelrc, re.M)
+    if fast_flags != ["--test_size_filters=small"]:
+        out.append(f"--config=fast is {fast_flags}, not the small size alone")
+    for label in labels:
+        package, name = label[2:].split(":")
+        if package != "tools":
+            out.append(f"{label} is not in //tools")
+            continue
+        rule = rule_text(build, name)
+        if rule is None:
+            out.append(f"no rule for {label}")
+            continue
+        if not re.search(r'^    size = "small",$', rule, re.M):
+            out.append(f"{label} is not small, which --config=fast needs")
+        for tag in DRIVER_EXCLUDED_TAGS:
+            if re.search(r'"%s"' % tag, rule):
+                out.append(f"{label} is tagged {tag}, which the driver "
+                           "leaves out")
+    return out
+
+
+class FastRunsTheTreeChecksTest(unittest.TestCase):
+    def setUp(self):
+        self.workflow = read(WORKFLOWS[0])
+        self.bazelrc = read(BAZELRC[0])
+        self.build = read(TOOLS_BUILD[0])
+        self.labels = after_extra_labels(read(GATE_SOURCE[0]))
+        self.driver = driver_exclusions(read(DRIVER_SOURCE[0]))
+
+    def problems(self, **changes):
+        args = dict(workflow=self.workflow, bazelrc=self.bazelrc,
+                    build=self.build, labels=self.labels,
+                    driver=self.driver)
+        args.update(changes)
+        return fast_problems(**args)
+
+    def test_the_labels_are_read_from_the_gate(self):
+        self.assertGreaterEqual(len(self.labels), 8)
+        self.assertIn("//tools:repo_shape_test", self.labels)
+
+    def test_fast_runs_every_tree_check_on_push_and_pull_request(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_fast_restricted_to_schedule_is_rejected(self):
+        broken = re.sub(
+            r"(^  fast:\n    if: )[^\n]*",
+            r"\1${{ github.event_name == 'schedule' }}", self.workflow,
+            count=1, flags=re.M)
+        self.assertIn("github.event_name == 'schedule' }}\n    needs: kernels",
+                      broken)
+        self.assertTrue(self.problems(workflow=broken))
+
+    def test_a_filtered_fast_step_is_rejected(self):
+        broken = self.workflow.replace("ci_test_driver -- --config=fast\n",
+                                       "ci_test_driver -- --config=fast "
+                                       "--tag=x\n", 1)
+        self.assertNotEqual(broken, self.workflow)
+        self.assertTrue(self.problems(workflow=broken))
+
+    def test_a_tree_check_fast_would_not_run_is_rejected(self):
+        for extra in ("//tools:ci_disk_cache_test_nonexistent",
+                      "//third_party/x:y"):
+            self.assertTrue(self.problems(labels=self.labels + [extra]))
+        medium = self.build.replace(
+            'name = "totw_citations_test",\n    size = "small",',
+            'name = "totw_citations_test",\n    size = "medium",', 1)
+        self.assertNotEqual(medium, self.build)
+        self.assertTrue(self.problems(build=medium))
+        manual = self.build.replace(
+            'name = "gpl_link_test",\n    size = "small",\n    timeout',
+            'name = "gpl_link_test",\n    size = "small",\n    tags = '
+            '["manual"],\n    timeout', 1)
+        self.assertNotEqual(manual, self.build)
+        self.assertTrue(self.problems(build=manual))
+
+    def test_the_driver_lists_are_read(self):
+        for name, left_out in self.driver.items():
+            self.assertTrue(left_out, name)
+
+    def test_a_label_the_driver_leaves_out_is_rejected(self):
+        for name in self.driver:
+            driver = dict(self.driver)
+            driver[name] = driver[name] + [self.labels[0]]
+            self.assertTrue(self.problems(driver=driver), name)
+
+    def test_a_filter_on_a_plain_line_of_bazelrc_is_rejected(self):
+        for line in ("test --test_tag_filters=-x", "build --test_size_filters="
+                     "small", "common --test_timeout_filters=short",
+                     "test --test_lang_filters=py"):
+            self.assertTrue(self.problems(bazelrc=self.bazelrc + line + "\n"),
+                            line)
+
+    def test_a_tag_filter_in_fast_config_is_rejected(self):
+        self.assertTrue(self.problems(
+            bazelrc=self.bazelrc + "test:fast --test_tag_filters=-x\n"))
+
+
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
@@ -1791,7 +1970,14 @@ if __name__ == "__main__":
                   if a.startswith("bazelrc=")]
     KERNEL_TARGETS[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
                          if a.startswith("kernel_target=")]
+    GATE_SOURCE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                      if a.startswith("gate_source=")]
+    TOOLS_BUILD[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                      if a.startswith("tools_build=")]
+    DRIVER_SOURCE[:] = [a.split("=", 1)[1] for a in sys.argv[1:]
+                        if a.startswith("driver_source=")]
     sys.argv[1:] = [a for a in sys.argv[1:]
                     if not a.startswith(("workflow=", "prepare=", "bazelrc=",
-                                         "kernel_target="))]
+                                         "kernel_target=", "gate_source=",
+                                         "tools_build=", "driver_source="))]
     unittest.main()

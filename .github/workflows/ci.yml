@@ -1254,23 +1254,32 @@ jobs:
   history:
     # The history gate (tools/history_gate_main.cc) over the pushed range: the
     # coverage baseline never drops and the gated lists change only with
-    # russ's approval (gated_files_tool), no test is weakened without a
-    # `Weakens:` trailer (weakens_tool), and the tree checks pass at the tip.
-    # It does not run the whole tree's tests (the gate's AFTER, in CI's modes
+    # russ's approval (gated_files_tool), and no test is weakened without a
+    # `Weakens:` trailer (weakens_tool); diff coverage runs here too.
+    # It runs neither the whole tree's tests (the gate's AFTER, in CI's modes
     # --pushed and --pull-request): presubmit, full, asan and ubsan run them,
     # and on this one runner with no remote cache they did not finish (run
-    # 49463938087: 75 of 1487 tests in 40 minutes). The same gate runs before
+    # 49463938087: 75 of 1487 tests in 40 minutes), nor the eight tree checks
+    # (kAfterExtra): `fast` runs them on the same push and pull request
+    # (tools/ci_disk_cache_test.py, FastRunsTheTreeChecksTest), while here, with
+    # presubmit's disk cache alone, they rebuilt 4,321 actions of
+    # style_checks_test and took 5690 s of the 5805 s of run 51099173520.
+    # On a push `fast` checks out github.sha, which is the tip judged here;
+    # on a pull request it checks out GitHub's merge commit, and this job
+    # judges the head commit. The same gate runs before
     # main moves on russ's machine (tools/githooks/reference-transaction), with
     # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
     # a push that rewrote main is refused.
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-24.04
-    # Limit = 2x the cold estimate. Measured on run 49463938087: the tools
-    # built 83 s, the range checks 8 s, the tree checks 1114 s, about 20 min.
-    # Not yet measured: the diff coverage run of a range that changes tools/
-    # C++ (a coverage build of those files' tests, guest ones included),
-    # estimated like the coverage job's own build at about 30 min cold.
+    # Only to end a hang; the limit is kept at 100. Without the tree checks
+    # the job took 2 min on a range that runs no diff coverage, and about
+    # 23 min on a1d935aec, where diff coverage took 1289 s (before, the tree
+    # checks alone took 95 to 99 min on dcdb020aa, 5a9a464ba and a491b1596,
+    # and a1d935aec was cancelled at 100). A range that changes tools/ C++ runs
+    # a coverage build of those files' tests, guest ones included: not measured
+    # beyond that one run.
     timeout-minutes: 100
     env:
       BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}

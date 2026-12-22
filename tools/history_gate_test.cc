@@ -1286,12 +1286,15 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
 
-// CI's modes run everything but AFTER's whole-tree run: presubmit, full, asan
-// and ubsan run those tests, and one runner with no remote cache cannot. The
-// range checks and the named tree checks still run. A local landing still
-// runs AFTER (ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate, and
-// AStackIsOneAfterRun, count its two runs).
-TEST_F(HistoryGateTest, CiModesRunNoAfterButTheChecksAndSayAfterWasNotRun) {
+// CI's modes run no AFTER and no named tree check: the `fast` job runs the
+// eight on the same push (and pull request), and presubmit, full, asan and
+// ubsan run the tests; the history job, whose runner restores only presubmit's
+// disk cache, took 95 to 99 minutes of its 100 on them (2026-12-22). The
+// range checks still run, and the gate says who runs the rest. A local landing
+// still runs AFTER and the checks first (TheTreeChecksRunFirstAndOnce,
+// ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate, and AStackIsOneAfterRun,
+// count its runs).
+TEST_F(HistoryGateTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Git({"update-ref", "refs/remotes/origin/main", base_});
@@ -1300,10 +1303,20 @@ TEST_F(HistoryGateTest, CiModesRunNoAfterButTheChecksAndSayAfterWasNotRun) {
     Result run = Expect(0, "history gate: AFTER: not run in CI's modes",
                         {std::string(mode), base_, "HEAD"});
     EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
+    EXPECT_THAT(run.out,
+                HasSubstr("history gate: tree checks: not run in CI's modes; "
+                          "CI's `fast` job runs them"))
+        << mode;
+    EXPECT_THAT(run.out, Not(HasSubstr("same commit")))
+        << mode << ": a pull request's fast checks out the merge commit";
+    EXPECT_THAT(run.out, HasSubstr("presubmit, full, asan and ubsan run the "
+                                   "tests"))
+        << mode;
     EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
         << mode << " ran the whole tree";
-    EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
-        << mode << " did not run the tree checks: " << Log();
+    EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 0u)
+        << mode << " ran the tree checks: " << Log();
+    EXPECT_EQ(Log(), "") << mode << " ran a Bazel test";
     EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"))
         << mode << " did not run the range checks";
   }
@@ -1402,8 +1415,23 @@ TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
   // The gate built at BASE is the one that judged, and it knew the mode.
   EXPECT_THAT(run.out, HasSubstr("(CI's mode: not recorded)"));
   EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a CI pass was recorded";
-  // Only the named tree checks took a test run.
-  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 1u);
+  // No test run at all: the `fast` job runs the named tree checks.
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 0u);
+}
+
+// A pass that is recorded is a landing pass: it always ran the named tree
+// checks (CI's modes, which skip them, take no --record-in:
+// CiModesCannotRecordAPass).
+TEST_F(FakeBazelBuildsTest, ARecordedPassRanTheNamedTreeChecks) {
+  Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
+  Remove({absl::StrCat(root_, "/fake.env")});
+  Expect(0, "PASSED",
+         {"--record-in", absl::StrCat(root_, "/main"), fakebase_, "HEAD"},
+         Built());
+  ASSERT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_));
+  // Three test runs: the named tree checks, then AFTER's remote and local
+  // parts (TheToolsAreBuiltAtBaseAndThePassIsRecorded lists them).
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 3u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
