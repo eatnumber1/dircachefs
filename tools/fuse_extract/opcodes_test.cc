@@ -186,8 +186,10 @@ TEST(OpcodesTest, ANewEnumeratorIsOneNewLineAndNothingElseMoves) {
 // the incomplete row counts it, and lists the same ops the op rows count as
 // refused or hand-built (both are made from the same rows).
 TEST(OpcodesTest, AnOpPassedAsAParameterLeavesEveryOpWithNoSender) {
-  std::vector<std::string> rows = {kOpIsAParameter, kRefusedGetxattr,
-                                   kHandBuiltForget};
+  // An `op=` that is not a number names no op either.
+  std::vector<std::string> rows = {
+      kOpIsAParameter, kRefusedGetxattr, kHandBuiltForget,
+      "k fs/fuse/a.c:f#1 not derived: opcode: why | op=FUSE_X"};
   absl::StatusOr<std::vector<std::string>> ops = Ops(rows);
   ASSERT_THAT(ops, IsOk());
   EXPECT_THAT(*ops, testing::Contains(At(1,
@@ -196,7 +198,7 @@ TEST(OpcodesTest, AnOpPassedAsAParameterLeavesEveryOpWithNoSender) {
                                          "identified")));
   EXPECT_EQ(IncompleteRow("k", rows),
             "k incomplete opcodes: 2[FUSE_FORGET] 22[FUSE_GETXATTR] | rows "
-            "naming no opcode: 1");
+            "naming no opcode: 2");
   EXPECT_THAT(*ops,
               testing::IsSupersetOf(
                   {HasSubstr(At(2,

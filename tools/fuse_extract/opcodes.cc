@@ -63,17 +63,19 @@ bool SameEnumerators(const std::vector<Opcode> &a,
 }
 
 // What a row says of the opcode it names.
-enum class Send { kNone, kDerived, kRefused, kHandBuilt };
+enum class Send { kDerived, kRefused, kHandBuilt };
 
-Send SendOf(std::string_view row) {
+std::optional<Send> SendOf(std::string_view row) {
   if (absl::StrContains(row, kHandBuilt)) {
     return Send::kHandBuilt;
   }
   if (KindOf(row) == RowKind::kRefusal) {
     return Send::kRefused;
   }
-  return absl::StrContains(row, " derived | via=") ? Send::kDerived
-                                                   : Send::kNone;
+  if (absl::StrContains(row, " derived | via=")) {
+    return Send::kDerived;
+  }
+  return std::nullopt;
 }
 
 // The value a row's `op=N[TEXT]` names; nullopt when it names none.
@@ -117,9 +119,9 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
     counts[opcode.value] = Counts();
   }
   for (const std::string &row : rows) {
-    Send send = SendOf(row);
+    std::optional<Send> send = SendOf(row);
     std::optional<int64_t> value = NamedValue(row);
-    if (send == Send::kNone || !value.has_value()) {
+    if (!send.has_value() || !value.has_value()) {
       continue;
     }
     auto found = counts.find(*value);
@@ -128,7 +130,7 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
           absl::StrCat(kernel, ": a row names opcode ", *value,
                        ", which is not declared by enum fuse_opcode: ", row));
     }
-    switch (send) {
+    switch (*send) {
       case Send::kDerived:
         ++found->second.derived;
         break;
@@ -137,8 +139,6 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
         break;
       case Send::kHandBuilt:
         ++found->second.hand_built;
-        break;
-      case Send::kNone:
         break;
     }
   }
