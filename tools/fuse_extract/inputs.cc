@@ -13,6 +13,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 
 namespace dcfs {
@@ -156,13 +157,13 @@ absl::StatusOr<UnitSplit> SplitUnits(
     listed.emplace(parts[0]);
   }
   UnitSplit split;
+  std::vector<std::string> unaccounted;
   for (const std::string &file : present) {
     absl::StatusOr<std::vector<std::string>> command =
         CompileArguments(log, file);
     if (command.status().code() == absl::StatusCode::kNotFound) {
-      if (!listed.erase(file)) {
-        return absl::FailedPreconditionError(
-            absl::StrCat(file, " is neither built nor listed as excluded"));
+      if (listed.erase(file) == 0) {
+        unaccounted.push_back(file);
       }
       split.excluded.push_back(file);
     } else if (!command.ok()) {
@@ -173,6 +174,11 @@ absl::StatusOr<UnitSplit> SplitUnits(
     } else {
       split.analysed.push_back(file);
     }
+  }
+  if (!unaccounted.empty()) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("neither built nor listed as excluded: ",
+                     absl::StrJoin(unaccounted, ", ")));
   }
   if (!listed.empty()) {
     return absl::FailedPreconditionError(

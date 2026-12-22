@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//third_party/linux:linux.bzl", "linux_prepared_tree_run")
+load("//tools/fuse_extract:asserting.bzl", "with_assertions")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -41,6 +43,7 @@ cc_library(
     hdrs = ["inputs.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -102,6 +105,85 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# The rows of one kernel, from its prepared tree (below). Every target here
+# that links the analysis carries the tag and is for the plain build, as
+# //third_party/llvm:clang_analysis is.
+cc_binary(
+    name = "fuse_extract",
+    testonly = True,
+    srcs = ["extract_main.cc"],
+    # Run by the rows genrules (through fuse_extract_asserted), with no
+    # runfiles or shared library beside it.
+    linkstatic = True,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":analysis_lib",
+        ":inputs_lib",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The tool, built for the machine that runs it and with LLVM's asserts on in
+# every compilation mode (asserting.bzl): the table is made by it.
+with_assertions(
+    name = "fuse_extract_asserted",
+    binary = ":fuse_extract",
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    testonly = True,
+)
+
+# The rows of each pinned kernel (6.12.122, 6.18.68, 7.3.9: the guests' kernels
+# of //third_party/linux), from the tree configured with the guest's own
+# .config. The action fails if `make olddefconfig` changes that .config, so the
+# tree is the one the guest kernel is built from. `make fs/fuse/` builds what
+# the config builds into the kernel and logs each compile command.
+KERNELS = [
+    ("6_12", "6.12.122", "@linux_6_12_tarball//file", "qemu_6_12_config"),
+    ("6_18", "6.18.68", "@linux_6_18_tarball//file", "qemu_6_18_config"),
+    ("7_3", "7.3.9", "@linux_latest_tarball//file", "qemu_latest_config"),
+]
+
+[
+    linux_prepared_tree_run(
+        name = "rows_" + short,
+        cmd = (
+            '"$$exec_root/$(location :fuse_extract_asserted)" ' +
+            "--kernel=%s " % label +
+            '--root="$$src" ' +
+            '--excluded="$$exec_root/$(location excluded_%s.txt)" ' % short +
+            '--compile-log="$$work/compile.log" ' +
+            '>"$$exec_root/$(location rows_%s.txt)" ' % short +
+            '2>"$$exec_root/$(location rows_%s.stats)" || {\n' % short +
+            '  cat "$$exec_root/$(location rows_%s.stats)" >&2; exit 1; }' % short
+        ),
+        compile_files = ["fs/fuse/"],
+        config = "//third_party/linux:" + config,
+        outs = [
+            "rows_%s.txt" % short,
+            "rows_%s.stats" % short,
+        ],
+        srcs = ["excluded_%s.txt" % short],
+        tags = ["llvm_static_analyzer"],
+        tarball = tarball,
+        testonly = True,
+        # A tool of the exec configuration, so that it runs on the executor
+        # whatever the target; with the asserts of LLVM on in every build mode.
+        tools = [":fuse_extract_asserted"],
+    )
+    for short, label, tarball, config in KERNELS
+]
 
 filegroup(
     name = "all_cxx_sources",

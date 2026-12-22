@@ -102,11 +102,12 @@ TEST(SplitUnitsTest, EveryFileIsAnalysedOrExcludedAndTheTwoAreDisjoint) {
   EXPECT_THAT(split->excluded, ElementsAre("fs/fuse/cuse.c"));
 }
 
-TEST(SplitUnitsTest, AFileNeitherBuiltNorListedIsNamedInTheFailure) {
-  absl::StatusOr<UnitSplit> split =
-      SplitUnits({"fs/fuse/file.c", "fs/fuse/dax.c"}, {}, kLog);
+TEST(SplitUnitsTest, EveryFileNeitherBuiltNorListedIsNamedInTheFailure) {
+  absl::StatusOr<UnitSplit> split = SplitUnits(
+      {"fs/fuse/file.c", "fs/fuse/dax.c", "fs/fuse/cuse.c"}, {}, kLog);
   EXPECT_THAT(split, StatusIs(absl::StatusCode::kFailedPrecondition,
-                              testing::HasSubstr("fs/fuse/dax.c")));
+                              testing::HasSubstr("fs/fuse/dax.c, "
+                                                 "fs/fuse/cuse.c")));
 }
 
 TEST(SplitUnitsTest, AnExcludedFileThatWasBuiltIsRefused) {
