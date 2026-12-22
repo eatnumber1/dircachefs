@@ -1660,9 +1660,9 @@ enforces it and a fixture that fails without it:
    one of them is in no element, so it is an escape. An element of
    the CFG that is not a statement is of a kind that is not listed; with
    `AddImplicitDtors` the cleanup function of a variable is one at each exit
-   of its scope (`CFG.cpp` `addAutomaticObjDestruction`). And an action is applied once for each element its
-   statement is, so a statement that is more than one element would be
-   applied more than once: such a function is refused (`AddElement`; a
+   of its scope (`CFG.cpp` `addAutomaticObjDestruction`). And an action is
+   applied once for each element its statement is, so a statement that is
+   more than one element would be applied more than once: such a function is refused (`AddElement`; a
    GNU range designator `[0 ... 2] = e` repeats `e` in the semantic form,
    and C evaluates it once). Fixtures:
    `AReferenceTheCfgDoesNotHoldIsAnEscape`,
@@ -1834,9 +1834,10 @@ branch's commits and report).
    given (`Engine::Definition`), by its symbol: the label an asm or a
    `#pragma redefine_extname` gives any of its declarations, else its name
    (`Symbol`; one that is also a static function's is not looked up). One
-   with no body in any unit makes its callers escape (`Compute`). The obligation on the driver: give every
-   translation unit of fs/fuse, and any other unit that calls or takes the
-   address of an fs/fuse function taking `struct fuse_args *`. Fixtures:
+   with no body in any unit makes its callers escape (`Compute`). The
+   obligation on the driver: give every translation unit of fs/fuse, and
+   any other unit that calls or takes the address of an fs/fuse function
+   taking `struct fuse_args *`. Fixtures:
    `ACalleeInAnotherUnitIsFound`, `ACalleeWithNoBodyIsAnEscape`.
 7. **O7, after a send.** The request holds the object; every tracked slot
    is Top until the function stores it again (`Apply`, `kSend`). The

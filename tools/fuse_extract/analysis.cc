@@ -1466,25 +1466,28 @@ bool Evaluates(const clang::DynTypedNode &parent,
 std::vector<const Stmt *> Unsequenced(const std::vector<const Stmt *> &keys,
                                       ASTContext &context) {
   std::vector<const Stmt *> found;
+  // The operands of each node that act on the object, or hold what does.
   absl::flat_hash_map<const void *, absl::flat_hash_set<const void *>> under;
+  std::vector<clang::DynTypedNode> work;
+  work.reserve(keys.size());
   for (const Stmt *key : keys) {
-    std::vector<clang::DynTypedNode> work = {clang::DynTypedNode::create(*key)};
-    while (!work.empty()) {
-      clang::DynTypedNode node = work.back();
-      work.pop_back();
-      for (const clang::DynTypedNode &parent : context.getParents(node)) {
-        // An operand seen before was followed up from there.
-        auto &operands = under[parent.getMemoizationData()];
-        if (!Evaluates(parent, node) ||
-            !operands.insert(node.getMemoizationData()).second) {
-          continue;
-        }
-        const auto *s = parent.get<Stmt>();
-        if (s != nullptr && operands.size() == 2 && IsUnordered(s)) {
-          found.push_back(s);
-        }
-        work.push_back(parent);
+    work.push_back(clang::DynTypedNode::create(*key));
+  }
+  while (!work.empty()) {
+    clang::DynTypedNode node = work.back();
+    work.pop_back();
+    for (const clang::DynTypedNode &parent : context.getParents(node)) {
+      auto &operands = under[parent.getMemoizationData()];
+      // An operand seen before was followed up from there.
+      if (!Evaluates(parent, node) ||
+          !operands.insert(node.getMemoizationData()).second) {
+        continue;
       }
+      const auto *s = parent.get<Stmt>();
+      if (s != nullptr && operands.size() == 2 && IsUnordered(s)) {
+        found.push_back(s);
+      }
+      work.push_back(parent);
     }
   }
   return found;
@@ -2748,7 +2751,7 @@ void Engine::RowsOfFunction(const std::string &where, const FunctionDecl *f,
 // data in a section of its own, statement by statement, and nothing more.
 bool ExportsASymbol(std::string_view code) {
   constexpr auto kStatements = std::to_array<std::string_view>(
-      {".section \".export_symbol\",\"a\"", "__export_symbol_", ".asciz ",
+      {R"(.section ".export_symbol","a")", "__export_symbol_", ".asciz ",
        ".asci", ".balign ", ".quad ", ".previous"});
   std::vector<std::string_view> statements =
       absl::StrSplit(code, absl::ByAnyChar(";\n"));
@@ -2841,10 +2844,12 @@ absl::StatusOr<std::vector<std::string>> KernelRows(
           });
     });
   };
+  using Named =
+      std::pair<std::string_view, const absl::btree_set<std::string> *>;
   for (const auto &[what, names] :
-       {std::pair("the funnel member named as waiting for the reply, ",
-                  &options.synchronous),
-        std::pair("the post-funnel stage named, ", &options.stages)}) {
+       {Named("the funnel member named as waiting for the reply, ",
+              &options.synchronous),
+        Named("the post-funnel stage named, ", &options.stages)}) {
     for (const std::string &name : *names) {
       if (!defined(name)) {
         return absl::NotFoundError(
