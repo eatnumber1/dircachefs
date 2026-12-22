@@ -104,11 +104,13 @@ GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
 # thousands of objects grow to 430-520 MiB.
 ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, pjdfstest
 
-# stress_long under ASan (README.md "Sanitizer memory budget"): at 832
-# MiB CI's guests were OOM-killed with MemAvailable 0; the same guests locally
-# kept 7-13 MiB, at 960 60-82 MiB and at 1024 127-151 MiB. 1024 is the smallest
-# 64 MiB step that keeps 64 MiB at CI's anonymous peak on all three filesystems.
-ASAN_STRESS_LONG_MEM = 1024
+# stress_long under ASan (README.md "Sanitizer memory budget"). At 1024 MiB
+# the daily run of 2026-12-22 OOM-killed mount.dcfs (~420 MiB anon) on all
+# three file systems. Measured at 2048 MiB that day, default ASan options:
+# peak_used 1076 (ext4), 1050 (xfs) and 1075 (btrfs) MiB, dcfs 500-502 MiB
+# (dcfs_hwm). The stress_random rule: (1076 + 59 MiB kernel reservation) x
+# 1.5 = 1703, rounded up to 64 MiB.
+ASAN_STRESS_LONG_MEM = 1728
 
 # stress_random under ASan (daily run 2026-12-21: 832 MiB, the guest ran out of
 # memory). Measured at 2048 MiB with default ASan options, 2026-12-21:
@@ -3031,7 +3033,6 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_ace.sh",
-    asan_mem = 576,  # ASan with RAM disks: peak 338 MiB
     mem = 384,  # RAM disks (step 26.17): peak 177 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
@@ -3048,7 +3049,6 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_ace.sh",
-    asan_mem = 576,  # ASan with RAM disks: peak 339 MiB
     mem = 384,  # RAM disks (step 26.17): peak 179 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
@@ -3290,7 +3290,6 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/enospc_cache.sh",
-    asan_mem = 576,  # step 11.4c: ASan peak 284 MiB
     modules = ["dm_flakey"],
     size = "small",
 )
