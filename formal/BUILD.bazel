@@ -54,6 +54,19 @@ MODEL = [
     "MClitmus.tla",
 ] + DCFS_MODULES
 
+# SlotsView's distinct-state counts (formal/MC.tla; measured 2026-12-22 at 1
+# and 3 workers, equal), pinned on each safety test and on a manual twin at
+# another worker count (the formal gate stage runs the twins when the model
+# changes). The tests run at their class's workers (small: 4; rename2_small:
+# 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
+# and paste the count only if they agree; if not, that is the finding.
+PHASE1_DISTINCT_STATES = 1420447
+LONG_NAMES_DISTINCT_STATES = 254391
+INTERRUPT_DISTINCT_STATES = 405574
+SMALL_DISTINCT_STATES = 814907
+NOLOCK_SMALL_DISTINCT_STATES = 101208
+RENAME2_SMALL_DISTINCT_STATES = 22317
+
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
 # 1,942,244 distinct states since D's entries clock (eseq; 1,869,733
@@ -70,6 +83,7 @@ tlc_test(
     size = "medium",
     timeout = "long",
     config = "MC_small.cfg",
+    expect_distinct_states = SMALL_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -131,6 +145,7 @@ tlc_test(
     size = "medium",
     timeout = "moderate",
     config = "MC_long_names.cfg",
+    expect_distinct_states = LONG_NAMES_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -146,6 +161,7 @@ tlc_test(
     size = "medium",
     timeout = "long",
     config = "MC_nolock_small.cfg",
+    expect_distinct_states = NOLOCK_SMALL_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -159,6 +175,7 @@ tlc_test(
     size = "medium",
     timeout = "long",
     config = "MC_phase1.cfg",
+    expect_distinct_states = PHASE1_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -288,6 +305,7 @@ tlc_test(
     resources = "small",
     size = "medium",
     config = "MC_rename2_small.cfg",
+    expect_distinct_states = RENAME2_SMALL_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -425,6 +443,7 @@ tlc_test(
     size = "medium",
     timeout = "long",
     config = "MC_interrupt.cfg",
+    expect_distinct_states = INTERRUPT_DISTINCT_STATES,
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -3578,6 +3597,31 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
         ("hung_kept", "ReachHungKept"),
         ("lost_to_kill", "ReachLostToKill"),
         ("hung_lost", "ReachHungLost"),
+    ]
+]
+
+# The manual twins of the safety tests pinned to SlotsView's counts, at
+# another worker count than the main test's (see PHASE1_DISTINCT_STATES).
+[
+    tlc_test(
+        name = "%s_w%d_twin_test" % (name, workers),
+        resources = resources,
+        size = "large",
+        timeout = "eternal",
+        config = config,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+        tags = ["manual"],
+        workers = workers,
+        expect_distinct_states = distinct,
+    )
+    for name, config, resources, workers, distinct in [
+        ("phase1", "MC_phase1.cfg", "default", 1, PHASE1_DISTINCT_STATES),
+        ("long_names", "MC_long_names.cfg", "default", 1, LONG_NAMES_DISTINCT_STATES),
+        ("interrupt", "MC_interrupt.cfg", "default", 1, INTERRUPT_DISTINCT_STATES),
+        ("small", "MC_small.cfg", "largest", 1, SMALL_DISTINCT_STATES),
+        ("nolock_small", "MC_nolock_small.cfg", "default", 1, NOLOCK_SMALL_DISTINCT_STATES),
+        ("rename2_small", "MC_rename2_small.cfg", "small", 3, RENAME2_SMALL_DISTINCT_STATES),
     ]
 ]
 
