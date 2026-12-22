@@ -3,32 +3,35 @@
 # disk could stay asleep, for each platform, backing filesystem and backing
 # atime option, counted over what the end of a window costs on a quiet
 # filesystem of that kind. A window and a kind of request with no row saw
-# nothing. The test requires these rows EXACTLY (the counts of a `uml-tt`
-# guest, which runs in virtual time; whether there are any, for a `qemu` guest,
-# whose block layer merges requests as their timing falls), so a spin-up that
-# is removed must be taken out here in the same change, and one that is added
-# fails the test. A sanitizer or coverage build runs only the `qemu` targets.
+# nothing. The test requires these rows EXACTLY on a `uml-tt` guest, which
+# runs in virtual time: the count of each. On a `qemu` guest, whose block layer
+# merges requests as their timing falls, only whether there are any requests of
+# a kind is compared, so a `qemu` row has the nominal count 1 and the parser
+# refuses any other. A spin-up that is removed must be taken out here in the
+# same change, and one that is added fails the test. A sanitizer or coverage
+# build runs only the `qemu` targets.
 # FORMAT, one row for each kind of request of each spinning window, in sorted
 # order: `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, KIND one of reads, writes,
-# flushes, discards, COUNT above 0, then optionally ` | reason`. A row that
-# rises, or is new, needs a `Grows:` line, kind by kind.
+# flushes, discards, COUNT above 0 (1 for `qemu`), then optionally
+# ` | reason`. A row that rises, or is new, needs a `Grows:` line, kind by
+# kind.
 # shrink-only: count
-qemu.btrfs.lazytime.w30-start-recovery.reads 2
-qemu.btrfs.lazytime.w31-walk-after-recovery.flushes 2
-qemu.btrfs.lazytime.w31-walk-after-recovery.reads 3
-qemu.btrfs.lazytime.w31-walk-after-recovery.writes 5
-qemu.btrfs.lazytime.w35-power-cut-umount-backing.flushes 2
-qemu.btrfs.lazytime.w35-power-cut-umount-backing.reads 3
-qemu.btrfs.lazytime.w35-power-cut-umount-backing.writes 5
-qemu.btrfs.noatime.w30-start-recovery.reads 2
-qemu.btrfs.noatime.w31-walk-after-recovery.reads 3
-qemu.btrfs.relatime.w30-start-recovery.reads 2
-qemu.btrfs.relatime.w31-walk-after-recovery.flushes 2
-qemu.btrfs.relatime.w31-walk-after-recovery.reads 3
-qemu.btrfs.relatime.w31-walk-after-recovery.writes 5
-qemu.btrfs.relatime.w35-power-cut-umount-backing.flushes 2
-qemu.btrfs.relatime.w35-power-cut-umount-backing.reads 3
-qemu.btrfs.relatime.w35-power-cut-umount-backing.writes 5
+qemu.btrfs.lazytime.w30-start-recovery.reads 1
+qemu.btrfs.lazytime.w31-walk-after-recovery.flushes 1
+qemu.btrfs.lazytime.w31-walk-after-recovery.reads 1
+qemu.btrfs.lazytime.w31-walk-after-recovery.writes 1
+qemu.btrfs.lazytime.w35-power-cut-umount-backing.flushes 1
+qemu.btrfs.lazytime.w35-power-cut-umount-backing.reads 1
+qemu.btrfs.lazytime.w35-power-cut-umount-backing.writes 1
+qemu.btrfs.noatime.w30-start-recovery.reads 1
+qemu.btrfs.noatime.w31-walk-after-recovery.reads 1
+qemu.btrfs.relatime.w30-start-recovery.reads 1
+qemu.btrfs.relatime.w31-walk-after-recovery.flushes 1
+qemu.btrfs.relatime.w31-walk-after-recovery.reads 1
+qemu.btrfs.relatime.w31-walk-after-recovery.writes 1
+qemu.btrfs.relatime.w35-power-cut-umount-backing.flushes 1
+qemu.btrfs.relatime.w35-power-cut-umount-backing.reads 1
+qemu.btrfs.relatime.w35-power-cut-umount-backing.writes 1
 qemu.ext4.lazytime.w01-mount-fresh.flushes 1
 qemu.ext4.lazytime.w01-mount-fresh.writes 1
 qemu.ext4.lazytime.w10-forget-after-day.flushes 1
@@ -39,17 +42,17 @@ qemu.ext4.lazytime.w16-stop-term-idle.flushes 1
 qemu.ext4.lazytime.w16-stop-term-idle.writes 1
 qemu.ext4.lazytime.w23-stop-term-after-burst.flushes 1
 qemu.ext4.lazytime.w23-stop-term-after-burst.writes 1
-qemu.ext4.lazytime.w30-start-recovery.reads 4
-qemu.ext4.lazytime.w31-walk-after-recovery.flushes 4
-qemu.ext4.lazytime.w31-walk-after-recovery.reads 5
-qemu.ext4.lazytime.w31-walk-after-recovery.writes 6
+qemu.ext4.lazytime.w30-start-recovery.reads 1
+qemu.ext4.lazytime.w31-walk-after-recovery.flushes 1
+qemu.ext4.lazytime.w31-walk-after-recovery.reads 1
+qemu.ext4.lazytime.w31-walk-after-recovery.writes 1
 qemu.ext4.lazytime.w32-stop-umount.flushes 1
 qemu.ext4.lazytime.w32-stop-umount.writes 1
 qemu.ext4.lazytime.w33-start-new-cache.flushes 1
 qemu.ext4.lazytime.w33-start-new-cache.writes 1
-qemu.ext4.lazytime.w35-power-cut-umount-backing.flushes 5
-qemu.ext4.lazytime.w35-power-cut-umount-backing.reads 2
-qemu.ext4.lazytime.w35-power-cut-umount-backing.writes 6
+qemu.ext4.lazytime.w35-power-cut-umount-backing.flushes 1
+qemu.ext4.lazytime.w35-power-cut-umount-backing.reads 1
+qemu.ext4.lazytime.w35-power-cut-umount-backing.writes 1
 qemu.ext4.lazytime.w37-stop-umount-2.flushes 1
 qemu.ext4.lazytime.w37-stop-umount-2.writes 1
 qemu.ext4.noatime.w01-mount-fresh.flushes 1
@@ -60,8 +63,8 @@ qemu.ext4.noatime.w16-stop-term-idle.flushes 1
 qemu.ext4.noatime.w16-stop-term-idle.writes 1
 qemu.ext4.noatime.w23-stop-term-after-burst.flushes 1
 qemu.ext4.noatime.w23-stop-term-after-burst.writes 1
-qemu.ext4.noatime.w30-start-recovery.reads 4
-qemu.ext4.noatime.w31-walk-after-recovery.reads 5
+qemu.ext4.noatime.w30-start-recovery.reads 1
+qemu.ext4.noatime.w31-walk-after-recovery.reads 1
 qemu.ext4.noatime.w32-stop-umount.flushes 1
 qemu.ext4.noatime.w32-stop-umount.writes 1
 qemu.ext4.noatime.w33-start-new-cache.flushes 1
@@ -78,32 +81,32 @@ qemu.ext4.relatime.w16-stop-term-idle.flushes 1
 qemu.ext4.relatime.w16-stop-term-idle.writes 1
 qemu.ext4.relatime.w23-stop-term-after-burst.flushes 1
 qemu.ext4.relatime.w23-stop-term-after-burst.writes 1
-qemu.ext4.relatime.w30-start-recovery.reads 4
-qemu.ext4.relatime.w31-walk-after-recovery.flushes 4
-qemu.ext4.relatime.w31-walk-after-recovery.reads 5
-qemu.ext4.relatime.w31-walk-after-recovery.writes 6
+qemu.ext4.relatime.w30-start-recovery.reads 1
+qemu.ext4.relatime.w31-walk-after-recovery.flushes 1
+qemu.ext4.relatime.w31-walk-after-recovery.reads 1
+qemu.ext4.relatime.w31-walk-after-recovery.writes 1
 qemu.ext4.relatime.w32-stop-umount.flushes 1
 qemu.ext4.relatime.w32-stop-umount.writes 1
 qemu.ext4.relatime.w33-start-new-cache.flushes 1
 qemu.ext4.relatime.w33-start-new-cache.writes 1
-qemu.ext4.relatime.w35-power-cut-umount-backing.flushes 5
-qemu.ext4.relatime.w35-power-cut-umount-backing.writes 6
+qemu.ext4.relatime.w35-power-cut-umount-backing.flushes 1
+qemu.ext4.relatime.w35-power-cut-umount-backing.writes 1
 qemu.ext4.relatime.w37-stop-umount-2.flushes 1
 qemu.ext4.relatime.w37-stop-umount-2.writes 1
-qemu.xfs.lazytime.w30-start-recovery.reads 4
-qemu.xfs.lazytime.w31-walk-after-recovery.flushes 4
-qemu.xfs.lazytime.w31-walk-after-recovery.reads 3
-qemu.xfs.lazytime.w31-walk-after-recovery.writes 4
-qemu.xfs.lazytime.w35-power-cut-umount-backing.flushes 4
-qemu.xfs.lazytime.w35-power-cut-umount-backing.writes 7
-qemu.xfs.noatime.w30-start-recovery.reads 4
-qemu.xfs.noatime.w31-walk-after-recovery.reads 3
-qemu.xfs.relatime.w30-start-recovery.reads 4
-qemu.xfs.relatime.w31-walk-after-recovery.flushes 4
-qemu.xfs.relatime.w31-walk-after-recovery.reads 3
-qemu.xfs.relatime.w31-walk-after-recovery.writes 4
-qemu.xfs.relatime.w35-power-cut-umount-backing.flushes 4
-qemu.xfs.relatime.w35-power-cut-umount-backing.writes 7
+qemu.xfs.lazytime.w30-start-recovery.reads 1
+qemu.xfs.lazytime.w31-walk-after-recovery.flushes 1
+qemu.xfs.lazytime.w31-walk-after-recovery.reads 1
+qemu.xfs.lazytime.w31-walk-after-recovery.writes 1
+qemu.xfs.lazytime.w35-power-cut-umount-backing.flushes 1
+qemu.xfs.lazytime.w35-power-cut-umount-backing.writes 1
+qemu.xfs.noatime.w30-start-recovery.reads 1
+qemu.xfs.noatime.w31-walk-after-recovery.reads 1
+qemu.xfs.relatime.w30-start-recovery.reads 1
+qemu.xfs.relatime.w31-walk-after-recovery.flushes 1
+qemu.xfs.relatime.w31-walk-after-recovery.reads 1
+qemu.xfs.relatime.w31-walk-after-recovery.writes 1
+qemu.xfs.relatime.w35-power-cut-umount-backing.flushes 1
+qemu.xfs.relatime.w35-power-cut-umount-backing.writes 1
 uml-tt.btrfs.lazytime.w30-start-recovery.reads 2
 uml-tt.btrfs.lazytime.w31-walk-after-recovery.flushes 2
 uml-tt.btrfs.lazytime.w31-walk-after-recovery.reads 3

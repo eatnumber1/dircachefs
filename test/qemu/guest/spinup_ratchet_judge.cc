@@ -102,6 +102,14 @@ absl::StatusOr<Table> ParseTable(std::string_view text) {
       return absl::InvalidArgumentError(absl::StrCat(
           "a row's key does not end in a kind of request: ", line));
     }
+    std::string_view platform = words[0].substr(0, words[0].find('.'));
+    if (!PlatformIsExact(platform) && parsed.count != 1) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row of platform ", platform, " has the count ", parsed.count,
+          ", which nothing compares (only whether there are any requests of "
+          "the kind): ",
+          line, "; fix: write `", words[0], " 1`"));
+    }
     if (!last.empty() && words[0] <= last) {
       return absl::InvalidArgumentError(absl::StrCat(
           "the rows are not in sorted order, with no duplicate, at: ", line));
@@ -153,7 +161,9 @@ std::string JudgeWindow(std::string_view prefix, bool exact,
   for (Req req : kReqs) {
     uint64_t got = window.excess.Of(req);
     if (got != 0) {
-      std::printf("SPINUP-ROW %s\n", RowText(key, req, got).c_str());
+      // The row to write: a kinds-only platform's count is the nominal 1.
+      std::printf("SPINUP-ROW %s\n",
+                  RowText(key, req, exact ? got : 1).c_str());
     }
     uint64_t want = 0;
     auto row = table.find(absl::StrCat(key, ".", ReqName(req)));
