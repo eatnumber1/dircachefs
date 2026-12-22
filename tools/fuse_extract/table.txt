@@ -71,9 +71,11 @@
 # a struct fuse_in_header's opcode (dev.c's fuse_read_interrupt and the
 # forgets): a request the kernel sends that passes through no struct
 # fuse_args, so no row above describes it; `| opcode not derived: `EXPR``
-# when the stored opcode is not a constant. Its shape is the transport
-# stage's to model. A header's opcode copied from a struct fuse_args's is the
-# funnel's (fuse_args_to_req), whose requests are the rows above.
+# when the stored opcode is not a constant, or is changed by ++ or -- or
+# through its address (such a row is in this file too). Its shape is the
+# transport stage's to model. A header's opcode copied from a struct
+# fuse_args's is the funnel's (fuse_args_to_req), whose requests are the
+# rows above.
 #   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 # the opcodes some send of which is not a derived row of this file (a row of
 # refusals.txt or a hand-built request names it by its `op=`), and C, the

@@ -28,6 +28,9 @@ std::vector<std::string> SortedLines(std::string_view text) {
   return lines;
 }
 
+// The text of a hand-built request's row (survey.h, HandBuiltRows).
+constexpr std::string_view kHandBuilt = " not modelled: hand-built request";
+
 }  // namespace
 
 std::string IncompleteRow(std::string_view kernel,
@@ -37,7 +40,7 @@ std::string IncompleteRow(std::string_view kernel,
   int unnamed = 0;
   for (std::string_view row : rows) {
     if (KindOf(row) != RowKind::kRefusal &&
-        !absl::StrContains(row, " not modelled: hand-built request")) {
+        !absl::StrContains(row, kHandBuilt)) {
       continue;
     }
     size_t at = row.find(kOp);
@@ -63,7 +66,8 @@ std::string IncompleteRow(std::string_view kernel,
 
 RowKind KindOf(std::string_view line) {
   return absl::StrContains(line, " not derived") &&
-                 !absl::StrContains(line, " compat not derived")
+                 !absl::StrContains(line, " compat not derived") &&
+                 !absl::StrContains(line, kHandBuilt)
              ? RowKind::kRefusal
              : RowKind::kTable;
 }

@@ -53,8 +53,10 @@ std::vector<std::string> CompatRows(std::string_view kernel,
 // (an assignment or any initialiser), other than a struct fuse_args's opcode
 // (the funnel's header, fuse_args_to_req),
 //   KERNEL FILE:FUNC not modelled: hand-built request | op=N[TEXT]
-// or `| opcode not derived: `EXPR``. Bytes put in a header by an untyped
-// copy are not seen (design: "What complete means").
+// or `| opcode not derived: `EXPR`` (a value that is not a constant, an
+// increment, a decrement or the opcode's address taken). Every such row is
+// the table's (table.h, KindOf). Bytes put in a header by an untyped copy
+// are not seen (design: "What complete means").
 std::vector<std::string> HandBuiltRows(
     std::string_view kernel, std::span<clang::ASTContext *const> units,
     std::string_view root);

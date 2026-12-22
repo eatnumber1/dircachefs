@@ -19,7 +19,9 @@ namespace dcfs {
 enum class RowKind { kTable, kRefusal };
 
 // The file `line` belongs to. A compat stage that is not derived is a fact
-// about the table, not a refusal of a send, and stays in the table.
+// about the table, not a refusal of a send, and stays in the table, as does
+// a hand-built request whose opcode is not derived (a consumer must see
+// every hand-built request in the table).
 RowKind KindOf(std::string_view line);
 
 // The row of the table that says which opcodes of `kernel` the derived rows
