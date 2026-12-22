@@ -288,6 +288,59 @@ int peek(const struct fuse_in_header *p) { return p->opcode == 2; }
                   "request | op=36[FUSE_INTERRUPT]"));
 }
 
+// A header's opcode changed by an increment or a decrement, or through a
+// pointer to it, is a store whose value is not derived (the fourth reader's
+// finding 2); a read of it under __extension__ is none. After an unnamed
+// bit-field the opcode's initialiser is the semantic list's element before
+// its field index (SemaInit.cpp, FillInEmptyInitializations skips
+// isUnnamedBitField).
+TEST(SurveyTest, EveryStoreToAHeadersOpcodeIsAHandBuiltRequest) {
+  EXPECT_THAT(
+      Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+struct fuse_in_header { unsigned len; unsigned opcode; unsigned long long id; };
+enum { FUSE_FORGET = 2 };
+int copy_one(void *, unsigned);
+int bumped(void) {
+  struct fuse_in_header ih = {};
+  ih.opcode++;
+  return copy_one(&ih, sizeof(ih));
+}
+int lowered(void) {
+  struct fuse_in_header ih = {};
+  --ih.opcode;
+  return copy_one(&ih, sizeof(ih));
+}
+int through_pointer(void) {
+  struct fuse_in_header ih;
+  unsigned *op = &ih.opcode;
+  *op = FUSE_FORGET;
+  return copy_one(&ih, sizeof(ih));
+}
+int extension(const struct fuse_in_header *ih) {
+  return __extension__ ih->opcode;
+}
+)"},
+                {.name = "fs/fuse/padded.c", .code = R"(
+struct fuse_in_header { unsigned len; int : 4; unsigned opcode; };
+int copy_one(void *, unsigned);
+int padded(void) {
+  struct fuse_in_header ih = { 48, 36 };
+  return copy_one(&ih, sizeof(ih));
+}
+)"}},
+               [](const std::vector<clang::ASTContext *> &units) {
+                 return HandBuiltRows("k", units, "");
+               }),
+      ElementsAre("k fs/fuse/dev.c:bumped not modelled: hand-built request | "
+                  "opcode not derived: `ih.opcode++`",
+                  "k fs/fuse/dev.c:lowered not modelled: hand-built request | "
+                  "opcode not derived: `--ih.opcode`",
+                  "k fs/fuse/dev.c:through_pointer not modelled: hand-built "
+                  "request | opcode not derived: `&ih.opcode`",
+                  "k fs/fuse/padded.c:padded not modelled: hand-built request "
+                  "| op=36"));
+}
+
 TEST(SurveyTest, AnyOtherUseOfTheMinorIsNotDerived) {
   EXPECT_THAT(Compat(R"(
 static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
