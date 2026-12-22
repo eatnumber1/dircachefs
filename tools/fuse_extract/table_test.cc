@@ -57,6 +57,31 @@ TEST(TableTest, AFileIsTheHeaderOfTheOldOneAndTheSortedRowsOfItsKind) {
             "7.3.9 b.c:g not derived: x\n");
 }
 
+// An opcode some send of which is not a derived row (a refusal naming it, a
+// hand-built request) is listed once, in numeric order; a refusal or a
+// hand-built request that names no opcode could be any, and is counted.
+// Derived rows, consumers and the compat row say nothing of completeness.
+TEST(TableTest, TheIncompleteOpcodesAreThoseOfEverySendNotDerived) {
+  std::vector<std::string> rows = {
+      "7.3.9 a.c:f#1 derived | via=x | op=3[FUSE_GETATTR] | in=- | out=-",
+      "7.3.9 a.c:g#1 not derived: in_numargs: why | op=22[FUSE_GETXATTR]",
+      "7.3.9 a.c:g#1 not derived: site not wholly derived | via=x | "
+      "op=22[FUSE_GETXATTR] | in=- | out=8",
+      "7.3.9 a.c:h#1 not derived: opcode: the object escapes: why",
+      "7.3.9 a.c:k not derived: the object `args` escapes: why",
+      "7.3.9 dev.c:fuse_read_forget not modelled: hand-built request | "
+      "op=2[FUSE_FORGET]",
+      "7.3.9 dev.c:other not modelled: hand-built request | opcode not "
+      "derived: `x`",
+      "7.3.9 a.c:m consumer not modelled",
+      "7.3.9 a.c:n compat not derived: minor is used"};
+  EXPECT_EQ(IncompleteRow("7.3.9", rows),
+            "7.3.9 incomplete opcodes: 2[FUSE_FORGET] 22[FUSE_GETXATTR] | "
+            "rows naming no opcode: 3");
+  EXPECT_EQ(IncompleteRow("6.12.122", {}),
+            "6.12.122 incomplete opcodes: - | rows naming no opcode: 0");
+}
+
 TEST(TableTest, TheMismatchSaysHowToRegenerate) {
   std::string text = TableMismatch("a\n", "b\n", "make table");
   EXPECT_THAT(text, HasSubstr("- a\n+ b\n"));

@@ -304,6 +304,7 @@ cc_test(
         ":table_lib",
         "//dcfs/testonly:files",
         "//tools:test_environment",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

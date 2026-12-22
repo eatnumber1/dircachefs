@@ -118,6 +118,21 @@ std::string Derived(std::string_view site, std::string_view via,
                       " | compat=", compat, " | guard=", guard);
 }
 
+// A shape Derived would give, at a site another of whose shapes is refused:
+// a site is derived whole or not at all, so the shape is a refusal that
+// keeps its text.
+std::string WhollyRefused(std::string_view site, std::string_view via,
+                          std::string_view op, std::string_view in,
+                          std::string_view out, std::string_view guard = "-",
+                          std::string_view flags = kDefaultFlags) {
+  std::string shape = Derived(site, via, op, in, out, guard, flags);
+  std::string_view head = "derived | ";
+  return absl::StrCat("k fs/fuse/fixture.c:", site,
+                      " not derived: site not wholly derived | ",
+                      std::string_view(shape).substr(shape.find(head) +
+                                                     head.size()));
+}
+
 std::string Refused(std::string_view site, std::string_view why,
                     std::string_view op = "") {
   return absl::StrCat("k fs/fuse/fixture.c:", site, " not derived: ", why,
@@ -196,6 +211,29 @@ long setxattr(struct fuse_mount *fm, const char *name, unsigned size) {
           Derived("setxattr#1", "fuse_simple_request", "21[FUSE_SETXATTR]",
                   absl::StrCat("8[FUSE_COMPAT_SETXATTR_IN_SIZE]", tail), "-",
                   "!(fuse_conn.setxattr_ext)")));
+}
+
+// xattr.c's fuse_getxattr: the reply is 8 bytes when `size` is 0, `size`
+// bytes otherwise, and a size_t does not fit the 32-bit size (Fit). A site
+// is derived whole or not at all: its derivable arm is a refusal too, or a
+// reader of the derived rows alone would take the reply as always 8 bytes.
+TEST(AnalysisTest, ASiteWithOneRefusedShapeIsRefusedWhole) {
+  EXPECT_THAT(
+      RowsOf(R"(
+long arm(struct fuse_mount *fm, size_t size) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = size ? size : 8;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Refused("arm#1",
+                  "out_args[0].size: `size` has values out_args[0].size "
+                  "cannot hold",
+                  "3[FUSE_GETATTR]"),
+          WhollyRefused("arm#1", "fuse_simple_request", "3[FUSE_GETATTR]", "-",
+                        "8", "opaque")));
 }
 
 // The kernel's static_assert and BUILD_BUG_ON_ZERO in a function body
@@ -331,8 +369,8 @@ long create(struct fuse_mount *fm, struct fuse_in_arg ext) {
   return fuse_simple_request(fm, &args);
 })"),
       UnorderedElementsAre(
-          Derived("create#1", "fuse_simple_request", "35[FUSE_CREATE]", "16;4",
-                  "-", "opaque"),
+          WhollyRefused("create#1", "fuse_simple_request", "35[FUSE_CREATE]",
+                        "16;4", "-", "opaque"),
           Refused("create#1",
                   "in_numargs: `args->in_numargs++` changes a value that is "
                   "not a constant",
@@ -365,10 +403,10 @@ fallback:
   return err;
 })"),
       UnorderedElementsAre(
-          Derived("copy#1", "fuse_simple_request",
-                  "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "opaque"),
-          Derived("copy#1", "fuse_simple_request", "47[FUSE_COPY_FILE_RANGE]",
-                  "40", "24", "opaque"),
+          WhollyRefused("copy#1", "fuse_simple_request",
+                        "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "opaque"),
+          WhollyRefused("copy#1", "fuse_simple_request",
+                        "47[FUSE_COPY_FILE_RANGE]", "40", "24", "opaque"),
           Refused("copy#1",
                   "in_numargs: a send hands the object to the request, which "
                   "may change it",
@@ -439,10 +477,10 @@ retry:
   return err;
 })")),
               UnorderedElementsAre(
-                  Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]", "32",
-                          "32;16", "opaque", flags),
-                  Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
-                          "32;eq[in_size]", "32;16", "opaque", paged),
+                  WhollyRefused("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
+                                "32", "32;16", "opaque", flags),
+                  WhollyRefused("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
+                                "32;eq[in_size]", "32;16", "opaque", paged),
                   Refused("ioctl#1", absl::StrCat("in_pages: ", again),
                           "39[FUSE_IOCTL]"),
                   Refused("ioctl#1", absl::StrCat("is_ext: ", again),
@@ -1616,8 +1654,8 @@ long loopvar(struct fuse_mount *fm, const unsigned *sizes) {
   return fuse_simple_request(fm, &args);
 })"),
       UnorderedElementsAre(
-          Derived("loopvar#1", "fuse_simple_request", op, "0[{}];0[{}]", "-",
-                  "opaque"),
+          WhollyRefused("loopvar#1", "fuse_simple_request", op, "0[{}];0[{}]",
+                        "-", "opaque"),
           Refused("loopvar#1", absl::StrCat("in_args[0].size: ", why), op),
           Refused("loopvar#1", absl::StrCat("in_args[1].size: ", why), op)));
 }
