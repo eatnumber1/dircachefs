@@ -867,25 +867,54 @@ bool OnlyRead(const Expr *x, ASTContext &context) {
   return true;
 }
 
-// Whether `field` holds one value in all of `f` as far as `f` itself goes:
-// every member expression of the census that names it, from any object, is
-// only read (OnlyRead). A field of a union, or of an anonymous record in
-// one, is never so: its siblings overlay it (O9, O10).
-bool Engine::FieldUnchanged(const clang::FieldDecl *field,
-                            const FunctionDecl *f) {
+// The fields whose stores may change `field`: itself and, when it is a
+// member of a union (directly, or through anonymous records), every field
+// held by value anywhere in that union, which overlays it.
+absl::flat_hash_set<const clang::FieldDecl *> Overlay(
+    const clang::FieldDecl *field) {
+  absl::flat_hash_set<const clang::FieldDecl *> fields = {field};
+  std::vector<const clang::RecordDecl *> work;
   for (const clang::RecordDecl *record = field->getParent();;
        record = llvm::cast<clang::RecordDecl>(record->getParent())) {
     if (record->isUnion()) {
-      return false;
+      work.push_back(record);
     }
     if (!record->isAnonymousStructOrUnion()) {
       break;
     }
   }
+  // By value only, so the walk ends: a record cannot hold itself.
+  while (!work.empty()) {
+    const clang::RecordDecl *record = work.back();
+    work.pop_back();
+    for (const clang::FieldDecl *member : record->fields()) {
+      fields.insert(member);
+      const clang::Type *type =
+          member->getType()->getBaseElementTypeUnsafe();
+      if (const clang::RecordDecl *held = type->getAsRecordDecl();
+          held != nullptr && held->getDefinition() != nullptr) {
+        work.push_back(held->getDefinition());
+      }
+    }
+  }
+  return fields;
+}
+
+// Whether `field` holds one value in all of `f` as far as `f` itself goes:
+// every member expression of the census that names it, or a field that
+// overlays it in a union (Overlay), from any object, is only read
+// (OnlyRead) (O9, O10).
+bool Engine::FieldUnchanged(const clang::FieldDecl *field,
+                            const FunctionDecl *f) {
+  absl::flat_hash_set<const clang::FieldDecl *> overlay = Overlay(field);
   ASTContext &context = f->getASTContext();
   return absl::c_all_of(FactsOf(f).nodes.stmts, [&](const Stmt *s) {
     const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
-    return member == nullptr || member->getMemberDecl() != field ||
+    const auto *named =
+        member == nullptr
+            ? nullptr
+            : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    return named == nullptr || !overlay.contains(named) ||
            OnlyRead(member, context);
   });
 }
