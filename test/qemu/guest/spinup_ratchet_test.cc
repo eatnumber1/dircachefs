@@ -475,10 +475,11 @@ absl::Status Scenario::Quiesce() {
         FileDescriptor dir,
         BackingOpenat(DirFd::Cwd(), kBackingDir, O_RDONLY | O_DIRECTORY));
     RETURN_IF_ERROR(BackingSyncfs(dir));
-    if (BackingIoctl<FIFREEZE>(dir, 0).ok()) {
-      RETURN_IF_ERROR(BackingIoctl<FITHAW>(dir, 0).status());
-      RETURN_IF_ERROR(BackingSyncfs(dir));
-    }
+    // ext4, xfs and btrfs all freeze, and this runs as root: a failed freeze
+    // or thaw is an error, not a quiescence that skipped its second half.
+    RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(dir, 0).status());
+    RETURN_IF_ERROR(BackingIoctl<FITHAW>(dir, 0).status());
+    RETURN_IF_ERROR(BackingSyncfs(dir));
   }
   ASSIGN_OR_RETURN(Seen first, Read());
   ASSIGN_OR_RETURN(
