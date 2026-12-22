@@ -2182,7 +2182,7 @@ default in `consteval` functions, which the coverage build does not map).
 The tables of kinds (2026-12-22, "Every kind is listed") cost no derived row
 on any kernel: regeneration added 2 / 2 / 7 refusals that name no opcode, one
 of them in fs/fuse (7.3's `fuse_uring_set_up_zero_copy`), and changed nothing
-else. By kind: `__builtin_frame_address` 2 / 2 / 2,
+else: every `op` row is as it was. By kind: `__builtin_frame_address` 2 / 2 / 2,
 `__builtin_counted_by_ref` 0 / 0 / 1, `CountAttributed` 0 / 0 / 3,
 `ExprWithCleanups` 0 / 0 / 1. A first count, with only the kinds the engine's
 own code names, refused most of the kernel; what was then listed is each a

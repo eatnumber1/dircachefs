@@ -158,7 +158,7 @@
 6.12.122 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.12.122 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 45
+6.12.122 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 47
 6.12.122 op          1 FUSE_LOOKUP | derived=0 refused=2 hand-built=0 | named, but no row derives it
 6.12.122 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 6.12.122 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -241,7 +241,7 @@
 6.18.68 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 47
+6.18.68 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 49
 6.18.68 op          1 FUSE_LOOKUP | derived=0 refused=2 hand-built=0 | named, but no row derives it
 6.18.68 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 6.18.68 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
@@ -326,7 +326,7 @@
 7.3.9 fs/fuse/poll.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 47
+7.3.9 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 54
 7.3.9 op          1 FUSE_LOOKUP | derived=0 refused=2 hand-built=0 | named, but no row derives it
 7.3.9 op          2 FUSE_FORGET | derived=1 refused=0 hand-built=1 | derived, and other rows name it
 7.3.9 op          3 FUSE_GETATTR | derived=1 refused=0 hand-built=0 | derived, no other row names it
