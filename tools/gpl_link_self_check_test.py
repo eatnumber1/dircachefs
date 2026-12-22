@@ -240,7 +240,8 @@ class GplLinkSelfCheckTest(unittest.TestCase):
 
     def test_a_shipped_binary_linked_statically_fails(self):
         # F1627 (russ, 2026-12-19): glibc is shipped dynamically; a shipped
-        # binary that takes the sysroot's libc.a fails. Seeded violation: one static shipped binary.
+        # binary that takes the sysroot's libc.a fails. Seeded violation:
+        # one static shipped binary.
         problems = gpl_link.static_glibc_problems(["@@//dcfs:main_static"])
         self.assertIn("@@//dcfs:main_static", problems)
         self.assertIn("glibc", problems)

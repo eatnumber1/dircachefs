@@ -10,10 +10,10 @@ inputs) against tools/licenses.json: every label must declare a
 licence (the longest matching prefix wins) and no declared AGPL, GPL or LGPL
 id may be linked (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers,
 is the only exception, and there is no ledger: russ, 2026-12-22). The walk
-reads each binary's own link inputs (one genquery per shipped binary). The SHIPPED_BINARIES list of
-tools/BUILD.bazel is checked against a walk of the BUILD files (the
-cc_binary rules that are not testonly, found through MODULE.bazel's real
-path), so a new shipped binary is walked.
+reads each binary's own link inputs (one genquery per shipped binary). The
+SHIPPED_BINARIES list of tools/BUILD.bazel is checked against a walk of the
+BUILD files (the cc_binary rules that are not testonly, found through
+MODULE.bazel's real path), so a new shipped binary is walked.
 """
 
 import os
@@ -27,7 +27,6 @@ ROOT = {}
 
 
 class GplLinkTest(unittest.TestCase):
-    # A failed ledger comparison lists every row to add or remove.
     maxDiff = None
 
     def setUp(self):
@@ -75,7 +74,7 @@ def main():
     rest = []
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("table", "build_binaries", "ledger"):
+        if sep and key in ("table", "build_binaries"):
             ARGS[key] = value
         elif sep and key == "inputs":
             binary, _, path = value.partition("|")

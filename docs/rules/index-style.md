@@ -150,13 +150,13 @@ the whole guide on one page.
   "All code that I own in dcfs should be relicensed to PolyForm Noncommercial
   1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
   [licenses](/docs/rules/licenses/spdx-licenses.md)
-- A shipped binary links no AGPL and no GPL that `tools/licenses_violations.txt`
-  does not list (russ, 2026-11-01: "GPL code is fine as long as we don't link
-  against it"); every external repo or target declares its licence in
-  `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs;
-  static GPL and LGPL linking is a violation (LGPL: russ, 2026-11-02, "fails if
-  any LGPL library gets linked in a static build"), listed in the ledger for now
-  (russ, 2026-11-18: "keep a ledger of them").
+- A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH
+  Linux-syscall-note apart) and no ledger or exemption admits one (russ,
+  2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL:
+  russ, 2026-11-02, "fails if any LGPL library gets linked in a static build";
+  the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external
+  repo or target declares its licence in `tools/licenses.json` and
+  `//tools:gpl_link_test` walks the link inputs.
   [licenses](/docs/rules/licenses/gpl-no-linking.md)
 - Third-party test-only code may be checked into the repository, still pinned,
   as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in

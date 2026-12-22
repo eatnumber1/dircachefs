@@ -29,7 +29,7 @@ and `docs/plan/decisions.md`'s "third-party source is not checked in unless
 unavoidable". Checked-in code is still pinned: it is a copy of a named
 upstream at a named version, as `tools/carried_copies.txt` records one. It is
 the general form of what
-[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)
+[No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md)
 settles for
 xfstests and the other GPL software used but not linked: test-only code is
 declared and never linked into a shipped binary.
@@ -43,7 +43,7 @@ repository has no right to copy; row F1133 records the case that raised it.
 
 A checked-in third-party copy declares its licence in `tools/licenses.json`,
 as
-[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)
+[No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md)
 (russ, 2026-11-01) requires of every external repository or target, with an
 entry per target or file where the copy mixes licences: without its own entry
 a file resolves to the longest matching prefix, and a GPL file under a
@@ -51,7 +51,7 @@ permissive prefix, or under the repository's own `@@//` entry, would pass the
 link check below.
 
 Mechanized: none. The linking condition is
-[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)'s,
+[No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md)'s,
 and
 `//tools:gpl_link_test` checks it. `tools/repo_shape.py`'s `spdx_licenses`
 requires an SPDX header on every file `spdx_wanted` selects and holds each
@@ -62,4 +62,4 @@ requires a row only for C and C++ sources (`CARRIED_INVENTORIED`). So review
 checks that a checked-in file is used only by tests and, until row F1140 checks
 them, that its licence allows distribution and matches its `decl` entry.
 Test-only code links into no shipped binary, so the rule adds nothing to the
-static-linking ledger.
+static-linking walk.

@@ -441,14 +441,13 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# ---- F419: no AGPL, and no GPL beyond the ledger, in the shipped binaries ----
+# ---- F419: no AGPL, GPL or LGPL in the shipped binaries ----
 
 # The declaration table of tools/gpl_link_test.py: every external repository
 # or target declares the licence of the code it carries (docs/licenses.md is
 # what the ids are read as).
 exports_files([
     "licenses.json",
-    "licenses_violations.txt",
 ])
 
 py_library(
@@ -490,9 +489,8 @@ SHIPPED_BINARIES = [
 # themselves and the headers and sources of the libraries that link).
 _LINK_INPUTS_EXPR = {b: "deps(%s)" % b for b in SHIPPED_BINARIES}
 
-# One genquery per shipped binary, so that the ledger of static GPL and
-# LGPL linking (licenses_violations.txt) says which binary links which
-# library; the walk reads their union.
+# One genquery per shipped binary, so that the walk says which binary links
+# which label.
 _PER_BINARY_INPUTS = {
     b: "link_inputs_" + b.replace("//", "").replace("/", "_").replace(":", "_")
     for b in SHIPPED_BINARIES
@@ -513,8 +511,8 @@ _PER_BINARY_INPUTS = {
 ]
 
 # The walk: every label of the link_inputs_* genqueries resolves to a declared
-# licence in :licenses.json, and no declared AGPL id, and no GPL or LGPL
-# link the ledger does not list, is linked; and
+# licence in :licenses.json, and no declared AGPL, GPL or LGPL id (the kernel
+# UAPI id apart) is linked; and
 # SHIPPED_BINARIES matches the cc_binary rules that are not testonly (a walk
 # of the BUILD files, which are the test's declared data: :all_build_files).
 py_test(
@@ -526,14 +524,12 @@ py_test(
         "table=$(location //tools:licenses.json)",
         "build_binaries=" + ",".join(SHIPPED_BINARIES),
         "anchor=$(location //:tree_build)",
-        "ledger=$(location //tools:licenses_violations.txt)",
     ] + [
         "inputs=%s|$(location :%s)" % (b, name)
         for b, name in _PER_BINARY_INPUTS.items()
     ],
     data = [
         "//tools:licenses.json",
-        "//tools:licenses_violations.txt",
         ":all_build_files",
         "//:tree_build",
     ] + [":" + name for name in _PER_BINARY_INPUTS.values()],

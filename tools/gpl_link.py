@@ -8,19 +8,15 @@ declared per target or per file. A prefix that ends in a name character
 names the target or file itself, not a longer name that begins with it
 (_prefix_matches), so a permissive prefix cannot mask a GPL file. A label
 that matches no prefix is undeclared and a failure. The allowed ids are our
-own PolyForm-Noncommercial-1.0.0, the permissive licences, the LGPL ids of
-ALLOWED (LGPL-2.0-only, LGPL-2.1-only and LGPL-2.1-or-later) and the kernel
-UAPI id GPL-2.0 WITH Linux-syscall-note; every other GPL and AGPL id is
-forbidden in a link input.
-The ledger (tools/licenses_violations.txt) is the exception russ ruled on
-2026-11-18: GPL and LGPL code linked statically into a shipped binary is a
-violation that is listed, not failed; an unlisted one fails and a listed one
-that no longer occurs fails (violations, parse_ledger, compare_ledger). The
-shipped binaries are the cc_binary rules that are not testonly, found by a
-walk of the BUILD files (find_shipped_binaries); //tools:gpl_link_test checks
-them against the SHIPPED_BINARIES list of tools/BUILD.bazel. glibc is linked
-dynamically in what ships (F1627): a shipped binary that takes its libc.a
-fails (static_glibc_problems). glibc
+own PolyForm-Noncommercial-1.0.0, the permissive licences and the kernel UAPI
+id GPL-2.0 WITH Linux-syscall-note; every GPL, LGPL and AGPL id is forbidden
+in a link input, with no ledger and no exemption (russ, 2026-12-22: the
+ledger of tools/licenses_violations.txt was empty once libfuse and numactl
+left the link, and went). The shipped binaries are the cc_binary rules that
+are not testonly, found by a walk of the BUILD files (find_shipped_binaries);
+//tools:gpl_link_test checks them against the SHIPPED_BINARIES list of
+tools/BUILD.bazel. glibc is linked dynamically in what ships (F1627): a
+shipped binary that takes its libc.a fails (static_glibc_problems). glibc
 (LGPL-2.1-or-later), the LLVM runtime (Apache-2.0 WITH LLVM-exception) and the
 Linux UAPI headers are sysroot and toolchain inputs with no Bazel label, so
 they are outside the label walk; docs/licenses.md inventories them.
@@ -31,14 +27,8 @@ import os
 import re
 
 # The ids the walk accepts in a link input. GPL-2.0 WITH Linux-syscall-note
-# is the kernel UAPI headers (docs/licenses.md): the only GPL id that
-# needs no ledger row, because the syscall note is what makes including
-# them fine.
-# LGPL-2.0-only is libfuse's test/test_signals.c, whose header grants "GNU
-# LGPLv2" (docs/licenses.md): linkable like the rest of the LGPL set.
-# LGPL-2.0-or-later is libattr's static library, linked only into the
-# testonly xfstests helper t_immutable (docs/licenses.md): linkable like
-# LGPL-2.0-only, of which it grants every later version too.
+# is the kernel UAPI headers (docs/licenses.md): the only GPL id that is
+# allowed, because the syscall note is what makes including them fine.
 ALLOWED = frozenset((
     "PolyForm-Noncommercial-1.0.0",
     "MIT",
@@ -48,10 +38,6 @@ ALLOWED = frozenset((
     "zlib",
     # blessing is public domain, as docs/licenses.md reads SQLite.
     "blessing",
-    "LGPL-2.0-only",
-    "LGPL-2.0-or-later",
-    "LGPL-2.1-only",
-    "LGPL-2.1-or-later",
 ))
 
 
@@ -71,7 +57,7 @@ def _prefix_matches(prefix, label):
     """Whether a table prefix names a label: the label equals the prefix or
     continues it past a separator (/ or :). A prefix that ends in a name
     character (a target or a file) does not name a longer name that begins
-    with it (@@numactl+//:numa does not name @@numactl+//:numactl.c, so a
+    with it (@@r+//:lib does not name @@r+//:libtool.c, so a
     permissive prefix cannot mask a GPL file); a prefix that ends in / names
     everything below it."""
     if not label.startswith(prefix):
@@ -108,60 +94,24 @@ def resolve(label, decl, exempt):
 def classify(spdx):
     """'allowed', 'forbidden' or 'unknown' for the id of a link input. The
     wildcard BSD-* is allowed (the licences docs/licenses.md inventories are
-    all BSD-2-Clause or BSD-3-Clause); GPL and AGPL are forbidden except the
-    kernel UAPI id; an id that is neither is unknown: a new table entry must
-    be allowed or forbidden on purpose, not by default."""
+    all BSD-2-Clause or BSD-3-Clause); GPL, LGPL and AGPL are forbidden
+    except the kernel UAPI id; an id that is neither is unknown: a new table
+    entry must be allowed or forbidden on purpose, not by default."""
     if spdx in ALLOWED or spdx.startswith("BSD-"):
         return "allowed"
     if spdx == "GPL-2.0 WITH Linux-syscall-note":
         return "allowed"
-    if spdx.startswith("GPL") or spdx.startswith("AGPL"):
+    if spdx.startswith(("GPL", "LGPL", "AGPL")):
         return "forbidden"
     return "unknown"
-
-
-def takes_ledger(spdx):
-    """Whether static linking of an id is a ledger entry.
-
-    russ, 2026-11-18: "GPL and LGPL static linking violations". The kernel
-    UAPI id is allowed, and AGPL is not named by the ruling: it stays a
-    failure.
-    """
-    return (spdx != "GPL-2.0 WITH Linux-syscall-note"
-            and spdx.startswith(("GPL", "LGPL")))
-
-
-def library_of(label):
-    """The library a label belongs to.
-
-    That is its repository (@@libfuse+), or @@ for a first-party label.
-    """
-    return canonical(label).split("//", 1)[0]
-
-
-def violations(binary, labels, decl, exempt):
-    """The (binary, library, spdx) set of one binary's GPL and LGPL inputs.
-
-    The inputs are the link inputs of one shipped binary. With
-    --dynamic_mode=off (.bazelrc) every cc_library of the walk is linked
-    statically, so each is a violation.
-    """
-    found = set()
-    for label in set(labels):
-        status, value = resolve(label, decl, exempt)
-        if status == "declared" and takes_ledger(value):
-            found.add((canonical(binary), library_of(label), value))
-    return found
 
 
 def walk(labels, decl, exempt):
     """The problem lines of a set of link-input labels.
 
     An empty list when clean. An undeclared label is a failure (declare
-    it); a forbidden id is a failure (the GPL-no-linking rule) unless it is
-    one the ledger takes (GPL, not AGPL: violations finds those, and
-    compare_ledger fails one the ledger does not list); an unknown id is a
-    failure (allow it or forbid it on purpose).
+    it); a forbidden id is a failure (the GPL-no-linking rule); an unknown
+    id is a failure (allow it or forbid it on purpose).
     """
     problems = []
     for label in sorted(set(labels)):
@@ -172,12 +122,9 @@ def walk(labels, decl, exempt):
                 "(declare it)" % label)
         elif status == "declared":
             verdict = classify(value)
-            if verdict == "forbidden" and takes_ledger(value):
-                continue
             if verdict == "forbidden":
                 problems.append(
-                    "%s: %s is linked: AGPL, and GPL the ledger does not "
-                    "list, is not linked "
+                    "%s: %s is linked: AGPL, GPL and LGPL are not linked "
                     "(docs/rules/licenses/gpl-no-linking.md)"
                     % (label, value))
             elif verdict == "unknown":
@@ -299,84 +246,9 @@ def static_glibc_problems(static_binaries):
 
     F1627 (russ, 2026-12-19): glibc ships dynamically, so a shipped
     binary whose rule asks for a fully static link (find_static_binaries)
-    fails, and no ledger row can admit it. An empty string when none does.
+    fails, and nothing admits it. An empty string when none does.
     """
     return "\n".join(
         "%s: links glibc statically (fully_static_link or -static takes the "
         "sysroot's libc.a, LGPL); fix: make the rule testonly, or link it "
         "dynamically" % canonical(binary) for binary in static_binaries)
-
-
-def _ledger_key(fields):
-    """The (binary, library, licence) a ledger row is unique by.
-
-    compare_ledger reads two spellings of a binary as one.
-    """
-    return (canonical(fields[0]), fields[1], fields[2])
-
-
-def parse_ledger(text):
-    """(entries, problems) of the ledger file, tools/licenses_violations.txt.
-
-    One row per line, `binary | library | licence | walk | closed by |
-    reason`; blank lines and # comments are skipped. walk is `label` (found
-    by the link-input walk). A row for glibc is refused: it is never
-    admitted (static_glibc_problems). closed by is the F number of the row
-    that removes the violation.
-    """
-    entries = []
-    problems = []
-    seen = set()
-    for number, line in enumerate(text.splitlines(), 1):
-        if not line.strip() or line.startswith("#"):
-            continue
-        fields = [f.strip() for f in line.split(" | ")]
-        where = "ledger line %d" % number
-        if len(fields) != 6 or not all(fields):
-            problems.append(
-                "%s: want `binary | library | licence | walk | closed by | "
-                "reason`, got %r" % (where, line))
-        elif fields[1] == "glibc":
-            problems.append(
-                "%s: glibc is never admitted (F1627); fix: delete the row "
-                "and link the binary dynamically or make it testonly; see "
-                "docs/rules/licenses/gpl-no-linking.md" % where)
-        elif fields[3] != "label":
-            problems.append(
-                "%s: walk is %r, want label" % (where, fields[3]))
-        elif not re.fullmatch(r"F[0-9]+", fields[4]):
-            problems.append(
-                "%s: closed by is %r, want the F number of the row that "
-                "removes it" % (where, fields[4]))
-        elif _ledger_key(fields) in seen:
-            problems.append(
-                "%s: (binary, library, licence) %s is listed twice; fix: "
-                "delete "
-                "one of the two rows in tools/licenses_violations.txt"
-                % (where, " | ".join(fields[:3])))
-        else:
-            seen.add(_ledger_key(fields))
-            entries.append(tuple(fields))
-    return entries, problems
-
-
-def compare_ledger(entries, found):
-    """The lines that say the ledger and the build disagree.
-
-    An empty string when they agree. found is the (binary, library, spdx)
-    set of violations over the shipped binaries. A violation without a row
-    fails (add it to the ledger); a row without a violation fails (remove
-    it): the rows must match the walk both ways.
-    """
-    expected = set(found)
-    listed = {(canonical(entry[0]),) + entry[1:3] for entry in entries}
-    problems = []
-    for key in sorted(expected - listed):
-        problems.append(
-            "%s: %s (%s) is linked statically and is not in the ledger "
-            "tools/licenses_violations.txt (add it to the ledger)" % key)
-    for key in sorted(listed - expected):
-        problems.append(
-            "%s: %s (%s) is in the ledger tools/licenses_violations.txt "
-            "but no longer occurs (remove it)" % key)
-    return "\n".join(problems)
