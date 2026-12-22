@@ -343,6 +343,77 @@ TEST(UmlProgressFileTest, ReadsTheHostsFileAndTheCpuOfTheKernelsProcesses) {
   EXPECT_FALSE(missing.messages.has_value());
 }
 
+// Bazel's limit comes while the guest still advances: nothing would end it but
+// Bazel's kill, with nothing. It ends there as for a hang (the dump is asked
+// for, the guest killed) with its own verdict line, the samples of the last
+// look and the CPU wait the looks saw. The hard end of this watch is already
+// past, so the baseline is the one look before it.
+TEST_F(UmlProgressTest, AGuestStillProgressingAtBazelsLimitEndsWithItsLog) {
+  UmlVerdict verdict;
+  UmlLimitWatch watch = Watch([](int call) {
+    return UmlProgress{.time_ns = static_cast<uint64_t>(call) * kStepNs,
+                       .messages = kMessages,
+                       .cpu_ticks = kCpuTicks,
+                       .wait_ns = call * std::int64_t{kStepNs}};
+  });
+  watch.bazel_end_at = absl::ZeroDuration();
+  watch.starved_ns = kStepNs;
+  Killer killer;
+  testing::internal::CaptureStdout();
+  StreamUmlConsole(console_, &verdict, &watch, killer);
+  std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_EQ(calls_, 2);
+  EXPECT_EQ(killer.count, 1);
+  EXPECT_TRUE(watch.expired);
+  EXPECT_TRUE(watch.at_bazel_limit);
+  EXPECT_THAT(output, AllOf(HasSubstr("PROGRESSING AT BAZEL'S LIMIT"),
+                            HasSubstr("virtual_time_ns 0->10 messages 7->7 "
+                                      "cpu_ticks 5->5"),
+                            HasSubstr("asking it for its tasks"),
+                            HasSubstr("waited 10 ns for a CPU"),
+                            Not(HasSubstr("HANG-SUSPECTED"))));
+  EXPECT_THAT(watch.send_error, HasSubstr("no dump"));
+}
+
+// A guest whose console ends before Bazel's limit is not touched by it.
+TEST(UmlConsoleTest, AGuestThatEndsBeforeBazelsLimitIsNotEndedByIt) {
+  std::string path = absl::StrCat(::testing::TempDir(), "/console_bazel");
+  ASSERT_THAT(WriteStringToFile(path, "[ RUN      ] A.B\n"),
+              absl_testing::IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor console, syscalls::open(path, O_RDONLY));
+  UmlVerdict verdict;
+  UmlLimitWatch watch;
+  watch.bazel_end_at = absl::InfiniteDuration();
+  Killer killer;
+  StreamUmlConsole(console, &verdict, &watch, killer);
+  EXPECT_FALSE(watch.at_bazel_limit);
+  EXPECT_EQ(killer.count, 0);
+}
+
+// --expect-hang guests end at their limit as ever: Bazel's limit is no part
+// of it.
+TEST_F(UmlProgressTest, AnExpectedHangIgnoresBazelsLimit) {
+  UmlVerdict verdict;
+  UmlLimitWatch watch = Watch([](int) { return UmlProgress{.time_ns = 1}; });
+  watch.expected = true;
+  watch.bazel_end_at = absl::ZeroDuration();
+  Killer killer;
+  testing::internal::CaptureStdout();
+  StreamUmlConsole(console_, &verdict, &watch, killer);
+  std::string output = testing::internal::GetCapturedStdout();
+  EXPECT_EQ(calls_, 0);
+  EXPECT_FALSE(watch.at_bazel_limit);
+  EXPECT_THAT(output,
+              AllOf(HasSubstr("as expected"), Not(HasSubstr("BAZEL'S LIMIT"))));
+}
+
+// The hard end is Bazel's limit less the dump's read (60 s: 50).
+TEST(UmlConsoleTest, BazelsHardEndIsItsLimitLessTheDumpsRead) {
+  EXPECT_EQ(BazelEndSeconds("60"), 50);
+  EXPECT_EQ(BazelEndSeconds("300"), 245);
+  EXPECT_EQ(BazelEndSeconds(""), 3545);
+}
+
 // A console that ends by itself ends the loop: its lines are the verdict's,
 // the half line at its end too, and no one is killed.
 TEST(UmlConsoleTest, AConsoleThatEndsIsNotKilledAndItsLinesAreTheVerdicts) {

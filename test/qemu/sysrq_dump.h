@@ -67,6 +67,13 @@ int64_t GuestLimitSeconds(std::string_view test_timeout);
 // (--expect-hang) a dump cut short is a verdict, as it fails the hang.
 int64_t DumpReadSeconds(std::string_view test_timeout);
 
+// When a guest still progressing is ended with its log instead of being
+// killed by Bazel, in seconds from the start: Bazel's limit (`test_timeout`)
+// less what the dump and the host report need (DumpReadSeconds). It can only
+// turn a run that Bazel would kill anyway into one that ends with its log, so
+// it decides diagnostics, never a verdict that would otherwise pass.
+int64_t BazelEndSeconds(std::string_view test_timeout);
+
 // A boot of this many seconds or less has no dump before its end (SysrqWait),
 // and a hang expected of one cannot be dumped as meant (--expect-hang, and
 // expect_hang_refusal in refusals.bzl).

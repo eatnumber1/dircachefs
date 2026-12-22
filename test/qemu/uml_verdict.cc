@@ -1167,6 +1167,28 @@ std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
                       joined.empty() ? "" : absl::StrCat("; ", joined), ")");
 }
 
+std::string UmlBazelLimitReason(const UmlVerdict &verdict,
+                                std::string_view send_error,
+                                std::string_view dump_problem,
+                                std::int64_t limit_seconds,
+                                std::int64_t starved_ns) {
+  std::vector<std::string> problems;
+  std::string guest = verdict.HangFailureReason(false);
+  if (!guest.empty()) problems.push_back(guest);
+  if (starved_ns > 0) {
+    problems.emplace_back(
+        absl::StrCat("the guest waited ", starved_ns, " ns for a CPU"));
+  }
+  if (!send_error.empty()) {
+    problems.emplace_back(send_error);
+  } else if (!dump_problem.empty()) {
+    problems.emplace_back(dump_problem);
+  }
+  return absl::StrCat("PROGRESSING AT BAZEL'S LIMIT (guest limit ",
+                      limit_seconds, " s", problems.empty() ? "" : "; ",
+                      absl::StrJoin(problems, "; "), ")");
+}
+
 std::string UmlVerdict::FailureReason(int wait_status) const {
   std::string start = StartFailureReason();
   if (!start.empty()) return start;

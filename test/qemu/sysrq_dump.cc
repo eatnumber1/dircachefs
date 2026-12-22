@@ -351,6 +351,14 @@ int64_t DumpReadSeconds(std::string_view test_timeout) {
                   kMinimumDumpReadSeconds);
 }
 
+int64_t BazelEndSeconds(std::string_view test_timeout) {
+  int64_t bazel = 0;
+  if (!absl::SimpleAtoi(test_timeout, &bazel) || bazel < 0) {
+    bazel = kDefaultBazelLimitSeconds;
+  }
+  return bazel - DumpReadSeconds(test_timeout);
+}
+
 int64_t GuestLimitSeconds(std::string_view test_timeout) {
   int64_t seconds = 0;
   if (!absl::SimpleAtoi(test_timeout, &seconds) || seconds < 0) {

@@ -265,6 +265,16 @@ std::string UmlExpectHangRefusal(bool expect_hang, int boots,
 // the guest did not hang.
 std::string UmlEndedReason(bool expect_hang, std::string_view reason);
 
+// How a boot ended at Bazel's limit while the guest was still progressing
+// failed: never "". Said apart from HANG-SUSPECTED, as it is not one: the
+// problems are UmlHangReason's, and `starved_ns` > 0 (the run-queue wait the
+// looks saw) adds that the guest waited that long for a CPU.
+std::string UmlBazelLimitReason(const UmlVerdict &verdict,
+                                std::string_view send_error,
+                                std::string_view dump_problem,
+                                std::int64_t limit_seconds,
+                                std::int64_t starved_ns);
+
 // How a boot still running at its limit failed, killed there: never "" unless
 // the hang was expected (--expect-hang) and as meant. The problems are those
 // of `verdict` (HangFailureReason: a kernel failure before the dump is not

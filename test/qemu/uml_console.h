@@ -86,6 +86,16 @@ struct UmlLimitWatch {
   std::optional<UmlProgress> last_sample;
   absl::Duration next_look_at = absl::InfiniteDuration();
   bool expired = false;
+  // When Bazel's own limit is near enough that a guest still being looked at
+  // must end now with its log (a reading of CLOCK_MONOTONIC; infinite for
+  // none): the dump is taken and the run fails as PROGRESSING AT BAZEL'S
+  // LIMIT, not HANG-SUSPECTED. It can only turn a run Bazel would kill anyway
+  // into one that ends with its log, so it decides diagnostics, never a
+  // verdict that would otherwise pass. `at_bazel_limit` says it came to that;
+  // `starved_ns` is the run-queue wait the looks logged (the load).
+  absl::Duration bazel_end_at = absl::InfiniteDuration();
+  bool at_bazel_limit = false;
+  std::int64_t starved_ns = 0;
   // --expect-hang: the limit is reached as meant, not suspected.
   bool expected = false;
   UmlHangDump dump;

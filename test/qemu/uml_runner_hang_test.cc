@@ -269,6 +269,25 @@ TEST_F(UmlRunnerHangTest, AGuestThatNeverAnswersTheDumpIsStillHangSuspected) {
       << outcome.output;
 }
 
+// A guest that keeps advancing past its limit is looked at, and when Bazel's
+// limit comes (TEST_TIMEOUT=14: its hard end is 13 s, after the 10 s limit)
+// it is dumped and fails with its own verdict, not as a hang.
+TEST_F(UmlRunnerHangTest, AGuestStillProgressingAtBazelsLimitEndsWithItsLog) {
+  Outcome outcome = Run({"--limit", std::string(kShortLimit)},
+                        /*finishes=*/false,
+                        {{"FAKE_UML_PROGRESS", "1"}, {"TEST_TIMEOUT", "14"}});
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(
+      outcome.output,
+      AllOf(HasSubstr("past the limit and still"),
+            HasSubstr("PROGRESSING AT BAZEL'S LIMIT: the guest was still"),
+            HasSubstr("sysrq: Show State"), HasSubstr("DCFS-UML-DUMP-END"),
+            HasSubstr("== RESULT: FAIL (PROGRESSING AT BAZEL'S LIMIT (guest "
+                      "limit 10 s"),
+            Not(HasSubstr("HANG-SUSPECTED"))))
+      << outcome.output;
+}
+
 // A hang expected whose dump never comes fails: the dump cut short is its
 // verdict, bounded by Bazel's limit (TEST_TIMEOUT=60: 10 s).
 TEST_F(UmlRunnerHangTest, AHangExpectedWhoseDumpIsCutShortFails) {

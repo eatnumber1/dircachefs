@@ -5,13 +5,17 @@
 // uml_mconsole.h: it prints the lines the kernel prints for `sysrq 9`, `w` and
 // `t`, and what `log` is given. The socket is bound before the first line, so
 // a runner that has seen the line has a console to ask. With FAKE_UML_FINISH
-// it ends as a passing guest at once; with FAKE_UML_SILENT it never answers.
+// it ends as a passing guest at once; with FAKE_UML_SILENT it never answers;
+// with FAKE_UML_PROGRESS a thread spins, so its CPU moves as a guest that
+// still advances does, and the dump is answered all the same.
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -81,6 +85,12 @@ absl::Status Serve(const dcfs::FileDescriptor &socket) {
   }
 }
 
+// Burns CPU for ever: the guest's processes are advancing.
+void Spin() {
+  volatile std::uint64_t counter = 0;
+  while (true) counter = counter + 1;
+}
+
 }  // namespace
 
 int main() {
@@ -94,6 +104,9 @@ int main() {
     Say(out, "MEM total=1 used=1");
     Say(out, "DCFS-TEST-EXIT=0");
     return 0;
+  }
+  if (environment.ok() && environment->Get("FAKE_UML_PROGRESS").has_value()) {
+    std::thread(Spin).detach();
   }
   absl::Status served = socket.status();
   if (socket.ok()) {

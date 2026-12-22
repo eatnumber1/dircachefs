@@ -189,6 +189,16 @@ TEST(UmlVerdictTest, AGuestThatEndedIsJudgedAsEverUnlessAHangWasExpected) {
 
 // A guest still running at its limit never passes unless a hang was expected
 // and the dump is whole.
+TEST(UmlVerdictTest, AGuestStillProgressingAtBazelsLimitHasItsOwnVerdict) {
+  UmlVerdict ran;
+  ran.Feed("[ RUN      ] A.B");
+  EXPECT_EQ(UmlBazelLimitReason(ran, "", "", kLimit, 0),
+            "PROGRESSING AT BAZEL'S LIMIT (guest limit 45 s)");
+  EXPECT_EQ(UmlBazelLimitReason(ran, "", "no stack", kLimit, 7),
+            "PROGRESSING AT BAZEL'S LIMIT (guest limit 45 s; the guest "
+            "waited 7 ns for a CPU; no stack)");
+}
+
 TEST(UmlVerdictTest, AGuestAtItsLimitIsHungAndPassesOnlyAsMeant) {
   UmlVerdict ran;
   ran.Feed("[ RUN      ] A.B");

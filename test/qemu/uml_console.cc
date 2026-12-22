@@ -67,7 +67,7 @@ absl::Duration UntilDeadline(const UmlLimitWatch &watch) {
   if (watch.expired) {
     deadline = watch.dump_end_at;
   } else if (watch.last_sample.has_value()) {
-    deadline = watch.next_look_at;
+    deadline = std::min(watch.next_look_at, watch.bazel_end_at);
   }
   std::optional<absl::Duration> now = MonotonicNow();
   if (!now.has_value() || deadline == absl::InfiniteDuration()) {
@@ -96,11 +96,17 @@ bool OnLimit(UmlLimitWatch *watch, std::string *pending, UmlVerdict *verdict) {
   if (!pending->empty()) verdict->Feed(*pending);
   pending->clear();
   // The verdict is fixed here, before anything that may take long.
-  UmlAnnounce(watch->expected
-                  ? "\numl_runner: the guest reached its limit as expected; "
-                    "asking it for its tasks\n"
-                  : "\numl_runner: HANG-SUSPECTED: the guest passed its "
-                    "limit; asking it for its tasks\n");
+  if (watch->at_bazel_limit) {
+    UmlAnnounce(
+        "\numl_runner: PROGRESSING AT BAZEL'S LIMIT: the guest was still "
+        "advancing when Bazel's limit came; asking it for its tasks\n");
+  } else {
+    UmlAnnounce(watch->expected
+                    ? "\numl_runner: the guest reached its limit as expected; "
+                      "asking it for its tasks\n"
+                    : "\numl_runner: HANG-SUSPECTED: the guest passed its "
+                      "limit; asking it for its tasks\n");
+  }
   std::optional<absl::Duration> now = MonotonicNow();
   if (now.has_value()) watch->dump_end_at = *now + watch->dump_wait;
   // Before the dump is asked for: the sysrq work disturbs what is measured.
@@ -147,6 +153,7 @@ bool NothingWaited(const UmlProgress &before, const UmlProgress &after) {
 Look LookAgain(UmlLimitWatch *watch, const UmlProgress &before,
                const UmlProgress &after) {
   if (before.wait_ns.has_value() && after.wait_ns.has_value()) {
+    watch->starved_ns += *after.wait_ns - *before.wait_ns;
     UmlAnnounce(absl::StrCat(
         "uml_runner: starved: waited ", *after.wait_ns - *before.wait_ns,
         " ns for a CPU, so nothing moved (", SamplesText(before, after),
@@ -247,6 +254,33 @@ bool CopyChunk(const FileDescriptor &console, std::string *pending,
 
 enum class Step { kGo, kStop, kEnded };
 
+// The guest is still progressing at Bazel's limit: one more sample, said with
+// the last look's, and the load the looks saw.
+void SayBazelLimit(UmlLimitWatch *watch, const UmlProgress &last) {
+  UmlProgress at_end = watch->sample();
+  watch->at_bazel_limit = true;
+  UmlAnnounce(absl::StrCat("uml_runner: still progressing at Bazel's limit (",
+                           SamplesText(last, at_end), ", wait_ns ",
+                           last.wait_ns.value_or(-1), "->",
+                           at_end.wait_ns.value_or(-1), ")\n"));
+  if (watch->starved_ns > 0) {
+    UmlAnnounce(absl::StrCat("uml_runner: the guest waited ", watch->starved_ns,
+                             " ns for a CPU\n"));
+  }
+}
+
+// A look at the guest past its limit, or its end at Bazel's limit if it was
+// still progressing at the last look. True when it goes on.
+bool LookOrBazelLimit(UmlLimitWatch *watch, const UmlVerdict &verdict) {
+  std::optional<absl::Duration> now = MonotonicNow();
+  if (watch->last_sample.has_value() && now.has_value() &&
+      *now >= watch->bazel_end_at) {
+    SayBazelLimit(watch, *watch->last_sample);
+    return false;
+  }
+  return LookAtGuest(watch, verdict) == Look::kProgress;
+}
+
 // One wait and what follows it: the limit passing (the dump is asked for), or
 // a chunk of the console. kStop when asking or waiting failed, kEnded when
 // the console ended.
@@ -260,7 +294,7 @@ Step OneStep(const FileDescriptor &console, std::string *pending,
     }
     // A guest not meant to hang, with a way to look at it, is looked at.
     if (watch->sample && !watch->expected &&
-        LookAtGuest(watch, *verdict) == Look::kProgress) {
+        LookOrBazelLimit(watch, *verdict)) {
       return Step::kGo;
     }
     return OnLimit(watch, pending, verdict) ? Step::kGo : Step::kStop;

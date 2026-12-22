@@ -143,6 +143,8 @@ struct Options {
   // duration).
   absl::Duration limit;
   absl::Duration limit_at = absl::InfiniteDuration();
+  // When a guest still progressing ends with its log (BazelEndSeconds).
+  absl::Duration bazel_end_at = absl::InfiniteDuration();
   // --progress-slice-ms: the wait before the first look at a guest past its
   // limit, "" for the default (UmlLimitWatch::slice).
   std::string progress_slice_ms;
@@ -1009,6 +1011,11 @@ std::string WithCoverage(const Options &options, const std::string &directory,
 std::string BootFailureReason(const Options &options, const UmlVerdict &verdict,
                               const dcfs::UmlLimitWatch &watch, int status,
                               std::optional<int> host_status) {
+  if (watch.at_bazel_limit) {
+    return dcfs::UmlBazelLimitReason(
+        verdict, watch.send_error, watch.dump.Problem(),
+        absl::ToInt64Seconds(options.limit), watch.starved_ns);
+  }
   if (!watch.expired) {
     return dcfs::UmlEndedReason(
         options.expect_hang,
@@ -1089,6 +1096,7 @@ std::optional<std::string> RunBoot(
   dcfs::UmlLimitWatch watch = {.directory = directory,
                                .limit_at = options.limit_at,
                                .dump_wait = options.dump_wait,
+                               .bazel_end_at = options.bazel_end_at,
                                .expected = options.expect_hang};
   watch.dump.Expect(options.expect_dump);
   ReportHostAtLimit(&host, &watch);
@@ -1267,6 +1275,8 @@ bool SetLimit(Options *options, std::string_view test_timeout) {
   if (!now.ok()) return Fail(now.status().ToString());
   absl::Duration start = absl::DurationFromTimespec(*now);
   options->limit_at = start + options->limit;
+  options->bazel_end_at =
+      start + absl::Seconds(dcfs::BazelEndSeconds(test_timeout));
   refusal = dcfs::UmlExpectHangRefusal(
       options->expect_hang, options->boot_count, seconds,
       absl::ToInt64Seconds(dcfs::kNoDumpLimit));
