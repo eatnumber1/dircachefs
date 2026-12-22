@@ -78,9 +78,9 @@ constexpr auto kDeclarations = std::to_array<Line>({
     {Decl::StaticAssert, "not evaluated"},
     {Decl::Empty, "nothing"},
     {Decl::FileScopeAsm,
-     "assembly outside every function, which can name no "
-     "local object; a function it defines has no body "
-     "(design: ways to lose a path, 1)"},
+     "assembly outside every function, which can name no local object: a "
+     "row in a file of fs/fuse (RowsOfDeclaration); a function it defines "
+     "has no body (design: ways to lose a path, 1)"},
 });
 
 constexpr auto kStatements = std::to_array<Line>({

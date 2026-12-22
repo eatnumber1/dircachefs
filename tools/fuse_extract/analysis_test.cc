@@ -3283,13 +3283,13 @@ void late(struct fuse_args *args);
 #pragma redefine_extname late late_symbol
 void kept(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
 void taken(struct fuse_args *args) { args->opcode = FUSE_GETATTR; })"}}),
-      UnorderedElementsAreArray(
-          AllOf({Escaped("by_name", no_body("fill_it")),
-                 Escaped("by_moved", no_body("moved")),
-                 Escaped("by_late", no_body("late")),
-                 Escaped("by_hidden", no_body("hidden")),
-                 Escaped("by_own", no_body("own")),
-                 {Derived("by_symbol#1", sent, "3[FUSE_GETATTR]", "-", "-")}})));
+      UnorderedElementsAreArray(AllOf(
+          {Escaped("by_name", no_body("fill_it")),
+           Escaped("by_moved", no_body("moved")),
+           Escaped("by_late", no_body("late")),
+           Escaped("by_hidden", no_body("hidden")),
+           Escaped("by_own", no_body("own")),
+           {Derived("by_symbol#1", sent, "3[FUSE_GETATTR]", "-", "-")}})));
 }
 
 // The strlen a size is made of is the one of that symbol.
@@ -3333,9 +3333,9 @@ void replaced(struct fuse_args *args);
 #pragma weak replaced
 )"}}),
       UnorderedElementsAreArray(AllOf(
-          {Escaped("elsewhere",
-                   absl::StrCat("`replaced(&args)` passes it to replaced: ",
-                                weak)),
+          {Escaped(
+               "elsewhere",
+               absl::StrCat("`replaced(&args)` passes it to replaced: ", weak)),
            NotListedRows("resumed", "save_context", "attribute returns_twice"),
            {absl::StrCat("k fs/fuse/other.c:replaced not derived: ", weak)}})));
 }
@@ -3460,8 +3460,7 @@ long ordered(struct fuse_mount *fm) {
           {twice("arguments",
                  "pair(find(&args), fuse_simple_request(fm, &args))"),
            twice("elements", "{ find(&args), args.opcode = 4 }"),
-           twice("designators",
-                 "{ .b = find(&args), .in.a = stat(&args) }"),
+           twice("designators", "{ .b = find(&args), .in.a = stat(&args) }"),
            {Derived("one_element#1", sent, "1[FUSE_LOOKUP]", "-", "-")},
            twice("operands",
                  "find(&args) + (1 + fuse_simple_request(fm, &args))"),
@@ -3527,9 +3526,9 @@ TEST(AnalysisTest, AnAttributeClangDoesNotKnowIsAnError) {
   EXPECT_THAT(ParseUnit(swapped, {"-std=gnu11"}, "swapped.c"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("Clang could not parse swapped.c")));
-  EXPECT_THAT(ParseUnit("int x;", {"-std=gnu11", "-w"}, "silent.c"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("silent.c")));
+  EXPECT_THAT(
+      ParseUnit("int x;", {"-std=gnu11", "-w"}, "silent.c"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("silent.c")));
 }
 
 // A post-funnel stage no unit defines is a wrong name for this kernel, whose
@@ -3556,27 +3555,22 @@ asm(".section \".export_symbol\",\"a\" ; __export_symbol_g: ; .asciz \"GPL\" "
     "; .ascii \"\" \"\\0\" ; .balign 8 ; .quad g ; .previous");
 asm(".section \".export_symbol\",\"a\" ; __export_symbol_h: ; .asciz \"GPL\" "
     "; .asciz \"\" ; .balign 8 ; .quad h ; .previous ; h: ret");
+)";
+  std::string changed = R"(
 asm(".section \".export_symbol\",\"a\" ; __export_symbol_i: ; .asciz \"GPL\" "
     "; .asciz \"\" ; .balign 8 ; ret ; .previous");
 )";
-  std::string why = "` is assembly outside every function, which may send";
+  std::string why = "assembly outside every function, which may send, starts `";
   EXPECT_THAT(
       RowsOfUnits({{.name = "fs/fuse/fixture.c", .code = code},
+                   {.name = "fs/fuse/changed.c", .code = changed},
                    {.name = "kernel/other.c", .code = code}},
                   {"-std=gnu11"}, "", {}),
       IsOkAndHolds(UnorderedElementsAre(
-          Refused("-",
-                  absl::StrCat("`sends: jmp fuse_simple_request", why)),
-          Refused("-", absl::StrCat(
-                           "`.section \".export_symbol\",\"a\" ; "
-                           "__export_symbol_h: ; .asciz \"GPL\" ; .asciz \"\" "
-                           "; .balign 8 ; .quad h ; .previous ; h: ret",
-                           why)),
-          Refused("-", absl::StrCat(
-                           "`.section \".export_symbol\",\"a\" ; "
-                           "__export_symbol_i: ; .asciz \"GPL\" ; .asciz \"\" "
-                           "; .balign 8 ; ret ; .previous",
-                           why)))));
+          Refused("-", absl::StrCat(why, "sends: jmp fuse_simple_request`")),
+          Refused("-", absl::StrCat(why, ".section \".export_symbol\",\"a\"`")),
+          absl::StrCat("k fs/fuse/changed.c:- not derived: ", why,
+                       ".section \".export_symbol\",\"a\"`"))));
 }
 
 // A cleanup function of another variable than the object, which may reach the

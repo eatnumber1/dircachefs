@@ -26,6 +26,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -1505,6 +1506,9 @@ Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
     plan.actions.emplace_back(key, std::move(action));
     keys.push_back(key);
   }
+  if (!plan.Escapes().empty()) {
+    return plan;  // refused whatever the order
+  }
   for (const Stmt *s : Unsequenced(keys, f->getASTContext())) {
     plan.actions.emplace_back(
         s, Escape(absl::StrCat("`", Text(s, f->getASTContext()),
@@ -2500,8 +2504,7 @@ std::string UnionUse(const Stmt *s, const ASTContext &context) {
     what = RequestUnion(list->getType());
     use = "` sets ";
   }
-  return what.empty() ? ""
-                      : absl::StrCat("`", Text(s, context), use, what);
+  return what.empty() ? "" : absl::StrCat("`", Text(s, context), use, what);
 }
 
 // The first argument of `call` that no parameter of its callee's prototype
@@ -2737,7 +2740,26 @@ void Engine::RowsOfFunction(const std::string &where, const FunctionDecl *f,
   ClosureRows(where, f, sites, rows);
 }
 
-// The rows of `decl`, a declaration at file scope that runs no code.
+// Whether `code`, assembly outside every function, is the entry EXPORT_SYMBOL
+// writes (include/linux/export.h, ___EXPORT_SYMBOL at v6.12, v6.18 and v7.3):
+// data in a section of its own, statement by statement, and nothing more.
+bool ExportsASymbol(std::string_view code) {
+  constexpr auto kStatements = std::to_array<std::string_view>(
+      {".section \".export_symbol\",\"a\"", "__export_symbol_", ".asciz ",
+       ".asci", ".balign ", ".quad ", ".previous"});
+  std::vector<std::string_view> statements =
+      absl::StrSplit(code, absl::ByAnyChar(";\n"));
+  return absl::c_equal(statements, kStatements,
+                       [](std::string_view statement, std::string_view start) {
+                         return absl::StartsWith(
+                             absl::StripAsciiWhitespace(statement), start);
+                       });
+}
+
+// The rows of `decl`, a declaration at file scope that runs no code. Assembly
+// may define a function that sends, or give one of C's another symbol, so in
+// fs/fuse's own files it is a row; that of the kernel's other headers is
+// assumed to know nothing of fs/fuse.
 void RowsOfDeclaration(const std::string &where, const clang::Decl *decl,
                        ASTContext &context,
                        absl::btree_set<std::string> &rows) {
@@ -2748,6 +2770,20 @@ void RowsOfDeclaration(const std::string &where, const clang::Decl *decl,
   if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
     // A file-scope initialiser may set a request's args (D6).
     RequestRows(where, nullptr, NodesOf(var), {}, context, rows);
+  }
+  const auto *assembly = llvm::dyn_cast<clang::FileScopeAsmDecl>(decl);
+  if (assembly != nullptr && absl::StrContains(where, " fs/fuse/") &&
+      !ExportsASymbol(assembly->getAsmString())) {
+    // By its first statement, a section's name in the kernel's macros: what
+    // follows has the source's line and a counter in it.
+    std::string code = assembly->getAsmString();
+    std::vector<std::string_view> statements =
+        absl::StrSplit(code, absl::ByAnyChar(";\n"));
+    rows.insert(
+        absl::StrCat(where,
+                     " not derived: assembly outside every function, which may "
+                     "send, starts `",
+                     absl::StripAsciiWhitespace(statements[0]), "`"));
   }
 }
 
