@@ -43,6 +43,14 @@ std::string Where(const clang::NamedDecl *d, std::string_view root) {
   return absl::StrCat(file, ":", d->getName().str());
 }
 
+// The parent of `s` when it is one statement; null for none, for two (a
+// designated initialiser's value: the designator and the semantic list), and
+// for a declaration or a type (an initialiser, a typeof's operand).
+const Stmt *StmtParent(const Stmt *s, ASTContext &context) {
+  auto parents = context.getParents(*s);
+  return parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+}
+
 // Whether `parent` of `at` still names the object `at` names: a subscript of
 // it, a field of it, parentheses, or a conversion that keeps the object.
 bool KeepsObject(const Stmt *parent, const Stmt *at) {
@@ -63,8 +71,7 @@ bool KeepsObject(const Stmt *parent, const Stmt *at) {
 bool IsStoreTarget(const MemberExpr *member, ASTContext &context) {
   const Stmt *at = member;
   for (;;) {
-    auto parents = context.getParents(*at);
-    const Stmt *parent = parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+    const Stmt *parent = StmtParent(at, context);
     if (parent == nullptr) {
       return false;
     }
@@ -221,15 +228,31 @@ bool NamesArgs(const Stmt *s) {
                     ->getName() == "fuse_args")));
 }
 
+// Whether `parent`, of an expression that names a struct fuse_args, only
+// names it in its turn: a member, a subscript or a dereference of it,
+// parentheses, or a pointer moved by an addition. A call that is given a
+// pointer and returns one, or an assignment that keeps one, names it too,
+// but may store.
+bool Renames(const Stmt *parent) {
+  const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
+  const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(parent);
+  return NamesArgs(parent) &&
+         (llvm::isa<MemberExpr, clang::ArraySubscriptExpr, clang::ParenExpr>(
+              parent) ||
+          (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
+          (binary != nullptr && binary->isAdditiveOp()));
+}
+
 // The statements of a stage that may change a request. From each
 // expression that names a struct fuse_args, a pointer to one or a field of
 // one (NamesArgs), the walk goes up while its parent keeps naming the same
 // bytes (KeepsObject), and ends in a read: a load, an operand of sizeof or
-// alignof (not evaluated), or a parent that names the object itself, whose
-// own walk judges it (a member, a dereference, parentheses). Any other end
-// is a store (the fourth reader's finding 1): an assignment, an increment,
-// an address taken, a conversion, a call's argument, an initialiser or a
-// decay kept anywhere, the whole object assigned. The default is the store.
+// alignof (not evaluated), or a parent that only names the object in its
+// turn, whose own walk judges it (Renames). Any other end is a store (the
+// fourth reader's finding 1): an assignment, an increment, an address
+// taken, a conversion, a call's argument, whatever the call returns, an
+// initialiser or a decay kept anywhere, the whole object assigned. The
+// default is the store.
 class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
  public:
   explicit StageStores(ASTContext &context) : context_(context) {}
@@ -265,21 +288,13 @@ class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
   std::vector<const clang::IfStmt *> ifs;
 
  private:
-  // The parent of `s` when it is one statement; null for none, for two (a
-  // designated initialiser's value: the designator and the semantic list),
-  // and for a declaration or a type (an initialiser, a typeof's operand).
-  const Stmt *StmtParent(const Stmt *s) {
-    auto parents = context_.getParents(*s);
-    return parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
-  }
-
   // The statement that stores, from the end of the walk from `e`; null when
   // the walk ends in a read. A walk with no statement parent ends with a
   // store at its last node (Under climbs from there through declarations).
   const Stmt *StoreFrom(const Expr *e) {
     const Stmt *at = e;
     for (;;) {
-      const Stmt *parent = StmtParent(at);
+      const Stmt *parent = StmtParent(at, context_);
       if (parent == nullptr) {
         return at;
       }
@@ -287,7 +302,7 @@ class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
       bool load =
           cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue;
       if (load || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(parent) ||
-          NamesArgs(parent)) {
+          Renames(parent)) {
         return nullptr;
       }
       if (!KeepsObject(parent, at)) {
@@ -301,7 +316,7 @@ class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
   // they convert for (memset's call, not its converted argument).
   const Stmt *Reported(const Stmt *s) {
     while (llvm::isa<clang::ImplicitCastExpr>(s)) {
-      const Stmt *above = StmtParent(s);
+      const Stmt *above = StmtParent(s, context_);
       if (above == nullptr) {
         return s;
       }
@@ -385,33 +400,48 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
  public:
   explicit HeaderOpcodes(ASTContext &context) : context_(context) {}
 
-  bool VisitBinaryOperator(const clang::BinaryOperator *op) override {
-    const auto *member =
-        llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParens());
-    if (op->isAssignmentOp() && member != nullptr &&
-        IsHeaderOpcode(FieldOf(member))) {
-      Add(op->getOpcode() == clang::BO_Assign ? op->getRHS() : op);
+  // A use of the opcode is a store unless it is a plain read: a load, or an
+  // operand of sizeof (not evaluated). An assignment gives the value it
+  // stores; any other use (a compound store, its address taken, a store
+  // through which is not followed, an asm's output, a typeof) one not
+  // derived.
+  bool VisitMemberExpr(const MemberExpr *member) override {
+    if (!IsHeaderOpcode(FieldOf(member))) {
+      return true;
     }
-    return true;
-  }
-
-  // An increment or a decrement of the opcode, or its address taken (a
-  // store through the pointer is not followed): a value not derived.
-  bool VisitUnaryOperator(const clang::UnaryOperator *op) override {
-    const auto *member =
-        llvm::dyn_cast<MemberExpr>(op->getSubExpr()->IgnoreParens());
-    if ((op->isIncrementDecrementOp() || op->getOpcode() == clang::UO_AddrOf) &&
-        member != nullptr && IsHeaderOpcode(FieldOf(member))) {
-      Add(op);
+    // Past what names the member in its turn: parentheses, __extension__,
+    // the arm a _Generic or a __builtin_choose_expr selects.
+    const Stmt *parent = StmtParent(member, context_);
+    for (const auto *e = llvm::dyn_cast_or_null<Expr>(parent);
+         e != nullptr && e->IgnoreParens() == member;
+         e = llvm::dyn_cast_or_null<Expr>(parent)) {
+      parent = StmtParent(e, context_);
+    }
+    const auto *cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(parent);
+    bool load =
+        cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue;
+    if (load ||
+        llvm::isa_and_nonnull<clang::UnaryExprOrTypeTraitExpr>(parent)) {
+      return true;
+    }
+    const auto *op = llvm::dyn_cast_or_null<clang::BinaryOperator>(parent);
+    if (op != nullptr && op->getOpcode() == clang::BO_Assign) {
+      Add(op->getRHS());  // an lvalue is an assignment's left
+    } else {
+      AddNotDerived(parent != nullptr ? parent : member);
     }
     return true;
   }
 
   // The visitor sees an initialiser's syntactic form; its semantic form,
   // and the lists in it (brace elision makes some), say which field each
-  // value initialises. Sema pairs every list it checks with its semantic
-  // form (SemaInit.cpp, InitListChecker's constructor), so the syntactic
-  // one has one. A null child is a statement's absent part (a for loop's).
+  // value initialises. Sema pairs a list with the one it builds for it, and
+  // a nested one likewise (SemaInit.cpp: CheckSubElementType performs an
+  // SK_ListInitialization, whose new InitListChecker calls
+  // setSyntacticForm). A list with none is a transparent union's, or braces
+  // around one value, `{ {"x"} }`: neither sets a struct's field, and the
+  // visitor visits what it holds itself. A null child is a statement's
+  // absent part (a for loop's).
   bool VisitInitListExpr(const clang::InitListExpr *list) override {
     std::vector<const Stmt *> work = {list->getSemanticForm()};
     while (!work.empty()) {
@@ -464,19 +494,27 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     if (IsArgsOpcode(value)) {
       return;
     }
-    const clang::SourceManager &sm = context_.getSourceManager();
-    std::string text = clang::Lexer::getSourceText(
-                           sm.getExpansionRange(value->getSourceRange()), sm,
-                           context_.getLangOpts())
-                           .str();
     clang::Expr::EvalResult result;
     if (!value->EvaluateAsInt(result, context_)) {
-      opcodes.insert(absl::StrCat("opcode not derived: `", text, "`"));
+      AddNotDerived(value);
       return;
     }
+    std::string text = Text(value);
     std::string number = absl::StrCat(result.Val.getInt().getExtValue());
     opcodes.insert(absl::StrCat(
         "op=", number, number == text ? "" : absl::StrCat("[", text, "]")));
+  }
+
+  void AddNotDerived(const Stmt *s) {
+    opcodes.insert(absl::StrCat("opcode not derived: `", Text(s), "`"));
+  }
+
+  std::string Text(const Stmt *s) {
+    const clang::SourceManager &sm = context_.getSourceManager();
+    return clang::Lexer::getSourceText(
+               sm.getExpansionRange(s->getSourceRange()), sm,
+               context_.getLangOpts())
+        .str();
   }
 
   ASTContext &context_;
