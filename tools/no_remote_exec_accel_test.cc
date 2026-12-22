@@ -301,6 +301,48 @@ TEST_F(FixtureTest, AHashLineIsCodeInCxx) {
   EXPECT_THAT(Check({{"a.cc", "#include <cpuid.h>\n"}}, CcCase()), SizeIs(1));
 }
 
+// The rule of a cc_library of the package `package`, with one source.
+std::string LibraryIn(const std::string &package, const std::string &name,
+                      const std::string &source) {
+  return absl::StrCat(
+      R"(<rule class="cc_library" location="t:2:1" name="//)", package, ":",
+      name, "\">\n", Generated(name), "<list name=\"srcs\">\n<label value=\"//",
+      package, ":", source,
+      "\"/>\n</list>\n<list name=\"hdrs\">\n</list>\n</rule>\n");
+}
+
+// A test that links the library `dep` (a label).
+std::string CcCaseLinking(const std::string &dep) {
+  return absl::StrCat(
+      ShTest("a_test", {}, ""),
+      R"(<rule class="cc_binary" location="t:1:1" name="//t:a_test_bin">)",
+      "\n", Generated("a_test"), Labels("srcs", {"a.cc"}),
+      "<list name=\"deps\">\n<label value=\"", dep, "\"/>\n</list>\n</rule>\n");
+}
+
+// The one file that reads valgrind's brand and feature leaves is declared
+// (DefinesSwitch); the same code under another name is a read.
+TEST_F(FixtureTest, TheDeclaredCpuidFileIsNoReadAndItsCopyIs) {
+  constexpr char kCode[] =
+      "#include <cpuid.h>\n__get_cpuid(1, &a, &b, &c, &d);\n";
+  EXPECT_THAT(Check({{"a.cc", "int main() {}\n"},
+                     {"dcfs/testonly/synthetic_cpu.cc", kCode}},
+                    absl::StrCat(CcCaseLinking("//dcfs/testonly:synthetic_cpu"),
+                                 LibraryIn("dcfs/testonly", "synthetic_cpu",
+                                           "synthetic_cpu.cc"))),
+              IsEmpty());
+  EXPECT_THAT(
+      Check(
+          {{"a.cc", "int main() {}\n"}, {"dcfs/testonly/other_cpu.cc", kCode}},
+          absl::StrCat(
+              CcCaseLinking("//dcfs/testonly:other_cpu"),
+              LibraryIn("dcfs/testonly", "other_cpu", "other_cpu.cc"))),
+      ElementsAre(absl::StrCat("//t:a_test lacks the tag no-remote-exec: "
+                               "dcfs/testonly/other_cpu.cc:1 "
+                               "reads the CPUID hypervisor signature",
+                               kUntaggedFix)));
+}
+
 TEST_F(FixtureTest, ATestThatForcesTcgReadsNothingThatCanDiffer) {
   EXPECT_THAT(Check({{"a.cc", "auto s = HypervisorSignature();\n"}},
                     absl::StrCat(ShTest("a_test", {}, "", "DCFS_FORCE_TCG"),
@@ -441,6 +483,7 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
       {"cc", "auto s = HypervisorSignature();"},
       {"cc", "__cpuid(1, a, b, c, d);"},
       {"cc", "#include <cpuid.h>"},
+      {"cc", R"(__asm__ volatile("cpuid" : "=a"(a) : "a"(leaf));)"},
       {"cc", "constexpr char kSig[] = \"KVMKVMKVM\";"},
       {"cc", "constexpr char kSig[] = \"TCGTCGTCGTCG\";"},
       {"sh", "grep hypervisor /proc/cpuinfo"},

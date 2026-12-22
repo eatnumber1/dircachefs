@@ -130,6 +130,7 @@ repository:tcl | tcl | linked | the Tcl of the SQLite test fixture
 repository:tcl | zlib | linked | bundled: Tcl's compat/zlib is compiled into it
 repository:tla2tools | - | outside | a host tool (the TLA+ model checker)
 repository:tla_community_modules | - | outside | TLA+ modules, data
+repository:valgrind | - | outside | a program the guest runs; only the client-request header callgrind.h is compiled into a test binary
 repository:xfsprogs | libhandle | linked | libhandle alone, built into the testonly src/t_immutable of xfstests
 repository:xfstests | xfstests | linked | fsstress and fsx are built from it as test binaries
 

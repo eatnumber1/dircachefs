@@ -2321,6 +2321,49 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
+# Row F1640: the instructions dcfs runs for each hot operation, counted by
+# callgrind (valgrind 3.27.1, third_party/valgrind) in a UML guest with time
+# travel, so one binary gives the same counts in every run, held to
+# dcfs/instruction_counts.txt to 1%. Built `-c opt` whatever the invocation
+# (optimized.bzl), the release's code. Plain build only (valgrind does not run
+# a sanitized binary), and x86-64 only through the targets it depends on. Its
+# code is in dir_cache_fs_test.cc under DCFS_INSTRUCTION_COUNTS, so that the
+# other targets of the file need none of it.
+wrapped_qemu_cc_test(
+    name = "instruction_counts_test",
+    wrappers = "off",  # the child runs without the counting wrappers' check
+    size = "small",
+    mem = 1024,
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=InstructionCountsTest.*"],
+    data = [
+        "instruction_counts.txt",
+        "@valgrind//:callgrind-amd64-linux",
+        "@valgrind//:default.supp",
+        "@valgrind//:valgrind.bin",
+        "@valgrind//:vgpreload_core-amd64-linux.so",
+    ],
+    disks = [("vda", "ext4", "64M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    local_defines = ["DCFS_INSTRUCTION_COUNTS"],
+    optimized = True,
+    target_compatible_with = select({
+        "//test/qemu:asan_build": ["@platforms//:incompatible"],
+        "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+        "//test/qemu:msan_build": ["@platforms//:incompatible"],
+        "//test/qemu:coverage_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    time_travel = "ext",
+    uml = True,
+    deps = DIR_CACHE_FS_TEST_DEPS + [
+        "//dcfs/testonly:instruction_pins",
+        "//dcfs/testonly:synthetic_cpu",
+        "//dcfs/testonly:syscalls_extra",
+        "@valgrind//:callgrind_h",
+    ],
+)
+
 # A credential switch that cannot be undone ends the process (FailedRestoreTest
 # in dir_cache_fs_test.cc). The tests run the daemon in a forked child; the
 # target is separate, built with DCFS_FAILED_RESTORE, so that the wrappers of

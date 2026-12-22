@@ -172,6 +172,18 @@
 #include "gtest/gtest.h"
 #include "sqlite3.h"
 
+#ifdef DCFS_INSTRUCTION_COUNTS
+// The instruction-counts test (the end of this file), built into its own
+// target alone: it is x86-64 only, as its valgrind and cpuid are.
+#include <sys/personality.h>
+
+#include "callgrind.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/testonly/instruction_pins.h"
+#include "dcfs/testonly/synthetic_cpu.h"
+#include "dcfs/testonly/syscalls_extra.h"
+#endif  // DCFS_INSTRUCTION_COUNTS
+
 namespace dcfs {
 namespace {
 
@@ -23013,6 +23025,278 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
   std::move(mutable_again).Invoke();
   EXPECT_EQ(Release(f, fh).error, 0);
 }
+
+#ifdef DCFS_INSTRUCTION_COUNTS
+
+// --- The pinned instruction counts of dcfs's operations (row F1640) ----------
+//
+// InstructionCountsTest runs this binary again under callgrind
+// (InstructionCountsChildTest), which drives 100 of each hot operation and
+// dumps its counters after each, and holds each operation's instructions to
+// dcfs/instruction_counts.txt (dcfs/testonly/instruction_pins.h). What is
+// counted is what the request loop ran for the requests (dcfs, SQLite, Abseil
+// and libc), not the test's own code that builds them. The guest's clock, its
+// disk, the child's environment and the source directory's name are fixed, so
+// the counts of one binary are the same in every run.
+
+// The operations, in the order of the pins file.
+constexpr std::array<std::string_view, 9> kCountedOperations = {
+    "lookup",     "getattr", "create", "write4k", "fsync",
+    "readdir100", "rename",  "unlink", "release"};
+
+constexpr std::string_view kPinsPath = "/test/data/instruction_counts.txt";
+
+// The pins file's header: the ratchet's marker for //tools:grows_tool (a pin
+// that rises needs a `Grows:` trailer; one that falls does not) and the rows.
+constexpr std::string_view kPinsHeader =
+    "# The instructions dcfs runs for 100 of each operation: the calls of the\n"
+    "# request loop with their callees, less the test's own hooks, under\n"
+    "# callgrind in a UML guest (dcfs/testonly/instruction_pins.h; the\n"
+    "# `-c opt` build). The test fails when one is more than\n"
+    "# kInstructionPolicyPercent above or below its pin. The `fn/` rows are\n"
+    "# the 20 functions with the most instructions of their own, to say\n"
+    "# what moved. Rewrite with the command the failure prints.\n"
+    "# shrink-only: count prefix=op/\n"
+    "# op/NAME COUNT, fn/NAME<TAB>COUNT<TAB>FUNCTION\n";
+
+// The test's own code, by the prefixes of its demangled names: what may run
+// inside the request loop is the hooks the production code calls (the reply
+// capture, the backstop and the counter of the wrapped calls) and the
+// trampolines of the wrapped calls (-Wl,--wrap). Anything else of the test's
+// that the loop reaches fails the test by name.
+constexpr std::array<std::string_view, 9> kTestOnly = {
+    "__wrap_",
+    "testing::",
+    "dcfs::(anonymous namespace)::DirCacheFSTest",
+    "dcfs::(anonymous namespace)::InstructionCounts",
+    "dcfs::(anonymous namespace)::NoTransactionAt",
+    "dcfs::InvariantChecker",
+    "dcfs::WrapperCalls",
+    "dcfs::CostCounter",
+    "dcfs::TraceRecorder"};
+constexpr std::array<std::string_view, 1> kTrampolines = {"__wrap_"};
+constexpr std::array<std::string_view, 3> kHooks = {
+    "dcfs::(anonymous namespace)::DirCacheFSTest::CaptureSink::Write(",
+    "dcfs::(anonymous namespace)::NoTransactionAt(",
+    "dcfs::WrapperCalls::Fired("};
+
+// The CPU valgrind gives the program (it answers cpuid itself, the same on
+// every host that has AVX2), which glibc picks its string functions by: the
+// pins were measured on it.
+constexpr std::string_view kSyntheticCpu =
+    "Intel(R) Core(TM) i7-4910MQ CPU @ 2.90GHz leaf1=306c3,7ffafbff,bfebfbff "
+    "leaf7=427aa,0,0";
+
+// The first number of the dumps of the operations the child asks for: callgrind
+// names the dump at the end of the program `cg.1` and these `cg.1.1`, ...
+constexpr std::string_view kDumpName = "/cg.1.";
+constexpr std::string_view kLoopEntry = "dcfs::SessionLoop::ServeMessage(";
+
+CountedCode CountedTestCode() {
+  return CountedCode{.loop_entry = kLoopEntry,
+                     .test_only = kTestOnly,
+                     .trampolines = kTrampolines,
+                     .hooks = kHooks};
+}
+
+class InstructionCountsChildTest : public DirCacheFSTest {
+ protected:
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    // A fixed name: the fixture's own is random, and a name is in rows.
+    std::string_view random_source = source_;
+    source_ = absl::StrCat(random_source.substr(0, random_source.rfind('/')),
+                           "/dcfs_counted");
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), source_, 0700), IsOk());
+  }
+
+  // What follows Begin, up to End, is one operation's dump, named for it.
+  static void Begin() { CALLGRIND_ZERO_STATS; }
+  static void End(std::string_view operation) {
+    std::string name(operation);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast): the macro's own.
+    CALLGRIND_DUMP_STATS_AT(name.c_str());
+  }
+
+  void Workload() {
+    constexpr int kN = 100;
+    ASSERT_EQ(SyntheticCpu(), kSyntheticCpu)
+        << "valgrind gave this program another CPU than the one the pins were "
+           "measured on (a host without AVX2?): glibc picks other string "
+           "functions, and every count moves";
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
+    for (int i = 0; i < kN; ++i) {
+      WriteFile(Path(absl::StrFormat("many/m%03d", i)));
+      WriteFile(Path(absl::StrFormat("src%03d", i)));
+    }
+    Start();
+    // No invariant checker, as in the daemon: its hooks would cost more than
+    // dcfs does. (What the test still runs inside the loop is not counted:
+    // kHooks.)
+    Observe(ctx_, &NoProtocolEvents());
+    observers_->Remove(checker_.get());
+    checker_.reset();
+    HarnessDb() = nullptr;
+    ASSERT_OK_AND_ASSIGN(InodeId many, Id("many"));
+    ASSERT_GT(List(many, false)->size(), 0u);  // the directory is warm
+    std::vector<InodeId> ids(kN);
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      auto [reply, entry] = Lookup(kRootInode, absl::StrFormat("src%03d", i));
+      ASSERT_EQ(reply.error, 0);
+      ids[i] = static_cast<InodeId>(entry.nodeid);
+    }
+    End("lookup");
+    Begin();
+    for (int i = 0; i < kN; ++i) ASSERT_EQ(Getattr(ids[i]).first.error, 0);
+    End("getattr");
+    std::vector<Created> created(kN);
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      created[i] = Create(kRootInode, absl::StrFormat("new%03d", i), O_RDWR);
+      ASSERT_EQ(created[i].reply.error, 0);
+    }
+    End("create");
+    std::string data(kFourKiB, 'x');
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      ASSERT_EQ(Write(created[i].id, created[i].fh, data, 0).error, 0);
+    }
+    End("write4k");
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      ASSERT_EQ(Fsync(created[i].id, created[i].fh).error, 0);
+    }
+    End("fsync");
+    Begin();
+    for (int i = 0; i < kN; ++i) ASSERT_GT(List(many, false)->size(), 0u);
+    End("readdir100");
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      ASSERT_EQ(Rename(kRootInode, absl::StrFormat("src%03d", i), kRootInode,
+                       absl::StrFormat("ren%03d", i))
+                    .error,
+                0);
+    }
+    End("rename");
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      ASSERT_EQ(Unlink(kRootInode, absl::StrFormat("ren%03d", i)).error, 0);
+    }
+    End("unlink");
+    Begin();
+    for (int i = 0; i < kN; ++i) {
+      ASSERT_EQ(Release(created[i].id, created[i].fh).error, 0);
+    }
+    End("release");
+  }
+
+  // The size of a write of the workload: a page.
+  static constexpr size_t kFourKiB = 4096;
+};
+
+// The child: the workload, run under callgrind by InstructionCountsTest.
+TEST_F(InstructionCountsChildTest, Workload) { Workload(); }
+
+class InstructionCountsTest : public DirCacheFSTest {
+ protected:
+  // The dumps callgrind wrote in `directory`, by operation.
+  static absl::StatusOr<absl::btree_map<std::string, OperationProfile>>
+  ReadDumps(const std::string &directory) {
+    absl::btree_map<std::string, OperationProfile> measured;
+    for (size_t number = 1; number <= kCountedOperations.size(); ++number) {
+      ASSIGN_OR_RETURN(
+          FileDescriptor fd,
+          BackingOpenat(DirFd::Cwd(),
+                        absl::StrCat(directory, kDumpName, number), O_RDONLY));
+      ASSIGN_OR_RETURN(std::string dump, ReadAllFromBacking(fd));
+      ASSIGN_OR_RETURN(OperationProfile profile,
+                       ParseCallgrindDump(dump, CountedTestCode()));
+      measured[profile.name] = std::move(profile);
+    }
+    return measured;
+  }
+};
+
+TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor pins_fd,
+      BackingOpenat(DirFd::Cwd(), std::string(kPinsPath), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string pins_text, ReadAllFromBacking(pins_fd));
+  ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(pins_text));
+
+  // This binary, as it was started, under callgrind: the same binary, with no
+  // randomized addresses and an environment of its own, whose temporary
+  // directory is below the fixture's.
+  ASSERT_OK_AND_ASSIGN(std::string program,
+                       syscalls::readlink("/proc/self/exe"));
+  std::string child_tmp = Path("child");
+  std::string dumps = Path("callgrind");
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), child_tmp, 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dumps, 0700), IsOk());
+  std::vector<std::string> argv = {
+      "/test/data/valgrind.bin",
+      "--tool=callgrind",
+      absl::StrCat("--callgrind-out-file=", dumps, "/cg.%n"),
+      "--compress-strings=no",
+      "--compress-pos=no",
+      program,
+      "--gtest_filter=InstructionCountsChildTest.Workload",
+      "--dcfs_wrappers=off"};
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"VALGRIND_LIB", "/test/data"},
+      {"TEST_TMPDIR", child_tmp},
+      {"PATH", "/bin:/usr/bin"}};
+  ASSERT_OK_AND_ASSIGN(uint64_t persona, Personality(kPersonalityQuery));
+  ASSERT_THAT(Personality(persona | ADDR_NO_RANDOMIZE), IsOk());
+  absl::StatusOr<ProgramRun> run = RunProgram(
+      argv[0], argv, Capture::kOutput,
+      ProgramSetting{.environment = environment, .replace_environment = true});
+  ASSERT_THAT(Personality(persona), IsOk());
+  ASSERT_OK_AND_ASSIGN(ProgramRun child, std::move(run));
+  ASSERT_TRUE(WIFEXITED(child.wait_status) &&
+              WEXITSTATUS(child.wait_status) == 0)
+      << "the counted run failed:\n"
+      << child.output;
+
+  absl::StatusOr<absl::btree_map<std::string, OperationProfile>> measured =
+      ReadDumps(dumps);
+  ASSERT_TRUE(measured.ok()) << measured.status() << "\nthe counted run said:\n"
+                             << child.output;
+  for (const auto &[name, profile] : *measured) {
+    std::cerr << "INSTRUCTIONS " << name << " " << profile.served
+              << " (the test's own code in the loop: " << profile.test_code
+              << ")\n";
+    EXPECT_THAT(profile.unexpected, IsEmpty())
+        << name << ": test code runs inside the request loop and is neither a "
+        << "known hook nor a trampoline (kHooks), so its instructions would "
+        << "be counted as dcfs's";
+  }
+  std::vector<std::string> failures = ComparePins(pins, *measured);
+  if (failures.empty()) return;
+  std::string report = absl::StrCat("instruction counts moved more than ",
+                                    kInstructionPolicyPercent,
+                                    "% from dcfs/instruction_counts.txt:\n");
+  for (const std::string &failure : failures) {
+    absl::StrAppend(&report, failure, "\n");
+  }
+  absl::StrAppend(
+      &report,
+      "To rewrite the pins once the change is explained, in the lane's root:\n"
+      "  python3 -I tools/agents/bazel_gate.py bazel test --config=remote "
+      "--test_output=all //dcfs:instruction_counts_test_uml 2>&1 | tr -d "
+      "'\\r' | sed -n '/^PINS-BEGIN$/,/^PINS-END$/{//!p}' > "
+      "/tmp/instruction_counts.txt.$$ && test -s "
+      "/tmp/instruction_counts.txt.$$ && mv "
+      "/tmp/instruction_counts.txt.$$ dcfs/instruction_counts.txt\n"
+      "A pin that rises needs a `Grows: dcfs/instruction_counts.txt REASON` "
+      "line in the commit message (//tools:grows_tool).\n"
+      "PINS-BEGIN\n",
+      RenderPins(kPinsHeader, kCountedOperations, *measured), "PINS-END\n");
+  ADD_FAILURE() << report;
+}
+
+#endif  // DCFS_INSTRUCTION_COUNTS
 
 }  // namespace
 }  // namespace dcfs

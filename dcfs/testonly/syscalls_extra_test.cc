@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/mman.h>
 #include <sys/mman.h>
+#include <sys/personality.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -42,6 +43,19 @@ using ::absl_testing::IsOk;
 TEST(SyscallsExtraTest, Access) {
   EXPECT_THAT(Access("/", R_OK | X_OK), IsOk());
   EXPECT_EQ(StatusToErrno(Access("/there/is/no/such/path", F_OK)), ENOENT);
+}
+
+// personality(2) returns the persona that was in force, and kPersonalityQuery
+// only reads it (Linux 6.18 kernel/exec_domain.c:SYSCALL_DEFINE1(personality)).
+TEST(SyscallsExtraTest, PersonalityReadsAndSetsTheFlags) {
+  ASSERT_OK_AND_ASSIGN(uint64_t before, Personality(kPersonalityQuery));
+  ASSERT_OK_AND_ASSIGN(uint64_t old, Personality(before | ADDR_NO_RANDOMIZE));
+  EXPECT_EQ(old, before);
+  ASSERT_OK_AND_ASSIGN(uint64_t now, Personality(kPersonalityQuery));
+  EXPECT_NE(now & ADDR_NO_RANDOMIZE, 0u);
+  EXPECT_THAT(Personality(before), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t restored, Personality(kPersonalityQuery));
+  EXPECT_EQ(restored, before);
 }
 
 // io_setup(2) makes a context that io_destroy(2) takes back; zero events and

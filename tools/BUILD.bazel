@@ -3041,6 +3041,7 @@ WRAP_BINARIES = [
     "//dcfs:dir_cache_fs_test_bin",
     "//dcfs:fsck_test_bin",
     "//dcfs:fusectl_test_bin",
+    "//dcfs:instruction_counts_test_bin",
     "//dcfs:main_static_hold",
     "//dcfs:main_static_traced_fault_forget_one_more",
     "//dcfs:main_static_traced_fault_generation_moves",

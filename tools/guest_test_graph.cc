@@ -42,6 +42,8 @@ const std::vector<GuestSwitch> &GuestSwitches() {
        .words = {"HypervisorSignature"}},
       {.name = "the CPUID hypervisor signature", .words = {"__cpuid"}},
       {.name = "the CPUID hypervisor signature", .words = {"<cpuid.h>"}},
+      // An inline asm `cpuid` reads it as __cpuid does.
+      {.name = "the CPUID hypervisor signature", .words = {"\"cpuid\""}},
       {.name = "the CPUID hypervisor signature", .words = {"KVMKVMKVM"}},
       {.name = "the CPUID hypervisor signature", .words = {"TCGTCG"}},
       {.name = "the hypervisor flag of /proc/cpuinfo",
@@ -213,7 +215,12 @@ std::string Basename(const std::string &label) {
 bool DefinesSwitch(const std::string &label) {
   static const auto *const kDefiners = new absl::btree_set<std::string>{
       "//test/qemu:guest/strace_lib.sh", "//test/qemu:guest/init",
-      "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh"};
+      "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh",
+      // Not a definer: it reads the brand and feature leaves valgrind
+      // synthesizes (the instruction-counts test), never the hypervisor's
+      // leaf 0x40000000. Only this file: the same code under another name
+      // is a read.
+      "//dcfs/testonly:synthetic_cpu.cc"};
   return kDefiners->contains(label);
 }
 

@@ -32,6 +32,16 @@ namespace dcfs {
 // W_OK, X_OK or F_OK) says; the error is why not.
 absl::Status Access(std::string_view path, int mode);
 
+// The persona that makes personality(2) only read the current one (man
+// personality(2); Linux 6.18 kernel/exec_domain.c).
+inline constexpr uint64_t kPersonalityQuery = 0xffffffff;
+
+// personality(2): sets the calling process's execution domain and flags to
+// `persona`, or only reads them for kPersonalityQuery, and returns the one
+// that was in force. The children it executes keep it (ADDR_NO_RANDOMIZE for
+// a run whose addresses must not vary).
+absl::StatusOr<uint64_t> Personality(uint64_t persona);
+
 // cachestat(2): how many pages of `range` of `fd`'s file are in the page
 // cache, dirty, under writeback and evicted (struct cachestat,
 // <linux/mman.h>). No libc wrapper exists; `flags` must be 0. Documented

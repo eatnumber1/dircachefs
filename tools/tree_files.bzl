@@ -49,6 +49,7 @@ TREE_PACKAGES = [
     "third_party/pynfs/testonly",
     "third_party/sibylfs",
     "third_party/snapraid",
+    "third_party/valgrind",
     "third_party/sqlite_src",
     "third_party/tcl",
     "third_party/tlaplus",

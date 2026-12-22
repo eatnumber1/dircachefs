@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/testonly/instruction_pins.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/container/btree_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::SizeIs;
+
+// A pin, and the counts around it that the policy (1%) separates.
+constexpr uint64_t kPinned = 10000;
+constexpr uint64_t kPercentBase = 100;
+constexpr uint64_t kOnePercent =
+    kPinned * kInstructionPolicyPercent / kPercentBase;
+constexpr uint64_t kAtTheLimitAbove = kPinned + kOnePercent;
+constexpr uint64_t kPastTheLimitAbove = kAtTheLimitAbove + 1;
+constexpr uint64_t kAtTheLimitBelow = kPinned - kOnePercent;
+constexpr uint64_t kPastTheLimitBelow = kAtTheLimitBelow - 1;
+
+// Counts of functions in a profile.
+constexpr uint64_t kBusy = 600;
+constexpr uint64_t kQuiet = 400;
+constexpr uint64_t kMoved = 5000;
+constexpr uint64_t kMovedTo = 5600;
+constexpr uint64_t kSmall = 100;
+// The functions of a profile that has more than the pins keep.
+constexpr uint64_t kManyFunctions = 30;
+
+// A dump as callgrind writes it with --compress-strings=no --compress-pos=no:
+// `ServeMessage` runs 40 instructions of its own and calls `walk` (60
+// inclusive); `loop` is the test's own code (7), which calls `ServeMessage`
+// (100 inclusive, as the line after `calls=` says).
+constexpr std::string_view kDump = R"(# callgrind format
+version: 1
+creator: callgrind-3.27.1
+desc: Trigger: Client Request: getattr
+events: Ir
+totals: 107
+
+ob=/test/run
+fl=/x/serve.cc
+fn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+10 40
+cfn=walk()
+calls=2 0
+11 60
+
+fl=/x/walk.cc
+fn=walk()
+5 60
+
+fl=/x/test.cc
+fn=Test::loop()
+20 7
+cfn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+calls=1 0
+21 100
+)";
+constexpr uint64_t kDumpTotal = 107;
+constexpr uint64_t kDumpServed = 100;
+constexpr uint64_t kDumpWalk = 60;
+constexpr uint64_t kDumpLoop = 7;
+constexpr uint64_t kDumpServeSelf = 40;
+
+constexpr std::string_view kLoopEntry = "dcfs::SessionLoop::ServeMessage(";
+
+// The test's own code, as the guest test names it.
+constexpr std::array<std::string_view, 3> kTestOnly = {"__wrap_",
+                                                       "Hook::", "testing::"};
+constexpr std::array<std::string_view, 1> kTrampolines = {"__wrap_"};
+constexpr std::array<std::string_view, 2> kHooks = {"Hook::Known(",
+                                                    "Hook::Inner("};
+
+CountedCode Code() {
+  return CountedCode{.loop_entry = kLoopEntry,
+                     .test_only = kTestOnly,
+                     .trampolines = kTrampolines,
+                     .hooks = kHooks};
+}
+
+// ServeMessage (40 of its own) calls `walk` (60 inclusive) and the
+// production `Send` (100 inclusive), which calls the test's hook
+// `Hook::Known` (30 inclusive: 20 of its own and 10 in `memcpy`) and `open`
+// through the trampoline `__wrap_open` (5 of its own, then `open`: 50
+// inclusive). `Hook::Known` is also called through the trampoline.
+constexpr std::string_view kDumpWithHooks =
+    R"(desc: Trigger: Client Request: create
+events: Ir
+totals: 197
+
+fn=Test::loop()
+20 7
+cfn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+calls=1 0
+21 220
+
+fn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+10 40
+cfn=walk()
+calls=2 0
+11 60
+cfn=Send()
+calls=1 0
+12 120
+
+fn=walk()
+5 60
+
+fn=Send()
+6 5
+cfn=Hook::Known(int)
+calls=1 0
+7 30
+cfn=__wrap_open
+calls=1 0
+8 85
+
+fn=Hook::Known(int)
+9 20
+cfn=memcpy
+calls=1 0
+10 10
+
+fn=memcpy
+11 10
+
+fn=__wrap_open
+12 5
+cfn=Hook::Known(int)
+calls=1 0
+13 30
+cfn=open
+calls=1 0
+14 50
+
+fn=open
+15 50
+)";
+constexpr uint64_t kHooksServed = 220;
+// 30 (the hook, from Send) + 30 (the hook, from the trampoline) + 5 (the
+// trampoline's own instructions).
+constexpr uint64_t kHooksTestCode = 65;
+constexpr uint64_t kOpenSelf = 50;
+// `Hook::Known` (40 inclusive: 10 of its own and `Plain` 30) calls the
+// production function `Plain` (30 inclusive: 5 of its own and `Hook::Inner`
+// 25), which calls another hook, `Hook::Inner` (25: 15 of its own and the
+// trampoline `__wrap_read`, 10 inclusive: 4 of its own, then `read` 6). The
+// outer hook's cost holds the inner one and the trampoline: counted once.
+constexpr std::string_view kNestedDump =
+    R"(desc: Trigger: Client Request: create
+events: Ir
+totals: 150
+
+fn=Test::loop()
+1 0
+cfn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+calls=1 0
+2 100
+
+fn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+10 20
+cfn=Hook::Known(int)
+calls=1 0
+11 40
+cfn=walk()
+calls=1 0
+12 40
+
+fn=walk()
+5 40
+
+fn=Hook::Known(int)
+6 10
+cfn=Plain()
+calls=1 0
+7 30
+
+fn=Plain()
+8 5
+cfn=Hook::Inner()
+calls=1 0
+9 25
+
+fn=Hook::Inner()
+10 15
+cfn=__wrap_read
+calls=1 0
+11 10
+
+fn=__wrap_read
+12 4
+cfn=read
+calls=1 0
+13 6
+
+fn=read
+14 6
+)";
+constexpr uint64_t kNestedServed = 100;
+// Only the outer hook's 40.
+constexpr uint64_t kNestedTestCode = 40;
+
+constexpr std::string_view kSneakyDump =
+    R"(desc: Trigger: Client Request: create
+events: Ir
+totals: 100
+
+fn=Test::loop()
+1 0
+cfn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+calls=1 0
+2 100
+
+fn=dcfs::SessionLoop::ServeMessage(std::span<char const>)
+10 4
+cfn=Hook::Sneaky()
+calls=1 0
+11 96
+
+fn=Hook::Sneaky()
+12 96
+)";
+
+OperationProfile Profile(const std::string &name, uint64_t served,
+                         const absl::btree_map<std::string, uint64_t> &self) {
+  return OperationProfile{
+      .name = name, .served = served, .total = served, .self = self};
+}
+
+TEST(InstructionPinsTest, ADumpGivesTheLoopsInclusiveCostAndEachFunctionsOwn) {
+  ASSERT_OK_AND_ASSIGN(OperationProfile profile,
+                       ParseCallgrindDump(kDump, Code()));
+  EXPECT_EQ(profile.name, "getattr");
+  EXPECT_EQ(profile.total, kDumpTotal);
+  EXPECT_EQ(profile.served, kDumpServed);
+  EXPECT_EQ(profile.self.at("walk()"), kDumpWalk);
+  EXPECT_EQ(profile.self.at("Test::loop()"), kDumpLoop);
+  EXPECT_EQ(
+      profile.self.at("dcfs::SessionLoop::ServeMessage(std::span<char const>)"),
+      kDumpServeSelf);
+}
+
+TEST(InstructionPinsTest, ADumpWithNoTriggerIsRefused) {
+  EXPECT_THAT(ParseCallgrindDump("totals: 5\n", Code()),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(InstructionPinsTest, TheTestsOwnHooksAndTrampolinesAreNotCounted) {
+  ASSERT_OK_AND_ASSIGN(OperationProfile profile,
+                       ParseCallgrindDump(kDumpWithHooks, Code()));
+  EXPECT_EQ(profile.test_code, kHooksTestCode);
+  EXPECT_EQ(profile.served, kHooksServed - kHooksTestCode);
+  EXPECT_THAT(profile.unexpected, IsEmpty());
+  // The test's own functions are not in the profile of what moved.
+  EXPECT_EQ(profile.self.count("Hook::Known(int)"), 0u);
+  EXPECT_EQ(profile.self.count("__wrap_open"), 0u);
+  EXPECT_EQ(profile.self.at("open"), kOpenSelf);
+}
+
+TEST(InstructionPinsTest, EditingAHookDoesNotMoveTheCount) {
+  // The hook of kDumpWithHooks with 100 more instructions of its own, both
+  // times the loop calls it: the same count.
+  std::string heavier = absl::StrReplaceAll(std::string(kDumpWithHooks),
+                                            {{"9 20\n", "9 120\n"},
+                                             {"7 30\n", "7 130\n"},
+                                             {"13 30\n", "13 130\n"},
+                                             {"21 220\n", "21 420\n"},
+                                             {"12 120\n", "12 320\n"},
+                                             {"8 85\n", "8 185\n"}});
+  ASSERT_OK_AND_ASSIGN(OperationProfile before,
+                       ParseCallgrindDump(kDumpWithHooks, Code()));
+  ASSERT_OK_AND_ASSIGN(OperationProfile after,
+                       ParseCallgrindDump(heavier, Code()));
+  EXPECT_EQ(after.served, before.served);
+}
+
+TEST(InstructionPinsTest,
+     TestCodeBelowAHookThroughAPlainFunctionIsCountedOnce) {
+  ASSERT_OK_AND_ASSIGN(OperationProfile profile,
+                       ParseCallgrindDump(kNestedDump, Code()));
+  EXPECT_EQ(profile.test_code, kNestedTestCode);
+  EXPECT_EQ(profile.served, kNestedServed - kNestedTestCode);
+  EXPECT_THAT(profile.unexpected, IsEmpty());
+}
+
+TEST(InstructionPinsTest, ATestFunctionThatIsNoKnownHookIsNamed) {
+  ASSERT_OK_AND_ASSIGN(OperationProfile profile,
+                       ParseCallgrindDump(kSneakyDump, Code()));
+  EXPECT_THAT(profile.unexpected, ElementsAre("Hook::Sneaky()"));
+}
+
+TEST(InstructionPinsTest, PinsRoundTrip) {
+  constexpr std::array<std::string_view, 2> kOrder = {"getattr", "create"};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["getattr"] =
+      Profile("getattr", kPinned, {{"a()", kBusy}, {"b()", kQuiet}});
+  measured["create"] = Profile("create", kMoved, {{"c()", kMoved}});
+  std::string text = RenderPins("# header\n", kOrder, measured);
+  ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
+  ASSERT_THAT(pins, SizeIs(kOrder.size()));
+  EXPECT_EQ(pins.at("getattr").served, kPinned);
+  ASSERT_THAT(pins.at("getattr").top, SizeIs(kOrder.size()));
+  EXPECT_EQ(pins.at("getattr").top[0].first, "a()");
+  EXPECT_EQ(pins.at("create").served, kMoved);
+  EXPECT_THAT(ComparePins(pins, measured), IsEmpty());
+}
+
+TEST(InstructionPinsTest, AFileWithABadLineIsRefused) {
+  EXPECT_THAT(ParsePins("op/getattr many\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(InstructionPinsTest, TheFunctionsKeptAreTheTwentyWithTheMost) {
+  constexpr std::array<std::string_view, 1> kOrder = {"x"};
+  absl::btree_map<std::string, uint64_t> self;
+  for (uint64_t i = 1; i <= kManyFunctions; ++i) {
+    self[absl::StrCat("f", i)] = i;
+  }
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["x"] = Profile("x", kPinned, self);
+  std::string text = RenderPins("", kOrder, measured);
+  ASSERT_OK_AND_ASSIGN(auto pins, ParsePins(text));
+  ASSERT_THAT(pins.at("x").top, SizeIs(kPinnedFunctionCount));
+  EXPECT_EQ(pins.at("x").top.front().first, "f30");
+  EXPECT_EQ(pins.at("x").top.back().first, "f11");
+}
+
+TEST(InstructionPinsTest, WithinOnePercentHoldsEitherWay) {
+  absl::btree_map<std::string, Pin> pins{{"getattr", Pin{.served = kPinned}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["getattr"] = Profile("getattr", kAtTheLimitAbove, {});
+  EXPECT_THAT(ComparePins(pins, measured), IsEmpty());
+  measured["getattr"] = Profile("getattr", kAtTheLimitBelow, {});
+  EXPECT_THAT(ComparePins(pins, measured), IsEmpty());
+}
+
+TEST(InstructionPinsTest,
+     AboveOnePercentFailsNamingTheOperationAndTheFunctionThatMoved) {
+  absl::btree_map<std::string, Pin> pins;
+  pins["getattr"] =
+      Pin{.served = kPinned, .top = {{"walk()", kMoved}, {"x()", kSmall}}};
+  pins["create"] = Pin{.served = kPinned, .top = {}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["getattr"] = Profile("getattr", kPastTheLimitAbove,
+                                {{"walk()", kMovedTo}, {"x()", kSmall}});
+  measured["create"] = Profile("create", kPinned, {});
+  std::vector<std::string> failures = ComparePins(pins, measured);
+  ASSERT_THAT(failures, SizeIs(1));
+  EXPECT_THAT(failures[0],
+              HasSubstr(absl::StrCat("getattr: ", kPastTheLimitAbove)));
+  EXPECT_THAT(failures[0], HasSubstr("above"));
+  EXPECT_THAT(failures[0], HasSubstr(absl::StrCat("+", kBusy, "  walk()")));
+  EXPECT_FALSE(absl::StrContains(failures[0], "x()"));
+}
+
+TEST(InstructionPinsTest, BelowOnePercentFailsAskingForALowerPin) {
+  absl::btree_map<std::string, Pin> pins{{"unlink", Pin{.served = kPinned}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["unlink"] = Profile("unlink", kPastTheLimitBelow, {});
+  std::vector<std::string> failures = ComparePins(pins, measured);
+  ASSERT_THAT(failures, SizeIs(1));
+  EXPECT_THAT(failures[0], HasSubstr("below: lower the pin"));
+  EXPECT_THAT(failures[0], HasSubstr("-1.01%"));
+}
+
+TEST(InstructionPinsTest, AnOperationWithNoPinOrNoMeasurementFails) {
+  absl::btree_map<std::string, Pin> pins{{"old", Pin{.served = kSmall}}};
+  absl::btree_map<std::string, OperationProfile> measured;
+  measured["new"] = Profile("new", kBusy, {});
+  std::vector<std::string> failures = ComparePins(pins, measured);
+  ASSERT_THAT(failures, SizeIs(2));
+  EXPECT_THAT(failures[0],
+              HasSubstr(absl::StrCat("new: measured ", kBusy,
+                                     " instructions and has no pin")));
+  EXPECT_THAT(failures[1],
+              HasSubstr(absl::StrCat("old: pinned at ", kSmall,
+                                     " instructions and not measured")));
+}
+
+}  // namespace
+}  // namespace dcfs

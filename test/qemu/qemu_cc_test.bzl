@@ -40,6 +40,7 @@ load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
+load("//test/qemu:optimized.bzl", "optimized_binary")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
@@ -127,6 +128,7 @@ def qemu_cc_test(
         rootfs = None,
         uml = False,
         time_travel = False,
+        optimized = False,
         time_travel_schedule = "",
         time_travel_request_log = False,
         uml_boots = 1,
@@ -272,6 +274,8 @@ def qemu_cc_test(
             three, named vda, vdb, vdc in order; one unformatted vda when
             there are none) served in virtual time by
             uml_time_travel_host.
+        optimized: the guest runs the test binary built with `-c opt` (the
+            release's code), whatever the invocation (optimized.bzl).
         time_travel_schedule: with time_travel = "ext", the order the
             guest's disk requests complete in, as `order N before M` rules
             (";" between rules): request N, counted from boot from 0 across
@@ -391,6 +395,20 @@ def qemu_cc_test(
         **kwargs
     )
 
+    guest_bin = ":" + bin_name
+    if optimized:
+        # Built for the test that names it, not by `bazel test //...` in a
+        # build the test does not run in (its binary's compatibility is the
+        # test's).
+        optimized_binary(
+            name = name + "_opt",
+            testonly = 1,
+            binary = ":" + bin_name,
+            tags = ["manual"],
+            target_compatible_with = kwargs.get("target_compatible_with", []),
+        )
+        guest_bin = ":" + name + "_opt"
+
     # "<device>:<fstype>": guest/init mounts the first disk as that type; "-"
     # (no disk, or a raw one) mounts nothing.
     mounted = disks and disks[0][1] != "raw"
@@ -473,7 +491,7 @@ def qemu_cc_test(
             "//test/qemu:guest_bin/flight_recorder",
             "//test/qemu:guest_bin/kernel_oops",
             "//test/qemu:guest_bin/mem_sampler",
-            ":" + bin_name,
+            guest_bin,
         ] + data + dcfs_label + attribution_data + debian_data + snapraid_data,
         outs = [initramfs_out],
         cmd = " ".join([
@@ -484,7 +502,7 @@ def qemu_cc_test(
             "$(location //test/env:busybox)",
             "$(location //test/qemu:guest/init)",
             "$(location //test/qemu:guest/cost_lib.sh)",
-            "$(location :" + bin_name + ")",
+            "$(location " + guest_bin + ")",
             disk0,
             "'" + " ".join(args) + "'",
         ] + data_pairs + debian_pairs),

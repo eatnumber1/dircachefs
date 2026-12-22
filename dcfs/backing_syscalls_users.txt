@@ -310,3 +310,4 @@
 //bench:bench_lib
 # not backing I/O: the UML guest init reads /dev/urandom and umounts its own /proc; it calls BackingOpenat, BackingRead and BackingUmount2 only because thin_syscall_twin requires it until the BackingFd plan's slice 6 (docs/plan/notes/backing-descriptor-type-2026-12-17.md)
 //test/qemu:uml_guest
+//dcfs:instruction_counts_test_bin

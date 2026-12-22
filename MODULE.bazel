@@ -172,6 +172,18 @@ http_archive(
     url = "https://github.com/amadvance/snapraid/archive/47e439ddffa41d3f998174d7a5bc416a290ee3cc.tar.gz",
 )
 
+# Valgrind 3.27.1 (callgrind), Debian's package, for the instruction counts of
+# dcfs's operations (row F1640): test-only, run as a program in a guest. 3.24,
+# which trixie has, lacks syscall 428 (open_tree), which CloneSource calls. The
+# pin, the files used and the licence are third_party/valgrind/README.md.
+http_archive(
+    name = "valgrind",
+    build_file = "//third_party/valgrind:BUILD.valgrind",
+    sha256 = "cf3a594ffd254a43934089bba36bdfc51026e0d7016a9bf1015d97cf91ce44c7",
+    type = "deb",
+    url = "https://snapshot.debian.org/archive/debian/20260722T203807Z/pool/main/v/valgrind/valgrind_3.27.1-0.2_amd64.deb",
+)
+
 # Phase 4, part c (third_party/debian/): the Debian NFS-test rootfs image,
 # replacing test/qemu/scripts/mkrootfs-debian.sh's mmdebstrap run.
 # rules_distroless's apt extension resolves and fetches a pinned package

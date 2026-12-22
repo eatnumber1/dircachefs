@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Overlay of the `valgrind` http_archive (third_party/valgrind/README.md): the
+# files of Debian's valgrind package that the instruction-counts test runs, and
+# the client-request header it compiles in. The archive is the .deb, whose
+# `data.tar.xz` the genrule unpacks.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(
+    default_testonly = 1,
+    default_visibility = ["//visibility:public"],
+)
+
+# The package is amd64: the targets are x86-64 only.
+# Output name: path in the package's data.tar.xz.
+_FILES = {
+    "valgrind.bin": "usr/bin/valgrind.bin",
+    "callgrind-amd64-linux": "usr/libexec/valgrind/callgrind-amd64-linux",
+    "vgpreload_core-amd64-linux.so": "usr/libexec/valgrind/vgpreload_core-amd64-linux.so",
+    "default.supp": "usr/libexec/valgrind/default.supp",
+    "callgrind.h": "usr/include/valgrind/callgrind.h",
+    "valgrind.h": "usr/include/valgrind/valgrind.h",
+}
+
+genrule(
+    name = "unpack",
+    srcs = ["data.tar.xz"],
+    outs = list(_FILES.keys()),
+    target_compatible_with = ["@platforms//cpu:x86_64"],
+    cmd = "d=$$(mktemp -d) && tar -C $$d -xJf $(location data.tar.xz) " +
+          " && ".join([""] + [
+              "cp $$d/%s $(location %s)" % (v, k)
+              for k, v in _FILES.items()
+          ]) + " && chmod 755 $(location valgrind.bin) $(location callgrind-amd64-linux)",
+)
+
+# callgrind.h: the client requests (CALLGRIND_ZERO_STATS and the dump). Its
+# licence is BSD-style and its own; the rest of Valgrind is GPL, and runs as a
+# separate program.
+cc_library(
+    name = "callgrind_h",
+    hdrs = [
+        "callgrind.h",
+        "valgrind.h",
+    ],
+    includes = ["."],
+    target_compatible_with = ["@platforms//cpu:x86_64"],
+)

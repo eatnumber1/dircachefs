@@ -259,7 +259,8 @@ def _build_of(name, compatible):
         select({Label("//test/qemu:asan_build"): (),
                 Label("//conditions:default"): (...)}). Only a select()
         one of whose arms has an empty value and is keyed
-        //conditions:default (the plain build), //test/qemu:asan_build or
+        //conditions:default (the plain build), @platforms//cpu:x86_64 (the
+        CPU the checks run on), //test/qemu:asan_build or
         //test/qemu:ubsan_build is accepted: a list, or a select with no
         such arm, fails the loading of the package. An absent or empty
         attribute is not passed here: the target is analysed as it is.
@@ -273,7 +274,9 @@ def _build_of(name, compatible):
         for i, arm in enumerate(arms[:-1])
         if arms[i + 1].startswith("()")
     ]
-    if "//conditions:default" in holds:
+    # The checks run on x86-64: a select on the CPU that holds there is the
+    # plain build (the arm the other CPUs take is incompatible).
+    if "//conditions:default" in holds or "@@platforms//cpu:x86_64" in holds:
         return ""
     for key, build in (
         ("//test/qemu:asan_build", "asan"),

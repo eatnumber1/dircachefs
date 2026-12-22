@@ -8,6 +8,7 @@
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
+#include <sys/personality.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -43,6 +44,12 @@ absl::Status Access(std::string_view path, int mode) {
                          absl::StrCat("access(", EscapeBytes(path), ")"));
   }
   return absl::OkStatus();
+}
+
+absl::StatusOr<uint64_t> Personality(uint64_t persona) {
+  int previous = ::personality(persona);
+  if (previous == -1) return ErrnoToStatus(errno, "personality");
+  return static_cast<uint64_t>(previous);
 }
 
 absl::Status Cachestat(const FileDescriptor &fd,

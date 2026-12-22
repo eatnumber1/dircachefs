@@ -52,6 +52,52 @@ cc_library(
     ],
 )
 
+# The pinned instruction counts of dcfs's operations: the callgrind dumps, the
+# pins file and the verdict between them (instruction_pins.h, row F1640).
+cc_library(
+    name = "instruction_pins",
+    srcs = ["instruction_pins.cc"],
+    hdrs = ["instruction_pins.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The CPU a program sees by cpuid (synthetic_cpu.h). x86 only.
+cc_library(
+    name = "synthetic_cpu",
+    srcs = ["synthetic_cpu.cc"],
+    hdrs = ["synthetic_cpu.h"],
+    target_compatible_with = select({
+        "@platforms//cpu:x86_64": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//dcfs:__pkg__"],
+    deps = ["@absl//absl/strings:str_format"],
+)
+
+cc_test(
+    name = "instruction_pins_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["instruction_pins_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":instruction_pins",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The one glob matcher of the tests and their checks (glob_match.h).
 cc_library(
     name = "glob_match",
@@ -280,6 +326,7 @@ cc_library(
     srcs = ["syscalls_extra.cc"],
     hdrs = ["syscalls_extra.h"],
     visibility = [
+        "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/linux:__pkg__",
     ],

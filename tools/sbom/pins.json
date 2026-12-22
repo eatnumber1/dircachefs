@@ -39,6 +39,7 @@
     "llvm-raw": {"purl": "pkg:github/llvm/llvm-project", "kind": "code", "version": "url:/llvmorg-([0-9.]+)/"},
     "ltp": {"purl": "pkg:github/linux-test-project/ltp", "kind": "tool", "version": "strip_prefix"},
     "snapraid": {"purl": "pkg:github/amadvance/snapraid", "kind": "tool", "version": "strip_prefix"},
+    "valgrind": {"purl": "pkg:generic/valgrind", "kind": "tool", "version": "url:/valgrind_([0-9.]+)-"},
     "cthon04": {"purl": "pkg:github/linux-nfs/cthon04", "kind": "tool", "version": "strip_prefix"},
     "pjdfstest": {"purl": "pkg:github/pjd/pjdfstest", "kind": "tool", "version": "strip_prefix"},
     "pynfs": {"purl": "pkg:github/linux-nfs/pynfs", "kind": "tool", "version": "strip_prefix"},
