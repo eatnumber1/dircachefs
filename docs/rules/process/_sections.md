@@ -90,7 +90,6 @@ nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
 
 ## Standing instructions from russ (as of 2026-10-05)
 
-<!-- rules: stop-on-denial -->
 <!-- rules: dont-modify-linux -->
 <!-- rules: never-push -->
 <!-- rules: confirm-destructive -->

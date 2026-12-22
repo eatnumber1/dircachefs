@@ -874,7 +874,6 @@ from the orchestrator on 2026-10-31).
 
 ## Standing instructions from russ (as of 2026-10-05)
 
-- Stop and report on any permission denial; do not work around it.
 - Do not modify `~/Sources/linux`, `~/Sources/libfuse` or
   `~/Sources/fuse-generation-qemu` (the kernel patch's test suite, shared
   with reviewers) unless asked.
@@ -918,12 +917,10 @@ orchestrator) a reminder to apply chesterton's fence." The form above is Main's
 (row F1075).
 
 It holds for authors as well as for the orchestrator (Main's reading, row
-F1075). A permission denial still stops the work
-([stop on denial](/docs/rules/process/stop-on-denial.md)); a report that
-proposes to change the restriction carries the trace, and the proposal starts
-from it. A restriction found to be wrong is changed at its home (its rule
-file, or the mechanism's own configuration where no rule file governs it)
-through review, never by a route around it.
+F1075). A report that proposes to change the restriction carries the trace, and
+the proposal starts from it. A restriction found to be wrong is changed at its
+home (its rule file, or the mechanism's own configuration where no rule file
+governs it) through review, never by a route around it.
 
 Why: on 2026-11-18 Main explained a permission block as Claude Code's
 working-directory boundary and proposed widening permissions. The block was
@@ -1035,12 +1032,11 @@ server started by hand in a lane where no agent lives counts as an orphan, and a
 Bazel test run from the main checkout is never Main's by directory (the guard
 refuses it). An orphan may be killed by anyone (Main's ruling of 2026-11-10 in
 F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
-90 orphaned loops, could be stopped only by russ, and stop-on-denial means
-nobody works around a refusal). A process is an orphan when it is the caller's
-user's, its working directory is in a lane, its session leader is dead or it was
-reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
-OpenCode or agy CLI) is alive as that process, as one
-of its ancestors, in its session, or anywhere with that lane as its directory.
+90 orphaned loops, could be stopped only by russ). A process is an orphan when
+it is the caller's user's, its working directory is in a lane, its session
+leader is dead or it was reparented to init or a subreaper (`systemd`), and no
+agent (a Claude Code, OpenCode or agy CLI) is alive as that process, as one of
+its ancestors, in its session, or anywhere with that lane as its directory.
 The last condition matters: every Bash shell is its own session (measured on
 2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
 session is its own PID and its parent is Claude Code), so a backgrounded
@@ -1409,8 +1405,7 @@ its observability merged.
   that keep a decision his still apply: user-level settings and every trust
   entry, [binary
   blobs](/docs/rules/style/no-binary-blobs.md) and [new host
-  software](/docs/rules/process/no-host-installs.md); a permission denial stops
-  the work ([stop on denial](/docs/rules/process/stop-on-denial.md)). An
+  software](/docs/rules/process/no-host-installs.md). An
   installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
   units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that
   ~/.config is more than just dcfs. It's config for my entire user and
@@ -1501,7 +1496,7 @@ the one-off!"
 
 Any other new host software needs russ's OK first: a system `pip install`, an
 `apt` package, anything under `~/.local`, a global binary. Stop and ask
-russ; do not work around a refusal (`rule-stop-on-denial`).
+russ.
 
 ## Repository-changing tools (russ, 2026-10-24)
 

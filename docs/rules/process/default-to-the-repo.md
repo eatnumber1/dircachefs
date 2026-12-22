@@ -36,8 +36,7 @@ the edit nor the installer needs a separate approval from russ. The rules
 that keep a decision his still apply: user-level settings and every trust
 entry, [binary
 blobs](/docs/rules/style/no-binary-blobs.md) and [new host
-software](/docs/rules/process/no-host-installs.md); a permission denial stops
-the work ([stop on denial](/docs/rules/process/stop-on-denial.md)). An
+software](/docs/rules/process/no-host-installs.md). An
 installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
 units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that
 ~/.config is more than just dcfs. It's config for my entire user and

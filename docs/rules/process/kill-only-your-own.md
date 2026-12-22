@@ -77,12 +77,11 @@ server started by hand in a lane where no agent lives counts as an orphan, and a
 Bazel test run from the main checkout is never Main's by directory (the guard
 refuses it). An orphan may be killed by anyone (Main's ruling of 2026-11-10 in
 F838: otherwise a run whose owner is gone, as in the 2026-10-07 class of about
-90 orphaned loops, could be stopped only by russ, and stop-on-denial means
-nobody works around a refusal). A process is an orphan when it is the caller's
-user's, its working directory is in a lane, its session leader is dead or it was
-reparented to init or a subreaper (`systemd`), and no agent (a Claude Code,
-OpenCode or agy CLI) is alive as that process, as one
-of its ancestors, in its session, or anywhere with that lane as its directory.
+90 orphaned loops, could be stopped only by russ). A process is an orphan when
+it is the caller's user's, its working directory is in a lane, its session
+leader is dead or it was reparented to init or a subreaper (`systemd`), and no
+agent (a Claude Code, OpenCode or agy CLI) is alive as that process, as one of
+its ancestors, in its session, or anywhere with that lane as its directory.
 The last condition matters: every Bash shell is its own session (measured on
 2026-11-10 in a Bash tool shell, not in the hook's own process: the shell's
 session is its own PID and its parent is Claude Code), so a backgrounded

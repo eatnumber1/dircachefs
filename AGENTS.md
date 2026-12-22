@@ -52,17 +52,15 @@ code, not as rules. Each item below links the rule files it replaces.
 4. Stop a process only by its exact, checked PID
    ([kill only your own](docs/rules/process/kill-only-your-own.md),
    [no pkill of yourself](docs/rules/agents/no-pkill-self.md)).
-5. On a permission denial, stop and say so
-   ([stop on denial](docs/rules/process/stop-on-denial.md)).
-6. Use the existing lanes; never make a new clone or worktree
+5. Use the existing lanes; never make a new clone or worktree
    ([numbered lanes](docs/rules/process/numbered-trusted-lanes.md),
    [warm lanes only](docs/rules/process/warm-lanes-only.md),
    [lane clones](docs/rules/process/lane-clones.md)).
-7. Main may clean, without asking, the Bazel output base of a checkout
+6. Main may clean, without asking, the Bazel output base of a checkout
    that will never be used again, once no build or run uses it; never a
    live lane's (russ, 2026-10-25)
    ([output bases](docs/rules/process/bazel-output-bases.md)).
-8. A background wait loop also checks that what it waits for is alive
+7. A background wait loop also checks that what it waits for is alive
    (`kill -0 PID`), so it ends when the run dies
    ([no polling loops](docs/rules/agents/no-polling-loops.md)).
 

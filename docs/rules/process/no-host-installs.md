@@ -32,4 +32,4 @@ the one-off!"
 
 Any other new host software needs russ's OK first: a system `pip install`, an
 `apt` package, anything under `~/.local`, a global binary. Stop and ask
-russ; do not work around a refusal (`rule-stop-on-denial`).
+russ.

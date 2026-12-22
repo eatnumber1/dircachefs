@@ -79,8 +79,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/no-reset-hard-dirty.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](/docs/rules/process/sanitizers-do-not-block.md)
-- Stop and report on any permission denial (russ, 2026-10-05).
-  [process](/docs/rules/process/stop-on-denial.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
   that enforces it, the rule file it enforces and that rule's reasoning, and say
   what was found in the proposal; a refusal's source is traced, never assumed

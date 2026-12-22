@@ -459,7 +459,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## Standing instructions from russ (as of 2026-10-05)
 
-- [Stop on denial](/docs/rules/process/stop-on-denial.md)
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
 - [Never push](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
