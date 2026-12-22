@@ -51,8 +51,8 @@ Contents:
 Pre-release (October 2026). The single-threaded daemon is complete for its
 planned scope: read-only operations from the cache, write-through for every
 mutation, crash and power-loss recovery, caller credentials, and NFS
-export. The full test suite passes against a stock kernel and stock
-libfuse, including pjdfstest with zero dcfs-specific failures against
+export. The full test suite passes against a stock kernel, including
+pjdfstest with zero dcfs-specific failures against
 ext4. It has not yet seen production use.
 
 The repository carries forward the history of a 2023 experiment called
@@ -151,10 +151,11 @@ The repository carries forward the history of a 2023 experiment called
 - **To build:** Bazel through
   [bazelisk](https://github.com/bazelbuild/bazelisk) (the repository pins
   Bazel 9.2.0 in `.bazelversion`). Every library dependency (Abseil,
-  SQLite, stock libfuse 3.18.2) is fetched and built by Bazel; no system
-  libfuse is needed. Nor is a host compiler, linker, or C library header or
-  static library: the compiler is LLVM's release and the glibc and kernel
-  headers are a pinned Debian sysroot (`third_party/llvm/README.md`).
+  SQLite) is fetched and built by Bazel; dcfs makes its own FUSE mount, so
+  no libfuse is needed, at build or run time. Nor is a host compiler,
+  linker, or C library header or static library: the compiler is LLVM's
+  release and the glibc and kernel headers are a pinned Debian sysroot
+  (`third_party/llvm/README.md`).
 - **To test:** KVM (optional, but tests are 2-9x slower under TCG), network
   access once per pin, and the host tools below. QEMU, its qboot firmware,
   the guest's busybox and the mkfs tools (`mke2fs`, `mkfs.xfs`,
@@ -187,7 +188,7 @@ bazel build //dcfs:main           # the daemon
 ```
 
 The daemon is `bazel-bin/dcfs/main`: glibc linked dynamically, everything
-else (libc++, Abseil, SQLite, libfuse) static. It runs on a host with
+else (libc++, Abseil, SQLite) static. It runs on a host with
 **Linux 6.12 or later** and **glibc 2.38 or later** (`kGlibcFloor` in
 `tools/shipped_glibc_test.cc`, which measures the binary's highest required
 `GLIBC_` symbol version and its dynamic dependencies: glibc's `libc.so.6`,
@@ -1526,27 +1527,25 @@ Mondays, so new advisories reach unchanged pins) scans with the pinned
 **ship** gates the job; everything else is scanned for information.
 
 **Gated: the shipped dependencies**, the external repositories of the Bazel
-dependency graph of `//dcfs:main`
-(`//dcfs:linked_deps`; `bazel test //tools/sbom:sbom_test` fails when a
-linked repository has no entry in `tools/sbom/pins.json` or a test-only one
-is linked): abseil-cpp, gloop (a dependency of abseil-cpp), SQLite, libfuse,
-liburing and numactl (libfuse's), each pinned with the upstream git commit of
-its release tag (`sbom.py verify-commits`, run by the job, checks the tag
-still points at that commit). The binaries also contain the pinned
-toolchain's static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's
-builtins from llvm-project 22.1.8), listed under `toolchain_runtime` in
-`pins.json`, and the glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that
-every dynamic link takes from the toolchain's Debian sysroot (`libc6-dev`,
-under `shipped_debs`, scoped to those files by `tools/sysroot_objects.txt`;
-the rest of glibc is the installing host's, linked dynamically, F1627). OSV
-matches that package by name, so the job also scans `shipped-debs.cdx.json`,
-and that scan gates too. The sysroot's glibc is Debian 13's (trixie,
-2.41-12+deb13u6); OSV holds records against it, none fixed in trixie, and
-`osv-scanner.toml` ignores each by id with one reason (it is about glibc code
-outside the startfiles; the config cannot scope an ignore to a file) and an
-expiry date, so a new record fails the job. The job
-fails on any finding in the git-commit scan that `osv-scanner.toml` does not
-ignore; an ignore needs a reason and an expiry date, and an expired or
+dependency graph of `//dcfs:main` (`//dcfs:linked_deps`;
+`bazel test //tools/sbom:sbom_test` fails when a linked repository has no entry
+in `tools/sbom/pins.json` or a test-only one is linked): abseil-cpp, gloop (a
+dependency of abseil-cpp) and SQLite, each pinned with the upstream git commit
+of its release tag (`sbom.py verify-commits`, run by the job, checks the tag
+still points at that commit). The binaries also contain the pinned toolchain's
+static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's builtins from
+llvm-project 22.1.8), listed under `toolchain_runtime` in `pins.json`, and the
+glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that every dynamic link takes
+from the toolchain's Debian sysroot (`libc6-dev`, under `shipped_debs`, scoped
+to those files by `tools/sysroot_objects.txt`; the rest of glibc is the
+installing host's, linked dynamically, F1627). OSV matches that package by name,
+so the job also scans `shipped-debs.cdx.json`, and that scan gates too. The
+sysroot's glibc is Debian 13's (trixie, 2.41-12+deb13u6); OSV holds records
+against it, none fixed in trixie, and `osv-scanner.toml` ignores each by id with
+one reason (it is about glibc code outside the startfiles; the config cannot
+scope an ignore to a file) and an expiry date, so a new record fails the job.
+The job fails on any finding in the git-commit scan that `osv-scanner.toml` does
+not ignore; an ignore needs a reason and an expiry date, and an expired or
 unexplained ignore fails the job. A self-check step scans a deliberately old
 libfuse (3.2.0, CVE-2018-10906; `tools/sbom/testdata/`) with the very same
 invocation and fails the job if the scanner reports nothing.
@@ -1569,17 +1568,15 @@ that introduced and fixed the bug), matched against a commit. osv-scanner
 takes a commit only from a git root, so the job writes one detached git root
 (`.git/HEAD` naming the commit, nothing else) per shipped project and scans
 those with `scan source --include-git-root`. Proof that this path works:
-libfuse 3.2.0 (commit `cfdca8c6...`) is reported as CVE-2018-10906, and
-libfuse 3.18.2, the pinned one, is not. What OSV holds per project:
+libfuse 3.2.0 (commit `cfdca8c6...`) is reported as CVE-2018-10906 (libfuse
+is no longer a dependency of dcfs: it is the scanner's self-check input).
+What OSV holds per project:
 
 | Shipped project | Matched by | OSV advisories for it today |
 |---|---|---|
-| libfuse 3.18.2 | git commit | yes (e.g. CVE-2018-10906, fixed long before 3.18.2) |
 | SQLite 3.53.4 | git commit of the `sqlite/sqlite` GitHub mirror | yes, many (19 for 3.30.0); OSV's ranges name the `github.com/sqlite/sqlite` mirror of the fossil repository |
 | abseil-cpp 20260817.0 | git commit | one (CVE-2025-0838). It is matched for commits on the main branch's history only: the release tags of older LTS branches (`20240116.0`, `20240722.0`) were *not* reported although CVE-2025-0838 affects them, so a vulnerable LTS pin would be missed; the pinned release is a newer one |
 | gloop 20260708.rc1 | git commit | none (the repository is new; the scan matches when an advisory appears) |
-| liburing 2.14 | git commit | none for `axboe/liburing` |
-| numactl 2.0.19 | git commit | none for `numactl/numactl` |
 | glibc 2.41-12+deb13u6 (the startfiles only, from the sysroot) | Debian package `glibc`, release trixie | the Debian tracker's advisories, fixed ones by the `+deb13uN` revision (all ignored by id with expiries, since none is about the startfiles) |
 
 Not covered, by construction: a vulnerability OSV does not hold with a `GIT`
@@ -2325,7 +2322,7 @@ its own license, and two test files of ours are not PolyForm alone:
 `test/qemu/cost_bpf.c` is `MIT OR GPL-2.0` because the kernel needs it, and
 `test/qemu/cost_bpf.h`, which it shares with its loader, is
 `MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0` (docs/licenses.md). dcfs links
-third-party libraries (Abseil, SQLite, libfuse, liburing, libnuma, the C++
-runtime; glibc is the host's, linked dynamically), some of them LGPL-2.1; what
+third-party libraries (Abseil, SQLite, the C++ runtime; glibc is the host's,
+linked dynamically), none of them LGPL but glibc; what
 each one is, under which licence, and what shipping a binary would oblige is
 in [`docs/licenses.md`](docs/licenses.md).

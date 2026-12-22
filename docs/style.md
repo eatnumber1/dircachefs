@@ -412,11 +412,7 @@ use it as design guidance rather than firm rules."
   `syscalls_process.cc`, `sqlite.cc`, `sqlite_files_at.cc` and
   `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
   testutil's C entry points in-process, whose argv is `char *const[]` by C's
-  ABI; and in
-  `dcfs/testonly/fuse_wire_libfuse.cc` only the parameters of a libfuse
-  callback (a function whose first parameter is a `fuse_req_t`), not its
-  body or its return type: dcfs's own callbacks went when it answered
-  INIT itself. The headers (`syscalls*.h`, `sqlite.h`,
+  ABI. The headers (`syscalls*.h`, `sqlite.h`,
   `fuse_request.h`), `backing_syscalls.{h,cc}` and the tests get no
   exemption (russ, 2026-10-23: "backing_syscalls.cc is *not* an exit, it
   calls syscalls:: functions"). Sites not yet converted are listed in

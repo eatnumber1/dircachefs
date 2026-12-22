@@ -2,9 +2,8 @@
 // What each tested kernel offers in FUSE_INIT, as
 // test/qemu/guest/kernel_facts_fuse_init_test.cc pins it on every kernel
 // the guests run, and as dcfs/testonly/fuse_wire_cases.cc's INIT cases
-// take it: the offers dcfs's INIT reply is compared with libfuse's for.
-// Includes the protocol header of //third_party/linux_uapi, so not for a
-// translation unit that includes libfuse's fuse_kernel.h.
+// take it: the offers dcfs's INIT reply is recorded for (the goldens).
+// Includes the protocol header of //third_party/linux_uapi.
 #ifndef DCFS_TESTONLY_FUSE_INIT_OFFERS_H_
 #define DCFS_TESTONLY_FUSE_INIT_OFFERS_H_
 

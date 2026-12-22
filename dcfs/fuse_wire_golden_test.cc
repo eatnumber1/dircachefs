@@ -3,10 +3,10 @@
 // records libfuse 3.18.2's encoding (but the INIT reply's protocol minor:
 // dcfs/testonly/fuse_wire_cases.h, kLibfuseMinor). The file was proved to
 // be libfuse's by a test that ran both encoders on every case, while
-// libfuse was linked (commit eba2f2681, fuse_wire_differential_test).
-// Likewise //dcfs:fuse_wire decodes every request of
-// dcfs/fuse_wire_request_golden.txt as libfuse 3.18.2 decoded it: one or
-// more per opcode dcfs serves.
+// libfuse was linked (commit eba2f2681,
+// //dcfs/testonly:fuse_wire_differential_test). Likewise //dcfs:fuse_wire
+// decodes every request of dcfs/fuse_wire_request_golden.txt as libfuse 3.18.2
+// decoded it: one or more per opcode dcfs serves.
 #include "dcfs/fuse_wire_golden.h"
 
 #include <cstddef>
@@ -36,8 +36,8 @@ TEST(FuseWireGoldenTest, FuseWireEncodesAsTheGoldensRecord) {
   ASSERT_THAT(goldens, absl_testing::IsOk());
   GoldenSet fuse_wire = FuseWireEncodings();
   ASSERT_EQ(fuse_wire.size(), goldens->size())
-      << "the cases and the goldens differ: run "
-         "//dcfs/testonly:fuse_wire_golden_gen";
+      << "the cases and the goldens differ: add a golden line for each new "
+         "case (the tool that wrote them left with libfuse)";
   for (size_t i = 0; i < fuse_wire.size(); ++i) {
     SCOPED_TRACE(fuse_wire[i].first);
     EXPECT_EQ(fuse_wire[i].first, (*goldens)[i].first);
@@ -103,7 +103,7 @@ TEST(FuseWireGoldenTest, SessionLoopLivesAsTheLifecycleGoldensRecord) {
   std::vector<std::vector<LifecycleMessage>> sequences =
       EverySequence(kLifecycleLongest);
   ASSERT_EQ(lines.size(), sequences.size())
-      << "run //dcfs/testonly:fuse_wire_golden_gen -- lifecycle";
+      << "the sequences and the goldens differ (kLifecycleLongest)";
   for (size_t i = 0; i < sequences.size(); ++i) {
     absl::StatusOr<LifecycleOutcome> outcome =
         SessionLoopLifecycle(sequences[i]);

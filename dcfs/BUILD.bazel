@@ -152,7 +152,7 @@ cc_library(
 # promise). //tools:lifetime_table_deps_test holds it to
 # lifetime_table_deps.txt. Only Abseil and what Abseil itself depends on
 # are left out, by the canonical name the query prints (@@abseil-cpp+):
-# any other repository (@sqlite, @libfuse) shows as its own labels. If
+# any other repository (@sqlite, @liburing) shows as its own labels. If
 # that name changes, Abseil's labels show and the test fails: it never
 # passes quietly.
 genquery(

@@ -5452,8 +5452,9 @@ lists the user-visible ones.
 None of this is built.
 
 - **C++ coroutines over io_uring.** FUSE-over-io_uring for requests
-  (libfuse's `fuse_uring.c` is already compiled in through the BCR module,
-  and the 6.18 test kernel has `CONFIG_FUSE_IO_URING`), io_uring for backing
+  (libfuse 3.18.2's `fuse_uring.c` served it before dcfs made its own
+  mount; dcfs now reads the device itself, and the 6.18 test kernel has
+  `CONFIG_FUSE_IO_URING`), io_uring for backing
   I/O (`statx`, `openat2`, `read`/`write`, `fsync`, `fallocate`, get and set
   xattrs, `linkat`, `unlinkat`, `renameat`, `mkdirat`, `symlinkat`), possibly an
   io_uring `sqlite3_vfs` for SQLite's own I/O, and one ring plus one SQLite

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The golden cases of the FUSE wire format, one input per message kind dcfs
-// sends, encoded by //dcfs:fuse_wire here and by libfuse in
-// fuse_wire_libfuse.h: compared with each other by
-// fuse_wire_differential_test and with dcfs/fuse_wire_golden.txt, libfuse's
-// record, by fuse_wire_golden_test. The cases are the design note's
-// (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4.1), and the
-// INIT replies are for each tested kernel's offer (fuse_init_offers.h).
+// sends, encoded by //dcfs:fuse_wire here and compared by
+// fuse_wire_golden_test with dcfs/fuse_wire_golden.txt, the record of
+// libfuse 3.18.2's encoding (the tool that made it is gone). The cases are the
+// design note's (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4.1),
+// and the INIT replies are for each tested kernel's offer (fuse_init_offers.h).
 #ifndef DCFS_TESTONLY_FUSE_WIRE_CASES_H_
 #define DCFS_TESTONLY_FUSE_WIRE_CASES_H_
 
@@ -150,8 +149,8 @@ using GoldenSet = std::vector<std::pair<std::string, std::string>>;
 // INVAL_INODE case as the whole notification.
 GoldenSet FuseWireEncodings();
 
-// A decoded request as the decode differential compares it with what
-// libfuse hands dcfs's ops (fuse_wire_libfuse.h): the op, the node, the
+// A decoded request as the golden test compares it with what libfuse
+// handed dcfs's ops (dcfs/fuse_wire_request_golden.txt): the op, the node, the
 // caller (with the umask libfuse sets in fuse_req_ctx only for MKNOD,
 // MKDIR, CREATE and TMPFILE), then the op's own fields as libfuse passes
 // them on (SETATTR's valid bits AttrChanges names and whether it has another

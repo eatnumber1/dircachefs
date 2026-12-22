@@ -4,10 +4,9 @@
 // no libfuse, no state (docs/plan/notes/own-fuse-protocol-2026-12-19.md,
 // section 2). Structs are copied by std::memcpy, never cast from a buffer,
 // so alignment never matters. The uapi names stay in fuse_wire.cc, so this
-// header can be included beside libfuse's fuse_kernel.h, which defines them
-// too. Decoding refuses, never guesses: a message whose lengths disagree
-// with its structs is a ProducedErrnoToStatus EIO, which no correct kernel
-// causes.
+// header can be included beside another that defines them too. Decoding
+// refuses, never guesses: a message whose lengths disagree with its structs is
+// a ProducedErrnoToStatus EIO, which no correct kernel causes.
 #ifndef DCFS_FUSE_WIRE_H_
 #define DCFS_FUSE_WIRE_H_
 

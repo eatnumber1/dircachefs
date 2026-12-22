@@ -69,11 +69,10 @@ Each exclusion names the row that lifts it.
 
 ## libfuse and numactl
 
-libfuse is built with `-fsanitize=memory` like the rest. It once crashed before
-`main`: its dependency numactl set `numa_init` as DT_INIT through
-`-Wl,-init`, which runs before the MSan runtime starts; the carried numactl
-patch (`third_party/numactl/`) drops that, as `numa_init` is already a
-constructor.
+None is built any more (F440): dcfs makes its own FUSE mount. libfuse was
+built with `-fsanitize=memory` like the rest, and once crashed before `main`:
+its dependency numactl set `numa_init` as DT_INIT through `-Wl,-init`, which
+runs before the MSan runtime starts; a carried numactl patch dropped that.
 
 ## What it does not do
 

@@ -24,15 +24,18 @@ the wording quoted.
 
 ## Headline
 
-- **8 components are linked into the dcfs binaries.** By licence: Apache-2.0
-  (abseil-cpp, gloop: 2), Apache-2.0 WITH LLVM-exception (the LLVM runtime
-  libraries: 1), LGPL-2.1 (libfuse `lib/`, libnuma, glibc: 3), MIT (liburing,
-  elected from a dual licence: 1), public domain (SQLite: 1).
-- **26 more Bazel modules** are in the resolved graph (32 in all): 16
-  Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 GPL-3.0-or-later (gawk, a build
-  tool), and 5 **unverified** because they are resolved but never fetched
-  (boringssl, jq.bzl, libpfm, stardoc, tcmalloc). 19 are build-only, 2 are
-  test or benchmark only, 5 are not fetched.
+- **5 components are linked into the shipped dcfs binary** (`//dcfs:main`;
+  libfuse, liburing and numactl left in F440: dcfs makes its own FUSE
+  mount). By licence: Apache-2.0 (abseil-cpp, gloop: 2), Apache-2.0 WITH
+  LLVM-exception (the LLVM runtime libraries: 1), LGPL-2.1 (glibc: 1),
+  public domain (SQLite: 1).
+- **27 more Bazel modules** are in the resolved graph (30 in all): 16
+  Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 MIT (liburing, which only the
+  testonly xfstests programs link; elected from a dual licence), 1
+  GPL-3.0-or-later (gawk, a build tool), and 5 **unverified** because they
+  are resolved but never fetched (boringssl, jq.bzl, libpfm, stardoc,
+  tcmalloc). 19 are build-only, 3 are test or benchmark only, 5 are not
+  fetched.
 - **19 other pinned downloads and tools:** 7 build tools (LLVM release,
   the toolchain's runtime `.deb`s, Python, bazel_lib's tool binaries, uv,
   pandoc, Google's style guides) and 12 test or developer tools and images
@@ -49,9 +52,9 @@ the wording quoted.
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
   headers, compile time); `//tools:gpl_link_test` fails the build if an AGPL
   label, or a GPL or LGPL one that `tools/licenses_violations.txt` does not
-  list, reaches a shipped binary's link inputs. Three LGPL-2.1 libraries are
-  linked (libfuse, libnuma, and glibc, static in the binaries that ledger
-  lists), which is what a shipped binary has to deal with.
+  list, reaches a shipped binary's link inputs. One LGPL-2.1 library is
+  linked into a shipped binary, glibc (dynamically from the host, and its
+  startfiles statically), which is what a shipped binary has to deal with.
 - **Three open questions** are at the end; the three the no-linking ruling
   settled are noted there too.
 
@@ -62,56 +65,49 @@ as objects into the executable. `bazel aquery` of the two `CppLink` actions
 shows, for `//dcfs:main`, the one shipped binary (F1627), and for the
 `testonly` `//dcfs:main_static` that the QEMU initramfs uses:
 
-- Object files, not shared libraries: about 150 abseil `.pic.o`, the 17 or 18
-  `libfuse+/_objs/libfuse/*.pic.o` (`lib/` and `lib/modules/iconv`, `subdir`;
-  nothing from `util/`), five `liburing+` objects (`queue register setup
-  syscall version`), six `numactl+` objects (`affinity distance libnuma
-  rtnetlink syscall sysfs`) and `sqlite3+/_objs/sqlite3/sqlite3.pic.o`.
-  `gloop+` appears only as an include directory.
-- The C++ runtime statically: `-l:libc++.a -l:libc++abi.a -l:libunwind.a`
-  (the toolchain's builtin libc++) and `-rtlib=compiler-rt` (the builtins
-  archive).
-- glibc: `main` is linked dynamically against the sysroot's glibc (`-lm
-  -lpthread -ldl`, no `-static`), so at run time it uses the host's glibc
-  (`libc.so.6`, `libm.so.6`, the loader), which is not in the file. A link
-  still takes three files of the sysroot's `libc6-dev` statically: the
-  startfiles `Scrt1.o`, `crti.o` and `crtn.o` (measured 2026-12-19 with
-  `-Wl,--trace` on `//dcfs:main`: no member of `libc_nonshared.a`, `libc.a`,
-  `libm.a` or any other sysroot archive is taken, and `crtbegin`/`crtend` are
-  LLVM's `clang_rt.crtbegin.o` and `clang_rt.crtend.o`, not the sysroot's);
-  `//tools:sysroot_objects_test` shows, for every shipped binary, that no
-  sysroot object defining a global or weak symbol beyond those of
-  `tools/sysroot_objects.txt` is linked (`_start`, `_init`, `_fini`, `data_start`,
-  `__data_start`, `_IO_stdin_used`); it compares symbol names, so an
-  object with no global symbol (`crtn.o`) rests on the trace, which repeats
-  with `bazel build //dcfs:main --linkopt=-Wl,--trace` (the link prints each
-  input file). Their licence is that of `libc6-dev`'s
-  `Files: *` stanza in its `copyright` file, LGPL-2.1+; that file lists no
-  `csu/` file under an exception, so none is claimed here (whether the
-  upstream source headers carry one is **unverified**). They are allowed as
-  they are by russ's 2026-12-19 ruling (`gpl-no-linking.md`, same directory).
-  `main_static` adds `-static` (the target has
-  `features = ["fully_static_link"]`) and takes glibc 2.41's `libc.a` and crt
-  files from the Debian sysroot, so its file contains glibc. It is `testonly`
-  and not shipped (F1627); the README's install line installs `main`.
+- Object files, not shared libraries: about 150 abseil `.pic.o` and
+`sqlite3+/_objs/sqlite3/sqlite3.pic.o` (the `libfuse+`, `liburing+` and
+`numactl+` objects the link once took are gone:
+`bazel query 'deps(//dcfs:main)'` names no libfuse, liburing or numactl label).
+`gloop+` appears only as an include directory. - The C++ runtime statically:
+`-l:libc++.a -l:libc++abi.a -l:libunwind.a` (the toolchain's builtin libc++) and
+`-rtlib=compiler-rt` (the builtins archive). - glibc: `main` is linked
+dynamically against the sysroot's glibc (`-lm -lpthread -ldl`, no `-static`), so
+at run time it uses the host's glibc (`libc.so.6`, `libm.so.6`, the loader),
+which is not in the file. A link still takes three files of the sysroot's
+`libc6-dev` statically: the startfiles `Scrt1.o`, `crti.o` and `crtn.o`
+(measured 2026-12-19 with `-Wl,--trace` on `//dcfs:main`: no member of
+`libc_nonshared.a`, `libc.a`, `libm.a` or any other sysroot archive is taken,
+and `crtbegin`/`crtend` are LLVM's `clang_rt.crtbegin.o` and
+`clang_rt.crtend.o`, not the sysroot's); `//tools:sysroot_objects_test` shows,
+for every shipped binary, that no sysroot object defining a global or weak
+symbol beyond those of `tools/sysroot_objects.txt` is linked (`_start`, `_init`,
+`_fini`, `data_start`, `__data_start`, `_IO_stdin_used`); it compares symbol
+names, so an object with no global symbol (`crtn.o`) rests on the trace, which
+repeats with `bazel build //dcfs:main --linkopt=-Wl,--trace` (the link prints
+each input file). Their licence is that of `libc6-dev`'s `Files: *` stanza in
+its `copyright` file, LGPL-2.1+; that file lists no `csu/` file under an
+exception, so none is claimed here (whether the upstream source headers carry
+one is **unverified**). They are allowed as they are by russ's 2026-12-19 ruling
+(`gpl-no-linking.md`, same directory). `main_static` adds `-static` (the target
+has `features = ["fully_static_link"]`) and takes glibc 2.41's `libc.a` and crt
+files from the Debian sysroot, so its file contains glibc. It is `testonly` and
+not shipped (F1627); the README's install line installs `main`.
 
-So `main_static`, which is not distributed, contains LGPL-2.1 code (libfuse,
-libnuma, glibc) in a static link; a distributed `main` contains LGPL-2.1 code
-(libfuse, libnuma) in a static link, takes glibc's startfiles from the
-sysroot, and uses the host's glibc dynamically.
+So `main_static`, which is not distributed, contains LGPL-2.1 code (glibc) in
+a static link; a distributed `main` contains no LGPL-2.1 library in a static
+link, takes glibc's startfiles from the sysroot, and uses the host's glibc
+dynamically.
 
 ## Inventory
 
-### 1. Linked into the dcfs binaries
+### 1. Linked into the shipped dcfs binary
 
 | Component | Version | Licence as read | Where stated | Use |
 |---|---|---|---|---|
 | abseil-cpp | 20260817.0 | Apache-2.0 | `external/abseil-cpp+/LICENSE` (Apache License 2.0); no NOTICE file | static objects |
 | gloop (abseil's) | 20260708.rc1 | Apache-2.0 | `external/gloop+/LICENSE`; no NOTICE file | headers only; in `//dcfs:linked_deps` |
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
-| libfuse | 3.18.2 | `lib/`, `include/`: LGPL-2.1 (`LGPL2.txt` is "Version 2.1"; headers say "GNU LGPLv2" with no "or later", so read as `LGPL-2.1-only`); `test/test_signals.c`: LGPL-2.0-only (its header says "GNU LGPLv2" with no "or later"); everything else GPL-2.0-only; `include/fuse_kernel.h`: `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause` | `external/libfuse+/LICENSE`: "All files in the include/ directory. All files in the lib/ directory ... may be used under the terms of the GNU Lesser General Public License, version 2.1 ... All other files may be used only under the terms of the GNU General Public License, version 2"; `lib/util.c` has no header of its own and falls under that rule | `lib/` only; `util/` (fusermount3, mount.fuse3: GPL) is not linked |
-| liburing | 2.14 | MIT or LGPL-2.1 (dual); the linked sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT` | `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT, see COPYING and LICENSE, except for a header coming from the kernel which is dual licensed GPL with a Linux-syscall-note exception and MIT"; `LICENSE` is the MIT text, "Copyright 2020 Jens Axboe" | five objects; dcfs elects MIT |
-| numactl (libnuma) | 2.0.19.bcr.1 | libnuma LGPL-2.1-only; the tools and demos GPL-2.0 | `external/numactl+/README.md`: "`numactl` and the demo programs are under the GNU General Public License, v.2. `libnuma` is under the GNU Lesser General Public License, v2.1"; `libnuma.c`: "... GNU Lesser General Public License as published by the Free Software Foundation; version 2.1." | six `libnuma` objects; no tool is linked |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc), plus the startfiles `Scrt1.o`, `crti.o` and `crtn.o` linked statically into it (`tools/sysroot_objects.txt`); `libc.a` only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |
 | LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; compiler-rt and libunwind also carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice) | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". **The release tarball carries no LICENSE.TXT** (searched the extracted tree); the text is only upstream | static archives in both binaries |
 | Linux UAPI headers (`linux-libc-dev` 6.12.107-1 of the sysroot) | 6.12.107 | `GPL-2.0 WITH Linux-syscall-note` | `sysroot/usr/include/linux/fs.h` line 1; its `copyright`: "Files: * ... License: GPL-2" | compile-time headers only; the syscall note exists for programs that include them |
@@ -121,8 +117,8 @@ Build configuration only, no code in the binaries: `bazel_tools`, `platforms`,
 
 ### 2. Bazel modules that are not linked
 
-The resolved graph (`bazel mod graph`) is 32 modules: the six linked above
-and these 26. "Fetched" means the directory is in the output base and its
+The resolved graph (`bazel mod graph`) is 30 modules: the three linked above
+and these 27. "Fetched" means the directory is in the output base and its
 licence file was read there.
 
 | Module | Version | Licence as read | Use |
@@ -134,6 +130,7 @@ licence file was read there.
 | gawk | 5.3.2.bcr.3 | GPL-3.0-or-later (`COPYING` is GPL v3) | build tool: `rules_distroless` builds and runs it from source; nothing of it is in an output |
 | google_benchmark | 1.9.5 | Apache-2.0 | bench binaries only |
 | googletest | 1.18.0.bcr.1 | BSD-3-Clause (`LICENSE`, "Neither the name of Google Inc.") | test binaries only |
+| liburing | 2.14 | MIT or LGPL-2.1 (dual); the sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT`; `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT"; `LICENSE` is the MIT text; dcfs elects MIT | linked into the testonly xfstests programs of the guest only (`third_party/xfstests/README.md`); no dcfs binary links it |
 | mboworks_bzl | 0.5.1 | Apache-2.0 | build rules (via toolchains_llvm) |
 | platforms | 1.1.0 | Apache-2.0 | build configuration |
 | protobuf | 36.2 | BSD-3-Clause (`LICENSE`) | direct dependency (`MODULE.bazel`) for `dcfs/testonly:status_wire`, linked into test binaries only; also a dependency of gloop and rules_python |
@@ -181,7 +178,7 @@ licence file was read there.
 | xfsprogs (`libhandle/handle.c` and `jdm.c`, with the headers `include/{handle,jdm,parent,linux,xfs,xfs_fs_compat,platform_defs}.h` and `libxfs/xfs_fs.h`, `libxfs/xfs_types.h`) | 6.13.0 (the Debian `.orig` tarball of `xfsprogs_6.13.0-2`, the guest's own xfsprogs) | LGPL-2.1 (`LICENSES/LGPL-2.1`; "SPDX-License-Identifier: LGPL-2.1" in `handle.c`, `jdm.c` and every header named here, read on 2026-12-19) except `libxfs/xfs_types.h`, SPDX `GPL-2.0` (type definitions and macros only); tools/licenses.json declares the two header targets by that most restrictive id, `GPL-2.0-only`, since the link walk reads one id per target | `external/+http_archive+xfsprogs/` | libhandle alone, linked statically into the testonly `src/t_immutable` of xfstests; the program runs in a guest and is never distributed |
 | TLA+ tools (`tla2tools.jar`) | 1.7.4 | MIT (`License.txt`: "Copyright (c) 2019 Microsoft Research ... The MIT License (MIT)"); `META-INF/LICENSE.txt` is EPL-2.0 (for bundled parts); the jar also bundles `javax.mail`/`com.sun.mail` and `javax.activation` classes whose licences are **unverified** | inside the jar | model checker only |
 | TLA+ CommunityModules (`CommunityModules-deps.jar`) | 202610040242 | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"); the `-deps` jar bundles Apache Commons, JGraphT, JUNGrapht, Gson and SLF4J classes whose licences are **unverified** (no per-library licence file in the jar) | inside the jar | trace validation only |
-| The kernel's FUSE protocol header (`linux_uapi_fuse_h`: `include/uapi/linux/fuse.h` of Linux v7.3, protocol 7.46) | v7.3 | `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause`; dcfs elects BSD-2-Clause, as for libfuse's copy of it (`fuse_kernel.h`, section 1) | line 1 of the file: `SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`; `third_party/linux_uapi/README.md` | compile-time header of `//dcfs:fuse_wire` (structs and constants, no functions); declared `BSD-2-Clause` in `tools/licenses.json`. Nothing shipped includes it yet: it reaches `//dcfs:main` when dcfs answers FUSE requests itself (row F440) |
+| The kernel's FUSE protocol header (`linux_uapi_fuse_h`: `include/uapi/linux/fuse.h` of Linux v7.3, protocol 7.46) | v7.3 | `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause`; dcfs elects BSD-2-Clause | line 1 of the file: `SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`; `third_party/linux_uapi/README.md` | compile-time header of `//dcfs:fuse_wire` (structs and constants, no functions); declared `BSD-2-Clause` in `tools/licenses.json`. It reaches `//dcfs:main` as a compile-time header since dcfs answers FUSE requests itself (F440) |
 | Debian cloud image (nocloud, Debian 13 trixie) | 20261001-2618 | per package inside the image (`/usr/share/doc/*/copyright`): **unverified**, the image is not in this output base | | boots in one systemd test guest; never distributed |
 
 ### 4. Test guests: Debian packages
@@ -504,7 +501,7 @@ one its binary packages ship, so no binary of the 117 is read apart.
 - **CI caches** (`actions/cache`): the Bazel repository cache (the downloaded
   archives: the LLVM tarball, LTP, xfstests and pjdfstest
   source, the Debian `.deb`s), the disk cache (compiled objects, including
-  those of libfuse, abseil and the glibc pieces) and the extracted LLVM
+  those of abseil and the glibc pieces) and the extracted LLVM
   toolchain.
   Settled (russ, 2026-10-17: "No, it's fine since we're not shipping it"):
   these caches are not redistribution, because nothing from them ships.
@@ -521,14 +518,12 @@ binary, F1627). This is a reading of the licence texts, not legal advice.
 | abseil-cpp, gloop (Apache-2.0) | Give recipients a copy of the licence; keep copyright and attribution notices; carry any NOTICE file (there is none in either archive); state changes (we change none of their sources). |
 | LLVM runtimes (Apache-2.0 WITH LLVM-exception) | The exception lets the embedded portions be redistributed in object form without Apache sections 4(a), 4(b) and 4(d) (the licence copy, the change notice, the NOTICE carry); nothing is owed for a binary. Redistributing the source would need the licence text, which is not in the tarball and has to come from the upstream tag. |
 | SQLite (public domain) | None. |
-| liburing (MIT elected) | Keep the copyright and permission notice "in all copies or substantial portions of the Software": ship the MIT text with the binary. Electing MIT leaves LGPL-2.1 out of liburing. |
-| libfuse `lib/`, libnuma (LGPL-2.1) | Linked statically in `main`. LGPL-2.1 section 6 lets a combined work be distributed under terms of our choice provided recipients can modify the library and relink: ship the complete corresponding source of the work or the object files, with the licence text and a notice that the library is used. dcfs's own source is under PolyForm Noncommercial 1.0.0 and the build is a pinned Bazel build, so a recipient can rebuild with a modified libfuse through `--override_module=libfuse=<dir>`; that recipe has not been exercised. |
 | glibc (LGPL-2.1+) | `main` links the installing host's glibc dynamically (F1627), and the host's package carries the obligations for it; dcfs needs glibc 2.38 or later on the host (`kGlibcFloor` in `tools/shipped_glibc_test.cc`). The startfiles `Scrt1.o`, `crti.o` and `crtn.o` are glibc code inside the file, LGPL-2.1+ (no link exception is verified for them): a distributor owes the LGPL-2.1 section 6 terms for those objects (the licence text and a notice, and the means to relink: the object files or the complete source of the work). The static glibc of the `testonly` builds is never distributed. |
 | Linux UAPI headers | None for the binary: the Linux-syscall-note exempts programs that use the headers. |
 | Everything in sections 2-5 | Not in the binary. Source or notice duties arise only if the tool, image or archive itself is redistributed (the cache question). |
 
 **Shipping a binary** (russ, 2026-10-17): a release binary is ideally a goal,
-and may require the system's glibc and libfuse to be installed (a dynamically
+and may require the system's glibc to be installed (a dynamically
 linked `main`); the static target stays for people who build by hand. The
 build change is step 7.9, parked late. The relink recipe stays unmeasured
 until then.
@@ -568,7 +563,6 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 | `xfstests/0001-dcfs-guest.patch` | `check` (`GPL-2.0`) and `common/rc` (`GPL-2.0+`) | GPL-2.0-only for the combination | `tools/third_party_files.txt`: `GPL-2.0-only`, test-only |
 | `pjdfstest/0001-linux-portability.patch` | `tests/conf`, `tests/misc.sh` | BSD-2-Clause (`COPYING`) | `tools/third_party_files.txt`: `BSD-2-Clause`, test-only |
 | `liburing/0001-absolute-cc-for-configure.patch` | the BCR overlay `BUILD.bazel` of liburing (its line 1 is `SPDX-License-Identifier: Apache-2.0`) | Apache-2.0 | `tools/third_party_files.txt`: `Apache-2.0`, role build; the added lines are ours (PolyForm-Noncommercial-1.0.0), the context lines the overlay's |
-| `numactl/0001-no-version-script.patch` | the BCR overlay `BUILD.bazel` of numactl (no header; the BCR's licence for overlays is **unverified**) | **unverified** | not listed (two lines of build file); question 2 |
 
 The patch files themselves carry no SPDX line (a patch is a diff that
 `patch` applies, and the gate does not read `.patch`); their marking is the
@@ -600,9 +594,9 @@ Pending russ's decision.
 2. **Unverified licences** (listed above): five unfetched Bazel modules, the
    toolchain's runtime `.deb`s, the Debian cloud
    image, the bundled libraries of the TLA+ jars and of the standalone Python,
-   zstd, bsdtar and uv binaries, pandoc's Haskell libraries, the BCR
-   overlay licence of numactl. All are build or test inputs. Reading them
-   needs archives the build does not fetch; a later pass can close them.
+   zstd, bsdtar and uv binaries, pandoc's Haskell libraries. All are build or
+   test inputs. Reading them needs archives the build does not fetch; a later
+   pass can close them.
 3. **The gate misses the `BUILD.<name>` overlays** and `.patch` files; making
    it read both is a small change to `tools/repo_shape.py`, not made yet.
 

@@ -2236,26 +2236,25 @@ guest doesn't have configured; `guest/init` sets
 fail every ASan build.
 
 `--config=ubsan` is `-fsanitize=undefined -fsanitize=vptr` with
-`-fno-sanitize-recover=all` (any report kills the process, so the test
-fails) and the C++ runtime linked (`-fsanitize-link-c++-runtime`). Named
-explicitly because clang 22's `undefined` omits `vptr`, so `//dcfs:ubsan_runtime_test`
+`-fno-sanitize-recover=all` (any report kills the process, so the test fails)
+and the C++ runtime linked (`-fsanitize-link-c++-runtime`). Named explicitly
+because clang 22's `undefined` omits `vptr`, so `//dcfs:ubsan_runtime_test`
 would not catch the misuse. Deliberately left out: `implicit-conversion`
 (measured 2026-10-07: the first report of every unit test is SQLite's
-`sqlite3.c:190778`, a defined `int` to `unsigned` sign change, and it ends
-the run) and `unsigned-integer-overflow` (defined wraparound that Abseil's
-hashing and SQLite rely on; `-Weverything` finds our own conversions at
-compile time),
-`float-divide-by-zero` (defined by IEEE 754), `local-bounds` (traps without
-a message; `array-bounds` in `undefined` reports), `nullability` (we have no
-annotations). `guest/init` sets `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1`
-(only if unset); the guest has no llvm-symbolizer, so a stack is addresses
-and module offsets, while the report's first line names the source file,
-line and column from the compiler's own data. The whole suite passes
-under it with no report in our code, Abseil, SQLite, libfuse, liburing or
-numactl, so there is no suppressions file (`UBSAN_OPTIONS=suppressions=` is
-the way to add one, with a reason per line). UBSan guests need no more
-memory than ASan's `asan_mem=`; `memory_test_xfs` reclaims
-(`reclaim_scans` > 0) in the plain build too, at its 448 MiB.
+`sqlite3.c:190778`, a defined `int` to `unsigned` sign change, and it ends the
+run) and `unsigned-integer-overflow` (defined wraparound that Abseil's hashing
+and SQLite rely on; `-Weverything` finds our own conversions at compile time),
+`float-divide-by-zero` (defined by IEEE 754), `local-bounds` (traps without a
+message; `array-bounds` in `undefined` reports), `nullability` (we have no
+annotations). `guest/init` sets
+`UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1` (only if unset); the guest
+has no llvm-symbolizer, so a stack is addresses and module offsets, while the
+report's first line names the source file, line and column from the compiler's
+own data. The whole suite passes under it with no report in our code, Abseil or
+SQLite, so there is no suppressions file (`UBSAN_OPTIONS=suppressions=` is the
+way to add one, with a reason per line). UBSan guests need no more memory than
+ASan's `asan_mem=`; `memory_test_xfs` reclaims (`reclaim_scans` > 0) in the
+plain build too, at its 448 MiB.
 
 Tests that run on the host and do not depend on how our code is built (TLC,
 the man page and flag checks, the repository-shape, SBOM and toolchain checks,

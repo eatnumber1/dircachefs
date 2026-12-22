@@ -157,8 +157,8 @@ build --linkopt -Wl,--fatal-warnings
   and the file says it "goes away with phase 7.3's -Weverything".
 - External repositories (Abseil, libfuse, liburing, SQLite, and the rest) are
   excluded by both label and path, so they build with their own flags.
-  `//tools/warnings` tests assert that four external targets
-  (`@absl//absl/strings`, `@googletest//:gtest`, `@libfuse//:libfuse`,
+  `//tools/warnings` tests assert that three external targets
+  (`@absl//absl/strings`, `@googletest//:gtest`,
   `@sqlite//:sqlite3`) do not receive `-Werror`, `-Wno-error`,
   `-Wimplicit-fallthrough` or `-Wno-sign-compare`.
 - The linker fails on any warning (`--fatal-warnings`), for every link in the

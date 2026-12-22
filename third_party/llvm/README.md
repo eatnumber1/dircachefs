@@ -166,8 +166,8 @@ toolchain reaches `runtime_libs`. What remains:
   runs the host's `tar` and `grep` in its repository rules; `@dcfs_llvm`
   itself uses neither (Bazel and `extract.py` unpack the archives).
 
-The libfuse, liburing and numactl patches in `third_party/` exist because of
-this toolchain; see their READMEs.
+The liburing patch in `third_party/` exists because of this toolchain; see
+its README.
 
 ## Updating the pins
 
