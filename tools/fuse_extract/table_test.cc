@@ -43,6 +43,13 @@ TEST(TableTest, ARefusalAndATableRowAreToldApartByTheirText) {
   // of a send: it stays where the table's reader looks for it.
   EXPECT_EQ(KindOf("7.3.9 a.c:h compat not derived: minor is used"),
             RowKind::kTable);
+  // A hand-built request is the table's whatever its opcode (survey.h): a
+  // consumer must see it, an opcode not derived included.
+  EXPECT_EQ(KindOf("7.3.9 a.c:i not modelled: hand-built request | op=2"),
+            RowKind::kTable);
+  EXPECT_EQ(KindOf("7.3.9 a.c:i not modelled: hand-built request | opcode "
+                   "not derived: `op`"),
+            RowKind::kTable);
 }
 
 TEST(TableTest, AFileIsTheHeaderOfTheOldOneAndTheSortedRowsOfItsKind) {
