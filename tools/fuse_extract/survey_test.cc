@@ -294,17 +294,44 @@ int peek(const struct fuse_in_header *p) { return p->opcode == 2; }
 // bit-field the opcode's initialiser is the semantic list's element before
 // its field index (SemaInit.cpp, FillInEmptyInitializations skips
 // isUnnamedBitField). A union named fuse_in_header, whose list holds only
-// the member it sets, is a header whose opcode is not derived.
+// the member it sets, is a header whose opcode is not derived. So is one
+// copied from another header's field, or changed by a compound
+// assignment; another field's address, a struct fuse_args's opcode, a
+// declaration that names nothing and a for loop with no clauses in an
+// initialiser (null children) give no row.
 TEST(SurveyTest, EveryStoreToAHeadersOpcodeIsAHandBuiltRequest) {
   EXPECT_THAT(
       Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+_Static_assert(1, "a declaration that names nothing");
 struct fuse_in_header { unsigned len; unsigned opcode; unsigned long long id; };
 enum { FUSE_FORGET = 2 };
 int copy_one(void *, unsigned);
 int bumped(void) {
   struct fuse_in_header ih = {};
+  unsigned *len = &ih.len;
+  (void)len;
   ih.opcode++;
   return copy_one(&ih, sizeof(ih));
+}
+void set_args(struct fuse_args *a) { a->opcode = 3; }
+int copied(const struct fuse_in_header *other) {
+  struct fuse_in_header ih;
+  ih.opcode = other->opcode;
+  return copy_one(&ih, sizeof(ih));
+}
+int from_len(const struct fuse_in_header *other) {
+  struct fuse_in_header ih;
+  ih.opcode = other->len;
+  return copy_one(&ih, sizeof(ih));
+}
+int ored(void) {
+  struct fuse_in_header ih = {};
+  ih.opcode |= 1;
+  return copy_one(&ih, sizeof(ih));
+}
+int looped(void) {
+  int v[1] = { ({ for (;;) break; 0; }) };
+  return v[0];
 }
 int lowered(void) {
   struct fuse_in_header ih = {};
@@ -342,14 +369,127 @@ int as_union(void) {
                }),
       ElementsAre("k fs/fuse/dev.c:bumped not modelled: hand-built request | "
                   "opcode not derived: `ih.opcode++`",
+                  "k fs/fuse/dev.c:copied not modelled: hand-built request | "
+                  "opcode not derived: `other->opcode`",
+                  "k fs/fuse/dev.c:from_len not modelled: hand-built request "
+                  "| opcode not derived: `other->len`",
                   "k fs/fuse/dev.c:lowered not modelled: hand-built request | "
                   "opcode not derived: `--ih.opcode`",
+                  "k fs/fuse/dev.c:ored not modelled: hand-built request | "
+                  "opcode not derived: `ih.opcode |= 1`",
                   "k fs/fuse/dev.c:through_pointer not modelled: hand-built "
                   "request | opcode not derived: `&ih.opcode`",
                   "k fs/fuse/padded.c:padded not modelled: hand-built request "
                   "| op=36",
                   "k fs/fuse/union.c:as_union not modelled: hand-built request "
                   "| opcode not derived: `{ .opcode = 36 }`"));
+}
+
+// The root given is stripped from each file name with the `/` after it; a
+// name it does not begin is printed whole (extract_main's --root).
+TEST(SurveyTest, TheRootIsStrippedFromTheFileNames) {
+  auto consumers = [](std::string_view root) {
+    return Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+unsigned copy(struct fuse_args *args) { return args->in_numargs; }
+)"}},
+                    [&](const std::vector<clang::ASTContext *> &units) {
+                      return ConsumerRows("k", units, root, {});
+                    });
+  };
+  EXPECT_THAT(consumers("fs"),
+              ElementsAre("k fuse/dev.c:copy consumer not modelled"));
+  EXPECT_THAT(consumers("elsewhere"),
+              ElementsAre("k fs/fuse/dev.c:copy consumer not modelled"));
+}
+
+// A use of in_args or in_numargs that is not a store's target reads it: in
+// a typeof, kept in a designated initialiser (two parents), an address
+// computed from the array, the array's address stored elsewhere, and the
+// array decayed to a pointer to const kept in a variable. A field of that
+// name in another struct is no request's, and a store through
+// parentheses is a store (IsStoreTarget).
+TEST(SurveyTest, EveryUseOfTheArgumentsButAStoreIsARead) {
+  EXPECT_THAT(Consumers(R"(
+struct other { int in_numargs; };
+int other_field(struct other *o) { return o->in_numargs; }
+void sized(struct fuse_args *args) {
+  typeof(args->in_numargs) n = 0;
+  (void)n;
+}
+struct holder { struct fuse_in_arg *p; };
+void held(struct fuse_args *args) {
+  struct holder h = { .p = args->in_args };
+  (void)h;
+}
+struct fuse_in_arg *next(struct fuse_args *args) { return args->in_args + 1; }
+void kept(struct fuse_args *args, struct fuse_in_arg **p) {
+  *p = args->in_args;
+}
+void parenthesised(struct fuse_args *args) { (args->in_args)[0].size = 4; }
+const struct fuse_in_arg *constant(struct fuse_args *args) {
+  const struct fuse_in_arg *c = args->in_args;
+  return c;
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:constant consumer not modelled",
+                          "k fs/fuse/dev.c:held consumer not modelled",
+                          "k fs/fuse/dev.c:kept consumer not modelled",
+                          "k fs/fuse/dev.c:next consumer not modelled",
+                          "k fs/fuse/dev.c:sized consumer not modelled"));
+}
+
+// Other stores and guards of a compat stage: the array decayed to a
+// pointer to const kept, the pointer as a loop's condition and in a
+// designated initialiser (as itself and converted to `void *`), the
+// conditions that are no minor test (a field, another field compared, a
+// field tested for equality, a parameter), a bound that is no constant,
+// and a stage that tests no minor at all.
+TEST(SurveyTest, CompatStoresAndGuardsOfOtherForms) {
+  auto unconditional = [](std::string_view store) {
+    return ElementsAre(absl::StrCat(
+        "k fs/fuse/dev.c:fuse_adjust_compat compat unconditional: `", store,
+        "` is not inside a `minor < N` branch"));
+  };
+  auto stage = [](std::string_view params, std::string_view body) {
+    return absl::StrCat(
+        "struct aholder { struct fuse_args *p; };\n"
+        "struct vholder { void *p; };\n"
+        "static void fuse_adjust_compat(struct fuse_conn *fc, "
+        "struct fuse_args *args",
+        params, ") {\n", body, "\n}\n");
+  };
+  std::string guarded = "  if (fc->minor < 9) args->opcode = 1;\n";
+  EXPECT_THAT(Compat(stage("", absl::StrCat(guarded,
+                                            "  const struct fuse_arg *c = "
+                                            "args->out_args;\n  (void)c;"))),
+              unconditional("args->out_args"));
+  EXPECT_THAT(Compat(stage("", absl::StrCat(guarded, "  while (args) break;"))),
+              unconditional("while (args) break"));
+  EXPECT_THAT(Compat(stage("", absl::StrCat(guarded,
+                                            "  struct aholder h = { .p = args "
+                                            "};\n  (void)h;"))),
+              unconditional("args"));
+  EXPECT_THAT(Compat(stage("", absl::StrCat(guarded,
+                                            "  struct vholder h = { .p = args "
+                                            "};\n  (void)h;"))),
+              unconditional("args"));
+  for (std::string_view cond :
+       {"args->in_numargs", "args->in_numargs < 2", "args->in_numargs == 2",
+        "v == 3"}) {
+    EXPECT_THAT(Compat(stage(", unsigned v",
+                             absl::StrCat(guarded, "  if (", cond,
+                                          ") args->opcode = 2;"))),
+                unconditional("args->opcode = 2"))
+        << cond;
+  }
+  std::string not_derived =
+      "k fs/fuse/dev.c:fuse_adjust_compat compat not derived: minor is used "
+      "other than as `minor < N`";
+  EXPECT_THAT(Compat(stage(", unsigned v",
+                           "  if (fc->minor < v) args->opcode = 1;")),
+              ElementsAre(not_derived));
+  EXPECT_THAT(Compat(stage("", "  args->opcode = 1;")),
+              ElementsAre(not_derived));
 }
 
 TEST(SurveyTest, AnyOtherUseOfTheMinorIsNotDerived) {
