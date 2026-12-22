@@ -305,7 +305,121 @@ std::string Unguarded(const StageStores &stage, ASTContext &context) {
   return "";
 }
 
+bool IsHeaderOpcode(const clang::ValueDecl *decl) {
+  const auto *field = llvm::dyn_cast_or_null<clang::FieldDecl>(decl);
+  return field != nullptr && field->getName() == "opcode" &&
+         field->getParent()->getName() == "fuse_in_header";
+}
+
+// Whether `e` is a struct fuse_args's opcode: the funnel's own header.
+bool IsArgsOpcode(const Expr *e) {
+  const auto *member = llvm::dyn_cast<MemberExpr>(e->IgnoreParenImpCasts());
+  const auto *field =
+      member == nullptr
+          ? nullptr
+          : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+  return field != nullptr && field->getName() == "opcode" &&
+         field->getParent()->getName() == "fuse_args";
+}
+
+// The opcodes one declaration stores into a request header (HandBuiltRows),
+// each as the text of its row after `| `.
+class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
+ public:
+  explicit HeaderOpcodes(ASTContext &context) : context_(context) {}
+
+  bool VisitBinaryOperator(const clang::BinaryOperator *op) override {
+    const auto *member =
+        llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParens());
+    if (op->isAssignmentOp() && member != nullptr &&
+        IsHeaderOpcode(member->getMemberDecl())) {
+      Add(op->getOpcode() == clang::BO_Assign ? op->getRHS() : op);
+    }
+    return true;
+  }
+
+  // The visitor sees an initialiser's syntactic form; its semantic form,
+  // and the lists in it (brace elision makes some), say which field each
+  // value initialises.
+  bool VisitInitListExpr(const clang::InitListExpr *list) override {
+    std::vector<const Stmt *> work = {
+        list->isSemanticForm() ? list : list->getSemanticForm()};
+    while (!work.empty()) {
+      const Stmt *s = work.back();
+      work.pop_back();
+      if (s == nullptr) {
+        continue;
+      }
+      work.insert(work.end(), s->child_begin(), s->child_end());
+      const auto *init = llvm::dyn_cast<clang::InitListExpr>(s);
+      const clang::RecordDecl *record =
+          init == nullptr ? nullptr : init->getType()->getAsRecordDecl();
+      if (record == nullptr || record->getName() != "fuse_in_header" ||
+          record->getDefinition() == nullptr) {
+        continue;
+      }
+      for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
+        unsigned index = field->getFieldIndex();
+        const Expr *e =
+            index < init->getNumInits() ? init->getInit(index) : nullptr;
+        if (IsHeaderOpcode(field) && e != nullptr &&
+            !llvm::isa<clang::ImplicitValueInitExpr>(e)) {
+          Add(e);
+        }
+      }
+    }
+    return true;
+  }
+
+  absl::btree_set<std::string> opcodes;
+
+ private:
+  void Add(const Expr *value) {
+    if (IsArgsOpcode(value)) {
+      return;
+    }
+    const clang::SourceManager &sm = context_.getSourceManager();
+    std::string text =
+        clang::Lexer::getSourceText(
+            sm.getExpansionRange(value->getSourceRange()), sm,
+            context_.getLangOpts())
+            .str();
+    clang::Expr::EvalResult result;
+    if (!value->EvaluateAsInt(result, context_)) {
+      opcodes.insert(absl::StrCat("opcode not derived: `", text, "`"));
+      return;
+    }
+    std::string number = absl::StrCat(result.Val.getInt().getExtValue());
+    opcodes.insert(absl::StrCat(
+        "op=", number, number == text ? "" : absl::StrCat("[", text, "]")));
+  }
+
+  ASTContext &context_;
+};
+
 }  // namespace
+
+std::vector<std::string> HandBuiltRows(std::string_view kernel,
+                                       std::span<ASTContext *const> units,
+                                       std::string_view root) {
+  absl::btree_set<std::string> rows;
+  for (ASTContext *context : units) {
+    for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
+      const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl);
+      if (named == nullptr) {
+        continue;
+      }
+      HeaderOpcodes opcodes(*context);
+      opcodes.TraverseDecl(decl);
+      for (const std::string &opcode : opcodes.opcodes) {
+        rows.insert(absl::StrCat(kernel, " ", Where(named, root),
+                                 " not modelled: hand-built request | ",
+                                 opcode));
+      }
+    }
+  }
+  return {rows.begin(), rows.end()};
+}
 
 std::vector<std::string> ConsumerRows(
     std::string_view kernel, std::span<ASTContext *const> units,

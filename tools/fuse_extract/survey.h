@@ -45,6 +45,25 @@ std::vector<std::string> CompatRows(std::string_view kernel,
                                     std::string_view root,
                                     std::string_view stage);
 
+// One row per function (or file-scope variable) of the units that stores a
+// request header's opcode itself, for each opcode it stores: a request the
+// kernel builds by hand, outside struct fuse_args, which the engine's rows
+// do not cover (dev.c's fuse_read_interrupt, fuse_read_single_forget,
+// fuse_read_batch_forget):
+//   KERNEL FILE:FUNC not modelled: hand-built request | op=N[TEXT]
+//   KERNEL FILE:FUNC not modelled: hand-built request | opcode not derived:
+//       `EXPR`
+// A store is an assignment to the `opcode` field of a struct
+// fuse_in_header, or an initialiser of it (designated, positional, nested
+// or in a compound literal). One whose value is a struct fuse_args's opcode
+// is the funnel's own header (dev.c's fuse_args_to_req), whose requests the
+// engine's rows cover. Every opcode a header holds is stored so, or copied
+// from another header: bytes written into a header by an untyped copy
+// (memcpy from elsewhere) are not seen (design: the inherent list).
+std::vector<std::string> HandBuiltRows(
+    std::string_view kernel, std::span<clang::ASTContext *const> units,
+    std::string_view root);
+
 }  // namespace dcfs
 
 #endif  // TOOLS_FUSE_EXTRACT_SURVEY_H_

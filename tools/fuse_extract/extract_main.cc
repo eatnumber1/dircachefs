@@ -143,7 +143,8 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
                                      .synchronous = {flags.synchronous}}));
   for (std::vector<std::string> more :
        {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
-        dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage)}) {
+        dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage),
+       dcfs::HandBuiltRows(flags.kernel, contexts, flags.root)}) {
     rows.insert(rows.end(), more.begin(), more.end());
   }
   rows.push_back(dcfs::IncompleteRow(flags.kernel, rows));

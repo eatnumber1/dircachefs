@@ -13,6 +13,20 @@
 # `bazel run //tools/fuse_extract:table_regen`; table_check_test fails when a
 # file is not what the kernels give, byte for byte.
 #
+# THE FUNNEL'S OWN REFUSALS: refusals.txt has a row "`req` converts a struct
+# fuse_req's address to `const void *`" for each funnel function
+# (__fuse_simple_request, fuse_simple_background, fuse_simple_notify_reply on
+# 6.12 and 6.18; fuse_chan_send, fuse_chan_send_bg, fuse_chan_send_notify_reply
+# on 7.3), and every derived row passes through one of them. The row does not
+# refuse a send: it says the engine does not follow a request's address once
+# converted, as memcpy and the like could write its args through it (O3). In
+# each of those functions the conversions are IS_ERR(req) and PTR_ERR(req)
+# after fuse_get_req (include/linux/err.h: both take `const void *` and only
+# compute from the pointer's value, dereferencing nothing), read in dev.c at
+# v6.12, v6.18 and v7.3 by a person. The table's soundness there rests on that
+# reading, not on the engine. fuse_request_free's `void *` (kmem_cache_free)
+# frees a request after its end.
+#
 # STAGE: call-site; compat rewrite not applied. A row is what the function
 # holds in its local `struct fuse_args` when it reaches the funnel
 # (fs/fuse/dev.c: fuse_args_to_req, the one store of a request's `args`). The
@@ -52,6 +66,14 @@
 # of its stores is inside the then-branch of a `minor < N` test), or
 # `compat unconditional: WHY` (a store outside one: it may rewrite at any
 # minor), or `compat not derived: WHY`.
+#   KERNEL FILE:FUNC not modelled: hand-built request | op=N[TEXT]
+# a function that builds a request's header itself, storing that opcode into
+# a struct fuse_in_header's opcode (dev.c's fuse_read_interrupt and the
+# forgets): a request the kernel sends that passes through no struct
+# fuse_args, so no row above describes it; `| opcode not derived: `EXPR``
+# when the stored opcode is not a constant. Its shape is the transport
+# stage's to model. A header's opcode copied from a struct fuse_args's is the
+# funnel's (fuse_args_to_req), whose requests are the rows above.
 #   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 # the opcodes some send of which is not a derived row of this file (a row of
 # refusals.txt or a hand-built request names it by its `op=`), and C, the
