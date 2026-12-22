@@ -209,13 +209,13 @@ std::string Text(const Stmt *s, const ASTContext &context) {
       absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
 }
 
-std::string Where(const FunctionDecl *f, std::string_view root) {
-  const clang::SourceManager &sm = f->getASTContext().getSourceManager();
-  std::string_view file = sm.getFilename(sm.getExpansionLoc(f->getLocation()));
+std::string Where(const clang::NamedDecl *d, std::string_view root) {
+  const clang::SourceManager &sm = d->getASTContext().getSourceManager();
+  std::string_view file = sm.getFilename(sm.getExpansionLoc(d->getLocation()));
   if (!root.empty() && absl::ConsumePrefix(&file, root)) {
     absl::ConsumePrefix(&file, "/");
   }
-  return absl::StrCat(file, ":", f->getName().str());
+  return absl::StrCat(file, ":", d->getName().str());
 }
 
 // The parent of `s`, past parentheses; none when it has not exactly one.
@@ -1650,29 +1650,166 @@ std::vector<const Stmt *> Engine::SendSites(const FunctionDecl *f) {
 constexpr std::string_view kNotFollowed =
     "which is not a local struct fuse_args or a parameter";
 
+// Whether `type` holds a struct fuse_req by value, so that a copy of it
+// copies a request's args.
+bool HoldsRequest(clang::QualType type) {
+  std::vector<const clang::Type *> work = {type->getUnqualifiedDesugaredType()};
+  while (!work.empty()) {
+    const clang::Type *t = work.back();
+    work.pop_back();
+    const clang::RecordDecl *record = t->getAsRecordDecl();
+    if (const clang::ArrayType *array = t->getAsArrayTypeUnsafe()) {
+      work.push_back(array->getElementType()->getUnqualifiedDesugaredType());
+    } else if (record != nullptr && record->getName() == "fuse_req") {
+      return true;
+    } else if (record != nullptr && record->getDefinition() != nullptr) {
+      for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
+        work.push_back(field->getType()->getUnqualifiedDesugaredType());
+      }
+    }
+  }
+  return false;
+}
+
+// Whether `init`, a semantic initialiser list, sets a struct fuse_req's
+// args to other than zero.
+bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
+  const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
+  if (record == nullptr || record->getName() != "fuse_req" ||
+      record->getDefinition() == nullptr) {
+    return false;
+  }
+  for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
+    unsigned index = field->getFieldIndex();
+    const Expr *e =
+        index < init->getNumInits() ? init->getInit(index) : nullptr;
+    if (field->getName() == "args" && e != nullptr &&
+        !llvm::isa<clang::ImplicitValueInitExpr>(e) &&
+        !e->isNullPointerConstant(context,
+                                  Expr::NPC_ValueDependentIsNotNull)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether the semantic form of `list`, or a list within it, sets a struct
+// fuse_req's args to other than zero.
+bool SetsRequestArgs(const clang::InitListExpr *list, ASTContext &context) {
+  std::vector<const Stmt *> work = {
+      list->isSemanticForm() ? list : list->getSemanticForm()};
+  while (!work.empty()) {
+    const Stmt *s = work.back();
+    work.pop_back();
+    if (s == nullptr) {
+      continue;
+    }
+    work.insert(work.end(), s->child_begin(), s->child_end());
+    const auto *init = llvm::dyn_cast<clang::InitListExpr>(s);
+    if (init != nullptr && ArgsInitialised(init, context)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Why the cast `cast` may set a request's args unseen: it copies a whole
+// struct fuse_req, or turns a request's address into an integer or a
+// pointer to another type (memcpy's void *); empty otherwise.
+std::string RequestCast(const clang::CastExpr *cast,
+                        const ASTContext &context) {
+  std::string text = absl::StrCat("`", Text(cast, context), "`");
+  if (cast->getCastKind() == clang::CK_LValueToRValue &&
+      HoldsRequest(cast->getType())) {
+    return absl::StrCat(text, " copies a whole struct fuse_req");
+  }
+  clang::QualType from = cast->getSubExpr()->getType();
+  clang::QualType to = cast->getType();
+  if (!from->isPointerType() || !HoldsRequest(from->getPointeeType())) {
+    return "";
+  }
+  bool other =
+      cast->getCastKind() == clang::CK_PointerToIntegral ||
+      (to->isPointerType() &&
+       to->getPointeeType().getCanonicalType().getUnqualifiedType() !=
+           from->getPointeeType().getCanonicalType().getUnqualifiedType());
+  return other ? absl::StrCat(text,
+                              " converts a struct fuse_req's address to `",
+                              to.getAsString(), "`")
+               : "";
+}
+
+// Why `s` may set a request's args other than by a send the analysis
+// follows; empty when it does not.
+std::string RequestUse(const Stmt *s, const FunctionDecl *f,
+                       ASTContext &context) {
+  if (const clang::BinaryOperator *store = RequestArgsStore(s)) {
+    const Expr *rhs = store->getRHS();
+    std::string sent = absl::StrCat("`", Text(s, context), "` sends `",
+                                    Text(rhs, context), "`, ");
+    if (rhs->isNullPointerConstant(context,
+                                   Expr::NPC_ValueDependentIsNotNull)) {
+      return "";
+    }
+    if (!IsSubject(rhs, f)) {
+      return absl::StrCat(sent, kNotFollowed);
+    }
+    return ValueUnused(store, context)
+               ? ""
+               : absl::StrCat(sent, "but its value is used");
+  }
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
+  if (member != nullptr && IsRequestArgs(member)) {
+    const Stmt *parent = ParentStmt(member, context);
+    const clang::BinaryOperator *store = RequestArgsStore(parent);
+    if (IsLoad(parent) ||
+        (store != nullptr && store->getLHS()->IgnoreParens() == member)) {
+      return "";
+    }
+    return absl::StrCat("`", Text(parent != nullptr ? parent : s, context),
+                        "` uses a request's args by a form the analysis "
+                        "does not recognise");
+  }
+  const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
+  if (list != nullptr && SetsRequestArgs(list, context)) {
+    return absl::StrCat("`", Text(list, context),
+                        "` sets a request's args in an initialiser");
+  }
+  const auto *cast = llvm::dyn_cast<clang::CastExpr>(s);
+  return cast == nullptr ? "" : RequestCast(cast, context);
+}
+
+// The funnel closure at its choke point, the field fuse_req::args (O3,
+// D6): every use of it in `nodes` is a read, a send of a subject the plan
+// follows, or a row; so is every initialiser that sets it, every copy of
+// a whole struct fuse_req and every conversion of a request's address.
+void RequestRows(const std::string &where, const FunctionDecl *f,
+                 const Nodes &nodes, const std::vector<const Stmt *> &sites,
+                 ASTContext &context, absl::btree_set<std::string> &rows) {
+  for (const Stmt *s : nodes.stmts) {
+    std::string why = RequestUse(s, f, context);
+    if (!why.empty()) {
+      rows.insert(absl::StrCat(RequestArgsStore(s) != nullptr
+                                   ? SiteHead(where, sites, s)
+                                   : where,
+                               " not derived: ", why));
+    }
+  }
+}
+
 // The funnel closure (O3): a send, or a call whose effect is not derived,
 // of an object that is not a subject is a row, for the analysis cannot
-// follow that object to it; so is a send whose value is used (S1).
+// follow that object to it.
 void Engine::ClosureRows(const std::string &where, const FunctionDecl *f,
                          const std::vector<const Stmt *> &sites,
                          absl::btree_set<std::string> &rows) {
-  ASTContext &context = f->getASTContext();
-  for (const Stmt *s : FactsOf(f).nodes.stmts) {
-    const clang::BinaryOperator *store = RequestArgsStore(s);
-    std::string sent = store == nullptr ? "" : Text(store->getRHS(), context);
-    if (store != nullptr && !IsSubject(store->getRHS(), f)) {
-      rows.insert(absl::StrCat(SiteHead(where, sites, s), " not derived: `",
-                               Text(s, context), "` sends `", sent, "`, ",
-                               kNotFollowed));
-    } else if (store != nullptr && !ValueUnused(store, context)) {
-      rows.insert(absl::StrCat(SiteHead(where, sites, s), " not derived: `",
-                               Text(s, context), "` sends `", sent,
-                               "`, but its value is used"));
-    }
+  const Nodes &nodes = FactsOf(f).nodes;
+  for (const Stmt *s : nodes.stmts) {
     if (const auto *call = llvm::dyn_cast<clang::CallExpr>(s)) {
       CallClosureRows(where, f, sites, call, rows);
     }
   }
+  RequestRows(where, f, nodes, sites, f->getASTContext(), rows);
 }
 
 void Engine::CallClosureRows(const std::string &where, const FunctionDecl *f,
@@ -1768,6 +1905,11 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
   for (ASTContext *context : units_) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
       const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+      if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
+        // A file-scope initialiser may set a request's args (D6).
+        RequestRows(absl::StrCat(kernel, " ", Where(var, root)), nullptr,
+                    NodesOf(var), {}, *context, rows);
+      }
       if (f == nullptr || !f->doesThisDeclarationHaveABody()) {
         continue;
       }

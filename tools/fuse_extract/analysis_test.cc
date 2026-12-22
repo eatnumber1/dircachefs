@@ -931,9 +931,11 @@ void bytes(struct fuse_req *req, const struct fuse_req *old) {
 void slot(struct fuse_req *req) {
   struct fuse_args **p = &req->args;
   *p = &global_args;
-})"),
+}
+struct fuse_req global_req = { .args = &global_args };)"),
       UnorderedElementsAre(
           Refused("init_list", init), Refused("literal", init),
+          Refused("global_req", init),
           Refused("literal",
                   "`(struct fuse_req){ .args = &global_args }` copies a whole "
                   "struct fuse_req"),
