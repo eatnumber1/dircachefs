@@ -33,6 +33,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/observed.h"
+#include "tools/fuse_extract/table.h"
 #include "tools/fuse_extract/wire_key.h"
 #include "tools/test_environment.h"
 
@@ -169,6 +170,13 @@ int CompareOpcode(const std::string &opcode,
         << " say only: " << absl::StrJoin(wire, " or ");
   }
   return compared;
+}
+
+// A refusal quotes C source before its real `op=` field.
+TEST(ObservedCheckTest, TheOpcodeANamedRowNamesIsFromItsRealField) {
+  EXPECT_EQ(OpcodeNamedBy("7.3.9 a.c:f#1 not derived: `a | op=3[FUSE_X]` x | "
+                          "op=22[FUSE_GETXATTR]"),
+            "GETXATTR");
 }
 
 TEST(ObservedCheckTest, EveryObservedKeyOfADerivedOpcodeIsExplainedByARow) {

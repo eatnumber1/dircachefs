@@ -406,6 +406,7 @@ cc_test(
         "TABLE": "$(rootpath table.txt)",
     },
     deps = [
+        ":table_lib",
         ":wire_key_lib",
         "//dcfs:fuse_wire",
         "//dcfs/testonly:files",

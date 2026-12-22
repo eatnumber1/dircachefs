@@ -119,6 +119,18 @@ TEST(TableTest, AnOpFieldIsTheFirstOneOutsideQuotedSource) {
               IsOkAndHolds(std::nullopt));
 }
 
+// A backtick left open makes every ` | op=` after it look quoted: the field
+// would be lost, so the row is an error.
+TEST(TableTest, ARowWithAnOpenBacktickAndAnOpFieldFailsNamingTheRow) {
+  std::string row = "7.3.9 a.c:g#1 not derived: `x is | op=7[FUSE_X]";
+  EXPECT_THAT(OpFieldOf(row),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
+  EXPECT_THAT(IncompleteRow("7.3.9", std::vector<std::string>{row}),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
+  EXPECT_THAT(OpFieldOf("7.3.9 a.c:g#1 not derived: `x is open"),
+              IsOkAndHolds(std::nullopt));
+}
+
 TEST(TableTest, AnOpFieldThatIsNotANumberFailsNamingTheRow) {
   std::string row = "7.3.9 a.c:g#1 not derived: why | op=FUSE_X";
   EXPECT_THAT(OpFieldOf(row),

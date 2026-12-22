@@ -61,6 +61,17 @@ absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
 std::string BuildFile(std::string_view old_file,
                       const std::vector<std::string> &row_texts, RowKind kind);
 
+// A rebuilt file, and what a person regenerating should be told of it.
+struct Rebuilt {
+  std::string file;
+  std::string report;
+};
+
+// BuildFile, and for the table what its op rows change against `old_file`
+// (op_compare.h, OpChanges); the report is empty for the refusals.
+Rebuilt Rebuild(std::string_view old_file,
+                const std::vector<std::string> &row_texts, RowKind kind);
+
 // The lines only `expected` has as `- LINE` and those only `actual` has as
 // `+ LINE`, in sorted order; empty when the tables are the same.
 std::string DiffTable(std::string_view expected, std::string_view actual);

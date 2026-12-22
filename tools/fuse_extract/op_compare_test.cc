@@ -4,6 +4,7 @@
 // rows made by hand: a new op is the one line that differs.
 #include "tools/fuse_extract/op_compare.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -134,7 +135,8 @@ TEST(OpCompareTest, ARegeneratedTableIsComparedWithTheOneItReplaces) {
             "op changes, 7.3.9 (checked in) to 7.4.1 (regenerated):\n"
             "  added: FUSE_N(60)\n"
             "  removed: none\n"
-            "  renamed: 2:FUSE_B>FUSE_B2\n");
+            "  renamed: 2:FUSE_B>FUSE_B2\n"
+            "kernels dropped from the table: 7.3.9\n");
 }
 
 // The kernel replaced is gone from the new table, and so is its predecessor:
@@ -148,7 +150,130 @@ TEST(OpCompareTest, TheNewestKernelOfEachTableIsComparedWhateverIsLeft) {
             "op changes, 7.3.9 (checked in) to 7.4.1 (regenerated):\n"
             "  added: FUSE_Z(7)\n"
             "  removed: FUSE_B(2)\n"
-            "  renamed: none\n");
+            "  renamed: none\n"
+            "kernels dropped from the table: 6.12.122 6.18.68 7.3.9\n");
+}
+
+constexpr char kNone[] =
+    "  added: none\n  removed: none\n  renamed: none\n";
+
+// A kernel replaced by a point release of its own major.minor that gains an
+// op backported to it: the newest kernel did not change, so the newest-to-
+// newest line says none, and the comparison of the new kernel with the one
+// it replaces says the op.
+TEST(OpCompareTest, TheOldestKernelReplacedByAPointReleaseIsComparedWithIt) {
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A, 2 FUSE_B"},
+                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
+                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  std::string new_table = TableWith({{"6.12.130", "1 FUSE_A, 2 FUSE_B, 53 FUSE_N"},
+                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
+                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat("op changes, 7.3.9 (checked in) to 7.3.9 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.12.122 (checked in) to 6.12.130 "
+                         "(regenerated):\n"
+                         "  added: FUSE_N(53)\n  removed: none\n"
+                         "  renamed: none\n"
+                         "kernels dropped from the table: 6.12.122\n"));
+}
+
+TEST(OpCompareTest, ALaterKernelReplacedByAPointReleaseIsComparedWithIt) {
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A, 2 FUSE_B"},
+                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
+                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  std::string new_table = TableWith({{"6.12.122", "1 FUSE_A, 2 FUSE_B"},
+                                     {"6.18.80", "1 FUSE_A, 53 FUSE_N"},
+                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat("op changes, 7.3.9 (checked in) to 7.3.9 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.18.68 (checked in) to 6.18.80 "
+                         "(regenerated):\n"
+                         "  added: FUSE_N(53)\n  removed: FUSE_B(2)\n"
+                         "  renamed: none\n"
+                         "kernels dropped from the table: 6.18.68\n"));
+}
+
+// A kernel with no major.minor in the old table is compared with the nearest
+// older one, and with the oldest when there is none older; no kernel is
+// dropped.
+TEST(OpCompareTest, AKernelAddedIsComparedWithTheNearestOlderOne) {
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
+                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});
+  std::string between = TableWith({{"6.12.122", "1 FUSE_A"},
+                                   {"6.15.1", "1 FUSE_A, 3 FUSE_C"},
+                                   {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});
+  EXPECT_EQ(OpChanges(old_table, between),
+            absl::StrCat("op changes, 6.18.68 (checked in) to 6.18.68 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.12.122 (checked in) to 6.15.1 "
+                         "(regenerated):\n"
+                         "  added: FUSE_C(3)\n  removed: none\n"
+                         "  renamed: none\n"));
+  std::string below = TableWith({{"6.6.50", "1 FUSE_A, 4 FUSE_D"},
+                                 {"6.12.122", "1 FUSE_A"},
+                                 {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});
+  EXPECT_EQ(OpChanges(old_table, below),
+            absl::StrCat("op changes, 6.18.68 (checked in) to 6.18.68 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.12.122 (checked in) to 6.6.50 "
+                         "(regenerated):\n"
+                         "  added: FUSE_D(4)\n  removed: none\n"
+                         "  renamed: none\n"));
+}
+
+TEST(OpCompareTest, AKernelRemovedIsNamedAsDropped) {
+  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
+                                     {"6.18.68", "1 FUSE_A"},
+                                     {"7.3.9", "1 FUSE_A"}});
+  std::string new_table =
+      TableWith({{"6.12.122", "1 FUSE_A"}, {"7.3.9", "1 FUSE_A"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat("op changes, 7.3.9 (checked in) to 7.3.9 "
+                         "(regenerated):\n",
+                         kNone, "kernels dropped from the table: 6.18.68\n"));
+}
+
+// The order of the labels is total: dotted numbers by their parts, then any
+// other label as text. With `6.5-rc1` ordered as text among numbers, 6.9 < 6.12
+// < 6.5-rc1 < 6.9, and the rows would depend on the order of the input.
+TEST(OpCompareTest, LabelsThatAreNotVersionsComeAfterAllVersions) {
+  std::vector<std::string> texts = {OpRowsOf("6.12", "1 FUSE_A"),
+                                    OpRowsOf("6.5-rc1", "1 FUSE_A"),
+                                    OpRowsOf("6.9", "1 FUSE_A")};
+  std::vector<std::string> sorted_texts = texts;
+  std::ranges::sort(sorted_texts);
+  do {
+    EXPECT_THAT(OpCompareRows(sorted_texts),
+                ElementsAre("6.9 ops compared with -: no predecessor",
+                            "6.12 ops compared with 6.9 | added: none | "
+                            "removed: none | renamed: none",
+                            "6.5-rc1 ops compared with 6.12 | added: none | "
+                            "removed: none | renamed: none"));
+  } while (std::ranges::next_permutation(sorted_texts).found);
+}
+
+// What table_regen prints is made in the library, with the new file: a report
+// that is not made here is one no test sees go missing.
+TEST(OpCompareTest, RebuildGivesTheNewTableAndWhatItChanges) {
+  std::string old_table = TableWith({{"7.3.9", "1 FUSE_A"}});
+  std::vector<std::string> texts = {OpRowsOf("7.4.1", "1 FUSE_A, 60 FUSE_N")};
+  Rebuilt table = Rebuild(old_table, texts, RowKind::kTable);
+  EXPECT_EQ(table.file, BuildFile(old_table, texts, RowKind::kTable));
+  EXPECT_EQ(table.report, OpChanges(old_table, table.file));
+  EXPECT_NE(table.report.find("added: FUSE_N(60)"), std::string::npos)
+      << table.report;
+  EXPECT_NE(table.report.find("kernels dropped from the table: 7.3.9"),
+            std::string::npos)
+      << table.report;
+  Rebuilt refusals = Rebuild("# refusals\n", texts, RowKind::kRefusal);
+  EXPECT_EQ(refusals.file, "# refusals\n");
+  EXPECT_EQ(refusals.report, "");
 }
 
 TEST(OpCompareTest, ARegenerationOfTheSameKernelsHasNothingToAdd) {

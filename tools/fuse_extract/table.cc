@@ -125,6 +125,11 @@ std::string BuildFile(std::string_view old_file,
   return file;
 }
 
+Rebuilt Rebuild(std::string_view old_file,
+                const std::vector<std::string> &row_texts, RowKind kind) {
+  return {.file = BuildFile(old_file, row_texts, kind), .report = ""};
+}
+
 std::string DiffTable(std::string_view expected, std::string_view actual) {
   std::vector<std::string> want = SortedLines(expected);
   std::vector<std::string> got = SortedLines(actual);
