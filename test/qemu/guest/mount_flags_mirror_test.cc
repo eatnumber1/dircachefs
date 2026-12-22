@@ -380,29 +380,87 @@ TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
 // FUSE_KERN_DEVICE names the device to open instead of /dev/fuse (libfuse's
 // setting, kept: tools/approved_settings.txt); one that is not there fails
 // the start (exit 32, a failed mount) naming it, and mounts nothing.
-TEST(MountFlagsMirrorTest, AMissingDeviceFailsTheStartAndIsNamed) {
-  std::string src = absl::StrCat(TestTmp(), "/nodev");
-  ASSERT_THAT(Mkdir(src), IsOk());
-  std::string bin = absl::StrCat(TestTmp(), "/nodev_bin");
-  ASSERT_THAT(Mkdir(bin), IsOk());
+// A start of the daemon `name` with FUSE_KERN_DEVICE set to `device` and the
+// dcfs flags `flags`.
+absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithDevice(
+    std::string_view name, std::string_view device,
+    std::vector<std::string> flags = {}) {
+  std::string src = absl::StrCat(TestTmp(), "/", name);
+  RETURN_IF_ERROR(Mkdir(src));
+  std::string bin = absl::StrCat(TestTmp(), "/", name, "_bin");
+  RETURN_IF_ERROR(Mkdir(bin));
   std::string helper = absl::StrCat(bin, "/mount.dcfs");
-  ASSERT_THAT(syscalls::symlink(kDcfsBinary, helper), IsOk());
+  RETURN_IF_ERROR(syscalls::symlink(kDcfsBinary, helper));
+  return DcfsMount::Start(
+      {.source = src,
+       .mountpoint = std::string(kMnt),
+       .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+       .flags = std::move(flags),
+       // strace(1) -E sets the variable for the daemon alone.
+       .run_under = {"/usr/bin/strace", "-qq", "-e", "trace=none", "-E",
+                     absl::StrCat("FUSE_KERN_DEVICE=", device), "--", helper}});
+}
+
+TEST(MountFlagsMirrorTest, AMissingDeviceFailsTheStartAndIsNamed) {
   std::string device = absl::StrCat(TestTmp(), "/no-fuse-device");
   EXPECT_THAT(
-      DcfsMount::Start(
-          {.source = src,
-           .mountpoint = std::string(kMnt),
-           .cache_db = absl::StrCat(TestTmp(), "/nodev.db"),
-           // strace(1) -E sets the variable for the daemon alone.
-           .run_under = {"/usr/bin/strace", "-qq", "-e", "trace=none", "-E",
-                         absl::StrCat("FUSE_KERN_DEVICE=", device), "--",
-                         helper}}),
+      StartWithDevice("nodev", device),
       absl_testing::StatusIs(
           testing::_, testing::AllOf(testing::HasSubstr(device),
                                      testing::HasSubstr("exited with status "
                                                         "32 "))));
   EXPECT_THAT(MountLineOf(kMnt),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// An empty FUSE_KERN_DEVICE is a device named "", opened as written, as
+// libfuse opened it (lib/mount.c, fuse_mount_sys: getenv's "" is not
+// null): the start fails naming it, and mounts nothing.
+TEST(MountFlagsMirrorTest, AnEmptyDeviceNameIsOpenedAndFails) {
+  EXPECT_THAT(
+      StartWithDevice("emptydev", ""),
+      absl_testing::StatusIs(
+          testing::_,
+          testing::AllOf(testing::HasSubstr("opening the FUSE device \"\""),
+                         testing::HasSubstr("ENOENT"),
+                         testing::HasSubstr("exited with status 32 "))));
+  EXPECT_THAT(MountLineOf(kMnt),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A device that cannot be opened is not the kernel refusing dcfs.context:
+// the error names the device and says nothing of the context.
+TEST(MountFlagsMirrorTest, AMissingDeviceIsNotBlamedOnTheContext) {
+  std::string device = absl::StrCat(TestTmp(), "/no-fuse-device-ctx");
+  EXPECT_THAT(
+      StartWithDevice("nodevctx", device, {"context=system_u:object_r:t:s0"}),
+      absl_testing::StatusIs(
+          testing::_,
+          testing::AllOf(testing::HasSubstr(device),
+                         testing::Not(testing::HasSubstr("dcfs.context")))));
+  EXPECT_THAT(MountLineOf(kMnt),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The kernel's refusal of the mount says what was mounted where, and the
+// errno: here EINVAL, the guest's kernel refusing the unknown `context`
+// option, which the error then names.
+TEST(MountFlagsMirrorTest, ARefusedMountSaysWhereAndWhy) {
+  std::string src = absl::StrCat(TestTmp(), "/refused");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  EXPECT_THAT(
+      DcfsMount::Start({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/refused.db"),
+                        .flags = {"context=system_u:object_r:t:s0"}}),
+      absl_testing::StatusIs(
+          testing::_,
+          testing::AllOf(
+              testing::HasSubstr(
+                  absl::StrCat("mounting ", src, " at /mnt (fuse.dcfs)")),
+              testing::HasSubstr("EINVAL"),
+              testing::HasSubstr("the mount was made with dcfs.context"),
+              testing::HasSubstr("exited with status 32 "))));
 }
 
 // dcfs.context reaches the kernel as one option, in double quotes, its
