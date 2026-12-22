@@ -85,6 +85,12 @@ struct IoctlRequest<FITHAW> {
   static constexpr std::string_view kName = "FITHAW";
   using Argument = int;
 };
+// Flushing a block device's buffers takes an argument it ignores.
+template <>
+struct IoctlRequest<BLKFLSBUF> {
+  static constexpr std::string_view kName = "BLKFLSBUF";
+  using Argument = int;
+};
 
 // FS_IOC_SHUTDOWN, xfstests' "godown": stops the whole filesystem as if it
 // crashed. One number under every name (include/uapi/linux/fs.h from Linux

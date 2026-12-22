@@ -133,7 +133,9 @@ uml-tt.ext4.lazytime.w16-stop-term-idle.flushes 1
 uml-tt.ext4.lazytime.w16-stop-term-idle.writes 1
 uml-tt.ext4.lazytime.w23-stop-term-after-burst.flushes 1
 uml-tt.ext4.lazytime.w23-stop-term-after-burst.writes 1
+uml-tt.ext4.lazytime.w30-start-recovery.reads 4
 uml-tt.ext4.lazytime.w31-walk-after-recovery.flushes 4
+uml-tt.ext4.lazytime.w31-walk-after-recovery.reads 4
 uml-tt.ext4.lazytime.w31-walk-after-recovery.writes 6
 uml-tt.ext4.lazytime.w32-stop-umount.flushes 1
 uml-tt.ext4.lazytime.w32-stop-umount.writes 1
@@ -152,6 +154,8 @@ uml-tt.ext4.noatime.w16-stop-term-idle.flushes 1
 uml-tt.ext4.noatime.w16-stop-term-idle.writes 1
 uml-tt.ext4.noatime.w23-stop-term-after-burst.flushes 1
 uml-tt.ext4.noatime.w23-stop-term-after-burst.writes 1
+uml-tt.ext4.noatime.w30-start-recovery.reads 4
+uml-tt.ext4.noatime.w31-walk-after-recovery.reads 4
 uml-tt.ext4.noatime.w32-stop-umount.flushes 1
 uml-tt.ext4.noatime.w32-stop-umount.writes 1
 uml-tt.ext4.noatime.w33-start-new-cache.flushes 1
@@ -168,7 +172,9 @@ uml-tt.ext4.relatime.w16-stop-term-idle.flushes 1
 uml-tt.ext4.relatime.w16-stop-term-idle.writes 1
 uml-tt.ext4.relatime.w23-stop-term-after-burst.flushes 1
 uml-tt.ext4.relatime.w23-stop-term-after-burst.writes 1
+uml-tt.ext4.relatime.w30-start-recovery.reads 4
 uml-tt.ext4.relatime.w31-walk-after-recovery.flushes 4
+uml-tt.ext4.relatime.w31-walk-after-recovery.reads 4
 uml-tt.ext4.relatime.w31-walk-after-recovery.writes 6
 uml-tt.ext4.relatime.w32-stop-umount.flushes 1
 uml-tt.ext4.relatime.w32-stop-umount.writes 1

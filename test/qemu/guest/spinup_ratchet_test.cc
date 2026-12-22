@@ -9,17 +9,26 @@
 // flushes or discards, from /sys/block/<disk>/stat. The table
 // test/qemu/spinup_ratchet.txt has one row for each kind of request of each
 // spinning window, for each platform, filesystem and backing atime option; the
-// test requires it EXACTLY (the counts of a UML guest in virtual time, the
-// kinds present in a guest that runs in real time), so a regression fails and
-// an improvement must lower the table in the same change.
+// test requires it EXACTLY (the counts of a UML guest in virtual time; for a
+// guest that runs in real time, whose requests merge as their timing falls,
+// only whether a kind is present, so a row of it has the nominal count 1), so
+// a regression fails and an improvement must lower the table in the same
+// change. The arithmetic and the judging are in spinup_ratchet_judge.h, tested
+// once on the host.
 //
 // What makes a window's verdict independent of the clock and of load:
 //   * Its start is a quiescence: syncfs of the backing, freeze and thaw (which
 //     finish what a filesystem defers: xfs's inode inactivation and log
 //     covering, a journal commit, btrfs's transaction), then a syncfs again
-//     (the thaw leaves ext4's superblock dirty), then the kernel's page cache
-//     and buffers are dropped (drop_caches 1) so that a backing call that needs
-//     data the daemon's own cache lacks must read the device. The kernel's
+//     (the thaw leaves ext4's superblock dirty), then the backing disk's
+//     buffers are flushed (BLKFLSBUF) and the kernel's page cache and buffers
+//     are dropped (drop_caches 1) so that a backing call that needs data the
+//     daemon's own cache lacks must read the device. The flush is for a UML
+//     guest, whose kernel has no SMP: there drop_caches leaves the buffer heads
+//     of a CPU's last-used metadata blocks (ext4's inode table block) cached
+//     (see DropCaches). A window that starts with the backing not quiet, and
+//     the forget window's own drop, leave it out: BLKFLSBUF syncs the
+//     filesystem, which would move or add what the window counts. The kernel's
 //     inodes and dentries stay, as in a real run, and so do the dcfs inodes
 //     (no FORGET): "the kernel forgets" is a window of its own (drop_caches 3,
 //     then the daemon's lookup_nodes settles: an event of its counters file,
@@ -76,15 +85,31 @@
 //     for xfs and btrfs (inode generations, timestamps) is not pinned, and
 //     five runs per target still gave the same counts. A QEMU guest pins none
 //     of that and compares kinds only.
-//   * The UML guest sees cold reads (a check before the scenario requires it,
-//     and prints how many) but issues fewer, larger read requests than a
-//     virtio disk: the same 34 backing calls of an ext4 recovery were 4 reads
-//     in a QEMU guest and 0 in the UML one, a cold directory walk 6 and 2. So
-//     a `reads` row of uml-tt is a lower bound of what a real disk sees, and
-//     the qemu rows are the ratchet for whether there are any reads.
+//   * Both platforms see cold reads (a check before the scenario requires it,
+//     and prints how many: an inode's stat 4 reads on ext4 in both, a directory
+//     walk 6 in both). Before the flush above, a UML guest's ext4 recovery
+//     (34 backing calls) read 0 where QEMU's read 4: the cause is traced in
+//     docs/plan/followups/F3044.tsv (the same stat after drop_caches read 0
+//     in UML and 4 in QEMU; after BLKFLSBUF, 4 in both).
 // A window that sends requests to the daemon ends with testutil's barrier (a
 // STATFS, which the daemon ends in request order), so that the daemon's
 // after-reply work is inside the window.
+//
+// WHAT THE RATCHET DOES NOT GUARD (a reader's list):
+//   1. A rise in the count of a kind a qemu row already has: a qemu row says
+//      only that the kind is present. (uml-tt's exact rows cover writes and
+//      flushes.)
+//   2. More reads in a window that already reads where a block layer merges
+//      them: the reads of uml-tt are a lower bound of what a disk sees.
+//   3. A dirtying by dcfs written in the same request as the control's own
+//      write (ext4's superblock, perhaps a journal block merged into the
+//      control's commit): it reads as part of the control.
+//   4. Awake windows: they are shown, never judged.
+//   5. Kernel expiries driven by jiffies (lazytime's 12 hours, dirty_expire):
+//      never exercised; only dcfs's own CLOCK_REALTIME decisions are.
+//   6. Layout: not pinned on QEMU; mkfs's inode generations and timestamps for
+//      xfs and btrfs are not pinned on uml-tt.
+//   7. Kernels, filesystems and devices other than those tested.
 
 #include <bits/time.h>
 #include <fcntl.h>
@@ -384,6 +409,7 @@ class Scenario {
   absl::Status UnmountBacking();
   absl::Status RemountBacking();
   absl::StatusOr<Seen> Read();
+  absl::Status DropCaches(bool whole, bool flush_buffers = true);
   absl::Status Quiesce();
   absl::Status StartQuiesce();
   absl::Status CheckClean();
@@ -468,6 +494,28 @@ absl::Status Scenario::RemountBacking() {
   RETURN_IF_ERROR(Quiesce());
   expect_clean_ = true;
   return absl::OkStatus();
+}
+
+// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
+// with `whole` the inodes and dentries too (3). Then the backing disk's
+// buffers are flushed. drop_caches leaves the buffer heads on a CPU's
+// buffer-head LRU (the metadata blocks a filesystem used last: ext4's inode
+// table block among them) to lru_add_drain_all, which drains them only in a
+// kernel built for SMP (mm/swap.c; Linux v6.12): a UML kernel is not, so
+// there an inode a window needs stayed cached and its read never reached the
+// disk, where a QEMU guest read it (the 4 reads of ext4's recovery against 0).
+// BLKFLSBUF drops them on both (invalidate_bdev invalidates the LRUs).
+absl::Status Scenario::DropCaches(bool whole, bool flush_buffers) {
+  // The ioctl also syncs the filesystem (the holder's sync operation; btrfs's
+  // commit reads its tree again), so it comes first, the drop after it, and
+  // never in a window's action or in a window that starts with the backing
+  // not quiet, where that sync would move or add what the window counts.
+  if (flush_buffers) {
+    ASSIGN_OR_RETURN(FileDescriptor disk,
+                     BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
+    RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(disk, 0).status());
+  }
+  return WriteStringToFile(kDropCaches, whole ? "3" : "1");
 }
 
 absl::StatusOr<Seen> Scenario::Read() {
@@ -599,11 +647,11 @@ absl::Status Scenario::CheckColdReads() {
   constexpr std::string_view kData = "/src/d0/f0";
   constexpr std::string_view kInode = "/src/d1/f5";
   RETURN_IF_ERROR(Quiesce());
-  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_data, Read());
   RETURN_IF_ERROR(ReadFileToString(kData).status());
   ASSIGN_OR_RETURN(Seen after_data, Read());
-  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_inode, Read());
   RETURN_IF_ERROR(
       BackingFstatat(DirFd::Cwd(), kInode, AT_SYMLINK_NOFOLLOW).status());
@@ -611,7 +659,7 @@ absl::Status Scenario::CheckColdReads() {
   uint64_t data_reads = Minus(after_data, before_data).reads;
   uint64_t inode_reads = Minus(after_inode, before_inode).reads;
   // And every inode of a directory of ten files and a subdirectory.
-  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  RETURN_IF_ERROR(DropCaches(true));
   ASSIGN_OR_RETURN(Seen before_walk, Read());
   RETURN_IF_ERROR(Walk("/src/d2"));
   ASSIGN_OR_RETURN(Seen after_walk, Read());
@@ -638,7 +686,7 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   // too: a start after a stop or a crash finds every cache cold, as after a
   // reboot.
   bool cold = mount_ == nullptr || !mount_->Running().ok();
-  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, cold ? "3" : "1"));
+  RETURN_IF_ERROR(DropCaches(cold, quiet_start));
   ASSIGN_OR_RETURN(Seen before, Read());
   const DcfsMount *was = mount_.get();
   size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();
