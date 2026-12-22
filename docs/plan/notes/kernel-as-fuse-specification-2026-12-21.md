@@ -1878,9 +1878,10 @@ or hand-built row names the op, not that the kernel never sends it, for a
 row that names no opcode (C) may send any, and a source of fs/fuse the
 config does not build has no row (READ, WRITE, OPEN and INIT are such ops
 on all three kernels, and the kernel sends them). No status says an op's
-rows are complete: that needs C to be 0 as well. An opcode the header never declares is
-not seen at all: a send of a value the enum lacks fails generation only if
-a row names it, and a literal sent by an untyped copy is no row. An op's
+rows are complete: that needs C to be 0 as well. An opcode the header never
+declares is not seen at all: a send of a value the enum lacks fails
+generation only if a row names it, and a literal sent by an untyped copy is
+no row. An op's
 meaning (the argument shapes, what the daemon must answer) is not in this
 row; it is only a name and a number the header gives. Two enumerators of one
 value both get a row and say so; CUSE_INIT (4096) and the two reserved
@@ -1894,8 +1895,8 @@ field), and a field that is not a number fails generation.
 
 A new op must stand out. Every row of a block starts with its kernel's
 version, so in an upgrade the whole block changes and one new op is a line
-among a hundred. So each kernel has one more row, `KERNEL ops compared with
-PREV` (`OpCompareRows`, op_compare.cc), listing the ops added, removed and
+among a hundred. So each kernel has one more row, its `ops compared with`
+row (`OpCompareRows`, op_compare.cc), listing the ops added, removed and
 renamed against the kernel before it in version order, `none` when there are
 none; and `table_regen` prints, against the file it replaces (`Rebuild`,
 which makes the new file and the report together so a test sees the report
