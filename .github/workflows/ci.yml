@@ -103,6 +103,19 @@
 # base: neither has a kernel step (tools/ci_disk_cache_test.py).
 # (No QEMU build exists: qemu-system comes from the Debian tree, fetched.)
 #
+# A key change restores the newest older cache of the same build
+# (`restore-keys`: `bazel-kernels-v1-plain-`, and `-coverage-` for coverage's
+# options, which change every action key, so each build keeps its own). Bazel's
+# disk cache is content addressed and each hit is checked by action key, so an
+# older cache is always safe, and only the actions whose inputs changed rebuild
+# (a change to a dcfs file the kernels' need_fragment tool links changes the
+# key, but not the fragment it prints, so no kernel rebuilds). There is no
+# trim of the kernel cache: a trim keeps the lightest actions first and would
+# evict the kernels. A key change that does change a kernel's inputs adds one
+# kernel set (0.32 GB compressed, measured) to the restored cache, so it grows
+# by that much each time, and is bounded only by bumping `v1`, as the disk
+# caches are.
+#
 # The kernel step passes --remote_download_outputs=all. Bazel 9's default,
 # toplevel, downloads only the named targets' outputs from a disk cache hit
 # and records every other output (a kernel's *_provides.txt, the debian
@@ -269,7 +282,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
@@ -380,7 +395,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
@@ -523,7 +540,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -649,7 +668,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-coverage-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-coverage-
       - name: Build the kernels
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
@@ -1324,7 +1345,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1459,7 +1482,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1561,7 +1586,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1671,7 +1698,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1779,7 +1808,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2108,7 +2139,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2216,7 +2249,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2305,7 +2340,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}

@@ -584,6 +584,43 @@ def coverage_problems(bazelrc):
     return out
 
 
+def restore_keys_problems(text, jobs):
+    """What is wrong with the kernel cache restores' `restore-keys`. A key
+    change restores the newest older cache of the same build, so that only
+    the changed actions rebuild: Bazel's disk cache is content addressed, and
+    every hit is checked by action key, so an older cache is safe. The prefix
+    is the key's own, up to the hash: a build never restores another build's
+    (coverage's options change every action key, so its entries would only
+    weigh on the cache)."""
+    out = []
+    prefixes = {}
+    for restore in kernel_restores(text):
+        if restore["job"] not in jobs:
+            continue
+        where = f"job {restore['job']}"
+        m = re.search(r"key: (\S*?)\$\{\{", restore["body"])
+        keys = re.search(r"restore-keys: \|\n((?:\s+\S.*\n?)+)",
+                         restore["body"])
+        if keys is None:
+            out.append(f"{where}: the kernel cache restore has no "
+                       "restore-keys")
+            continue
+        if m is None or keys.group(1).split() != [m.group(1)]:
+            out.append(f"{where}: the kernel cache restore-keys is not its "
+                       "key's prefix")
+            continue
+        key = key_step([s for s in steps(text) if s["job"] == restore["job"]])
+        flags = key_flags(key) if key is not None else None
+        prefixes.setdefault("coverage_build" in (flags or ""),
+                            set()).add(m.group(1))
+    for a in prefixes.get(True, ()):
+        for b in prefixes.get(False, ()):
+            if a.startswith(b) or b.startswith(a):
+                out.append("kernel caches of different builds share a "
+                           f"prefix: {a!r} and {b!r}")
+    return out
+
+
 def kernel_problems(text, bazelrc, targets):
     """What is wrong with the kernels' cache steps, as strings."""
     out = []
@@ -654,6 +691,7 @@ def kernel_problems(text, bazelrc, targets):
                 if not key["id"] or not m:
                     out.append(f"{where}: the kernel cache key does not come "
                                "from the key step")
+    out += restore_keys_problems(text, jobs)
     for job in jobs:
         job_steps = [s for s in all_steps if s["job"] == job]
         first = [s for s in job_steps if s in test_steps(text)][0]
@@ -708,7 +746,7 @@ def kernel_problems(text, bazelrc, targets):
     return out
 
 
-def _job(name, flags, test, saver=False):
+def _job(name, flags, test, saver=False, prefix="plain"):
     """A job of the good workflow: key, restore, build, save (a saver only),
     test. A job that does not save builds the kernels on a hit only."""
     flags = f" {flags}" if flags else ""
@@ -736,7 +774,9 @@ def _job(name, flags, test, saver=False):
         uses: actions/cache/restore@0000000000000000000000000000000000000000
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-${{{{ steps.kernelkey.outputs.hash }}}}
+          key: bazel-kernels-v1-{prefix}-${{{{ steps.kernelkey.outputs.hash }}}}
+          restore-keys: |
+            bazel-kernels-v1-{prefix}-
       - name: Build the kernels
         id: kernelbuild
 {when}        run: bazel build --remote_download_outputs=all \
@@ -759,7 +799,7 @@ jobs:
                    saver=asan_saves)
             + _job("coverage", "--config=coverage_build",
                    "./.github/ci/coverage.sh --config=presubmit",
-                   saver=True))
+                   saver=True, prefix="coverage"))
 
 
 KERNEL_GOOD = _workflow()
@@ -823,6 +863,17 @@ KERNEL_FIXTURES = (
      lambda t: t.replace("  DCFS_KERNEL_TARGETS: //k:a //k:b",
                          "  DCFS_KERNEL_TARGETS: //k:a"),
      "the kernel build's targets are not", 3),
+    ("a kernel cache restore with no restore-keys",
+     lambda t: t.replace("          restore-keys: |\n"
+                         "            bazel-kernels-v1-plain-\n", "", 1),
+     "job fast: the kernel cache restore has no restore-keys"),
+    ("a kernel cache restore of another prefix than its key",
+     lambda t: t.replace("            bazel-kernels-v1-plain-\n",
+                         "            bazel-kernels-v1-\n", 1),
+     "job fast: the kernel cache restore-keys is not its key's prefix"),
+    ("a coverage kernel cache that restores the plain one's entries",
+     lambda t: t.replace("bazel-kernels-v1-coverage-", "bazel-kernels-v1-plain-"),
+     "kernel caches of different builds share a prefix"),
     ("a key that does not come from the key step",
      lambda t: t.replace("steps.kernelkey.outputs.hash", "github.sha", 1),
      "does not come from the key step"),
