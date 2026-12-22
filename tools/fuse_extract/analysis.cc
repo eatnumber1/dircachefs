@@ -251,8 +251,10 @@ clang::DynTypedNode Parent(const Stmt *s, ASTContext &context) {
     s = paren;
   }
 }
+// The parent of `s` when it is a statement; none for an expression in a type
+// (typeof) or a declaration, and for none.
 const Stmt *ParentStmt(const Stmt *s, ASTContext &context) {
-  return Parent(s, context).get<Stmt>();
+  return s == nullptr ? nullptr : Parent(s, context).get<Stmt>();
 }
 
 std::optional<int64_t> Int(const Expr *e, const ASTContext &context) {
