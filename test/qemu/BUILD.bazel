@@ -1336,6 +1336,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:span",
     ],
 )
 

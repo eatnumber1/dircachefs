@@ -17,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/types/span.h"
 
 namespace dcfs {
 
@@ -91,6 +92,22 @@ struct ParsedRow {
   Row row;
 };
 
+constexpr std::array<std::string_view, 2> kPlatforms = {"uml-tt", "qemu"};
+constexpr std::array<std::string_view, 3> kFilesystems = {"ext4", "xfs",
+                                                          "btrfs"};
+constexpr std::array<std::string_view, 3> kAtimes = {"relatime", "noatime",
+                                                     "lazytime"};
+
+absl::Status CheckField(std::string_view name,
+                        absl::Span<const std::string_view> allowed,
+                        std::string_view value, std::string_view line) {
+  if (absl::c_linear_search(allowed, value)) return absl::OkStatus();
+  return absl::InvalidArgumentError(absl::StrCat(
+      "a row's ", name, " `", value, "` is none of ",
+      absl::StrJoin(allowed, ", "), ": ", line,
+      "; fix: spell it as the scenario names it, or delete the row"));
+}
+
 // That a key is PLATFORM.FS.ATIME.WINDOW.KIND with a platform, a filesystem
 // and an atime option the scenario runs: a misspelled one would never be
 // judged, nor reported as unused.
@@ -101,23 +118,16 @@ absl::Status CheckKey(std::string_view key, std::string_view line) {
     return absl::InvalidArgumentError(absl::StrCat(
         "a row's key is not PLATFORM.FS.ATIME.WINDOW.KIND: ", line));
   }
-  struct Field {
-    std::string_view name;
-    std::vector<std::string_view> allowed;
-  };
-  const std::array<Field, 3> fields = {
-      Field{"platform", {"uml-tt", "qemu"}},
-      Field{"filesystem", {"ext4", "xfs", "btrfs"}},
-      Field{"atime option", {"relatime", "noatime", "lazytime"}}};
-  for (size_t at = 0; at < fields.size(); ++at) {
-    if (!absl::c_linear_search(fields[at].allowed, parts[at])) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          "a row's ", fields[at].name, " `", parts[at], "` is none of ",
-          absl::StrJoin(fields[at].allowed, ", "), ": ", line,
-          "; fix: spell it as the scenario names it, or delete the row"));
-    }
+  if (absl::Status field = CheckField("platform", kPlatforms, parts[0], line);
+      !field.ok()) {
+    return field;
   }
-  return absl::OkStatus();
+  if (absl::Status field =
+          CheckField("filesystem", kFilesystems, parts[1], line);
+      !field.ok()) {
+    return field;
+  }
+  return CheckField("atime option", kAtimes, parts[2], line);
 }
 
 // One line of the table that is not a comment or blank: `KEY COUNT`, then

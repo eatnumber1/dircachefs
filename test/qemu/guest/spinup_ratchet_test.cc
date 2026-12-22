@@ -394,6 +394,12 @@ std::string CostWords(const Costs &made) {
   return words;
 }
 
+// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
+// with `whole` the inodes and dentries too (3).
+absl::Status DropCaches(bool whole) {
+  return WriteStringToFile(kDropCaches, whole ? "3" : "1");
+}
+
 class Scenario {
  public:
   Scenario(std::string fs, std::string atime, std::string device)
@@ -420,7 +426,6 @@ class Scenario {
   absl::StatusOr<Seen> Read();
   absl::Status FlushBuffers();
   absl::Status FlushBuffersAtStart();
-  absl::Status DropCaches(bool whole);
   absl::Status Quiesce();
   absl::Status StartQuiesce();
   absl::Status CheckClean();
@@ -508,18 +513,13 @@ absl::Status Scenario::RemountBacking() {
   return absl::OkStatus();
 }
 
-// Flushes the backing disk's buffers. drop_caches leaves the buffer heads on
-// a CPU's buffer-head LRU (the metadata blocks a filesystem used last: ext4's
-// inode table block among them) to lru_add_drain_all, which drains them only
-// in a kernel built for SMP (mm/swap.c; Linux v6.12): a UML kernel is not, so
-// there an inode a window needs stayed cached and its read never reached the
-// disk, where a QEMU guest read it (the 4 reads of ext4's recovery against 0).
-// BLKFLSBUF drops them on both (invalidate_bdev invalidates the LRUs). The
-// ioctl also syncs the filesystem (the holder's sync operation; btrfs's commit
-// reads its tree again), so it comes before the drops, and never in a window's
-// action or in a window that starts with the backing not quiet, where that
-// sync would move or add what the window counts. At a window's start its cost
-// is checked against the control (FlushBuffersAtStart).
+// Flushes the backing disk's buffers (the header says why: a UML kernel has
+// no SMP, so drop_caches leaves its buffer-head LRU, ext4's inode table block
+// among it; BLKFLSBUF drops it on both platforms). The ioctl also syncs the
+// filesystem, so it comes before the drops, and never in a window's action or
+// in a window that starts with the backing not quiet, where that sync would
+// move or add what the window counts. A window's start checks its cost
+// (FlushBuffersAtStart).
 absl::Status Scenario::FlushBuffers() {
   ASSIGN_OR_RETURN(FileDescriptor disk,
                    BackingOpenat(DirFd::Cwd(), device_, O_RDONLY));
@@ -538,12 +538,6 @@ absl::Status Scenario::FlushBuffersAtStart() {
   std::string problem = CheckFlushCost(Minus(after, before), flush_control_);
   if (!problem.empty()) return absl::InternalError(problem);
   return absl::OkStatus();
-}
-
-// Drops the kernel's caches: the page cache and buffers (drop_caches 1), and
-// with `whole` the inodes and dentries too (3).
-absl::Status Scenario::DropCaches(bool whole) {
-  return WriteStringToFile(kDropCaches, whole ? "3" : "1");
 }
 
 absl::StatusOr<Seen> Scenario::Read() {
