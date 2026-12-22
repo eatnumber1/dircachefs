@@ -390,12 +390,26 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     return true;
   }
 
+  // An increment or a decrement of the opcode, or its address taken (a
+  // store through the pointer is not followed): a value not derived.
+  bool VisitUnaryOperator(const clang::UnaryOperator *op) override {
+    const auto *member =
+        llvm::dyn_cast<MemberExpr>(op->getSubExpr()->IgnoreParens());
+    if ((op->isIncrementDecrementOp() ||
+         op->getOpcode() == clang::UO_AddrOf) &&
+        member != nullptr && IsHeaderOpcode(member->getMemberDecl())) {
+      Add(op);
+    }
+    return true;
+  }
+
   // The visitor sees an initialiser's syntactic form; its semantic form,
   // and the lists in it (brace elision makes some), say which field each
-  // value initialises.
+  // value initialises. Sema pairs every list it checks with its semantic
+  // form (SemaInit.cpp, InitListChecker's constructor), so the syntactic
+  // one has one. A null child is a statement's absent part (a for loop's).
   bool VisitInitListExpr(const clang::InitListExpr *list) override {
-    std::vector<const Stmt *> work = {
-        list->isSemanticForm() ? list : list->getSemanticForm()};
+    std::vector<const Stmt *> work = {list->getSemanticForm()};
     while (!work.empty()) {
       const Stmt *s = work.back();
       work.pop_back();
@@ -411,19 +425,31 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
 
  private:
   // The opcode `init`, a semantic list, gives a struct fuse_in_header, if it
-  // is one's and sets the field.
+  // is one's and sets the field. A struct's semantic list holds one element
+  // per named field, in order, each set (an unset one is an
+  // ImplicitValueInitExpr): SemaInit.cpp, FillInEmptyInitializations
+  // resizes it to numStructUnionElements and fills every field but an
+  // unnamed bit-field. A union's holds the one member it sets: no kernel's
+  // header is one, and its opcode is not derived here.
   void AddInitialised(const clang::InitListExpr *init) {
     const clang::RecordDecl *record =
         init == nullptr ? nullptr : init->getType()->getAsRecordDecl();
-    if (record == nullptr || record->getName() != "fuse_in_header" ||
-        record->getDefinition() == nullptr) {
+    if (record == nullptr || record->getName() != "fuse_in_header") {
       return;
     }
-    for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
-      unsigned index = field->getFieldIndex();
-      const Expr *e =
-          index < init->getNumInits() ? init->getInit(index) : nullptr;
-      if (IsHeaderOpcode(field) && e != nullptr &&
+    if (record->isUnion()) {
+      Add(init);
+      return;
+    }
+    unsigned index = 0;
+    // An initialiser list's type is complete (C11 6.7.9p3): the definition.
+    for (const clang::FieldDecl *field :
+         record->getDefinitionOrSelf()->fields()) {
+      if (field->isUnnamedBitField()) {
+        continue;
+      }
+      const Expr *e = init->getInit(index++);
+      if (IsHeaderOpcode(field) &&
           !llvm::isa<clang::ImplicitValueInitExpr>(e)) {
         Add(e);
       }
