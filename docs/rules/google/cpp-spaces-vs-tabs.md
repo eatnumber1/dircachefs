@@ -2,7 +2,7 @@
 id: rule-cpp-spaces-vs-tabs
 kind: law
 source: cpp#Spaces_vs._Tabs
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

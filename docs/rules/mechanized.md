@@ -11,6 +11,16 @@
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [File descriptors and handles, never paths](/docs/rules/design/fds-never-paths.md) | `repo_shape:fds_never_paths`, `//test/qemu:fds_never_paths_test` |
 | [An older dcfs works on a newer kernel](/docs/rules/design/older-build-newer-kernel.md) | `//dcfs:fuse_wire_test`, `//dcfs:fuse_init_policy_test`, `//dcfs:session_loop_test` |
+| [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |
+| [Constructor Initializer Lists](/docs/rules/google/cpp-constructor-initializer-lists.md) | `//tools:format_test` |
+| [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md) | `//tools:style_checks_test` |
+| [Lambda Expressions](/docs/rules/google/cpp-formatting-lambda-expressions.md) | `//tools:format_test` |
+| [Horizontal Whitespace](/docs/rules/google/cpp-horizontal-whitespace.md) | `//tools:format_test` |
+| [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md) | `//tools:style_checks_test` |
+| [Namespace Formatting](/docs/rules/google/cpp-namespace-formatting.md) | `//tools:format_test` |
+| [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md) | `//tools:format_test` |
+| [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md) | `//tools:format_test` |
+| [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
 | [No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
@@ -52,6 +62,7 @@
 | [No retry loops](/docs/rules/style/no-retry-loops.md) | `repo_shape:waiting_loops` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
 | [One copy of each library](/docs/rules/style/one-copy-of-each-library.md) | `repo_shape:one_copy_of_each_library` |
+| [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [A Status is never dropped from a message](/docs/rules/style/status-never-dropped.md) | `style_matcher:status_dropped` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
 | [Test first](/docs/rules/style/test-first.md) | `//tools:history_gate_test` |

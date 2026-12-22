@@ -2,7 +2,7 @@
 id: rule-cpp-constructor-initializer-lists
 kind: law
 source: cpp#Constructor_Initializer_Lists
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

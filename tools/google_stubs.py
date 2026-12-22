@@ -6,11 +6,18 @@
 Google's guides are law (docs/rules/style/google-is-law.md) and stay
 single-sourced in the pinned copy (third_party/google_styleguide), so a stub
 holds no text of a guide: a title and the link. Its front matter has
-`kind: law`, the section's `source: <guide>#<anchor>`, and the `audience` and
-`strength` that docs/rules/google/audience.tsv assigns, by hand, one row per
-section:
+`kind: law`, the section's `source: <guide>#<anchor>`, and the `audience`,
+`strength` and `mechanized` that docs/rules/google/audience.tsv assigns, by
+hand, one row per section:
 
     <guide>#<anchor> TAB <audience>[,<audience>...] TAB <strength>
+        [TAB <check>[,<check>...]]
+
+The optional fourth field names the checks that enforce the whole section, in
+the forms of a rule file's `mechanized:` (`//pkg:target`, `repo_shape:NAME`,
+`style_matcher:NAME`); a check that covers one clause does not count. Absent
+means `mechanized: none`. An empty fourth field, or an empty item in it, is a
+problem; whether a check exists is repo_shape's `mechanized_labels`.
 
 A section the table does not list gets an empty audience, which the
 repo_shape check `stub_audience` reports. `--write` also rewrites the
@@ -41,11 +48,18 @@ def table_rows(root):
             continue
         fields = line.split("\t")
         where = "%s: line %d" % (TABLE, number)
-        if len(fields) != 3:
+        if len(fields) not in (3, 4):
             problems.append("%s: is not source, audience and strength "
-                            "separated by tabs" % where)
+                            "separated by tabs, then optionally checks" %
+                            where)
             continue
-        source, audience, strength = fields
+        source, audience, strength = fields[:3]
+        checks = fields[3].split(",") if len(fields) == 4 else []
+        if len(fields) == 4 and not all(checks):
+            problems.append("%s: mechanized checks %s has an empty name; "
+                            "name the checks that enforce the whole "
+                            "section, or drop the field" % (where, fields[3]))
+            continue
         audience = [a for a in audience.split(",") if a]
         bad = [a for a in audience if a not in rules_gen.AUDIENCES]
         if not audience or bad:
@@ -58,7 +72,7 @@ def table_rows(root):
         elif source in rows:
             problems.append("%s: %s is listed twice" % (where, source))
         else:
-            rows[source] = (audience, strength)
+            rows[source] = (audience, strength, checks)
     return rows, problems
 
 
@@ -75,14 +89,23 @@ def escape(title):
     return title.replace("[", "\\[").replace("]", "\\]")
 
 
-def stub_text(guide, section, order, audience, strength):
+def mechanized_value(checks):
+    """`none`, one label, or a list of labels, as a rule file writes them."""
+    if not checks:
+        return "none"
+    if len(checks) == 1:
+        return checks[0]
+    return "[%s]" % ", ".join(checks)
+
+
+def stub_text(guide, section, order, audience, strength, checks=()):
     _, guide_name, page = pinned_guides.GUIDES[guide]
     source = "%s#%s" % (guide, section.anchor)
-    front = ("---\nid: rule-%s\nkind: law\nsource: %s\nmechanized: none\n"
+    front = ("---\nid: rule-%s\nkind: law\nsource: %s\nmechanized: %s\n"
              "audience: [%s]\nstrength: %s\nsection: %s\norder: %d\n"
              "title: %s\n---\n\n" %
-             (stub_name(guide, section), source, ", ".join(audience),
-              strength, guide, order, section.title))
+             (stub_name(guide, section), source, mechanized_value(checks),
+              ", ".join(audience), strength, guide, order, section.title))
     sentence = "\n".join(textwrap.wrap(
         "%s, [%s][guide]." % (guide_name, escape(section.title)),
         width=rules_gen.WIDTH, break_long_words=False,
@@ -108,8 +131,9 @@ def generate(root, pinned):
                                 (path, owners[path], source))
                 continue
             owners[path] = source
-            audience, strength = rows.get(source, ([], "rule"))
-            stubs[path] = stub_text(guide, section, order, audience, strength)
+            audience, strength, checks = rows.get(source, ([], "rule", []))
+            stubs[path] = stub_text(guide, section, order, audience, strength,
+                                    checks)
     problems += ["%s: names %s, which is not a section of the pinned copy; "
                  "delete the row" % (TABLE, source)
                  for source in sorted(set(rows) - listed)]

@@ -117,7 +117,6 @@ the guide. A rule a check enforces is in
 - [thread_local Variables](/docs/rules/google/cpp-thread-local.md)
 - [Doing Work in
   Constructors](/docs/rules/google/cpp-doing-work-in-constructors.md)
-- [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md)
 - [Copyable and Movable Types](/docs/rules/google/cpp-copyable-movable-types.md)
 - [Inheritance](/docs/rules/google/cpp-inheritance.md)
 - [Operator Overloading](/docs/rules/google/cpp-operator-overloading.md)

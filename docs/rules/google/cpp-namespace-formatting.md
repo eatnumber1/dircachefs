@@ -2,7 +2,7 @@
 id: rule-cpp-namespace-formatting
 kind: law
 source: cpp#Namespace_Formatting
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

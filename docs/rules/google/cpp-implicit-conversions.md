@@ -2,7 +2,7 @@
 id: rule-cpp-implicit-conversions
 kind: law
 source: cpp#Implicit_Conversions
-mechanized: none
+mechanized: //tools:style_checks_test
 audience: [author, style-review, correctness]
 strength: rule
 section: cpp

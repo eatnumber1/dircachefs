@@ -2,7 +2,7 @@
 id: rule-cpp-horizontal-whitespace
 kind: law
 source: cpp#Horizontal_Whitespace
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

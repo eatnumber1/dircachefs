@@ -2,7 +2,7 @@
 id: rule-cpp-formatting-lambda-expressions
 kind: law
 source: cpp#Formatting_Lambda_Expressions
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

@@ -2,7 +2,7 @@
 id: rule-cpp-enumerator-names
 kind: law
 source: cpp#Enumerator_Names
-mechanized: none
+mechanized: //tools:style_checks_test
 audience: [author, style-review]
 strength: rule
 section: cpp

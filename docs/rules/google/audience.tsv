@@ -10,6 +10,8 @@
 # audience: author, style-review, correctness (fact-check and protocol
 # are for the repository's own rules). strength: rule, or guidance for a
 # background or advisory section.
+# checks (optional fourth field): the checks that enforce the whole section,
+# comma-separated, as a rule file's `mechanized:` names them; absent is none.
 
 # Google C++ Style Guide
 cpp#Background	author	guidance
@@ -31,7 +33,7 @@ cpp#Static_and_Global_Variables	author,style-review,correctness	rule
 cpp#thread_local	author,style-review,correctness	rule
 cpp#Classes	author,style-review	rule
 cpp#Doing_Work_in_Constructors	author,style-review,correctness	rule
-cpp#Implicit_Conversions	author,style-review,correctness	rule
+cpp#Implicit_Conversions	author,style-review,correctness	rule	//tools:style_checks_test
 cpp#Copyable_Movable_Types	author,style-review,correctness	rule
 cpp#Structs_vs._Classes	author,style-review	rule
 cpp#Structs_vs._Tuples	author,style-review	rule
@@ -82,13 +84,13 @@ cpp#Inclusive_Language	author,style-review	rule
 cpp#Naming	author,style-review	rule
 cpp#General_Naming_Rules	author,style-review	rule
 cpp#File_Names	author,style-review	rule
-cpp#Type_Names	author,style-review	rule
+cpp#Type_Names	author,style-review	rule	//tools:style_checks_test
 cpp#Concept_Names	author,style-review	rule
 cpp#Variable_Names	author,style-review	rule
 cpp#Constant_Names	author,style-review	rule
 cpp#Function_Names	author,style-review	rule
 cpp#Namespace_Names	author,style-review	rule
-cpp#Enumerator_Names	author,style-review	rule
+cpp#Enumerator_Names	author,style-review	rule	//tools:style_checks_test
 cpp#Template_Parameter_Names	author,style-review	rule
 cpp#Macro_Names	author,style-review	rule
 cpp#Naming_Aliases	author,style-review	rule
@@ -105,22 +107,22 @@ cpp#TODO_Comments	author,style-review	rule
 cpp#Formatting	author,style-review	rule
 cpp#Line_Length	author,style-review	rule
 cpp#Non-ASCII_Characters	author,style-review	rule
-cpp#Spaces_vs._Tabs	author,style-review	rule
+cpp#Spaces_vs._Tabs	author,style-review	rule	//tools:format_test
 cpp#Function_Declarations_and_Definitions	author,style-review	rule
-cpp#Formatting_Lambda_Expressions	author,style-review	rule
+cpp#Formatting_Lambda_Expressions	author,style-review	rule	//tools:format_test
 cpp#Floating_Literals	author,style-review	rule
 cpp#Function_Calls	author,style-review	rule
-cpp#Braced_Initializer_List_Format	author,style-review	rule
+cpp#Braced_Initializer_List_Format	author,style-review	rule	//tools:format_test
 cpp#Formatting_Looping_Branching	author,style-review	rule
 cpp#Pointer_and_Reference_Expressions	author,style-review	rule
 cpp#Boolean_Expressions	author,style-review	rule
 cpp#Return_Values	author,style-review	rule
 cpp#Variable_and_Array_Initialization	author,style-review	rule
-cpp#Preprocessor_Directives	author,style-review	rule
+cpp#Preprocessor_Directives	author,style-review	rule	//tools:format_test
 cpp#Class_Format	author,style-review	rule
-cpp#Constructor_Initializer_Lists	author,style-review	rule
-cpp#Namespace_Formatting	author,style-review	rule
-cpp#Horizontal_Whitespace	author,style-review	rule
+cpp#Constructor_Initializer_Lists	author,style-review	rule	//tools:format_test
+cpp#Namespace_Formatting	author,style-review	rule	//tools:format_test
+cpp#Horizontal_Whitespace	author,style-review	rule	//tools:format_test
 cpp#Vertical_Whitespace	author,style-review	rule
 cpp#Exceptions_to_the_Rules	author	guidance
 cpp#Existing_Non-conformant_Code	author	guidance

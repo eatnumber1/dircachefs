@@ -168,6 +168,47 @@ class GenerateTest(StubsTest):
         _, problems = google_stubs.generate(self.root, self.pinned)
         self.assertTrue(any("teacher" in p for p in problems), problems)
 
+    def table_with_checks(self, checks):
+        return TABLE.replace("cpp#Naming\tauthor,style-review\trule\n",
+                             "cpp#Naming\tauthor,style-review\trule\t%s\n"
+                             % checks)
+
+    def test_a_check_in_the_fourth_field_is_the_stubs_mechanized_label(self):
+        write(self.root, "docs/rules/google/audience.tsv",
+              self.table_with_checks("//tools:format_test"))
+        text = self.generated()["docs/rules/google/cpp-naming.md"]
+        self.assertIn("\nmechanized: //tools:format_test\n", text)
+        fields, _ = rules_gen.parse_front_matter(text)
+        self.assertEqual(["//tools:format_test"], fields["mechanized"])
+
+    def test_several_checks_are_written_as_a_list(self):
+        write(self.root, "docs/rules/google/audience.tsv",
+              self.table_with_checks(
+                  "repo_shape:long_lines,//tools:format_test"))
+        text = self.generated()["docs/rules/google/cpp-naming.md"]
+        self.assertIn(
+            "\nmechanized: [repo_shape:long_lines, //tools:format_test]\n",
+            text)
+        fields, _ = rules_gen.parse_front_matter(text)
+        self.assertEqual(["repo_shape:long_lines", "//tools:format_test"],
+                         fields["mechanized"])
+
+    def test_an_empty_fourth_field_is_a_problem(self):
+        write(self.root, "docs/rules/google/audience.tsv",
+              self.table_with_checks(""))
+        _, problems = google_stubs.generate(self.root, self.pinned)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("audience.tsv", problems[0])
+        self.assertIn("mechanized", problems[0])
+
+    def test_an_empty_item_in_the_checks_is_a_problem(self):
+        write(self.root, "docs/rules/google/audience.tsv",
+              self.table_with_checks(
+                  "//tools:format_test,,repo_shape:long_lines"))
+        _, problems = google_stubs.generate(self.root, self.pinned)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("mechanized", problems[0])
+
     def test_two_sections_with_one_file_name_are_a_problem(self):
         write(self.pinned, "cppguide.html",
               '<h2 id="Foo_Bar">A</h2><h2 id="Foo-Bar">B</h2>')

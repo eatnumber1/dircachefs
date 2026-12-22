@@ -37,7 +37,6 @@ the guide. A rule a check enforces is in
 - [Classes](/docs/rules/google/cpp-classes.md)
 - [Doing Work in
   Constructors](/docs/rules/google/cpp-doing-work-in-constructors.md)
-- [Implicit Conversions](/docs/rules/google/cpp-implicit-conversions.md)
 - [Copyable and Movable Types](/docs/rules/google/cpp-copyable-movable-types.md)
 - [Structs vs. Classes](/docs/rules/google/cpp-structs-vs-classes.md)
 - [Structs vs. Pairs and Tuples](/docs/rules/google/cpp-structs-vs-tuples.md)
@@ -91,13 +90,11 @@ the guide. A rule a check enforces is in
 - [Naming](/docs/rules/google/cpp-naming.md)
 - [Choosing Names](/docs/rules/google/cpp-general-naming-rules.md)
 - [File Names](/docs/rules/google/cpp-file-names.md)
-- [Type Names](/docs/rules/google/cpp-type-names.md)
 - [Concept Names](/docs/rules/google/cpp-concept-names.md)
 - [Variable Names](/docs/rules/google/cpp-variable-names.md)
 - [Constant Names](/docs/rules/google/cpp-constant-names.md)
 - [Function Names](/docs/rules/google/cpp-function-names.md)
 - [Namespace Names](/docs/rules/google/cpp-namespace-names.md)
-- [Enumerator Names](/docs/rules/google/cpp-enumerator-names.md)
 - [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md)
 - [Macro Names](/docs/rules/google/cpp-macro-names.md)
 - [Aliases](/docs/rules/google/cpp-naming-aliases.md)
@@ -116,14 +113,10 @@ the guide. A rule a check enforces is in
 - [Formatting](/docs/rules/google/cpp-formatting.md)
 - [Line Length](/docs/rules/google/cpp-line-length.md)
 - [Non-ASCII Characters](/docs/rules/google/cpp-non-ascii-characters.md)
-- [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md)
 - [Function Declarations and
   Definitions](/docs/rules/google/cpp-function-declarations-and-definitions.md)
-- [Lambda Expressions](/docs/rules/google/cpp-formatting-lambda-expressions.md)
 - [Floating-point Literals](/docs/rules/google/cpp-floating-literals.md)
 - [Function Calls](/docs/rules/google/cpp-function-calls.md)
-- [Braced Initializer List
-  Format](/docs/rules/google/cpp-braced-initializer-list-format.md)
 - [Looping and Branching
   Statements](/docs/rules/google/cpp-formatting-looping-branching.md)
 - [Pointer and Reference Expressions and
@@ -132,12 +125,7 @@ the guide. A rule a check enforces is in
 - [Return Values](/docs/rules/google/cpp-return-values.md)
 - [Variable and Array
   Initialization](/docs/rules/google/cpp-variable-and-array-initialization.md)
-- [Preprocessor Directives](/docs/rules/google/cpp-preprocessor-directives.md)
 - [Class Format](/docs/rules/google/cpp-class-format.md)
-- [Constructor Initializer
-  Lists](/docs/rules/google/cpp-constructor-initializer-lists.md)
-- [Namespace Formatting](/docs/rules/google/cpp-namespace-formatting.md)
-- [Horizontal Whitespace](/docs/rules/google/cpp-horizontal-whitespace.md)
 - [Vertical Whitespace](/docs/rules/google/cpp-vertical-whitespace.md)
 
 ## Google Python Style Guide
@@ -318,8 +306,6 @@ the guide. A rule a check enforces is in
 - [A check works from the authoritative
   model](/docs/rules/style/authoritative-model.md)
 - [Include what you use, enforced](/docs/rules/style/include-what-you-use.md)
-- [A POSIX macro comes from its C
-  header](/docs/rules/style/posix-macro-includes.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)

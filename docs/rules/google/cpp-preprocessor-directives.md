@@ -2,7 +2,7 @@
 id: rule-cpp-preprocessor-directives
 kind: law
 source: cpp#Preprocessor_Directives
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp

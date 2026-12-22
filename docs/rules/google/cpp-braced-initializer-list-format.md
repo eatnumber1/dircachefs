@@ -2,7 +2,7 @@
 id: rule-cpp-braced-initializer-list-format
 kind: law
 source: cpp#Braced_Initializer_List_Format
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: cpp
