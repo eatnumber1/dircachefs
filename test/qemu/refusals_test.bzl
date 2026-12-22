@@ -37,6 +37,7 @@ load(
     "qemu_test_targets",
     "scripts_cpio_name",
     "sanitized_refusal",
+    "guest_helpers_refusal",
     "scripts_cpio_refusal",
     "shard_refusal",
     "tags_by_fstype_refusal",
@@ -1194,6 +1195,30 @@ def _scripts_cpio_refusals_impl(ctx):
     )
     return unittest.end(env)
 
+def _guest_helpers_refusal_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, guest_helpers_refusal({"a.sh": ["x"]}, ["x"], ["x"]))
+    asserts.equals(
+        env,
+        "x is a rare helper no script's guest holds: it is never installed; " +
+        "fix: add it to a script's entry of GUEST_HELPERS_OF_SCRIPT, or " +
+        "delete it from RARE_GUEST_HELPERS; see test/qemu/guest_helpers.bzl",
+        guest_helpers_refusal({"a.sh": []}, ["x"], ["x"]),
+    )
+    asserts.equals(
+        env,
+        "x is in RARE_GUEST_HELPERS and not in GUEST_BIN; fix: stage it in " +
+        "GUEST_BIN in test/qemu/BUILD.bazel; see test/qemu/guest_helpers.bzl",
+        guest_helpers_refusal({"a.sh": ["x"]}, ["x"], []),
+    )
+    asserts.equals(
+        env,
+        "a.sh: y is not in RARE_GUEST_HELPERS; fix: add it to " +
+        "RARE_GUEST_HELPERS; see test/qemu/guest_helpers.bzl",
+        guest_helpers_refusal({"a.sh": ["x", "y"]}, ["x"], ["x"]),
+    )
+    return unittest.end(env)
+
 def _refusal_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(
@@ -1367,6 +1392,7 @@ def _direct_fails_impl(ctx):
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _scripts_cpio_names_test = unittest.make(_scripts_cpio_names_impl)
 _scripts_cpio_refusals_test = unittest.make(_scripts_cpio_refusals_impl)
+_guest_helpers_refusal_test = unittest.make(_guest_helpers_refusal_impl)
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
 _size_required_test = unittest.make(_size_required_impl)
@@ -1413,6 +1439,7 @@ _refusal_test = unittest.make(_refusal_impl)
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
     "scripts_cpio_names": _scripts_cpio_names_test,
+    "guest_helpers_refusal": _guest_helpers_refusal_test,
     "scripts_cpio_refusals": _scripts_cpio_refusals_test,
     "accepts_ram_disk_call": _accepts_ram_disk_call_test,
     "size_required": _size_required_test,

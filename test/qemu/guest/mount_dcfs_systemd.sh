@@ -99,7 +99,7 @@ log_helper() {
 	cat >"/sbin/$1" <<EOF_LOG
 #!/bin/sh
 echo "$1 \$*" >>/tmp/helper.log
-exec /usr/local/bin/$1 "\$@"
+exec /usr/local/bin/$1 "\$@" # helper-name-ok: dcfs tools
 EOF_LOG
 	chmod +x "/sbin/$1"
 }

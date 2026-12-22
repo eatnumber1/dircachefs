@@ -12,6 +12,9 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -46,9 +49,28 @@ struct GuestClosureScripts {
 // than those of `image` and the two, if an image script needs another, or if
 // `script` is not one of `texts`. An empty `script` is a test that runs a
 // binary of its systemd image: the archive holds what the image needs alone.
+// The archive also holds /bin/<name> of each of `helpers` (name to bytes).
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
     const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
-    bool systemd, const std::vector<std::string> &image);
+    bool systemd, const std::vector<std::string> &image,
+    const absl::btree_map<std::string, std::string> &helpers = {});
+
+// The rare helpers (programs of /bin that only some guests run, and so are
+// in an archive of their own, row F2007) that the code lines of `files` name,
+// each a word. `files` are names of `texts`.
+absl::btree_set<std::string> GuestHelpersNamed(
+    const GuestClosureTexts &texts, const std::vector<std::string> &files,
+    const absl::btree_set<std::string> &rare);
+
+// An error, with the fix, unless `provided` (the helpers the guest's archive
+// holds) is exactly the rare helpers `files` name, or if a line of `files`
+// builds a name under /bin from a variable (which no search can follow;
+// `# helper-name-ok` on the line says why it is not a rare helper).
+// `provided` holds nothing but rare helpers.
+absl::Status CheckGuestHelpers(const GuestClosureTexts &texts,
+                               const std::vector<std::string> &files,
+                               const absl::btree_set<std::string> &rare,
+                               const absl::btree_set<std::string> &provided);
 
 }  // namespace dcfs
 

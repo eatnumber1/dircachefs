@@ -68,8 +68,8 @@ echo "$1:x:$n:" >>/etc/group'
 
 # sibylfs_shim NAME BODY: the script /bin/NAME, whose body is BODY.
 sibylfs_shim() {
-  printf '#!/bin/sh\n%s\n' "$2" >"/bin/$1"
-  chmod +x "/bin/$1"
+  printf '#!/bin/sh\n%s\n' "$2" >"/bin/$1" # helper-name-ok: a shim
+  chmod +x "/bin/$1" # helper-name-ok: a shim
 }
 
 # sibylfs_forget_accounts: removes the users and groups fs_test_posix made for

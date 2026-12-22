@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 
@@ -45,11 +46,17 @@ void CpioAddTrailer(std::string *archive) {
   CpioAddEntry(archive, "TRAILER!!!", 0, "");
 }
 
-std::string ScriptsArchive(const std::map<std::string, std::string> &scripts) {
+std::string ScriptsArchive(
+    const std::map<std::string, std::string> &scripts,
+    const absl::btree_map<std::string, std::string> &helpers) {
   std::string archive;
   CpioAddEntry(&archive, "tests", kDirectory, "");
   for (const auto &[name, text] : scripts) {
     CpioAddEntry(&archive, absl::StrCat("tests/", name), kExecutable, text);
+  }
+  if (!helpers.empty()) CpioAddEntry(&archive, "bin", kDirectory, "");
+  for (const auto &[name, bytes] : helpers) {
+    CpioAddEntry(&archive, absl::StrCat("bin/", name), kExecutable, bytes);
   }
   CpioAddTrailer(&archive);
   return archive;

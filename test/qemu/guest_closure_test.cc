@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -168,6 +169,64 @@ TEST(ScriptsFor, RefusesWhatItCannotMake) {
       StatusIs(absl::StatusCode::kNotFound, HasSubstr("nothere.sh")));
   EXPECT_THAT(GuestClosureScriptsFor(Guest(), "init", false, false, kImage),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("init")));
+}
+
+// Row F2007: the rare helpers a guest's scripts name are the ones its image
+// holds, and neither more nor fewer.
+const absl::btree_set<std::string> kRare = {"golden_expand", "dcfs_bench"};
+
+TEST(Helpers, AreNamedByACodeLineOnly) {
+  GuestClosureTexts texts = {
+      {"a.sh", "# golden_expand is not run here\nBENCH=/bin/dcfs_bench\n"},
+      {"b.sh", "echo my_golden_expand2\n"}};
+  EXPECT_THAT(GuestHelpersNamed(texts, {"a.sh", "b.sh"}, kRare),
+              UnorderedElementsAre("dcfs_bench"));
+}
+
+TEST(Helpers, AScriptNamingOneTheImageLacksIsRefusedWithTheFix) {
+  GuestClosureTexts texts = {{"a.sh", "/bin/golden_expand x\n"}};
+  absl::Status status = CheckGuestHelpers(texts, {"a.sh"}, kRare, {});
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("name golden_expand")));
+  EXPECT_THAT(status.ToString(), HasSubstr("fix: add golden_expand"));
+  EXPECT_THAT(status.ToString(), HasSubstr("guest_helpers.bzl"));
+}
+
+TEST(Helpers, OneNoScriptNamesIsRefusedWithTheFix) {
+  GuestClosureTexts texts = {{"a.sh", "echo hi\n"}};
+  absl::Status status =
+      CheckGuestHelpers(texts, {"a.sh"}, kRare, {"golden_expand"});
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("none of its scripts")));
+  EXPECT_THAT(status.ToString(), HasSubstr("fix: delete golden_expand"));
+}
+
+TEST(Helpers, ANameBuiltFromAVariableIsRefusedUnlessTheLineSaysWhy) {
+  GuestClosureTexts texts = {{"a.sh", "\"/bin/$tool\" x\n"}};
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("built from a variable")));
+  texts["a.sh"] = "\"/bin/$tool\" x # helper-name-ok: a shim\n";
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {}), IsOk());
+}
+
+TEST(Helpers, TheRightSetPasses) {
+  GuestClosureTexts texts = {{"a.sh", "/bin/golden_expand x\n"}};
+  EXPECT_THAT(CheckGuestHelpers(texts, {"a.sh"}, kRare, {"golden_expand"}),
+              IsOk());
+}
+
+TEST(Helpers, AreInTheArchiveUnderBin) {
+  GuestClosureTexts texts = Guest();
+  absl::StatusOr<GuestClosureScripts> with = GuestClosureScriptsFor(
+      texts, "cancel.sh", false, false, kImage, {{"dcfs_bench", "ELF"}});
+  ASSERT_THAT(with, IsOk());
+  absl::StatusOr<GuestClosureScripts> without =
+      GuestClosureScriptsFor(texts, "cancel.sh", false, false, kImage);
+  ASSERT_THAT(without, IsOk());
+  EXPECT_THAT(with->archive, HasSubstr("bin/dcfs_bench"));
+  EXPECT_THAT(without->archive, ::testing::Not(HasSubstr("bin/dcfs_bench")));
+  EXPECT_THAT(with->list, ElementsAre("cancel.sh", "cost_lib.sh", "lib.sh"));
 }
 
 }  // namespace

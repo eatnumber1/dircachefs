@@ -850,6 +850,25 @@ have one build ID, the image's has no `.debug_` section, and an address in
 dcfs symbolizes to the same function in both and, from the build's, to a file
 and line.
 
+The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
+`dcfs_bench`, `golden_expand`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
+`sibylfs_report`, `memory_verdicts`) are not in the image but in the archive of
+the guests that name them, which is appended after the image as the guest's
+scripts are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a
+guest that needs none leaves 30 MB of the stripped ASan image (20 of the plain
+one) unpacked, and a change to one rebuilds the guests that run it and no
+others. `GUEST_HELPERS_OF_SCRIPT` says which script's guest holds which;
+`make_scripts_archive` reads the scripts of the guest's closure when it builds
+the archive and fails, with the fix, if they name a rare helper the entry
+lacks (`the guest's scripts name X, which its image does not hold`), if the
+entry has one no script names, or if a line builds a name under `/bin/` from
+a variable (end the line with `# helper-name-ok: why` when it is not one of
+the helpers). What it cannot see: a rare helper that C++ runs by path, and a
+name assembled from parts. The image's `init` still names `dcfs_bench` in the
+coverage `pidof` and `killall` lists: both pass over a program that is not
+there. Not yet moved: `pjdfstest`, SibylFS's `fs_test_*` and its suite tarball
+and the two `kernel_bugs` helpers (19 MB of the ASan image).
+
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
 when the other large-dcfs tests had 832. CI run 40782487068 killed
 `stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB:

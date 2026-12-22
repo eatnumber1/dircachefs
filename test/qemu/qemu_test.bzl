@@ -17,6 +17,7 @@ load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
+load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
@@ -149,7 +150,7 @@ def initramfs_for(
 # (scripts_cpio checks that it names no other).
 IMAGE_SCRIPTS = ["cost_lib.sh"]
 
-def scripts_cpio(script, ram_disks, systemd):
+def scripts_cpio(script, ram_disks, systemd, helpers):
     """Declares (once per package) the archive of a test's guest scripts.
 
     The action takes every guest script and works out the test's: its script,
@@ -166,6 +167,9 @@ def scripts_cpio(script, ram_disks, systemd):
             archive then holds the systemd image's scripts alone).
         ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
+        helpers: the rare helpers of the guest (guest_helpers.bzl); the
+            archive holds them as /bin/<name>, and the action fails unless
+            they are the ones the scripts name.
 
     Returns:
         The label of the archive, relative to the calling package.
@@ -177,6 +181,12 @@ def scripts_cpio(script, ram_disks, systemd):
     ] + (["--script=" + script] if script else []) + [
         "--image=" + f
         for f in IMAGE_SCRIPTS
+    ] + [
+        "--rare=" + h
+        for h in RARE_GUEST_HELPERS
+    ] + [
+        "--helper=" + h
+        for h in helpers
     ] + (
         ["--ram-disks"] if ram_disks else []
     ) + (["--systemd"] if systemd else []) + [
@@ -194,7 +204,10 @@ def scripts_cpio(script, ram_disks, systemd):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            srcs = ["//test/qemu:guest/init"] + native.glob(["guest/*.sh"]),
+            srcs = ["//test/qemu:guest/init"] + native.glob(["guest/*.sh"]) + [
+                "//test/qemu:guest_bin/" + h
+                for h in helpers
+            ],
             outs = [name + ".cpio.gz", name + ".list"],
             cmd = cmd,
             tools = ["//test/qemu:make_scripts_archive"],
@@ -983,6 +996,7 @@ def qemu_test(
         guest_script_basename,
         ram_disks,
         systemd_image != None,
+        guest_helpers(guest_script_basename),
     )
     kernel_data = [
         "//test/env:kernel",

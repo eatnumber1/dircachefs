@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_map.h"
+
 namespace dcfs {
 
 // Appends one entry. Its inode is a function of where it starts, so the same
@@ -20,10 +22,12 @@ void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
 void CpioAddTrailer(std::string *archive);
 
 // The archive of a test's guest scripts, uncompressed: the directory /tests
-// and each script, by file name, as /tests/<name> with mode 0755. Archives
-// the kernel unpacks one after the other put these over what the image
-// holds.
-std::string ScriptsArchive(const std::map<std::string, std::string> &scripts);
+// and each script, by file name, as /tests/<name> with mode 0755; then, if
+// `helpers` has any, /bin/<name> with mode 0755 for each. Archives the kernel
+// unpacks one after the other put these over what the image holds.
+std::string ScriptsArchive(
+    const std::map<std::string, std::string> &scripts,
+    const absl::btree_map<std::string, std::string> &helpers = {});
 
 }  // namespace dcfs
 

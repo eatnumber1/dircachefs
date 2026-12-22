@@ -23,6 +23,8 @@ load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
+load(":guest_helpers.bzl", "GUEST_HELPERS_OF_SCRIPT", "RARE_GUEST_HELPERS")
+load(":refusals.bzl", "guest_helpers_refusal")
 load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
@@ -261,6 +263,14 @@ GUEST_BIN = {
     visibility = ["//visibility:public"],
 ) for name, label in GUEST_BIN.items()]
 
+_HELPERS_REFUSAL = guest_helpers_refusal(
+    GUEST_HELPERS_OF_SCRIPT,
+    RARE_GUEST_HELPERS,
+    GUEST_BIN.keys(),
+)
+
+[fail(_HELPERS_REFUSAL) for _ in [0] if _HELPERS_REFUSAL]
+
 # The other programs mkinitramfs.sh installs by name or by the shape of their
 # path (pjdfstest: a path ending /pjdfstest); the daemon is stripped by
 # guest_daemon and sanitized.
@@ -299,25 +309,17 @@ stripped(
         dcfs,
         ":stripped/fhtest",
         ":stripped/testutil",
-        ":guest_bin/dcfs_bench",
         ":stripped_pjdfstest/pjdfstest",
         "@pjdfstest//:tests",
-        ":guest_bin/fsstress",
-        ":guest_bin/fsx",
-        ":guest_bin/replay-log",
-        ":guest_bin/crash_states",  # step 12.14
         ":guest_bin/cost_report",
         ":guest_bin/flight_recorder",  # guest/init calls its start and stop
         ":guest_bin/kernel_oops",  # guest/init (mem_report) and lib.sh run it
         ":guest_bin/mem_sampler",  # guest/init's memory sampler
-        ":guest_bin/golden_expand",
         "//test/env:busybox",
         # Step 26.3 and 11.1: /usr/bin/strace and /usr/sbin/dmsetup, with
         # their glibc closure (mkinitramfs.sh's install_debian).
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
-        ":guest_bin/sibylfs_report",  # guest/sibylfs.sh's verdicts
-        ":guest_bin/memory_verdicts",  # guest/memory.sh's verdicts
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
         "//third_party/sibylfs:fs_test_posix",
@@ -9526,6 +9528,7 @@ cc_library(
     hdrs = ["cpio_newc.h"],
     visibility = ["//third_party/linux:__pkg__"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -9551,6 +9554,7 @@ cc_library(
     srcs = ["guest_closure.cc"],
     hdrs = ["guest_closure.h"],
     deps = [
+        "@absl//absl/container:btree",
         ":cpio_newc",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -9566,6 +9570,7 @@ cc_binary(
     testonly = 1,
     srcs = ["make_scripts_archive.cc"],
     deps = [
+        "@absl//absl/container:btree",
         ":guest_closure",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -9580,6 +9585,7 @@ cc_test(
     srcs = ["guest_closure_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":cpio_newc",
         ":guest_closure",
         "@absl//absl/status",

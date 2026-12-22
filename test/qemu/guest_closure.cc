@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -132,9 +134,87 @@ bool IsScript(const GuestClosureTexts &texts, std::string_view script) {
 
 }  // namespace
 
+absl::btree_set<std::string> GuestHelpersNamed(
+    const GuestClosureTexts &texts, const std::vector<std::string> &files,
+    const absl::btree_set<std::string> &rare) {
+  absl::btree_set<std::string> named;
+  for (const std::string &file : files) {
+    for (std::string_view line : absl::StrSplit(texts.at(file), '\n')) {
+      line = absl::StripLeadingAsciiWhitespace(line);
+      if (absl::StartsWith(line, "#")) continue;
+      for (const std::string &helper : rare) {
+        if (NamesHere(line, helper)) named.insert(helper);
+      }
+    }
+  }
+  return named;
+}
+
+namespace {
+
+// An error naming the line of `files` that builds a name under /bin/ from a
+// variable, unless it says why that is no rare helper.
+absl::Status CheckNoBuiltNames(const GuestClosureTexts &texts,
+                               const std::vector<std::string> &files,
+                               const absl::btree_set<std::string> &rare) {
+  for (const std::string &file : files) {
+    for (std::string_view line : absl::StrSplit(texts.at(file), '\n')) {
+      std::string_view code = absl::StripLeadingAsciiWhitespace(line);
+      bool built = absl::StrContains(code, "/bin/$") ||
+                   absl::StrContains(code, "/bin/\"$");
+      if (built && !absl::StartsWith(code, "#") &&
+          !absl::StrContains(code, "# helper-name-ok")) {
+        return absl::FailedPreconditionError(absl::StrCat(
+            file, ": a name under bin/ built from a variable (", code,
+            "), which no search of the scripts can follow; fix: write the "
+            "program's name in the line, or end the line with ",
+            "# helper-name-ok: <why it is not one of ",
+            absl::StrJoin(rare, " "), ">"));
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status CheckGuestHelpers(const GuestClosureTexts &texts,
+                               const std::vector<std::string> &files,
+                               const absl::btree_set<std::string> &rare,
+                               const absl::btree_set<std::string> &provided) {
+  absl::Status built = CheckNoBuiltNames(texts, files, rare);
+  if (!built.ok()) return built;
+  absl::btree_set<std::string> named = GuestHelpersNamed(texts, files, rare);
+  for (const std::string &helper : named) {
+    if (!provided.contains(helper)) {
+      return absl::FailedPreconditionError(
+          absl::StrCat("the guest's scripts name ", helper,
+                       ", which its image does not hold; fix: add ", helper,
+                       " to the script's entry of GUEST_HELPERS_OF_SCRIPT in "
+                       "test/qemu/guest_helpers.bzl"));
+    }
+  }
+  for (const std::string &helper : provided) {
+    if (!rare.contains(helper)) {
+      return absl::FailedPreconditionError(
+          absl::StrCat(helper,
+                       " is not a rare helper (RARE_GUEST_HELPERS in "
+                       "test/qemu/guest_helpers.bzl)"));
+    }
+    if (!named.contains(helper)) {
+      return absl::FailedPreconditionError(absl::StrCat(
+          "the guest's image holds ", helper, " and none of its scripts (",
+          absl::StrJoin(files, " "), ") names it; fix: delete ", helper,
+          " from GUEST_HELPERS_OF_SCRIPT in test/qemu/guest_helpers.bzl"));
+    }
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
     const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
-    bool systemd, const std::vector<std::string> &image) {
+    bool systemd, const std::vector<std::string> &image,
+    const absl::btree_map<std::string, std::string> &helpers) {
   auto init = texts.find("init");
   if (init == texts.end()) return absl::NotFoundError("no guest/init");
   if (!IsScript(texts, script)) {
@@ -159,7 +239,7 @@ absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
   for (const std::string &file : files) {
     if (!absl::c_linear_search(image, file)) archived[file] = texts.at(file);
   }
-  scripts.archive = ScriptsArchive(archived);
+  scripts.archive = ScriptsArchive(archived, helpers);
   return scripts;
 }
 

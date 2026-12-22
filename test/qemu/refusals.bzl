@@ -1037,6 +1037,44 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
         )
     return None
 
+def guest_helpers_refusal(by_script, rare, staged):
+    """Why guest_helpers.bzl's lists are refused, or None.
+
+    Args:
+        by_script: GUEST_HELPERS_OF_SCRIPT, the rare helpers of each script's
+            guest.
+        rare: RARE_GUEST_HELPERS.
+        staged: the names the guest_bin rule stages (GUEST_BIN in BUILD).
+
+    Returns:
+        The message for fail(), or None.
+    """
+    used = {h: True for hs in by_script.values() for h in hs}
+    for helper in rare:
+        if helper not in used:
+            return refusal(
+                "%s is a rare helper no script's guest holds: it is never " %
+                helper + "installed",
+                "add it to a script's entry of GUEST_HELPERS_OF_SCRIPT, or " +
+                "delete it from RARE_GUEST_HELPERS",
+                "test/qemu/guest_helpers.bzl",
+            )
+        if helper not in staged:
+            return refusal(
+                "%s is in RARE_GUEST_HELPERS and not in GUEST_BIN" % helper,
+                "stage it in GUEST_BIN in test/qemu/BUILD.bazel",
+                "test/qemu/guest_helpers.bzl",
+            )
+    for script, helpers in by_script.items():
+        for helper in helpers:
+            if helper not in rare:
+                return refusal(
+                    "%s: %s is not in RARE_GUEST_HELPERS" % (script, helper),
+                    "add it to RARE_GUEST_HELPERS",
+                    "test/qemu/guest_helpers.bzl",
+                )
+    return None
+
 _EXPANSIONS = [
     "location",
     "locations",
