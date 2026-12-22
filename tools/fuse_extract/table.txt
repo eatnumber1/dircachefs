@@ -5,8 +5,11 @@
 # order (the rows are sorted). Every .c file of the kernel's fs/fuse is
 # analysed, or listed in excluded_*.txt as not built in that guest's config.
 # This file holds what is derived. Every send, function or object the engine
-# could not derive is a row of refusals.txt, with its reason: nothing is
-# dropped silently. Regenerate both with
+# could not derive is a row of refusals.txt, with its reason; the requests the
+# kernel builds by hand, outside struct fuse_args, are the `not modelled` rows
+# below. A send site is derived whole or not at all: when one shape of a site
+# is refused, every shape of it is in refusals.txt and none here. Regenerate
+# both with
 # `bazel run //tools/fuse_extract:table_regen`; table_check_test fails when a
 # file is not what the kernels give, byte for byte.
 #
@@ -47,6 +50,16 @@
 #   KERNEL FILE:FUNC compat minor < 4;9;12
 # the protocol minors below which fuse_adjust_compat rewrites a request, or
 # `compat not derived: WHY`.
+#   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
+# the opcodes some send of which is not a derived row of this file (a row of
+# refusals.txt or a hand-built request names it by its `op=`), and C, the
+# number of those rows that name no opcode (an escape, a function refused
+# whole, an object the engine does not follow). What a consumer may conclude:
+# every derived row is a shape the kernel may send. The derived rows of an
+# opcode are the complete set of its shapes only if the opcode is not listed
+# AND C is 0, for a row that names no opcode may be a send of any. While C is
+# above 0, as it is on every kernel here, no opcode's rows may be called
+# complete; a later slice removes the rows that name no opcode.
 # Regenerated from the kernels, so a new kernel or a derivation rule moves it
 # either way: it is not a list that only shrinks.
 # shrink-only: no

@@ -99,6 +99,7 @@ cc_library(
     hdrs = ["table.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],
 )
@@ -190,6 +191,7 @@ cc_binary(
         ":analysis_lib",
         ":inputs_lib",
         ":survey_lib",
+        ":table_lib",
         "//dcfs/testonly:files",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",

@@ -2303,6 +2303,39 @@ bool Engine::MaySend(const FunctionDecl *fn) {
   return false;
 }
 
+constexpr std::string_view kDerivedRow = " derived | ";
+constexpr std::string_view kRefusedRow = " not derived";
+
+// The rows with every send site derived whole or not at all: when any row
+// of a site (`KERNEL FILE:FUNC#N`, the head its rows share) is a refusal,
+// each of its derived shapes becomes a refusal that keeps its text, so the
+// derived rows of a site are all its shapes or none (the table's promise;
+// a reader of the derived rows alone must not take a part for the whole).
+std::vector<std::string> WholeSites(const absl::btree_set<std::string> &rows) {
+  absl::flat_hash_set<std::string_view> refused;
+  for (std::string_view row : rows) {
+    size_t at = row.find(kRefusedRow);
+    if (at != std::string_view::npos &&
+        row.substr(0, at).find('#') != std::string_view::npos) {
+      refused.insert(row.substr(0, at));
+    }
+  }
+  absl::btree_set<std::string> whole;
+  for (const std::string &row : rows) {
+    std::string_view text = row;
+    size_t at = text.find(kDerivedRow);
+    if (text.find(kRefusedRow) == std::string_view::npos &&
+        at != std::string_view::npos && refused.contains(text.substr(0, at))) {
+      whole.insert(absl::StrCat(text.substr(0, at),
+                                " not derived: site not wholly derived | ",
+                                text.substr(at + kDerivedRow.size())));
+    } else {
+      whole.insert(row);
+    }
+  }
+  return {whole.begin(), whole.end()};
+}
+
 std::vector<std::string> Engine::Rows(std::string_view kernel,
                                       std::string_view root) {
   absl::btree_set<std::string> rows;
@@ -2326,7 +2359,7 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
     }
   }
   AddressTakenRows(kernel, root, rows);
-  return {rows.begin(), rows.end()};
+  return WholeSites(rows);
 }
 
 }  // namespace

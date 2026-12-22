@@ -6,6 +6,9 @@
 # appears here or in table.txt. Grammar:
 #   KERNEL FILE:FUNC#N not derived: SLOT: REASON [| op=N[TEXT]]
 # a send whose slot (opcode, a size, a flag) is not derived;
+#   KERNEL FILE:FUNC#N not derived: site not wholly derived | via=... | op=...
+# a shape the engine derived at a site another of whose shapes is refused,
+# with the derived row's fields: a site is derived whole or not at all;
 #   KERNEL FILE:FUNC#N not derived: `CALL` sends `OBJECT`, which is not a
 #       local struct fuse_args or a parameter
 # a send of an object the engine does not follow (a member of a local struct

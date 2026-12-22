@@ -3,12 +3,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 
 namespace dcfs {
@@ -24,6 +29,37 @@ std::vector<std::string> SortedLines(std::string_view text) {
 }
 
 }  // namespace
+
+std::string IncompleteRow(std::string_view kernel,
+                          std::span<const std::string> rows) {
+  constexpr std::string_view kOp = " | op=";
+  absl::btree_map<int64_t, std::string> opcodes;
+  int unnamed = 0;
+  for (std::string_view row : rows) {
+    if (KindOf(row) != RowKind::kRefusal &&
+        !absl::StrContains(row, " not modelled: hand-built request")) {
+      continue;
+    }
+    size_t at = row.find(kOp);
+    std::string_view op =
+        at == std::string_view::npos ? "" : row.substr(at + kOp.size());
+    op = op.substr(0, op.find(" | "));
+    int64_t number = 0;
+    if (!absl::SimpleAtoi(op.substr(0, op.find('[')), &number)) {
+      ++unnamed;
+      continue;
+    }
+    opcodes.try_emplace(number, op);
+  }
+  std::vector<std::string_view> names;
+  names.reserve(opcodes.size());
+  for (const auto &[number, name] : opcodes) {
+    names.push_back(name);
+  }
+  return absl::StrCat(kernel, " incomplete opcodes: ",
+                      names.empty() ? "-" : absl::StrJoin(names, " "),
+                      " | rows naming no opcode: ", unnamed);
+}
 
 RowKind KindOf(std::string_view line) {
   return absl::StrContains(line, " not derived") &&

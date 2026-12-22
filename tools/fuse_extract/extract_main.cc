@@ -29,6 +29,7 @@
 #include "tools/fuse_extract/analysis.h"
 #include "tools/fuse_extract/inputs.h"
 #include "tools/fuse_extract/survey.h"
+#include "tools/fuse_extract/table.h"
 
 namespace {
 
@@ -145,6 +146,7 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
         dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage)}) {
     rows.insert(rows.end(), more.begin(), more.end());
   }
+  rows.push_back(dcfs::IncompleteRow(flags.kernel, rows));
   std::ranges::sort(rows);
   return rows;
 }
