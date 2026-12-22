@@ -3428,6 +3428,17 @@ long elements(struct fuse_mount *fm) {
   long v[2] = { find(&args), args.opcode = 4 };
   return fuse_simple_request(fm, &args);
 }
+long designators(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  struct { struct { long a; } in; long b; } v = {
+    .b = find(&args), .in.a = stat(&args) };
+  return fuse_simple_request(fm, &args);
+}
+long one_element(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  struct { struct { long a; } in; long b; } v[1] = { { .in.a = find(&args) } };
+  return fuse_simple_request(fm, &args);
+}
 long operands(struct fuse_mount *fm) {
   struct fuse_args args = {};
   return find(&args) + (1 + fuse_simple_request(fm, &args));
@@ -3449,6 +3460,9 @@ long ordered(struct fuse_mount *fm) {
           {twice("arguments",
                  "pair(find(&args), fuse_simple_request(fm, &args))"),
            twice("elements", "{ find(&args), args.opcode = 4 }"),
+           twice("designators",
+                 "{ .b = find(&args), .in.a = stat(&args) }"),
+           {Derived("one_element#1", sent, "1[FUSE_LOOKUP]", "-", "-")},
            twice("operands",
                  "find(&args) + (1 + fuse_simple_request(fm, &args))"),
            twice("assembled",

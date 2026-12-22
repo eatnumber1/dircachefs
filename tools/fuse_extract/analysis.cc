@@ -20,6 +20,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/container/node_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -1422,6 +1423,69 @@ Action Checked(Action action, const clang::DeclRefExpr *ref, const Stmt *key,
   return action;
 }
 
+// Whether the operands of `s` are evaluated in an order the compiler takes: a
+// call's arguments, an operator's operands, the elements of an initialiser
+// (C11 6.5p3, 6.5.2.2p10, 6.7.9p23) and the operands of assembly. C orders
+// those of a comma, a logical operator and a conditional, and the statements
+// of any other statement.
+bool IsUnordered(const Stmt *s) {
+  const auto *binary = llvm::dyn_cast<clang::BinaryOperator>(s);
+  if (binary != nullptr &&
+      (binary->isLogicalOp() || binary->getOpcode() == clang::BO_Comma)) {
+    return false;
+  }
+  return llvm::isa<Expr, clang::GCCAsmStmt>(s) &&
+         !llvm::isa<clang::AbstractConditionalOperator>(s);
+}
+
+// Whether `parent` evaluates `child` as one of its operands. Clang's map gives
+// an initialiser list for the parent of what either of its forms holds, so a
+// designated element, or one in a list with no braces, is a child twice; the
+// semantic form holds what is evaluated.
+bool Evaluates(const clang::DynTypedNode &parent,
+               const clang::DynTypedNode &child) {
+  const auto *list = parent.get<clang::InitListExpr>();
+  if (list == nullptr) {
+    return true;
+  }
+  const clang::InitListExpr *semantic = list->getSemanticForm();
+  return absl::c_linear_search((semantic == nullptr ? list : semantic)->inits(),
+                               child.get<Expr>());
+}
+
+// The expressions with two operands that each act on the object, in an order
+// C leaves open (IsUnordered): Clang's CFG has one order of them, and the
+// kernel may be built with another. `keys` are the statements that act. One
+// within another is in order: its value is needed first, or it is a store in
+// the other's operand, which C lets no program make of the same field (C11
+// 6.5p2).
+std::vector<const Stmt *> Unsequenced(const std::vector<const Stmt *> &keys,
+                                      ASTContext &context) {
+  std::vector<const Stmt *> found;
+  absl::flat_hash_map<const void *, absl::flat_hash_set<const void *>> under;
+  for (const Stmt *key : keys) {
+    std::vector<clang::DynTypedNode> work = {clang::DynTypedNode::create(*key)};
+    while (!work.empty()) {
+      clang::DynTypedNode node = work.back();
+      work.pop_back();
+      for (const clang::DynTypedNode &parent : context.getParents(node)) {
+        // An operand seen before was followed up from there.
+        auto &operands = under[parent.getMemoizationData()];
+        if (!Evaluates(parent, node) ||
+            !operands.insert(node.getMemoizationData()).second) {
+          continue;
+        }
+        const auto *s = parent.get<Stmt>();
+        if (s != nullptr && operands.size() == 2 && IsUnordered(s)) {
+          found.push_back(s);
+        }
+        work.push_back(parent);
+      }
+    }
+  }
+  return found;
+}
+
 // The plan of `subject` (a root, or a parameter that points to a struct
 // fuse_args) in `f`: every reference to it is classified, and one the
 // analysis does not recognise is an escape (O1, O2). A refused function's
@@ -1429,6 +1493,7 @@ Action Checked(Action action, const clang::DeclRefExpr *ref, const Stmt *key,
 Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
   const Facts &facts = FactsOf(f);
   Plan plan = {.refused = facts.refused};
+  std::vector<const Stmt *> keys;
   for (const clang::DeclRefExpr *ref : RefsTo(subject, f)) {
     const Stmt *key = ref;
     Action action = UseOf(ref, f, key);
@@ -1438,6 +1503,13 @@ Plan Engine::BuildPlan(const FunctionDecl *f, const VarDecl *subject) {
     action =
         Checked(std::move(action), ref, key, facts, plan, f->getASTContext());
     plan.actions.emplace_back(key, std::move(action));
+    keys.push_back(key);
+  }
+  for (const Stmt *s : Unsequenced(keys, f->getASTContext())) {
+    plan.actions.emplace_back(
+        s, Escape(absl::StrCat("`", Text(s, f->getASTContext()),
+                               "` acts on the object twice with no sequence "
+                               "point between")));
   }
   return plan;
 }
