@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -322,19 +324,52 @@ std::string MissingReleases(const ShapeTable &table) {
   return absl::StrJoin(missing, " ");
 }
 
-std::string UnpinnedReleases(const ShapeTable &) { return "stub"; }
-
-std::string SourcesNewerThan(
-    const timespec &, const std::vector<std::pair<std::string, timespec>> &) {
-  return "stub";
+std::string UnpinnedReleases(const ShapeTable &table) {
+  std::vector<std::string> unpinned;
+  for (const auto &[release, keys] : table) {
+    if (!absl::c_linear_search(kPinnedReleases, release)) {
+      unpinned.push_back(release);
+    }
+  }
+  return absl::StrJoin(unpinned, " ");
 }
 
-std::string InitReplyProblem(uint32_t, uint64_t) { return "stub"; }
+std::string SourcesNewerThan(
+    const timespec &log,
+    const std::vector<std::pair<std::string, timespec>> &sources) {
+  std::vector<std::string> newer;
+  for (const auto &[name, time] : sources) {
+    if (std::tie(time.tv_sec, time.tv_nsec) >
+        std::tie(log.tv_sec, log.tv_nsec)) {
+      newer.push_back(name);
+    }
+  }
+  return absl::StrJoin(newer, " ");
+}
 
-absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log) {
-  ShapeTable table;
-  ShapeSet *block = nullptr;
-  for (std::string_view line : absl::StrSplit(log, '\n')) {
+std::string InitReplyProblem(uint32_t minor, uint64_t granted_flags) {
+  constexpr uint64_t kExtensions =
+      uint64_t{FUSE_SETXATTR_EXT} | FUSE_SECURITY_CTX | FUSE_CREATE_SUPP_GROUP;
+  constexpr std::string_view kInvalid = "the shape keys are not valid: ";
+  if (minor < kFirstFullStructsMinor) {
+    return absl::StrCat(kInvalid, "the server replied protocol minor ", minor,
+                        ", below ", kFirstFullStructsMinor,
+                        ", so the kernel sends the compatible structs");
+  }
+  if ((granted_flags & kExtensions) != 0) {
+    return absl::StrCat(kInvalid,
+                        "the server granted a request extension (flags 0x",
+                        absl::Hex(granted_flags & kExtensions), ")");
+  }
+  return "";
+}
+
+namespace {
+
+// The blocks of a log, one line at a time.
+class BlockReader {
+ public:
+  absl::Status Line(std::string_view line) {
     line = absl::StripAsciiWhitespace(line);
     // A console prefixes its lines with a time in brackets.
     if (!line.empty() && line.front() == '[') {
@@ -342,19 +377,74 @@ absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log) {
       if (close != std::string_view::npos) line = line.substr(close + 2);
     }
     if (absl::StartsWith(line, kBlockBegin)) {
-      std::string release(
-          absl::StripAsciiWhitespace(line.substr(kBlockBegin.size())));
-      block = &table[release];
-    } else if (absl::StartsWith(line, kBlockEnd)) {
-      block = nullptr;
-    } else if (block != nullptr && !line.empty()) {
-      block->insert(std::string(line));
+      return Begin(line.substr(kBlockBegin.size()));
     }
+    if (absl::StartsWith(line, kBlockEnd)) return End();
+    if (open_ && !line.empty()) keys_.insert(std::string(line));
+    return absl::OkStatus();
   }
-  if (table.empty()) {
-    return absl::NotFoundError("no block of observed shapes in the log");
+
+  absl::StatusOr<ShapeTable> Finish() {
+    if (open_) return NoEnd();
+    if (table_.empty()) {
+      return absl::NotFoundError("no block of observed shapes in the log");
+    }
+    return std::move(table_);
   }
-  return table;
+
+ private:
+  absl::Status NoEnd() const {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the block of kernel ", release_, " has no END line"));
+  }
+
+  absl::Status Begin(std::string_view rest) {
+    if (open_) return NoEnd();
+    std::vector<std::string_view> words =
+        absl::StrSplit(rest, ' ', absl::SkipWhitespace());
+    if (words.size() != 2) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("a BEGIN line wants a release and a verdict: ", rest));
+    }
+    release_ = std::string(words[0]);
+    if (words[1] != kVerdictPassed) {
+      return absl::FailedPreconditionError(absl::StrCat(
+          "the run of kernel ", release_, " ", words[1],
+          ": its block may be smaller than what the kernel sends"));
+    }
+    open_ = true;
+    keys_.clear();
+    return absl::OkStatus();
+  }
+
+  absl::Status End() {
+    if (!open_) return absl::OkStatus();
+    open_ = false;
+    auto [at, inserted] = table_.try_emplace(release_, keys_);
+    if (!inserted && at->second != keys_) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("two blocks of kernel ", release_,
+                       " differ: the log is of runs of "
+                       "different trees"));
+    }
+    return absl::OkStatus();
+  }
+
+  ShapeTable table_;
+  ShapeSet keys_;
+  std::string release_;
+  bool open_ = false;
+};
+
+}  // namespace
+
+absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log) {
+  BlockReader reader;
+  for (std::string_view line : absl::StrSplit(log, '\n')) {
+    absl::Status status = reader.Line(line);
+    if (!status.ok()) return status;
+  }
+  return reader.Finish();
 }
 
 std::string RenderBlock(std::string_view release, const ShapeSet &keys) {

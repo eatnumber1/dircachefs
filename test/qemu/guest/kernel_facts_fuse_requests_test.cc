@@ -757,9 +757,20 @@ class ObservedShapesEnvironment : public ::testing::Environment {
     std::string release = uts->release;
     const ShapeSet &observed = ObservedShapes();
     // What the regeneration reads out of the log.
-    std::cout << kBlockBegin << " " << release << "\n";
+    // The verdict is of every other test: a run that failed may have sent
+    // fewer requests, and its block must not become the table.
+    // The keys' struct sizes and string counts hold only for what this
+    // server told the kernel in INIT, which is part of it.
+    const InitRepliesSent &replies = ObservedInitReplies();
+    std::string init_problem =
+        InitReplyProblem(replies.lowest_minor, replies.granted_flags);
+    bool others_passed =
+        init_problem.empty() && !::testing::UnitTest::GetInstance()->Failed();
+    std::cout << kBlockBegin << " " << release << " "
+              << (others_passed ? kVerdictPassed : kVerdictFailed) << "\n";
     for (const std::string &key : observed) std::cout << key << "\n";
     std::cout << kBlockEnd << "\n";
+    EXPECT_TRUE(init_problem.empty()) << init_problem;
     absl::StatusOr<std::string> text = ReadFileToString(kShapesTable);
     if (!text.ok()) {
       ADD_FAILURE() << text.status();

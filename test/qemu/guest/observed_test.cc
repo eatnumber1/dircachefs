@@ -331,14 +331,21 @@ TEST(ShapeTableTest, ATableMayHaveOnlyThePinnedReleases) {
 }
 
 TEST(SourcesNewerThanTest, NamesTheSourcesChangedAfterTheLog) {
-  constexpr timespec kLog = {.tv_sec = 100, .tv_nsec = 5};
-  EXPECT_EQ(SourcesNewerThan(kLog, {{"a.cc", {.tv_sec = 100, .tv_nsec = 5}},
-                                    {"b.cc", {.tv_sec = 99, .tv_nsec = 9}}}),
-            "");
-  std::string newer =
-      SourcesNewerThan(kLog, {{"a.cc", {.tv_sec = 100, .tv_nsec = 6}},
-                              {"b.cc", {.tv_sec = 101, .tv_nsec = 0}},
-                              {"c.cc", {.tv_sec = 1, .tv_nsec = 0}}});
+  // A time of the log, and ones a nanosecond and a second either side.
+  constexpr time_t kSecond = 1000;
+  constexpr decltype(timespec::tv_nsec) kNano = 500;
+  constexpr timespec kLog = {.tv_sec = kSecond, .tv_nsec = kNano};
+  constexpr timespec kSameTime = kLog;
+  constexpr timespec kNanoLater = {.tv_sec = kSecond, .tv_nsec = kNano + 1};
+  constexpr timespec kSecondLater = {.tv_sec = kSecond + 1, .tv_nsec = 0};
+  constexpr timespec kSecondEarlier = {.tv_sec = kSecond - 1,
+                                       .tv_nsec = kNano + kNano};
+  EXPECT_EQ(
+      SourcesNewerThan(kLog, {{"a.cc", kSameTime}, {"b.cc", kSecondEarlier}}),
+      "");
+  std::string newer = SourcesNewerThan(
+      kLog,
+      {{"a.cc", kNanoLater}, {"b.cc", kSecondLater}, {"c.cc", kSecondEarlier}});
   EXPECT_THAT(newer, HasSubstr("a.cc"));
   EXPECT_THAT(newer, HasSubstr("b.cc"));
   EXPECT_THAT(newer, Not(HasSubstr("c.cc")));

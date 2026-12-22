@@ -106,6 +106,18 @@ inline ShapeSet &ObservedShapes() {
   return shapes;
 }
 
+// What the INIT replies of every RawFuse of this process granted, for the
+// check that the shape keys mean what they say (InitReplyProblem): the
+// lowest minor replied and every flag granted.
+struct InitRepliesSent {
+  uint32_t lowest_minor = UINT32_MAX;
+  uint64_t granted_flags = 0;
+};
+inline InitRepliesSent &ObservedInitReplies() {
+  static InitRepliesSent replies;
+  return replies;
+}
+
 // A FUSE server of a small tree on a mount of its own. It answers what the
 // kernel asks (a fixed tree, and the objects the tests make in it), and
 // keeps each message it read.
@@ -370,6 +382,9 @@ class RawFuse {
     void operator()(const InitRequest &r) {
       InitGrants grants(r.offer);
       if (s.options_.readdirplus) grants.Grant(InitFlag::kDoReaddirplus);
+      InitRepliesSent &sent = ObservedInitReplies();
+      sent.lowest_minor = std::min(sent.lowest_minor, kFuseProtocolMinor);
+      sent.granted_flags |= grants.flags();
       s.Send(h.unique,
              EncodeInit(grants, {.max_readahead = r.offer.max_readahead,
                                  .max_write = kMaxWrite,

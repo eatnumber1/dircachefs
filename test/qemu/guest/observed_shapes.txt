@@ -17,6 +17,16 @@
 # what it saw, byte for byte, and fails with a diff. A shape ABSENT here means
 # "not exercised by this test's scenario", NOT "never sent by the kernel".
 # shrink-only: no
+# PRECONDITION: the keys are valid only because RawFuse's INIT reply is
+# protocol minor 12 or above (below it the kernel sends CREATE with
+# fuse_open_in, MKNOD with 8 bytes, WRITE with 24: fs/fuse/dev.c:
+# fuse_adjust_compat) and grants no FUSE_SETXATTR_EXT, FUSE_SECURITY_CTX or
+# FUSE_CREATE_SUPP_GROUP (a request extension makes the NUL count depend on
+# data, and SETXATTR's struct 16 bytes). The guest test fails, saying the
+# shape keys are not valid, if the server replies otherwise.
+# The regenerator reads only a block of a run in which every other test
+# passed, refuses a log older than a source it is built from, two different
+# blocks of a release, a block with no END, and a kernel that is not pinned.
 # NEVER OBSERVED: the opcodes dcfs answers ENOSYS without reading (GETLK,
 # SETLK, SETLKW, BMAP, POLL, NOTIFY_REPLY, SETUPMAPPING, REMOVEMAPPING, SYNCFS,
 # STATX) and DESTROY, which a "fuse" mount never sends.
