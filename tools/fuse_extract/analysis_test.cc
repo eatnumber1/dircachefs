@@ -6,6 +6,7 @@
 // of each is named in the comment above it.
 #include "tools/fuse_extract/analysis.h"
 
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/Analysis/CFG.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -289,6 +291,32 @@ std::vector<std::string> Escaped(std::string_view function,
   return {Refused(function, absl::StrCat("the object `args` escapes: ", why)),
           Refused(absl::StrCat(function, "#1"),
                   absl::StrCat("opcode: the object escapes: ", why))};
+}
+
+std::string NotListed(std::string_view text, std::string_view kind) {
+  return absl::StrCat("the function is not analysed: `", text,
+                      "` is of a kind the analysis does not list: ", kind);
+}
+
+// The rows of a function with a kind of C that is not listed (kinds.h): its
+// own, and those of its object `args` and of its one send.
+std::vector<std::string> NotListedRows(std::string_view function,
+                                       std::string_view text,
+                                       std::string_view kind) {
+  std::string why = NotListed(text, kind);
+  std::vector<std::string> rows = Escaped(function, why);
+  rows.push_back(Refused(function, why));
+  return rows;
+}
+
+// Every row of `parts`.
+std::vector<std::string> AllOf(std::vector<std::vector<std::string>> parts) {
+  std::vector<std::string> rows;
+  for (std::vector<std::string> &part : parts) {
+    rows.insert(rows.end(), std::make_move_iterator(part.begin()),
+                std::make_move_iterator(part.end()));
+  }
+  return rows;
 }
 
 // dir.c's fuse_unlink: a helper in a header (fuse_i.h's fuse_set_zero_arg0)
@@ -816,18 +844,16 @@ long alias_send(struct fuse_mount *fm) {
 // A variably modified type is evaluated at run time where neither the
 // statement tree nor Clang's CFG shows it (CFG.cpp's FindVA sees only
 // arrays of arrays): in a declaration, under sizeof, and in a parameter;
-// the function is refused (S2, step 3). A caller of a function with such
-// a parameter converts its argument to that type, and is refused too.
+// its kind is not listed (S2, step 3). A caller of a function with such
+// a parameter names that type, and is refused too.
 TEST(AnalysisTest, AVariablyModifiedTypeRefusesTheFunction) {
-  std::string why =
-      "the function is not analysed: it has a variably modified type";
-  std::vector<std::string> rows;
-  for (std::string_view function :
-       {"vm_decl", "vm_sizeof", "vm_eq", "vm_param"}) {
-    for (std::string &row : Escaped(function, why)) {
-      rows.push_back(std::move(row));
-    }
-  }
+  std::string kind = "type VariableArray";
+  std::vector<std::string> rows =
+      AllOf({NotListedRows("vm_decl", "p", kind),
+             NotListedRows("vm_sizeof", "buf", kind),
+             NotListedRows("vm_eq", "q", kind),
+             NotListedRows("vm_param", "bump", kind),
+             {Refused("bump", NotListed("bump", kind))}});
   EXPECT_THAT(RowsOf(R"(
 long vm_decl(struct fuse_mount *fm) {
   struct fuse_args args = {};
@@ -866,22 +892,16 @@ long vm_param(struct fuse_mount *fm) {
 }
 
 // Clang's CFG holds the arguments of __builtin_constant_p and
-// __builtin_classify_type, which C does not evaluate: a store there is an
-// escape (S2, step 3), a store in a declaration's initialiser inside one
-// too.
+// __builtin_classify_type, which C does not evaluate: a store in the first's
+// is an escape (S2, step 3), a store in a declaration's initialiser inside
+// it too, and the second is not listed.
 TEST(AnalysisTest, AStoreInAnOperandThatIsNotEvaluatedIsAnEscape) {
-  std::string why =
-      "`args.in_numargs++` is in an operand that is not evaluated";
-  std::vector<std::string> rows = Escaped("bcp", why);
-  for (std::string &row : Escaped("bct", why)) {
-    rows.push_back(std::move(row));
-  }
-  for (std::string &row :
-       Escaped("bcp_decl",
-               "`args.in_numargs = 2` is in an operand that is not "
-               "evaluated")) {
-    rows.push_back(std::move(row));
-  }
+  std::string why = " is in an operand that is not evaluated";
+  std::vector<std::string> rows =
+      AllOf({Escaped("bcp", absl::StrCat("`args.in_numargs++`", why)),
+             Escaped("bcp_decl", absl::StrCat("`args.in_numargs = 2`", why)),
+             NotListedRows("bct", "__builtin_classify_type",
+                           "builtin function __builtin_classify_type")});
   EXPECT_THAT(RowsOf(R"(
 long bcp(struct fuse_mount *fm) {
   struct fuse_args args = {};
@@ -954,7 +974,8 @@ long generic(struct fuse_mount *fm) {
 }
 
 // A cleanup function runs at the end of its variable's scope with no call
-// in the source (D4): the function is refused, and the cleanup function
+// in the source (D4): the CFG's element for it is of a kind that is not
+// listed, which refuses the function's objects, and the cleanup function
 // counts as one whose address is taken.
 TEST(AnalysisTest, ACleanupFunctionRefusesTheFunction) {
   EXPECT_THAT(
@@ -968,31 +989,28 @@ long cleanup(void) {
   return 0;
 })"),
       UnorderedElementsAre(
-          Refused("cleanup",
-                  "the object `args` escapes: the function is not analysed: "
-                  "Clang's CFG has an element that is not a statement"),
+          Refused(
+              "cleanup",
+              absl::StrCat(
+                  "the object `args` escapes: ",
+                  NotListed("CleanupFunction (send_at_exit)",
+                            absl::StrCat("CFG element ",
+                                         clang::CFGElement::CleanupFunction)))),
           Refused("send_at_exit",
                   "its address is taken, and it sends the object or its "
                   "effect is not derived: a send through the pointer is not "
                   "derived")));
 }
 
-// Control the CFG does not model: a function that returns twice, a computed
-// goto and an asm goto refuse the function (S2, step 3).
+// Control the CFG does not model: a function that returns twice and a
+// computed goto are not listed, and an asm goto is no terminator that is,
+// which refuses the function's objects (S2, step 3).
 TEST(AnalysisTest, JumpsTheCfgDoesNotModelRefuseTheFunction) {
-  std::string why = "the function is not analysed: ";
   std::vector<std::string> rows =
-      Escaped("resumed", absl::StrCat(why,
-                                      "it calls save_context, which "
-                                      "returns twice"));
-  for (std::string &row :
-       Escaped("computed", absl::StrCat(why, "it has a computed goto"))) {
-    rows.push_back(std::move(row));
-  }
-  for (std::string &row :
-       Escaped("asmgoto", absl::StrCat(why, "it has an asm goto"))) {
-    rows.push_back(std::move(row));
-  }
+      AllOf({NotListedRows("resumed", "save_context", "attribute ReturnsTwice"),
+             NotListedRows("computed", "&&send", "statement AddrLabelExpr"),
+             Escaped("asmgoto", NotListed("asm goto(\"\" :::: out)",
+                                          "CFG terminator GCCAsmStmt"))});
   EXPECT_THAT(RowsOf(R"(
 __attribute__((returns_twice)) int save_context(void);
 long resumed(struct fuse_mount *fm) {
@@ -1820,30 +1838,6 @@ TEST(AnalysisTest, ASourceClangCannotParseIsAnError) {
                        HasSubstr("Clang could not parse bad.c")));
 }
 
-// Clang's CFG builder gives up on a __finally (CFG.cpp, VisitSEHTryStmt:
-// "FIXME: Implement __finally support", NYS), and buildCFG then returns
-// null: the function is refused. SEH parses for a Windows target only, so
-// the unit has no prelude (whose size_t is Linux's).
-TEST(AnalysisTest, AFunctionClangBuildsNoCfgOfIsRefused) {
-  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
-struct fuse_args { unsigned opcode; };
-void seh(void) {
-  struct fuse_args args = {};
-  args.opcode = 1;
-  __try {
-  } __finally {
-  }
-})"}};
-  EXPECT_THAT(RowsOfUnits(files,
-                          {"-std=gnu11", "--target=x86_64-pc-windows-msvc",
-                           "-fms-extensions"},
-                          "", {}),
-              IsOkAndHolds(UnorderedElementsAre(Refused(
-                  "seh",
-                  "the object `args` escapes: the function is not analysed: "
-                  "Clang builds no CFG of it"))));
-}
-
 // What the funnel closure does not follow to a send: a local of static
 // storage (no root), an object reached through a pointer to a pointer, a
 // pointer held in a local, and a `void *` parameter converted implicitly
@@ -2043,12 +2037,11 @@ TEST(AnalysisTest, AStringReadInEveryHarmlessWayIsDerived) {
   EXPECT_THAT(RowsOf(code), UnorderedElementsAreArray(rows));
 }
 
-// What is not harmless: an indirect call's argument, an operand of
-// __extension__ (a unary operator that is not +, - or ~), a for loop's
+// What is not harmless: an indirect call's argument, a for loop's
 // first clause, an operand of typeof (whose parent is a type: design,
-// step 4), `.` on a value carried as a whole struct, and a `->` on a cast of
-// it whose array field decays (not loaded). Each makes the size no
-// string's.
+// step 4), and a `->` on a cast of it whose array field decays (not
+// loaded). Each makes the size no string's. An operand of __extension__, and
+// `.` on a value carried as a whole struct, are not listed.
 TEST(AnalysisTest, AStringUsedOtherwiseIsNotARead) {
   std::string op = "10[FUSE_UNLINK]";
   std::string name =
@@ -2070,14 +2063,14 @@ TEST(AnalysisTest, AStringUsedOtherwiseIsNotARead) {
           "struct outer { struct inner2 in; };\n",
           Unlink("member_of_value", ", const struct outer *o", "o->in.s",
                  "  (void)((0, o->in).n == 0);"))),
-      UnorderedElementsAre(
-          Refused("indirect#1", name, op), Refused("extension#1", name, op),
-          Refused("for_init#1", name, op), Refused("in_typeof#1", name, op),
-          Refused("cast_array#1", name, op),
-          Refused("member_of_value#1",
-                  "in_args[1].size: `strlen(o->in.s) + 1`: the string "
-                  "`o->in.s` is not a variable the function never changes",
-                  op)));
+      UnorderedElementsAreArray(AllOf(
+          {{Refused("indirect#1", name, op), Refused("for_init#1", name, op),
+            Refused("in_typeof#1", name, op),
+            Refused("cast_array#1", name, op)},
+           NotListedRows("extension", "__extension__ (name + 0)",
+                         "unary operator __extension__"),
+           NotListedRows("member_of_value", "(void)((0, o->in).n == 0)",
+                         "statement ExprWithCleanups")})));
 }
 
 // A guard negated by `!` is the negation of the field's literal (D9).
@@ -2103,7 +2096,8 @@ long negated(struct fuse_mount *fm) {
 
 // Sizes that look like a string's and are not: strlen less one, plus two,
 // a qstr's other field plus one, an indirect call plus one, a call of
-// another function plus one, and a floating variable (Classify).
+// another function plus one, and a pointer (Classify). A floating type is not
+// listed.
 TEST(AnalysisTest, SizesThatAreNotAStringsAreTop) {
   std::string op = "10[FUSE_UNLINK]";
   auto top = [&](std::string_view function, std::string_view text) {
@@ -2129,6 +2123,7 @@ TEST(AnalysisTest, SizesThatAreNotAStringsAreTop) {
   };
   EXPECT_THAT(
       RowsOf(absl::StrCat(
+          "#pragma clang diagnostic ignored \"-Wint-conversion\"\n"
           "unsigned long other_len(const char *);\n",
           size("less", ", const char *name", "strlen(name) - 1"),
           size("plus_two", ", const char *name", "strlen(name) + 2"),
@@ -2137,16 +2132,20 @@ TEST(AnalysisTest, SizesThatAreNotAStringsAreTop) {
                ", const char *name, unsigned long (*len)(const char *)",
                "len(name) + 1"),
           size("other", ", const char *name", "other_len(name) + 1"),
+          size("pointer", ", const char *name", "name"),
           size("floating", ", double d", "d"))),
-      UnorderedElementsAre(
-          top("less", "strlen(name) - 1"), top("plus_two", "strlen(name) + 2"),
-          top("hash", "q->hash + 1"), top("indirect", "len(name) + 1"),
-          top("other", "other_len(name) + 1"), top("floating", "d")));
+      UnorderedElementsAreArray(AllOf(
+          {{top("less", "strlen(name) - 1"),
+            top("plus_two", "strlen(name) + 2"), top("hash", "q->hash + 1"),
+            top("indirect", "len(name) + 1"),
+            top("other", "other_len(name) + 1"), top("pointer", "name")},
+           NotListedRows("floating", "floating", "builtin type double")})));
 }
 
 // The uses of the object a plan classifies other than the kernel's: a send
 // by a store when the object has escaped, a helper that changes its
-// pointer, __extension__ on the object, the object as a comma's left (C
+// pointer, __extension__ on the object (not listed) and the arm a
+// __builtin_choose_expr chooses, the object as a comma's left (C
 // loads it: a read), a copy out of it whole and a store of it whole, a
 // typeof of it, and a variadic argument (UseOf and its parts).
 TEST(AnalysisTest, EveryOtherUseOfTheObjectIsClassified) {
@@ -2169,6 +2168,11 @@ long via_reset(struct fuse_mount *fm) {
 long extension(struct fuse_mount *fm) {
   struct fuse_args args = {};
   (void)__extension__ args;
+  return fuse_simple_request(fm, &args);
+}
+long chosen(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  __builtin_choose_expr(1, args, 0).opcode = 1;
   return fuse_simple_request(fm, &args);
 }
 long comma(struct fuse_mount *fm) {
@@ -2207,8 +2211,16 @@ long variadic(struct fuse_mount *fm) {
           Escaped("via_reset",
                   "`reset(&args)` passes it to reset: the pointer `args` is "
                   "changed or its address taken")[1],
-          Escaped("extension", "`__extension__ args` uses the object")[0],
-          Escaped("extension", "`__extension__ args` uses the object")[1],
+          NotListedRows("extension", "__extension__ args",
+                        "unary operator __extension__")[0],
+          NotListedRows("extension", "__extension__ args",
+                        "unary operator __extension__")[1],
+          NotListedRows("extension", "__extension__ args",
+                        "unary operator __extension__")[2],
+          Escaped("chosen",
+                  "`__builtin_choose_expr(1, args, 0)` uses the object")[0],
+          Escaped("chosen",
+                  "`__builtin_choose_expr(1, args, 0)` uses the object")[1],
           Derived("comma#1", "fuse_simple_request", "0[{}]", "-", "-"),
           Refused("whole#1", top),
           Escaped("in_typeof", "`args` uses the object")[0],
@@ -2493,9 +2505,11 @@ long plain(void) {
 
 // Calls a send site is found in other than the kernel's: a callee whose
 // object parameter comes first, and an old-style definition called with
-// fewer arguments than it has parameters (SendSites, CallClosureRows).
+// fewer arguments than it has parameters (SendSites, CallClosureRows), whose
+// type has no prototype and is not listed.
 TEST(AnalysisTest, SendSitesOfOtherCallShapes) {
-  EXPECT_THAT(RowsOf(R"(
+  EXPECT_THAT(
+      RowsOf(R"(
 static long send_first(struct fuse_args *args, struct fuse_mount *fm) {
   return fuse_simple_request(fm, args);
 }
@@ -2508,8 +2522,9 @@ long old_style(a, fm) struct fuse_args *a; struct fuse_mount *fm; {
   return fuse_simple_request(fm, a);
 }
 long fewer(struct fuse_args *p) { return old_style(p); })"),
-              UnorderedElementsAre(Derived("first#1", "send_first",
-                                           "1[FUSE_LOOKUP]", "-", "-")));
+      UnorderedElementsAre(
+          Derived("first#1", "send_first", "1[FUSE_LOOKUP]", "-", "-"),
+          Refused("fewer", NotListed("old_style", "type FunctionNoProto"))));
 }
 
 // A callee that never returns leaves no state after its call, so the send
@@ -2720,8 +2735,9 @@ void as_union(struct fuse_args *a) {
           "holds a struct fuse_req")));
 }
 
-// An integer wider than 64 bits (the kernel's u128, a _BitInt) has values a
-// 32-bit size cannot hold: the field keeps them modulo 2^32 (Preserves).
+// An integer wider than 64 bits (the kernel's u128) has values a 32-bit size
+// cannot hold: the field keeps them modulo 2^32 (Preserves). A _BitInt is not
+// listed.
 TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
   std::string why =
       "in_args[0].size: `n` has values in_args[0].size cannot hold";
@@ -2739,12 +2755,10 @@ TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
   };
   EXPECT_THAT(RowsOf(absl::StrCat(sized("u128", "unsigned __int128"),
                                   sized("s128", "__int128"),
-                                  sized("bits129", "unsigned _BitInt(129)"),
-                                  sized("bits256", "unsigned _BitInt(256)"))),
-              UnorderedElementsAre(Refused("u128#1", why, op),
-                                   Refused("s128#1", why, op),
-                                   Refused("bits129#1", why, op),
-                                   Refused("bits256#1", why, op)));
+                                  sized("bits129", "unsigned _BitInt(129)"))),
+              UnorderedElementsAreArray(AllOf(
+                  {{Refused("u128#1", why, op), Refused("s128#1", why, op)},
+                   NotListedRows("bits129", "bits129", "type BitInt")})));
 }
 
 // A union that holds a request, initialised through the designators of a
@@ -2775,32 +2789,32 @@ void overlaid(struct fuse_args *a) {
 }
 
 // A builtin that checks its own argument takes it with no conversion to its
-// parameter's type (SemaChecking.cpp, BuiltinLaunder): the parameter is no
-// struct fuse_args *, so the object is not one the callee's summary follows
-// (CallUse).
-TEST(AnalysisTest, ABuiltinThatConvertsNoArgumentIsAnEscape) {
-  EXPECT_THAT(
-      RowsOf(R"(
+// parameter's type (SemaChecking.cpp, BuiltinLaunder), so what it does with a
+// pointer is its own: the builtin is not listed. A listed one whose parameter
+// is another pointer is an escape (CallUse).
+TEST(AnalysisTest, ABuiltinIsListedOrRefusesTheFunction) {
+  EXPECT_THAT(RowsOf(R"(
 long laundered(struct fuse_mount *fm) {
   struct fuse_args args = {};
   (void)__builtin_launder(&args);
   return fuse_simple_request(fm, &args);
+}
+long prefetched(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  __builtin_prefetch(&args);
+  return fuse_simple_request(fm, &args);
 })"),
-      UnorderedElementsAreArray(Escaped(
-          "laundered",
-          "`__builtin_launder(&args)` passes it to __builtin_launder as other "
-          "than a struct fuse_args *")));
+              UnorderedElementsAreArray(
+                  AllOf({NotListedRows("laundered", "__builtin_launder",
+                                       "builtin function __builtin_launder"),
+                         Escaped("prefetched", "`&args` takes its address")})));
 }
 
 // A local whose initialiser Clang's CFG does not hold is not known to be set
 // once: CFGBuilder::VisitDeclSubExpr steps over an ExprWithCleanups, which
 // plain C gives an initialiser that calls __builtin_os_log_format
-// (SemaChecking.cpp). In a loop it holds a value per iteration (Invariant).
-TEST(AnalysisTest, AnInitialiserTheCfgDoesNotHoldIsNotUnchanged) {
-  std::string op = "1[FUSE_LOOKUP]";
-  std::string why =
-      "`s` is not a constant, strlen+1 or a variable the function never "
-      "changes";
+// (SemaChecking.cpp). Neither is listed.
+TEST(AnalysisTest, AnInitialiserTheCfgDoesNotHoldRefusesTheFunction) {
   EXPECT_THAT(
       RowsOf(R"(
 long cleaned(struct fuse_mount *fm, const unsigned *sizes, char *buf) {
@@ -2816,11 +2830,9 @@ long cleaned(struct fuse_mount *fm, const unsigned *sizes, char *buf) {
   }
   return fuse_simple_request(fm, &args);
 })"),
-      UnorderedElementsAre(
-          WhollyRefused("cleaned#1", "fuse_simple_request", op, "0[{}];0[{}]",
-                        "-", "opaque"),
-          Refused("cleaned#1", absl::StrCat("in_args[0].size: ", why), op),
-          Refused("cleaned#1", absl::StrCat("in_args[1].size: ", why), op)));
+      UnorderedElementsAreArray(NotListedRows(
+          "cleaned", "sizes[i] + (__builtin_os_log_format(buf, \"x\") == 0)",
+          "statement ExprWithCleanups")));
 }
 
 // A parameter named in a body need not be the function's: one of a
@@ -2850,22 +2862,6 @@ TEST(AnalysisTest, AValueInAnotherBlockIsCarriedNowhere) {
                   "in_args[1].size: `strlen(name) + 1`: the string `name` is "
                   "not a variable the function never changes",
                   "10[FUSE_UNLINK]")));
-}
-
-std::string NotListed(std::string_view text, std::string_view kind) {
-  return absl::StrCat("the function is not analysed: `", text,
-                      "` is of a kind the analysis does not list: ", kind);
-}
-
-// The rows of a function with a kind of C that is not listed: its own, and
-// those of its object `args` and of its one send.
-std::vector<std::string> NotListedRows(std::string_view function,
-                                       std::string_view text,
-                                       std::string_view kind) {
-  std::string why = NotListed(text, kind);
-  std::vector<std::string> rows = Escaped(function, why);
-  rows.push_back(Refused(function, why));
-  return rows;
 }
 
 // A GNU cast to a union that holds a request makes one whose args is the
@@ -2921,12 +2917,11 @@ long deferred(struct fuse_mount *fm) {
   _Defer args.opcode = FUSE_GETATTR;
   return fuse_simple_request(fm, &args);
 })")}};
-  EXPECT_THAT(
-      RowsOfUnits(files, {"-std=gnu11", "-Xclang", "-fdefer-ts"}, "",
-                  KernelStages()),
-      IsOkAndHolds(testing::Contains(Refused(
-          "deferred", NotListed("_Defer args.opcode = FUSE_GETATTR",
-                                "statement DeferStmt")))));
+  EXPECT_THAT(RowsOfUnits(files, {"-std=gnu11", "-Xclang", "-fdefer-ts"}, "",
+                          KernelStages()),
+              IsOkAndHolds(testing::Contains(Refused(
+                  "deferred", NotListed("_Defer args.opcode = FUSE_GETATTR",
+                                        "statement DeferStmt")))));
 }
 
 // An _Atomic record holds what it is made of: a copy of one that holds a
@@ -2946,39 +2941,106 @@ void atomic(_Atomic(struct fuse_req) *to, _Atomic(struct fuse_req) *from) {
 
 // A field's width is its type's, not its storage's: a flag that is a _Bool
 // and no bit-field holds 0 and 1, so one incremented twice is 1, and a
-// _BitInt(4) count in a byte wraps at 16.
+// _BitInt(1) in a byte is 0 again.
 TEST(AnalysisTest, AFieldsWidthIsNotItsStorage) {
-  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
-struct fuse_args {
-  unsigned opcode; unsigned _BitInt(4) in_numargs; unsigned char out_numargs;
-  _Bool in_pages;
-};
+  // The rows of a function that increments a field of the type twice.
+  auto twice = [](std::string_view type) {
+    return RowsOfUnits({{.name = "fs/fuse/fixture.c",
+                         .code = absl::StrCat("struct fuse_args { unsigned "
+                                              "opcode; ",
+                                              type, R"( in_pages; };
 struct fuse_req { struct fuse_args *args; };
 long wait_send(struct fuse_args *args) {
   struct fuse_req req;
   req.args = args;
   return 0;
 }
-long flag(void) {
+long twice(void) {
   struct fuse_args args = {};
   args.opcode = 1;
   args.in_pages++;
   args.in_pages++;
   return wait_send(&args);
-}
-long narrow(void) {
-  struct fuse_args args = {};
-  args.opcode = 1;
-  args.in_numargs = 15;
-  args.in_numargs++;
-  return wait_send(&args);
-})"}};
+})")}},
+                       {"-std=gnu11"}, "", {.synchronous = {"wait_send"}});
+  };
   EXPECT_THAT(
-      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
-      IsOkAndHolds(testing::IsSupersetOf(
-          {Refused("flag#1", "in_pages: the value 2 does not fit in_pages",
-                   "1"),
-           Refused("narrow", NotListed("args.in_numargs", "type BitInt"))})));
+      twice("_Bool"),
+      IsOkAndHolds(UnorderedElementsAre(Refused(
+          "twice#1", "in_pages: the value 2 does not fit in_pages", "1"))));
+  EXPECT_THAT(twice("unsigned _BitInt(1)"),
+              IsOkAndHolds(UnorderedElementsAreArray(
+                  NotListedRows("twice", "{}", "type BitInt"))));
+}
+
+// What the kinds the kernel's own macros use do to an object: a field read by
+// the ?: with no middle operand is a read, and a size it gives is not
+// interpreted; a jump to a label a statement expression declares, as
+// wait_event's, is a path; a callee renamed by an asm label is another
+// function than the one of its name another unit defines
+// (Engine::Definition).
+TEST(AnalysisTest, KindsWithTheirOwnRulesFollowThem) {
+  std::string op = "1[FUSE_LOOKUP]";
+  EXPECT_THAT(
+      RowsOfFiles({{.name = "fs/fuse/fixture.c", .code = R"(
+long either(struct fuse_mount *fm, int err) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  err = args.in_numargs ?: err;
+  return err ?: fuse_simple_request(fm, &args);
+}
+long either_size(struct fuse_mount *fm, unsigned n) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = n ?: 8;
+  return fuse_simple_request(fm, &args);
+}
+long local_label(struct fuse_mount *fm, int done) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  ({ __label__ out; if (done) goto out; args.opcode = FUSE_GETATTR; out:; });
+  return fuse_simple_request(fm, &args);
+}
+void renamed(struct fuse_args *args) asm("other_fill");
+long via_label(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  renamed(&args);
+  return fuse_simple_request(fm, &args);
+})"},
+                   {.name = "fs/fuse/other.c",
+                    .code = "void renamed(struct fuse_args *args) {}"}}),
+      UnorderedElementsAreArray(AllOf(
+          {{Derived("either#1", "fuse_simple_request", op, "-", "-"),
+            Derived("local_label#1", "fuse_simple_request", op, "-", "-",
+                    "opaque"),
+            Derived("local_label#1", "fuse_simple_request", "3[FUSE_GETATTR]",
+                    "-", "-", "opaque"),
+            Refused("either_size#1",
+                    "in_args[0].size: `n ?: 8` is not a constant, strlen+1 or "
+                    "a variable the function never changes",
+                    op)},
+           Escaped("via_label",
+                   "`renamed(&args)` passes it to renamed: renamed has no "
+                   "body in the units given")})));
+}
+
+// A declaration at file scope of a kind that is not listed is a row, though
+// it has no name, and so is a variable that has one in its initialiser.
+TEST(AnalysisTest, AnUnlistedKindAtFileScopeIsARow) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+#pragma comment(lib, "m")
+int number = __extension__ 1;
+)"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11", "-fms-extensions"}, "", {}),
+      IsOkAndHolds(UnorderedElementsAre(
+          Refused("-",
+                  "it is not analysed: `` is of a kind the analysis does not "
+                  "list: declaration PragmaComment"),
+          Refused("number",
+                  "it is not analysed: `__extension__ 1` is of a kind the "
+                  "analysis does not list: unary operator __extension__"))));
 }
 
 // An `_Atomic int` is signed: compared with an unsigned constant a negative
@@ -3003,7 +3065,7 @@ long guarded(struct fuse_conn *fc) {
   EXPECT_THAT(
       RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
       IsOkAndHolds(UnorderedElementsAreArray(
-          NotListedRows("guarded", "fc->x", "type Atomic"))));
+          NotListedRows("guarded", "fc->x", "cast AtomicToNonAtomic"))));
 }
 
 // An args pointer handed to a callee declared without a prototype, which may
@@ -3019,8 +3081,7 @@ long past_parameters(struct fuse_args **p, struct fuse_req *req) {
   return variadic(1, *p) + variadic(1, req);
 })"),
       UnorderedElementsAre(
-          Refused("no_prototype",
-                  NotListed("untyped", "type FunctionNoProto")),
+          Refused("no_prototype", NotListed("untyped", "type FunctionNoProto")),
           Refused("no_prototype",
                   "`untyped(*p)` passes `*p` to no parameter of the callee"),
           Refused("past_parameters",

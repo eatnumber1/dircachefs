@@ -2,6 +2,7 @@
 #include "tools/fuse_extract/survey.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "llvm/Support/Casting.h"
+#include "tools/fuse_extract/kinds.h"
 
 namespace dcfs {
 namespace {
@@ -433,6 +435,14 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     return true;
   }
 
+  // Assembly given a whole header, or its address, may store the opcode.
+  bool VisitGCCAsmStmt(const clang::GCCAsmStmt *assembly) override {
+    if (IsAssemblyGiven(assembly, "fuse_in_header")) {
+      AddNotDerived(assembly);
+    }
+    return true;
+  }
+
   // The visitor sees an initialiser's syntactic form; its semantic form,
   // and the lists in it (brace elision makes some), say which field each
   // value initialises. Sema pairs a list with the one it builds for it, and
@@ -581,9 +591,12 @@ std::vector<std::string> CompatRows(std::string_view kernel,
           f->getName().str() != stage) {
         continue;
       }
+      std::string where = absl::StrCat(kernel, " ", Where(f, root), " compat ");
+      if (std::optional<std::string> why = UnlistedKind(f, EngineKinds())) {
+        return {absl::StrCat(where, "not derived: ", *why)};
+      }
       MinorTests tests(*context);
       tests.TraverseDecl(const_cast<FunctionDecl *>(f));
-      std::string where = absl::StrCat(kernel, " ", Where(f, root), " compat ");
       if (!tests.OnlyLessThan() || tests.thresholds.empty()) {
         return {absl::StrCat(where,
                              "not derived: minor is used other than as "

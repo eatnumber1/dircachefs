@@ -40,16 +40,15 @@
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/Type.h"
-#include "clang/AST/TypeLoc.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/Builtins.h"
-#include "clang/Basic/LangOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Tooling/Tooling.h"
 #include "llvm/Support/Casting.h"
+#include "tools/fuse_extract/kinds.h"
 
 namespace dcfs {
 namespace {
@@ -129,9 +128,20 @@ int GroupBase(int group) { return kGroupBases[static_cast<size_t>(group)]; }
 int GroupSize(int group) { return kGroupSizes[static_cast<size_t>(group)]; }
 int CountSlot(int group) { return group == 0 ? kInNumargs : kOutNumargs; }
 
+// Whether `value` is an enumerator of its enumeration, one with a fixed
+// underlying type: Clang writes one that is not as a cast, `(Kind)5`, in the
+// name of a function it is a template argument of (AST's PrintingPolicy). A
+// count of enumerators is checked by it, so that an enumerator after the last
+// one counted does not compile.
+template <auto value>
+consteval bool IsEnumerator() {
+  std::string_view name = __PRETTY_FUNCTION__;
+  return name.rfind(')') < name.rfind(':');
+}
+
 struct Value {
-  enum Kind { kEntry, kConst, kStrlen1, kEq, kTop };
-  static constexpr size_t kKinds = kTop + 1;  // kTop stays the last
+  enum Kind : int { kEntry, kConst, kStrlen1, kEq, kTop };
+  static constexpr size_t kKinds = kTop + 1;
   Kind kind = kTop;
   int64_t number = 0;
   std::string text;  // the source text, or why it is Top
@@ -147,6 +157,61 @@ struct Value {
            std::tie(b.kind, b.number, b.text, b.param, b.var, b.path);
   }
 };
+static_assert(
+    IsEnumerator<Value::kTop>() &&
+    !IsEnumerator<static_cast<Value::Kind>(static_cast<int>(Value::kKinds))>());
+
+// Where a value is from, for the rules that differ by it: Composed (a
+// callee's value in its caller) and Fit (a value in a field).
+enum class Origin {
+  kCaller,    // the value its slot had when the function was entered
+  kNumber,    // a constant, the same everywhere
+  kString,    // the length of a string of the function's own
+  kVariable,  // a variable of the function's own
+  kNone,      // not derived, with why
+};
+
+// What the rules make of a value of one kind: its Origin, and how a row
+// prints it: the first slot where such a value is derived (SlotRefusal),
+// kSlots where none is, and what its item starts with, where that is not its
+// number.
+struct ValueForm {
+  Origin origin = Origin::kNone;
+  int first_slot = kSlots;
+  std::string_view head = "?";
+};
+// A switch with no default, so a new kind does not compile (-Wswitch) until
+// it has a form here. An entry value reaches no row (a root's run starts
+// from Top, and Composed replaces a callee's entry values), and would be
+// refused in every slot.
+consteval ValueForm FormOf(Value::Kind kind) {
+  switch (kind) {
+    case Value::kConst:
+      return {.origin = Origin::kNumber, .first_slot = 0, .head = ""};
+    case Value::kStrlen1:
+      return {
+          .origin = Origin::kString, .first_slot = kInSize0, .head = "cstr"};
+    case Value::kEq:
+      return {
+          .origin = Origin::kVariable, .first_slot = kInSize0, .head = "eq"};
+    case Value::kEntry:
+      return {.origin = Origin::kCaller};
+    case Value::kTop:
+      return {.origin = Origin::kNone};
+  }
+}
+// The forms by kind, made at compile time: the coverage build maps no
+// consteval function, where it would count a run switch's way past its
+// cases as a branch no value takes.
+consteval std::array<ValueForm, Value::kKinds> Forms() {
+  std::array<ValueForm, Value::kKinds> forms;
+  for (size_t kind = 0; kind < forms.size(); ++kind) {
+    forms[kind] = FormOf(static_cast<Value::Kind>(kind));
+  }
+  return forms;
+}
+constexpr std::array<ValueForm, Value::kKinds> kValueForms = Forms();
+
 Value Top(std::string why) {
   return {.kind = Value::kTop, .text = std::move(why)};
 }
@@ -242,13 +307,16 @@ std::string Text(const Stmt *s, const ASTContext &context) {
       absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
 }
 
-std::string Where(const clang::NamedDecl *d, std::string_view root) {
+// The file and the name of `d`, or `-` when it has none.
+std::string Where(const clang::Decl *d, std::string_view root) {
   const clang::SourceManager &sm = d->getASTContext().getSourceManager();
   std::string_view file = sm.getFilename(sm.getExpansionLoc(d->getLocation()));
   if (!root.empty() && absl::ConsumePrefix(&file, root)) {
     absl::ConsumePrefix(&file, "/");
   }
-  return absl::StrCat(file, ":", d->getName().str());
+  const auto *named = llvm::dyn_cast<clang::NamedDecl>(d);
+  return absl::StrCat(file, ":",
+                      named == nullptr ? "-" : named->getNameAsString());
 }
 
 // The parent of `s`, past parentheses; none when it has not exactly one.
@@ -294,15 +362,11 @@ const clang::BinaryOperator *Assignment(const Stmt *parent) {
   return llvm::dyn_cast_or_null<clang::BinaryOperator>(parent);
 }
 
-constexpr std::string_view kVariablyModified =
-    "it has a variably modified type";
-
 // Every node of one declaration, in source order: its statements, its
 // variables (parameters included) and the cleanup functions they name, by a
 // visitor over the whole declaration, type locations, parameters,
 // attributes and initialisers included (design: "The writer closure", step
-// 1). `refused` is the first construct whose evaluation the analysis does
-// not model (step 3), or empty.
+// 1).
 struct Nodes {
   std::vector<const Stmt *> stmts;
   std::vector<const VarDecl *> vars;
@@ -310,7 +374,6 @@ struct Nodes {
   // Every statement in an operand that Clang's CFG holds but C does not
   // evaluate (step 3), marked from the operand down.
   absl::flat_hash_set<const Stmt *> unevaluated;
-  std::string refused;
 };
 
 // Every statement under one node, declarations' initialisers and types
@@ -327,13 +390,12 @@ class Below final : public clang::ConstDynamicRecursiveASTVisitor {
   absl::flat_hash_set<const Stmt *> &into_;
 };
 
-// Whether `call` is __builtin_constant_p or __builtin_classify_type, whose
-// argument Clang's CFG holds (CFGBuilder::VisitCallExpr omits only
+// Whether `call` is __builtin_constant_p, the one builtin listed (kinds.h)
+// whose argument Clang's CFG holds (CFGBuilder::VisitCallExpr omits
 // __builtin_object_size's) and C does not evaluate.
 bool HoldsUnevaluated(const clang::CallExpr *call) {
-  unsigned builtin = call == nullptr ? 0 : call->getBuiltinCallee();
-  return builtin == clang::Builtin::BI__builtin_constant_p ||
-         builtin == clang::Builtin::BI__builtin_classify_type;
+  return call != nullptr &&
+         call->getBuiltinCallee() == clang::Builtin::BI__builtin_constant_p;
 }
 
 class Census final : public clang::ConstDynamicRecursiveASTVisitor {
@@ -342,39 +404,12 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
 
   bool VisitStmt(const Stmt *s) override {
     nodes_.stmts.push_back(s);
-    const auto *e = llvm::dyn_cast<Expr>(s);
     const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
-    const FunctionDecl *callee =
-        call == nullptr ? nullptr : call->getDirectCallee();
-    const auto *assembly = llvm::dyn_cast<clang::GCCAsmStmt>(s);
     if (HoldsUnevaluated(call)) {
       Below below(nodes_.unevaluated);
       for (const Expr *arg : call->arguments()) {
         below.TraverseStmt(arg);
       }
-    }
-    // A static_assert's message literal has no type and is never evaluated.
-    if (e != nullptr && !e->getType().isNull() &&
-        e->getType()->isVariablyModifiedType()) {
-      Refuse(std::string(kVariablyModified));
-    } else if (callee != nullptr &&
-               callee->hasAttr<clang::ReturnsTwiceAttr>()) {
-      Refuse(absl::StrCat("it calls ", callee->getName().str(),
-                          ", which returns twice"));
-    } else if (llvm::isa<clang::IndirectGotoStmt>(s)) {
-      Refuse("it has a computed goto");
-    } else if (assembly != nullptr && assembly->isAsmGoto()) {
-      Refuse("it has an asm goto");
-    }
-    return true;
-  }
-
-  // A variably modified type is evaluated where it is declared (C11
-  // 6.7.6.2p5), which neither a statement nor Clang's CFG shows (CFG.cpp's
-  // FindVA sees only arrays of arrays).
-  bool VisitTypeLoc(clang::TypeLoc loc) override {
-    if (loc.getType()->isVariablyModifiedType()) {
-      Refuse(std::string(kVariablyModified));
     }
     return true;
   }
@@ -388,11 +423,6 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
   }
 
  private:
-  void Refuse(std::string why) {
-    if (nodes_.refused.empty()) {
-      nodes_.refused = std::move(why);
-    }
-  }
   Nodes &nodes_;
 };
 
@@ -405,10 +435,13 @@ Nodes NodesOf(const clang::Decl *decl) {
 
 // What the analysis of one function rests on, computed once: its nodes, its
 // CFG, the statements the CFG holds, and those it runs at most once: held,
-// and in a block on no cycle of it. `refused` says why the function is not
-// analysed, or is empty.
+// and in a block on no cycle of it. `unlisted` is the first kind in it that
+// the analysis does not list (kinds.h). `refused` says why no object of the
+// function is followed, that or another, or is empty; the CFG and what is
+// read from it are complete only when it is.
 struct Facts {
   Nodes nodes;
+  std::optional<std::string> unlisted;
   std::unique_ptr<clang::CFG> cfg;
   absl::flat_hash_set<const Stmt *> elements;
   absl::flat_hash_set<const Stmt *> once;
@@ -456,44 +489,43 @@ bool OnCycle(const clang::CFGBlock &block) {
   return false;
 }
 
-// One element of the CFG into `facts`, on a cycle or not; the first reason
-// the function is refused, if any, stays.
+// One element of the CFG, a statement (the one kind of element listed), into
+// `facts`, on a cycle or not; the first reason the function is refused, if
+// any, stays.
 void AddElement(const clang::CFGElement &element, bool cycle,
                 const ASTContext &context, Facts &facts) {
-  std::optional<clang::CFGStmt> s = element.getAs<clang::CFGStmt>();
-  std::string why;
-  if (!s) {
-    // Code no statement shows.
-    why = "Clang's CFG has an element that is not a statement";
-  } else if (!facts.elements.insert(s->getStmt()).second) {
+  const Stmt *s = element.castAs<clang::CFGStmt>().getStmt();
+  if (!facts.elements.insert(s).second && facts.refused.empty()) {
     // A plan's action is keyed by its statement, so a statement that is two
     // elements would be applied twice; C evaluates it once (a GNU range
     // designator's expression, repeated in the semantic form).
-    why = absl::StrCat("Clang's CFG holds `", Text(s->getStmt(), context),
-                       "` more than once");
+    facts.refused = absl::StrCat("Clang's CFG holds `", Text(s, context),
+                                 "` more than once");
   }
-  if (facts.refused.empty()) {
-    facts.refused = std::move(why);
-  }
-  if (s && !cycle) {
-    facts.once.insert(s->getStmt());
+  if (!cycle) {
+    facts.once.insert(s);
   }
 }
 
 Facts FactsOfFunction(const FunctionDecl *f) {
-  Facts facts = {.nodes = NodesOf(f)};
-  facts.refused = facts.nodes.refused;
+  Facts facts = {.nodes = NodesOf(f),
+                 .unlisted = UnlistedKind(f, EngineKinds())};
+  if (facts.unlisted) {
+    facts.refused = *facts.unlisted;
+    return facts;
+  }
   clang::CFG::BuildOptions build;
   build.PruneTriviallyFalseEdges = false;
   // With implicit destructors on, a cleanup function is an element of its
   // own at each exit from its variable's scope (CFG.cpp,
-  // addAutomaticObjDestruction), which refuses the function below; in C it
-  // adds nothing else (needsAutomaticDestruction).
+  // addAutomaticObjDestruction), a kind that is not listed; in C it adds
+  // nothing else (needsAutomaticDestruction).
   build.AddImplicitDtors = true;
   build.setAllAlwaysAdd();
   facts.cfg = clang::CFG::buildCFG(f, f->getBody(), &f->getASTContext(), build);
-  if (facts.cfg == nullptr) {
-    facts.refused = "Clang builds no CFG of it";
+  if (std::optional<std::string> why =
+          UnlistedInCfg(facts.cfg.get(), f->getASTContext(), EngineKinds())) {
+    facts.refused = *why;
     return facts;
   }
   for (const clang::CFGBlock *block : *facts.cfg) {
@@ -589,8 +621,8 @@ const clang::BinaryOperator *SendStore(const Stmt *parent,
 // What a statement does to the object (design: "The transfer function").
 struct Action {
   enum Kind { kRead, kStore, kClobber, kCall, kSend, kStage, kEscape };
-  enum Op { kAssign, kAdd, kSub, kInc, kDec, kOtherOp };
-  static constexpr size_t kOps = kOtherOp + 1;  // kOtherOp stays the last
+  enum Op : int { kAssign, kAdd, kSub, kInc, kDec, kOtherOp };
+  static constexpr size_t kOps = kOtherOp + 1;
   Kind kind = kEscape;
   // The slot stored; -1 with a group: a size of in_args (0) or out_args (1)
   // at an index the analysis cannot evaluate; -1 without: every slot.
@@ -605,6 +637,9 @@ struct Action {
   int param = -1;
   std::string why;
 };
+static_assert(
+    IsEnumerator<Action::kOtherOp>() &&
+    !IsEnumerator<static_cast<Action::Op>(static_cast<int>(Action::kOps))>());
 Action Escape(std::string why) { return {.why = std::move(why)}; }
 Action Read() { return {.kind = Action::kRead}; }
 
@@ -778,13 +813,17 @@ Engine::Engine(std::span<ASTContext *const> units, const SliceOptions &options)
 }
 
 // The body of `f` in its own unit or, for a function with external
-// linkage, in any unit given; `f` itself when there is none.
+// linkage, in any unit given; `f` itself when there is none, or when its
+// symbol is not its name (an asm label), which names another function.
 const FunctionDecl *Engine::Definition(const FunctionDecl *f) const {
   if (f->getDefinition() != nullptr) {
     return f->getDefinition();
   }
   auto it = definitions_.find(f->getName().str());
-  return f->isExternallyVisible() && it != definitions_.end() ? it->second : f;
+  return f->isExternallyVisible() && !f->hasAttr<clang::AsmLabelAttr>() &&
+                 it != definitions_.end()
+             ? it->second
+             : f;
 }
 
 const Facts &Engine::FactsOf(const FunctionDecl *f) {
@@ -823,8 +862,7 @@ std::vector<const VarDecl *> Engine::Roots(const FunctionDecl *f) {
 // parameter, or a local whose initialiser the CFG runs at most once, that is
 // only ever read, never written or address-taken. Its references are the
 // census's, so one in a type counts (step 4). An initialiser the CFG does
-// not hold (an ExprWithCleanups, which CFGBuilder::VisitDeclSubExpr steps
-// over) is not known to run once.
+// not hold is not known to run once.
 bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   const Facts &facts = FactsOf(f);
   const Expr *init = var->hasInit() ? var->getInit()->IgnoreParens() : nullptr;
@@ -923,7 +961,7 @@ bool CarriesValue(const Stmt *parent) {
 // (`->` on the value as loaded names a field, which FieldUnchanged checks
 // by name, from any object). A member of a value is `->`: Clang takes `.` of
 // a struct value through a MaterializeTemporaryExpr (SemaExprMember.cpp,
-// ConvertBaseExprToGLValue), which carries nothing on (CarriesValue).
+// ConvertBaseExprToGLValue), a kind that is not listed.
 bool Dereferences(const Stmt *parent, bool carried) {
   const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
   return (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
@@ -1324,10 +1362,11 @@ std::vector<std::pair<Value, Guards>> Engine::Alternatives(
 
 // `action` unless the CFG does not hold its statement, so that no transfer
 // would apply it (step 2), it is in an operand C does not evaluate (step
-// 3), or another reference already acts there.
+// 3), or another reference already acts there. The plan of a refused
+// function is not run, whose CFG may not have been read.
 Action Checked(Action action, const clang::DeclRefExpr *ref, const Stmt *key,
                const Facts &facts, const Plan &plan, ASTContext &context) {
-  if (action.kind == Action::kEscape) {
+  if (action.kind == Action::kEscape || !facts.refused.empty()) {
     return action;
   }
   std::string text = Text(key, context);
@@ -1511,13 +1550,16 @@ Action FieldUse(const clang::MemberExpr *me, const FunctionDecl *f,
     return Escape(absl::StrCat("the field ", name, " is not known"));
   }
   int group = name == "in_args" ? 0 : 1;
-  const Stmt *decay = ParentStmt(me, context);
+  const auto *decay =
+      llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(ParentStmt(me, context));
   const auto *element = llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(
-      decay == nullptr ? nullptr : ParentStmt(decay, context));
+      ParentStmt(decay, context));
   const clang::ConstantArrayType *bound =
       context.getAsConstantArrayType(me->getType());
-  // A subscript that is the decay's parent has it for its base: getBase is
-  // the pointer operand, `a[i]` or `i[a]` alike, and an index is an integer.
+  // The one implicit cast of an array is its decay to a pointer (it is never
+  // loaded: C11 6.3.2.1p3), and a subscript that is the decay's parent has it
+  // for its base: getBase is the pointer operand, `a[i]` or `i[a]` alike, and
+  // an index is an integer.
   if (element == nullptr || bound == nullptr ||
       bound->getZExtSize() > static_cast<uint64_t>(GroupSize(group))) {
     return Escape(absl::StrCat("`", Text(me, context),
@@ -1565,11 +1607,11 @@ Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
                    "` takes the address of an element"));
 }
 
+// The bits of `field` its values are made of: its width, or its type's, not
+// the storage's (a _Bool holds one bit in a byte).
 unsigned FieldBits(const clang::FieldDecl *field, const ASTContext &context) {
-  if (field->isBitField()) {
-    return field->getBitWidthValue();
-  }
-  return static_cast<unsigned>(context.getTypeSize(field->getType()));
+  return field->isBitField() ? field->getBitWidthValue()
+                             : context.getIntWidth(field->getType());
 }
 
 Action::Op OpOf(clang::BinaryOperatorKind kind) {
@@ -1621,10 +1663,11 @@ Action SlotUse(const Expr *leaf, int slot, int group,
 // holds every value of its type (the only slots an Eq is derived in).
 Value Fit(const Action &action, const Value &v, int slot) {
   unsigned bits = action.bits;
-  if (v.kind == Value::kStrlen1 && slot < kInSize0) {
+  Origin origin = kValueForms[v.kind].origin;
+  if (origin == Origin::kString && slot < kInSize0) {
     return Top(absl::StrCat("a string length is stored in ", kSlotNames[slot]));
   }
-  if (v.kind == Value::kEq && slot >= kInSize0 && slot < kInValue0) {
+  if (origin == Origin::kVariable && slot >= kInSize0 && slot < kInValue0) {
     clang::QualType type = v.var->getType();
     if (!Preserves(v.var->getASTContext().getIntWidth(type), IsSigned(type),
                    bits, action.field_signed)) {
@@ -1632,7 +1675,7 @@ Value Fit(const Action &action, const Value &v, int slot) {
                               " cannot hold"));
     }
   }
-  if (v.kind != Value::kConst) {
+  if (origin != Origin::kNumber) {
     return v;
   }
   bool fits = v.number >= 0 && (bits >= std::numeric_limits<uint64_t>::digits ||
@@ -1763,15 +1806,17 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
 // post-funnel stage, as a direct store after it is (D7, O8).
 Value Composed(const Value &v, const Fields &fields, int slot,
                const std::string &callee) {
-  if (v.kind == Value::kEntry) {
+  Origin origin = kValueForms[v.kind].origin;
+  if (origin == Origin::kCaller) {
     return fields[slot];
   }
-  if (slot < kTracked && v.kind != Value::kTop && IsConst(fields[kStage], 1)) {
+  if (slot < kTracked && origin != Origin::kNone &&
+      IsConst(fields[kStage], 1)) {
     return Top(absl::StrCat("stored by ", callee,
                             " after the post-funnel stage ",
                             fields[kStage].text));
   }
-  if (v.kind == Value::kEq || v.kind == Value::kStrlen1) {
+  if (origin == Origin::kVariable || origin == Origin::kString) {
     return Top(absl::StrCat("the summary of ", callee, " gives `", v.text,
                             "`, a value of its own"));
   }
@@ -2052,46 +2097,10 @@ FlowResult Engine::Run(const FunctionDecl *f, const VarDecl *subject,
   return result;
 }
 
-// How a row prints a value of one kind: the first slot where such a value is
-// derived (SlotRefusal), kSlots where none is, and what its item starts
-// with, where that is not its number.
-struct ItemForm {
-  int first_slot = kSlots;
-  std::string_view head = "?";
-};
-// A switch with no default, so a new kind does not compile (-Wswitch) until
-// it has a form here. An entry value reaches no row (a root's run starts
-// from Top, and Composed replaces a callee's entry values), and would be
-// refused in every slot.
-consteval ItemForm FormOf(Value::Kind kind) {
-  switch (kind) {
-    case Value::kConst:
-      return {.first_slot = 0, .head = ""};
-    case Value::kStrlen1:
-      return {.first_slot = kInSize0, .head = "cstr"};
-    case Value::kEq:
-      return {.first_slot = kInSize0, .head = "eq"};
-    case Value::kEntry:
-    case Value::kTop:
-      return {};
-  }
-}
-// The forms by kind, made at compile time: the coverage build maps no
-// consteval function, where it would count a run switch's way past its
-// cases as a branch no value takes.
-consteval std::array<ItemForm, Value::kKinds> Forms() {
-  std::array<ItemForm, Value::kKinds> forms;
-  for (size_t kind = 0; kind < forms.size(); ++kind) {
-    forms[kind] = FormOf(static_cast<Value::Kind>(kind));
-  }
-  return forms;
-}
-constexpr std::array<ItemForm, Value::kKinds> kItemForms = Forms();
-
 // The item of a value a row prints.
 std::string Item(const Value &v) {
   if (v.kind != Value::kConst) {
-    return absl::StrCat(kItemForms[v.kind].head, "[", v.text, "]");
+    return absl::StrCat(kValueForms[v.kind].head, "[", v.text, "]");
   }
   if (v.text == absl::StrCat(v.number)) {
     return v.text;
@@ -2109,7 +2118,7 @@ std::optional<std::string> SlotRefusal(const Value &v, int slot) {
                         "` is a parameter: the values its callers give are "
                         "not derived");
   }
-  if (slot >= kItemForms[v.kind].first_slot) {
+  if (slot >= kValueForms[v.kind].first_slot) {
     return std::nullopt;
   }
   return absl::StrCat(kSlotNames[slot], ": `", v.text, "` is not a constant");
@@ -2269,24 +2278,7 @@ constexpr std::string_view kNotFollowed =
 
 // Whether `type` holds a struct fuse_req by value, so that a copy of it
 // copies a request's args.
-bool HoldsRequest(clang::QualType type) {
-  std::vector<const clang::Type *> work = {type->getUnqualifiedDesugaredType()};
-  while (!work.empty()) {
-    const clang::Type *t = work.back();
-    work.pop_back();
-    const clang::RecordDecl *record = t->getAsRecordDecl();
-    if (const clang::ArrayType *array = t->getAsArrayTypeUnsafe()) {
-      work.push_back(array->getElementType()->getUnqualifiedDesugaredType());
-    } else if (record != nullptr && record->getName() == "fuse_req") {
-      return true;
-    } else if (record != nullptr && record->getDefinition() != nullptr) {
-      for (const clang::FieldDecl *field : record->getDefinition()->fields()) {
-        work.push_back(field->getType()->getUnqualifiedDesugaredType());
-      }
-    }
-  }
-  return false;
-}
+bool HoldsRequest(clang::QualType type) { return MayHold(type, "fuse_req"); }
 
 bool IsNull(const Expr *e, ASTContext &context) {
   return e->isNullPointerConstant(context, Expr::NPC_ValueDependentIsNotNull) !=
@@ -2415,10 +2407,41 @@ std::string UnionUse(const Stmt *s, const ASTContext &context) {
   return "";
 }
 
+// The first argument of `call` that no parameter of its callee's prototype
+// takes (a variadic function's, or any where there is no prototype) and that
+// points to a request, or to a struct fuse_args that is no subject of `f`: no
+// conversion names what the callee makes of it. A subject so passed is an
+// escape (CallUse). Null when there is none.
+const Expr *Unmatched(const clang::CallExpr *call, const FunctionDecl *f) {
+  const auto *prototype = call->getCallee()
+                              ->getType()
+                              ->getPointeeType()
+                              ->getAs<clang::FunctionProtoType>();
+  unsigned parameters = prototype == nullptr ? 0 : prototype->getNumParams();
+  for (unsigned i = parameters; i < call->getNumArgs(); ++i) {
+    const Expr *arg = call->getArg(i);
+    clang::QualType type = arg->getType();
+    if ((type->isPointerType() && HoldsRequest(type->getPointeeType())) ||
+        (IsArgsPointer(type) && !IsSubject(arg, f))) {
+      return arg;
+    }
+  }
+  return nullptr;
+}
+
 // Why `s` may set a request's args other than by a send the analysis
 // follows; empty when it does not.
 std::string RequestUse(const Stmt *s, const FunctionDecl *f,
                        ASTContext &context) {
+  const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
+  if (const Expr *arg = call == nullptr ? nullptr : Unmatched(call, f)) {
+    return absl::StrCat("`", Text(call, context), "` passes `",
+                        Text(arg, context), "` to no parameter of the callee");
+  }
+  if (IsAssemblyGiven(s, "fuse_req")) {
+    return absl::StrCat("`", Text(s, context),
+                        "` gives assembly a struct fuse_req");
+  }
   if (const clang::BinaryOperator *store = RequestArgsStore(s)) {
     return StoreUse(store, f, context);
   }
@@ -2606,15 +2629,25 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
   for (ASTContext *context : units_) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
       const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+      bool body = f != nullptr && f->doesThisDeclarationHaveABody();
+      std::string where = absl::StrCat(kernel, " ", Where(decl, root));
+      // Every declaration of every unit is looked up (design, "Every kind is
+      // listed"), so the rules below meet no kind they were not written for
+      // but in one that has this row.
+      if (const std::optional<std::string> why =
+              body ? FactsOf(f).unlisted : UnlistedKind(decl, EngineKinds())) {
+        rows.insert(absl::StrCat(
+            where, " not derived: ",
+            body ? "the function is not analysed: " : "it is not analysed: ",
+            *why));
+      }
       if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
         // A file-scope initialiser may set a request's args (D6).
-        RequestRows(absl::StrCat(kernel, " ", Where(var, root)), nullptr,
-                    NodesOf(var), {}, *context, rows);
+        RequestRows(where, nullptr, NodesOf(var), {}, *context, rows);
       }
-      if (f == nullptr || !f->doesThisDeclarationHaveABody()) {
+      if (!body) {
         continue;
       }
-      std::string where = absl::StrCat(kernel, " ", Where(f, root));
       std::vector<const Stmt *> sites = SendSites(f);
       for (const VarDecl *var : Roots(f)) {
         RowsOfRoot(where, f, var, sites, rows);
@@ -2633,15 +2666,16 @@ absl::StatusOr<std::vector<std::string>> KernelRows(
     std::string_view root, const SliceOptions &options) {
   // The rules rest on C: a binary operator converts an lvalue to its value
   // but as a store's target (Assignment), a member expression names a field,
-  // and no function has another's body within its own.
+  // and no function has another's body within its own. An option that is not
+  // listed may be another language's, or change what a listed kind means.
   for (const ASTContext *context : units) {
-    const clang::LangOptions &language = context->getLangOpts();
-    if (language.CPlusPlus || language.ObjC || language.Blocks) {
+    if (std::optional<std::string> why =
+            UnlistedOption(*context, EngineKinds())) {
       const clang::SourceManager &sm = context->getSourceManager();
       std::string_view file =
           sm.getFilename(sm.getLocForStartOfFile(sm.getMainFileID()));
-      return absl::InvalidArgumentError(absl::StrCat(
-          file, " is not plain C (C++, Objective-C or C with blocks)"));
+      return absl::InvalidArgumentError(
+          absl::StrCat(file, " is not plain C: ", *why));
     }
   }
   // A waiting member's identity is its name: a name no unit defines is

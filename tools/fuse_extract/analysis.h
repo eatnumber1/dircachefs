@@ -39,8 +39,10 @@ struct SliceOptions {
 
 // The rows of one kernel, sorted and unique, from every unit of its fs/fuse
 // (O6: all of them, or a callee's body may be missing). `root` is the prefix
-// stripped from file names. Fails when a member of `options.synchronous` is
-// defined in no unit, or when a unit is not plain C.
+// stripped from file names. A function with a kind of C the analysis has not
+// been written for (kinds.h) is a row that names it. Fails when a member of
+// `options.synchronous` is defined in no unit, or when a unit is not plain C
+// (a language option kinds.h does not list).
 absl::StatusOr<std::vector<std::string>> KernelRows(
     std::string_view kernel, std::span<clang::ASTContext *const> units,
     std::string_view root, const SliceOptions &options);
