@@ -1386,3 +1386,224 @@ line numbers below are of that tag):
 - **Alternatives of the same class** (not studied): Kaitai Struct, no proof;
   Nail, Narcissus (Coq), RecordFlux (SPARK) and Daedalus, which give some
   proof with a heavy toolchain.
+
+## The sound extractor
+
+Written by Claude Opus 5.5, 2026-12-22, for branch `sound-extract`
+(lane-112). It replaces section 1.5's engine (the Static Analyzer) for
+`struct fuse_args`. The code is `tools/fuse_extract/analysis.{h,cc}`; the
+fixtures are `tools/fuse_extract/analysis_test.cc`. Function names below are
+in `analysis.cc`; fixture names are tests of `AnalysisTest`.
+
+### What it computes
+
+For every function-local, non-static `struct fuse_args` (a *root*; `Roots`)
+and every point where that object reaches a request, the set of *shapes* it
+may have there. A shape is one value per tracked slot plus the guard: the
+conditions every path that gave it had in common. The tracked slots
+(`Slot`) are opcode, in_numargs, out_numargs, the flags in_pages,
+out_pages, out_argvar, is_ext, ext_idx, noreply, page_zeroing and
+page_replace, the sizes of in_args[0..3] and out_args[0..1], and `stage`,
+which is not a field: whether a post-funnel stage ran (O8). Every other
+field of `struct fuse_args` is listed as untracked (`kUntracked`); a field
+in neither list is an escape, so a new kernel field fails closed.
+
+A send is structural, not named: a store of the object into the `args`
+member of a `struct fuse_req` (`SendStore`; fs/fuse/dev.c
+`fuse_args_to_req`, the one such store at v6.12, v6.18 and v7.3, per the
+fact check). Every function that takes a `struct fuse_args *` is analysed
+by the same engine, with that parameter as its object, and its effect (its
+*summary*: the shapes at its sends and at its exit, over the values its
+caller gives) is applied where it is called (`Summarise`, `Compute`,
+`ApplyCall`, `Compose`). So the funnel (`__fuse_simple_request`,
+`fuse_simple_background`, ..., and `fuse_send_ioctl` around them) is
+whatever chain of summaries contains a send, and a helper that fills the
+object (`fuse_set_zero_arg0`, `get_create_ext`) is applied the same way.
+
+Rows (`RowOf`): `KERNEL FILE:FUNC#N derived | via=CALLEE | op=N[TEXT] |
+in=A;B | out=A | flags=... | compat=none|adjusted | guard=LIT && LIT|-`,
+where an item is `N[text]` (or `N` when the text is the number),
+`cstr[text]` (strlen+1) or `eq[text]` (a variable the function never
+changes); or `FILE:FUNC#N not derived: SLOT: REASON [| op=...]`; or
+`FILE:FUNC not derived: ...` for an escape or a closure finding. `#N` is
+the send's place among the sends of its function in source order
+(`SendSites`).
+
+### The lattice
+
+- A value (`Value`) is `Entry` (the caller's value, in a summary only),
+  `Const(n, text)`, `Strlen1(text)`, `Eq(text)` or `Top(reason)`.
+- A state (`Shapes`) is a set of shapes, each with its guard literals.
+  The join (`Merge`) is set union; one shape reached on two paths keeps
+  the literals both have (intersection). Guards only inform: a row with
+  fewer literals is weaker, never wrong.
+- Bound: more than 32 shapes at a point (`kMaxShapes`) saturate it to one
+  all-Top shape ("more than 32 shapes reach this point"), and a saturated
+  point absorbs every later join. This is the widening.
+
+### The transfer function
+
+Each reference to the object is classified once, before the walk
+(`BuildPlan`, `UseOf`, `PointerUse`, `ObjectUse`, `AddressUse`,
+`CallUse`, `FieldUse`, `ElementUse`, `SlotUse`), into an action keyed by
+the CFG element that performs it:
+
+- Declaration: `= {}` or any initialiser that is all zero (`AllZero`)
+  gives every slot `Const(0, "{}")`; no initialiser, or another one, gives
+  Top (`InitialFields`).
+- Store to a tracked slot, `x.f = e` or `p->f = e` (and `.size` of
+  `in_args[i]`/`out_args[i]` for a constant `i` within the array's bound):
+  the value of `e` (`Classify`): an integer constant expression is
+  `Const`, `strlen(x) + 1` and `x.len + 1` are `Strlen1`, an integer
+  variable never written or address-taken in the function is `Eq`,
+  anything else is Top. A conditional operator is one alternative per arm,
+  each with its condition as a guard literal (`Alternatives`). The value
+  is fitted to the field's width; one that does not fit is Top (`Fit`).
+- Compound store (`++`, `--`, `+=` and `-=` of a constant): computed when
+  the slot holds a constant, Top otherwise; any other compound operator is
+  Top (`Stored`, `Delta`).
+- Store at an index the analysis cannot evaluate: every size of that array
+  is Top. A whole-element copy (`in_args[i] = ext`) is Top for that size
+  (for every size when `i` is not a constant). A whole-object store is Top
+  for every slot.
+- Call with the object: the callee's summary composed with the state
+  (`Compose`): the callee's constants replace, its `Entry` keep the
+  caller's value, its own `Eq`/`Strlen1` become Top (context-insensitive);
+  its sends are sends at the call, `via` the callee. A callee without a
+  summary (no body, recursion, its own escape) is an escape.
+- A post-funnel stage named in `SliceOptions.stages` (the kernel's
+  `fuse_adjust_compat`) is not analysed: it sets `stage`, which the rows
+  of the sends after it show as `compat=adjusted`, and any store after it
+  is Top ("stored after the post-funnel stage").
+- Send: the shapes are recorded; then every tracked slot is Top (O7).
+- Escape: the reason is a row, and every tracked slot is Top
+  (`EscapeState`).
+- Reads of any field, `sizeof`, and stores to untracked fields change
+  nothing.
+
+The walk (`Run`, `Transfer`, `Edges`) is a worklist over Clang's CFG built
+with `PruneTriviallyFalseEdges = false` and every statement an element, to
+a fixpoint. Branch literals come from `if`, `while`, `for` and `do`
+terminators: the condition on the first edge, `!(condition)` on the
+second.
+
+### The soundness obligations
+
+Each names the function that enforces it and a fixture that fails without
+it. "Deletion shown" means the enforcing code was removed in a scratch
+edit, the fixture failed, and the edit was reverted (invocation ids in the
+branch's commits and report).
+
+1. **O1, writer closure.** Every store to the object is seen: every
+   reference to the root or to a parameter that points to it is classified
+   (`BuildPlan` and the `*Use` functions); a store through any other
+   pointer needs the object's or an element's address, which is an escape
+   (O2); a whole-element copy is `kClobber` (`ElementUse`); helpers in
+   headers are functions with bodies in the unit and are summarised.
+   Fixtures: `AHelperThatStoresAFieldIsApplied` (fuse_set_zero_arg0),
+   `AStoreThroughAPointerToAnElementIsAnEscape` (dev.c's `lastarg`),
+   `AWholeElementCopyAndAnUnknownCountAreTop` (get_create_ext).
+2. **O2, escape.** Any use the classifiers do not recognise is an escape
+   (`ObjectUse`, `PointerUse`, `AddressUse`, `CallUse`, `ElementUse`,
+   `SlotUse`, `EscapeState`). Fixtures: `AsmThatNamesTheObjectIsAnEscape`
+   (deletion shown: the fallback in `ObjectUse` made a read),
+   `ACalleeWithNoBodyIsAnEscape`, `APointerLocalToTheObjectIsAnEscape`,
+   `AHelperThatCallsItselfIsAnEscape`.
+3. **O3, funnel closure.** The funnel is found, not named (`SendStore`),
+   and every callee's sends come with its summary, so a wrapper of the
+   funnel that stores fields before it sends is applied, not refused
+   (`fuse_send_ioctl`; this closes the previous design's "entry wrapper
+   hole": no member of the funnel is classified by name, each is analysed,
+   and only the named stages are not applied). What a summary cannot
+   follow is a row: a send, or a call whose effect is not derived, of an
+   object that is not a root or a parameter (`ClosureRows`,
+   `CallClosureRows`); a request's `args` set from such an object; a
+   function that sends, or whose effect is not derived, whose address is
+   taken anywhere in the units, since an indirect call can reach only
+   such a function (`AddressTakenRows`, `MaySend`). Fixtures:
+   `ASendOfAnObjectThatIsNotARootIsARow` (deletion shown),
+   `ARequestGivenAnotherObjectIsARow`, `ASenderWhoseAddressIsTakenIsARow`,
+   `ARetryLoopWithAnIncrementAndASendInACallee`.
+4. **O4, every path; loops.** Every block, and every edge, including the
+   edges Clang marks unreachable (`Edges`: with pruning off, the edge past
+   a switch whose cases cover every enumerator,
+   clang/lib/Analysis/CFG.cpp `isAllEnumCasesCovered`); loops and backward
+   gotos are a fixpoint. Termination: at each point the state only grows
+   (union) and its guards only shrink (intersection) until it holds more
+   than 32 shapes, when it saturates and absorbs every later join; values
+   are finitely many below the bound. Fixtures:
+   `ACoveredEnumSwitchKeepsThePathPastItsCases` (deletion shown: only
+   reachable edges), `ABranchAndAnImpossiblePathAreBothShapes`,
+   `AGotoBackAfterASendIsAFixpoint`, `ALoopPastTheBoundSaturates`.
+5. **O5, uninterpreted constructs.** A value that is not a constant,
+   strlen+1 or an unchanged variable is Top (`Classify`); a compound store
+   on a non-constant is Top (`Stored`); inline assembly or an indirect
+   call that names the object is an escape (O2). Statement expressions are
+   on the CFG's paths. Fixtures:
+   `AnIndirectCallAndAStatementExpressionAreTop`,
+   `AStoreInAStatementExpressionIsFollowed`,
+   `AsmThatNamesTheObjectIsAnEscape`.
+6. **O6, all units.** A callee with external linkage is found in any unit
+   given (`Engine::Definition`); one with no body in any unit makes its
+   callers escape (`Compute`). The obligation on the driver: give every
+   translation unit of fs/fuse, and any other unit that calls or takes the
+   address of an fs/fuse function taking `struct fuse_args *`. Fixtures:
+   `ACalleeInAnotherUnitIsFound`, `ACalleeWithNoBodyIsAnEscape`.
+7. **O7, after a send.** The request holds the object; every tracked slot
+   is Top until the function stores it again (`Apply`, `kSend`).
+   Fixtures: `ASecondSendSeesOnlyTheStoresAfterTheFirst` (deletion shown),
+   `AGotoBackAfterASendIsAFixpoint`,
+   `ARetryLoopWithAnIncrementAndASendInACallee`.
+   The previous design made only the slots some writer stores Top, from a
+   whole-program writer scan. It was not built: it loses the same rows.
+   `__fuse_copy_file_range`'s fallback send does not store in_numargs or
+   in_args[0].size again, and fuse_do_ioctl's retry does not store
+   noreply, is_ext and the like again; yet in_args[0].size is written by
+   fuse_set_zero_arg0 and fuse_adjust_compat, and in_numargs by
+   get_create_ext and fuse_do_ioctl. So a scan over all writers makes
+   them Top too. Keeping them needs a points-to argument that only the
+   request's consumers reach the object after the send. Until then the
+   COPY_FILE_RANGE fallback and the ioctl retry are refused, not derived.
+8. **O8, consumers and the transport stage.** The rows are the call-site
+   stage. A named stage marks the rows (`compat=adjusted`) and is not
+   applied; a store after it is Top. The later stage must apply
+   fuse_adjust_compat to those rows. Per the fact check, it runs only in
+   the synchronous funnel (fuse_chan_send at v7.3). The later stage must
+   also model the hand-built FORGET, BATCH_FORGET and INTERRUPT (dev.c,
+   virtio_fs.c), which never pass through fuse_args, and io_uring's split
+   of in_args[0] from the payload (dev_uring.c, fuse_uring_args_to_ring).
+   No fixture fails without the store-after-stage rule: it is reviewed,
+   not shown.
+
+### What "complete" means
+
+Every path of the CFG from the function's entry gives a shape at each send
+it reaches, whether or not it can run: conditions are not decided, only
+recorded. So a row may be infeasible (its guard says when it would hold),
+and none that a path gives is dropped. Where the analysis cannot derive a
+shape it says so in a row; it never drops one. Beyond 32 shapes at one
+point the rows of the sends after it are refusals. Objects it does not
+follow (a member of a local struct such as `ap.args`, heap objects) are
+refused at their sends by O3, not derived.
+
+### Ways this could still lose a path
+
+1. A unit not given (O6): a send from it is never seen, and an address
+   taken there is not counted by `AddressTakenRows`.
+2. A wrong stage name: a function named in `stages` is not analysed, and
+   its stores are lost unless the transport stage applies it.
+3. Two units defining one external name: the first is used
+   (`definitions_`), as no linked kernel could have both.
+4. The untracked list (`kUntracked`) is reviewed, not derived: a field
+   there that did change a request's shape would be lost. That none does
+   (user_pages and zero_copy saying how pages are copied, not how many
+   bytes) was not checked against the kernel for this section.
+5. Another thread storing into the object before the send: the analysis
+   is sequential. The kernel fills and sends a local object on one
+   thread.
+6. A noreturn callee that returns, or `__builtin_unreachable()` reached:
+   Clang's CFG ends the path there (both are undefined behaviour in C).
+7. Clang's CFG itself: `asm goto` and computed gotos are trusted to give
+   their edges, as `CFG.cpp` builds them; no fixture checks them.
+8. Text matching where the AST would do: the strlen+1 forms match the
+   callee name `strlen` and a member named `len`.
