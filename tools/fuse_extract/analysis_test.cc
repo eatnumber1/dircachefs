@@ -2008,7 +2008,8 @@ TEST(AnalysisTest, AStringReadInEveryHarmlessWayIsDerived) {
   std::vector<std::pair<std::string_view, std::string_view>> reads = {
       {"if_cond", "  if (name) {}"},
       {"while_cond", "  while (name) break;"},
-      {"do_cond", "  do {} while (!name);"},
+      {"do_cond", "  do {} while (name);"},
+      {"negation", "  (void)!name;"},
       {"for_cond", "  for (; name;) break;"},
       {"logical", "  (void)(name && fm);"},
       {"in_sizeof", "  (void)sizeof(name + 1);"},
@@ -2226,7 +2227,8 @@ long variadic(struct fuse_mount *fm) {
 // The stores to fields and elements a plan classifies other than the
 // kernel's: untracked fields, an index outside the array (either side), an
 // index the analysis cannot evaluate (a size and a value), a whole element
-// read, an element and a field named in a typeof, a field's address, and
+// read, the array, an element and a field named in a typeof, a field's
+// address, and
 // the compound stores (+=, -=, *=, --, and += of a variable).
 TEST(AnalysisTest, EveryOtherStoreToAFieldIsClassified) {
   std::string op = "1[FUSE_LOOKUP]";
@@ -2262,6 +2264,12 @@ long element_read(struct fuse_mount *fm) {
   args.opcode = FUSE_LOOKUP;
   struct fuse_in_arg a = args.in_args[0];
   (void)a;
+  return fuse_simple_request(fm, &args);
+}
+long array_typeof(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  typeof(args.in_args) *p = 0;
+  (void)p;
   return fuse_simple_request(fm, &args);
 }
 long element_typeof(struct fuse_mount *fm) {
@@ -2316,6 +2324,10 @@ long added(struct fuse_mount *fm, unsigned n) {
                   "index the analysis cannot evaluate",
                   op),
           Derived("element_read#1", "fuse_simple_request", op, "-", "-"),
+          Escaped("array_typeof",
+                  "`args.in_args` is used other than by an index")[0],
+          Escaped("array_typeof",
+                  "`args.in_args` is used other than by an index")[1],
           Escaped("element_typeof",
                   "`args.in_args[0]` takes the address of an element")[0],
           Escaped("element_typeof",
@@ -2525,7 +2537,8 @@ long after_spin(struct fuse_mount *fm) {
 // Code that sets nothing of a request: a conversion of a pointer to an
 // incomplete type and of a request's address to a boolean, initialisers of
 // a request that leave its args zero, a nested brace list and a statement
-// expression with an if in an initialiser, a store of null into a
+// expression with a for loop (whose absent clauses are null children) in
+// an initialiser, a store of null into a
 // request's args, a union that holds no request, and a function whose
 // address is taken that neither sends nor fails to derive (RequestUse,
 // AddressTakenRows). Beside them, a request's args named in a typeof, and
@@ -2545,7 +2558,7 @@ void initialisers(struct fuse_mount *fm) {
   struct fuse_req r0 = { 0 };
   struct fuse_req r1 = {};
   int m[1][1] = { { 0 } };
-  int v[1] = { ({ if (fm) {} 0; }) };
+  int v[1] = { ({ for (;;) break; 0; }) };
   union { int a; long b; } u = { 1 };
 }
 void cleared(struct fuse_req *req) { req->args = 0; }
@@ -2568,7 +2581,8 @@ void named(void) {
 }
 
 // A kernel whose struct fuse_args differs from the prelude's: a 64-bit
-// size (Fit's widest field), a reply array that is a pointer, more request
+// size (Fit's widest field), a field the analysis does not know (it fails
+// closed), a reply array that is a pointer, more request
 // elements than a row has, a request whose args is not its first field,
 // and a strlen that takes two arguments (FieldUse, StrlenPlusOne,
 // ArgsInitialised).
@@ -2578,7 +2592,7 @@ struct fuse_in_arg { unsigned long long size; const void *value; };
 struct fuse_arg { unsigned size; void *value; };
 struct fuse_args {
   unsigned opcode; unsigned char in_numargs; unsigned char out_numargs;
-  struct fuse_in_arg in_args[4]; struct fuse_arg *out_args;
+  struct fuse_in_arg in_args[4]; struct fuse_arg *out_args; int extra;
 };
 struct fuse_req { int flags; struct fuse_args *args; };
 struct fuse_mount;
@@ -2601,6 +2615,11 @@ long big(struct fuse_mount *fm) {
 long out_pointer(struct fuse_mount *fm) {
   struct fuse_args args = {};
   args.out_args[0].size = 1;
+  return wait_send(fm, &args);
+}
+long extra_field(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.extra = 1;
   return wait_send(fm, &args);
 }
 long two_arguments(struct fuse_mount *fm, const char *name) {
@@ -2646,6 +2665,10 @@ long five(struct fuse_mount *fm) {
           "escapes: `args.out_args` is used other than by an index",
           "k fs/fuse/wide.c:out_pointer#1 not derived: opcode: the object "
           "escapes: `args.out_args` is used other than by an index",
+          "k fs/fuse/wide.c:extra_field not derived: the object `args` "
+          "escapes: the field extra is not known",
+          "k fs/fuse/wide.c:extra_field#1 not derived: opcode: the object "
+          "escapes: the field extra is not known",
           "k fs/fuse/wide.c:two_arguments#1 not derived: in_args[0].size: "
           "`strlen(name, 1) + 1` is not a constant, strlen+1 or a variable "
           "the function never changes | op=1",
