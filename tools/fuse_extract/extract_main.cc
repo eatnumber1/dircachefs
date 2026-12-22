@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -29,8 +30,10 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Signals.h"
 #include "tools/fuse_extract/analysis.h"
 #include "tools/fuse_extract/inputs.h"
+#include "tools/fuse_extract/survey.h"
 
 namespace {
 
@@ -41,6 +44,13 @@ constexpr char kUsage[] =
 // The post-funnel stage the call-site rows leave unapplied (the fact check:
 // dev.c's fuse_adjust_compat, called by the synchronous funnel only).
 constexpr char kCompatStage[] = "fuse_adjust_compat";
+
+// The consumers of a request's arguments the table says are modelled, with
+// the model: dev.c's read of the arguments for /dev/fuse (the wire the
+// guests' kernel_facts_fuse_requests_test observes).
+absl::btree_map<std::string, std::string> Modelled() {
+  return {{"fuse_dev_do_read", "wire:dev"}};
+}
 
 struct Flags {
   std::string kernel;
@@ -143,8 +153,15 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
     contexts.push_back(&unit->getASTContext());
     units.push_back(std::move(unit));
   }
-  return dcfs::KernelRows(flags.kernel, contexts, flags.root,
-                          {.stages = {kCompatStage}});
+  std::vector<std::string> rows = dcfs::KernelRows(
+      flags.kernel, contexts, flags.root, {.stages = {kCompatStage}});
+  for (std::vector<std::string> more :
+       {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
+        dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage)}) {
+    rows.insert(rows.end(), more.begin(), more.end());
+  }
+  std::ranges::sort(rows);
+  return rows;
 }
 
 }  // namespace
@@ -153,6 +170,7 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
+  llvm::sys::PrintStackTraceOnErrorSignal(argv[0]);
   absl::StatusOr<Flags> flags =
       ParseFlags(std::vector<std::string>(argv + 1, argv + argc));
   if (!flags.ok()) {

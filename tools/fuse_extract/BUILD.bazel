@@ -64,6 +64,34 @@ cc_test(
     ],
 )
 
+# The grammar of the observed keys, from a row of the table (wire_key.h).
+cc_library(
+    name = "wire_key_lib",
+    srcs = ["wire_key.cc"],
+    hdrs = ["wire_key.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "wire_key_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wire_key_test.cc"],
+    deps = [
+        ":wire_key_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The checked-in table's lines, their merge and the diff a test prints.
 cc_library(
     name = "table_lib",
@@ -106,6 +134,44 @@ cc_test(
     ],
 )
 
+# Who reads a request's arguments and which protocol minors the compat stage
+# tests (survey.h).
+cc_library(
+    name = "survey_lib",
+    srcs = ["survey.cc"],
+    hdrs = ["survey.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "survey_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["survey_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":survey_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The rows of one kernel, from its prepared tree (below). Every target here
 # that links the analysis carries the tag and is for the plain build, as
 # //third_party/llvm:clang_analysis is.
@@ -122,10 +188,12 @@ cc_binary(
     deps = [
         ":analysis_lib",
         ":inputs_lib",
+        ":survey_lib",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
