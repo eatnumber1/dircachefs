@@ -55,8 +55,9 @@ TEST(SpinupRatchetCountTest, BelowTheControlInOneKindIsAProblemNotClamped) {
   EXPECT_EQ(window.excess, (Seen{.writes = 2}));
   Table table;
   int spinups = 0;
-  EXPECT_THAT(JudgeWindow("uml-tt.", true, window, table, &spinups),
-              HasSubstr("less than the control"));
+  EXPECT_THAT(
+      JudgeWindow("uml-tt.ext4.relatime.", true, window, table, &spinups),
+      HasSubstr("less than the control"));
 }
 
 TEST(SpinupRatchetCountTest, AWindowThatEndsInAnUnmountHasTheUnmountControl) {
@@ -77,69 +78,131 @@ TEST(SpinupRatchetJudgeTest, AWindowBelowItsControlIsAProblem) {
   window.excess_ok = false;
   Table table;
   int spinups = 0;
-  EXPECT_THAT(JudgeWindow("uml-tt.", true, window, table, &spinups),
-              HasSubstr("less than the control"));
+  EXPECT_THAT(
+      JudgeWindow("uml-tt.ext4.relatime.", true, window, table, &spinups),
+      HasSubstr("less than the control"));
 }
 
 TEST(SpinupRatchetJudgeTest, MoreReadsAndFewerWritesIsARegression) {
   // The row has 2 writes; the window has 2 reads and no writes: the totals are
   // the same, and both kinds are wrong, the reads for the worse.
-  Table table = *ParseTable("uml-tt.w01-made.writes 2\n");
+  Table table = *ParseTable("uml-tt.ext4.relatime.w01-made.writes 2\n");
   int spinups = 0;
-  std::string problem =
-      JudgeWindow("uml-tt.", true, Made({.reads = 2}), table, &spinups);
+  std::string problem = JudgeWindow("uml-tt.ext4.relatime.", true,
+                                    Made({.reads = 2}), table, &spinups);
   EXPECT_THAT(problem, HasSubstr("saw 2 reads"));
   EXPECT_THAT(problem, HasSubstr("remove it"));
-  EXPECT_THAT(problem,
-              HasSubstr("lower the row to `uml-tt.w01-made.writes 0`"));
+  EXPECT_THAT(
+      problem,
+      HasSubstr("lower the row to `uml-tt.ext4.relatime.w01-made.writes 0`"));
 }
 
 TEST(SpinupRatchetJudgeTest, KindsOnlyIgnoresTheCounts) {
-  Table table = *ParseTable("qemu.w01-made.writes 1\n");
+  Table table = *ParseTable("qemu.ext4.relatime.w01-made.writes 1\n");
   int spinups = 0;
-  EXPECT_EQ(JudgeWindow("qemu.", false, Made({.writes = 2}), table, &spinups),
+  EXPECT_EQ(JudgeWindow("qemu.ext4.relatime.", false, Made({.writes = 2}),
+                        table, &spinups),
             "");
   EXPECT_EQ(spinups, 1);
 }
 
+TEST(SpinupRatchetJudgeTest, TheRowToWriteForAKindsOnlyPlatformIsNominal) {
+  // A qemu window with 2 writes suggests the row with the count 1, which the
+  // parser accepts; a uml-tt window suggests its count.
+  std::string qemu = RowToWrite("qemu.ext4.relatime.w01-made", Req::kWrites, 2,
+                                /*exact=*/false);
+  EXPECT_EQ(qemu, "qemu.ext4.relatime.w01-made.writes 1");
+  EXPECT_THAT(ParseTable(qemu + "\n").status(), IsOk());
+  EXPECT_EQ(RowToWrite("uml-tt.ext4.relatime.w01-made", Req::kWrites, 2,
+                       /*exact=*/true),
+            "uml-tt.ext4.relatime.w01-made.writes 2");
+}
+
+TEST(SpinupRatchetFlushTest, AFlushThatCostsTheControlIsClean) {
+  Seen control = {.writes = 1, .flushes = 1};
+  EXPECT_EQ(CheckFlushCost(control, control), "");
+  EXPECT_EQ(CheckFlushCost({}, {}), "");
+}
+
+TEST(SpinupRatchetFlushTest, AnEventInTheGapIsAnError) {
+  // Something dirtied between the quiescence and the flush (a late RELEASE
+  // freeing an unlinked inode) was written by the flush's own sync: counted
+  // in no window, unless the window refuses to start.
+  Seen control = {.writes = 1, .flushes = 1};
+  Seen with_gap = {.writes = 2, .flushes = 1};
+  std::string problem = CheckFlushCost(with_gap, control);
+  EXPECT_THAT(problem, HasSubstr("reads 0 writes 2 flushes 1 discards 0"));
+  EXPECT_THAT(problem, HasSubstr("reads 0 writes 1 flushes 1 discards 0"));
+  EXPECT_THAT(problem, HasSubstr("fix: "));
+  // Less than the control is as wrong as more.
+  EXPECT_NE(CheckFlushCost({}, control), "");
+}
+
 TEST(SpinupRatchetJudgeTest, AnExactRowIsHeldBothWays) {
-  Table table = *ParseTable("uml-tt.w01-made.writes 1\n");
+  Table table = *ParseTable("uml-tt.ext4.relatime.w01-made.writes 1\n");
   int spinups = 0;
-  EXPECT_THAT(
-      JudgeWindow("uml-tt.", true, Made({.writes = 2}), table, &spinups),
-      HasSubstr("remove it"));
-  Table again = *ParseTable("uml-tt.w01-made.writes 2\n");
-  EXPECT_THAT(
-      JudgeWindow("uml-tt.", true, Made({.writes = 1}), again, &spinups),
-      HasSubstr("lower the row"));
+  EXPECT_THAT(JudgeWindow("uml-tt.ext4.relatime.", true, Made({.writes = 2}),
+                          table, &spinups),
+              HasSubstr("remove it"));
+  Table again = *ParseTable("uml-tt.ext4.relatime.w01-made.writes 2\n");
+  EXPECT_THAT(JudgeWindow("uml-tt.ext4.relatime.", true, Made({.writes = 1}),
+                          again, &spinups),
+              HasSubstr("lower the row"));
 }
 
 TEST(SpinupRatchetTableTest, ARowThatIsNotAKeyAndACountIsRefused) {
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes two\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 0\n").status(), Not(IsOk()));
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 1 2\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes\n").status(),
+              Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes two\n").status(),
+              Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes 0\n").status(),
+              Not(IsOk()));
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes 1 2\n").status(),
+              Not(IsOk()));
+}
+
+TEST(SpinupRatchetTableTest,
+     APlatformFilesystemOrAtimeOutsideTheMatrixIsRefused) {
+  EXPECT_THAT(ParseTable("qemu.xfs.noatime.w01-made.writes 1\n").status(),
+              IsOk());
+  std::string platform =
+      ParseTable("quemu.ext4.relatime.w01-made.writes 1\n").status().ToString();
+  EXPECT_THAT(platform, HasSubstr("platform"));
+  EXPECT_THAT(platform, HasSubstr("quemu"));
+  EXPECT_THAT(platform, HasSubstr("fix: "));
+  EXPECT_THAT(
+      ParseTable("qemu.ext5.relatime.w01-made.writes 1\n").status().ToString(),
+      HasSubstr("filesystem"));
+  EXPECT_THAT(
+      ParseTable("qemu.ext4.relatim.w01-made.writes 1\n").status().ToString(),
+      HasSubstr("atime"));
+  // PLATFORM.FS.ATIME.WINDOW.KIND: a key with fewer parts is no key.
+  EXPECT_THAT(ParseTable("qemu.w01-made.writes 1\n").status(), Not(IsOk()));
 }
 
 TEST(SpinupRatchetTableTest, AKeyWithNoKindOfRequestIsRefused) {
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.syncs 1\n").status().ToString(),
-              HasSubstr("kind of request"));
+  EXPECT_THAT(
+      ParseTable("uml-tt.ext4.relatime.w01-made.syncs 1\n").status().ToString(),
+      HasSubstr("kind of request"));
 }
 
 TEST(SpinupRatchetTableTest, RowsOutOfOrderOrTwiceAreRefused) {
-  EXPECT_THAT(ParseTable("uml-tt.w02.reads 1\numl-tt.w01.reads 1\n")
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w02.reads "
+                         "1\numl-tt.ext4.relatime.w01.reads 1\n")
                   .status()
                   .ToString(),
               HasSubstr("sorted"));
-  EXPECT_THAT(ParseTable("uml-tt.w01.reads 1\numl-tt.w01.reads 1\n")
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01.reads "
+                         "1\numl-tt.ext4.relatime.w01.reads 1\n")
                   .status()
                   .ToString(),
               HasSubstr("sorted"));
 }
 
 TEST(SpinupRatchetTableTest, CommentsAndReasonsAreAllowed) {
-  absl::StatusOr<Table> table =
-      ParseTable("# a comment\n\numl-tt.w01.flushes 1 | the stop's syncfs\n");
+  absl::StatusOr<Table> table = ParseTable(
+      "# a comment\n\numl-tt.ext4.relatime.w01.flushes 1 | the stop's "
+      "syncfs\n");
   ASSERT_THAT(table.status(), IsOk());
   EXPECT_EQ(table->size(), 1u);
 }
@@ -183,13 +246,15 @@ TEST(SpinupRatchetDiscardTest, OnlyTheMountAtThePathIsLookedAt) {
 }
 
 TEST(SpinupRatchetTableTest, ACountIsOnlyForAPlatformThatComparesCounts) {
-  EXPECT_THAT(ParseTable("uml-tt.w01-made.writes 5\n").status(), IsOk());
+  EXPECT_THAT(ParseTable("uml-tt.ext4.relatime.w01-made.writes 5\n").status(),
+              IsOk());
   std::string refused =
-      ParseTable("qemu.w01-made.writes 5\n").status().ToString();
-  EXPECT_THAT(refused, HasSubstr("qemu.w01-made.writes 5"));
+      ParseTable("qemu.ext4.relatime.w01-made.writes 5\n").status().ToString();
+  EXPECT_THAT(refused, HasSubstr("qemu.ext4.relatime.w01-made.writes 5"));
   EXPECT_THAT(refused, HasSubstr("fix: "));
-  EXPECT_THAT(refused, HasSubstr("`qemu.w01-made.writes 1`"));
-  EXPECT_THAT(ParseTable("qemu.w01-made.writes 1\n").status(), IsOk());
+  EXPECT_THAT(refused, HasSubstr("`qemu.ext4.relatime.w01-made.writes 1`"));
+  EXPECT_THAT(ParseTable("qemu.ext4.relatime.w01-made.writes 1\n").status(),
+              IsOk());
 }
 
 }  // namespace

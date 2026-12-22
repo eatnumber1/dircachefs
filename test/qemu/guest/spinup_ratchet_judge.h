@@ -86,6 +86,18 @@ absl::StatusOr<Table> ParseTable(std::string_view text);
 
 std::string RowText(std::string_view key, Req req, uint64_t count);
 
+// The row to write into the table for a window that saw `got` requests of a
+// kind: its count on a platform that compares counts, the nominal 1 on one
+// that compares kinds only (which the parser refuses to see any other).
+std::string RowToWrite(std::string_view key, Req req, uint64_t got, bool exact);
+
+// What is wrong with the cost of flushing the backing disk's buffers at a
+// window's start (it syncs the filesystem), against what the same flush costs
+// a clean backing (the control), or "" if nothing: any difference is work
+// dirtied between the start quiescence and the flush, written by the flush
+// and counted in no window.
+std::string CheckFlushCost(const Seen &cost, const Seen &control);
+
 // What is wrong with one kind of request of an asleep-eligible window against
 // its row, if anything. `exact`: the counts are compared whole; otherwise only
 // whether there are any.
