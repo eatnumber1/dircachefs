@@ -1105,104 +1105,6 @@ cc_test(
     ],
 )
 
-# fuse_wire_golden.txt as a string constant (fuse_wire_golden.h), so that
-# fuse_wire_golden_test reads no file.
-genrule(
-    name = "fuse_wire_golden_h",
-    srcs = ["fuse_wire_golden.txt"],
-    outs = ["fuse_wire_golden.h"],
-    cmd = "{ " +
-          "echo '// Generated from dcfs/fuse_wire_golden.txt.'; " +
-          "echo '#ifndef DCFS_FUSE_WIRE_GOLDEN_H_'; " +
-          "echo '#define DCFS_FUSE_WIRE_GOLDEN_H_'; " +
-          "echo '#include <string_view>'; " +
-          "echo 'inline constexpr std::string_view kFuseWireGoldens ='; " +
-          "echo 'R\"golden('; " +
-          "cat $<; " +
-          "echo ')golden\";'; " +
-          "echo '#endif'; " +
-          "} > $@",
-)
-
-cc_library(
-    name = "fuse_wire_golden",
-    hdrs = [":fuse_wire_golden_h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-)
-
-# fuse_wire_request_golden.txt as a string constant
-# (fuse_wire_request_golden.h), as fuse_wire_golden_h.
-genrule(
-    name = "fuse_wire_request_golden_h",
-    srcs = ["fuse_wire_request_golden.txt"],
-    outs = ["fuse_wire_request_golden.h"],
-    cmd = "{ " +
-          "echo '// Generated from dcfs/fuse_wire_request_golden.txt.'; " +
-          "echo '#ifndef DCFS_FUSE_WIRE_REQUEST_GOLDEN_H_'; " +
-          "echo '#define DCFS_FUSE_WIRE_REQUEST_GOLDEN_H_'; " +
-          "echo '#include <string_view>'; " +
-          "echo 'inline constexpr std::string_view kFuseWireRequestGoldens ='; " +
-          "echo 'R\"golden('; " +
-          "cat $<; " +
-          "echo ')golden\";'; " +
-          "echo '#endif'; " +
-          "} > $@",
-)
-
-cc_library(
-    name = "fuse_wire_request_golden",
-    hdrs = [":fuse_wire_request_golden_h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-)
-
-# fuse_lifecycle_golden.txt as a string constant
-# (fuse_lifecycle_golden.h), as fuse_wire_golden_h.
-genrule(
-    name = "fuse_lifecycle_golden_h",
-    srcs = ["fuse_lifecycle_golden.txt"],
-    outs = ["fuse_lifecycle_golden.h"],
-    cmd = "{ " +
-          "echo '// Generated from dcfs/fuse_lifecycle_golden.txt.'; " +
-          "echo '#ifndef DCFS_FUSE_LIFECYCLE_GOLDEN_H_'; " +
-          "echo '#define DCFS_FUSE_LIFECYCLE_GOLDEN_H_'; " +
-          "echo '#include <string_view>'; " +
-          "echo 'inline constexpr std::string_view kFuseLifecycleGoldens ='; " +
-          "echo 'R\"golden('; " +
-          "cat $<; " +
-          "echo ')golden\";'; " +
-          "echo '#endif'; " +
-          "} > $@",
-)
-
-cc_library(
-    name = "fuse_lifecycle_golden",
-    hdrs = [":fuse_lifecycle_golden_h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
-)
-
-# fuse_wire's encoding of every golden case against fuse_wire_golden.txt,
-# the record of libfuse's (dcfs/testonly/fuse_wire_cases.h), and its decoding
-# of every request against fuse_wire_request_golden.txt, libfuse's too.
-cc_test(
-    name = "fuse_wire_golden_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fuse_wire_golden_test.cc"],
-    deps = [
-      ":fuse_lifecycle_golden",
-      ":fuse_wire",
-      ":fuse_wire_golden",
-      ":fuse_wire_request_golden",
-      "//dcfs/testonly:fuse_lifecycle",
-      "//dcfs/testonly:fuse_wire_cases",
-      "@absl//absl/container:flat_hash_set",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@googletest//:gtest_main",
-    ],
-)
-
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
@@ -1312,6 +1214,7 @@ qemu_cc_test(
       ":backing",
       ":fuse_request",
       ":fuse_wire",
+      ":linux_uapi_fuse",
       ":status",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:log_entry",
@@ -3236,8 +3139,6 @@ cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
-    # fuse_lifecycle holds its INIT and DESTROY to the lifecycle goldens.
-    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":backing",
       ":fuse_init_policy",

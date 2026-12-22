@@ -147,8 +147,7 @@ absl::Status FuseRequest::Send(std::span<const struct iovec> parts,
 absl::Status FuseRequest::SendBody(std::span<const char> body,
                                    std::string_view what) {
   // The header, then the body, by one writev, as libfuse 3.18.2 framed
-  // every reply (lib/fuse_lowlevel.c:send_reply); the body is fuse_wire's,
-  // whose bytes fuse_wire_golden_test holds to libfuse's.
+  // every reply (lib/fuse_lowlevel.c:send_reply); the body is fuse_wire's.
   WireBytes<kFuseOutHeaderSize> header =
       EncodeReplyHeader(header_.unique, static_cast<uint32_t>(body.size()));
   std::array<struct iovec, 2> parts = {Part(header), Part(body)};
@@ -408,7 +407,7 @@ absl::Status FuseRequest::ReplyErrno(int errnum) {
   // rename, setxattr, flush, release, fsync, access, ...), sent as a reply
   // with an empty body, never as an error reply (fuse_wire's
   // ReplyError::IfError has none for 0), and the same bytes as libfuse's
-  // fuse_reply_err(req, 0) (fuse_wire_golden_test's "empty_by_buffer").
+  // fuse_reply_err(req, 0) (lib/fuse_lowlevel.c:send_reply, 3.18.2).
   std::optional<ReplyError> error = ReplyError::IfError(errnum);
   if (!error.has_value()) return SendBody({}, "reply (success)");
   return SendError(*error);

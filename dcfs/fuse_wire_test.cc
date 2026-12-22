@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The FUSE wire module on its own: each request decoded from the bytes the
 // kernel sends, each malformed message refused with EIO, and each reply
-// encoded field by field against the kernel's structs. That the encodings
-// equal libfuse's, byte for byte, is fuse_wire_golden_test's.
+// encoded field by field against the kernel's structs.
 #include "dcfs/fuse_wire.h"
 
 #include <linux/fuse.h>
@@ -347,7 +346,7 @@ TEST(FuseWireDecodeTest, AnEmptyNameIsAName) {
 }
 
 // A name has no maximum length here: one longer than NAME_MAX (255) is
-// taken whole, as libfuse 3.18.2 took it (strlen: golden lookup_long_name);
+// taken whole, as libfuse 3.18.2 took it (strlen of the name);
 // the kernel refuses such a name before FUSE sees it (fs/namei.c, Linux
 // v7.3-rc7: ENAMETOOLONG).
 TEST(FuseWireDecodeTest, ANameLongerThanNameMaxIsTakenWhole) {

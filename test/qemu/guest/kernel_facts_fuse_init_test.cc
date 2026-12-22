@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What each tested kernel offers in FUSE_INIT: the protocol minor,
 // max_readahead and the 64-bit flags, as dcfs/testonly/fuse_init_offers.h
-// records them. dcfs's own INIT reply is checked against libfuse's for
-// exactly these offers (dcfs/fuse_wire_golden.txt), so a changed offer is a
-// kernel change that reply must be checked against again. The offer is
+// records them. dcfs's own INIT reply is checked for exactly these offers
+// (//dcfs:dir_cache_fs_test), so a changed offer is a kernel change that
+// reply must be checked against again. The offer is
 // fs/fuse/inode.c:fuse_send_init's (Linux v7.3-rc7 and v6.12): a fixed set
 // of flags, those the kernel's configuration adds, and max_readahead from
 // the mount's backing device info.

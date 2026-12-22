@@ -3860,8 +3860,8 @@ kernel_facts_test(
 )
 
 # What each tested kernel offers in FUSE_INIT (guest/kernel_facts_fuse_init_test.cc):
-# the offers dcfs's INIT reply is checked against libfuse's for
-# (dcfs/fuse_wire_golden.txt). In the default gate.
+# the offers dcfs's INIT reply is chosen for (dcfs/testonly/fuse_init_offers.h).
+# In the default gate.
 kernel_facts_test(
     name = "kernel_facts_fuse_init_test",
     size = "small",

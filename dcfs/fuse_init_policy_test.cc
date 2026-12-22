@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The INIT reply dcfs chooses for an offer. That it is byte for byte the
-// reply libfuse sends for DirCacheFS today is fuse_wire_golden_test's, for
-// the tested kernels' offers.
+// The INIT reply dcfs chooses for an offer.
 #include "dcfs/fuse_init_policy.h"
 
 #include <linux/fuse.h>

@@ -4,6 +4,7 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fuse.h>
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -44,19 +45,36 @@ EntryReply MakeEntryParam(uint64_t ino, mode_t mode) {
   return entry;
 }
 
+// The kernel's own size of a READDIR entry whose name is `namelen` bytes:
+// FUSE_DIRENT_SIZE of <linux/fuse.h>, the fuse_dirent header and the name
+// padded to 8 bytes.
+size_t KernelDirentSize(size_t namelen) {
+  struct fuse_dirent dirent = {};
+  dirent.namelen = static_cast<uint32_t>(namelen);
+  return FUSE_DIRENT_SIZE(&dirent);
+}
+
+// The same for a READDIRPLUS entry: FUSE_DIRENTPLUS_SIZE, a fuse_entry_out
+// before the fuse_dirent.
+size_t KernelDirentPlusSize(size_t namelen) {
+  struct fuse_direntplus dirent = {};
+  dirent.dirent.namelen = static_cast<uint32_t>(namelen);
+  return FUSE_DIRENTPLUS_SIZE(&dirent);
+}
+
 TEST(AppendDirEntriesTest, FitsEverythingWhenBufferIsLargeEnough) {
   std::vector<FuseDirEntry> entries = {
       {.name = ".", .stbuf = MakeStat(1, S_IFDIR), .off = 1},
       {.name = "..", .stbuf = MakeStat(1, S_IFDIR), .off = 2},
       {.name = "foo", .stbuf = MakeStat(2, S_IFREG), .off = 3},
   };
-  // libfuse 3.18.2's sizes, recorded: a 24-byte fuse_dirent header and the
-  // name, each padded to 8 bytes (FUSE_DIRENT_ALIGN): 32 for ".", ".." and
-  // "foo": 96 together.
-  constexpr size_t kThreeEntries = 96;
-  std::vector<char> buf(kThreeEntries);
+  size_t three_entries = 0;
+  for (const FuseDirEntry &entry : entries) {
+    three_entries += KernelDirentSize(entry.name.size());
+  }
+  std::vector<char> buf(three_entries);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, kThreeEntries);
+  EXPECT_EQ(used, three_entries);
 }
 
 TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
@@ -64,13 +82,12 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
       {.name = ".", .stbuf = MakeStat(1, S_IFDIR), .off = 1},
       {.name = "..", .stbuf = MakeStat(1, S_IFDIR), .off = 2},
   };
-  // One entry's size (libfuse 3.18.2's, recorded: 32 for ".").
-  constexpr size_t kOneEntry = 32;
+  size_t one_entry = KernelDirentSize(entries[0].name.size());
 
   // Room for exactly the first entry, and nothing more.
-  std::vector<char> buf(kOneEntry);
+  std::vector<char> buf(one_entry);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, kOneEntry);
+  EXPECT_EQ(used, one_entry);
 }
 
 TEST(AppendDirEntriesTest, ZeroSizeBufferYieldsNothing) {
@@ -85,13 +102,13 @@ TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
       {.name = ".", .entry = MakeEntryParam(1, S_IFDIR), .off = 1},
       {.name = "foo", .entry = MakeEntryParam(2, S_IFREG), .off = 2},
   };
-  // libfuse 3.18.2's sizes, recorded: a 128-byte fuse_entry_out and a
-  // 24-byte fuse_dirent header and the name, the dirent padded to 8 bytes:
-  // 160 for "." and for "foo": 320 together.
-  constexpr size_t kTwoEntries = 320;
-  std::vector<char> buf(kTwoEntries);
+  size_t two_entries = 0;
+  for (const FuseDirEntryPlus &entry : entries) {
+    two_entries += KernelDirentPlusSize(entry.name.size());
+  }
+  std::vector<char> buf(two_entries);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, kTwoEntries);
+  EXPECT_EQ(used, two_entries);
 }
 
 TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
@@ -99,12 +116,11 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
       {.name = ".", .entry = MakeEntryParam(1, S_IFDIR), .off = 1},
       {.name = "foo", .entry = MakeEntryParam(2, S_IFREG), .off = 2},
   };
-  // One entry's size (libfuse 3.18.2's, recorded: 160 for ".").
-  constexpr size_t kOneEntry = 160;
+  size_t one_entry = KernelDirentPlusSize(entries[0].name.size());
 
-  std::vector<char> buf(kOneEntry);
+  std::vector<char> buf(one_entry);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, kOneEntry);
+  EXPECT_EQ(used, one_entry);
 }
 
 TEST(StatusToErrnoTest, ErrnoPayloadStatusRoundTrips) {

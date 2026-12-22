@@ -1070,8 +1070,8 @@ cc_library(
     deps = ["//dcfs:linux_uapi_fuse"],
 )
 
-# The golden cases of the FUSE wire format and //dcfs:fuse_wire's encoding
-# of them (fuse_wire_cases.h).
+# What the wire-format tests share (fuse_wire_cases.h): the INIT offers as
+# cases, a request type's index, and a decoded request spelled out.
 cc_library(
     name = "fuse_wire_cases",
     srcs = ["fuse_wire_cases.cc"],
@@ -1079,40 +1079,10 @@ cc_library(
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":fuse_init_offers",
-        "//dcfs:fuse_init_policy",
         "//dcfs:fuse_wire",
-        "//dcfs:status",
         "//dcfs:linux_uapi_fuse",
         "@absl//absl/functional:overload",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
-    ],
-)
-
-# A session's INIT, DESTROY and end (fuse_lifecycle.h), for the lifecycle
-# goldens (dcfs/fuse_lifecycle_golden.txt).
-cc_library(
-    name = "fuse_lifecycle",
-    testonly = 1,
-    srcs = ["fuse_lifecycle.cc"],
-    hdrs = ["fuse_lifecycle.h"],
-    visibility = ["//dcfs:__pkg__"],
-    deps = [
-        ":fuse_wire_cases",
-        "//dcfs:fuse_init_policy",
-        "//dcfs:fuse_request",
-        "//dcfs:linux_uapi_fuse",
-        "//dcfs:session_loop",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs:termination_signals",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
     ],
 )
 

@@ -3,9 +3,8 @@
 // names, for the reply //dcfs:fuse_wire encodes and SessionLoop sends. It
 // is the reply libfuse sent for dcfs
 // (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 1.3):
-// DirCacheFS's choices joined with libfuse 3.18.2's defaults, which the
-// golden tests hold to libfuse's bytes but the minor
-// (dcfs/testonly/fuse_wire_cases.h).
+// DirCacheFS's choices joined with libfuse 3.18.2's defaults (history: the
+// bytes were once held to libfuse's, which has left the build).
 #ifndef DCFS_FUSE_INIT_POLICY_H_
 #define DCFS_FUSE_INIT_POLICY_H_
 

@@ -739,8 +739,6 @@ TEST(SessionLoopOnInitTest, RunsAtMostOnce) {
 // A DESTROY runs the handler's Destroy, then is answered OK, libfuse's
 // order (3.18.2 lib/fuse_lowlevel.c:_do_destroy): the kernel waits for the
 // reply, so nothing the session ends on is left running once it has it.
-// Which sequences of INIT and DESTROY run Destroy is the exhaustive check's
-// (//dcfs:fuse_wire_golden_test against dcfs/fuse_lifecycle_golden.txt).
 TEST(SessionLoopDestroyTest, ADestroyRunsDestroyBeforeItsReply) {
   Script script;
   script.requests = {InitRequest(),
@@ -748,6 +746,21 @@ TEST(SessionLoopDestroyTest, ADestroyRunsDestroyBeforeItsReply) {
   EXPECT_THAT(RunLoop(script), IsOk());
   EXPECT_THAT(script.events,
               ElementsAre("init", "write", "on_init", "destroy", "write"));
+}
+
+// No kernel sends a second INIT after a DESTROY (each connection's DESTROY
+// is its last message: fs/fuse/inode.c:fuse_conn_destroy, Linux v7.3-rc7),
+// but a session that is sent one and a second DESTROY runs Destroy once.
+TEST(SessionLoopDestroyTest, ASecondDestroyRunsNoSecondDestroy) {
+  constexpr uint64_t kFirstDestroy = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecondInit = kFirstDestroy + kUniqueStep;
+  constexpr uint64_t kSecondDestroy = kSecondInit + kUniqueStep;
+  Script script;
+  script.requests = {InitRequest(), RawMessage(FUSE_DESTROY, kFirstDestroy, ""),
+                     InitRequest(kSecondInit),
+                     RawMessage(FUSE_DESTROY, kSecondDestroy, "")};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.events, ::testing::Contains("destroy").Times(1));
 }
 
 // The daemon calls Finish once, but a second call runs no second Destroy.
