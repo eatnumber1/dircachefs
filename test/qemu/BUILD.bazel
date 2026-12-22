@@ -1321,6 +1321,104 @@ qemu_cc_test(
     ],
 )
 
+# The spin-up ratchet (guest/spinup_ratchet_test.cc, row F3039): a fixed
+# scenario over a dcfs mount whose backing filesystem is the disk vdc, cut
+# into windows; the device's requests in each window where the disk could
+# stay asleep must be exactly those of spinup_ratchet.txt. One target for
+# each backing filesystem and backing atime option, in a QEMU guest and a UML
+# guest.
+[
+    qemu_cc_test(
+        name = "spinup_ratchet_%s_%s_test" % (fstype, atime),
+        size = "small",
+        srcs = ["guest/spinup_ratchet_test.cc"],
+        args = [
+            "--fs=" + fstype,
+            "--atime=" + atime,
+        ],
+        # testutil: barrier and waitcount wait on the daemon's counters file.
+        data = [
+            "spinup_ratchet.txt",
+            "//tools:testutil",
+        ],
+        dcfs = True,
+        disks = [
+            ("vdb", "ext4", "64M"),
+            ("vdc", fstype, "64M" if fstype == "ext4" else "320M"),
+        ],
+        deps = [
+            ":daemon_costs",
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:syscalls",
+            "//dcfs:syscalls_process",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "//dcfs/testonly:process",
+            "@absl//absl/container:btree",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ("ext4", "xfs", "btrfs")
+    for atime in ("relatime", "noatime", "lazytime")
+]
+
+# The same scenario in a UML guest whose clock and disks run in virtual time
+# (time_travel = "ext"): nothing advances but by the guest's own events, so
+# the request counts of every window are the same bytes in every run. The
+# test disk is vda and the backing disk vdb.
+[
+    qemu_cc_test(
+        name = "spinup_ratchet_tt_%s_%s_test" % (fstype, atime),
+        size = "small",
+        srcs = ["guest/spinup_ratchet_test.cc"],
+        args = [
+            "--fs=" + fstype,
+            "--atime=" + atime,
+            "--backing=/dev/vdb",
+        ],
+        data = [
+            "spinup_ratchet.txt",
+            "//tools:testutil",
+        ],
+        dcfs = True,
+        disks = [
+            ("vda", "ext4", "64M"),
+            ("vdb", fstype, "64M" if fstype == "ext4" else "320M"),
+        ],
+        time_travel = "ext",
+        uml = True,
+        deps = [
+            ":daemon_costs",
+            ":guest",
+            "//dcfs:backing_syscalls",
+            "//dcfs:syscalls",
+            "//dcfs:syscalls_process",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:files",
+            "//dcfs/testonly:process",
+            "@absl//absl/container:btree",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in ("ext4", "xfs", "btrfs")
+    for atime in ("relatime", "noatime", "lazytime")
+]
+
 # Guest test of the trace_pipe_raw decoder on real kernel pages
 # (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3): two writers
 # pinned to different vCPUs write markers spanning multiple pages, and the

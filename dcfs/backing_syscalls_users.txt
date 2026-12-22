@@ -75,6 +75,25 @@
 //test/qemu:guest_test_bin
 //test/qemu:handle_open_test_6_12_bin
 //test/qemu:handle_open_test_bin
+# F3039: the spin-up ratchet's scenario walks and writes a tree through dcfs and its backing filesystem (BackingFstatat, BackingListxattr, BackingSetxattr, BackingRenameat2, BackingMount)
+//test/qemu:spinup_ratchet_btrfs_lazytime_test_bin
+//test/qemu:spinup_ratchet_btrfs_noatime_test_bin
+//test/qemu:spinup_ratchet_btrfs_relatime_test_bin
+//test/qemu:spinup_ratchet_ext4_lazytime_test_bin
+//test/qemu:spinup_ratchet_ext4_noatime_test_bin
+//test/qemu:spinup_ratchet_ext4_relatime_test_bin
+//test/qemu:spinup_ratchet_tt_btrfs_lazytime_test_bin
+//test/qemu:spinup_ratchet_tt_btrfs_noatime_test_bin
+//test/qemu:spinup_ratchet_tt_btrfs_relatime_test_bin
+//test/qemu:spinup_ratchet_tt_ext4_lazytime_test_bin
+//test/qemu:spinup_ratchet_tt_ext4_noatime_test_bin
+//test/qemu:spinup_ratchet_tt_ext4_relatime_test_bin
+//test/qemu:spinup_ratchet_tt_xfs_lazytime_test_bin
+//test/qemu:spinup_ratchet_tt_xfs_noatime_test_bin
+//test/qemu:spinup_ratchet_tt_xfs_relatime_test_bin
+//test/qemu:spinup_ratchet_xfs_lazytime_test_bin
+//test/qemu:spinup_ratchet_xfs_noatime_test_bin
+//test/qemu:spinup_ratchet_xfs_relatime_test_bin
 //test/qemu:host_mounts_kept_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_btrfs_dio_lib
