@@ -2788,23 +2788,29 @@ absl::StatusOr<std::vector<std::string>> KernelRows(
           absl::StrCat(file, " is not plain C: ", *why));
     }
   }
-  // A waiting member's identity is its name: a name no unit defines is
-  // wrong for this kernel, and would refuse every row unseen.
-  for (const std::string &name : options.synchronous) {
-    bool defined = absl::c_any_of(units, [&](const ASTContext *context) {
+  // A waiting member's identity, and a stage's, is its name: one no unit
+  // defines is wrong for this kernel, and would refuse every row, or have the
+  // stage's stores taken for the function's, unseen.
+  auto defined = [&](std::string_view name) {
+    return absl::c_any_of(units, [&](const ASTContext *context) {
       return absl::c_any_of(
           context->getTranslationUnitDecl()->decls(),
           [&](const clang::Decl *decl) {
             const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
             return f != nullptr && f->doesThisDeclarationHaveABody() &&
-                   f->getName() == name;
+                   std::string_view(f->getName()) == name;
           });
     });
-    if (!defined) {
-      return absl::NotFoundError(
-          absl::StrCat("the funnel member ", name,
-                       " named as waiting for the reply is defined in no "
-                       "unit given"));
+  };
+  for (const auto &[what, names] :
+       {std::pair("the funnel member named as waiting for the reply, ",
+                  &options.synchronous),
+        std::pair("the post-funnel stage named, ", &options.stages)}) {
+    for (const std::string &name : *names) {
+      if (!defined(name)) {
+        return absl::NotFoundError(
+            absl::StrCat(what, name, ", is defined in no unit given"));
+      }
     }
   }
   Engine engine(units, options);
@@ -2814,11 +2820,21 @@ absl::StatusOr<std::vector<std::string>> KernelRows(
 absl::StatusOr<std::unique_ptr<clang::ASTUnit>> ParseUnit(
     std::string_view code, const std::vector<std::string> &arguments,
     std::string_view file_name) {
+  // The last word on warnings: only an attribute Clang does not know, which it
+  // leaves out of the tree, is one, and it is an error. `-w` would hide it
+  // whatever came after (DiagnosticIDs.cpp, IgnoreAllWarnings).
+  std::vector<std::string> checked = arguments;
+  checked.insert(checked.end(),
+                 {"-Wno-everything", "-Werror=unknown-attributes"});
   std::unique_ptr<clang::ASTUnit> unit =
-      clang::tooling::buildASTFromCodeWithArgs(code, arguments, file_name);
+      clang::tooling::buildASTFromCodeWithArgs(code, checked, file_name);
   if (unit == nullptr || unit->getDiagnostics().hasErrorOccurred()) {
     return absl::InvalidArgumentError(
         absl::StrCat("Clang could not parse ", file_name));
+  }
+  if (unit->getDiagnostics().getIgnoreAllWarnings()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(file_name, ": -w hides an attribute Clang does not know"));
   }
   return unit;
 }

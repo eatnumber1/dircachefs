@@ -27,7 +27,8 @@ struct SliceOptions {
   // The post-funnel stages (O8): functions the funnel calls on the object
   // before the transport copies it, whose stores a later, transport stage
   // models. A call of one is not analysed: it marks the rows of the sends
-  // after it `compat=adjusted` (the kernel's fuse_adjust_compat).
+  // after it `compat=adjusted` (the kernel's fuse_adjust_compat). Each must be
+  // defined in the units given.
   absl::btree_set<std::string> stages;
   // The funnel members that wait for the reply before they return (by name,
   // per kernel: v6.12's and v6.18's __fuse_simple_request, v7.3's
@@ -41,13 +42,14 @@ struct SliceOptions {
 // (O6: all of them, or a callee's body may be missing). `root` is the prefix
 // stripped from file names. A function with a kind of C the analysis has not
 // been written for (kinds.h) is a row that names it. Fails when a member of
-// `options.synchronous` is defined in no unit, or when a unit is not plain C
-// (a language option kinds.h does not list).
+// `options.synchronous` or `options.stages` is defined in no unit, or when a
+// unit is not plain C (a language option kinds.h does not list).
 absl::StatusOr<std::vector<std::string>> KernelRows(
     std::string_view kernel, std::span<clang::ASTContext *const> units,
     std::string_view root, const SliceOptions &options);
 
-// The parse of one C source, or why it failed.
+// The parse of one C source, or why it failed: an attribute Clang does not
+// know is an error too, and so is a `-w` that would hide it.
 absl::StatusOr<std::unique_ptr<clang::ASTUnit>> ParseUnit(
     std::string_view code, const std::vector<std::string> &arguments,
     std::string_view file_name);

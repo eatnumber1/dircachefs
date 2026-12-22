@@ -129,7 +129,7 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
   for (const std::string &file : split.analysed) {
     ASSIGN_OR_RETURN(std::vector<std::string> compile,
                      dcfs::CompileArguments(log, file));
-    std::vector<std::string> arguments = {"-x", "c", "-w"};
+    std::vector<std::string> arguments = {"-x", "c"};
     arguments.insert(arguments.end(), compile.begin(), compile.end());
     std::string path = absl::StrCat(flags.root, "/", file);
     ASSIGN_OR_RETURN(std::string code, dcfs::ReadFileToString(path));

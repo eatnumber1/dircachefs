@@ -364,8 +364,7 @@ std::vector<std::string> KernelFlags() {
           "-Xclang",
           "-fdefer-ts",
           "-falign-functions=16",
-          "-fbracket-depth=2048",
-          "-w"};
+          "-fbracket-depth=2048"};
 }
 
 // Each line of each table is one a function needs: with it gone, a function
