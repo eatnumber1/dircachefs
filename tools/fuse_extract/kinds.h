@@ -69,8 +69,8 @@ std::optional<std::string> UnlistedInCfg(const clang::CFG *cfg,
                                          const clang::ASTContext &context,
                                          const ListedKinds &listed);
 
-// The first language option of a unit that is neither GNU C11's default nor
-// listed.
+// The language options of a unit that differ from GNU C11's and are not
+// listed, all of them, as flags of Clang's frontend; nothing when each is.
 std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
                                           const ListedKinds &listed);
 

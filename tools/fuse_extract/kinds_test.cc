@@ -176,9 +176,10 @@ TEST(KindsTest, AKindInsideAnotherIsRefusedByItself) {
 TEST(KindsTest, AnOptionInNoTableIsRefused) {
   for (const auto &[arguments, option] :
        std::vector<std::pair<std::vector<std::string>, std::string_view>>{
-           {{"-std=gnu17"}, "-std=gnu11"},
+           {{"-std=gnu17"}, "-std=gnu11`, `-std=gnu17"},
            {{"-xobjective-c", "-std=gnu11"},
-            "-fobjc-encode-cxx-class-template-spec"},
+            "-fobjc-encode-cxx-class-template-spec`, `-fobjc-exceptions`, "
+            "`-fobjc-runtime=gcc"},
            {{"-std=gnu11", "-fpascal-strings"}, "-fpascal-strings"},
            {{"-std=gnu11", "-fblocks"}, "-fblocks"},
            {{"-std=gnu11", "-fno-gnu-keywords"}, "-fno-gnu-keywords"}}) {
@@ -354,6 +355,9 @@ std::vector<std::string> KernelFlags() {
           "-fno-strict-overflow",
           "-fstrict-flex-arrays=3",
           "-ftrivial-auto-var-init=pattern",
+          "-fno-builtin-wcslen",
+          "-fmacro-prefix-map=linux/=",
+          "-ffile-reproducible",
           "-fms-extensions",
           "-Xclang",
           "-fexperimental-late-parse-attributes",

@@ -391,6 +391,10 @@ constexpr auto kLanguageOptions = std::to_array<OptionLine>({
     {"-fwrapv-pointer", "no pointer's value is derived"},
     {"-fstrict-flex-arrays", "FieldUse takes the bound declared"},
     {"-ftrivial-auto-var-init", "InitialFields: no initialiser is Top"},
+    {"-fno-builtin-wcslen", "a call of it is one of a function with no body"},
+    {"-fmacro-prefix-map", "the preprocessor's __FILE__"},
+    {"-ffile-reproducible", "the preprocessor's __FILE__"},
+    {"-fno-file-reproducible", "the preprocessor's __FILE__"},
     {"-fgnuc-version", "the preprocessor's __GNUC__"},
     {"-fms-extensions",
      "anonymous tagged members, and nodes and attributes, "
@@ -727,14 +731,14 @@ std::optional<std::string> UnlistedOption(const clang::ASTContext &context,
   std::vector<std::string> different;
   absl::c_set_symmetric_difference(given, expected,
                                    std::back_inserter(different));
-  auto unlisted = absl::c_find_if(different, [&](std::string_view option) {
-    std::string_view flag = option.substr(0, option.find_first_of("= "));
-    return !listed.options.contains(flag);
+  std::erase_if(different, [&](std::string_view option) {
+    return listed.options.contains(
+        option.substr(0, option.find_first_of("= ")));
   });
-  if (unlisted == different.end()) {
+  if (different.empty()) {
     return std::nullopt;
   }
-  return NotListed(*unlisted, "language option");
+  return NotListed(absl::StrJoin(different, "`, `"), "language option");
 }
 
 bool MayHold(clang::QualType type, std::string_view name) {
