@@ -109,12 +109,16 @@
 # disk cache is content addressed and each hit is checked by action key, so an
 # older cache is always safe, and only the actions whose inputs changed rebuild
 # (a change to a dcfs file the kernels' need_fragment tool links changes the
-# key, but not the fragment it prints, so no kernel rebuilds). There is no
-# trim of the kernel cache: a trim keeps the lightest actions first and would
-# evict the kernels. A key change that does change a kernel's inputs adds one
-# kernel set (0.32 GB compressed, measured) to the restored cache, so it grows
-# by that much each time, and is bounded only by bumping `v1`, as the disk
-# caches are.
+# key, but not the fragment it prints, so no kernel rebuilds). So that the
+# restored caches do not pile up, each save is preceded by `trim_disk_cache
+# --older-than=START`, START being the second the kernel build began: Bazel's
+# disk cache sets an entry's modification time when it reads or writes it
+# (DiskCacheClient.refresh, called by download, checkDigestExists and, for the
+# blobs of an action result, checkActionResult; bazel 9.2.0), so what is older
+# than START was not used by this build and goes, and what remains is the
+# actions this key's build read or wrote: one kernel set, 0.32 GB compressed.
+# (The trim by weight, tools/trim_disk_cache.h, keeps the lightest actions
+# first and would evict the kernels.)
 #
 # The kernel step passes --remote_download_outputs=all. Bazel 9's default,
 # toplevel, downloads only the named targets' outputs from a disk cache hit
@@ -285,12 +289,20 @@ jobs:
           key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v1-plain-
+      - name: Record when the kernel build starts
+        id: kernelstart
+        if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the kernels
         id: kernelbuild
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
-      - name: Save the kernel cache
+      - name: Trim the kernel cache to what the build used
+        id: kerneltrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+      - name: Save the kernel cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
@@ -398,11 +410,18 @@ jobs:
           key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v1-plain-
+      - name: Record when the kernel build starts
+        id: kernelstart
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the kernels
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
-      - name: Save the kernel cache
+      - name: Trim the kernel cache to what the build used
+        id: kerneltrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+      - name: Save the kernel cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
@@ -671,11 +690,18 @@ jobs:
           key: bazel-kernels-v1-coverage-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v1-coverage-
+      - name: Record when the kernel build starts
+        id: kernelstart
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the kernels
         id: kernelbuild
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
-      - name: Save the kernel cache
+      - name: Trim the kernel cache to what the build used
+        id: kerneltrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+      - name: Save the kernel cache
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache

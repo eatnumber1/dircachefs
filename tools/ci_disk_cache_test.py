@@ -743,6 +743,48 @@ def kernel_problems(text, bazelrc, targets):
                           not in (save["if"] or "")):
             out.append(f"{where}: the kernel cache save does not require "
                        "its build step to have succeeded")
+        out += trim_problems(all_steps, save, builds)
+    return out
+
+
+def trim_problems(all_steps, save, builds):
+    """What is wrong with the trim of the kernel cache before its save: the
+    disk cache sets an entry's modification time when it reads or writes it
+    (Bazel's DiskCacheClient, `refresh`), so what is older than the start of
+    the build was not used by it, and a restore of older caches (restore-keys)
+    would otherwise only grow the cache."""
+    out = []
+    where = f"job {save['job']}"
+    before = all_steps[: all_steps.index(save)]
+    trims = [s for s in before if s["job"] == save["job"]
+             and "trim_disk_cache" in run_text(s)]
+    build = builds[-1] if builds else None
+    trims = [t for t in trims
+             if build is None or all_steps.index(t) > all_steps.index(build)]
+    if not trims:
+        return [f"{where}: the kernel cache save has no trim of the cache to "
+                "what the build used, between the build and the save"]
+    trim = trims[-1]
+    run = run_text(trim)
+    if not re.search(r"--older-than=\$\{\{ steps\.(\w+)\.outputs\.epoch \}\}", run):
+        return [f"{where}: the kernel cache trim does not pass the build's "
+                "start (--older-than=${{ steps.ID.outputs.epoch }})"]
+    start_id = re.search(r"--older-than=\$\{\{ steps\.(\w+)\.", run).group(1)
+    if not re.search(r"\$HOME/\.cache/bazel-kernel-cache\s*$", run.strip()):
+        out.append(f"{where}: the kernel cache trim is not of the kernel "
+                   "cache")
+    starts = [s for s in before if s["job"] == save["job"]
+              and s["id"] == start_id]
+    if (not starts or build is None
+            or all_steps.index(starts[0]) > all_steps.index(build)
+            or not re.search(r'epoch=\$\(date \+%s\)" >>"\$GITHUB_OUTPUT"',
+                             run_text(starts[0]))):
+        out.append(f"{where}: the kernel build's start is not recorded "
+                   "before it (epoch=$(date +%s) to $GITHUB_OUTPUT)")
+    if trim["id"] is None or (f"steps.{trim['id']}.outcome == 'success'"
+                              not in (save["if"] or "")):
+        out.append(f"{where}: the kernel cache save does not require its "
+                   "trim to have succeeded")
     return out
 
 
@@ -753,10 +795,26 @@ def _job(name, flags, test, saver=False, prefix="plain"):
     when = "" if saver else """\
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
 """
+    start = """\
+      - name: Record when the kernel build starts
+        id: kernelstart
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
+""" if saver else ""
+    trim = """\
+      - name: Trim the kernel cache to what the build used
+        id: kerneltrim
+        if: ${{ steps.kernels.outputs.cache-hit != 'true' && \
+            steps.kernelbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run \
+          //tools:trim_disk_cache -- \
+          --older-than=${{ steps.kernelstart.outputs.epoch }} \
+          $HOME/.cache/bazel-kernel-cache
+""" if saver else ""
     save = """\
       - name: Save the kernel cache
         if: ${{ steps.kernels.outputs.cache-hit != 'true' && \
-            steps.kernelbuild.outcome == 'success' }}
+            steps.kernelbuild.outcome == 'success' && \
+            steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
         with:
           path: ~/.cache/bazel-kernel-cache
@@ -777,12 +835,12 @@ def _job(name, flags, test, saver=False, prefix="plain"):
           key: bazel-kernels-v1-{prefix}-${{{{ steps.kernelkey.outputs.hash }}}}
           restore-keys: |
             bazel-kernels-v1-{prefix}-
-      - name: Build the kernels
+{start}      - name: Build the kernels
         id: kernelbuild
 {when}        run: bazel build --remote_download_outputs=all \
           --disk_cache=$HOME/.cache/bazel-kernel-cache{flags} \
           $DCFS_KERNEL_TARGETS
-{save}      - name: Test
+{trim}{save}      - name: Test
         run: {test}
 """
 
@@ -823,6 +881,14 @@ def _drop(text, name, count=1):
 
 def _block(name):
     return rf"      - name: {name}\n(?:        .*\n|          .*\n)*"
+
+
+def _in_save(text, old, new):
+    """The workflow with `old` replaced in the first Save the kernel cache
+    step (the trim before it has the same conditions)."""
+    block = re.search(_block("Save the kernel cache"), text).group(0)
+    assert old in block, old
+    return text.replace(block, block.replace(old, new, 1), 1)
 
 
 def _move_after(text, name, after):
@@ -874,6 +940,24 @@ KERNEL_FIXTURES = (
     ("a coverage kernel cache that restores the plain one's entries",
      lambda t: t.replace("bazel-kernels-v1-coverage-", "bazel-kernels-v1-plain-"),
      "kernel caches of different builds share a prefix"),
+    ("a kernel cache save with no trim to what the build used",
+     lambda t: _drop(t, "Trim the kernel cache to what the build used", 1),
+     "job fast: the kernel cache save has no trim"),
+    ("a trim that does not pass the build's start",
+     lambda t: t.replace("--older-than=${{ steps.kernelstart.outputs.epoch }}",
+                         "--older-than=0", 1),
+     "job fast: the kernel cache trim does not pass the build's start"),
+    ("a trim of another directory",
+     lambda t: t.replace("$HOME/.cache/bazel-kernel-cache\n", "$HOME/x\n", 1),
+     "job fast: the kernel cache trim is not of the kernel cache"),
+    ("a trim whose start is recorded after the build",
+     lambda t: _move_after(t, "Record when the kernel build starts",
+                           "Build the kernels"),
+     "job fast: the kernel build's start is not recorded before it"),
+    ("a save that ignores the trim's outcome",
+     lambda t: re.sub(r" &&\s+steps\.kerneltrim\.outcome == 'success'", "",
+                      t, count=1),
+     "job fast: the kernel cache save does not require its trim"),
     ("a key that does not come from the key step",
      lambda t: t.replace("steps.kernelkey.outputs.hash", "github.sha", 1),
      "does not come from the key step"),
@@ -894,7 +978,7 @@ KERNEL_FIXTURES = (
     ("a save before the build",
      lambda t: _move_after(t, "Build the kernels", "Save the kernel cache"),
      "job fast: the kernel build step is not before the kernel cache save",
-     2),
+     3),
     ("a save after the tests",
      lambda t: _move_after(t, "Save the kernel cache", "Test"),
      "job fast: the kernel cache save is not before the first Test step"),
@@ -930,15 +1014,15 @@ KERNEL_FIXTURES = (
                          "-- --config=fast >>", 1),
      "the key step passes --config=fast"),
     ("a save that does not require a key miss",
-     lambda t: t.replace("steps.kernels.outputs.cache-hit != 'true' && ",
-                         "", 1),
+     lambda t: _in_save(t, "steps.kernels.outputs.cache-hit != 'true' && ",
+                        ""),
      "does not require a key miss"),
     ("a save that does not require the build to have succeeded",
-     lambda t: t.replace("steps.kernelbuild.outcome == 'success'", "true", 1),
+     lambda t: _in_save(t, "steps.kernelbuild.outcome == 'success'", "true"),
      "does not require its build step to have succeeded"),
     ("a save after another step's outcome",
-     lambda t: t.replace("steps.kernelbuild.outcome", "steps.kernels.outcome",
-                         1),
+     lambda t: _in_save(t, "steps.kernelbuild.outcome",
+                        "steps.kernels.outcome"),
      "does not require its build step to have succeeded"),
 )
 

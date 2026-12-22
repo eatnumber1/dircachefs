@@ -517,6 +517,161 @@ TEST_F(TrimDiskCacheTest, AFileItCannotDeleteIsAnError) {
   SetMode(blobs, kUsualDirectory);
 }
 
+// The cut-off of the tests of the age mode: two days after the first.
+constexpr int64_t kCutDays = 2;
+
+// The age mode keeps what was read or written since the cut-off and nothing
+// else: the old entries go with the blobs only they name, and a blob an old
+// and a new entry share stays.
+TEST_F(TrimDiskCacheTest, TheAgeModeKeepsWhatWasUsedSinceTheCutOff) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  Blob('b', kSmall);
+  FileAction('B', 'b', 1);
+  FileAction('S', 'b', kCutDays + 1);
+  Blob('c', kSmall);
+  FileAction('C', 'c', kCutDays + 1);
+  Blob('s', kSmall);
+  FileAction('N', 's', kCutDays);
+  ASSERT_OK_AND_ASSIGN(
+      TrimDiskCacheReport report,
+      TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)));
+  EXPECT_FALSE(Has("ac", 'A'));
+  EXPECT_FALSE(Has("cas", 'a'));
+  EXPECT_FALSE(Has("ac", 'B'));
+  // The blob b is named by a kept entry, whatever its own age.
+  EXPECT_TRUE(Has("ac", 'S'));
+  EXPECT_TRUE(Has("cas", 'b'));
+  EXPECT_TRUE(Has("ac", 'C'));
+  EXPECT_TRUE(Has("cas", 'c'));
+  // An entry of exactly the cut-off stays.
+  EXPECT_TRUE(Has("ac", 'N'));
+  EXPECT_TRUE(Has("cas", 's'));
+  EXPECT_EQ(report.kept_actions, 3);
+  EXPECT_EQ(report.removed_actions, 2);
+  EXPECT_EQ(report.removed_files, 3);
+  EXPECT_EQ(report.kept_bytes, 3 * (kSmall + kEntryUnits) * unit_);
+}
+
+// A blob no entry names goes if it is old and stays if it was read since.
+TEST_F(TrimDiskCacheTest, TheAgeModeDropsOldUnnamedBlobsOnly) {
+  Blob('o', kSmall);
+  Write(Path("cas", HashOf('n')), std::string(kSmall * unit_, 'x'),
+        kJan1 + (kCutDays * kDay));
+  ASSERT_THAT(TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)),
+              IsOk());
+  EXPECT_FALSE(Has("cas", 'o'));
+  EXPECT_TRUE(Has("cas", 'n'));
+}
+
+// A new entry whose blob is gone would hit with its output missing: it goes.
+TEST_F(TrimDiskCacheTest, TheAgeModeDropsAnEntryWhoseBlobIsGone) {
+  FileAction('A', 'a', kCutDays + 1);
+  ASSERT_THAT(TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)),
+              IsOk());
+  EXPECT_FALSE(Has("ac", 'A'));
+}
+
+// The empty blob is never stored: an entry naming it stays.
+TEST_F(TrimDiskCacheTest, TheAgeModeKeepsAnEntryNamingTheEmptyDigest) {
+  constexpr std::string_view kEmpty =
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  std::string digest =
+      absl::StrCat(Delimited(kHashTag, kEmpty), std::string(1, kSizeTag),
+                   std::string(1, '\0'));
+  Action('E', Delimited(kOutputFilesTag, Delimited(kDigestFieldTag, digest)),
+         kCutDays + 1);
+  ASSERT_THAT(TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)),
+              IsOk());
+  EXPECT_TRUE(Has("ac", 'E'));
+}
+
+TEST_F(TrimDiskCacheTest, TheAgeModeLeavesAMissingCacheBe) {
+  EXPECT_THAT(TrimDiskCacheOlderThan(absl::StrCat(cache_, "/nothing"), kJan1),
+              IsOk());
+}
+
+TEST_F(TrimDiskCacheTest, TheAgeModeFailsOnAnUnreadableEntry) {
+  if (RunsAsRoot()) GTEST_SKIP() << kRootIgnoresModes;
+  Blob('a', kSmall);
+  FileAction('A', 'a', kCutDays + 1);
+  SetMode(Path("ac", HashOf('A')), kNoAccess);
+  EXPECT_FALSE(TrimDiskCacheOlderThan(cache_, kJan1).ok());
+  SetMode(Path("ac", HashOf('A')), kUsualFile);
+}
+
+TEST_F(TrimDiskCacheTest, TheAgeModeFailsOnABlobDirectoryThatIsNoDirectory) {
+  Write(absl::StrCat(cache_, "/cas"), "x", kJan1);
+  EXPECT_FALSE(TrimDiskCacheOlderThan(cache_, kJan1).ok());
+}
+
+// Two used entries naming one blob keep it once.
+TEST_F(TrimDiskCacheTest, TheAgeModeCountsASharedBlobOnce) {
+  Blob('a', kSmall);
+  FileAction('A', 'a', kCutDays);
+  FileAction('B', 'a', kCutDays + 1);
+  ASSERT_OK_AND_ASSIGN(
+      TrimDiskCacheReport report,
+      TrimDiskCacheOlderThan(cache_, kJan1 + (kCutDays * kDay)));
+  EXPECT_EQ(report.kept_actions, 2);
+  EXPECT_EQ(report.kept_bytes, ((2 * kEntryUnits) + kSmall) * unit_);
+}
+
+// A file it cannot delete fails the trim: an old entry, and an old blob.
+TEST_F(TrimDiskCacheTest, TheAgeModeFailsOnAFileItCannotDelete) {
+  if (RunsAsRoot()) GTEST_SKIP() << kRootIgnoresModes;
+  FileAction('A', 'a', 0);
+  std::string entries = absl::StrCat(cache_, "/ac/", HashOf('A').substr(0, 2));
+  SetMode(entries, kReadOnlyDirectory);
+  EXPECT_FALSE(TrimDiskCacheOlderThan(cache_, kJan1 + kDay).ok());
+  SetMode(entries, kUsualDirectory);
+  Blob('z', kSmall);
+  std::string blobs = absl::StrCat(cache_, "/cas/", HashOf('z').substr(0, 2));
+  SetMode(blobs, kReadOnlyDirectory);
+  EXPECT_FALSE(TrimDiskCacheOlderThan(cache_, kJan1 + kDay).ok());
+  SetMode(blobs, kUsualDirectory);
+}
+
+TEST_F(TrimDiskCacheTest, TheProgramTrimsByAge) {
+  std::string program = ScriptPathFromEnv("TRIM_DISK_CACHE");
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome no_number,
+                       RunScript(program, {"--older-than=soon", cache_}));
+  EXPECT_EQ(no_number.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome no_directory,
+                       RunScript(program, {"--older-than=5"}));
+  EXPECT_EQ(no_directory.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome negative,
+                       RunScript(program, {"--older-than=-1", cache_}));
+  EXPECT_EQ(negative.exit_code, 2);
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome blank,
+                       RunScript(program, {"--older-than=5", ""}));
+  EXPECT_EQ(blank.exit_code, 2);
+  Blob('a', kSmall);
+  FileAction('A', 'a', 0);
+  Blob('b', kSmall);
+  FileAction('B', 'b', kCutDays + 1);
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome run,
+      RunScript(
+          program,
+          {absl::StrCat("--older-than=", kJan1 + (kCutDays * kDay)), cache_}));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_THAT(run.output, ::testing::HasSubstr("removed 1 actions, 2 files"));
+  EXPECT_FALSE(Has("ac", 'A'));
+  EXPECT_TRUE(Has("ac", 'B'));
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome failed,
+      RunScript(program,
+                {"--older-than=1", absl::StrCat(cache_, "/unreadable")}));
+  EXPECT_EQ(failed.exit_code, 0) << "a cache that is not there is empty";
+  Write(absl::StrCat(cache_, "/unreadable2/ac"), "x", kJan1);
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome broken,
+      RunScript(program,
+                {"--older-than=1", absl::StrCat(cache_, "/unreadable2")}));
+  EXPECT_EQ(broken.exit_code, 1);
+}
+
 // The program: arguments are required, the limit is a number, and a trim
 // prints what it kept.
 TEST_F(TrimDiskCacheTest, TheProgramTrimsAndRefusesMisuse) {

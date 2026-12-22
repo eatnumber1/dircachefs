@@ -35,6 +35,18 @@ struct TrimDiskCacheReport {
 absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
                                                   int64_t max_bytes);
 
+// Trims the disk cache at `directory` to what was used since `epoch_seconds`
+// (seconds from the epoch): Bazel's disk cache sets an entry's modification
+// time when it reads or writes it (a read of an ac/ entry also sets its
+// blobs'), so what is older was neither read nor written by the build that
+// began then. Removes the ac/ entries older than that, and those whose blobs
+// are not all held; then every cas/ blob older than that which no kept
+// entry names. An entry or blob of exactly `epoch_seconds` stays. The report's
+// `kept_bytes` counts the blobs and entries kept, as TrimDiskCache's. The same
+// errors, and the same rule that the caller must not save after one.
+absl::StatusOr<TrimDiskCacheReport> TrimDiskCacheOlderThan(
+    std::string_view directory, int64_t epoch_seconds);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_TRIM_DISK_CACHE_H_

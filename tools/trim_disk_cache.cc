@@ -417,4 +417,75 @@ absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
   return report;
 }
 
+namespace {
+
+// Keeps the entries used since `epoch_seconds` that are complete, and deletes
+// the others; the hashes the kept ones name go in `kept_hashes`.
+absl::Status DropUnusedEntries(std::vector<DiskFile> &entries,
+                               const Cache &cache, int64_t epoch_seconds,
+                               TrimDiskCacheReport &report,
+                               absl::flat_hash_set<std::string> &kept_hashes) {
+  for (DiskFile &entry : entries) {
+    std::string path = entry.path;
+    int64_t entry_bytes = entry.bytes;
+    bool keep = false;
+    std::vector<std::string> hashes;
+    if (entry.seconds >= epoch_seconds) {
+      ASSIGN_OR_RETURN(Action action, ReadAction(std::move(entry), cache));
+      keep = action.complete;
+      hashes = std::move(action.hashes);
+    }
+    if (!keep) {
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), path, 0));
+      ++report.removed_actions;
+      ++report.removed_files;
+      continue;
+    }
+    ++report.kept_actions;
+    report.kept_bytes += entry_bytes;
+    for (const std::string &hash : hashes) {
+      if (kept_hashes.insert(hash).second) {
+        report.kept_bytes += cache.BytesOf(hash);
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Deletes the blobs older than `epoch_seconds` that no kept entry names.
+absl::Status DropUnusedBlobs(const Cache &cache, int64_t epoch_seconds,
+                             const absl::flat_hash_set<std::string> &kept,
+                             TrimDiskCacheReport &report) {
+  for (const auto &[hash, files] : cache.blobs()) {
+    if (kept.contains(hash)) continue;
+    for (const DiskFile &file : files) {
+      if (file.seconds >= epoch_seconds) {
+        report.kept_bytes += file.bytes;
+        continue;
+      }
+      RETURN_IF_ERROR(BackingUnlinkat(DirFd::Cwd(), file.path, 0));
+      ++report.removed_files;
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<TrimDiskCacheReport> TrimDiskCacheOlderThan(
+    std::string_view directory, int64_t epoch_seconds) {
+  std::string root(directory);
+  std::vector<DiskFile> entries;
+  RETURN_IF_ERROR(Scan(absl::StrCat(root, "/ac"), entries));
+  std::vector<DiskFile> blob_files;
+  RETURN_IF_ERROR(Scan(absl::StrCat(root, "/cas"), blob_files));
+  Cache cache(std::move(blob_files));
+  TrimDiskCacheReport report;
+  absl::flat_hash_set<std::string> kept_hashes;
+  RETURN_IF_ERROR(
+      DropUnusedEntries(entries, cache, epoch_seconds, report, kept_hashes));
+  RETURN_IF_ERROR(DropUnusedBlobs(cache, epoch_seconds, kept_hashes, report));
+  return report;
+}
+
 }  // namespace dcfs
