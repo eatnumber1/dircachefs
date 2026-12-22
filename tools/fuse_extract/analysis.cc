@@ -1226,21 +1226,36 @@ Shapes Engine::ApplyStore(const Action &action, const Stmt *s,
   });
 }
 
+// What a callee's effect `v` on `slot` leaves in the caller's `fields`: the
+// caller's value where the callee keeps its entry value; Top for a value of
+// the callee's own variables, and for a value it stores after the caller's
+// post-funnel stage, as a direct store after it is (D7, O8).
+Value Composed(const Value &v, const Fields &fields, int slot,
+               const std::string &callee) {
+  if (v.kind == Value::kEntry) {
+    return fields[slot];
+  }
+  if (slot != kStage && v.kind != Value::kTop && IsConst(fields[kStage], 1)) {
+    return Top(absl::StrCat("stored by ", callee,
+                            " after the post-funnel stage ",
+                            fields[kStage].text));
+  }
+  if (v.kind == Value::kEq || v.kind == Value::kStrlen1) {
+    return Top(absl::StrCat("the summary of ", callee, " gives `", v.text,
+                            "`, a value of its own"));
+  }
+  return v;
+}
+
 // `effects`, a callee's shapes over its entry values, applied to `state`.
 Shapes Compose(const Shapes &state, const Shapes &effects,
                const std::string &callee) {
   return MapShapes(state, [&](const Fields &fields) {
     std::vector<Outcome> outcomes;
     for (const auto &[effect, effect_guards] : effects) {
-      Fields next = fields;
+      Fields next;
       for (int i = 0; i < kSlots; ++i) {
-        const Value &v = effect[i];
-        if (v.kind == Value::kEq || v.kind == Value::kStrlen1) {
-          next[i] = Top(absl::StrCat("the summary of ", callee, " gives `",
-                                     v.text, "`, a value of its own"));
-        } else if (v.kind != Value::kEntry) {
-          next[i] = v;
-        }
+        next[i] = Composed(effect[i], fields, i, callee);
       }
       outcomes.emplace_back(std::move(next), effect_guards);
     }
