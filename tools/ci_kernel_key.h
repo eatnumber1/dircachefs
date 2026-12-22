@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The key of CI's kernel cache (ci.yml, "Compute the kernel cache key"): a hash
-// that changes exactly when a build of the kernels could. It has four parts,
-// since none shows the others: the action keys of `bazel aquery` (commands,
-// tools, flags, input paths; no contents), the contents of the repository's
-// source files `bazel query` lists, MODULE.bazel with its lock and
-// .bazelversion (inputs of the repository rules), and the files git lists under
-// third_party/llvm and the Debian locks. The unit test changes each part.
+// The key of CI's kernel cache: a hash that changes when a build of the
+// kernels could. Action keys carry no contents, so it adds the contents of the
+// source files, and the definitions of the external repositories the kernels
+// use (their URLs and digests), not MODULE.bazel and the locks whole: a
+// dependency the kernels do not use must not rebuild them.
 #ifndef DCFS_TOOLS_CI_KERNEL_KEY_H_
 #define DCFS_TOOLS_CI_KERNEL_KEY_H_
 

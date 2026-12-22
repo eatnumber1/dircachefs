@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -32,15 +34,20 @@ constexpr size_t kDigestDigits = 64;
 // Every Bazel client goes through the gate (tools/agents/bazel_gate.py).
 const std::vector<std::string> kBazel = {"python3", "-I",
                                          "tools/agents/bazel_gate.py", "bazel"};
-// The files the repository rules read: the hash reads them by name.
-constexpr std::string_view kNamedFiles[] = {"MODULE.bazel", "MODULE.bazel.lock",
-                                            ".bazelversion"};
-// What git lists beside them: the toolchain's definitions and the Debian
-// locks.
-const std::vector<std::string> kGitFiles = {
-    "git", "ls-files", "third_party/llvm", "third_party/debian/*.lock"};
-// The labels of the repository itself; the queries' `filter` keeps these and
-// drops the external repositories (those are pinned by the lock, a named file).
+// The file that pins Bazel itself, hence the repository rules of its
+// bazel_tools. MODULE.bazel and its lock are not hashed whole: a change to a
+// dependency the kernels do not use would change the key and so rebuild them
+// cold (46 to 60 minutes in two CI jobs). The definitions of the external
+// repositories the kernels use are hashed instead (ExternalDefinitions).
+constexpr std::string_view kNamedFiles[] = {".bazelversion"};
+// What git lists beside them: the toolchain's definitions, which the LLVM
+// repository's rule loads from this repository. The Debian locks are not
+// listed: a lock reaches a repository's definition (a package's URL and
+// digest, a set's lock_content), and the kernels' definitions are hashed.
+const std::vector<std::string> kGitFiles = {"git", "ls-files",
+                                            "third_party/llvm"};
+// The labels of the repository itself; the source query's `filter` keeps these
+// (the external repositories are pinned by their definitions).
 constexpr std::string_view kMainRepository = "//";
 
 // The argv of a Bazel command. `flags` are the build's own: `aquery` takes
@@ -91,6 +98,83 @@ std::string PathOf(std::string_view label) {
   if (absl::StartsWith(path, ":")) path.erase(0, 1);
   std::ranges::replace(path, ':', '/');
   return path;
+}
+
+// Whether `c` can be in the name of a repository (Bazel's canonical names
+// have `+`, `~`, `.`, `-` and `_` beside letters and digits).
+bool IsRepositoryNameCharacter(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
+         absl::StrContains("+~.-_", c);
+}
+
+// The repositories a label list names, as `@name` or `@@name` (the label's
+// text up to its `//`), sorted, once each. The main repository (`//`, `@//`,
+// `@@//`) is not one.
+std::set<std::string> RepositoriesOfLabels(std::string_view labels) {
+  std::set<std::string> repositories;
+  for (std::string_view label : absl::StrSplit(labels, '\n')) {
+    if (!absl::StartsWith(label, "@")) continue;
+    size_t end = label.find("//");
+    if (end == std::string_view::npos) continue;
+    std::string_view name = label.substr(0, end);
+    if (name.find_first_not_of('@') == std::string_view::npos) continue;
+    repositories.emplace(name);
+  }
+  return repositories;
+}
+
+// The repositories `bazel mod show_repo` printed definitions mention as
+// `@@name//`: the rules a repository rule loads, the repositories its
+// attributes name. (Its own header, `## @@name:`, has no `//`.)
+std::set<std::string> RepositoriesMentioned(std::string_view definitions) {
+  std::set<std::string> repositories;
+  for (size_t at = definitions.find("@@"); at != std::string_view::npos;
+       at = definitions.find("@@", at + 2)) {
+    size_t end = at + 2;
+    while (end < definitions.size() &&
+           IsRepositoryNameCharacter(definitions[end])) {
+      ++end;
+    }
+    if (end == at + 2 || definitions.substr(end, 2) != "//") continue;
+    repositories.emplace(definitions.substr(at, end - at));
+  }
+  return repositories;
+}
+
+// The definitions (`bazel mod show_repo`: the repository rule and its
+// attributes, as resolved from MODULE.bazel, the lock and the extensions) of
+// the external repositories in `labels`, and of every repository those
+// definitions in turn mention, until no new one appears. A repository's
+// contents are fixed by its definition (its URLs and digests), so the
+// kernels' external inputs change the text exactly when they can change.
+absl::StatusOr<std::string> ExternalDefinitions(KernelKeyHost &host,
+                                                std::string_view labels) {
+  std::set<std::string> pending = RepositoriesOfLabels(labels);
+  if (pending.empty()) {
+    return absl::InternalError("bazel query lists no external repository");
+  }
+  std::set<std::string> done;
+  std::string definitions;
+  while (!pending.empty()) {
+    std::vector<std::string> argv = kBazel;
+    argv.insert(argv.end(), {"mod", "show_repo"});
+    argv.insert(argv.end(), pending.begin(), pending.end());
+    ASSIGN_OR_RETURN(std::string printed, host.Stdout(argv));
+    // Bazel's own install directory, which varies by machine and user; the
+    // version it holds is .bazelversion's.
+    for (std::string_view line :
+         absl::StrSplit(printed, '\n', absl::SkipEmpty())) {
+      if (absl::StrContains(line, "repo located at")) continue;
+      absl::StrAppend(&definitions, line, "\n");
+    }
+    done.insert(pending.begin(), pending.end());
+    std::set<std::string> next;
+    for (const std::string &name : RepositoriesMentioned(printed)) {
+      if (!done.contains(name)) next.insert(name);
+    }
+    pending = std::move(next);
+  }
+  return definitions;
 }
 
 absl::StatusOr<std::string> ReadFile(std::string_view workspace,
@@ -196,6 +280,16 @@ absl::StatusOr<std::string> KernelKey(const KernelKeyRequest &request,
     return absl::InternalError("bazel query lists no source file");
   }
   std::ranges::sort(sources);
+  // The repositories of every label of the kernels' dependencies, and of the
+  // files that define their rules (`buildfiles`, which lists the .bzl files).
+  ASSIGN_OR_RETURN(
+      std::string external,
+      host.Stdout(Bazel(
+          "query", {}, {"--output=label"},
+          absl::StrCat("filter('^@', ", deps, " + buildfiles(", deps, "))"))));
+  ASSIGN_OR_RETURN(std::string definitions,
+                   ExternalDefinitions(host, external));
+  ASSIGN_OR_RETURN(std::string definitions_digest, host.Sha256(definitions));
   ASSIGN_OR_RETURN(std::string git, host.Stdout(kGitFiles));
 
   std::string stream;
@@ -210,6 +304,7 @@ absl::StatusOr<std::string> KernelKey(const KernelKeyRequest &request,
     ASSIGN_OR_RETURN(std::string line, Line(host, request.workspace, path));
     absl::StrAppend(&stream, line);
   }
+  absl::StrAppend(&stream, definitions_digest, "  bazel mod show_repo\n");
   for (std::string_view path : absl::StrSplit(git, '\n', absl::SkipEmpty())) {
     ASSIGN_OR_RETURN(std::string line, Line(host, request.workspace, path));
     absl::StrAppend(&stream, line);

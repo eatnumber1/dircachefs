@@ -5,6 +5,7 @@
 #include "tools/ci_kernel_key.h"
 
 #include <cstddef>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -46,9 +48,10 @@ const std::vector<std::pair<std::string, std::string>> kFiles = {
 
 // The key of the checkout above, answers below, no flags: sha256sum of the
 // lines the header describes (action keys; each source file's digest and path;
-// the named files'; git's), made with Python's hashlib.
+// the named file's; the repository definitions'; git's), made with Python's
+// hashlib.
 constexpr std::string_view kGolden =
-    "6098853b2785fd793ab57a4f43dedd102260204ba24f0222f0ca0eda33a0c0e3";
+    "dd6a06f25ed1e61c6635f90750a766055104e9356a5a7f84eae094a6e358abd1";
 
 // Where Bazel's command is in the argv: python3 -I GATE bazel COMMAND.
 constexpr size_t kBazelCommand = 4;
@@ -61,9 +64,23 @@ class FakeHost : public KernelKeyHost {
   std::string aquery =
       R"({"actions":[{"actionKey":"bbb"},{"actionKey":"aaa"}]})";
   std::string query = "//a:b\n//:c.txt\n@@external//:z\n";
-  std::string git = "third_party/llvm/x\nthird_party/debian/y.lock\n";
+  // The labels `bazel query` lists of the external repositories (the kernels'
+  // dependencies and the files that define them).
+  std::string external_query =
+      "@absl//absl/base:x\n@@gloop+//:y\n@absl//absl:rules.bzl\n";
+  // What `bazel mod show_repo REPO` prints, by the repository's name; a name
+  // that is not here is an error, as Bazel's.
+  std::map<std::string, std::string> definitions = {
+      {"@absl", "http_archive(absl 1)"},
+      {"@@gloop+", "http_archive(gloop 1)"},
+      // A repository the kernels do not depend on: never asked about.
+      {"@unused", "http_archive(unused 1)"},
+  };
+  std::string git = "third_party/llvm/x\n";
   bool aquery_fails = false;
   bool query_fails = false;
+  bool external_query_fails = false;
+  bool mod_fails = false;
   bool git_fails = false;
   bool sha256_fails = false;
   std::vector<std::vector<std::string>> asked;
@@ -75,7 +92,12 @@ class FakeHost : public KernelKeyHost {
         argv[0] == "git" ? argv[0] : argv[kBazelCommand];
     if (command == "git") return Answer(git, git_fails);
     if (command == "aquery") return Answer(aquery, aquery_fails);
-    if (command == "query") return Answer(query, query_fails);
+    if (command == "query") {
+      return absl::StrContains(argv.back(), "buildfiles")
+                 ? Answer(external_query, external_query_fails)
+                 : Answer(query, query_fails);
+    }
+    if (command == "mod") return ShowRepo(argv);
     return absl::InternalError(absl::StrCat("unexpected ", command));
   }
 
@@ -89,6 +111,23 @@ class FakeHost : public KernelKeyHost {
 
  private:
   std::string busybox_;
+
+  // `mod show_repo REPO...`: each repository's definition under its header.
+  absl::StatusOr<std::string> ShowRepo(std::span<const std::string> argv) {
+    if (mod_fails || argv[kBazelCommand + 1] != "show_repo") {
+      return absl::InternalError("exit 1");
+    }
+    std::string text;
+    for (size_t i = kBazelCommand + 2; i < argv.size(); ++i) {
+      auto found = definitions.find(argv[i]);
+      if (found == definitions.end()) {
+        return absl::InternalError(absl::StrCat("no repo ", argv[i]));
+      }
+      if (!text.empty()) absl::StrAppend(&text, "\n\n");
+      absl::StrAppend(&text, "## ", argv[i], ":\n", found->second);
+    }
+    return text;
+  }
 
   static absl::StatusOr<std::string> Answer(const std::string &text,
                                             bool fails) {
@@ -183,27 +222,123 @@ TEST_F(CiKernelKeyTest, AnotherListedSourceFileChangesTheKey) {
 
 TEST_F(CiKernelKeyTest, EachNamedFilesContentsChangeTheKey) {
   std::string key = KeyNow();
-  for (std::string_view path :
-       {"MODULE.bazel", "MODULE.bazel.lock", ".bazelversion"}) {
-    Write(path, "changed");
-    EXPECT_THAT(KeyNow(), Ne(key)) << path;
-    Write(path, [&] {
-      for (const auto &[name, contents] : kFiles) {
-        if (name == path) return contents;
-      }
-      return std::string();
-    }());
-    EXPECT_EQ(KeyNow(), key) << path << " restored";
+  Write(".bazelversion", "changed");
+  EXPECT_THAT(KeyNow(), Ne(key));
+  Write(".bazelversion", "v");
+  EXPECT_EQ(KeyNow(), key) << "restored";
+}
+
+// The point of the key: a change to the module that no kernel input follows
+// (a dependency of the tests alone, as a library the guests do not boot)
+// leaves the key, and so the cache, alone.
+TEST_F(CiKernelKeyTest, TheModuleAndItsLockAreNotHashedWhole) {
+  std::string key = KeyNow();
+  Write("MODULE.bazel", R"(bazel_dep(name = "libfuse"))");
+  Write("MODULE.bazel.lock", R"({"another": "lock"})");
+  EXPECT_EQ(KeyNow(), key);
+}
+
+TEST_F(CiKernelKeyTest, ARepositoryTheKernelsDoNotUseLeavesTheKey) {
+  std::string key = KeyNow();
+  host_.definitions["@unused"] = "http_archive(unused 2)";
+  host_.definitions["@new"] = "http_archive(new 1)";
+  EXPECT_EQ(KeyNow(), key);
+}
+
+TEST_F(CiKernelKeyTest, ARepositoryTheKernelsUseChangesTheKey) {
+  for (std::string_view repo : {"@absl", "@@gloop+"}) {
+    std::string key = KeyNow();
+    host_.definitions[std::string(repo)] = "http_archive(changed)";
+    EXPECT_THAT(KeyNow(), Ne(key)) << repo;
+    host_.definitions[std::string(repo)] =
+        repo == "@absl" ? "http_archive(absl 1)" : "http_archive(gloop 1)";
+    EXPECT_EQ(KeyNow(), key) << repo << " restored";
   }
+}
+
+TEST_F(CiKernelKeyTest, AnotherRepositoryTheKernelsUseChangesTheKey) {
+  std::string key = KeyNow();
+  host_.external_query = absl::StrCat(host_.external_query, "@unused//:z\n");
+  EXPECT_THAT(KeyNow(), Ne(key));
+}
+
+TEST_F(CiKernelKeyTest, TheRepositoriesADefinitionLoadsFromAreHashedToo) {
+  host_.definitions["@absl"] =
+      absl::StrCat(R"(load("@@rules_x+//a:b.bzl", "c"))", "\n",
+                   R"(Label("@@filemap_y//:f"))");
+  host_.definitions["@@rules_x+"] = "http_archive(rules_x 1)";
+  host_.definitions["@@filemap_y"] = "http_archive(filemap_y 1)";
+  std::string key = KeyNow();
+  host_.definitions["@@rules_x+"] = "http_archive(rules_x 2)";
+  std::string rules_changed = KeyNow();
+  EXPECT_THAT(rules_changed, Ne(key));
+  host_.definitions["@@filemap_y"] = "http_archive(filemap_y 2)";
+  EXPECT_THAT(KeyNow(), Ne(rules_changed));
+}
+
+TEST_F(CiKernelKeyTest, OddLabelsAndMentionsAreHandled) {
+  host_.external_query = absl::StrCat(host_.external_query, "@nopackage\n");
+  host_.definitions["@absl"] =
+      absl::StrCat("Builtin or overridden repo located at: /here\n",
+                   R"(Label("@@gloop+//:f") Label("@@a~b.c-d_E9+//:g") @@end)");
+  host_.definitions["@@a~b.c-d_E9+"] = "http_archive(odd 1)";
+  std::string key = KeyNow();
+  // Where Bazel is installed is not an input of the kernels.
+  host_.definitions["@absl"] =
+      absl::StrCat("Builtin or overridden repo located at: /elsewhere\n",
+                   R"(Label("@@gloop+//:f") Label("@@a~b.c-d_E9+//:g") @@end)");
+  EXPECT_EQ(KeyNow(), key);
+  host_.definitions["@@a~b.c-d_E9+"] = "http_archive(odd 2)";
+  EXPECT_THAT(KeyNow(), Ne(key));
+}
+
+TEST_F(CiKernelKeyTest, TheMainRepositoryIsNotAskedAbout) {
+  host_.external_query = absl::StrCat(host_.external_query, "@//:m\n");
+  host_.definitions["@absl"] = R"(load("@@//third_party/llvm:llvm.bzl", "x"))";
+  KeyNow();
+  for (const std::vector<std::string> &argv : host_.asked) {
+    EXPECT_THAT(argv, Not(Contains("@")));
+    EXPECT_THAT(argv, Not(Contains("@@")));
+  }
+}
+
+TEST_F(CiKernelKeyTest, AFailedExternalQueryIsRefused) {
+  host_.external_query_fails = true;
+  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal));
+}
+
+TEST_F(CiKernelKeyTest, AFailedShowRepoIsRefused) {
+  host_.mod_fails = true;
+  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal));
+}
+
+TEST_F(CiKernelKeyTest, ARepositoryThatIsNotDefinedIsRefused) {
+  host_.external_query = absl::StrCat(host_.external_query, "@nowhere//:z\n");
+  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal));
+}
+
+TEST_F(CiKernelKeyTest, NoExternalRepositoryIsRefused) {
+  host_.external_query = "";
+  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal,
+                              HasSubstr("no external repository")));
 }
 
 TEST_F(CiKernelKeyTest, EachFileGitListsChangesTheKey) {
   std::string key = KeyNow();
-  for (std::string_view path :
-       {"third_party/llvm/x", "third_party/debian/y.lock"}) {
-    Write(path, "changed");
-    EXPECT_THAT(KeyNow(), Ne(key)) << path;
-    Write(path, path == "third_party/llvm/x" ? "x" : "y");
+  Write("third_party/llvm/x", "changed");
+  EXPECT_THAT(KeyNow(), Ne(key));
+}
+
+// A Debian lock reaches the key only through the definitions of the
+// repositories the kernels use: a lock of packages they do not use leaves it.
+TEST_F(CiKernelKeyTest, ADebianLockIsNotHashedWhole) {
+  KeyNow();
+  for (const std::vector<std::string> &argv : host_.asked) {
+    if (argv[0] != "git") continue;
+    EXPECT_THAT(argv, Contains("third_party/llvm"));
+    for (const std::string &word : argv) {
+      EXPECT_THAT(word, Not(HasSubstr("debian")));
+    }
   }
 }
 
@@ -217,9 +352,9 @@ TEST_F(CiKernelKeyTest, AnotherFileGitListsChangesTheKey) {
 TEST_F(CiKernelKeyTest, TheFlagsGoToAqueryAndTheTargetsToBoth) {
   request_.flags = {"--config=asan"};
   KeyNow();
-  ASSERT_EQ(host_.asked.size(), 3u);
+  ASSERT_EQ(host_.asked.size(), 5u);
   for (const std::vector<std::string> &argv : host_.asked) {
-    if (argv[0] == "git") continue;
+    if (argv[0] == "git" || argv[kBazelCommand] == "mod") continue;
     EXPECT_THAT(
         argv.back(),
         HasSubstr("deps(//third_party/linux:a + //third_party/linux:b)"))
@@ -299,7 +434,7 @@ TEST_F(CiKernelKeyTest, AnActionWithNoKeyIsRefused) {
 }
 
 TEST_F(CiKernelKeyTest, ANamedFileThatIsMissingIsRefused) {
-  ASSERT_THAT(syscalls::unlink(absl::StrCat(workspace_, "/MODULE.bazel.lock")),
+  ASSERT_THAT(syscalls::unlink(absl::StrCat(workspace_, "/.bazelversion")),
               IsOk());
   EXPECT_THAT(Key(), Not(IsOk()));
 }
