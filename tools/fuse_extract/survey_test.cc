@@ -177,6 +177,57 @@ static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
                           "a `minor < N` branch"));
 }
 
+// dev.c's fuse_read_interrupt (v6.12: `ih.opcode = FUSE_INTERRUPT`),
+// fuse_read_single_forget (`struct fuse_in_header ih = { .opcode = ... }`)
+// and virtio_fs.c's compound literal: each stores a request header's opcode
+// itself, outside struct fuse_args, so its request is in no row of the
+// engine. A header filled from a struct fuse_args's opcode is the funnel's
+// (fuse_args_to_req), and a read of the field is no store.
+TEST(SurveyTest, AFunctionThatBuildsARequestHeaderIsAHandBuiltRequest) {
+  EXPECT_THAT(
+      Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+struct fuse_in_header { unsigned len; unsigned opcode; unsigned long long id; };
+enum { FUSE_FORGET = 2, FUSE_INTERRUPT = 36, FUSE_BATCH_FORGET = 42 };
+struct holder { struct fuse_in_header ih; };
+struct request { struct fuse_in_header h; };
+int copy_one(void *, unsigned);
+int read_interrupt(void) {
+  struct fuse_in_header ih;
+  ih.opcode = FUSE_INTERRUPT;
+  return copy_one(&ih, sizeof(ih));
+}
+int read_forget(void) {
+  struct fuse_in_header ih = { .len = 48, .opcode = FUSE_FORGET };
+  return copy_one(&ih, sizeof(ih));
+}
+int read_batch(void) {
+  struct holder h = { 48, FUSE_BATCH_FORGET };
+  return copy_one(&h, sizeof(h));
+}
+void literal(struct fuse_in_header *p) {
+  *p = (struct fuse_in_header){ .opcode = 2 };
+}
+void other(struct fuse_in_header *p, unsigned op) { p->opcode = op; }
+void to_req(struct request *r, struct fuse_args *args) {
+  r->h.opcode = args->opcode;
+}
+int peek(const struct fuse_in_header *p) { return p->opcode == 2; }
+)"}},
+               [](const std::vector<clang::ASTContext *> &units) {
+                 return HandBuiltRows("k", units, "");
+               }),
+      ElementsAre("k fs/fuse/dev.c:literal not modelled: hand-built request | "
+                  "op=2",
+                  "k fs/fuse/dev.c:other not modelled: hand-built request | "
+                  "opcode not derived: `op`",
+                  "k fs/fuse/dev.c:read_batch not modelled: hand-built "
+                  "request | op=42[FUSE_BATCH_FORGET]",
+                  "k fs/fuse/dev.c:read_forget not modelled: hand-built "
+                  "request | op=2[FUSE_FORGET]",
+                  "k fs/fuse/dev.c:read_interrupt not modelled: hand-built "
+                  "request | op=36[FUSE_INTERRUPT]"));
+}
+
 TEST(SurveyTest, AnyOtherUseOfTheMinorIsNotDerived) {
   EXPECT_THAT(Compat(R"(
 static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
