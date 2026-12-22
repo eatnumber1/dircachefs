@@ -1793,8 +1793,11 @@ Value Fit(const Action &action, const Value &v, int slot) {
   if (origin != Origin::kNumber) {
     return v;
   }
-  bool fits = v.number >= 0 && (bits >= std::numeric_limits<uint64_t>::digits ||
-                                static_cast<uint64_t>(v.number) >> bits == 0);
+  // A signed field has a bit for the sign: `int : 1` holds 0 and -1.
+  unsigned value_bits = bits - static_cast<unsigned>(action.field_signed);
+  bool fits =
+      v.number >= 0 && (value_bits >= std::numeric_limits<int64_t>::digits ||
+                        v.number >> value_bits == 0);
   if (!fits) {
     return Top(absl::StrCat("the value ", v.number, " does not fit ",
                             kSlotNames[slot]));
