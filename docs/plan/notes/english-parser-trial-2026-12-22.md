@@ -31,8 +31,8 @@ say `mechanized: none` though the inventory names a check that enforces them
 
 | Measure | small | transformer |
 |---|---|---|
-| Time over the corpus | 10 to 17 s | 515 s |
-| Same output when run again | yes, 3 runs, also on 1 thread | not shown: the second run had not finished |
+| Time over the corpus | 10 to 17 s | 515 and 569 s |
+| Same output when run again | yes, 3 runs, also on 1 thread | yes, 2 runs, on 2 and 4 threads |
 | Obligations found | 270 | 332 |
 | Rules with no actor ("X is never dropped") | 14 | 14 |
 | Pairs giving opposite orders on one verb and object | 1 | 1 |
@@ -69,11 +69,10 @@ say `mechanized: none` though the inventory names a check that enforces them
 
 ## What to check instead
 
-Each rule file has a `mechanized:` field, which is already structured. The
-inventory (`rule-mechanization/inventory.tsv`, 2026-12-10) classes a rule as
-`checked` and names the check. On main, 42 of those files still say
-`mechanized: none`: 7 of ours and 35 imported Google ones. A reader is told to
-apply by hand what the build already enforces. The proposed work: confirm
-each of the 42 against today's checks, correct the field, and make
-`repo_shape` refuse a `mechanized:` value whose target or check does not
-exist. russ decides, since it edits rule files.
+Each rule file has a `mechanized:` field, which is already structured, and
+`repo_shape`'s `mechanized_labels` already refuses a name that does not exist.
+What nothing catches is `none` on a rule that is enforced. The inventory
+(`rule-mechanization/inventory.tsv`, 2026-12-10) classes 42 such files as
+`checked`: 7 of ours and 35 imported Google ones. The field means that checks
+enforce the whole rule, so each of the 42 is read before it is changed. russ,
+2026-12-22: "Yes you may correct the 42 rule files."
