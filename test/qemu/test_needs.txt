@@ -501,6 +501,24 @@
 //test/qemu:kernel_facts_shutdown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_shutdown_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_shutdown_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_sync_calls_test | fuse_passthrough | guest/kernel_facts_sync_calls_test.cc's Passthrough cases expect it granted
+//test/qemu:kernel_facts_sync_calls_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_sync_calls_test | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_sync_calls_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_sync_calls_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_sync_calls_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_sync_calls_test_6_12 | fuse_passthrough | guest/kernel_facts_sync_calls_test.cc's Passthrough cases expect it granted
+//test/qemu:kernel_facts_sync_calls_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_sync_calls_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_sync_calls_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_sync_calls_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_sync_calls_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_sync_calls_test_latest | fuse_passthrough | guest/kernel_facts_sync_calls_test.cc's Passthrough cases expect it granted
+//test/qemu:kernel_facts_sync_calls_test_latest | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_sync_calls_test_latest | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_sync_calls_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_sync_calls_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_sync_calls_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_test_btrfs | cross_memory_attach | ProcessVmReadvFactsTest and FuseShutdownFactsTest call process_vm_readv(2)
 //test/qemu:kernel_facts_test_btrfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs

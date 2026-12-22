@@ -8918,6 +8918,45 @@ qemu_cc_test(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# guest/kernel_facts_sync_calls_test.cc: what syncfs, sync, fsync, msync and
+# DCFS_IOC_SYNC make durable of a mapping's store and of a write(2) on a dcfs
+# mount, with FUSE passthrough and without it, beside ext4 itself. sdb is
+# TEST_TMPDIR and holds the cache database; sdc is the backing ext4's disk.
+kernel_facts_test(
+    name = "kernel_facts_sync_calls_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_sync_calls_test.cc"],
+    dcfs = True,
+    dmsetup = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+    ],
+    modules = [
+        "dm_flakey",
+        "overlay",
+    ],
+    deps = [
+        ":backing_probes",
+        ":fault_disk",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:process",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The umount helper with real daemons (step 26.46): it returns only once the
 # cache database is free, also of a daemon killed by SIGKILL (the moment of a
 # dying daemon with one lock released and the database's still held, made to

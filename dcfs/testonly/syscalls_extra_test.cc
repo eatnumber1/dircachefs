@@ -3,8 +3,10 @@
 
 #include <fcntl.h>
 #include <linux/mman.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <array>
@@ -49,6 +51,32 @@ TEST(SyscallsExtraTest, IoSetupAndDestroy) {
   EXPECT_THAT(IoDestroy(context), IsOk());
   EXPECT_EQ(StatusToErrno(IoSetup(0).status()), EINVAL);
   EXPECT_EQ(StatusToErrno(IoDestroy(0)), EINVAL);
+}
+
+// A child forked after madvise(MADV_DONTFORK) has the range unmapped, which
+// mincore(2) says with ENOMEM; an address that is no page's start is EINVAL
+// (mm/madvise.c, mm/mincore.c, Linux v7.3-rc7).
+TEST(SyscallsExtraTest, MadviseDontForkLeavesTheRangeOutOfAChild) {
+  constexpr size_t kPage = 4096;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor zero,
+                       syscalls::open("/dev/zero", O_RDWR));
+  ASSERT_OK_AND_ASSIGN(void *map,
+                       syscalls::mmap(nullptr, kPage, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, zero, 0));
+  EXPECT_EQ(StatusToErrno(MadviseDontFork(static_cast<char *>(map) + 1, 1)),
+            EINVAL);
+  ASSERT_THAT(MadviseDontFork(map, kPage), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    unsigned char resident = 0;
+    syscalls::_exit(
+        StatusToErrno(syscalls::mincore(map, kPage, &resident)) == ENOMEM ? 0
+                                                                          : 1);
+  }
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(pid, &status, 0), IsOk());
+  EXPECT_EQ(status, 0) << "a wait status: 0 is an exit with 0";
+  EXPECT_THAT(syscalls::munmap(map, kPage), IsOk());
 }
 
 // rseq(2) unregistering an area that this thread never registered is EINVAL

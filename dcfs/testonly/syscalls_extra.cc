@@ -55,6 +55,13 @@ absl::Status Cachestat(const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
+absl::Status MadviseDontFork(void *address, size_t length) {
+  if (::madvise(address, length, MADV_DONTFORK) == -1) {
+    return ErrnoToStatus(errno, "madvise(MADV_DONTFORK)");
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<uint64_t> IoSetup(unsigned events) {
   uint64_t context = 0;
   if (::syscall(SYS_io_setup, events, &context) == -1) {

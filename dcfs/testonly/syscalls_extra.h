@@ -40,6 +40,10 @@ absl::Status Cachestat(const FileDescriptor &fd,
                        const struct cachestat_range &range,
                        struct cachestat &cstat, unsigned int flags);
 
+// madvise(2) of MADV_DONTFORK: a child forked from now on has nothing mapped
+// at the `length` bytes from `address` (page aligned).
+absl::Status MadviseDontFork(void *address, size_t length);
+
 // io_setup(2): a new asynchronous I/O context for up to `events` requests,
 // as the kernel's handle (no libc wrapper), and io_destroy(2) of one.
 // Linux 6.18 fs/aio.c:SYSCALL_DEFINE2(io_setup).

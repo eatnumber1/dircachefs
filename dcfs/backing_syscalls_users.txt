@@ -208,6 +208,9 @@
 //test/qemu:kernel_facts_remount_test_xfs_bin
 //test/qemu:kernel_facts_remount_test_xfs_latest_bin
 //test/qemu:kernel_facts_shutdown_lib
+//test/qemu:kernel_facts_sync_calls_test_6_12_bin
+//test/qemu:kernel_facts_sync_calls_test_bin
+//test/qemu:kernel_facts_sync_calls_test_latest_bin
 //test/qemu:kernel_facts_fusectl_test_6_12_bin
 //test/qemu:kernel_facts_fusectl_test_bin
 //test/qemu:kernel_facts_fusectl_test_latest_bin
