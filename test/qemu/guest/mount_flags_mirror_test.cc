@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -377,13 +378,12 @@ TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
   }
 }
 
-// FUSE_KERN_DEVICE names the device to open instead of /dev/fuse (libfuse's
-// setting, kept: tools/approved_settings.txt); one that is not there fails
-// the start (exit 32, a failed mount) naming it, and mounts nothing.
-// A start of the daemon `name` with FUSE_KERN_DEVICE set to `device` and the
-// dcfs flags `flags`.
+// dcfs always opens /dev/fuse: libfuse's FUSE_KERN_DEVICE is not honoured
+// (russ, 2026-12-22: "We should not have this knob. Just open /dev/fuse
+// unconditionally."). A start of the daemon `name` with FUSE_KERN_DEVICE set
+// to `device` (unset when nullopt) and the dcfs flags `flags`.
 absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithDevice(
-    std::string_view name, std::string_view device,
+    std::string_view name, std::optional<std::string_view> device,
     std::vector<std::string> flags = {}) {
   std::string src = absl::StrCat(TestTmp(), "/", name);
   RETURN_IF_ERROR(Mkdir(src));
@@ -391,52 +391,82 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithDevice(
   RETURN_IF_ERROR(Mkdir(bin));
   std::string helper = absl::StrCat(bin, "/mount.dcfs");
   RETURN_IF_ERROR(syscalls::symlink(kDcfsBinary, helper));
+  // strace(1) -E sets the variable for the daemon alone.
+  std::vector<std::string> run_under = {"/usr/bin/strace", "-qq", "-e",
+                                        "trace=none"};
+  if (device.has_value()) {
+    run_under.emplace_back("-E");
+    run_under.push_back(absl::StrCat("FUSE_KERN_DEVICE=", *device));
+  }
+  run_under.emplace_back("--");
+  run_under.push_back(helper);
   return DcfsMount::Start(
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
        .flags = std::move(flags),
-       // strace(1) -E sets the variable for the daemon alone.
-       .run_under = {"/usr/bin/strace", "-qq", "-e", "trace=none", "-E",
-                     absl::StrCat("FUSE_KERN_DEVICE=", device), "--", helper}});
+       .run_under = std::move(run_under)});
 }
 
-TEST(MountFlagsMirrorTest, AMissingDeviceFailsTheStartAndIsNamed) {
-  std::string device = absl::StrCat(TestTmp(), "/no-fuse-device");
-  EXPECT_THAT(
-      StartWithDevice("nodev", device),
-      absl_testing::StatusIs(
-          testing::_, testing::AllOf(testing::HasSubstr(device),
-                                     testing::HasSubstr("exited with status "
-                                                        "32 "))));
-  EXPECT_THAT(MountLineOf(kMnt),
-              absl_testing::StatusIs(absl::StatusCode::kNotFound));
+// The variable names a device that is not there: the start succeeds, the
+// mount is made through /dev/fuse.
+TEST(MountFlagsMirrorTest, AMissingDeviceInTheVariableIsIgnored) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> mount,
+      StartWithDevice("varmissing",
+                      absl::StrCat(TestTmp(), "/no-fuse-device")));
+  EXPECT_THAT(MountLineOf(kMnt), IsOk());
+  EXPECT_THAT(syscalls::stat(kMnt), IsOk());
+  EXPECT_THAT(mount->Unmount(), IsOk());
 }
 
-// An empty FUSE_KERN_DEVICE is a device named "", opened as written, as
-// libfuse opened it (lib/mount.c, fuse_mount_sys: getenv's "" is not
-// null): the start fails naming it, and mounts nothing.
-TEST(MountFlagsMirrorTest, AnEmptyDeviceNameIsOpenedAndFails) {
+// An empty variable is ignored as well.
+TEST(MountFlagsMirrorTest, AnEmptyDeviceInTheVariableIsIgnored) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       StartWithDevice("varempty", ""));
+  EXPECT_THAT(MountLineOf(kMnt), IsOk());
+  EXPECT_THAT(syscalls::stat(kMnt), IsOk());
+  EXPECT_THAT(mount->Unmount(), IsOk());
+}
+
+constexpr std::string_view kDevFuse = "/dev/fuse";
+constexpr std::string_view kDevFuseAway = "/dev/fuse.away";
+
+// A start with the guest's /dev/fuse moved away for its length (the real
+// condition: no FUSE device node), with the dcfs flags `flags`. The node is
+// put back before the result is returned.
+absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithoutDevNode(
+    std::string_view name, std::vector<std::string> flags = {}) {
+  RETURN_IF_ERROR(syscalls::rename(kDevFuse, kDevFuseAway));
+  absl::Cleanup restore = [] {
+    EXPECT_THAT(syscalls::rename(kDevFuseAway, kDevFuse), IsOk());
+  };
+  return StartWithDevice(name, std::nullopt, std::move(flags));
+}
+
+// A missing /dev/fuse fails the start (exit 32, a failed mount) naming the
+// device and the errno, and mounts nothing.
+TEST(MountFlagsMirrorTest, ANodeMissingFromDevFailsTheStartAndIsNamed) {
   EXPECT_THAT(
-      StartWithDevice("emptydev", ""),
+      StartWithoutDevNode("nonode"),
       absl_testing::StatusIs(
           testing::_,
-          testing::AllOf(testing::HasSubstr("opening the FUSE device \"\""),
-                         testing::HasSubstr("ENOENT"),
-                         testing::HasSubstr("exited with status 32 "))));
+          testing::AllOf(
+              testing::HasSubstr("opening the FUSE device \"/dev/fuse\""),
+              testing::HasSubstr("ENOENT"),
+              testing::HasSubstr("exited with status 32 "))));
   EXPECT_THAT(MountLineOf(kMnt),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
 // A device that cannot be opened is not the kernel refusing dcfs.context:
 // the error names the device and says nothing of the context.
-TEST(MountFlagsMirrorTest, AMissingDeviceIsNotBlamedOnTheContext) {
-  std::string device = absl::StrCat(TestTmp(), "/no-fuse-device-ctx");
+TEST(MountFlagsMirrorTest, AMissingNodeIsNotBlamedOnTheContext) {
   EXPECT_THAT(
-      StartWithDevice("nodevctx", device, {"context=system_u:object_r:t:s0"}),
+      StartWithoutDevNode("nonodectx", {"context=system_u:object_r:t:s0"}),
       absl_testing::StatusIs(
           testing::_,
-          testing::AllOf(testing::HasSubstr(device),
+          testing::AllOf(testing::HasSubstr("/dev/fuse"),
                          testing::Not(testing::HasSubstr("dcfs.context")))));
   EXPECT_THAT(MountLineOf(kMnt),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
