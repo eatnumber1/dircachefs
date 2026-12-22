@@ -473,6 +473,8 @@ GUEST_LIMITS = {
     "//test/qemu:xattr_limits_test_ext4_uml": ("short", 163, 1.5, 11.8, "2026-12-19", "plain"),
     "//test/qemu:xattr_limits_test_xfs": ("moderate", 149, 5.3, 23, "2026-12-19", "plain"),
     "//test/qemu:xfs_features_test": ("short", 45, 5.7, 11.3, "2026-12-19", "plain"),
+    "//test/qemu:xfstests_generic_705_test_ext4": ("long", 5, 305, 408, "2026-12-22", "plain"),
+    "//test/qemu:xfstests_generic_705_test_xfs": ("eternal", 5, 306, 506, "2026-12-22", "plain"),
     "//third_party/pynfs:pynfs_file_test": ("short", 101, 3.8, 9.5, "2026-12-19", "plain"),
     "//third_party/pynfs:pynfs_runner_cleanup_test": ("short", 103, 4.4, 13.6, "2026-12-19", "plain"),
     "//tools:atime_results_main_test": ("short", 92, 5.15, 13.2, "2026-12-19", "plain"),

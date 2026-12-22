@@ -7515,6 +7515,11 @@ XFSTESTS_SHARDS = range(1, 24)
 # generic/251 (its ENOSPC fixed by lseek, row F1483) is 294 to 394 s on the
 # three file systems, 126 to 152 s of it dcfs's own CPU.
 # generic/551 (aio stress) is 1,457 s on btrfs, shard 21 was 265 s without.
+
+# generic/705 makes 10,000 files with one xfs_io process each, remounts and
+# runs filefrag per file: spawn bound under emulation. Gate of 1175c89f6,
+# 2026-12-22: 429 s of xfstests_21_test_xfs's 622 s, 236 s of its ext4 343 s;
+# the shard's next test 63 s. btrfs lists it notrun (no fuse shutdown).
 XFSTESTS_HEAVY = [
     "generic/014",
     "generic/112",
@@ -7526,6 +7531,7 @@ XFSTESTS_HEAVY = [
     "generic/585",
     "generic/616",
     "generic/617",
+    "generic/705",
 ]
 _XFSTESTS_HEAVY_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_HEAVY)
 _XFSTESTS_NATIVE_SHARD_FLAGS = (
@@ -7534,7 +7540,10 @@ _XFSTESTS_NATIVE_SHARD_FLAGS = (
 _XFSTESTS_SHARD_FLAGS = _XFSTESTS_NATIVE_SHARD_FLAGS + _XFSTESTS_HEAVY_FLAG
 
 # A heavy test that a file system's excluded list leaves out has no guest.
-_XFSTESTS_HEAVY_ABSENT = [("generic/208", "btrfs")]
+_XFSTESTS_HEAVY_ABSENT = [
+    ("generic/208", "btrfs"),
+    ("generic/705", "btrfs"),
+]
 
 # The shard that runs generic/650, which hot-plugs CPU 1 and is notrun on one
 # vCPU: it keeps two CPUs. (//tools:test_needs_test derives the same shard from
