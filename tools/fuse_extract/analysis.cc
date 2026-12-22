@@ -649,6 +649,7 @@ Action ElementUse(const clang::ArraySubscriptExpr *element, int slot, int group,
 Action SlotUse(const Expr *leaf, int slot, int group,
                const clang::FieldDecl *field, const FunctionDecl *f,
                const Stmt *&key);
+unsigned FieldBits(const clang::FieldDecl *field, const ASTContext &context);
 
 // A chain of fields from a variable the function never changes, as
 // `entry->d_name.name`: the variable and the fields' names, anonymous ones
@@ -697,7 +698,10 @@ class Engine {
   Action CallUse(const clang::CallExpr *call, const Expr *e,
                  const FunctionDecl *f);
 
-  std::optional<Path> PathOf(const Expr *e, const FunctionDecl *f);
+  bool FieldUnchanged(const clang::FieldDecl *field, const FunctionDecl *f);
+  // The path `e` names, with `last` after it when given (a qstr's name).
+  std::optional<Path> PathOf(const Expr *e, const FunctionDecl *f,
+                             const clang::FieldDecl *last = nullptr);
   std::string Literal(const Expr *cond, const FunctionDecl *f);
   std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
       const clang::CFGBlock &block, const FunctionDecl *f);
@@ -824,13 +828,69 @@ std::string Negated(const std::string &literal) {
   return literal == "opaque" ? literal : absl::StrCat("!(", literal, ")");
 }
 
-std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f) {
+// Whether the lvalue `x` is only read: loaded, decayed to a pointer or the
+// base of a member, and what it yields is not stored through by `*` or
+// `[]` (a string's bytes). A copy of the pointer it yields is not followed
+// (design: the inherent list, aliases).
+bool OnlyRead(const Expr *x, ASTContext &context) {
+  const Stmt *parent = ParentStmt(x, context);
+  if (llvm::isa_and_nonnull<clang::MemberExpr>(parent)) {
+    return true;  // a member's one child is its base
+  }
+  const auto *cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(parent);
+  clang::CastKind kind =
+      cast == nullptr ? clang::CK_Dependent : cast->getCastKind();
+  if (kind != clang::CK_LValueToRValue &&
+      kind != clang::CK_ArrayToPointerDecay) {
+    return false;
+  }
+  const Stmt *use = ParentStmt(cast, context);
+  const auto *deref = llvm::dyn_cast_or_null<clang::UnaryOperator>(use);
+  const auto *element = llvm::dyn_cast_or_null<clang::ArraySubscriptExpr>(use);
+  if ((deref != nullptr && deref->getOpcode() == clang::UO_Deref) ||
+      (element != nullptr && element->getBase()->IgnoreParens() == cast)) {
+    return IsLoad(ParentStmt(use, context));
+  }
+  return true;
+}
+
+// Whether `field` holds one value in all of `f` as far as `f` itself goes:
+// every member expression of the census that names it, from any object, is
+// only read (OnlyRead). A field of a union, or of an anonymous record in
+// one, is never so: its siblings overlay it (O9, O10).
+bool Engine::FieldUnchanged(const clang::FieldDecl *field,
+                            const FunctionDecl *f) {
+  for (const clang::RecordDecl *record = field->getParent();;
+       record = llvm::cast<clang::RecordDecl>(record->getParent())) {
+    if (record->isUnion()) {
+      return false;
+    }
+    if (!record->isAnonymousStructOrUnion()) {
+      break;
+    }
+  }
+  ASTContext &context = f->getASTContext();
+  return absl::c_all_of(FactsOf(f).nodes.stmts, [&](const Stmt *s) {
+    const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
+    return member == nullptr || member->getMemberDecl() != field ||
+           OnlyRead(member, context);
+  });
+}
+
+std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
+                                   const clang::FieldDecl *last) {
   std::vector<std::string> fields;
+  if (last != nullptr) {
+    if (!FieldUnchanged(last, f)) {
+      return std::nullopt;
+    }
+    fields.push_back(last->getName().str());
+  }
   const Expr *at = e->IgnoreParenImpCasts();
   while (const auto *member = llvm::dyn_cast<clang::MemberExpr>(at)) {
     const auto *field =
         llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-    if (field == nullptr) {
+    if (field == nullptr || !FieldUnchanged(field, f)) {
       return std::nullopt;
     }
     if (!field->isAnonymousStructOrUnion()) {
@@ -841,43 +901,67 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f) {
   const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(at);
   const auto *var =
       ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
-  if (var == nullptr || !Invariant(var, f)) {
+  if (var == nullptr || !Invariant(var, f) ||
+      !absl::c_all_of(RefsTo(var, f), [&](const clang::DeclRefExpr *use) {
+        return OnlyRead(use, f->getASTContext());
+      })) {
     return std::nullopt;
   }
   fields.insert(fields.begin(), var->getName().str());
   return Path{.var = var, .text = absl::StrJoin(fields, ".")};
 }
 
+// Whether every value of an integer `from_bits` wide, signed or not, is a
+// value of one `to_bits` wide: a conversion between them keeps the value.
+bool Preserves(unsigned from_bits, bool from_signed, unsigned to_bits,
+               bool to_signed) {
+  if (from_signed) {
+    return to_signed && to_bits >= from_bits;
+  }
+  return to_signed ? to_bits > from_bits : to_bits >= from_bits;
+}
+
+bool IsSigned(clang::QualType type) {
+  return type->isSignedIntegerOrEnumerationType();
+}
+
 // `cond` as a guard literal a consumer may prune on (design: "Guards"): a
-// field of struct fuse_conn reached by a path from a variable the function
-// never changes, alone, negated by `!`, or compared with an integer
-// constant, printed against the field's declaration (`fuse_conn.minor <
-// 9`); any other condition is `opaque`, with no text to match.
+// field of struct fuse_conn reached by a path whose variable and fields the
+// function never changes (PathOf), alone, negated by `!`, or compared with
+// an integer constant in a type that holds every value of the field,
+// printed against the field's declaration (`fuse_conn.minor < 9`); any
+// other condition is `opaque`, with no text to match.
 std::string Engine::Literal(const Expr *cond, const FunctionDecl *f) {
+  ASTContext &context = f->getASTContext();
   const Expr *e = cond->IgnoreParenImpCasts();
   const auto *negation = llvm::dyn_cast<clang::UnaryOperator>(e);
   bool negated = negation != nullptr && negation->getOpcode() == clang::UO_LNot;
   e = negated ? negation->getSubExpr()->IgnoreParenImpCasts() : e;
   const auto *compare = llvm::dyn_cast<clang::BinaryOperator>(e);
   compare = compare != nullptr && compare->isComparisonOp() ? compare : nullptr;
-  std::optional<int64_t> bound;
-  if (compare != nullptr) {
-    bound = Int(compare->getRHS(), f->getASTContext());
-    e = compare->getLHS()->IgnoreParenImpCasts();
-  }
+  e = compare != nullptr ? compare->getLHS()->IgnoreParenImpCasts() : e;
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(e);
   const auto *field =
       member == nullptr
           ? nullptr
           : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-  bool resolved = field != nullptr && OuterRecord(field) == "fuse_conn" &&
-                  PathOf(member, f).has_value() &&
-                  (compare == nullptr || bound.has_value());
-  if (!resolved) {
+  if (field == nullptr || OuterRecord(field) != "fuse_conn" ||
+      !PathOf(member, f)) {
     return "opaque";
   }
   std::string atom = absl::StrCat("fuse_conn.", field->getName().str());
-  if (compare != nullptr && bound.has_value()) {
+  if (compare != nullptr) {
+    // The comparison is of the field's value only when its operand type
+    // holds every value of the field: a signed field compared as unsigned
+    // is not (a negative value compares as a large one). A constant bound
+    // makes that type an integer's.
+    std::optional<int64_t> bound = Int(compare->getRHS(), context);
+    clang::QualType operand = compare->getLHS()->getType();
+    if (!bound ||
+        !Preserves(FieldBits(field, context), IsSigned(field->getType()),
+                   context.getIntWidth(operand), IsSigned(operand))) {
+      return "opaque";
+    }
     absl::StrAppend(&atom, " ", compare->getOpcodeStr().str(), " ", *bound);
   }
   return negated ? Negated(atom) : atom;
@@ -931,7 +1015,7 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
           ? nullptr
           : llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
   const Expr *string = nullptr;
-  std::string suffix;
+  const clang::FieldDecl *name = nullptr;
   if (call != nullptr && call->getDirectCallee() != nullptr &&
       call->getDirectCallee()->getName() == "strlen" &&
       call->getNumArgs() == 1) {
@@ -939,11 +1023,15 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
   } else if (field != nullptr && field->getName() == "len" &&
              OuterRecord(field) == "qstr") {
     string = Named(member->getBase());
-    suffix = ".name";
+    // The qstr's `name`, the string its len counts: a path through it.
+    for (const clang::FieldDecl *candidate :
+         string->getType()->getAsRecordDecl()->fields()) {
+      name = candidate->getName() == "name" ? candidate : name;
+    }
   } else {
     return std::nullopt;
   }
-  std::optional<Path> path = PathOf(string, f);
+  std::optional<Path> path = PathOf(string, f, name);
   if (!path) {
     return Top(absl::StrCat("`", Text(e, context), "`: the string `",
                             Text(string, context),
@@ -953,7 +1041,7 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
                .text = Text(string, context),
                .param = ParamIndex(string, f),
                .var = path->var,
-               .path = absl::StrCat(path->text, suffix)};
+               .path = path->text};
 }
 
 // What an in_args element's value is stored from: a path from a variable

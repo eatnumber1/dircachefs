@@ -1136,10 +1136,15 @@ long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
 }
 
 // A field on a string's path stored by the function between the strlen and
-// the value, or the string's bytes stored through it, make the size no
-// string's: the variable is unchanged but the path is not (O9).
+// the value, the record holding it stored whole, a union member overlaying
+// it, or the string's bytes stored through it, make the size no string's:
+// the variable is unchanged but the path is not (O9). An array is a string
+// like a pointer.
 TEST(AnalysisTest, AStoreToAStringsPathRefusesItsSize) {
   std::string op = "10[FUSE_UNLINK]";
+  std::string moved =
+      "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is not a "
+      "variable the function never changes";
   EXPECT_THAT(
       RowsOf(R"(
 struct holder { char *s; };
@@ -1173,21 +1178,62 @@ long bytes_moved(struct fuse_mount *fm, struct holder *b) {
   b->s[0] = 0;
   args.in_args[1].value = b->s;
   return fuse_simple_request(fm, &args);
+}
+long holder_moved(struct fuse_mount *fm, struct holder *b,
+                  const struct holder *other) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  *b = *other;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
+struct overlaid { union { char *s; unsigned long bits; }; };
+long union_moved(struct fuse_mount *fm, struct overlaid *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  b->bits = 0;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
+struct inline_name { char s[8]; };
+long array_kept(struct fuse_mount *fm, struct inline_name *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
+long array_moved(struct fuse_mount *fm, struct inline_name *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  b->s[0] = 0;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
 })"),
       UnorderedElementsAre(
-          Refused("path_moved#1",
-                  "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is "
-                  "not a variable the function never changes",
-                  op),
+          Refused("path_moved#1", moved, op),
           Refused("name_moved#1",
                   "in_args[1].size: `entry->d_name.len + 1`: the string "
                   "`entry->d_name` is not a variable the function never "
                   "changes",
                   op),
-          Refused("bytes_moved#1",
-                  "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is "
-                  "not a variable the function never changes",
-                  op)));
+          Refused("bytes_moved#1", moved, op),
+          Refused("holder_moved#1", moved, op),
+          Refused("union_moved#1", moved, op),
+          Derived("array_kept#1", "fuse_simple_request", op,
+                  "0[sizeof(struct fuse_zero_header)];cstr[b->s]", "-"),
+          Refused("array_moved#1", moved, op)));
 }
 
 // A guard a consumer may prune on names a field of struct fuse_conn reached
@@ -1275,9 +1321,10 @@ std::vector<std::string> GuardedRows(std::string_view name,
 }
 
 // A literal resolves only when the comparison preserves the field's value:
-// a signed field compared as unsigned is opaque, an unsigned bit-field
-// promoted to int is not. A field of another record, or a bound that is
-// not a constant, is opaque. A store to the field anywhere in the
+// a signed field compared as unsigned is opaque, one compared as signed
+// and an unsigned bit-field promoted to int are not. A field of another
+// record, or a bound that is not a constant, is opaque. A store to the
+// field anywhere in the
 // function, through the same path or another, makes the literal opaque;
 // a callee's struct fuse_conn * parameter resolves (D9, O10).
 TEST(AnalysisTest, AGuardResolvesOnlyWhenItsValueIsTheFields) {
@@ -1285,6 +1332,7 @@ TEST(AnalysisTest, AGuardResolvesOnlyWhenItsValueIsTheFields) {
   for (const auto &[name, literal] :
        std::vector<std::pair<std::string, std::string>>{
            {"signed_guard", "opaque"},
+           {"signed_kept", "fuse_conn.max_stack_depth < 2"},
            {"promoted_guard", "fuse_conn.setxattr_ext < 2"},
            {"mount_guard", "opaque"},
            {"var_bound", "opaque"},
@@ -1300,6 +1348,7 @@ TEST(AnalysisTest, AGuardResolvesOnlyWhenItsValueIsTheFields) {
   EXPECT_THAT(
       RowsOf(absl::StrCat(
           GuardedReply("signed_guard", "", "fm->fc->max_stack_depth < 2u"),
+          GuardedReply("signed_kept", "", "fm->fc->max_stack_depth < 2"),
           GuardedReply("promoted_guard", "", "fm->fc->setxattr_ext < 2"),
           GuardedReply("mount_guard", "", "fm->fc"),
           GuardedReply("var_bound", ", unsigned x", "fm->fc->minor < x"),
