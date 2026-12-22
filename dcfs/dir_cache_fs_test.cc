@@ -15477,6 +15477,7 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotWalkTheWrittenEntries) {
 // counted by its shared backing file (the counts agree).
 constexpr InodeId kFakeFirstId = 2'000'000;
 constexpr size_t kOthersOpen = 200;
+constexpr InodeId kHiddenId = kFakeFirstId + static_cast<InodeId>(kOthersOpen);
 constexpr InodeId kBrokenId = kFakeFirstId + 100;
 constexpr InodeId kUnsharedId = kFakeFirstId + 150;
 constexpr size_t kManyOpen = 3 * InvariantChecker::kRecountLimit;
@@ -15527,6 +15528,43 @@ TEST_F(DirCacheFSTest, OpenCountVisitsEachOpenFileOnce) {
   std::cout << "OPEN-FILE-VISITS open=" << book.open_files.size()
             << " visits=" << book.open_file_visits << '\n';
   EXPECT_LE(book.open_file_visits, book.open_files.size());
+}
+
+// ... and looks no shared backing file up by its inode when the counts
+// hold: the pass over the shared backing files has each one's counts
+// already. (The ordered walk that names a violation looks each up, once per
+// open inode, so a check that always took it did kOthersOpen lookups.)
+TEST_F(DirCacheFSTest, OpenCountLooksUpNoSharedFileWhenItHolds) {
+  Start();
+  FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  book.shared_file_lookups = 0;
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+  size_t without =book.shared_file_lookups;  // the request's own
+  AddFakeOpenFiles(book, kOthersOpen);
+  book.shared_file_lookups = 0;
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+  std::cout << "SHARED-FILE-LOOKUPS open=" << book.open_files.size()
+            << " lookups=" << book.shared_file_lookups
+            << " without=" << without << '\n';
+  EXPECT_EQ(book.shared_file_lookups, without);
+}
+
+// A view whose passes over the shared backing files disagree with its
+// lookups by inode (ForEachSharedFile yields a file with a wrong count that
+// SharedFileOf denies having) is a violation of its own, not an OK.
+TEST_F(DirCacheFSTest, OpenCountViolationTheOrderedWalkCannotNameIsOne) {
+  Start();
+  FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  AddFakeOpenFiles(book, kOthersOpen);
+  book.shared[kHiddenId] =
+      Bookkeeping::SharedFile{.refs = 1, .writable_refs = 0};  // no open file
+  book.shared_hidden_from_lookup.insert(kHiddenId);
+  EXPECT_THAT(
+      checker_->CheckChanged(ctx_, &book, {}),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               ::testing::StartsWith(
+                   "open-count: the one-pass check found a violation the "
+                   "ordered walk could not name")));
 }
 
 // A request's end checks the dirty set's flags (Context::dirty.any and

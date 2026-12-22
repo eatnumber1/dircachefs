@@ -43,6 +43,12 @@ struct FakeBookkeeping final : Bookkeeping {
   // How many open files ForEachOpenFile has handed out (a test counts the
   // work the open-count check does over them).
   mutable size_t open_file_visits = 0;
+  // How many times SharedFileOf has been called (a test counts the lookups
+  // a check makes), and the inodes it denies having though ForEachSharedFile
+  // still yields them (a view whose two ways of reading the shared backing
+  // files disagree).
+  mutable size_t shared_file_lookups = 0;
+  absl::flat_hash_set<Ino> shared_hidden_from_lookup;
 
   // A copy of `real`, entry by entry.
   static FakeBookkeeping CopyOf(const Bookkeeping &real) {
@@ -98,8 +104,11 @@ struct FakeBookkeeping final : Bookkeeping {
     for (Ino id : removed) each(id);
   }
   std::optional<Bookkeeping::SharedFile> SharedFileOf(Ino id) const override {
+    ++shared_file_lookups;
     auto it = shared.find(id);
-    if (it == shared.end()) return std::nullopt;
+    if (it == shared.end() || shared_hidden_from_lookup.contains(id)) {
+      return std::nullopt;
+    }
     return it->second;
   }
   void ForEachSharedFile(
