@@ -1,0 +1,1 @@
+F3046	2026-12-22	Product	later	A descriptor-based FUSE mount (fsopen, fsmount and move_mount) in place of mount(2) by path (dcfs/main.cc, MountFuse). It would shrink the MountFuse row of tools/repo_shape_fds_never_paths.txt, which records that mount(2) takes no descriptor of the mount point.	open
