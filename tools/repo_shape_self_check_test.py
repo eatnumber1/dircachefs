@@ -7205,8 +7205,6 @@ def main():
                 os.path.abspath(arg[len("anchor="):]))
         elif arg.startswith("settings_fixture="):
             REAL["settings_fixture"] = arg[len("settings_fixture="):]
-        elif arg.startswith("kernel_layer_fixture="):
-            REAL["kernel_layer_fixture"] = arg[len("kernel_layer_fixture="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

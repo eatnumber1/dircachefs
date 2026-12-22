@@ -195,7 +195,8 @@ Each function takes the root of a source tree and returns a list of problems
   daemon holds no path). It needs the manifest too: //tools:repo_shape_test
   runs it, and the command line with --shipped-sources;
 - host_tests_kernel_layer: a host test (one whose script is not
-  run-qemu.sh) does not link libfuse through `deps` or `implementation_deps` unless
+  run-qemu.sh) does not link the source that mounts the FUSE device
+  (dcfs/main.cc, KERNEL_LAYER) through `deps` or `implementation_deps` unless
   tools/host_tests_kernel_layer.txt lists it (target | approver and date |
   reason), and every row names such a test: the list only shrinks
   (docs/rules/style/tests-in-qemu.md). It reads //tools:test_graph, so it
@@ -3587,12 +3588,12 @@ def fds_never_paths(root, sources):
 
 HOST_KERNEL_LIST = ("tools", "host_tests_kernel_layer.txt")
 TESTS_IN_QEMU_RULE = "docs/rules/style/tests-in-qemu.md"
-# The kernel layer: libfuse, as a `bazel query --output=xml` graph spells
-# it (an external repository by its canonical name). A FUSE mount needs root
-# and /dev/fuse; //dcfs:syscalls and //dcfs:backing_syscalls are not in it,
-# for a wrapper call that needs a privilege fails visibly with EPERM (russ,
-# 2026-12-14).
-KERNEL_LAYER = ("@@libfuse+//:libfuse",)
+# The kernel layer: the source that opens /dev/fuse and mounts it (MountFuse
+# in dcfs/main.cc, compiled only by cc_binary rules today), as a graph spells
+# a source file in `srcs`; a library that lists it is caught. Not the syscall
+# wrappers, nor ReadFuseDevice and DeviceMessageSource, which pure tests link
+# (russ, 2026-12-14: a call lacking a privilege fails visibly with EPERM).
+KERNEL_LAYER = ("//dcfs:main.cc",)
 # A QEMU guest test (qemu_test, qemu_cc_test in test/qemu/) is an sh_test
 # whose script is run-qemu.sh; every other test runs on the host.
 QEMU_RUNNER = "//test/qemu:scripts/run-qemu.sh"
@@ -3633,9 +3634,7 @@ def host_tests_kernel_layer(root, graph):
     (docs/rules/style/tests-in-qemu.md). Not seen: a host test that runs a
     binary linking the layer (a `data` edge), a test outside
     //tools:test_graph's scope, a link chosen by a select() branch the
-    graph does not show, and a path to libfuse through another external
-    repository (the graph's filter('^//') drops external rules, so only a
-    direct edge from a rule of ours to @@libfuse+//:libfuse is seen)."""
+    graph does not show, and a layer file moved to another file."""
     reached = {}
 
     def layer_of(label):
@@ -3643,6 +3642,8 @@ def host_tests_kernel_layer(root, graph):
             reached[label] = set()  # a cycle adds nothing
             found = {label} if label in KERNEL_LAYER else set()
             rule_class, lists = graph.get(label, ("", {}))
+            found |= {src for src in lists.get("srcs", [])
+                      if src in KERNEL_LAYER}
             edges = LINK_EDGES + (
                 (ALIAS_EDGE,) if rule_class == "alias" else ())
             for edge in edges:

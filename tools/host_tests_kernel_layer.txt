@@ -1,5 +1,5 @@
-# Host tests that may link the kernel layer (libfuse), each approved by
-# russ (docs/rules/style/tests-in-qemu.md: a test that needs root or the kernel
+# Host tests that may link the kernel layer (dcfs/main.cc, the FUSE mount),
+# each approved by russ (docs/rules/style/tests-in-qemu.md: a test that needs root or the kernel
 # runs in a QEMU guest). Checked by tools/repo_shape.py,
 # host_tests_kernel_layer, which //tools:repo_shape_test runs over
 # //tools:test_graph: a host test (any test whose script is not
