@@ -280,8 +280,8 @@ constexpr auto kAttributes = std::to_array<Line>({
      "its argument is a list UnionUse takes by "
      "the union's type"},
     {clang::attr::AsmLabel,
-     "Definition: a function's symbol is not its name; "
-     "Invariant: a variable's register"},
+     "Symbol, by which Definition finds a function; Invariant: a variable's "
+     "register"},
     {clang::attr::FallThrough, "nothing: a warning's"},
     {clang::attr::Aligned, "layout, which Clang computes; no offset is used"},
     {clang::attr::Packed, "layout, which Clang computes; no offset is used"},
@@ -355,7 +355,7 @@ constexpr auto kBuiltinFunctions = std::to_array<Line>({
     {ID::BIstrrchr, kACall},
     {ID::BIstrstr, kACall},
     {ID::BIstrlen,
-     "StrlenPlusOne, by its name; else as a callee with no "
+     "StrlenPlusOne, by its symbol; else as a callee with no "
      "body"},
 });
 

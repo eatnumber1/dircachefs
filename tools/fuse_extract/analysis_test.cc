@@ -3223,8 +3223,8 @@ void pointer(struct fuse_req *old) { struct any a = { .p = old }; })"),
 // A function is found by its symbol, which an asm label or `#pragma
 // redefine_extname`, on any of its declarations, makes another than its name:
 // one defined under a label is not the function of its name that another unit
-// calls, but the one its label names. A symbol a unit's own static function
-// takes by a label is that one's there, so it is not looked for elsewhere.
+// calls, but the one its label names. A symbol that is also a unit's static
+// function's means that one there, so it is not looked for elsewhere.
 TEST(AnalysisTest, AFunctionIsFoundByItsSymbol) {
   std::string sent = "fuse_simple_request";
   auto no_body = [](std::string_view name) {
@@ -3240,6 +3240,13 @@ void by_label(struct fuse_args *args) asm("other_symbol");
 void hidden(struct fuse_args *args) asm("taken");
 static void takes(struct fuse_args *args) asm("taken");
 static void takes(struct fuse_args *args) { args->opcode = FUSE_LOOKUP; }
+void own(struct fuse_args *args) asm("kept");
+static void kept(struct fuse_args *args) { args->opcode = FUSE_LOOKUP; }
+long by_own(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  own(&args);
+  return fuse_simple_request(fm, &args);
+}
 long by_name(struct fuse_mount *fm) {
   struct fuse_args args = {};
   fill_it(&args);
@@ -3266,19 +3273,21 @@ long by_hidden(struct fuse_mount *fm) {
   return fuse_simple_request(fm, &args);
 })"},
                    {.name = "fs/fuse/other.c", .code = R"(
-void fill_it(struct fuse_args *args) asm("other_symbol");
+void fill_it(struct fuse_args *args) asm("\001other_symbol");
 void fill_it(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
 #pragma redefine_extname moved moved_symbol
 void moved(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
 void late(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
 void late(struct fuse_args *args);
 #pragma redefine_extname late late_symbol
+void kept(struct fuse_args *args) { args->opcode = FUSE_GETATTR; }
 void taken(struct fuse_args *args) { args->opcode = FUSE_GETATTR; })"}}),
       UnorderedElementsAreArray(
           AllOf({Escaped("by_name", no_body("fill_it")),
                  Escaped("by_moved", no_body("moved")),
                  Escaped("by_late", no_body("late")),
                  Escaped("by_hidden", no_body("hidden")),
+                 Escaped("by_own", no_body("own")),
                  {Derived("by_symbol#1", sent, "3[FUSE_GETATTR]", "-", "-")}})));
 }
 

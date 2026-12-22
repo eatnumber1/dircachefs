@@ -802,35 +802,54 @@ class Engine {
   std::span<ASTContext *const> units_;
   const SliceOptions &options_;
   absl::btree_map<Key, Summary> summaries_;
-  // The definitions with external linkage of every unit, by name (O6).
+  // The definitions with external linkage of every unit, by symbol (O6);
+  // null for a symbol that is a static function's in some unit, where a
+  // reference by a label means that one and in another unit does not.
   absl::btree_map<std::string, const FunctionDecl *> definitions_;
   // Node-based: FactsOf hands out references that later inserts keep.
   absl::node_hash_map<const FunctionDecl *, Facts> facts_;
 };
+
+// The symbol the assembler knows `f` by: the label an asm or a `#pragma
+// redefine_extname` gives any of its declarations, else its name (Mangle.cpp,
+// mangleName; a \1 before a label is LLVM's mark for a name taken as it is).
+std::string Symbol(const FunctionDecl *f) {
+  for (const FunctionDecl *declared : f->redecls()) {
+    if (const auto *label = declared->getAttr<clang::AsmLabelAttr>()) {
+      return std::string(
+          absl::StripPrefix(std::string_view(label->getLabel()), "\1"));
+    }
+  }
+  return f->getName().str();
+}
 
 Engine::Engine(std::span<ASTContext *const> units, const SliceOptions &options)
     : units_(units), options_(options) {
   for (ASTContext *context : units_) {
     for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
       const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
-      if (f != nullptr && f->doesThisDeclarationHaveABody() &&
-          f->isExternallyVisible()) {
-        definitions_.try_emplace(f->getName().str(), f);
+      if (f == nullptr || !f->doesThisDeclarationHaveABody()) {
+        continue;
+      }
+      if (f->isExternallyVisible()) {
+        definitions_.try_emplace(Symbol(f), f);
+      } else {
+        definitions_.insert_or_assign(Symbol(f), nullptr);
       }
     }
   }
 }
 
 // The body of `f` in its own unit or, for a function with external
-// linkage, in any unit given; `f` itself when there is none, or when its
-// symbol is not its name (an asm label), which names another function.
+// linkage, the body any unit given has of its symbol (O6); `f` itself when
+// there is none.
 const FunctionDecl *Engine::Definition(const FunctionDecl *f) const {
   if (f->getDefinition() != nullptr) {
     return f->getDefinition();
   }
-  auto it = definitions_.find(f->getName().str());
-  return f->isExternallyVisible() && !f->hasAttr<clang::AsmLabelAttr>() &&
-                 it != definitions_.end()
+  auto it = definitions_.find(Symbol(f));
+  return f->isExternallyVisible() && it != definitions_.end() &&
+                 it->second != nullptr
              ? it->second
              : f;
 }
@@ -1279,7 +1298,7 @@ std::optional<Value> Engine::StrlenPlusOne(const Expr *e,
     string = Named(member->getBase());
     name = QstrName(field);
   } else if (call != nullptr && call->getDirectCallee() != nullptr &&
-             call->getDirectCallee()->getName() == "strlen" &&
+             Symbol(call->getDirectCallee()) == "strlen" &&
              call->getNumArgs() == 1) {
     string = call->getArg(0);
   } else {
