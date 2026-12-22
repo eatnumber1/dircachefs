@@ -221,7 +221,7 @@ static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
   a[0].size = 1;
 }
 )"),
-              unconditional("struct fuse_arg *a = args->out_args;"));
+              unconditional("args->out_args"));
   EXPECT_THAT(Compat(R"(
 static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
   if (fc->minor < 4) args->opcode = 1;

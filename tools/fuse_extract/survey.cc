@@ -148,16 +148,23 @@ class MinorTests final : public clang::ConstDynamicRecursiveASTVisitor {
   int tests_ = 0;
 };
 
-// Whether `s` lies under `ancestor` in the statement tree.
+// Whether `s` lies under `ancestor`, past the declarations between (a
+// declaration's initialiser is under its declaration's statement). The
+// climb ends at the translation unit, which has no parent. A node with two
+// parents (a designated initialiser's value: the designator and the
+// semantic list) climbs by the first; both lie under the same declaration.
 bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
-  for (const Stmt *at = s; at != nullptr;) {
-    if (at == ancestor) {
+  clang::DynTypedNode at = clang::DynTypedNode::create(*s);
+  for (;;) {
+    if (at.get<Stmt>() == ancestor) {
       return true;
     }
-    auto parents = context.getParents(*at);
-    at = parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+    auto parents = context.getParents(at);
+    if (parents.empty()) {
+      return false;
+    }
+    at = parents[0];
   }
-  return false;
 }
 
 // Whether `cond` holds only where a field `minor` is below a constant:
@@ -187,35 +194,51 @@ bool ImpliesMinorBelow(const Expr *cond, ASTContext &context) {
   return false;
 }
 
-// The statements of a stage that may change a request: a store to a field of
-// a struct fuse_args (IsStoreTarget, or its address taken), and a call
-// handed a `struct fuse_args *`, whose callee may store.
+bool IsArgsRecord(clang::QualType type) {
+  const clang::RecordDecl *record = type.getCanonicalType()->getAsRecordDecl();
+  return record != nullptr && record->getName() == "fuse_args";
+}
+
+// Whether `s` names a struct fuse_args or a field of one (an lvalue: a
+// struct value, such as an assignment's, is a copy no store reaches the
+// object through), or is a pointer to one: where a walk of StageStores
+// starts.
+bool NamesArgs(const Stmt *s) {
+  const auto *e = llvm::dyn_cast<Expr>(s);
+  if (e == nullptr) {
+    return false;
+  }
+  clang::QualType type = e->getType();
+  const auto *member = llvm::dyn_cast<MemberExpr>(e);
+  // In C a member expression names a field.
+  return (type->isPointerType() && IsArgsRecord(type->getPointeeType())) ||
+         (e->isGLValue() &&
+          (IsArgsRecord(type) ||
+           (member != nullptr &&
+            llvm::cast<clang::FieldDecl>(member->getMemberDecl())
+                    ->getParent()
+                    ->getName() == "fuse_args")));
+}
+
+// The statements of a stage that may change a request. From each
+// expression that names a struct fuse_args, a pointer to one or a field of
+// one (NamesArgs), the walk goes up while its parent keeps naming the same
+// bytes (KeepsObject), and ends in a read: a load, an operand of sizeof or
+// alignof (not evaluated), or a parent that names the object itself, whose
+// own walk judges it (a member, a dereference, parentheses). Any other end
+// is a store (the fourth reader's finding 1): an assignment, an increment,
+// an address taken, a conversion, a call's argument, an initialiser or a
+// decay kept anywhere, the whole object assigned. The default is the store.
 class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
  public:
   explicit StageStores(ASTContext &context) : context_(context) {}
 
-  bool VisitMemberExpr(const MemberExpr *member) override {
-    const auto *owner = llvm::dyn_cast<clang::RecordDecl>(
-        member->getMemberDecl()->getDeclContext());
-    if (owner == nullptr || owner->getName() != "fuse_args") {
+  bool VisitExpr(const Expr *e) override {
+    if (!NamesArgs(e)) {
       return true;
     }
-    if (const Stmt *store = StoreOf(member)) {
+    if (const Stmt *store = StoreFrom(e)) {
       stores.push_back(store);
-    }
-    return true;
-  }
-
-  bool VisitCallExpr(const clang::CallExpr *call) override {
-    for (const Expr *arg : call->arguments()) {
-      clang::QualType type = arg->getType();
-      const clang::RecordDecl *record =
-          type->isPointerType() ? type->getPointeeType()->getAsRecordDecl()
-                                : nullptr;
-      if (record != nullptr && record->getName() == "fuse_args") {
-        stores.push_back(call);
-        return true;
-      }
     }
     return true;
   }
@@ -241,30 +264,49 @@ class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
   std::vector<const clang::IfStmt *> ifs;
 
  private:
-  // The store `member` is the target of (an assignment, an increment or a
-  // decrement), or the address-of that takes it, past subscripts, fields
-  // and conversions that keep the object; null for a read.
-  const Stmt *StoreOf(const MemberExpr *member) {
-    const Stmt *at = member;
+  // The parent of `s` when it is one statement; null for none, for two (a
+  // designated initialiser's value: the designator and the semantic list),
+  // and for a declaration or a type (an initialiser, a typeof's operand).
+  const Stmt *StmtParent(const Stmt *s) {
+    auto parents = context_.getParents(*s);
+    return parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+  }
+
+  // The statement that stores, from the end of the walk from `e`; null when
+  // the walk ends in a read. A walk with no statement parent ends with a
+  // store at its last node (Under climbs from there through declarations).
+  const Stmt *StoreFrom(const Expr *e) {
+    const Stmt *at = e;
     for (;;) {
-      auto parents = context_.getParents(*at);
-      const Stmt *parent =
-          parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+      const Stmt *parent = StmtParent(at);
       if (parent == nullptr) {
+        return at;
+      }
+      const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(parent);
+      bool load =
+          cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue;
+      if (load || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(parent) ||
+          NamesArgs(parent)) {
         return nullptr;
-      }
-      const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
-      if (unary != nullptr && unary->getOpcode() == clang::UO_AddrOf) {
-        return unary;
-      }
-      if (llvm::isa<clang::BinaryOperator, clang::UnaryOperator>(parent)) {
-        return IsStoreTarget(member, context_) ? parent : nullptr;
       }
       if (!KeepsObject(parent, at)) {
-        return nullptr;
+        return Reported(parent);
       }
       at = parent;
     }
+  }
+
+  // `s` past the implicit conversions above it, which are reported as what
+  // they convert for (memset's call, not its converted argument).
+  const Stmt *Reported(const Stmt *s) {
+    while (llvm::isa<clang::ImplicitCastExpr>(s)) {
+      const Stmt *above = StmtParent(s);
+      if (above == nullptr) {
+        return s;
+      }
+      s = above;
+    }
+    return s;
   }
 
   ASTContext &context_;
