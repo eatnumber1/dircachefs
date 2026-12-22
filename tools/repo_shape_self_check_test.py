@@ -5423,6 +5423,60 @@ class ApprovedSettingsTest(unittest.TestCase):
                 self.assertIn("x/a.c:1: reads the setting `env * x/a.c`",
                               problems[0])
 
+    def test_a_source_of_any_extension_is_read(self):
+        # The aspect yields every file of srcs, hdrs and textual_hdrs, so
+        # the scan reads them all, not only .cc and .h.
+        for name in ("a.cxx", "a.hh", "a.hxx", "a.ipp", "a.tcc", "a.def",
+                     "a.S", "a.c++"):
+            with self.subTest(name=name):
+                problems = self.problems(
+                    {"x/" + name: 'const char *v = getenv("KNOB");\n'})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("reads the setting `env KNOB`", problems[0])
+
+    def test_proc_environ_outside_dcfs_is_a_read_of_the_environment(self):
+        code = 'auto fd = open("/proc/self/environ", O_RDONLY);\n'
+        problems = self.problems({"x/a.cc": code})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("x/a.cc:1: reads the setting `env * x/a.cc`",
+                      problems[0])
+        self.assertEqual([], self.problems(
+            {"x/a.cc": code}, "env * x/a.cc | russ, 2026-12-10 | why\n"))
+
+    def test_mains_third_parameter_is_a_read_of_the_environment(self):
+        for code in ("int main(int argc, char **argv, char **envp) {}\n",
+                     "int main(int, char *[], char *env[]) { return 0; }\n",
+                     "int main(int argc,\n         char **argv,\n"
+                     "         char **envp) {\n}\n"):
+            with self.subTest(code=code):
+                problems = self.problems({"x/a.cc": code})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("reads the setting `env * x/a.cc`",
+                              problems[0])
+                problems = self.problems(
+                    {"dcfs/a.cc": code},
+                    "env * dcfs/a.cc | russ, 2026-12-10 | why\n")
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("whose name is computed", problems[0])
+
+    def test_a_main_with_fewer_parameters_reads_nothing(self):
+        for code in ("int main(int argc, char **argv) { return 0; }\n",
+                     "int main() { return 0; }\n",
+                     "int main(int argc, char **argv);\n"):
+            with self.subTest(code=code):
+                self.assertEqual([], self.problems({"x/a.cc": code}))
+
+    def test_a_macro_alias_of_getenv_reads_the_names_it_is_called_with(self):
+        for define in ("#define GETENV getenv\n",
+                       "#define GETENV(name) ::getenv(name)\n",
+                       "#define GETENV(name) \\\n    std::getenv(name)\n"):
+            with self.subTest(define=define):
+                problems = self.problems(
+                    {"x/a.cc": define + 'const char *v = GETENV("KNOB");\n'},
+                    "env * x/a.cc | russ, 2026-12-10 | why\n")
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("reads the setting `env KNOB`", problems[0])
+
     def test_a_duplicate_row_is_reported(self):
         row = "flag knob | russ, 2026-12-10 | why\n"
         problems = self.problems(

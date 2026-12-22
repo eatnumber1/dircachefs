@@ -3066,6 +3066,13 @@ ENVIRON_RE = re.compile(
     r"\b_*environ\b|\b(?:__secure_|secure_)?getenv\b(?!\s*\()")
 # The environment read as a file: a string naming a process's environ.
 PROC_ENVIRON_RE = re.compile(r"\"/proc/(?:self|thread-self|\d+)/environ\"")
+# main taking the environment as its third parameter (`char **envp`).
+MAIN_ENVP_RE = re.compile(
+    r"\bmain\s*\(\s*[^,()]+,\s*[^,()]+,\s*[^,()]+\)\s*\{")
+# A macro that stands for getenv or a wrapper of it: `#define GETENV getenv`,
+# `#define GETENV(name) ::getenv(name)` (a continued line included).
+GETENV_ALIAS_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)")
+GETENV_WORD_RE = re.compile(r"\b(?:\w*[gG]etenv|\w*Get\w*Env(?:Var)?)\b")
 STRING_LITERAL_RE = re.compile(r"\s*(\"(?:\\.|[^\"\\\n])*\")")
 # A name the file #defines as a string literal stands for that literal
 # (libfuse: getenv(FUSE_KERN_DEVICE_ENV)).
@@ -3173,7 +3180,18 @@ def setting_sites(path, text):
             sites.append(("flag " + match.group(2), line_of(match.start(2)),
                           False))
     defines = dict(STRING_DEFINE_RE.findall(code))
-    for match in GETENV_RE.finditer(blank):
+    aliases = set()
+    for directive in PREPROCESSOR_RE.finditer(blank):
+        text = directive.group(0)
+        head = GETENV_ALIAS_RE.match(text)
+        if head and GETENV_WORD_RE.search(text[head.end():]):
+            aliases.add(head.group(1))
+    calls = list(GETENV_RE.finditer(blank))
+    if aliases:
+        calls += re.finditer(
+            r"\b(?:%s)\s*\(" % "|".join(map(re.escape, sorted(aliases))),
+            blank)
+    for match in sorted(calls, key=lambda m: m.start()):
         literal = STRING_LITERAL_RE.match(code, match.end())
         macro = NAME_ARGUMENT_RE.match(code, match.end())
         if literal:
@@ -3187,11 +3205,12 @@ def setting_sites(path, text):
     whole = path.startswith("dcfs/")
     for match in ENVIRON_RE.finditer(blank):
         sites.append(("env * " + path, line_of(match.start()), whole))
-    if not path.startswith("dcfs/"):
+    for match in MAIN_ENVP_RE.finditer(blank):
+        sites.append(("env * " + path, line_of(match.start()), whole))
+    for match in PROC_ENVIRON_RE.finditer(code):
+        sites.append(("env * " + path, line_of(match.start()), whole))
+    if not whole:
         return sites
-    if whole:
-        for match in PROC_ENVIRON_RE.finditer(code):
-            sites.append(("env * " + path, line_of(match.start()), True))
     for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
         for name in MOUNT_OPTION_NAME_RE.finditer(code, span[0], span[1]):
             sites.append(("option dcfs." + name.group(1),
@@ -3249,8 +3268,6 @@ def approved_settings(root, sources):
     list_path = "/".join(APPROVED_SETTINGS_LIST)
     problems = []
     for display, path in sources:
-        if not path.endswith((".c", ".cc", ".cpp", ".h", ".hpp", ".inc")):
-            continue
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
         for setting, line, computed in setting_sites(display, text):
