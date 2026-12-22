@@ -312,11 +312,12 @@ constexpr uint64_t kUniqueStep = 2;
 constexpr uint64_t kInitUnique = kUniqueStep;
 
 std::string InitRequest(uint64_t unique = kInitUnique,
-                        uint32_t major = FUSE_KERNEL_VERSION) {
+                        uint32_t major = FUSE_KERNEL_VERSION,
+                        uint32_t minor = FUSE_KERNEL_MINOR_VERSION) {
   struct fuse_in_header hdr = {};
   struct fuse_init_in in = {};
   in.major = major;
-  in.minor = FUSE_KERNEL_MINOR_VERSION;
+  in.minor = minor;
   hdr.opcode = FUSE_INIT;
   hdr.unique = unique;
   hdr.len = static_cast<uint32_t>(sizeof(hdr) + sizeof(in));
@@ -623,6 +624,16 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
 TEST(SessionLoopOnInitTest, RunsOnceAfterTheInitReplyWasWritten) {
   Script script;
   script.requests = {InitRequest()};
+  EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
+}
+
+// A kernel newer than dcfs was built for is served
+// (docs/rules/design/older-build-newer-kernel.md).
+TEST(SessionLoopOnInitTest, AnInitOfANewerMinorIsServed) {
+  Script script;
+  script.requests = {InitRequest(kInitUnique, FUSE_KERNEL_VERSION,
+                                 FUSE_KERNEL_MINOR_VERSION + 1)};
   EXPECT_THAT(RunLoop(script), absl_testing::IsOk());
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init"));
 }

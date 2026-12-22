@@ -10,6 +10,7 @@
 | [Test-first](/docs/rules/design/design-test-first.md) | `//tools:history_gate_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [File descriptors and handles, never paths](/docs/rules/design/fds-never-paths.md) | `repo_shape:fds_never_paths`, `//test/qemu:fds_never_paths_test` |
+| [An older dcfs works on a newer kernel](/docs/rules/design/older-build-newer-kernel.md) | `//dcfs:fuse_wire_test`, `//dcfs:fuse_init_policy_test`, `//dcfs:session_loop_test` |
 | [No AGPL, GPL or LGPL is linked into a shipped binary](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |

@@ -34,6 +34,8 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Assumptions
 
 - [Test minimum kernel](/docs/rules/design/test-minimum-kernel.md)
+- [An older dcfs works on a newer
+  kernel](/docs/rules/design/older-build-newer-kernel.md)
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [Root required](/docs/rules/design/root-required.md)

@@ -33,6 +33,9 @@ indexes to read for which task.
 - Test the minimum supported kernel and the newest; every kernel between two
   tested kernels is assumed to work (russ, 2026-10-18, 2026-12-16).
   [design](/docs/rules/design/test-minimum-kernel.md)
+- A dcfs built for an older kernel keeps working on newer kernels, so long as
+  the kernel keeps its backwards compatibility promise (russ, 2026-12-22).
+  [design](/docs/rules/design/older-build-newer-kernel.md)
 - A design relies on kernel facts only when no documented API gives the feature,
   no redesign avoids it without costing another requirement, and robust kernel
   facts tests are built (russ, 2026-11-30).

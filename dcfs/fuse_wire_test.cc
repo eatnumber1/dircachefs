@@ -1426,8 +1426,9 @@ TEST(FuseWireInitTest, TheReplyCarriesTheGrantsAndTheLimits) {
   // pages (lib/fuse_lowlevel.c:_do_init, libfuse 3.18.2).
   constexpr uint32_t kMaxWrite = 1u << 20;
   constexpr uint16_t kMaxPages = 256;
+  // A minor above dcfs's own: the reply names dcfs's, never the kernel's.
   InitOffer offer = {.major = FUSE_KERNEL_VERSION,
-                     .minor = kMinor,
+                     .minor = kFuseProtocolMinor + 1,
                      .flags = FUSE_ASYNC_READ | FUSE_MAX_PAGES | FUSE_INIT_EXT |
                               FUSE_PASSTHROUGH};
   InitGrants grants(offer);

@@ -65,6 +65,15 @@ TEST(FuseInitPolicyTest, EveryOfferedFlagDcfsWantsIsGrantedAndNoOther) {
   EXPECT_EQ(choice->limits.max_stack_depth, kDepth + 1);
 }
 
+// Every bit, those no kernel names yet among them
+// (docs/rules/design/older-build-newer-kernel.md).
+TEST(FuseInitPolicyTest, AFlagDcfsDoesNotKnowIsNotGranted) {
+  absl::StatusOr<InitChoice> choice =
+      ChooseInit(Offer(~uint64_t{0}), kDepth, kPageSize);
+  ASSERT_THAT(choice, IsOk());
+  EXPECT_EQ(choice->grants.flags(), kGranted);
+}
+
 TEST(FuseInitPolicyTest, WithoutPassthroughNoStackDepthIsNamed) {
   absl::StatusOr<InitChoice> choice =
       ChooseInit(Offer(kGranted & ~FUSE_PASSTHROUGH), kDepth, kPageSize);
