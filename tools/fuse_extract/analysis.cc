@@ -445,6 +445,30 @@ bool OnCycle(const clang::CFGBlock &block) {
   return false;
 }
 
+// One element of the CFG into `facts`, on a cycle or not; the first reason
+// the function is refused, if any, stays.
+void AddElement(const clang::CFGElement &element, bool cycle,
+                const ASTContext &context, Facts &facts) {
+  std::optional<clang::CFGStmt> s = element.getAs<clang::CFGStmt>();
+  std::string why;
+  if (!s) {
+    // Code no statement shows.
+    why = "Clang's CFG has an element that is not a statement";
+  } else if (!facts.elements.insert(s->getStmt()).second) {
+    // A plan's action is keyed by its statement, so a statement that is two
+    // elements would be applied twice; C evaluates it once (a GNU range
+    // designator's expression, repeated in the semantic form).
+    why = absl::StrCat("Clang's CFG holds `", Text(s->getStmt(), context),
+                       "` more than once");
+  }
+  if (facts.refused.empty()) {
+    facts.refused = std::move(why);
+  }
+  if (s && cycle) {
+    facts.cyclic.insert(s->getStmt());
+  }
+}
+
 Facts FactsOfFunction(const FunctionDecl *f) {
   Facts facts = {.nodes = NodesOf(f)};
   facts.refused = facts.nodes.refused;
@@ -464,26 +488,7 @@ Facts FactsOfFunction(const FunctionDecl *f) {
   for (const clang::CFGBlock *block : *facts.cfg) {
     bool cycle = OnCycle(*block);
     for (const clang::CFGElement &element : *block) {
-      std::optional<clang::CFGStmt> s = element.getAs<clang::CFGStmt>();
-      if (!s) {
-        // Code no statement shows: the census's reason, if any, stays.
-        facts.refused = facts.refused.empty()
-                            ? "Clang's CFG has an element that is not a "
-                              "statement"
-                            : facts.refused;
-        continue;
-      }
-      // A plan's action is keyed by its statement, so a statement that is
-      // two elements would be applied twice; C evaluates it once (a GNU
-      // range designator's expression, repeated in the semantic form).
-      if (!facts.elements.insert(s->getStmt()).second && facts.refused.empty()) {
-        facts.refused = absl::StrCat("Clang's CFG holds `",
-                                     Text(s->getStmt(), f->getASTContext()),
-                                     "` more than once");
-      }
-      if (cycle) {
-        facts.cyclic.insert(s->getStmt());
-      }
+      AddElement(element, cycle, f->getASTContext(), facts);
     }
   }
   return facts;
@@ -2094,6 +2099,29 @@ std::string StoreUse(const clang::BinaryOperator *store, const FunctionDecl *f,
       sent, IsSubject(rhs, f) ? "but its value is used" : kNotFollowed);
 }
 
+// Why `s` may write the bytes of a request's args through a union that
+// holds a request: it is a member of one, any member, or an initialiser of
+// one (F7); empty otherwise.
+std::string UnionUse(const Stmt *s, const ASTContext &context) {
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
+  if (member != nullptr) {
+    clang::QualType base = member->getBase()->getType();
+    base = member->isArrow() ? base->getPointeeType() : base;
+    if (base->isUnionType() && HoldsRequest(base)) {
+      return absl::StrCat("`", Text(member, context),
+                          "` is a member of a union that holds a struct "
+                          "fuse_req");
+    }
+  }
+  const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
+  if (list != nullptr && list->getType()->isUnionType() &&
+      HoldsRequest(list->getType())) {
+    return absl::StrCat("`", Text(list, context),
+                        "` sets a union that holds a struct fuse_req");
+  }
+  return "";
+}
+
 // Why `s` may set a request's args other than by a send the analysis
 // follows; empty when it does not.
 std::string RequestUse(const Stmt *s, const FunctionDecl *f,
@@ -2113,26 +2141,13 @@ std::string RequestUse(const Stmt *s, const FunctionDecl *f,
                         "` uses a request's args by a form the analysis "
                         "does not recognise");
   }
-  // A union that holds a request: a store to any member, or an initialiser
-  // of one, may write the bytes of a request's args (F7).
-  if (member != nullptr) {
-    clang::QualType base = member->getBase()->getType();
-    base = member->isArrow() ? base->getPointeeType() : base;
-    if (base->isUnionType() && HoldsRequest(base)) {
-      return absl::StrCat("`", Text(member, context),
-                          "` is a member of a union that holds a struct "
-                          "fuse_req");
-    }
-  }
   const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
   if (list != nullptr && SetsRequestArgs(list, context)) {
     return absl::StrCat("`", Text(list, context),
                         "` sets a request's args in an initialiser");
   }
-  if (list != nullptr && list->getType()->isUnionType() &&
-      HoldsRequest(list->getType())) {
-    return absl::StrCat("`", Text(list, context),
-                        "` sets a union that holds a struct fuse_req");
+  if (std::string why = UnionUse(s, context); !why.empty()) {
+    return why;
   }
   const auto *cast = llvm::dyn_cast<clang::CastExpr>(s);
   return cast == nullptr ? "" : RequestCast(cast, context);

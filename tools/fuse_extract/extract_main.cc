@@ -25,6 +25,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/strip.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "dcfs/testonly/files.h"
@@ -65,10 +66,11 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
   Flags flags;
   for (std::string_view argument : arguments) {
     auto value = [&](std::string_view name, std::string &into) {
-      if (!absl::StartsWith(argument, name)) {
+      std::string_view rest = argument;
+      if (!absl::ConsumePrefix(&rest, name)) {
         return false;
       }
-      into = std::string(argument.substr(name.size()));
+      into = std::string(rest);
       return true;
     };
     if (!value("--kernel=", flags.kernel) && !value("--root=", flags.root) &&
@@ -139,11 +141,10 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
     contexts.push_back(&unit->getASTContext());
     units.push_back(std::move(unit));
   }
-  ASSIGN_OR_RETURN(
-      std::vector<std::string> rows,
-      dcfs::KernelRows(flags.kernel, contexts, flags.root,
-                       {.stages = {kCompatStage},
-                        .synchronous = {flags.synchronous}}));
+  ASSIGN_OR_RETURN(std::vector<std::string> rows,
+                   dcfs::KernelRows(flags.kernel, contexts, flags.root,
+                                    {.stages = {kCompatStage},
+                                     .synchronous = {flags.synchronous}}));
   for (std::vector<std::string> more :
        {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
         dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage)}) {
@@ -155,9 +156,6 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
 
 }  // namespace
 
-// The standard library throws only on allocation failure, which this tool does
-// not handle (no catch: style 1.2).
-// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   llvm::sys::PrintStackTraceOnErrorSignal(argv[0]);
   absl::StatusOr<Flags> flags =

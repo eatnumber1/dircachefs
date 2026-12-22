@@ -1452,7 +1452,8 @@ long callee_cstr(struct fuse_mount *fm, const char *name) {
 // One call that passes the object twice: each parameter's summary assumes
 // no alias of it, and one call can apply only one of them (Checked).
 TEST(AnalysisTest, ACallThatPassesTheObjectTwiceIsAnEscape) {
-  EXPECT_THAT(RowsOf(R"(
+  EXPECT_THAT(
+      RowsOf(R"(
 static void two(struct fuse_args *a, struct fuse_args *b) {
   b->in_numargs = 1;
   b->in_args[0].size = 4;
@@ -1463,9 +1464,8 @@ long twice_passed(struct fuse_mount *fm) {
   two(&args, &args);
   return fuse_simple_request(fm, &args);
 })"),
-              UnorderedElementsAreArray(
-                  Escaped("twice_passed",
-                          "`two(&args, &args)` uses the object twice")));
+      UnorderedElementsAreArray(Escaped(
+          "twice_passed", "`two(&args, &args)` uses the object twice")));
 }
 
 // A send whose store is the value of a statement expression keeps the
