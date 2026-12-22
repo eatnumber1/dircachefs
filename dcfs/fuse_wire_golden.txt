@@ -1,11 +1,10 @@
 # libfuse 3.18.2's encoding of each case of
-# dcfs/testonly/fuse_wire_cases.cc, in hex. Made by
-#   bazel run //dcfs/testonly:fuse_wire_golden_gen \
-#     > dcfs/fuse_wire_golden.txt
-# and kept when libfuse leaves the build, as the record of its
-# encoding (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
+# dcfs/testonly/fuse_wire_cases.cc, in hex. Made from libfuse's own
+# replies by a tool that left the build with libfuse, after a test had
+# proved at commit eba2f2681 that libfuse's encoding is exactly this
+# file's (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
 # Not a list that only shrinks: a case is added or changed with its
-# encoder, and the file is made, never edited.
+# encoder, and the file is edited by hand, as its tool is gone.
 # shrink-only: no
 entry_infinite 9000000000000000efcdab896745230107000000000000001c00000000000000ffffffffffffffffffffffffffffffffffc99a3bffc99a3b887766554433221100000000000100001800000000000000ffffffffffffffff00f153650000000001f15365000000000100000002000000ffc99a3ba081000002000000d0070000a0010000ffffffff0010000000000000
 entry_zero 9000000000000000efcdab896745230107000000000000001c00000000000000000000000000000000000000000000000000000000000000887766554433221100000000000100001800000000000000ffffffffffffffff00f153650000000001f15365000000000100000002000000ffc99a3ba081000002000000d0070000a0010000ffffffff0010000000000000

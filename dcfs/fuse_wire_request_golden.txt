@@ -1,14 +1,13 @@
 # libfuse 3.18.2's decoding of each request of
-# dcfs/testonly/fuse_wire_libfuse.cc's DecodeMessages: a name, the
-# message in hex as the kernel sends it, then the arguments libfuse
-# hands the op, as dcfs/testonly/fuse_wire_cases.h's Describe spells
-# them. Made by
-#   bazel run //dcfs/testonly:fuse_wire_golden_gen -- requests \
-#     > dcfs/fuse_wire_request_golden.txt
-# and kept when libfuse leaves the build, as the record of its
-# decoding (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
+# the forged messages of fuse_wire_libfuse.cc's DecodeMessages (gone
+# with libfuse): a name, the message in hex as the kernel sends it, then
+# the arguments libfuse hands the op, as
+# dcfs/testonly/fuse_wire_cases.h's Describe spells them. Made by a tool
+# that left the build with libfuse, after a test had proved at commit
+# eba2f2681 that libfuse's decoding is exactly this file's
+# (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
 # Not a list that only shrinks: a case is added or changed with its
-# decoder, and the file is made, never edited.
+# decoder, and the file is edited by hand, as its tool is gone.
 # shrink-only: no
 lookup 2a00000001000000efcdab89674523010700000000000000e803000064000000e1100000000000006100 lookup node=7 uid=1000 gid=100 pid=4321 umask=0 name=a
 lookup_long_name 5501000001000000efcdab89674523010700000000000000e803000064000000e1100000000000006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e00 lookup node=7 uid=1000 gid=100 pid=4321 umask=0 name=nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn

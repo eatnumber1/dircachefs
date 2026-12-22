@@ -203,26 +203,4 @@ std::string LifecycleLine(std::span<const LifecycleMessage> sequence,
                       outcome.destroys);
 }
 
-std::string LifecycleGoldenText(std::span<const LifecycleOutcome> outcomes) {
-  std::string text = absl::StrCat(
-      "# What a session did with every sequence of INIT, INIT(major 6),\n"
-      "# DESTROY and OTHER (a GETATTR) of 0 to ",
-      kLifecycleLongest,
-      " messages and then\n"
-      "# its end, as libfuse 3.18.2 did it (fuse_lifecycle.h): per message\n"
-      "# the errors of the replies written, then how many times the\n"
-      "# filesystem's destroy ran, at most once. Recorded from libfuse's\n"
-      "# own session by //dcfs/testonly:fuse_wire_golden_gen -- lifecycle;\n"
-      "# kept when libfuse leaves the build, as the record of its\n"
-      "# behaviour that SessionLoop must match. Not a list that only shrinks:\n"
-      "# the file is made, never edited.\n"
-      "# shrink-only: no\n");
-  std::vector<std::vector<LifecycleMessage>> sequences =
-      EverySequence(kLifecycleLongest);
-  for (size_t i = 0; i < sequences.size() && i < outcomes.size(); ++i) {
-    absl::StrAppend(&text, LifecycleLine(sequences[i], outcomes[i]), "\n");
-  }
-  return text;
-}
-
 }  // namespace dcfs

@@ -567,23 +567,6 @@ std::string WithLibfuseMinor(std::string message) {
   return message;
 }
 
-std::string FormatGoldens(const GoldenSet &goldens) {
-  std::string text =
-      "# libfuse 3.18.2's encoding of each case of\n"
-      "# dcfs/testonly/fuse_wire_cases.cc, in hex. Made by\n"
-      "#   bazel run //dcfs/testonly:fuse_wire_golden_gen \\\n"
-      "#     > dcfs/fuse_wire_golden.txt\n"
-      "# and kept when libfuse leaves the build, as the record of its\n"
-      "# encoding (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).\n"
-      "# Not a list that only shrinks: a case is added or changed with its\n"
-      "# encoder, and the file is made, never edited.\n"
-      "# shrink-only: no\n";
-  for (const auto &[name, bytes] : goldens) {
-    absl::StrAppend(&text, name, " ", absl::BytesToHexString(bytes), "\n");
-  }
-  return text;
-}
-
 absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text) {
   GoldenSet goldens;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
@@ -597,27 +580,6 @@ absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text) {
     goldens.emplace_back(std::string(fields[0]), std::move(bytes));
   }
   return goldens;
-}
-
-std::string FormatRequestGoldens(const std::vector<DecodeCase> &cases) {
-  std::string text =
-      "# libfuse 3.18.2's decoding of each request of\n"
-      "# dcfs/testonly/fuse_wire_libfuse.cc's DecodeMessages: a name, the\n"
-      "# message in hex as the kernel sends it, then the arguments libfuse\n"
-      "# hands the op, as dcfs/testonly/fuse_wire_cases.h's Describe spells\n"
-      "# them. Made by\n"
-      "#   bazel run //dcfs/testonly:fuse_wire_golden_gen -- requests \\\n"
-      "#     > dcfs/fuse_wire_request_golden.txt\n"
-      "# and kept when libfuse leaves the build, as the record of its\n"
-      "# decoding (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).\n"
-      "# Not a list that only shrinks: a case is added or changed with its\n"
-      "# decoder, and the file is made, never edited.\n"
-      "# shrink-only: no\n";
-  for (const DecodeCase &c : cases) {
-    absl::StrAppend(&text, c.name, " ", absl::BytesToHexString(c.message), " ",
-                    c.libfuse, "\n");
-  }
-  return text;
 }
 
 absl::StatusOr<std::vector<DecodeCase>> ParseRequestGoldens(

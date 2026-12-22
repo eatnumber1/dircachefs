@@ -162,9 +162,6 @@ std::string Describe(const DecodedRequest &request);
 // `message`, an INIT reply, with libfuse's protocol minor (kLibfuseMinor).
 std::string WithLibfuseMinor(std::string message);
 
-// dcfs/fuse_wire_golden.txt's text of `goldens`: a header comment, then one
-// line per case, its name and its bytes in hex.
-std::string FormatGoldens(const GoldenSet &goldens);
 // The cases of a golden file's text.
 absl::StatusOr<GoldenSet> ParseGoldens(std::string_view text);
 
@@ -188,10 +185,6 @@ struct DecodeCase {
   std::string libfuse;
 };
 
-// dcfs/fuse_wire_request_golden.txt's text of `cases`: a header comment,
-// then one line per case, its name, its message in hex and libfuse's
-// decoding of it.
-std::string FormatRequestGoldens(const std::vector<DecodeCase> &cases);
 // The cases of a request golden file's text.
 absl::StatusOr<std::vector<DecodeCase>> ParseRequestGoldens(
     std::string_view text);

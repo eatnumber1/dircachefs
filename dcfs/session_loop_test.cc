@@ -740,7 +740,7 @@ TEST(SessionLoopOnInitTest, RunsAtMostOnce) {
 // order (3.18.2 lib/fuse_lowlevel.c:_do_destroy): the kernel waits for the
 // reply, so nothing the session ends on is left running once it has it.
 // Which sequences of INIT and DESTROY run Destroy is the exhaustive check's
-// (//dcfs/testonly:fuse_wire_differential_test).
+// (//dcfs:fuse_wire_golden_test against dcfs/fuse_lifecycle_golden.txt).
 TEST(SessionLoopDestroyTest, ADestroyRunsDestroyBeforeItsReply) {
   Script script;
   script.requests = {InitRequest(),

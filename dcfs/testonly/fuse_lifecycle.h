@@ -70,10 +70,6 @@ absl::StatusOr<LifecycleOutcome> SessionLoopLifecycle(
 std::string LifecycleLine(std::span<const LifecycleMessage> sequence,
                           const LifecycleOutcome &outcome);
 
-// The golden file's text for outcomes of EverySequence(kLifecycleLongest),
-// in its order.
-std::string LifecycleGoldenText(std::span<const LifecycleOutcome> outcomes);
-
 }  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FUSE_LIFECYCLE_H_

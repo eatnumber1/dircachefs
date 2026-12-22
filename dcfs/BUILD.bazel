@@ -1320,7 +1320,6 @@ qemu_cc_test(
       "@absl//absl/status",
       "@absl//absl/time",
       "@googletest//:gtest_main",
-      "@libfuse//:libfuse",
     ],
 )
 
@@ -3237,7 +3236,7 @@ cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
-    # fuse_wire_differential_test holds its INIT and DESTROY to libfuse's.
+    # fuse_lifecycle holds its INIT and DESTROY to the lifecycle goldens.
     visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       ":backing",

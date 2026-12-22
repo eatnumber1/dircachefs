@@ -5,7 +5,6 @@
 # there. FORMAT: one label a line
 # shrink-only: lines
 
-//dcfs/testonly:fuse_wire_differential_test
 //dcfs:asan_runtime_test
 //dcfs:dir_cache_fs_crash_sites_attrs_fault_test
 //dcfs:dir_cache_fs_crash_sites_fault_test

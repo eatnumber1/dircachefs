@@ -542,7 +542,6 @@ GUEST_LIMITS = {
 
 # shrink-only list: see test/qemu/guest_limits_unmeasured.txt
 UNMEASURED = [
-    "//dcfs/testonly:fuse_wire_differential_test",
     "//dcfs:asan_runtime_test",
     "//dcfs:dir_cache_fs_crash_sites_attrs_fault_test",
     "//dcfs:dir_cache_fs_crash_sites_fault_test",

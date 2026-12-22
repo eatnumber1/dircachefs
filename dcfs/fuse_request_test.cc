@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/fuse_request.h"
 
-// libfuse's dirent functions are the oracle of AppendDirEntries'.
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
@@ -27,7 +24,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/status.h"
-#include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -49,38 +45,16 @@ EntryReply MakeEntryParam(uint64_t ino, mode_t mode) {
   return entry;
 }
 
-// `entry` as libfuse's own struct, for the oracle's size measure.
-fuse_entry_param ToLibfuse(const EntryReply &entry) {
-  fuse_entry_param param = {};
-  param.ino = entry.nodeid;
-  param.generation = entry.generation;
-  param.attr = entry.attr;
-  param.attr_timeout = absl::ToDoubleSeconds(entry.attr_timeout);
-  param.entry_timeout = absl::ToDoubleSeconds(entry.entry_timeout);
-  return param;
-}
-
 TEST(AppendDirEntriesTest, FitsEverythingWhenBufferIsLargeEnough) {
   std::vector<FuseDirEntry> entries = {
       {.name = ".", .stbuf = MakeStat(1, S_IFDIR), .off = 1},
       {.name = "..", .stbuf = MakeStat(1, S_IFDIR), .off = 2},
       {.name = "foo", .stbuf = MakeStat(2, S_IFREG), .off = 3},
   };
-  // A size query (null req/buf, as libfuse's fuse_add_direntry allows) for
-  // the total space all three entries need.
-  size_t total = 0;
-  for (const FuseDirEntry &e : entries) {
-    total += fuse_add_direntry(
-        /*req=*/nullptr, /*buf=*/nullptr, /*bufsize=*/0, e.name.c_str(),
-        &e.stbuf, e.off);
-  }
-
   // libfuse 3.18.2's sizes, recorded: a 24-byte fuse_dirent header and the
   // name, each padded to 8 bytes (FUSE_DIRENT_ALIGN): 32 for ".", ".." and
   // "foo": 96 together.
   constexpr size_t kThreeEntries = 96;
-  EXPECT_EQ(total, kThreeEntries);
-
   std::vector<char> buf(kThreeEntries);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, kThreeEntries);
@@ -91,12 +65,8 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
       {.name = ".", .stbuf = MakeStat(1, S_IFDIR), .off = 1},
       {.name = "..", .stbuf = MakeStat(1, S_IFDIR), .off = 2},
   };
-  size_t first_size =
-      fuse_add_direntry(nullptr, nullptr, 0, entries[0].name.c_str(),
-                        &entries[0].stbuf, entries[0].off);
-
-  constexpr size_t kOneEntry = 32;  // libfuse 3.18.2's, recorded (above).
-  EXPECT_EQ(first_size, kOneEntry);
+  // One entry's size (libfuse 3.18.2's, recorded: 32 for ".").
+  constexpr size_t kOneEntry = 32;
 
   // Room for exactly the first entry, and nothing more.
   std::vector<char> buf(kOneEntry);
@@ -116,19 +86,10 @@ TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
       {.name = ".", .entry = MakeEntryParam(1, S_IFDIR), .off = 1},
       {.name = "foo", .entry = MakeEntryParam(2, S_IFREG), .off = 2},
   };
-  size_t total = 0;
-  for (const FuseDirEntryPlus &e : entries) {
-    fuse_entry_param param = ToLibfuse(e.entry);
-    total += fuse_add_direntry_plus(nullptr, nullptr, 0, e.name.c_str(), &param,
-                                    e.off);
-  }
-
   // libfuse 3.18.2's sizes, recorded: a 128-byte fuse_entry_out and a
   // 24-byte fuse_dirent header and the name, the dirent padded to 8 bytes:
   // 160 for "." and for "foo": 320 together.
   constexpr size_t kTwoEntries = 320;
-  EXPECT_EQ(total, kTwoEntries);
-
   std::vector<char> buf(kTwoEntries);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
   EXPECT_EQ(used, kTwoEntries);
@@ -139,12 +100,8 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
       {.name = ".", .entry = MakeEntryParam(1, S_IFDIR), .off = 1},
       {.name = "foo", .entry = MakeEntryParam(2, S_IFREG), .off = 2},
   };
-  fuse_entry_param first = ToLibfuse(entries[0].entry);
-  size_t first_size = fuse_add_direntry_plus(
-      nullptr, nullptr, 0, entries[0].name.c_str(), &first, entries[0].off);
-
-  constexpr size_t kOneEntry = 160;  // libfuse 3.18.2's, recorded (above).
-  EXPECT_EQ(first_size, kOneEntry);
+  // One entry's size (libfuse 3.18.2's, recorded: 160 for ".").
+  constexpr size_t kOneEntry = 160;
 
   std::vector<char> buf(kOneEntry);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);

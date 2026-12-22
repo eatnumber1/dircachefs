@@ -3,10 +3,10 @@
 # its end, as libfuse 3.18.2 did it (fuse_lifecycle.h): per message
 # the errors of the replies written, then how many times the
 # filesystem's destroy ran, at most once. Recorded from libfuse's
-# own session by //dcfs/testonly:fuse_wire_golden_gen -- lifecycle;
-# kept when libfuse leaves the build, as the record of its
-# behaviour that SessionLoop must match. Not a list that only shrinks:
-# the file is made, never edited.
+# own session by a tool that left the build with libfuse, after a test
+# had proved at commit eba2f2681 that libfuse's outcomes are exactly
+# this file's: the record of its behaviour that SessionLoop must match.
+# Not a list that only shrinks: it records behaviour that is fixed.
 # shrink-only: no
 (no message) => no message => destroys 0
 INIT => 0 => destroys 1
