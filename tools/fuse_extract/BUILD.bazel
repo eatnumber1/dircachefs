@@ -96,12 +96,34 @@ cc_test(
 # The checked-in table's lines, their merge and the diff a test prints.
 cc_library(
     name = "table_lib",
-    srcs = ["table.cc"],
-    hdrs = ["table.h"],
+    srcs = [
+        "op_compare.cc",
+        "table.cc",
+    ],
+    hdrs = [
+        "op_compare.h",
+        "table.h",
+    ],
     visibility = ["//visibility:private"],
     deps = [
         "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "op_compare_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["op_compare_test.cc"],
+    deps = [
+        ":table_lib",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -112,6 +134,9 @@ cc_test(
     srcs = ["table_test.cc"],
     deps = [
         ":table_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

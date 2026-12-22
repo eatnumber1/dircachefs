@@ -5,10 +5,14 @@
 #ifndef TOOLS_FUSE_EXTRACT_TABLE_H_
 #define TOOLS_FUSE_EXTRACT_TABLE_H_
 
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "absl/status/statusor.h"
 
 namespace dcfs {
 
@@ -24,15 +28,33 @@ enum class RowKind { kTable, kRefusal };
 // every hand-built request in the table).
 RowKind KindOf(std::string_view line);
 
+// The text of a hand-built request's row (survey.h, HandBuiltRows).
+inline constexpr std::string_view kHandBuiltRow =
+    " not modelled: hand-built request";
+
+// The `op=N[TEXT]` field of a row.
+struct OpField {
+  int64_t value = 0;
+  std::string text;  // `N[TEXT]`
+
+  friend bool operator==(const OpField &, const OpField &) = default;
+};
+
+// The field a row's ` | op=` starts: the first one outside backticks (a
+// refusal quotes C source before its real field), up to the next ` | `.
+// nullopt when the row has none; an error naming the row when the field is
+// there and N is not a number.
+absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view row);
+
 // The row of the table that says which opcodes of `kernel` the derived rows
 // do not give whole, from all of that kernel's rows:
 //   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 // the opcodes (in numeric order, or `-`) of every refusal and every
-// hand-built request (`not modelled: hand-built request`, survey.h) whose
-// `op=` names one, and the number of such rows that name none, each of
-// which may be a send of any opcode.
-std::string IncompleteRow(std::string_view kernel,
-                          std::span<const std::string> rows);
+// hand-built request (kHandBuiltRow) whose `op=` names one, and the number
+// of such rows that name none, each of which may be a send of any opcode.
+// Fails as OpFieldOf does.
+absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
+                                          std::span<const std::string> rows);
 
 // The file of `kind`: the comment lines of `old_file` (its header, edited by
 // hand), then the rows of that kind from `row_texts`, sorted bytewise.

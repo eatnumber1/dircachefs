@@ -154,7 +154,9 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
                    dcfs::DeclaredOpcodes(flags.kernel, contexts));
   ASSIGN_OR_RETURN(std::vector<std::string> opcode_rows,
                    dcfs::OpRows(flags.kernel, declared, rows));
-  rows.push_back(dcfs::IncompleteRow(flags.kernel, rows));
+  ASSIGN_OR_RETURN(std::string incomplete,
+                   dcfs::IncompleteRow(flags.kernel, rows));
+  rows.push_back(std::move(incomplete));
   rows.insert(rows.end(), opcode_rows.begin(), opcode_rows.end());
   std::ranges::sort(rows);
   return rows;

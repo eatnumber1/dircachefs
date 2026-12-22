@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/table.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -11,6 +15,9 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
 TEST(TableTest, TheSameTablesHaveNoDiff) {
@@ -83,11 +90,44 @@ TEST(TableTest, TheIncompleteOpcodesAreThoseOfEverySendNotDerived) {
                    "opcode not derived: `x`"),
       "7.3.9 a.c:m consumer not modelled",
       "7.3.9 a.c:n compat not derived: minor is used"};
-  EXPECT_EQ(IncompleteRow("7.3.9", rows),
-            "7.3.9 incomplete opcodes: 2[FUSE_FORGET] 22[FUSE_GETXATTR] | "
-            "rows naming no opcode: 3");
-  EXPECT_EQ(IncompleteRow("6.12.122", {}),
-            "6.12.122 incomplete opcodes: - | rows naming no opcode: 0");
+  EXPECT_THAT(IncompleteRow("7.3.9", rows),
+              IsOkAndHolds("7.3.9 incomplete opcodes: 2[FUSE_FORGET] "
+                           "22[FUSE_GETXATTR] | rows naming no opcode: 3"));
+  EXPECT_THAT(IncompleteRow("6.12.122", {}),
+              IsOkAndHolds("6.12.122 incomplete opcodes: - | rows naming no "
+                           "opcode: 0"));
+}
+
+TEST(TableTest, AnOpFieldIsTheFirstOneOutsideQuotedSource) {
+  EXPECT_THAT(OpFieldOf("7.3.9 a.c:f consumer not modelled"),
+              IsOkAndHolds(std::nullopt));
+  absl::StatusOr<std::optional<OpField>> plain =
+      OpFieldOf("7.3.9 a.c:g#1 not derived: why | op=22[FUSE_GETXATTR]");
+  ASSERT_THAT(plain, IsOk());
+  ASSERT_TRUE(plain->has_value());
+  EXPECT_EQ((*plain)->value, 22);
+  EXPECT_EQ((*plain)->text, "22[FUSE_GETXATTR]");
+  // A field in the middle of a row ends at the next one.
+  absl::StatusOr<std::optional<OpField>> middle = OpFieldOf(
+      "7.3.9 a.c:g#1 not derived: site not wholly derived | via=x | "
+      "op=22[FUSE_GETXATTR] | in=- | out=8");
+  ASSERT_THAT(middle, IsOk());
+  EXPECT_EQ((*middle)->text, "22[FUSE_GETXATTR]");
+  // A refusal quotes C source before its real field.
+  absl::StatusOr<std::optional<OpField>> quoted = OpFieldOf(
+      "7.3.9 a.c:g#1 not derived: `x = a | op=3` is used | op=7[FUSE_X]");
+  ASSERT_THAT(quoted, IsOk());
+  EXPECT_EQ((*quoted)->value, 7);
+  EXPECT_THAT(OpFieldOf("7.3.9 a.c:g#1 not derived: `a | op=3` only"),
+              IsOkAndHolds(std::nullopt));
+}
+
+TEST(TableTest, AnOpFieldThatIsNotANumberFailsNamingTheRow) {
+  std::string row = "7.3.9 a.c:g#1 not derived: why | op=FUSE_X";
+  EXPECT_THAT(OpFieldOf(row),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
+  EXPECT_THAT(IncompleteRow("7.3.9", std::vector<std::string>{row}),
+              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
 }
 
 TEST(TableTest, TheMismatchSaysHowToRegenerate) {

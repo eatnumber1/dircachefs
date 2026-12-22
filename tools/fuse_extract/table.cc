@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,8 +34,12 @@ constexpr std::string_view kHandBuilt = " not modelled: hand-built request";
 
 }  // namespace
 
-std::string IncompleteRow(std::string_view kernel,
-                          std::span<const std::string> rows) {
+absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view) {
+  return std::nullopt;
+}
+
+absl::StatusOr<std::string> IncompleteRow(std::string_view kernel,
+                                          std::span<const std::string> rows) {
   constexpr std::string_view kOp = " | op=";
   absl::btree_map<int64_t, std::string> opcodes;
   int unnamed = 0;
