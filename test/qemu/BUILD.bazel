@@ -1356,6 +1356,45 @@ cc_test(
     ],
 )
 
+# The shapes of the requests the kernel sends over /dev/fuse (guest/observed.h):
+# a key for each raw message that holds the kernel's behaviour and none of the
+# test's data. Pure, so its tests, and the check of the form of
+# guest/observed_shapes.txt, run on the host in every build.
+cc_library(
+    name = "observed",
+    testonly = 1,
+    srcs = ["guest/observed.cc"],
+    hdrs = ["guest/observed.h"],
+    deps = [
+        "//dcfs:linux_uapi_fuse",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "observed_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/observed_test.cc"],
+    data = ["guest/observed_shapes.txt"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":observed",
+        ":test_environment_value",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The spin-up ratchet (guest/spinup_ratchet_test.cc, row F3039): a fixed
 # scenario over a dcfs mount whose backing filesystem is the disk vdc, cut
 # into windows; the device's requests in each window where the disk could
