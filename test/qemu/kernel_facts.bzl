@@ -20,7 +20,12 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 # unless it names its own.
 SERIES = ["6_18", "6_12", "latest"]
 
-def kernel_facts_test(name, size, kernels = SERIES, **kwargs):
+def kernel_facts_test(
+        name,
+        size,
+        kernels = SERIES,
+        expected_skips_by_kernel = {},
+        **kwargs):
     """Declares `name` and its variants on the other kernels of `kernels`.
 
     Args:
@@ -28,12 +33,19 @@ def kernel_facts_test(name, size, kernels = SERIES, **kwargs):
       size: of every test, as qemu_cc_test's.
       kernels: the names of the kernels (//test/env:kernel.bzl's list) it runs
         on; the default kernel's is `name` itself.
+      expected_skips_by_kernel: the expected_skips of the variant on a kernel
+        (as qemu_cc_test's), for a case that skips on one kernel only.
       **kwargs: the arguments of qemu_cc_test.
     """
     for kernel in kernels:
+        args = dict(kwargs)
+        args["expected_skips"] = dict(
+            kwargs.get("expected_skips", {}),
+            **expected_skips_by_kernel.get(kernel, {})
+        )
         qemu_cc_test(
             name = name if kernel == DEFAULT_KERNEL else name + "_" + kernel,
             kernel = kernel_label(kernel),
             size = size,
-            **kwargs
+            **args
         )

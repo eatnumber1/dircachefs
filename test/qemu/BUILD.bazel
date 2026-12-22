@@ -8928,6 +8928,20 @@ kernel_facts_test(
     srcs = ["guest/kernel_facts_sync_calls_test.cc"],
     dcfs = True,
     dmsetup = True,
+    expected_skips_by_kernel = {
+        "6_12": {
+            "SyncCallsFactsTest." + case: (
+                "6.12: the unmap leaves the WRITEs queued, and nothing " +
+                "orders them before what follows it"
+            )
+            for case in [
+                "DeclinedAnUnmapAloneReachesButKeepsNothing",
+                "DeclinedTheIoctlKeepsBothOnceUnmapped",
+                "DeclinedAReadOnlyRemountKeepsBoth",
+                "DeclinedAnUnmountKeepsBoth",
+            ]
+        },
+    },
     disks = [
         ("sdb", "ext4", "64M"),
         ("sdc", "ext4", "64M"),

@@ -21,9 +21,18 @@
 //   fs/fs-writeback.c:sync_inodes_sb returns at SB_I_NO_DATA_INTEGRITY
 //   (76f9377cd2ab, v7.0, and its backport). So sync(2) can sync the backing
 //   before the stores are in it. DCFS_IOC_SYNC starts no writeback of the
-//   FUSE inode's pages at all; after an unmap, which since 6.16 waits for the
-//   WRITEs (fs/fuse/file.c:fuse_vma_close), it covers them, as an unmount and
-//   a read-only remount do.
+//   FUSE inode's pages at all.
+// - The unmap calls close the files before the stores, so that the unmap
+//   alone can wait: the close's FLUSH waits for every queued WRITE
+//   (fs/fuse/file.c:fuse_flush). Call::kUnmap (no call after it) shows, on
+//   6.18.68 and 7.3.9, that the unmap brings the stores into the backing
+//   file (fuse_vma_close, write_inode_now) and that the cut still loses
+//   them and the write(2): it is no sync point. DCFS_IOC_SYNC, a read-only
+//   remount and an unmount after it keep the stores. With passthrough the
+//   unmap changes nothing. On 6.12 the unmap's WRITEs are queued, not
+//   served (fuse_writepage_locked), and nothing orders them before the call
+//   that follows, so the declined unmap cases are skipped there and show
+//   nothing about 6.12.
 //
 // The daemon is stopped (SIGSTOP) over the calls that need nothing from it,
 // so a WRITE they start is not served before they return, and a call that
@@ -109,8 +118,11 @@ enum class Call {
   kFsync,
   kMsync,
   kIoctlSync,
-  // After the mapping is gone and the files are closed, without which the
-  // two after it are refused with EBUSY.
+  // After the mapping is gone and the files are closed (the files are closed
+  // before the stores, so that the unmap alone waits for the WRITEs, not the
+  // close's FLUSH). kUnmap is the control: no call after it. The two after
+  // the ioctl are refused with EBUSY without the unmap.
+  kUnmap,
   kUnmapAndIoctlSync,
   kUnmapAndRemountReadOnly,
   kUnmapAndUnmount,
@@ -181,12 +193,27 @@ absl::Status RemountReadOnly(const std::string &source) {
       absl::StrCat(DescribeWaitStatus(run.wait_status), ": ", run.output));
 }
 
-// Whether an unmap ends with its WRITEs queued, not served, so that the call
-// after it may come before them or not: on 6.12 (fuse_writepage_locked,
-// fs/fuse/file.c, v6.12; README.md, "Limitations").
+// Whether the unmap's writeback ends with its WRITEs queued, not served, so
+// that what follows it may come before them or not: on 6.12
+// (fuse_writepage_locked, fs/fuse/file.c, v6.12; README.md, "Limitations").
+// No event orders them, so the cases that unmap with the daemon serving have
+// no verdict there.
 absl::StatusOr<bool> UnmapLeavesWritesQueued() {
   ASSIGN_OR_RETURN(struct utsname uts, syscalls::uname());
   return absl::StartsWith(std::string_view(uts.release), "6.12.");
+}
+
+// Whether `call` takes the mapping down first.
+bool Unmaps(Call call) {
+  switch (call) {
+    case Call::kUnmap:
+    case Call::kUnmapAndIoctlSync:
+    case Call::kUnmapAndRemountReadOnly:
+    case Call::kUnmapAndUnmount:
+      return true;
+    default:
+      return false;
+  }
 }
 
 class SyncCallsFactsTest : public ::testing::Test {
@@ -199,10 +226,31 @@ class SyncCallsFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(disk_, FaultDisk::Wrap("fsynccalls", kDisk));
     Mkdir(kSrc).IgnoreError();  // the guest may have it
     ASSERT_THAT(MountBacking(*disk_), IsOk());
+    backing_mounted_ = true;
   }
 
+  // Takes down whatever the case got to, in the order it needs, with no
+  // ASSERT: a case that failed halfway must not fail the cases after it (one
+  // guest runs them all, on one disk).
   void TearDown() override {
-    EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
+    // A stopped daemon cannot serve what taking the mapping down waits for.
+    if (daemon_stopped_) mount_->Continue().IgnoreError();
+    daemon_stopped_ = false;
+    if (!map_.empty()) {
+      syscalls::munmap(map_.data(), map_.size()).IgnoreError();
+      map_ = {};
+    }
+    mapped_ = FileDescriptor();
+    written_ = FileDescriptor();
+    root_ = FileDescriptor();
+    if (mount_ != nullptr) {
+      EXPECT_THAT(mount_->Unmount(), IsOk());
+      mount_.reset();
+    }
+    EXPECT_THAT(UnmountOverlays(), IsOk());
+    if (disk_ != nullptr) disk_->Heal().IgnoreError();
+    if (backing_mounted_) EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
+    backing_mounted_ = false;
     disk_.reset();
   }
 
@@ -213,12 +261,17 @@ class SyncCallsFactsTest : public ::testing::Test {
     ASSERT_NO_FATAL_FAILURE(Serve(through));
     char byte = kNew;
     ASSERT_THAT(BackingPwrite(written_, &byte, 1, 0), IsOkAndHolds(1));
-    if (daemon == Daemon::kStopped) {
-      // The mapping stays without its descriptor. A descriptor left open
-      // would be closed by the child that switches the disk, as it execs, and
-      // that close's FLUSH waits for the daemon.
+    // The mapping stays without its descriptor. A descriptor left open would
+    // be closed by the child that switches the disk, as it execs, and that
+    // close's FLUSH waits for the daemon; and the close's FLUSH waits for
+    // every WRITE the stores will queue, so that an unmap that follows it
+    // would show the FLUSH's wait, not its own.
+    if (daemon == Daemon::kStopped || Unmaps(call)) {
       ASSERT_THAT(CloseFiles(), IsOk());
+    }
+    if (daemon == Daemon::kStopped) {
       ASSERT_THAT(mount_->Stop(), IsOk());
+      daemon_stopped_ = true;
     }
     for (size_t at = 0; at < kLength; at += kStride) map_[at] = kNew;
 
@@ -227,7 +280,10 @@ class SyncCallsFactsTest : public ::testing::Test {
     absl::StatusOr<size_t> reached =
         NewBlocks(absl::StrCat(source_, "/mapped"));
     ASSERT_THAT(disk_->DropWrites(), IsOk());
-    if (daemon == Daemon::kStopped) ASSERT_THAT(mount_->Continue(), IsOk());
+    if (daemon == Daemon::kStopped) {
+      ASSERT_THAT(mount_->Continue(), IsOk());
+      daemon_stopped_ = false;
+    }
     ASSERT_NO_FATAL_FAILURE(MountBackingAgain());
     EXPECT_THAT(reached, IsOkAndHolds(expected.stores_reached ? kStores : 0))
         << "the stores in the backing file as the call returned";
@@ -255,14 +311,20 @@ class SyncCallsFactsTest : public ::testing::Test {
       std::string dir = source_;
       std::string base = absl::StrCat(dir, "/base");
       ASSERT_THAT(Mkdir(base), IsOk());
-      ASSERT_OK_AND_ASSIGN(lower_, Overlay(dir, "one", base));
-      ASSERT_OK_AND_ASSIGN(source_, Overlay(dir, "two", lower_));
+      ASSERT_OK_AND_ASSIGN(std::string lower, Overlay(dir, "one", base));
+      overlays_.push_back(lower);
+      ASSERT_OK_AND_ASSIGN(source_, Overlay(dir, "two", lower));
+      overlays_.push_back(source_);
       on_disk_ = absl::StrCat(dir, "/two_upper");
     }
     std::string old(kLength, kOld);
     ASSERT_THAT(WriteFile(absl::StrCat(source_, "/mapped"), old), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(source_, "/written"), old), IsOk());
-    syscalls::sync();
+    // Makes the files durable on the ext4 alone: sync(2) can leave a flusher
+    // request pending that writes the stores back later.
+    ASSERT_OK_AND_ASSIGN(FileDescriptor backing,
+                         syscalls::open(kSrc, O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(BackingSyncfs(backing), IsOk());
     ASSERT_THAT(NewBlocks(absl::StrCat(on_disk_, "/mapped")), IsOkAndHolds(0));
 
     std::string served = source_;
@@ -329,6 +391,8 @@ class SyncCallsFactsTest : public ::testing::Test {
     switch (call) {
       case Call::kNone:
         return absl::OkStatus();
+      case Call::kUnmap:
+        return LetGo();
       case Call::kSyncfs:
         return BackingSyncfs(root_);
       case Call::kSync:
@@ -361,24 +425,35 @@ class SyncCallsFactsTest : public ::testing::Test {
   void MountBackingAgain() {
     ASSERT_THAT(LetGo(), IsOk());
     ASSERT_THAT(UnmountDcfs(), IsOk());
-    if (!lower_.empty()) {
-      ASSERT_THAT(BackingUmount2(source_, 0), IsOk());
-      ASSERT_THAT(BackingUmount2(lower_, 0), IsOk());
-    }
+    ASSERT_THAT(UnmountOverlays(), IsOk());
     // Plain: nothing holds it, so the mount below reads the disk, not this
     // one's memory.
+    backing_mounted_ = false;
     ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
     ASSERT_THAT(disk_->Heal(), IsOk());
     ASSERT_THAT(MountBacking(*disk_), IsOk());
+    backing_mounted_ = true;
+  }
+
+  // Unmounts the overlays, the last first; each is forgotten as it goes.
+  absl::Status UnmountOverlays() {
+    while (!overlays_.empty()) {
+      std::string last = overlays_.back();
+      overlays_.pop_back();
+      RETURN_IF_ERROR(BackingUmount2(last, 0));
+    }
+    return absl::OkStatus();
   }
 
   absl_nullable std::unique_ptr<QuietWriteback> quiet_;
   absl_nullable std::unique_ptr<FaultDisk> disk_;
-  // What is served, the lower overlayfs under it if any, and the directory
-  // of the ext4 that holds the files.
+  // What is served, and the directory of the ext4 that holds the files.
   std::string source_;
-  std::string lower_;
   std::string on_disk_;
+  // The overlayfs mounts, in the order they were made.
+  std::vector<std::string> overlays_;
+  bool backing_mounted_ = false;
+  bool daemon_stopped_ = false;
   absl_nullable std::unique_ptr<DcfsMount> mount_;
   FileDescriptor mapped_;
   FileDescriptor written_;
@@ -454,22 +529,38 @@ TEST_F(SyncCallsFactsTest, DeclinedTheIoctlMissesTheStoresStillMapped) {
         {.stores_reached = false, .stores_kept = false});
 }
 
-// After an unmap the calls keep the stores too, where the unmap waits for
-// them: on 6.12 there is no verdict to give.
+// With the files closed before the stores, the unmap alone is what waits for
+// the WRITEs, where it does: on 6.12 it does not, and the daemon serving them
+// while the call after the unmap runs, no event orders the two, so there is
+// no verdict to give there.
+constexpr std::string_view kUnmapDoesNotWait =
+    "6.12: the unmap leaves the WRITEs queued (fuse_writepage_locked), and "
+    "nothing orders them before what follows it";
+
+TEST_F(SyncCallsFactsTest, WithPassthroughAnUnmapAloneKeepsNothing) {
+  Check(Through::kPassthrough, Call::kUnmap, Daemon::kServes,
+        {.stores_kept = false, .write_kept = false});
+}
+TEST_F(SyncCallsFactsTest, DeclinedAnUnmapAloneReachesButKeepsNothing) {
+  ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
+  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
+  Check(Through::kDeclined, Call::kUnmap, Daemon::kServes,
+        {.stores_kept = false, .write_kept = false});
+}
 TEST_F(SyncCallsFactsTest, DeclinedTheIoctlKeepsBothOnceUnmapped) {
   ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) return;
+  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
   Check(Through::kDeclined, Call::kUnmapAndIoctlSync, Daemon::kServes, {});
 }
 TEST_F(SyncCallsFactsTest, DeclinedAReadOnlyRemountKeepsBoth) {
   ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) return;
+  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
   Check(Through::kDeclined, Call::kUnmapAndRemountReadOnly, Daemon::kServes,
         {});
 }
 TEST_F(SyncCallsFactsTest, DeclinedAnUnmountKeepsBoth) {
   ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) return;
+  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
   Check(Through::kDeclined, Call::kUnmapAndUnmount, Daemon::kServes, {});
 }
 
