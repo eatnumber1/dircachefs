@@ -1023,10 +1023,9 @@ other cost, until the last one is gone, which the next request after it
 notices; then those files are cached again. After a reboot no old
 connection is left, and nothing is looked up. A program whose only hold
 is a writable shared mapping whose descriptor it closed is not seen this
-way ([Limitations](#limitations)). On a system
-where `/etc/mtab` is a regular file rather than a link to
-`/proc/self/mounts`, the line libfuse added there when dcfs mounted stays
-after dcfs exits.
+way ([Limitations](#limitations)). dcfs writes no line to `/etc/mtab`:
+the kernel's mount table (`/proc/self/mounts`, which `/etc/mtab` links to
+on current systems) is the record of the mount.
 
 If dcfs stops without a clean shutdown (a crash, `SIGKILL`, a kernel crash
 or a power loss), the next start notices, logs a warning with the number

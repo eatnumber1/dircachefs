@@ -51,15 +51,10 @@ the mount covers the path, the path leads back into dcfs.
    derived from a descriptor, not from a stored path.
 6. Handles are stored serialized with their device id and are the only
    durable reference to a backing object.
-7. The one exemption, permanent (russ, 2026-12-11: "Let's not use
-   IGNORE_MTAB, and instead permit that as the one path exemption"):
-   libfuse's mtab handling. After mount(2), libfuse's
-   `mtab_needs_update` (lib/mount_util.c) lstats `/etc/mtab`;
-   where `/etc/mtab` and `/run/mount/utab` exist it also checks both
-   with access(2), takes the realpath(3) of the mount point's parent
-   (`fuse_mnt_resolve_path`, lib/mount.c) and runs
-   `/bin/mount --no-canonicalize -i -f` to record the mount. This is
-   libfuse's own record of the mount table, not dcfs's code; russ chose
-   to keep it rather than build libfuse with `IGNORE_MTAB`. The guest
-   test exempts exactly these calls and nothing broader
-   (`test/qemu/guest/path_syscalls.h`, `WithoutLibfuseMtab`).
+7. No exemption. Until row F440, libfuse's mtab handling after its
+   mount(2) was the one (russ, 2026-12-11: "Let's not use IGNORE_MTAB,
+   and instead permit that as the one path exemption"): it lstat'ed
+   `/etc/mtab`, checked it and `/run/mount/utab` with access(2), took
+   the realpath(3) of the mount point's parent and ran
+   `/bin/mount --no-canonicalize -i -f`. dcfs makes its own mount
+   (`dcfs/fuse_mount.h`) and keeps no mtab: mountinfo is the table.

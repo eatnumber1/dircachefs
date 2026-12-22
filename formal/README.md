@@ -5036,7 +5036,7 @@ and nothing reads it.
 |---|---|---|
 | `Start(i)` | `A` under `AStarts`, `B` and `C` at any moment, `R` once the helper has returned: takes its database's instance lock, or is refused if a process holds it | `InstanceLock::TryAcquire` ("Cache database ... is in use by another dcfs process"); `dcfs.tla`'s `Restart` when it succeeds |
 | `Prepare(i)`, `PrepareFails(i)` | makes and locks its pending lock file; a failure removes it, its code lets go of the instance lock, and the start fails | `PrepareDaemonFiles` |
-| `Mount(i)`, `MountFails(i)` | mounts on a device number no mounted mount has; a failure mounts nothing and removes the pending file | `fuse_session_mount` |
+| `Mount(i)`, `MountFails(i)` | mounts on a device number no mounted mount has; a failure mounts nothing and removes the pending file | `MountFuse` (main.cc) |
 | `OpenOld(i)` | opens the file at its device's lock name, if any | `PublishDaemonFiles` |
 | `RenameNew(i)` | none there: renames its lock file there with `RENAME_NOREPLACE` and serves, or opens again on `EEXIST` | |
 | `LockOld(i)`, `CheckOld(i)`, `RenameOver(i)` | one there: takes its flock (waiting while a process holds it: an earlier daemon of the device number still shutting down, or another start replacing it), checks it is still the file at the name (else lets go and opens again), renames its own over it, lets go of it, and serves | |

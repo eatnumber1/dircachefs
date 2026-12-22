@@ -218,7 +218,8 @@ PrepareFails(i) ==
     /\ UNCHANGED <<dev, mounted, lfAt, oldf>>
     /\ UNCHANGED helperVars
 
-\* fuse_session_mount, on a device number no mounted mount has.
+\* The mount (dcfs/main.cc, MountFuse), on a device number no mounted mount
+\* has.
 Mount(i) ==
     /\ pc[i] = MountFrom
     /\ \E d \in Devices :
@@ -230,7 +231,7 @@ Mount(i) ==
                                                     ELSE "mounted"]
     /\ UNCHANGED fileVars /\ UNCHANGED helperVars
 
-\* fuse_session_mount fails: nothing is mounted; the pending file goes.
+\* The mount fails: nothing is mounted; the pending file goes.
 MountFails(i) ==
     /\ i # "R"
     /\ pc[i] = MountFrom

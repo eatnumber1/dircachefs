@@ -3031,7 +3031,7 @@ How the daemon puts its lock file in place. Its files in `/run/dcfs` are named
 by the device number of its FUSE mount, `<major>_<minor>`, which exists only
 once mount(2) has made the mount, and everything that can fail is done before
 the mount (russ, 2026-12-11, "Option 1": a failed start leaves nothing;
-`docs/rules/design/dcfs-never-unmounts.md`). So before `fuse_session_mount`,
+`docs/rules/design/dcfs-never-unmounts.md`). So before its mount (`MountFuse`),
 after its instance lock, the daemon makes its lock file under a name of its
 own (`PrepareDaemonFiles`): `pending-TOKEN.lock`, empty, made with `O_EXCL`
 and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is 128 random bits, so that a
@@ -3070,8 +3070,9 @@ FUSE_INIT), so systemd has not counted the unit mounted; such an unmount is a
 person's. Creating the superblock before attaching it (the new mount API:
 `fsopen`, `fsconfig`, `fsmount` give the device number before `move_mount`
 makes the mount visible) would close even this window and leave nothing to
-fail after the mount but `move_mount` itself, at the price of mounting without
-libfuse's `fuse_session_mount`; not done.
+fail after the mount but `move_mount` itself; not done: dcfs's own mount
+(`dcfs/fuse_mount.h`) makes the mount(2) libfuse's `fuse_session_mount` made
+until row F440, byte for byte, which the guest tests pin.
 
 The helper waits only for its own mount's daemon: a killed daemon's lock file
 outlives it, and a daemon of the same database started by hand at another
@@ -3479,8 +3480,9 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    caller of the mount that needs the daemon gets `ENOTCONN`; what the
    kernel cached still answers, below); run `DirCacheFS::Destroy` unless
    a `DESTROY` already did (`SessionLoop::Finish`; it keeps the holds of
-   the files still open); remove the signal handlers and destroy the
-   session (libfuse's `fuse_session_destroy`, which now runs no callback).
+   the files still open); remove the signal handlers and close the
+   device's descriptor (by then a `/dev/null`, which took its number so
+   that no file opened meanwhile could).
    dcfs does not unmount (below): the mount stays, dead, until the
    administrator's `umount`, said at INFO, or at ERROR if dcfs never
    served it;
