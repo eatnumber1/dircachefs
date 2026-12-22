@@ -23,7 +23,6 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/container/node_hash_map.h"
 #include "absl/functional/function_ref.h"
-#include "absl/numeric/int128.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -1098,24 +1097,17 @@ std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f,
 
 // Whether every value of an integer `from_bits` wide, signed or not, is a
 // value of one `to_bits` wide: a conversion between them keeps the value.
-// An integer `bits` wide holds [-2^(bits-1), 2^(bits-1) - 1] when signed
-// and [0, 2^bits - 1] when not; widths are at most 64, so 128 bits hold the
-// bounds, and the conversion keeps the value when neither margin is
-// negative.
+// A signed one has a bit less for the value and holds negative values, which
+// only a signed one does: it keeps the value when it has the sign it needs
+// and as many bits for the value. Of widths alone, as a width may be more
+// than any type here holds the bounds of (__int128, _BitInt).
 bool Preserves(unsigned from_bits, bool from_signed, unsigned to_bits,
                bool to_signed) {
-  auto lowest = [](int bits, int is_signed) {
-    return -(absl::int128(is_signed) << (bits - 1));
+  auto value_bits = [](unsigned bits, bool is_signed) {
+    return bits - static_cast<unsigned>(is_signed);
   };
-  auto highest = [](int bits, int is_signed) {
-    return (absl::int128(1) << (bits - is_signed)) - 1;
-  };
-  auto from = static_cast<int>(from_bits);
-  auto to = static_cast<int>(to_bits);
-  auto from_sign = static_cast<int>(from_signed);
-  auto to_sign = static_cast<int>(to_signed);
-  return std::min(lowest(from, from_sign) - lowest(to, to_sign),
-                  highest(to, to_sign) - highest(from, from_sign)) >= 0;
+  return (to_signed || !from_signed) &&
+         value_bits(from_bits, from_signed) <= value_bits(to_bits, to_signed);
 }
 
 bool IsSigned(clang::QualType type) {
