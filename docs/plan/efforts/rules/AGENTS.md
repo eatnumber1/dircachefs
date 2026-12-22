@@ -9,7 +9,7 @@ An index of links, not copies: rules are homed once. The restart point is
 |---|---|---|---|
 | S0 | Brief, effort index, README row | merged 01144672 | F500 |
 | S1 | Sub-foremen rule, linked from index-foreman.md | merged 01144672; review resumed 2026-11-05 (Knuth audit) | F500 |
-| S2 | The five requirement rules russ approved on 2026-11-05 | queued | F501 |
+| S2 | The five requirement rules russ approved on 2026-11-05 | split 2026-12-22 | F501, F4029, F4030 |
 | S3 | Timer and retry allowlist rule and check | queued | F502 |
 | S4 | Key-path rule and check | queued | F503 |
 | S5 | Tooling pulls its weight rule and the `payoff:` check | queued | F504 |

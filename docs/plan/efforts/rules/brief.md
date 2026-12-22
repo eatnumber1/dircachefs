@@ -37,11 +37,8 @@ contexts."
 Proposed to Hoare through his inbox on 2026-11-05 (reply pending); he
 keeps anything mid-slice.
 
-- The five requirement rules russ approved on 2026-11-05 (F501): fault lists;
-  the intent check in deciding reviews; mutation testing covers tool tests and
-  harnesses; models include their environment; the generated differential test
-  as a design method. Hoare keeps the mutation and differential implementation
-  and design, which are tests.
+- The five requirement rules russ approved on 2026-11-05: row F501 says what
+  each means and which are kept (F4029, F4030).
 - The timer and retry allowlist rule and its check (F502; russ's refinement:
   exceptions only where the thing waited on is genuinely unknowable, each
   approved by russ).
