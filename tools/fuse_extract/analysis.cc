@@ -818,13 +818,15 @@ std::vector<const VarDecl *> Engine::Roots(const FunctionDecl *f) {
 // Whether `var`, an integer or a pointer, holds one value in all of `f`: a
 // parameter, or a local whose initialiser is in no cycle of the CFG, that
 // is only ever read, never written or address-taken. Its references are
-// the census's, so one in a type counts (step 4).
+// the census's, so one in a type counts (step 4). A local named by code the
+// CFG holds is declared in code the CFG holds (C's scopes), and the CFG
+// holds a declaration's initialiser (CFGBuilder::VisitDeclSubExpr), so the
+// initialiser is an element.
 bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   const Facts &facts = FactsOf(f);
   const Expr *init = var->hasInit() ? var->getInit()->IgnoreParens() : nullptr;
   bool once = llvm::isa<clang::ParmVarDecl>(var) ||
-              (init != nullptr && facts.elements.contains(init) &&
-               !facts.cyclic.contains(init));
+              (init != nullptr && !facts.cyclic.contains(init));
   bool scalar =
       var->getType()->isIntegerType() || var->getType()->isPointerType();
   if (!scalar || !var->hasLocalStorage() || !once) {
@@ -914,15 +916,17 @@ bool CarriesValue(const Stmt *parent) {
 }
 
 // Whether `parent` reaches the bytes the value `at` points to: `*at`,
-// `at[i]` or `i[at]`, or `at->f` when a cast or arithmetic made `at`
-// (`->` on the value as loaded names a field, which FieldUnchanged checks
-// by name, from any object).
+// `at[i]` or `i[at]`, or a member of `at` when a cast or arithmetic made
+// `at` (`->` on the value as loaded names a field, which FieldUnchanged
+// checks by name, from any object). A member of a carried value is `->`:
+// what C carries a value through yields a scalar, or a struct that is no
+// lvalue, whose `.` member is no lvalue either, so never loaded and not a
+// read here, as Ends's `.` is not.
 bool Dereferences(const Stmt *parent, bool carried) {
   const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
-  const auto *member = llvm::dyn_cast<clang::MemberExpr>(parent);
   return (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
          llvm::isa<clang::ArraySubscriptExpr>(parent) ||
-         (carried && member != nullptr && member->isArrow());
+         (carried && llvm::isa<clang::MemberExpr>(parent));
 }
 
 // Whether the walk of ValueOnlyRead ends at `parent`, the parent of the
@@ -1925,7 +1929,10 @@ Shapes Labelled(const Shapes &state, const std::string &literal) {
   });
 }
 
-// The state the declaration of the root `subject` gives it.
+// The state the declaration of the root `subject` gives it. The work holds
+// no null: the loop runs only with an initialiser, and a semantic list has
+// every element set (SemaInit.cpp, FillInEmptyInitializations fills a
+// struct's fields, and InitListExpr::setArrayFiller an array's holes).
 Fields InitialFields(const VarDecl *subject, const ASTContext &context) {
   const Expr *init = subject->getInit();
   std::vector<const Expr *> work = {init};
@@ -1933,13 +1940,13 @@ Fields InitialFields(const VarDecl *subject, const ASTContext &context) {
   while (zero && !work.empty()) {
     const Expr *e = work.back();
     work.pop_back();
-    if (const auto *list = llvm::dyn_cast_or_null<clang::InitListExpr>(e)) {
+    if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e)) {
       work.insert(work.end(), list->inits().begin(), list->inits().end());
       if (list->getArrayFiller() != nullptr) {
         work.push_back(list->getArrayFiller());
       }
-    } else if (!llvm::isa_and_nonnull<clang::ImplicitValueInitExpr>(e)) {
-      zero = e != nullptr && Int(e, context) == 0;
+    } else if (!llvm::isa<clang::ImplicitValueInitExpr>(e)) {
+      zero = Int(e, context) == 0;
     }
   }
   // `= {}` or any initialiser that is all zero, as FUSE_ARGS's (fuse_i.h).
