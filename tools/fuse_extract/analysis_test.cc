@@ -1160,9 +1160,11 @@ long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
 
 // A field on a string's path stored by the function between the strlen and
 // the value, the record holding it stored whole, a union member overlaying
-// it, or the string's bytes stored through it, make the size no string's:
-// the variable is unchanged but the path is not (O9). An array is a string
-// like a pointer.
+// it (a field nested in one too), or the string's bytes stored through it,
+// make the size no string's: the variable is unchanged but the path is not
+// (O9). A union whose members the function does not store is no bar (as
+// v6.18's dentry, whose d_name shares a union with __d_name). An array is
+// a string like a pointer.
 TEST(AnalysisTest, AStoreToAStringsPathRefusesItsSize) {
   std::string op = "10[FUSE_UNLINK]";
   std::string moved =
@@ -1213,7 +1215,28 @@ long holder_moved(struct fuse_mount *fm, struct holder *b,
   args.in_args[1].value = b->s;
   return fuse_simple_request(fm, &args);
 }
-struct overlaid { union { char *s; unsigned long bits; }; };
+struct overlaid {
+  union { char *s; unsigned long bits; struct { unsigned lo, hi; } half; };
+};
+long union_kept(struct fuse_mount *fm, struct overlaid *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
+long union_nested(struct fuse_mount *fm, struct overlaid *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  b->half.lo = 0;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
 long union_moved(struct fuse_mount *fm, struct overlaid *b) {
   struct fuse_args args = {};
   args.opcode = FUSE_UNLINK;
@@ -1253,6 +1276,9 @@ long array_moved(struct fuse_mount *fm, struct inline_name *b) {
                   op),
           Refused("bytes_moved#1", moved, op),
           Refused("holder_moved#1", moved, op),
+          Derived("union_kept#1", "fuse_simple_request", op,
+                  "0[sizeof(struct fuse_zero_header)];cstr[b->s]", "-"),
+          Refused("union_nested#1", moved, op),
           Refused("union_moved#1", moved, op),
           Derived("array_kept#1", "fuse_simple_request", op,
                   "0[sizeof(struct fuse_zero_header)];cstr[b->s]", "-"),
