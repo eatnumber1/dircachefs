@@ -1091,6 +1091,31 @@ cc_library(
     ],
 )
 
+# A session's INIT, DESTROY and end (fuse_lifecycle.h), for the lifecycle
+# goldens (dcfs/fuse_lifecycle_golden.txt).
+cc_library(
+    name = "fuse_lifecycle",
+    testonly = 1,
+    srcs = ["fuse_lifecycle.cc"],
+    hdrs = ["fuse_lifecycle.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":fuse_wire_cases",
+        "//dcfs:fuse_init_policy",
+        "//dcfs:fuse_request",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:session_loop",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:termination_signals",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # The capabilities DirCacheFS asked of libfuse's INIT
 # (libfuse_capabilities.h), for the golden cases. Goes with libfuse.
 cc_library(
@@ -1116,6 +1141,7 @@ cc_library(
     hdrs = ["fuse_wire_libfuse.h"],
     deps = [
         ":files",
+        ":fuse_lifecycle",
         ":fuse_wire_cases",
         ":libfuse_capabilities",
         "//dcfs:status",
@@ -1141,6 +1167,7 @@ cc_binary(
     testonly = 1,
     srcs = ["fuse_wire_golden_gen.cc"],
     deps = [
+        ":fuse_lifecycle",
         ":fuse_wire_cases",
         ":fuse_wire_libfuse",
         "@absl//absl/status:statusor",
@@ -1157,20 +1184,15 @@ qemu_cc_test(
     srcs = ["fuse_wire_differential_test.cc"],
     deps = [
         ":assert_ok_and_assign",
+        ":fuse_lifecycle",
         ":fuse_wire_cases",
         ":fuse_wire_libfuse",
-        "//dcfs:fuse_init_policy",
-        "//dcfs:fuse_request",
+        "//dcfs:fuse_lifecycle_golden",
         "//dcfs:fuse_wire",
         "//dcfs:fuse_wire_golden",
         "//dcfs:fuse_wire_request_golden",
-        "//dcfs:session_loop",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs:termination_signals",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

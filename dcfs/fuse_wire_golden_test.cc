@@ -11,13 +11,17 @@
 
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/fuse_lifecycle_golden.h"
 #include "dcfs/fuse_wire.h"
 #include "dcfs/fuse_wire_request_golden.h"
+#include "dcfs/testonly/fuse_lifecycle.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -54,6 +58,27 @@ TEST(FuseWireGoldenTest, FuseWireDecodesAsTheRequestGoldensRecord) {
                             SessionState::kInitialized);
     ASSERT_THAT(decoded, absl_testing::IsOk());
     EXPECT_EQ(Describe(*decoded), c.libfuse);
+  }
+}
+
+// SessionLoop answers INIT and DESTROY and runs Destroy as the lifecycle
+// goldens record libfuse's session doing, for every short sequence of them
+// (dcfs/testonly/fuse_lifecycle.h).
+TEST(FuseWireGoldenTest, SessionLoopLivesAsTheLifecycleGoldensRecord) {
+  std::vector<std::string_view> lines;
+  for (std::string_view line :
+       absl::StrSplit(kFuseLifecycleGoldens, '\n', absl::SkipEmpty())) {
+    if (!line.starts_with('#')) lines.push_back(line);
+  }
+  std::vector<std::vector<LifecycleMessage>> sequences =
+      EverySequence(kLifecycleLongest);
+  ASSERT_EQ(lines.size(), sequences.size())
+      << "run //dcfs/testonly:fuse_wire_golden_gen -- lifecycle";
+  for (size_t i = 0; i < sequences.size(); ++i) {
+    absl::StatusOr<LifecycleOutcome> outcome =
+        SessionLoopLifecycle(sequences[i]);
+    ASSERT_THAT(outcome, absl_testing::IsOk());
+    EXPECT_EQ(LifecycleLine(sequences[i], *outcome), lines[i]);
   }
 }
 

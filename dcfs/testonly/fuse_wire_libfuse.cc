@@ -32,6 +32,7 @@
 #include "absl/time/time.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/fuse_lifecycle.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/libfuse_capabilities.h"
 #include "fuse_kernel.h"
@@ -913,56 +914,7 @@ absl::StatusOr<struct fuse_session *> LifecycleSession(
   return se;
 }
 
-// `message` with its header's unique set to `unique`.
-std::string WithUnique(std::string message, uint64_t unique) {
-  std::memcpy(message.data() + offsetof(fuse_in_header, unique), &unique,
-              sizeof(unique));
-  return message;
-}
-
 }  // namespace
-
-absl::StatusOr<std::string> LifecycleRequest(LifecycleMessage message,
-                                             uint64_t unique) {
-  if (message == LifecycleMessage::kDestroy) {
-    return WithUnique(Message(FUSE_DESTROY, 0, ""), unique);
-  }
-  if (message == LifecycleMessage::kOther) {
-    return WithUnique(
-        Message(FUSE_GETATTR, FUSE_ROOT_ID, Raw(fuse_getattr_in{})), unique);
-  }
-  std::vector<InitCase> inits = InitCases();
-  if (inits.empty()) return InternalErrorBuilder() << "no INIT case";
-  const InitCase &newest = inits.back();
-  fuse_init_in in = {};
-  in.major = message == LifecycleMessage::kRefusedInit ? FUSE_KERNEL_VERSION - 1
-                                                       : FUSE_KERNEL_VERSION;
-  in.minor = newest.minor;
-  in.max_readahead = newest.max_readahead;
-  in.flags = static_cast<uint32_t>(newest.flags);
-  // flags2 is the upper half of the 64-bit flags.
-  constexpr int kFlags2Shift = 32;
-  in.flags2 = static_cast<uint32_t>(newest.flags >> kFlags2Shift);
-  return WithUnique(Message(FUSE_INIT, 0, Raw(in)), unique);
-}
-
-std::vector<int32_t> ReplyErrors(std::span<const std::string> written) {
-  std::vector<int32_t> errors;
-  errors.reserve(written.size());
-  for (const std::string &message : written) {
-    fuse_out_header header = {};
-    // A message shorter than a header, which neither side writes, has an
-    // error no reply carries (an error is 0 or negative).
-    if (message.size() < sizeof(header)) {
-      constexpr int32_t kNoReplysError = 1;
-      errors.push_back(kNoReplysError);
-      continue;
-    }
-    std::memcpy(&header, message.data(), sizeof(header));
-    errors.push_back(header.error);
-  }
-  return errors;
-}
 
 absl::StatusOr<LifecycleOutcome> LibfuseLifecycle(
     std::span<const LifecycleMessage> sequence) {

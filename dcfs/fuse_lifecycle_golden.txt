@@ -1,0 +1,351 @@
+# What a session did with every sequence of INIT, INIT(major 6),
+# DESTROY and OTHER (a GETATTR) of 0 to 4 messages and then
+# its end, as libfuse 3.18.2 did it (fuse_lifecycle.h): per message
+# the errors of the replies written, then how many times the
+# filesystem's destroy ran, at most once. Recorded from libfuse's
+# own session by //dcfs/testonly:fuse_wire_golden_gen -- lifecycle;
+# kept when libfuse leaves the build, as the record of its
+# behaviour that SessionLoop must match. Not a list that only shrinks:
+# the file is made, never edited.
+# shrink-only: no
+(no message) => no message => destroys 0
+INIT => 0 => destroys 1
+INIT(major 6) => -71 => destroys 0
+DESTROY => -5 => destroys 0
+OTHER => -5 => destroys 0
+INIT INIT => 0 | -5 => destroys 1
+INIT INIT(major 6) => 0 | -5 => destroys 1
+INIT DESTROY => 0 | 0 => destroys 1
+INIT OTHER => 0 | -2 => destroys 1
+INIT(major 6) INIT => -71 | 0 => destroys 1
+INIT(major 6) INIT(major 6) => -71 | -71 => destroys 0
+INIT(major 6) DESTROY => -71 | -5 => destroys 0
+INIT(major 6) OTHER => -71 | -5 => destroys 0
+DESTROY INIT => -5 | 0 => destroys 1
+DESTROY INIT(major 6) => -5 | -71 => destroys 0
+DESTROY DESTROY => -5 | -5 => destroys 0
+DESTROY OTHER => -5 | -5 => destroys 0
+OTHER INIT => -5 | 0 => destroys 1
+OTHER INIT(major 6) => -5 | -71 => destroys 0
+OTHER DESTROY => -5 | -5 => destroys 0
+OTHER OTHER => -5 | -5 => destroys 0
+INIT INIT INIT => 0 | -5 | -5 => destroys 1
+INIT INIT INIT(major 6) => 0 | -5 | -5 => destroys 1
+INIT INIT DESTROY => 0 | -5 | 0 => destroys 1
+INIT INIT OTHER => 0 | -5 | -2 => destroys 1
+INIT INIT(major 6) INIT => 0 | -5 | -5 => destroys 1
+INIT INIT(major 6) INIT(major 6) => 0 | -5 | -5 => destroys 1
+INIT INIT(major 6) DESTROY => 0 | -5 | 0 => destroys 1
+INIT INIT(major 6) OTHER => 0 | -5 | -2 => destroys 1
+INIT DESTROY INIT => 0 | 0 | 0 => destroys 1
+INIT DESTROY INIT(major 6) => 0 | 0 | -71 => destroys 1
+INIT DESTROY DESTROY => 0 | 0 | -5 => destroys 1
+INIT DESTROY OTHER => 0 | 0 | -5 => destroys 1
+INIT OTHER INIT => 0 | -2 | -5 => destroys 1
+INIT OTHER INIT(major 6) => 0 | -2 | -5 => destroys 1
+INIT OTHER DESTROY => 0 | -2 | 0 => destroys 1
+INIT OTHER OTHER => 0 | -2 | -2 => destroys 1
+INIT(major 6) INIT INIT => -71 | 0 | -5 => destroys 1
+INIT(major 6) INIT INIT(major 6) => -71 | 0 | -5 => destroys 1
+INIT(major 6) INIT DESTROY => -71 | 0 | 0 => destroys 1
+INIT(major 6) INIT OTHER => -71 | 0 | -2 => destroys 1
+INIT(major 6) INIT(major 6) INIT => -71 | -71 | 0 => destroys 1
+INIT(major 6) INIT(major 6) INIT(major 6) => -71 | -71 | -71 => destroys 0
+INIT(major 6) INIT(major 6) DESTROY => -71 | -71 | -5 => destroys 0
+INIT(major 6) INIT(major 6) OTHER => -71 | -71 | -5 => destroys 0
+INIT(major 6) DESTROY INIT => -71 | -5 | 0 => destroys 1
+INIT(major 6) DESTROY INIT(major 6) => -71 | -5 | -71 => destroys 0
+INIT(major 6) DESTROY DESTROY => -71 | -5 | -5 => destroys 0
+INIT(major 6) DESTROY OTHER => -71 | -5 | -5 => destroys 0
+INIT(major 6) OTHER INIT => -71 | -5 | 0 => destroys 1
+INIT(major 6) OTHER INIT(major 6) => -71 | -5 | -71 => destroys 0
+INIT(major 6) OTHER DESTROY => -71 | -5 | -5 => destroys 0
+INIT(major 6) OTHER OTHER => -71 | -5 | -5 => destroys 0
+DESTROY INIT INIT => -5 | 0 | -5 => destroys 1
+DESTROY INIT INIT(major 6) => -5 | 0 | -5 => destroys 1
+DESTROY INIT DESTROY => -5 | 0 | 0 => destroys 1
+DESTROY INIT OTHER => -5 | 0 | -2 => destroys 1
+DESTROY INIT(major 6) INIT => -5 | -71 | 0 => destroys 1
+DESTROY INIT(major 6) INIT(major 6) => -5 | -71 | -71 => destroys 0
+DESTROY INIT(major 6) DESTROY => -5 | -71 | -5 => destroys 0
+DESTROY INIT(major 6) OTHER => -5 | -71 | -5 => destroys 0
+DESTROY DESTROY INIT => -5 | -5 | 0 => destroys 1
+DESTROY DESTROY INIT(major 6) => -5 | -5 | -71 => destroys 0
+DESTROY DESTROY DESTROY => -5 | -5 | -5 => destroys 0
+DESTROY DESTROY OTHER => -5 | -5 | -5 => destroys 0
+DESTROY OTHER INIT => -5 | -5 | 0 => destroys 1
+DESTROY OTHER INIT(major 6) => -5 | -5 | -71 => destroys 0
+DESTROY OTHER DESTROY => -5 | -5 | -5 => destroys 0
+DESTROY OTHER OTHER => -5 | -5 | -5 => destroys 0
+OTHER INIT INIT => -5 | 0 | -5 => destroys 1
+OTHER INIT INIT(major 6) => -5 | 0 | -5 => destroys 1
+OTHER INIT DESTROY => -5 | 0 | 0 => destroys 1
+OTHER INIT OTHER => -5 | 0 | -2 => destroys 1
+OTHER INIT(major 6) INIT => -5 | -71 | 0 => destroys 1
+OTHER INIT(major 6) INIT(major 6) => -5 | -71 | -71 => destroys 0
+OTHER INIT(major 6) DESTROY => -5 | -71 | -5 => destroys 0
+OTHER INIT(major 6) OTHER => -5 | -71 | -5 => destroys 0
+OTHER DESTROY INIT => -5 | -5 | 0 => destroys 1
+OTHER DESTROY INIT(major 6) => -5 | -5 | -71 => destroys 0
+OTHER DESTROY DESTROY => -5 | -5 | -5 => destroys 0
+OTHER DESTROY OTHER => -5 | -5 | -5 => destroys 0
+OTHER OTHER INIT => -5 | -5 | 0 => destroys 1
+OTHER OTHER INIT(major 6) => -5 | -5 | -71 => destroys 0
+OTHER OTHER DESTROY => -5 | -5 | -5 => destroys 0
+OTHER OTHER OTHER => -5 | -5 | -5 => destroys 0
+INIT INIT INIT INIT => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT INIT INIT(major 6) => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT INIT DESTROY => 0 | -5 | -5 | 0 => destroys 1
+INIT INIT INIT OTHER => 0 | -5 | -5 | -2 => destroys 1
+INIT INIT INIT(major 6) INIT => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT INIT(major 6) INIT(major 6) => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT INIT(major 6) DESTROY => 0 | -5 | -5 | 0 => destroys 1
+INIT INIT INIT(major 6) OTHER => 0 | -5 | -5 | -2 => destroys 1
+INIT INIT DESTROY INIT => 0 | -5 | 0 | 0 => destroys 1
+INIT INIT DESTROY INIT(major 6) => 0 | -5 | 0 | -71 => destroys 1
+INIT INIT DESTROY DESTROY => 0 | -5 | 0 | -5 => destroys 1
+INIT INIT DESTROY OTHER => 0 | -5 | 0 | -5 => destroys 1
+INIT INIT OTHER INIT => 0 | -5 | -2 | -5 => destroys 1
+INIT INIT OTHER INIT(major 6) => 0 | -5 | -2 | -5 => destroys 1
+INIT INIT OTHER DESTROY => 0 | -5 | -2 | 0 => destroys 1
+INIT INIT OTHER OTHER => 0 | -5 | -2 | -2 => destroys 1
+INIT INIT(major 6) INIT INIT => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT(major 6) INIT INIT(major 6) => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT(major 6) INIT DESTROY => 0 | -5 | -5 | 0 => destroys 1
+INIT INIT(major 6) INIT OTHER => 0 | -5 | -5 | -2 => destroys 1
+INIT INIT(major 6) INIT(major 6) INIT => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT(major 6) INIT(major 6) INIT(major 6) => 0 | -5 | -5 | -5 => destroys 1
+INIT INIT(major 6) INIT(major 6) DESTROY => 0 | -5 | -5 | 0 => destroys 1
+INIT INIT(major 6) INIT(major 6) OTHER => 0 | -5 | -5 | -2 => destroys 1
+INIT INIT(major 6) DESTROY INIT => 0 | -5 | 0 | 0 => destroys 1
+INIT INIT(major 6) DESTROY INIT(major 6) => 0 | -5 | 0 | -71 => destroys 1
+INIT INIT(major 6) DESTROY DESTROY => 0 | -5 | 0 | -5 => destroys 1
+INIT INIT(major 6) DESTROY OTHER => 0 | -5 | 0 | -5 => destroys 1
+INIT INIT(major 6) OTHER INIT => 0 | -5 | -2 | -5 => destroys 1
+INIT INIT(major 6) OTHER INIT(major 6) => 0 | -5 | -2 | -5 => destroys 1
+INIT INIT(major 6) OTHER DESTROY => 0 | -5 | -2 | 0 => destroys 1
+INIT INIT(major 6) OTHER OTHER => 0 | -5 | -2 | -2 => destroys 1
+INIT DESTROY INIT INIT => 0 | 0 | 0 | -5 => destroys 1
+INIT DESTROY INIT INIT(major 6) => 0 | 0 | 0 | -5 => destroys 1
+INIT DESTROY INIT DESTROY => 0 | 0 | 0 | 0 => destroys 1
+INIT DESTROY INIT OTHER => 0 | 0 | 0 | -2 => destroys 1
+INIT DESTROY INIT(major 6) INIT => 0 | 0 | -71 | 0 => destroys 1
+INIT DESTROY INIT(major 6) INIT(major 6) => 0 | 0 | -71 | -71 => destroys 1
+INIT DESTROY INIT(major 6) DESTROY => 0 | 0 | -71 | -5 => destroys 1
+INIT DESTROY INIT(major 6) OTHER => 0 | 0 | -71 | -5 => destroys 1
+INIT DESTROY DESTROY INIT => 0 | 0 | -5 | 0 => destroys 1
+INIT DESTROY DESTROY INIT(major 6) => 0 | 0 | -5 | -71 => destroys 1
+INIT DESTROY DESTROY DESTROY => 0 | 0 | -5 | -5 => destroys 1
+INIT DESTROY DESTROY OTHER => 0 | 0 | -5 | -5 => destroys 1
+INIT DESTROY OTHER INIT => 0 | 0 | -5 | 0 => destroys 1
+INIT DESTROY OTHER INIT(major 6) => 0 | 0 | -5 | -71 => destroys 1
+INIT DESTROY OTHER DESTROY => 0 | 0 | -5 | -5 => destroys 1
+INIT DESTROY OTHER OTHER => 0 | 0 | -5 | -5 => destroys 1
+INIT OTHER INIT INIT => 0 | -2 | -5 | -5 => destroys 1
+INIT OTHER INIT INIT(major 6) => 0 | -2 | -5 | -5 => destroys 1
+INIT OTHER INIT DESTROY => 0 | -2 | -5 | 0 => destroys 1
+INIT OTHER INIT OTHER => 0 | -2 | -5 | -2 => destroys 1
+INIT OTHER INIT(major 6) INIT => 0 | -2 | -5 | -5 => destroys 1
+INIT OTHER INIT(major 6) INIT(major 6) => 0 | -2 | -5 | -5 => destroys 1
+INIT OTHER INIT(major 6) DESTROY => 0 | -2 | -5 | 0 => destroys 1
+INIT OTHER INIT(major 6) OTHER => 0 | -2 | -5 | -2 => destroys 1
+INIT OTHER DESTROY INIT => 0 | -2 | 0 | 0 => destroys 1
+INIT OTHER DESTROY INIT(major 6) => 0 | -2 | 0 | -71 => destroys 1
+INIT OTHER DESTROY DESTROY => 0 | -2 | 0 | -5 => destroys 1
+INIT OTHER DESTROY OTHER => 0 | -2 | 0 | -5 => destroys 1
+INIT OTHER OTHER INIT => 0 | -2 | -2 | -5 => destroys 1
+INIT OTHER OTHER INIT(major 6) => 0 | -2 | -2 | -5 => destroys 1
+INIT OTHER OTHER DESTROY => 0 | -2 | -2 | 0 => destroys 1
+INIT OTHER OTHER OTHER => 0 | -2 | -2 | -2 => destroys 1
+INIT(major 6) INIT INIT INIT => -71 | 0 | -5 | -5 => destroys 1
+INIT(major 6) INIT INIT INIT(major 6) => -71 | 0 | -5 | -5 => destroys 1
+INIT(major 6) INIT INIT DESTROY => -71 | 0 | -5 | 0 => destroys 1
+INIT(major 6) INIT INIT OTHER => -71 | 0 | -5 | -2 => destroys 1
+INIT(major 6) INIT INIT(major 6) INIT => -71 | 0 | -5 | -5 => destroys 1
+INIT(major 6) INIT INIT(major 6) INIT(major 6) => -71 | 0 | -5 | -5 => destroys 1
+INIT(major 6) INIT INIT(major 6) DESTROY => -71 | 0 | -5 | 0 => destroys 1
+INIT(major 6) INIT INIT(major 6) OTHER => -71 | 0 | -5 | -2 => destroys 1
+INIT(major 6) INIT DESTROY INIT => -71 | 0 | 0 | 0 => destroys 1
+INIT(major 6) INIT DESTROY INIT(major 6) => -71 | 0 | 0 | -71 => destroys 1
+INIT(major 6) INIT DESTROY DESTROY => -71 | 0 | 0 | -5 => destroys 1
+INIT(major 6) INIT DESTROY OTHER => -71 | 0 | 0 | -5 => destroys 1
+INIT(major 6) INIT OTHER INIT => -71 | 0 | -2 | -5 => destroys 1
+INIT(major 6) INIT OTHER INIT(major 6) => -71 | 0 | -2 | -5 => destroys 1
+INIT(major 6) INIT OTHER DESTROY => -71 | 0 | -2 | 0 => destroys 1
+INIT(major 6) INIT OTHER OTHER => -71 | 0 | -2 | -2 => destroys 1
+INIT(major 6) INIT(major 6) INIT INIT => -71 | -71 | 0 | -5 => destroys 1
+INIT(major 6) INIT(major 6) INIT INIT(major 6) => -71 | -71 | 0 | -5 => destroys 1
+INIT(major 6) INIT(major 6) INIT DESTROY => -71 | -71 | 0 | 0 => destroys 1
+INIT(major 6) INIT(major 6) INIT OTHER => -71 | -71 | 0 | -2 => destroys 1
+INIT(major 6) INIT(major 6) INIT(major 6) INIT => -71 | -71 | -71 | 0 => destroys 1
+INIT(major 6) INIT(major 6) INIT(major 6) INIT(major 6) => -71 | -71 | -71 | -71 => destroys 0
+INIT(major 6) INIT(major 6) INIT(major 6) DESTROY => -71 | -71 | -71 | -5 => destroys 0
+INIT(major 6) INIT(major 6) INIT(major 6) OTHER => -71 | -71 | -71 | -5 => destroys 0
+INIT(major 6) INIT(major 6) DESTROY INIT => -71 | -71 | -5 | 0 => destroys 1
+INIT(major 6) INIT(major 6) DESTROY INIT(major 6) => -71 | -71 | -5 | -71 => destroys 0
+INIT(major 6) INIT(major 6) DESTROY DESTROY => -71 | -71 | -5 | -5 => destroys 0
+INIT(major 6) INIT(major 6) DESTROY OTHER => -71 | -71 | -5 | -5 => destroys 0
+INIT(major 6) INIT(major 6) OTHER INIT => -71 | -71 | -5 | 0 => destroys 1
+INIT(major 6) INIT(major 6) OTHER INIT(major 6) => -71 | -71 | -5 | -71 => destroys 0
+INIT(major 6) INIT(major 6) OTHER DESTROY => -71 | -71 | -5 | -5 => destroys 0
+INIT(major 6) INIT(major 6) OTHER OTHER => -71 | -71 | -5 | -5 => destroys 0
+INIT(major 6) DESTROY INIT INIT => -71 | -5 | 0 | -5 => destroys 1
+INIT(major 6) DESTROY INIT INIT(major 6) => -71 | -5 | 0 | -5 => destroys 1
+INIT(major 6) DESTROY INIT DESTROY => -71 | -5 | 0 | 0 => destroys 1
+INIT(major 6) DESTROY INIT OTHER => -71 | -5 | 0 | -2 => destroys 1
+INIT(major 6) DESTROY INIT(major 6) INIT => -71 | -5 | -71 | 0 => destroys 1
+INIT(major 6) DESTROY INIT(major 6) INIT(major 6) => -71 | -5 | -71 | -71 => destroys 0
+INIT(major 6) DESTROY INIT(major 6) DESTROY => -71 | -5 | -71 | -5 => destroys 0
+INIT(major 6) DESTROY INIT(major 6) OTHER => -71 | -5 | -71 | -5 => destroys 0
+INIT(major 6) DESTROY DESTROY INIT => -71 | -5 | -5 | 0 => destroys 1
+INIT(major 6) DESTROY DESTROY INIT(major 6) => -71 | -5 | -5 | -71 => destroys 0
+INIT(major 6) DESTROY DESTROY DESTROY => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) DESTROY DESTROY OTHER => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) DESTROY OTHER INIT => -71 | -5 | -5 | 0 => destroys 1
+INIT(major 6) DESTROY OTHER INIT(major 6) => -71 | -5 | -5 | -71 => destroys 0
+INIT(major 6) DESTROY OTHER DESTROY => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) DESTROY OTHER OTHER => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) OTHER INIT INIT => -71 | -5 | 0 | -5 => destroys 1
+INIT(major 6) OTHER INIT INIT(major 6) => -71 | -5 | 0 | -5 => destroys 1
+INIT(major 6) OTHER INIT DESTROY => -71 | -5 | 0 | 0 => destroys 1
+INIT(major 6) OTHER INIT OTHER => -71 | -5 | 0 | -2 => destroys 1
+INIT(major 6) OTHER INIT(major 6) INIT => -71 | -5 | -71 | 0 => destroys 1
+INIT(major 6) OTHER INIT(major 6) INIT(major 6) => -71 | -5 | -71 | -71 => destroys 0
+INIT(major 6) OTHER INIT(major 6) DESTROY => -71 | -5 | -71 | -5 => destroys 0
+INIT(major 6) OTHER INIT(major 6) OTHER => -71 | -5 | -71 | -5 => destroys 0
+INIT(major 6) OTHER DESTROY INIT => -71 | -5 | -5 | 0 => destroys 1
+INIT(major 6) OTHER DESTROY INIT(major 6) => -71 | -5 | -5 | -71 => destroys 0
+INIT(major 6) OTHER DESTROY DESTROY => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) OTHER DESTROY OTHER => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) OTHER OTHER INIT => -71 | -5 | -5 | 0 => destroys 1
+INIT(major 6) OTHER OTHER INIT(major 6) => -71 | -5 | -5 | -71 => destroys 0
+INIT(major 6) OTHER OTHER DESTROY => -71 | -5 | -5 | -5 => destroys 0
+INIT(major 6) OTHER OTHER OTHER => -71 | -5 | -5 | -5 => destroys 0
+DESTROY INIT INIT INIT => -5 | 0 | -5 | -5 => destroys 1
+DESTROY INIT INIT INIT(major 6) => -5 | 0 | -5 | -5 => destroys 1
+DESTROY INIT INIT DESTROY => -5 | 0 | -5 | 0 => destroys 1
+DESTROY INIT INIT OTHER => -5 | 0 | -5 | -2 => destroys 1
+DESTROY INIT INIT(major 6) INIT => -5 | 0 | -5 | -5 => destroys 1
+DESTROY INIT INIT(major 6) INIT(major 6) => -5 | 0 | -5 | -5 => destroys 1
+DESTROY INIT INIT(major 6) DESTROY => -5 | 0 | -5 | 0 => destroys 1
+DESTROY INIT INIT(major 6) OTHER => -5 | 0 | -5 | -2 => destroys 1
+DESTROY INIT DESTROY INIT => -5 | 0 | 0 | 0 => destroys 1
+DESTROY INIT DESTROY INIT(major 6) => -5 | 0 | 0 | -71 => destroys 1
+DESTROY INIT DESTROY DESTROY => -5 | 0 | 0 | -5 => destroys 1
+DESTROY INIT DESTROY OTHER => -5 | 0 | 0 | -5 => destroys 1
+DESTROY INIT OTHER INIT => -5 | 0 | -2 | -5 => destroys 1
+DESTROY INIT OTHER INIT(major 6) => -5 | 0 | -2 | -5 => destroys 1
+DESTROY INIT OTHER DESTROY => -5 | 0 | -2 | 0 => destroys 1
+DESTROY INIT OTHER OTHER => -5 | 0 | -2 | -2 => destroys 1
+DESTROY INIT(major 6) INIT INIT => -5 | -71 | 0 | -5 => destroys 1
+DESTROY INIT(major 6) INIT INIT(major 6) => -5 | -71 | 0 | -5 => destroys 1
+DESTROY INIT(major 6) INIT DESTROY => -5 | -71 | 0 | 0 => destroys 1
+DESTROY INIT(major 6) INIT OTHER => -5 | -71 | 0 | -2 => destroys 1
+DESTROY INIT(major 6) INIT(major 6) INIT => -5 | -71 | -71 | 0 => destroys 1
+DESTROY INIT(major 6) INIT(major 6) INIT(major 6) => -5 | -71 | -71 | -71 => destroys 0
+DESTROY INIT(major 6) INIT(major 6) DESTROY => -5 | -71 | -71 | -5 => destroys 0
+DESTROY INIT(major 6) INIT(major 6) OTHER => -5 | -71 | -71 | -5 => destroys 0
+DESTROY INIT(major 6) DESTROY INIT => -5 | -71 | -5 | 0 => destroys 1
+DESTROY INIT(major 6) DESTROY INIT(major 6) => -5 | -71 | -5 | -71 => destroys 0
+DESTROY INIT(major 6) DESTROY DESTROY => -5 | -71 | -5 | -5 => destroys 0
+DESTROY INIT(major 6) DESTROY OTHER => -5 | -71 | -5 | -5 => destroys 0
+DESTROY INIT(major 6) OTHER INIT => -5 | -71 | -5 | 0 => destroys 1
+DESTROY INIT(major 6) OTHER INIT(major 6) => -5 | -71 | -5 | -71 => destroys 0
+DESTROY INIT(major 6) OTHER DESTROY => -5 | -71 | -5 | -5 => destroys 0
+DESTROY INIT(major 6) OTHER OTHER => -5 | -71 | -5 | -5 => destroys 0
+DESTROY DESTROY INIT INIT => -5 | -5 | 0 | -5 => destroys 1
+DESTROY DESTROY INIT INIT(major 6) => -5 | -5 | 0 | -5 => destroys 1
+DESTROY DESTROY INIT DESTROY => -5 | -5 | 0 | 0 => destroys 1
+DESTROY DESTROY INIT OTHER => -5 | -5 | 0 | -2 => destroys 1
+DESTROY DESTROY INIT(major 6) INIT => -5 | -5 | -71 | 0 => destroys 1
+DESTROY DESTROY INIT(major 6) INIT(major 6) => -5 | -5 | -71 | -71 => destroys 0
+DESTROY DESTROY INIT(major 6) DESTROY => -5 | -5 | -71 | -5 => destroys 0
+DESTROY DESTROY INIT(major 6) OTHER => -5 | -5 | -71 | -5 => destroys 0
+DESTROY DESTROY DESTROY INIT => -5 | -5 | -5 | 0 => destroys 1
+DESTROY DESTROY DESTROY INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+DESTROY DESTROY DESTROY DESTROY => -5 | -5 | -5 | -5 => destroys 0
+DESTROY DESTROY DESTROY OTHER => -5 | -5 | -5 | -5 => destroys 0
+DESTROY DESTROY OTHER INIT => -5 | -5 | -5 | 0 => destroys 1
+DESTROY DESTROY OTHER INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+DESTROY DESTROY OTHER DESTROY => -5 | -5 | -5 | -5 => destroys 0
+DESTROY DESTROY OTHER OTHER => -5 | -5 | -5 | -5 => destroys 0
+DESTROY OTHER INIT INIT => -5 | -5 | 0 | -5 => destroys 1
+DESTROY OTHER INIT INIT(major 6) => -5 | -5 | 0 | -5 => destroys 1
+DESTROY OTHER INIT DESTROY => -5 | -5 | 0 | 0 => destroys 1
+DESTROY OTHER INIT OTHER => -5 | -5 | 0 | -2 => destroys 1
+DESTROY OTHER INIT(major 6) INIT => -5 | -5 | -71 | 0 => destroys 1
+DESTROY OTHER INIT(major 6) INIT(major 6) => -5 | -5 | -71 | -71 => destroys 0
+DESTROY OTHER INIT(major 6) DESTROY => -5 | -5 | -71 | -5 => destroys 0
+DESTROY OTHER INIT(major 6) OTHER => -5 | -5 | -71 | -5 => destroys 0
+DESTROY OTHER DESTROY INIT => -5 | -5 | -5 | 0 => destroys 1
+DESTROY OTHER DESTROY INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+DESTROY OTHER DESTROY DESTROY => -5 | -5 | -5 | -5 => destroys 0
+DESTROY OTHER DESTROY OTHER => -5 | -5 | -5 | -5 => destroys 0
+DESTROY OTHER OTHER INIT => -5 | -5 | -5 | 0 => destroys 1
+DESTROY OTHER OTHER INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+DESTROY OTHER OTHER DESTROY => -5 | -5 | -5 | -5 => destroys 0
+DESTROY OTHER OTHER OTHER => -5 | -5 | -5 | -5 => destroys 0
+OTHER INIT INIT INIT => -5 | 0 | -5 | -5 => destroys 1
+OTHER INIT INIT INIT(major 6) => -5 | 0 | -5 | -5 => destroys 1
+OTHER INIT INIT DESTROY => -5 | 0 | -5 | 0 => destroys 1
+OTHER INIT INIT OTHER => -5 | 0 | -5 | -2 => destroys 1
+OTHER INIT INIT(major 6) INIT => -5 | 0 | -5 | -5 => destroys 1
+OTHER INIT INIT(major 6) INIT(major 6) => -5 | 0 | -5 | -5 => destroys 1
+OTHER INIT INIT(major 6) DESTROY => -5 | 0 | -5 | 0 => destroys 1
+OTHER INIT INIT(major 6) OTHER => -5 | 0 | -5 | -2 => destroys 1
+OTHER INIT DESTROY INIT => -5 | 0 | 0 | 0 => destroys 1
+OTHER INIT DESTROY INIT(major 6) => -5 | 0 | 0 | -71 => destroys 1
+OTHER INIT DESTROY DESTROY => -5 | 0 | 0 | -5 => destroys 1
+OTHER INIT DESTROY OTHER => -5 | 0 | 0 | -5 => destroys 1
+OTHER INIT OTHER INIT => -5 | 0 | -2 | -5 => destroys 1
+OTHER INIT OTHER INIT(major 6) => -5 | 0 | -2 | -5 => destroys 1
+OTHER INIT OTHER DESTROY => -5 | 0 | -2 | 0 => destroys 1
+OTHER INIT OTHER OTHER => -5 | 0 | -2 | -2 => destroys 1
+OTHER INIT(major 6) INIT INIT => -5 | -71 | 0 | -5 => destroys 1
+OTHER INIT(major 6) INIT INIT(major 6) => -5 | -71 | 0 | -5 => destroys 1
+OTHER INIT(major 6) INIT DESTROY => -5 | -71 | 0 | 0 => destroys 1
+OTHER INIT(major 6) INIT OTHER => -5 | -71 | 0 | -2 => destroys 1
+OTHER INIT(major 6) INIT(major 6) INIT => -5 | -71 | -71 | 0 => destroys 1
+OTHER INIT(major 6) INIT(major 6) INIT(major 6) => -5 | -71 | -71 | -71 => destroys 0
+OTHER INIT(major 6) INIT(major 6) DESTROY => -5 | -71 | -71 | -5 => destroys 0
+OTHER INIT(major 6) INIT(major 6) OTHER => -5 | -71 | -71 | -5 => destroys 0
+OTHER INIT(major 6) DESTROY INIT => -5 | -71 | -5 | 0 => destroys 1
+OTHER INIT(major 6) DESTROY INIT(major 6) => -5 | -71 | -5 | -71 => destroys 0
+OTHER INIT(major 6) DESTROY DESTROY => -5 | -71 | -5 | -5 => destroys 0
+OTHER INIT(major 6) DESTROY OTHER => -5 | -71 | -5 | -5 => destroys 0
+OTHER INIT(major 6) OTHER INIT => -5 | -71 | -5 | 0 => destroys 1
+OTHER INIT(major 6) OTHER INIT(major 6) => -5 | -71 | -5 | -71 => destroys 0
+OTHER INIT(major 6) OTHER DESTROY => -5 | -71 | -5 | -5 => destroys 0
+OTHER INIT(major 6) OTHER OTHER => -5 | -71 | -5 | -5 => destroys 0
+OTHER DESTROY INIT INIT => -5 | -5 | 0 | -5 => destroys 1
+OTHER DESTROY INIT INIT(major 6) => -5 | -5 | 0 | -5 => destroys 1
+OTHER DESTROY INIT DESTROY => -5 | -5 | 0 | 0 => destroys 1
+OTHER DESTROY INIT OTHER => -5 | -5 | 0 | -2 => destroys 1
+OTHER DESTROY INIT(major 6) INIT => -5 | -5 | -71 | 0 => destroys 1
+OTHER DESTROY INIT(major 6) INIT(major 6) => -5 | -5 | -71 | -71 => destroys 0
+OTHER DESTROY INIT(major 6) DESTROY => -5 | -5 | -71 | -5 => destroys 0
+OTHER DESTROY INIT(major 6) OTHER => -5 | -5 | -71 | -5 => destroys 0
+OTHER DESTROY DESTROY INIT => -5 | -5 | -5 | 0 => destroys 1
+OTHER DESTROY DESTROY INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+OTHER DESTROY DESTROY DESTROY => -5 | -5 | -5 | -5 => destroys 0
+OTHER DESTROY DESTROY OTHER => -5 | -5 | -5 | -5 => destroys 0
+OTHER DESTROY OTHER INIT => -5 | -5 | -5 | 0 => destroys 1
+OTHER DESTROY OTHER INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+OTHER DESTROY OTHER DESTROY => -5 | -5 | -5 | -5 => destroys 0
+OTHER DESTROY OTHER OTHER => -5 | -5 | -5 | -5 => destroys 0
+OTHER OTHER INIT INIT => -5 | -5 | 0 | -5 => destroys 1
+OTHER OTHER INIT INIT(major 6) => -5 | -5 | 0 | -5 => destroys 1
+OTHER OTHER INIT DESTROY => -5 | -5 | 0 | 0 => destroys 1
+OTHER OTHER INIT OTHER => -5 | -5 | 0 | -2 => destroys 1
+OTHER OTHER INIT(major 6) INIT => -5 | -5 | -71 | 0 => destroys 1
+OTHER OTHER INIT(major 6) INIT(major 6) => -5 | -5 | -71 | -71 => destroys 0
+OTHER OTHER INIT(major 6) DESTROY => -5 | -5 | -71 | -5 => destroys 0
+OTHER OTHER INIT(major 6) OTHER => -5 | -5 | -71 | -5 => destroys 0
+OTHER OTHER DESTROY INIT => -5 | -5 | -5 | 0 => destroys 1
+OTHER OTHER DESTROY INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+OTHER OTHER DESTROY DESTROY => -5 | -5 | -5 | -5 => destroys 0
+OTHER OTHER DESTROY OTHER => -5 | -5 | -5 | -5 => destroys 0
+OTHER OTHER OTHER INIT => -5 | -5 | -5 | 0 => destroys 1
+OTHER OTHER OTHER INIT(major 6) => -5 | -5 | -5 | -71 => destroys 0
+OTHER OTHER OTHER DESTROY => -5 | -5 | -5 | -5 => destroys 0
+OTHER OTHER OTHER OTHER => -5 | -5 | -5 | -5 => destroys 0

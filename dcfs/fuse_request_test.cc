@@ -75,9 +75,15 @@ TEST(AppendDirEntriesTest, FitsEverythingWhenBufferIsLargeEnough) {
         &e.stbuf, e.off);
   }
 
-  std::vector<char> buf(total);
+  // libfuse 3.18.2's sizes, recorded: a 24-byte fuse_dirent header and the
+  // name, each padded to 8 bytes (FUSE_DIRENT_ALIGN): 32 for ".", ".." and
+  // "foo": 96 together.
+  constexpr size_t kThreeEntries = 96;
+  EXPECT_EQ(total, kThreeEntries);
+
+  std::vector<char> buf(kThreeEntries);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, total);
+  EXPECT_EQ(used, kThreeEntries);
 }
 
 TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
@@ -89,10 +95,13 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
       fuse_add_direntry(nullptr, nullptr, 0, entries[0].name.c_str(),
                         &entries[0].stbuf, entries[0].off);
 
+  constexpr size_t kOneEntry = 32;  // libfuse 3.18.2's, recorded (above).
+  EXPECT_EQ(first_size, kOneEntry);
+
   // Room for exactly the first entry, and nothing more.
-  std::vector<char> buf(first_size);
+  std::vector<char> buf(kOneEntry);
   size_t used = AppendDirEntries(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, first_size);
+  EXPECT_EQ(used, kOneEntry);
 }
 
 TEST(AppendDirEntriesTest, ZeroSizeBufferYieldsNothing) {
@@ -114,9 +123,15 @@ TEST(AppendDirEntriesPlusTest, FitsEverythingWhenBufferIsLargeEnough) {
                                     e.off);
   }
 
-  std::vector<char> buf(total);
+  // libfuse 3.18.2's sizes, recorded: a 128-byte fuse_entry_out and a
+  // 24-byte fuse_dirent header and the name, the dirent padded to 8 bytes:
+  // 160 for "." and for "foo": 320 together.
+  constexpr size_t kTwoEntries = 320;
+  EXPECT_EQ(total, kTwoEntries);
+
+  std::vector<char> buf(kTwoEntries);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, total);
+  EXPECT_EQ(used, kTwoEntries);
 }
 
 TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
@@ -128,9 +143,12 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
   size_t first_size = fuse_add_direntry_plus(
       nullptr, nullptr, 0, entries[0].name.c_str(), &first, entries[0].off);
 
-  std::vector<char> buf(first_size);
+  constexpr size_t kOneEntry = 160;  // libfuse 3.18.2's, recorded (above).
+  EXPECT_EQ(first_size, kOneEntry);
+
+  std::vector<char> buf(kOneEntry);
   size_t used = AppendDirEntriesPlus(buf.data(), buf.size(), entries);
-  EXPECT_EQ(used, first_size);
+  EXPECT_EQ(used, kOneEntry);
 }
 
 TEST(StatusToErrnoTest, ErrnoPayloadStatusRoundTrips) {
