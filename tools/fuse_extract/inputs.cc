@@ -181,9 +181,8 @@ absl::StatusOr<UnitSplit> SplitUnits(
                      absl::StrJoin(unaccounted, ", ")));
   }
   if (!listed.empty()) {
-    return absl::FailedPreconditionError(
-        absl::StrCat(*listed.begin(), " is listed as excluded but is not in ",
-                     "the tree"));
+    return absl::FailedPreconditionError(absl::StrCat(
+        *listed.begin(), " is listed as excluded but is not in ", "the tree"));
   }
   return split;
 }

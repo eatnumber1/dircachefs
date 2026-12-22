@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Regenerates the checked-in table and refusals (table.txt, refusals.txt)
-// from the rows the kernels give (`bazel run //tools/fuse_extract:table_regen`);
-// each file's header, which a person edits, is kept. The arguments are the
-// rows files of the kernels. table_check_test says when the files are stale.
+// from the rows the kernels give (`bazel run
+// //tools/fuse_extract:table_regen`); each file's header, which a person edits,
+// is kept. The arguments are the rows files of the kernels. table_check_test
+// says when the files are stale.
 #include <iostream>
 #include <string>
 #include <utility>
@@ -18,6 +19,13 @@
 namespace dcfs {
 namespace {
 
+// The file at `path` with its header and the rows of `kind`.
+absl::Status Rewrite(const std::string &path,
+                     const std::vector<std::string> &texts, RowKind kind) {
+  ASSIGN_OR_RETURN(std::string old, ReadFileToString(path));
+  return WriteStringToFile(path, BuildFile(old, texts, kind));
+}
+
 absl::Status Regenerate(const std::vector<std::string> &rows_files) {
   ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
   auto workspace = environment.find("BUILD_WORKSPACE_DIRECTORY");
@@ -29,15 +37,12 @@ absl::Status Regenerate(const std::vector<std::string> &rows_files) {
     ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
     texts.push_back(std::move(text));
   }
-  for (auto [name, kind] :
-       {std::pair{"table.txt", RowKind::kTable},
-        std::pair{"refusals.txt", RowKind::kRefusal}}) {
-    std::string path =
-        absl::StrCat(workspace->second, "/tools/fuse_extract/", name);
-    ASSIGN_OR_RETURN(std::string old, ReadFileToString(path));
-    RETURN_IF_ERROR(WriteStringToFile(path, BuildFile(old, texts, kind)));
-  }
-  return absl::OkStatus();
+  std::string directory =
+      absl::StrCat(workspace->second, "/tools/fuse_extract/");
+  RETURN_IF_ERROR(
+      Rewrite(absl::StrCat(directory, "table.txt"), texts, RowKind::kTable));
+  return Rewrite(absl::StrCat(directory, "refusals.txt"), texts,
+                 RowKind::kRefusal);
 }
 
 }  // namespace

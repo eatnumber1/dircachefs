@@ -47,6 +47,9 @@
 #   KERNEL FILE:FUNC compat minor < 4;9;12
 # the protocol minors below which fuse_adjust_compat rewrites a request, or
 # `compat not derived: WHY`.
+# Regenerated from the kernels, so a new kernel or a derivation rule moves it
+# either way: it is not a list that only shrinks.
+# shrink-only: no
 6.12.122 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 6.12.122 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
 6.12.122 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev

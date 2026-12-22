@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "clang/AST/ASTContext.h"
@@ -23,7 +22,6 @@
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
 
 constexpr char kPrelude[] = R"(
@@ -38,15 +36,15 @@ struct fuse_req { struct fuse_args *args; };
 
 // What the units of `files` (each after the prelude) give `survey`.
 template <typename Survey>
-std::vector<std::string> Surveyed(std::vector<SourceFile> files,
+std::vector<std::string> Surveyed(const std::vector<SourceFile> &files,
                                   Survey survey) {
   std::vector<std::unique_ptr<clang::ASTUnit>> units;
   std::vector<clang::ASTContext *> contexts;
-  for (SourceFile &file : files) {
+  for (const SourceFile &file : files) {
     absl::StatusOr<std::unique_ptr<clang::ASTUnit>> unit =
         ParseUnit(absl::StrCat(kPrelude, file.code), {"-std=gnu11"}, file.name);
-    EXPECT_THAT(unit, IsOk());
     if (!unit.ok()) {
+      ADD_FAILURE() << unit.status();
       return {};
     }
     contexts.push_back(&(*unit)->getASTContext());

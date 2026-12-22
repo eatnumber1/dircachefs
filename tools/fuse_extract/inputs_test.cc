@@ -93,9 +93,9 @@ TEST(CompileArgumentsTest, AFileWithNoCommandIsNotFound) {
 constexpr char kNotBuilt[] = " | not built in this config";
 
 TEST(SplitUnitsTest, EveryFileIsAnalysedOrExcludedAndTheTwoAreDisjoint) {
-  absl::StatusOr<UnitSplit> split = SplitUnits(
-      {"fs/fuse/file.c", "fs/fuse/cuse.c", "fs/fuse/readdir.c"},
-      {absl::StrCat("fs/fuse/cuse.c", kNotBuilt)}, kLog);
+  absl::StatusOr<UnitSplit> split =
+      SplitUnits({"fs/fuse/file.c", "fs/fuse/cuse.c", "fs/fuse/readdir.c"},
+                 {absl::StrCat("fs/fuse/cuse.c", kNotBuilt)}, kLog);
   ASSERT_THAT(split, absl_testing::IsOk());
   EXPECT_THAT(split->analysed,
               ElementsAre("fs/fuse/file.c", "fs/fuse/readdir.c"));
@@ -125,10 +125,10 @@ TEST(SplitUnitsTest, AnExcludedFileThatIsNotInTheTreeIsRefused) {
 }
 
 TEST(SplitUnitsTest, AReasonOtherThanNotBuiltIsRefused) {
-  EXPECT_THAT(SplitUnits({"fs/fuse/cuse.c"}, {"fs/fuse/cuse.c | too hard"},
-                         kLog),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       testing::HasSubstr("too hard")));
+  EXPECT_THAT(
+      SplitUnits({"fs/fuse/cuse.c"}, {"fs/fuse/cuse.c | too hard"}, kLog),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               testing::HasSubstr("too hard")));
 }
 
 }  // namespace

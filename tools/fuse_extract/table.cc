@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,8 +53,7 @@ RowKind KindOf(std::string_view line) {
 }
 
 std::string BuildFile(std::string_view old_file,
-                      const std::vector<std::string> &row_texts,
-                      RowKind kind) {
+                      const std::vector<std::string> &row_texts, RowKind kind) {
   std::string header;
   for (std::string_view line :
        absl::StrSplit(old_file, '\n', absl::SkipEmpty())) {

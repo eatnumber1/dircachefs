@@ -8,8 +8,6 @@
 // relative to it. Every source of fs/fuse is analysed or excluded, and the
 // engine gets all the analysed ones at once. The rows go to standard output,
 // the facts about the run to standard error.
-#include <fcntl.h>
-
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -26,9 +24,7 @@
 #include "absl/strings/str_format.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/Frontend/ASTUnit.h"
-#include "dcfs/fd.h"
-#include "dcfs/subprocess.h"
-#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Signals.h"
 #include "tools/fuse_extract/analysis.h"
@@ -82,36 +78,17 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
   return flags;
 }
 
-absl::StatusOr<std::string> ReadFile(const std::string &path) {
-  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   dcfs::syscalls::open(path, O_RDONLY));
-  return dcfs::ReadAll(fd);
-}
-
 // The `.c` files directly in `directory`, as `prefix/NAME`, sorted.
 absl::StatusOr<std::vector<std::string>> ListSources(
     const std::string &directory, std::string_view prefix) {
-  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
-                   dcfs::syscalls::open(directory, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   dcfs::ListDirectory(directory));
   std::vector<std::string> files;
-  alignas(dcfs::syscalls::linux_dirent64) char buffer[32768];
-  for (;;) {
-    ASSIGN_OR_RETURN(ssize_t bytes,
-                     dcfs::syscalls::getdents64(fd, buffer, sizeof buffer));
-    if (bytes == 0) {
-      break;
-    }
-    for (ssize_t at = 0; at < bytes;) {
-      const auto *entry =
-          reinterpret_cast<const dcfs::syscalls::linux_dirent64 *>(buffer + at);
-      std::string_view name = entry->d_name;
-      if (absl::EndsWith(name, ".c")) {
-        files.push_back(absl::StrCat(prefix, "/", name));
-      }
-      at += entry->d_reclen;
+  for (const std::string &name : names) {
+    if (absl::EndsWith(name, ".c")) {
+      files.push_back(absl::StrCat(prefix, "/", name));
     }
   }
-  std::ranges::sort(files);
   return files;
 }
 
@@ -129,10 +106,12 @@ bool LlvmAssertionsAreOn() {
 }
 
 absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
-  ASSIGN_OR_RETURN(std::string log, ReadFile(flags.compile_log));
-  ASSIGN_OR_RETURN(std::string excluded, ReadFile(flags.excluded));
-  ASSIGN_OR_RETURN(std::vector<std::string> present,
-                   ListSources(absl::StrCat(flags.root, "/fs/fuse"), "fs/fuse"));
+  ASSIGN_OR_RETURN(std::string log, dcfs::ReadFileToString(flags.compile_log));
+  ASSIGN_OR_RETURN(std::string excluded,
+                   dcfs::ReadFileToString(flags.excluded));
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> present,
+      ListSources(absl::StrCat(flags.root, "/fs/fuse"), "fs/fuse"));
   ASSIGN_OR_RETURN(dcfs::UnitSplit split,
                    dcfs::SplitUnits(present, dcfs::ListLines(excluded), log));
   absl::FPrintF(stderr, "assertions: %s\n",
@@ -147,7 +126,7 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
     std::vector<std::string> arguments = {"-x", "c", "-w"};
     arguments.insert(arguments.end(), compile.begin(), compile.end());
     std::string path = absl::StrCat(flags.root, "/", file);
-    ASSIGN_OR_RETURN(std::string code, ReadFile(path));
+    ASSIGN_OR_RETURN(std::string code, dcfs::ReadFileToString(path));
     ASSIGN_OR_RETURN(std::unique_ptr<clang::ASTUnit> unit,
                      dcfs::ParseUnit(code, arguments, path));
     contexts.push_back(&unit->getASTContext());

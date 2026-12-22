@@ -77,10 +77,11 @@ TEST(WireKeyTest, ItemsInAnOrderTheKeysCannotSayGiveNoKey) {
 TEST(WireKeyTest, ATemplateExplainsTheKeysItsShapeAllows) {
   EXPECT_TRUE(Explains("GETATTR len=16", "GETATTR len=16"));
   EXPECT_FALSE(Explains("GETATTR len=16", "GETATTR len=24"));
-  EXPECT_TRUE(Explains("SETXATTR fixed=8 cstr=1 rest == *",
-                       "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size"));
-  EXPECT_FALSE(Explains("SETXATTR fixed=8 cstr=1 rest == *",
-                        "SETXATTR fixed=8 cstr=1"));
+  EXPECT_TRUE(
+      Explains("SETXATTR fixed=8 cstr=1 rest == *",
+               "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size"));
+  EXPECT_FALSE(
+      Explains("SETXATTR fixed=8 cstr=1 rest == *", "SETXATTR fixed=8 cstr=1"));
   EXPECT_FALSE(Explains("", "GETATTR len=16"));
 }
 

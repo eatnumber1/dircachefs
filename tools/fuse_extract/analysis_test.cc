@@ -202,9 +202,8 @@ long asserted(struct fuse_mount *fm) {
   args.in_args[0].size = 4;
   return fuse_simple_request(fm, &args);
 })"),
-              UnorderedElementsAre(
-                  Derived("asserted#1", "fuse_simple_request", "1[FUSE_LOOKUP]",
-                          "4", "-")));
+              UnorderedElementsAre(Derived("asserted#1", "fuse_simple_request",
+                                           "1[FUSE_LOOKUP]", "4", "-")));
 }
 
 // A branch is a guard on the shapes it makes, and a path no execution takes

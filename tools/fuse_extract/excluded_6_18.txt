@@ -4,3 +4,6 @@ fs/fuse/cuse.c | not built in this config
 fs/fuse/dax.c | not built in this config
 fs/fuse/virtio_fs.c | not built in this config
 fs/fuse/notify.c | not built in this config
+# A kernel or a config that builds one of them moves the line out of this list
+# and into the analysed units: it is not a list that only shrinks.
+# shrink-only: no

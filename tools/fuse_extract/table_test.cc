@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/table.h"
 
+#include <string>
+#include <vector>
+
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -52,7 +55,7 @@ TEST(TableTest, ARefusalAndATableRowAreToldApartByTheirText) {
 }
 
 TEST(TableTest, AFileIsTheHeaderOfTheOldOneAndTheSortedRowsOfItsKind) {
-  const std::vector<std::string> rows = {
+  std::vector<std::string> rows = {
       "7.3.9 b.c:g not derived: x\n7.3.9 a.c:f#1 derived | y\n",
       "6.12.122 a.c:f#1 derived | y\n6.12.122 c.c:h not derived: z\n"};
   EXPECT_EQ(BuildFile("# the table\n# grammar\n6.12.122 old row\n", rows,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/wire_key.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -51,13 +52,46 @@ bool SizeOf(std::string_view item, uint64_t &size) {
   return absl::SimpleAtoi(item.substr(0, item.find('[')), &size);
 }
 
+// The words before the first `|` of a derived row: kernel, site, `derived`.
+constexpr size_t kHeadWords = 3;
+// The fields of a derived row: the head, via, op, in, out, flags, compat, and
+// the guard.
+constexpr size_t kMinFields = 8;
+
+// What the items of an in side add up to, in the order the wire has them.
+struct Layout {
+  uint64_t fixed = 0;
+  int strings = 0;
+  bool rest = false;
+
+  // Takes the next item; false when it is not where the keys can say it is
+  // (anything after a payload, a size after a string) or is not an item.
+  bool Add(std::string_view item) {
+    uint64_t size = 0;
+    if (rest) {
+      return false;
+    }
+    if (SizeOf(item, size)) {
+      fixed += size;
+      return strings == 0;
+    }
+    if (absl::StartsWith(item, "cstr[")) {
+      ++strings;
+      return true;
+    }
+    rest = absl::StartsWith(item, "eq[");
+    return rest;
+  }
+};
+
 }  // namespace
 
 absl::StatusOr<DerivedRow> ParseDerivedRow(std::string_view line) {
   std::vector<std::string_view> fields = absl::StrSplit(line, " | ");
   std::vector<std::string_view> head =
       absl::StrSplit(fields.front(), ' ', absl::SkipEmpty());
-  if (head.size() != 3 || head[2] != "derived" || fields.size() < 7) {
+  if (head.size() != kHeadWords || head[kHeadWords - 1] != "derived" ||
+      fields.size() < kMinFields) {
     return absl::InvalidArgumentError(
         absl::StrCat("not a derived row: ", line));
   }
@@ -76,47 +110,34 @@ absl::StatusOr<DerivedRow> ParseDerivedRow(std::string_view line) {
 }
 
 std::string WireDevKey(const DerivedRow &row) {
-  uint64_t fixed = 0;
-  int strings = 0;
-  bool rest = false;
+  Layout layout;
   if (row.in != "-") {
     for (std::string_view item : Items(row.in)) {
-      uint64_t size = 0;
-      if (rest) {
-        return "";
-      }
-      if (SizeOf(item, size)) {
-        if (strings != 0) {
-          return "";
-        }
-        fixed += size;
-      } else if (absl::StartsWith(item, "cstr[")) {
-        ++strings;
-      } else if (absl::StartsWith(item, "eq[")) {
-        rest = true;
-      } else {
+      if (!layout.Add(item)) {
         return "";
       }
     }
   }
-  if (!rest && strings == 0) {
-    return absl::StrCat(row.opcode, " len=", fixed);
+  if (!layout.rest && layout.strings == 0) {
+    return absl::StrCat(row.opcode, " len=", layout.fixed);
   }
-  return absl::StrCat(row.opcode, " fixed=", fixed,
-                      strings == 0 ? "" : absl::StrCat(" cstr=", strings),
-                      rest ? " rest == *" : "");
+  return absl::StrCat(
+      row.opcode, " fixed=", layout.fixed,
+      layout.strings == 0 ? "" : absl::StrCat(" cstr=", layout.strings),
+      layout.rest ? " rest == *" : "");
 }
 
 bool Explains(std::string_view wire_key, std::string_view observed) {
   if (wire_key.empty()) {
     return false;
   }
+  constexpr std::string_view kRest = "rest == ";
   constexpr std::string_view kAnyField = "rest == *";
   if (absl::EndsWith(wire_key, kAnyField)) {
     std::string_view prefix =
         wire_key.substr(0, wire_key.size() - kAnyField.size());
-    return absl::StartsWith(observed, absl::StrCat(prefix, "rest == ")) &&
-           observed.size() > prefix.size() + 8;
+    return absl::StartsWith(observed, absl::StrCat(prefix, kRest)) &&
+           observed.size() > prefix.size() + kRest.size();
   }
   return wire_key == observed;
 }

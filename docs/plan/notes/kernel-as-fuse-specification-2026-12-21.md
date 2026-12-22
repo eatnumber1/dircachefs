@@ -1785,3 +1785,68 @@ refused at their sends by O3, not derived.
     is evaluated; a `fuse_conn` field the kernel changes concurrently (at
     INIT) would make the guard stale. The chain's intermediate fields
     (`fm->fc`) are trusted not to change within the function.
+
+### The first run on the pinned kernels (2026-12-22)
+
+The engine ran on every translation unit of fs/fuse of linux 6.12.122,
+6.18.68 and 7.3.9, from trees configured with the guests' own `.config`
+(`linux_prepared_tree_run`, `make fs/fuse/`); `SplitUnits` fails by name on a
+`.c` file that is neither compiled nor listed in `excluded_*.txt` as "not
+built in this config" (cuse.c, dax.c, virtio_fs.c; and 6.18.68's notify.c, a
+file its Makefile does not build). The output is `tools/fuse_extract/table.txt`
+(the derived rows, the consumers of a request's arguments, the compat
+minors: one block for each kernel, the rows being sorted) and
+`refusals.txt` (every "not derived" row), both compared byte for byte by
+`table_check_test`; `bazel run //tools/fuse_extract:table_regen` rewrites
+them. `observed_check_test` sets each derived opcode's rows against
+`test/qemu/guest/observed_shapes.txt` (15 observed keys on each kernel, all
+explained; with one derived row changed by hand it fails naming the key).
+
+Two engine faults the kernels found, each fixed with a fixture: a
+`static_assert` in a function body has a string literal with no type, which
+the census asked the type of (a null `QualType` assertion); and a function
+named in a `typeof` (include/linux/bitops.h's `__check_bitop_pr`) has a type
+node, not a statement, for its parent (a null `Stmt` dereference). No row of
+the table was found wrong against the source; the derived rows were read
+against the kernel's structs for sizes (STATX 24/288, SETATTR 88/104,
+COPY_FILE_RANGE 56/8 and the rest).
+
+Counts (6.12.122 / 6.18.68 / 7.3.9): units analysed 11 / 15 / 19; send
+sites with a row 46 / 47 / 47 (and four sends of create_new_entry, which are
+reached only through the wholesale refusals of mkdir, mknod, symlink and
+link); sites with a derived row 21 on each, 24 / 25 / 25 shapes, 20 / 21 / 21
+opcodes: UNLINK RMDIR STATFS SETXATTR GETXATTR LISTXATTR REMOVEXATTR FLUSH
+FORGET ACCESS BMAP DESTROY GETATTR POLL FALLOCATE LSEEK COPY_FILE_RANGE
+SETATTR SYNCFS STATX, and COPY_FILE_RANGE_64 from 6.18. "Not derived" rows:
+48 / 51 / 51, by reason (the functions are in refusals.txt):
+
+| class | 6.12 | 6.18 | 7.3 | verdict |
+|---|---|---|---|---|
+| the noise sources of the last worker: value "used" by the narrow rule (a); cleanup, variably modified, returns_twice, goto refusals (c); local roots sent to the background or notify-reply funnels (d) | 0 | 0 | 0 | none occur in fs/fuse |
+| (b) a request's address converted (the funnels' own bodies: `fuse_chan_send*`, `__fuse_simple_request`..., and `fuse_request_free`) | 4 | 4 | 4 | correct by design (the funnel is the one place that holds the request); a rule for harmless conversions is not worth 4 rows |
+| (e1) the address of a callback taken (`args->end` callbacks, 6; `fuse_simple_background`, whose `EXPORT_SYMBOL_GPL` takes it) | 7 | 7 | 7 | correct by design until heap objects are followed |
+| a non-root object handed to a function whose effect is not derived (`fuse_release_end`, `fuse_copy_out_args`, ...) | 7 | 8 | 8 | correct by design; goes with the heap objects |
+| (e2) a root that is a member of a local struct (`ap.args`: ioctl, readpage, readlink) | 3 | 3 | 3 | later slice: a root that is a field path of a local aggregate |
+| (e3) a send of `&ia->ap.args` or `&ap->args` (heap: READ, WRITE, READDIR, INIT, RELEASE...) | 8 | 9 | 9 | later slice: heap objects, with fuse_read_args_fill and the like summarised per parameter |
+| (e4) a pointer local assigned from the object (`args = &ra->args`) | 5 | 5 | 5 | later slice: the alias rule of the second worker's list |
+| (e5) the object escapes in `get_create_ext`: `ARRAY_SIZE(args->in_args)` takes the address of an element and the array in an operand of sizeof and typeof (CREATE, MKDIR, MKNOD, SYMLINK, LINK, TMPFILE) | 6 | 6 | 6 | removable by a small sound rule: a use in an operand of `sizeof`, `typeof` or `__builtin_types_compatible_p` that is not variably modified is not evaluated, so it is neither an alias nor a store (hypothesis from the row text, not built) |
+| (e6) an opcode that is a parameter (`fuse_send_open`, `fuse_fsync_common`, `fuse_rename_common`) | 3 | 3 | 3 | later slice: a row for each caller (the parameter replaced by the caller's constant) |
+| (e7) a callee's value of its parameter: `fuse_lk_fill`'s opcode (GETLK, SETLK, SETLKW); in 6.12 also `fuse_lookup_init`'s `name->len + 1` (LOOKUP) | 4 | 2 | 2 | small rule: `Compose` replaces a callee's `Eq`/`Strlen1` of a parameter by the caller's argument when that is an unchanged variable's path or a constant |
+| (e8) a size that is not an unchanged variable: LOOKUP's `name->len + 1` (6.18 and 7.3, through fuse_lookup_init), IOCTL's `inarg.in_size` | 1 | 3 | 3 | the first with the row above; IOCTL's size is the counted payload (`rest == fuse_ioctl_in.in_size`), correct by design |
+| O7: COPY_FILE_RANGE's fallback send after a send | 0 | 1 | 1 | correct by design until a points-to argument |
+
+The consumers of a request's arguments are 5 / 7 / 8 functions
+(`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
+`fuse_send_one`, the uring copy and `fuse_uring_args_to_ring`,
+`get_create_ext` and `free_ext_value` are not modelled). The compat stage tests
+`minor < 4;9;12` on all three kernels, below the 46 dcfs replies with, so
+every `compat=adjusted` row is compared in the cross-check.
+
+Build facts: one action for each kernel (`rows_*`: prepare the tree and run
+the tool on the executor), with the tool itself in the cache. Forced to
+run again (`--noremote_accept_cached`, a changed `--action_env`) the
+three actions took 2m24s, 7m14s and 3m50s of the client's wall time
+(6.12, 6.18, 7.3, one after the other, the executor's queue included),
+and gave byte-identical rows (the same `sha256sum` before and after). The
+tool and its targets are plain-only and tagged `llvm_static_analyzer`, as
+the other LLVM targets are, so CI builds them only in its LLVM job.

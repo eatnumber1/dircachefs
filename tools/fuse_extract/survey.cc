@@ -2,6 +2,7 @@
 #include "tools/fuse_extract/survey.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,7 +20,6 @@
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/SourceManager.h"
-#include "llvm/ADT/APSInt.h"
 #include "llvm/Support/Casting.h"
 
 namespace dcfs {
@@ -40,6 +40,20 @@ std::string Where(const clang::NamedDecl *d, std::string_view root) {
   return absl::StrCat(file, ":", d->getName().str());
 }
 
+// Whether `parent` of `at` still names the object `at` names: a subscript of
+// it, a field of it, parentheses, or a conversion that keeps the object.
+bool KeepsObject(const Stmt *parent, const Stmt *at) {
+  if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(parent)) {
+    return cast->getCastKind() == clang::CK_ArrayToPointerDecay ||
+           cast->getCastKind() == clang::CK_NoOp;
+  }
+  if (const auto *subscript =
+          llvm::dyn_cast<clang::ArraySubscriptExpr>(parent)) {
+    return subscript->getBase() == at;
+  }
+  return llvm::isa<clang::ParenExpr>(parent) || llvm::isa<MemberExpr>(parent);
+}
+
 // Whether the use of `member` is the target of a store: the member, under
 // subscripts, field accesses and conversions that keep the object, is the
 // left side of an assignment or the operand of an increment or decrement.
@@ -47,10 +61,7 @@ bool IsStoreTarget(const MemberExpr *member, ASTContext &context) {
   const Stmt *at = member;
   for (;;) {
     auto parents = context.getParents(*at);
-    if (parents.size() != 1) {
-      return false;
-    }
-    const auto *parent = parents[0].get<Stmt>();
+    const Stmt *parent = parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
     if (parent == nullptr) {
       return false;
     }
@@ -60,16 +71,7 @@ bool IsStoreTarget(const MemberExpr *member, ASTContext &context) {
     if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(parent)) {
       return op->isIncrementDecrementOp();
     }
-    bool keeps = llvm::isa<clang::ParenExpr>(parent) ||
-                 llvm::isa<MemberExpr>(parent) ||
-                 (llvm::isa<clang::ArraySubscriptExpr>(parent) &&
-                  llvm::cast<clang::ArraySubscriptExpr>(parent)->getBase() ==
-                      at);
-    if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(parent)) {
-      keeps = cast->getCastKind() == clang::CK_ArrayToPointerDecay ||
-              cast->getCastKind() == clang::CK_NoOp;
-    }
-    if (!keeps) {
+    if (!KeepsObject(parent, at)) {
       return false;
     }
     at = parent;
