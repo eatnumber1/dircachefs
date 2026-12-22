@@ -1092,8 +1092,10 @@ Summary Engine::Compute(const FunctionDecl *body, int param) {
 
 // The literal each edge out of `block` adds to the guards: the condition of
 // an if or a loop on its first edge, its negation on the second; none for
-// other terminators. Every edge is taken, the ones Clang can tell are never
-// taken too (clang/Analysis/CFG.h, CFGBlock::AdjacentBlock), for O4.
+// other terminators. Every edge is taken, the ones Clang calls unreachable
+// too (CFGBlock::AdjacentBlock): with PruneTriviallyFalseEdges off, the
+// edge past a switch whose cases cover every enumerator, which a C enum's
+// other values take (O4).
 std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
     const clang::CFGBlock &block, const ASTContext &context) {
   const Stmt *terminator = block.getTerminatorStmt();

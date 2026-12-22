@@ -522,6 +522,36 @@ long alias(struct fuse_mount *fm) {
       UnorderedElementsAreArray(Escaped("alias", "`&args` takes its address")));
 }
 
+// A switch on an enum whose cases cover every enumerator: Clang marks the
+// edge past all cases unreachable (clang/lib/Analysis/CFG.cpp,
+// isAllEnumCasesCovered), but a C enum may hold any value of its type, so
+// that path is a shape too (O4).
+TEST(AnalysisTest, ACoveredEnumSwitchKeepsThePathPastItsCases) {
+  EXPECT_THAT(RowsOf(R"(
+enum kind { K_A, K_B };
+long covered(struct fuse_mount *fm, enum kind k) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  switch (k) {
+  case K_A:
+    args.in_numargs = 1;
+    args.in_args[0].size = 4;
+    break;
+  case K_B:
+    args.in_numargs = 1;
+    args.in_args[0].size = 8;
+    break;
+  }
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(Derived("covered#1", "fuse_simple_request",
+                                           "1[FUSE_LOOKUP]", "4", "-"),
+                                   Derived("covered#1", "fuse_simple_request",
+                                           "1[FUSE_LOOKUP]", "8", "-"),
+                                   Derived("covered#1", "fuse_simple_request",
+                                           "1[FUSE_LOOKUP]", "-", "-")));
+}
+
 // A store inside a statement expression is on the CFG's path like any other.
 TEST(AnalysisTest, AStoreInAStatementExpressionIsFollowed) {
   EXPECT_THAT(RowsOf(R"(
