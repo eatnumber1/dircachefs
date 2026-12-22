@@ -454,3 +454,89 @@ def uml_kernel(name, tarball, config_fragments, patches = [], visibility = None)
         patches = patches,
         visibility = visibility,
     )
+
+# make's arguments for a tree that is prepared, not built: LLVM=1 as the QEMU
+# kernels, objtool and BTF off (they run tools of the Debian tree that the
+# headers and compile commands do not need: `install`, libelf, pahole).
+_PREPARE_ARGS = (
+    'LLVM=1 HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
+    'CONFIG_SHELL=/bin/sh HOSTLDFLAGS=-static '
+)
+
+# What `make prepare` and the compiles also get: the options whose tools the
+# headers and compile commands do not need.
+_PREPARE_OFF = 'CONFIG_OBJTOOL= CONFIG_DEBUG_INFO_BTF= '
+
+def linux_prepared_tree_run(
+        name,
+        tarball,
+        config,
+        compile_files,
+        cmd,
+        outs,
+        srcs = [],
+        tools = [],
+        tags = [],
+        testonly = False,
+        visibility = None):
+    """Runs `cmd` in a kernel tree that is configured and prepared, not built.
+
+    The tree is the x86-64 source of `tarball` with `config` as its .config
+    (the action fails if `make olddefconfig` would change it, so the tree is
+    what that kernel is built from), `make prepare` run, and `compile_files`
+    compiled with `V=1` so that `$$work/compile.log` has the compile command
+    that kbuild gives each. `cmd` runs in the build directory (`O=`), with
+    `$$src` the source and `$$work` the scratch directory; it writes `outs`.
+    The compiler is the pinned clang and the tools are the Debian tree's, as
+    `linux_kernel`'s (the top of this file).
+
+    Args:
+      name: of the genrule.
+      tarball: label of the kernel.org tar.xz release.
+      config: label of the kernel's .config (`NAME_config` of a kernel).
+      compile_files: make targets (`fs/fuse/readdir.o`) whose command is
+        logged.
+      cmd: shell, as a genrule's cmd.
+      outs: the genrule's outputs.
+      srcs: labels `cmd` reads.
+      tools: labels `cmd` runs.
+      tags: of the genrule.
+      testonly: of the genrule.
+      visibility: of the genrule.
+    """
+    kbuild = "//third_party/debian"
+    make = ('make -C "$$src" O="$$work/build" ARCH=x86_64 ' + _PREPARE_ARGS)
+    prologue = (_ENV.replace("__KBUILD__", kbuild) +
+                _UNPACK.format(tarball = tarball) + _DEFANG)
+    kbuild_tools = (_LLVM_TOOLS + [kbuild + ":trixie_host_tree"] +
+                    ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS + ["diff", "pahole"]])
+    llvm_binutils = ["@dcfs_llvm//:bin/" + n for n in [
+        "llvm-ar",
+        "llvm-nm",
+        "llvm-objcopy",
+        "llvm-objdump",
+        "llvm-readelf",
+        "llvm-strip",
+    ]]
+    native.genrule(
+        name = name,
+        srcs = [tarball, config] + _LLVM_LIBS + _LLVM_DATA + srcs,
+        outs = outs,
+        cmd = (prologue +
+               'mkdir "$$work/build"\n' +
+               'cp $(location %s) "$$work/build/.config"\n' % config +
+               make + 'olddefconfig >"$$work/olddefconfig.log" 2>&1\n' +
+               'diff "$$work/build/.config" $(location %s) >&2 || {\n' % config +
+               '  echo "the config changed under olddefconfig" >&2; exit 1; }\n' +
+               make + _PREPARE_OFF + '-j"$$(nproc)" prepare >"$$work/prepare.log" 2>&1 || {\n' +
+               '  tail -40 "$$work/prepare.log" >&2; exit 1; }\n' +
+               make + _PREPARE_OFF + 'V=1 %s >"$$work/compile.log" 2>&1 || {\n' % " ".join(compile_files) +
+               '  tail -40 "$$work/compile.log" >&2; exit 1; }\n' +
+               'cd "$$work/build"\n' +
+               cmd),
+        exec_properties = {"EstimatedCPU": "4"},
+        tags = tags,
+        testonly = testonly,
+        tools = kbuild_tools + llvm_binutils + tools,
+        visibility = visibility,
+    )

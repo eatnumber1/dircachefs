@@ -199,6 +199,7 @@ cc_library(
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
         "//tools/agents:__pkg__",
+        "//tools/fuse_extract:__pkg__",
     ],
     deps = [
         "//dcfs:backing_syscalls",
