@@ -48,6 +48,7 @@
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/observed.h"
 
 namespace dcfs {
 
@@ -96,6 +97,14 @@ struct Node {
   struct stat st = {};
   std::string target;
 };
+
+// The shape key (guest/observed.h) of every message that any RawFuse of this
+// process read, so that a test binary can say at its end which shapes its
+// kernel sent (kernel_facts_fuse_requests_test).
+inline ShapeSet &ObservedShapes() {
+  static ShapeSet shapes;
+  return shapes;
+}
 
 // A FUSE server of a small tree on a mount of its own. It answers what the
 // kernel asks (a fixed tree, and the objects the tests make in it), and
@@ -214,7 +223,10 @@ class RawFuse {
       absl::FixedArray<char> buffer(kReadBuffer);
       absl::StatusOr<size_t> n =
           BackingRead(device_, buffer.data(), buffer.size());
-      if (n.ok()) return std::string(buffer.data(), *n);
+      if (n.ok()) {
+        ObservedShapes().insert(ShapeKey(std::string_view(buffer.data(), *n)));
+        return std::string(buffer.data(), *n);
+      }
       if (StatusToErrno(n.status()) == ENODEV) return std::nullopt;
       if (StatusToErrno(n.status()) != EAGAIN) {
         ADD_FAILURE() << n.status();
@@ -225,6 +237,7 @@ class RawFuse {
 
   // Keeps `message` as read, and answers it as Serve does.
   void Take(std::string message) {
+    ObservedShapes().insert(ShapeKey(message));
     log_.push_back(std::move(message));
     Answer(log_.back());
   }

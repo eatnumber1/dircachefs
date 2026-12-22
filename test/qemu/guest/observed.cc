@@ -1,28 +1,404 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/observed.h"
 
+#include <linux/fuse.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 
 namespace dcfs {
+namespace {
 
-std::string ShapeKey(std::string_view) { return ""; }
-absl::StatusOr<ShapeTable> ParseShapeTable(std::string_view) {
-  return absl::UnimplementedError("not yet");
+// What an opcode's body is, from the opcode's struct in <linux/fuse.h> and
+// what fs/fuse puts after it.
+enum class Body {
+  kFixed,    // a struct (or nothing), its length whatever the kernel sent
+  kStrings,  // `fixed` bytes of struct, then `strings` NUL-terminated names
+  kCounted,  // `fixed` bytes of struct, then the bytes its field counts
+  kUnclassified,  // no structure known here
+};
+
+class Opcode {
+ public:
+  constexpr Opcode(uint32_t number, std::string_view name, Body body,
+                   size_t fixed = 0, size_t strings = 0)
+      : number_(number),
+        name_(name),
+        body_(body),
+        fixed_(fixed),
+        strings_(strings) {}
+
+  constexpr uint32_t number() const { return number_; }
+  constexpr std::string_view name() const { return name_; }
+  constexpr Body body() const { return body_; }
+  constexpr size_t fixed() const { return fixed_; }
+  constexpr size_t strings() const { return strings_; }
+
+ private:
+  uint32_t number_;
+  std::string_view name_;
+  Body body_;
+  size_t fixed_;
+  size_t strings_;
+};
+
+constexpr Opcode Fixed(uint32_t number, std::string_view name) {
+  return {number, name, Body::kFixed};
 }
-std::string MissingReleases(const ShapeTable &) { return "?"; }
-absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view) {
-  return absl::UnimplementedError("not yet");
+constexpr Opcode Unknown(uint32_t number, std::string_view name) {
+  return {number, name, Body::kUnclassified};
 }
-std::string RenderBlock(std::string_view, const ShapeSet &) { return ""; }
-std::string RenderTable(std::string_view, const ShapeTable &) { return ""; }
-std::string CompareToTable(std::string_view, const ShapeSet &,
-                           const ShapeTable &) {
-  return "?";
+constexpr Opcode Strings(uint32_t number, std::string_view name, size_t fixed,
+                         size_t strings) {
+  return {number, name, Body::kStrings, fixed, strings};
 }
-std::string KernelDifferences(const ShapeTable &) { return ""; }
+constexpr Opcode Counted(uint32_t number, std::string_view name, size_t fixed) {
+  return {number, name, Body::kCounted, fixed};
+}
+
+// Every opcode of the header's enum. The sizes are those of the structs of
+// the header this is built with (Linux v7.3).
+constexpr Opcode kOpcodes[] = {
+    Strings(FUSE_LOOKUP, "LOOKUP", 0, 1),
+    Fixed(FUSE_FORGET, "FORGET"),
+    Fixed(FUSE_GETATTR, "GETATTR"),
+    Fixed(FUSE_SETATTR, "SETATTR"),
+    Fixed(FUSE_READLINK, "READLINK"),
+    Strings(FUSE_SYMLINK, "SYMLINK", 0, 2),
+    Strings(FUSE_MKNOD, "MKNOD", sizeof(fuse_mknod_in), 1),
+    Strings(FUSE_MKDIR, "MKDIR", sizeof(fuse_mkdir_in), 1),
+    Strings(FUSE_UNLINK, "UNLINK", 0, 1),
+    Strings(FUSE_RMDIR, "RMDIR", 0, 1),
+    Strings(FUSE_RENAME, "RENAME", sizeof(fuse_rename_in), 2),
+    Strings(FUSE_LINK, "LINK", sizeof(fuse_link_in), 1),
+    Fixed(FUSE_OPEN, "OPEN"),
+    Fixed(FUSE_READ, "READ"),
+    Counted(FUSE_WRITE, "WRITE", sizeof(fuse_write_in)),
+    Fixed(FUSE_STATFS, "STATFS"),
+    Fixed(FUSE_RELEASE, "RELEASE"),
+    Fixed(FUSE_FSYNC, "FSYNC"),
+    Counted(FUSE_SETXATTR, "SETXATTR", 0),
+    Strings(FUSE_GETXATTR, "GETXATTR", sizeof(fuse_getxattr_in), 1),
+    Fixed(FUSE_LISTXATTR, "LISTXATTR"),
+    Strings(FUSE_REMOVEXATTR, "REMOVEXATTR", 0, 1),
+    Fixed(FUSE_FLUSH, "FLUSH"),
+    Fixed(FUSE_INIT, "INIT"),
+    Fixed(FUSE_OPENDIR, "OPENDIR"),
+    Fixed(FUSE_READDIR, "READDIR"),
+    Fixed(FUSE_RELEASEDIR, "RELEASEDIR"),
+    Fixed(FUSE_FSYNCDIR, "FSYNCDIR"),
+    Unknown(FUSE_GETLK, "GETLK"),
+    Unknown(FUSE_SETLK, "SETLK"),
+    Unknown(FUSE_SETLKW, "SETLKW"),
+    Fixed(FUSE_ACCESS, "ACCESS"),
+    Strings(FUSE_CREATE, "CREATE", sizeof(fuse_create_in), 1),
+    Fixed(FUSE_INTERRUPT, "INTERRUPT"),
+    Unknown(FUSE_BMAP, "BMAP"),
+    Fixed(FUSE_DESTROY, "DESTROY"),
+    Counted(FUSE_IOCTL, "IOCTL", sizeof(fuse_ioctl_in)),
+    Unknown(FUSE_POLL, "POLL"),
+    Unknown(FUSE_NOTIFY_REPLY, "NOTIFY_REPLY"),
+    Counted(FUSE_BATCH_FORGET, "BATCH_FORGET", sizeof(fuse_batch_forget_in)),
+    Fixed(FUSE_FALLOCATE, "FALLOCATE"),
+    Fixed(FUSE_READDIRPLUS, "READDIRPLUS"),
+    Strings(FUSE_RENAME2, "RENAME2", sizeof(fuse_rename2_in), 2),
+    Fixed(FUSE_LSEEK, "LSEEK"),
+    Fixed(FUSE_COPY_FILE_RANGE, "COPY_FILE_RANGE"),
+    Unknown(FUSE_SETUPMAPPING, "SETUPMAPPING"),
+    Unknown(FUSE_REMOVEMAPPING, "REMOVEMAPPING"),
+    Unknown(FUSE_SYNCFS, "SYNCFS"),
+    Strings(FUSE_TMPFILE, "TMPFILE", sizeof(fuse_create_in), 1),
+    Unknown(FUSE_STATX, "STATX"),
+    Fixed(FUSE_COPY_FILE_RANGE_64, "COPY_FILE_RANGE_64"),
+};
+
+const Opcode *Find(uint32_t number) {
+  for (const Opcode &opcode : kOpcodes) {
+    if (opcode.number() == number) return &opcode;
+  }
+  return nullptr;
+}
+
+// The u32 at `offset` of `bytes`, which has it.
+uint32_t U32At(std::string_view bytes, size_t offset) {
+  uint32_t value = 0;
+  std::memcpy(&value, bytes.data() + offset, sizeof(value));
+  return value;
+}
+
+size_t CountNuls(std::string_view bytes) {
+  return static_cast<size_t>(absl::c_count(bytes, '\0'));
+}
+
+std::string Unclassified(std::string_view name, size_t body_size) {
+  return absl::StrCat(name, " len=", body_size, " unclassified");
+}
+
+// WRITE, IOCTL and BATCH_FORGET: `fixed` bytes of struct, then exactly
+// `counted` bytes, which a field of the struct says.
+std::string CountedKey(const Opcode &opcode, std::string_view body,
+                       size_t counted, std::string_view relation) {
+  if (body.size() < opcode.fixed() || body.size() - opcode.fixed() != counted) {
+    return Unclassified(opcode.name(), body.size());
+  }
+  return absl::StrCat(opcode.name(), " fixed=", opcode.fixed(),
+                      " rest == ", relation);
+}
+
+// SETXATTR: the struct is the compatible eight bytes until the server is
+// granted FUSE_SETXATTR_EXT, the whole sixteen after; then a name, then as
+// many bytes as fuse_setxattr_in.size says.
+std::string SetxattrKey(const Opcode &opcode, std::string_view body) {
+  for (size_t fixed :
+       {size_t{FUSE_COMPAT_SETXATTR_IN_SIZE}, sizeof(fuse_setxattr_in)}) {
+    if (body.size() < fixed) continue;
+    size_t nul = body.find('\0', fixed);
+    if (nul == std::string_view::npos) continue;
+    if (body.size() - (nul + 1) !=
+        U32At(body, offsetof(fuse_setxattr_in, size))) {
+      continue;
+    }
+    return absl::StrCat(opcode.name(), " fixed=", fixed,
+                        " cstr=1 rest == fuse_setxattr_in.size");
+  }
+  return Unclassified(opcode.name(), body.size());
+}
+
+std::string CountedBodyKey(const Opcode &opcode, std::string_view body) {
+  constexpr std::string_view kWrite = "fuse_write_in.size";
+  constexpr std::string_view kIoctl = "fuse_ioctl_in.in_size";
+  if (body.size() < opcode.fixed()) {
+    return Unclassified(opcode.name(), body.size());
+  }
+  switch (opcode.number()) {
+    case FUSE_WRITE:
+      return CountedKey(opcode, body,
+                        U32At(body, offsetof(fuse_write_in, size)), kWrite);
+    case FUSE_IOCTL:
+      return CountedKey(opcode, body,
+                        U32At(body, offsetof(fuse_ioctl_in, in_size)), kIoctl);
+    case FUSE_BATCH_FORGET:
+      return CountedKey(
+          opcode, body,
+          size_t{U32At(body, offsetof(fuse_batch_forget_in, count))} *
+              sizeof(fuse_forget_one),
+          absl::StrCat("fuse_batch_forget_in.count*", sizeof(fuse_forget_one)));
+    default:
+      return SetxattrKey(opcode, body);
+  }
+}
+
+// `fixed` bytes of struct, then `strings` NUL-terminated strings and nothing
+// else: each NUL ends one.
+std::string StringsKey(const Opcode &opcode, std::string_view body) {
+  if (body.size() < opcode.fixed()) {
+    return Unclassified(opcode.name(), body.size());
+  }
+  std::string_view strings = body.substr(opcode.fixed());
+  if (strings.empty() || strings.back() != '\0' ||
+      CountNuls(strings) != opcode.strings()) {
+    return Unclassified(opcode.name(), body.size());
+  }
+  return absl::StrCat(opcode.name(), " fixed=", opcode.fixed(),
+                      " cstr=", opcode.strings());
+}
+
+}  // namespace
+
+std::string ShapeKey(std::string_view message) {
+  if (message.size() < sizeof(fuse_in_header)) return "unclassified";
+  fuse_in_header header = {};
+  std::memcpy(&header, message.data(), sizeof(header));
+  const Opcode *opcode = Find(header.opcode);
+  std::string name = opcode != nullptr ? std::string(opcode->name())
+                                       : absl::StrCat("OPCODE-", header.opcode);
+  if (header.len != message.size()) {
+    return absl::StrCat(name, " header.len!=read unclassified");
+  }
+  std::string_view body = message.substr(sizeof(header));
+  if (opcode == nullptr) return Unclassified(name, body.size());
+  switch (opcode->body()) {
+    case Body::kFixed:
+      return absl::StrCat(name, " len=", body.size());
+    case Body::kStrings:
+      return StringsKey(*opcode, body);
+    case Body::kCounted:
+      return CountedBodyKey(*opcode, body);
+    case Body::kUnclassified:
+      break;
+  }
+  return Unclassified(name, body.size());
+}
+
+namespace {
+
+constexpr std::string_view kKernelLine = "kernel ";
+
+// Where the parse of a table is: the block it is in, and the last key of it.
+class TableParser {
+ public:
+  absl::Status Line(std::string_view line) {
+    if (line.empty() || line.front() == '#') return absl::OkStatus();
+    if (absl::StartsWith(line, kKernelLine)) {
+      return Kernel(std::string(line.substr(kKernelLine.size())));
+    }
+    return Key(std::string(line));
+  }
+
+  ShapeTable Take() { return std::move(table_); }
+
+ private:
+  absl::Status Kernel(std::string next) {
+    if (block_ != nullptr && next == release_) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("kernel ", next, " twice"));
+    }
+    if (block_ != nullptr && next < release_) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("kernel ", next, " is not in sorted order"));
+    }
+    release_ = std::move(next);
+    block_ = &table_[release_];
+    previous_key_.clear();
+    return absl::OkStatus();
+  }
+
+  absl::Status Key(std::string key) {
+    if (block_ == nullptr) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("a key before the first kernel line: ", key));
+    }
+    if (!previous_key_.empty() && key == previous_key_) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("the key `", key, "` of kernel ", release_, " twice"));
+    }
+    if (key < previous_key_) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("the key `", key, "` of kernel ", release_,
+                       " is not in sorted order"));
+    }
+    block_->insert(key);
+    previous_key_ = std::move(key);
+    return absl::OkStatus();
+  }
+
+  ShapeTable table_;
+  ShapeSet *block_ = nullptr;
+  std::string release_;
+  std::string previous_key_;
+};
+
+}  // namespace
+
+absl::StatusOr<ShapeTable> ParseShapeTable(std::string_view text) {
+  TableParser parser;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    absl::Status status = parser.Line(line);
+    if (!status.ok()) return status;
+  }
+  return parser.Take();
+}
+
+std::string MissingReleases(const ShapeTable &table) {
+  std::vector<std::string_view> missing;
+  for (std::string_view release : kPinnedReleases) {
+    if (!table.contains(release)) missing.push_back(release);
+  }
+  return absl::StrJoin(missing, " ");
+}
+
+absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log) {
+  ShapeTable table;
+  ShapeSet *block = nullptr;
+  for (std::string_view line : absl::StrSplit(log, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    // A console prefixes its lines with a time in brackets.
+    if (!line.empty() && line.front() == '[') {
+      size_t close = line.find("] ");
+      if (close != std::string_view::npos) line = line.substr(close + 2);
+    }
+    if (absl::StartsWith(line, kBlockBegin)) {
+      std::string release(
+          absl::StripAsciiWhitespace(line.substr(kBlockBegin.size())));
+      block = &table[release];
+    } else if (absl::StartsWith(line, kBlockEnd)) {
+      block = nullptr;
+    } else if (block != nullptr && !line.empty()) {
+      block->insert(std::string(line));
+    }
+  }
+  if (table.empty()) {
+    return absl::NotFoundError("no block of observed shapes in the log");
+  }
+  return table;
+}
+
+std::string RenderBlock(std::string_view release, const ShapeSet &keys) {
+  std::string text = absl::StrCat(kKernelLine, release, "\n");
+  for (const std::string &key : keys) absl::StrAppend(&text, key, "\n");
+  return text;
+}
+
+std::string RenderTable(std::string_view header, const ShapeTable &table) {
+  std::string text(header);
+  for (const auto &[release, keys] : table) {
+    absl::StrAppend(&text, RenderBlock(release, keys));
+  }
+  return text;
+}
+
+std::string CompareToTable(std::string_view release, const ShapeSet &observed,
+                           const ShapeTable &table) {
+  std::string fix = absl::StrCat("fix: regenerate with: ", kRegenerateCommand);
+  auto block = table.find(release);
+  if (block == table.end()) {
+    return absl::StrCat("kernel ", release,
+                        " has no block in observed_shapes.txt; ", fix);
+  }
+  std::string diff;
+  for (const std::string &key : block->second) {
+    if (!observed.contains(key)) {
+      absl::StrAppend(&diff, "- ", key, "  (in the table, not sent)\n");
+    }
+  }
+  for (const std::string &key : observed) {
+    if (!block->second.contains(key)) {
+      absl::StrAppend(&diff, "+ ", key, "  (sent, not in the table)\n");
+    }
+  }
+  if (diff.empty()) return "";
+  return absl::StrCat("kernel ", release,
+                      " sent other shapes than observed_shapes.txt says:\n",
+                      diff, fix, "\n");
+}
+
+std::string KernelDifferences(const ShapeTable &table) {
+  absl::btree_map<std::string, std::vector<std::string>> senders;
+  for (const auto &[release, keys] : table) {
+    for (const std::string &key : keys) senders[key].push_back(release);
+  }
+  std::string text;
+  for (const auto &[key, releases] : senders) {
+    if (releases.size() < table.size()) {
+      absl::StrAppend(&text, key, ": ", absl::StrJoin(releases, " "), "\n");
+    }
+  }
+  return text;
+}
 
 }  // namespace dcfs

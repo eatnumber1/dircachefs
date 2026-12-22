@@ -9,13 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
@@ -31,32 +31,62 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
+// The ids a message of these tests carries, made up: no key may hold them.
+constexpr uint64_t kUnique = 0x1234567;
+constexpr uint64_t kNode = 77;
+constexpr uint32_t kUid = 1000;
+constexpr uint32_t kGid = 1001;
+constexpr uint32_t kPid = 4242;
+// An opcode that is none of the header's, and a header len that is not the
+// message's.
+constexpr uint32_t kNoSuchOpcode = 4321;
+constexpr size_t kLenError = 99;
+constexpr std::string_view kHello = "hello";
+// A struct that grew by this much, and ids that changed by it.
+constexpr size_t kGrowth = 8;
+// A body too short for its struct (MKDIR's is 8), and an unknown opcode's.
+constexpr size_t kShort = 3;
+constexpr size_t kCompatSetxattrSize = FUSE_COMPAT_SETXATTR_IN_SIZE;
+
+template <typename T>
+std::string Bytes(const T &value) {
+  return {reinterpret_cast<const char *>(&value), sizeof(value)};
+}
+
 // A message of `opcode` with `body`, its header's len the true one unless
 // `header_len` says otherwise. The unique, the ids and the node are made up:
 // no key may hold them.
 std::string Message(uint32_t opcode, std::string_view body,
                     size_t header_len = 0) {
   fuse_in_header header = {};
-  header.len = static_cast<uint32_t>(header_len != 0
-                                         ? header_len
-                                         : sizeof(header) + body.size());
+  header.len = static_cast<uint32_t>(
+      header_len != 0 ? header_len : sizeof(header) + body.size());
   header.opcode = opcode;
-  header.unique = 0x1234567;
-  header.nodeid = 77;
-  header.uid = 1000;
-  header.gid = 1001;
-  header.pid = 4242;
-  std::string bytes(reinterpret_cast<const char *>(&header), sizeof(header));
+  header.unique = kUnique;
+  header.nodeid = kNode;
+  header.uid = kUid;
+  header.gid = kGid;
+  header.pid = kPid;
+  std::string bytes = Bytes(header);
   bytes.append(body);
   return bytes;
 }
 
-template <typename T>
-std::string Bytes(const T &value) {
-  return std::string(reinterpret_cast<const char *>(&value), sizeof(value));
+// Each of `names` and its NUL.
+std::string Names(std::initializer_list<std::string_view> names) {
+  std::string text;
+  for (std::string_view name : names) {
+    text.append(name);
+    text.push_back('\0');
+  }
+  return text;
 }
 
-std::string Zeros(size_t size) { return std::string(size, '\0'); }
+std::string Zeros(size_t size) {
+  std::string zeros;
+  zeros.resize(size);
+  return zeros;
+}
 
 TEST(ShapeKeyTest, AFixedBodyIsItsLength) {
   EXPECT_EQ(ShapeKey(Message(FUSE_GETATTR, Zeros(sizeof(fuse_getattr_in)))),
@@ -66,58 +96,58 @@ TEST(ShapeKeyTest, AFixedBodyIsItsLength) {
   EXPECT_EQ(ShapeKey(Message(FUSE_STATFS, "")), "STATFS len=0");
   EXPECT_EQ(ShapeKey(Message(FUSE_COPY_FILE_RANGE_64,
                              Zeros(sizeof(fuse_copy_file_range_in)))),
-            "COPY_FILE_RANGE_64 len=64");
+            "COPY_FILE_RANGE_64 len=56");
 }
 
 TEST(ShapeKeyTest, AFixedBodyOfOtherLengthIsAnotherShape) {
-  EXPECT_NE(ShapeKey(Message(FUSE_READ, Zeros(sizeof(fuse_read_in) + 8))),
+  EXPECT_NE(ShapeKey(Message(FUSE_READ, Zeros(sizeof(fuse_read_in) + kGrowth))),
             ShapeKey(Message(FUSE_READ, Zeros(sizeof(fuse_read_in)))));
 }
 
 TEST(ShapeKeyTest, NamesAreCountedNotMeasured) {
-  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, std::string("f\0", 2))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, Names({"f"}))),
             "LOOKUP fixed=0 cstr=1");
-  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, std::string("a-longer-name\0", 14))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, Names({"a-longer-name"}))),
             "LOOKUP fixed=0 cstr=1");
-  EXPECT_EQ(ShapeKey(Message(FUSE_SYMLINK, std::string("ln\0target\0", 10))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_SYMLINK, Names({"ln", "target"}))),
             "SYMLINK fixed=0 cstr=2");
-  EXPECT_EQ(ShapeKey(Message(FUSE_MKDIR, Zeros(sizeof(fuse_mkdir_in)) +
-                                             std::string("dd\0", 3))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_MKDIR,
+                             Zeros(sizeof(fuse_mkdir_in)) + Names({"dd"}))),
             "MKDIR fixed=8 cstr=1");
   EXPECT_EQ(ShapeKey(Message(FUSE_RENAME2, Zeros(sizeof(fuse_rename2_in)) +
-                                               std::string("a\0bb\0", 5))),
+                                               Names({"a", "bb"}))),
             "RENAME2 fixed=16 cstr=2");
-  EXPECT_EQ(ShapeKey(Message(FUSE_TMPFILE, Zeros(sizeof(fuse_create_in)) +
-                                               std::string("x\0", 2))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_TMPFILE,
+                             Zeros(sizeof(fuse_create_in)) + Names({"x"}))),
             "TMPFILE fixed=16 cstr=1");
 }
 
 TEST(ShapeKeyTest, ANameWithoutItsNulOrAnExtraStringIsUnclassified) {
   EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, "f")), "LOOKUP len=1 unclassified");
-  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, std::string("f\0g\0", 4))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_LOOKUP, Names({"f", "g"}))),
             "LOOKUP len=4 unclassified");
-  EXPECT_EQ(ShapeKey(Message(FUSE_MKDIR, Zeros(3))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_MKDIR, Zeros(kShort))),
             "MKDIR len=3 unclassified");
 }
 
 TEST(ShapeKeyTest, AWriteIsItsStructAndTheSizeItNames) {
   fuse_write_in in = {};
-  in.size = 5;
-  EXPECT_EQ(ShapeKey(Message(FUSE_WRITE, Bytes(in) + "hello")),
+  in.size = kHello.size();
+  EXPECT_EQ(ShapeKey(Message(FUSE_WRITE, Bytes(in) + std::string(kHello))),
             "WRITE fixed=40 rest == fuse_write_in.size");
   // The user's data may be any length: the key does not hold it.
   in.size = 1;
   EXPECT_EQ(ShapeKey(Message(FUSE_WRITE, Bytes(in) + "h")),
             "WRITE fixed=40 rest == fuse_write_in.size");
-  in.size = 6;
-  EXPECT_EQ(ShapeKey(Message(FUSE_WRITE, Bytes(in) + "hello")),
+  in.size = kHello.size() + 1;
+  EXPECT_EQ(ShapeKey(Message(FUSE_WRITE, Bytes(in) + std::string(kHello))),
             "WRITE len=45 unclassified");
 }
 
 TEST(ShapeKeyTest, AnIoctlIsItsStructAndTheInputSizeItNames) {
   fuse_ioctl_in in = {};
-  in.in_size = 4;
-  EXPECT_EQ(ShapeKey(Message(FUSE_IOCTL, Bytes(in) + "abcd")),
+  in.in_size = kHello.size();
+  EXPECT_EQ(ShapeKey(Message(FUSE_IOCTL, Bytes(in) + std::string(kHello))),
             "IOCTL fixed=32 rest == fuse_ioctl_in.in_size");
   in.in_size = 0;
   EXPECT_EQ(ShapeKey(Message(FUSE_IOCTL, Bytes(in))),
@@ -127,9 +157,11 @@ TEST(ShapeKeyTest, AnIoctlIsItsStructAndTheInputSizeItNames) {
 TEST(ShapeKeyTest, ABatchForgetIsItsCountOfSixteenByteEntries) {
   fuse_batch_forget_in in = {};
   in.count = 2;
-  EXPECT_EQ(ShapeKey(Message(FUSE_BATCH_FORGET, Bytes(in) + Zeros(32))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_BATCH_FORGET,
+                             Bytes(in) + Zeros(2 * sizeof(fuse_forget_one)))),
             "BATCH_FORGET fixed=8 rest == fuse_batch_forget_in.count*16");
-  EXPECT_EQ(ShapeKey(Message(FUSE_BATCH_FORGET, Bytes(in) + Zeros(16))),
+  EXPECT_EQ(ShapeKey(Message(FUSE_BATCH_FORGET,
+                             Bytes(in) + Zeros(sizeof(fuse_forget_one)))),
             "BATCH_FORGET len=24 unclassified");
 }
 
@@ -138,25 +170,27 @@ TEST(ShapeKeyTest, ASetxattrIsItsStructANameAndTheSizeItNames) {
   in.size = 1;
   // Eight bytes of struct (FUSE_COMPAT_SETXATTR_IN_SIZE), sent until
   // FUSE_SETXATTR_EXT is granted, or the whole sixteen.
-  EXPECT_EQ(ShapeKey(Message(FUSE_SETXATTR,
-                             Bytes(in).substr(0, 8) +
-                                 std::string("user.k\0v", 8))),
-            "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size");
-  EXPECT_EQ(ShapeKey(Message(FUSE_SETXATTR,
-                             Bytes(in) + std::string("user.k\0v", 8))),
-            "SETXATTR fixed=16 cstr=1 rest == fuse_setxattr_in.size");
-  EXPECT_EQ(ShapeKey(Message(FUSE_SETXATTR, Zeros(7))),
+  EXPECT_EQ(
+      ShapeKey(Message(FUSE_SETXATTR, Bytes(in).substr(0, kCompatSetxattrSize) +
+                                          Names({"user.k"}) + "v")),
+      "SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size");
+  EXPECT_EQ(
+      ShapeKey(Message(FUSE_SETXATTR, Bytes(in) + Names({"user.k"}) + "v")),
+      "SETXATTR fixed=16 cstr=1 rest == fuse_setxattr_in.size");
+  EXPECT_EQ(ShapeKey(Message(FUSE_SETXATTR, Zeros(kCompatSetxattrSize - 1))),
             "SETXATTR len=7 unclassified");
 }
 
 TEST(ShapeKeyTest, AnOpcodeWithNoKnownStructureIsUnclassified) {
-  EXPECT_EQ(ShapeKey(Message(FUSE_GETLK, Zeros(48))), "GETLK len=48 unclassified");
-  EXPECT_EQ(ShapeKey(Message(4321, Zeros(3))), "OPCODE-4321 len=3 unclassified");
+  EXPECT_EQ(ShapeKey(Message(FUSE_GETLK, Zeros(sizeof(fuse_lk_in)))),
+            "GETLK len=48 unclassified");
+  EXPECT_EQ(ShapeKey(Message(kNoSuchOpcode, Zeros(kShort))),
+            absl::StrCat("OPCODE-", kNoSuchOpcode, " len=3 unclassified"));
 }
 
 TEST(ShapeKeyTest, AHeaderThatDisagreesWithTheReadIsUnclassified) {
   std::string message = Message(FUSE_GETATTR, Zeros(sizeof(fuse_getattr_in)),
-                                sizeof(fuse_in_header) + 99);
+                                sizeof(fuse_in_header) + kLenError);
   EXPECT_EQ(ShapeKey(message), "GETATTR header.len!=read unclassified");
 }
 
@@ -171,7 +205,7 @@ TEST(ShapeKeyTest, NoIdOwnerOrUniqueChangesTheKey) {
   std::string second = first;
   fuse_in_header header = {};
   std::memcpy(&header, second.data(), sizeof(header));
-  header.unique += 8;
+  header.unique += kGrowth;
   header.nodeid += 1;
   header.uid = 0;
   header.gid = 0;
@@ -194,19 +228,22 @@ constexpr std::string_view kTableText =
 
 TEST(ShapeTableTest, ParsesBlocksOfSortedKeys) {
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ParseShapeTable(kTableText));
-  EXPECT_THAT(table.at("6.12.122"),
-              ::testing::ElementsAre("GETATTR len=16", "LOOKUP fixed=0 cstr=1"));
+  EXPECT_THAT(
+      table.at("6.12.122"),
+      ::testing::ElementsAre("GETATTR len=16", "LOOKUP fixed=0 cstr=1"));
   EXPECT_THAT(table.at("6.18.68"), ::testing::ElementsAre("GETATTR len=16"));
   EXPECT_THAT(MissingReleases(table), IsEmpty());
 }
 
 TEST(ShapeTableTest, RefusesWhatIsNotSortedOrIsRepeated) {
-  EXPECT_THAT(ParseShapeTable("kernel 6.12.122\nB len=1\nA len=1\n"),
-              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("sorted")));
+  EXPECT_THAT(
+      ParseShapeTable("kernel 6.12.122\nB len=1\nA len=1\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("sorted")));
   EXPECT_THAT(ParseShapeTable("kernel 6.12.122\nA len=1\nA len=1\n"),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("twice")));
-  EXPECT_THAT(ParseShapeTable("kernel 7.3.9\nkernel 6.12.122\n"),
-              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("sorted")));
+  EXPECT_THAT(
+      ParseShapeTable("kernel 7.3.9\nkernel 6.12.122\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("sorted")));
   EXPECT_THAT(ParseShapeTable("A len=1\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("before the first kernel")));
@@ -242,8 +279,8 @@ TEST(ShapeTableTest, BlocksAreTakenFromALogThatPrefixesItsLines) {
 TEST(ShapeTableTest, ACompareNamesTheKeysThatDifferAndTheFix) {
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ParseShapeTable(kTableText));
   EXPECT_EQ(CompareToTable("6.18.68", table.at("6.18.68"), table), "");
-  std::string diff = CompareToTable(
-      "6.18.68", {"GETATTR len=16", "OPEN len=8"}, table);
+  std::string diff =
+      CompareToTable("6.18.68", {"GETATTR len=16", "OPEN len=8"}, table);
   EXPECT_THAT(diff, HasSubstr("+ OPEN len=8"));
   EXPECT_THAT(diff, Not(HasSubstr("- GETATTR")));
   EXPECT_THAT(diff, HasSubstr("fix: regenerate with: "));
@@ -262,18 +299,17 @@ TEST(ShapeTableTest, TheDifferencesBetweenKernelsAreListedPerKey) {
 // The checked-in table: the form of it, and, for information, where the
 // kernels differ. It does not judge what a kernel sent: the guest test does.
 TEST(ObservedShapesFileTest, HasTheThreePinnedKernelsInSortedForm) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string text,
-      ReadFileToString(absl::StrCat(TestEnvironmentValue("TEST_SRCDIR"),
-                                    "/_main/test/qemu/guest/",
-                                    "observed_shapes.txt")));
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       ReadFileToString(absl::StrCat(
+                           TestEnvironmentValue("TEST_SRCDIR"),
+                           "/_main/test/qemu/guest/", "observed_shapes.txt")));
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ParseShapeTable(text));
   EXPECT_THAT(MissingReleases(table), IsEmpty());
   for (const auto &[release, keys] : table) {
     EXPECT_FALSE(keys.empty()) << release;
   }
   std::cout << "keys the kernels do not all send:\n"
-            << KernelDifferences(table) << std::endl;
+            << KernelDifferences(table) << "\n";
 }
 
 }  // namespace

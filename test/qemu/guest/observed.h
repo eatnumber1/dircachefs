@@ -30,38 +30,19 @@ inline constexpr std::array<std::string_view, 3> kPinnedReleases = {
 inline constexpr std::string_view kBlockBegin = "OBSERVED-SHAPES-BEGIN";
 inline constexpr std::string_view kBlockEnd = "OBSERVED-SHAPES-END";
 
-// The command that regenerates the table: the three guest targets, then the
-// tool that reads their logs.
+// The command that regenerates the table: the three guest targets (which
+// fail while the table is stale, hence the `;`), then the tool that reads
+// their logs.
 inline constexpr std::string_view kRegenerateCommand =
     "bazel test --config=remote --cache_test_results=no "
     "//test/qemu:kernel_facts_fuse_requests_test "
     "//test/qemu:kernel_facts_fuse_requests_test_6_12 "
-    "//test/qemu:kernel_facts_fuse_requests_test_latest && "
+    "//test/qemu:kernel_facts_fuse_requests_test_latest ; "
     "bazel run --config=remote //test/qemu:observed_shapes_regen";
 
-// The shape key of one message read from /dev/fuse (header and body).
-//
-// Grammar: NAME, then one of
-//   `len=L`                        the body (after struct fuse_in_header) is L
-//                                  bytes, an opcode whose body is fixed-size;
-//   `fixed=F cstr=N`               F bytes of struct, then N NUL-terminated
-//                                  strings and nothing else (F is the size of
-//                                  the opcode's struct in <linux/fuse.h>);
-//   `fixed=F [cstr=1 ]rest == R`   F bytes of struct (and a string), then
-//                                  exactly as many bytes as the relation R
-//                                  names, a field of the UAPI struct:
-//                                  `fuse_write_in.size`,
-//                                  `fuse_ioctl_in.in_size`,
-//                                  `fuse_setxattr_in.size`,
-//                                  `fuse_batch_forget_in.count*16`;
-//   `len=L unclassified`           an opcode of no known structure, or bytes
-//                                  that do not fit the structure the opcode
-//                                  has (L is the body's length);
-//   `header.len!=read unclassified`  the header's len is not the message's;
-//   `unclassified`                 less than a header.
-// NAME is the opcode's name without FUSE_, or `OPCODE-N` for one this
-// library does not know. The key holds no name, size of user data, id, time
-// or unique.
+// The shape key of one message read from /dev/fuse (header and body); the
+// grammar is in the header of guest/observed_shapes.txt. What fits no
+// structure is `unclassified`, never a guess.
 std::string ShapeKey(std::string_view message);
 
 using ShapeSet = absl::btree_set<std::string>;

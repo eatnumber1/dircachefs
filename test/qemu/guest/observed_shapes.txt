@@ -1,4 +1,150 @@
-# placeholder until regenerated
+# The shapes of the requests the pinned kernels send over /dev/fuse, as the
+# scenario of kernel_facts_fuse_requests_test makes them (guest/observed.h):
+# an INDEPENDENT audit of what the kernel carries in each request, to set
+# against any table derived from the kernel's source. One block per kernel
+# (the exact uname release), each the sorted set of distinct shape keys that
+# kernel sent.
+# KEY: `OPCODE len=L` (a fixed-size body of L bytes after struct
+# fuse_in_header), `OPCODE fixed=F cstr=N` (F bytes of struct, then N
+# NUL-terminated strings), `OPCODE fixed=F [cstr=1 ]rest == FIELD` (F bytes,
+# then as many bytes as the UAPI field says), `len=L unclassified` (a body
+# this library cannot place; `header.len!=read unclassified`; `unclassified`
+# for less than a header). FIELD is one of fuse_write_in.size,
+# fuse_ioctl_in.in_size, fuse_setxattr_in.size, fuse_batch_forget_in.count*16.
+# A key holds no name, size of user data, id, time or unique.
+# RULE: exact equality, no shrink-only: a new shape is not a regression, it is
+# a fact about a kernel. The guest test compares its own kernel's block with
+# what it saw, byte for byte, and fails with a diff. A shape ABSENT here means
+# "not exercised by this test's scenario", NOT "never sent by the kernel".
+# shrink-only: no
+# NEVER OBSERVED: the opcodes dcfs answers ENOSYS without reading (GETLK,
+# SETLK, SETLKW, BMAP, POLL, NOTIFY_REPLY, SETUPMAPPING, REMOVEMAPPING, SYNCFS,
+# STATX) and DESTROY, which a "fuse" mount never sends.
+# This is not a recorded golden: it is regenerated from the live pinned
+# kernels, by this one command, and the test fails loudly when a kernel sends
+# something else:
+#   bazel test --config=remote --cache_test_results=no //test/qemu:kernel_facts_fuse_requests_test //test/qemu:kernel_facts_fuse_requests_test_6_12 //test/qemu:kernel_facts_fuse_requests_test_latest ; bazel run --config=remote //test/qemu:observed_shapes_regen
+# (test/qemu/guest/observed_test.cc checks this file's form and prints the keys
+# that differ between kernels: a protocol change between versions.)
 kernel 6.12.122
+ACCESS len=8
+BATCH_FORGET fixed=8 rest == fuse_batch_forget_in.count*16
+COPY_FILE_RANGE len=56
+CREATE fixed=16 cstr=1
+FALLOCATE len=32
+FLUSH len=24
+FORGET len=8
+FSYNC len=16
+FSYNCDIR len=16
+GETATTR len=16
+GETXATTR fixed=8 cstr=1
+INIT len=64
+INTERRUPT len=8
+IOCTL fixed=32 rest == fuse_ioctl_in.in_size
+LINK fixed=8 cstr=1
+LISTXATTR len=8
+LOOKUP fixed=0 cstr=1
+LSEEK len=24
+MKDIR fixed=8 cstr=1
+MKNOD fixed=16 cstr=1
+OPEN len=8
+OPENDIR len=8
+READ len=40
+READDIR len=40
+READDIRPLUS len=40
+READLINK len=0
+RELEASE len=24
+RELEASEDIR len=24
+REMOVEXATTR fixed=0 cstr=1
+RENAME fixed=8 cstr=2
+RENAME2 fixed=16 cstr=2
+RMDIR fixed=0 cstr=1
+SETATTR len=88
+SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size
+STATFS len=0
+SYMLINK fixed=0 cstr=2
+TMPFILE fixed=16 cstr=1
+UNLINK fixed=0 cstr=1
+WRITE fixed=40 rest == fuse_write_in.size
 kernel 6.18.68
+ACCESS len=8
+BATCH_FORGET fixed=8 rest == fuse_batch_forget_in.count*16
+COPY_FILE_RANGE len=56
+COPY_FILE_RANGE_64 len=56
+CREATE fixed=16 cstr=1
+FALLOCATE len=32
+FLUSH len=24
+FORGET len=8
+FSYNC len=16
+FSYNCDIR len=16
+GETATTR len=16
+GETXATTR fixed=8 cstr=1
+INIT len=64
+INTERRUPT len=8
+IOCTL fixed=32 rest == fuse_ioctl_in.in_size
+LINK fixed=8 cstr=1
+LISTXATTR len=8
+LOOKUP fixed=0 cstr=1
+LSEEK len=24
+MKDIR fixed=8 cstr=1
+MKNOD fixed=16 cstr=1
+OPEN len=8
+OPENDIR len=8
+READ len=40
+READDIR len=40
+READDIRPLUS len=40
+READLINK len=0
+RELEASE len=24
+RELEASEDIR len=24
+REMOVEXATTR fixed=0 cstr=1
+RENAME fixed=8 cstr=2
+RENAME2 fixed=16 cstr=2
+RMDIR fixed=0 cstr=1
+SETATTR len=88
+SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size
+STATFS len=0
+SYMLINK fixed=0 cstr=2
+TMPFILE fixed=16 cstr=1
+UNLINK fixed=0 cstr=1
+WRITE fixed=40 rest == fuse_write_in.size
 kernel 7.3.9
+ACCESS len=8
+BATCH_FORGET fixed=8 rest == fuse_batch_forget_in.count*16
+COPY_FILE_RANGE len=56
+COPY_FILE_RANGE_64 len=56
+CREATE fixed=16 cstr=1
+FALLOCATE len=32
+FLUSH len=24
+FORGET len=8
+FSYNC len=16
+FSYNCDIR len=16
+GETATTR len=16
+GETXATTR fixed=8 cstr=1
+INIT len=64
+INTERRUPT len=8
+IOCTL fixed=32 rest == fuse_ioctl_in.in_size
+LINK fixed=8 cstr=1
+LISTXATTR len=8
+LOOKUP fixed=0 cstr=1
+LSEEK len=24
+MKDIR fixed=8 cstr=1
+MKNOD fixed=16 cstr=1
+OPEN len=8
+OPENDIR len=8
+READ len=40
+READDIR len=40
+READDIRPLUS len=40
+READLINK len=0
+RELEASE len=24
+RELEASEDIR len=24
+REMOVEXATTR fixed=0 cstr=1
+RENAME fixed=8 cstr=2
+RENAME2 fixed=16 cstr=2
+RMDIR fixed=0 cstr=1
+SETATTR len=88
+SETXATTR fixed=8 cstr=1 rest == fuse_setxattr_in.size
+STATFS len=0
+SYMLINK fixed=0 cstr=2
+TMPFILE fixed=16 cstr=1
+UNLINK fixed=0 cstr=1
+WRITE fixed=40 rest == fuse_write_in.size

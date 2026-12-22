@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,6 +44,7 @@
 #include "dcfs/testonly/fuse_init_offers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/observed.h"
 #include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
@@ -730,6 +732,51 @@ TEST(KernelFactsFuseRequestsTest, OneForgetIsAForgetAndSeveralAreABatch) {
     EXPECT_EQ(one.nlookup, 1u);
   }
 }
+
+// ---------------------------------------------------------------------------
+// The shapes of every request of this binary, against the checked-in table
+// ---------------------------------------------------------------------------
+
+constexpr std::string_view kShapesTable =
+    "/test/data/guest/observed_shapes.txt";
+
+// At the end of the binary (the tests make requests of every opcode dcfs
+// serves, and the INTERRUPT test its own), the shapes (guest/observed.h) of
+// everything this kernel sent must be exactly the table's block for it. The
+// table is regenerated from the pinned kernels, never edited: a shape that is
+// new is a fact about a kernel, to be seen in the diff of the table. A
+// `--gtest_filter` that runs fewer tests sees fewer shapes and fails here.
+class ObservedShapesEnvironment : public ::testing::Environment {
+ public:
+  void TearDown() override {
+    absl::StatusOr<struct utsname> uts = syscalls::uname();
+    if (!uts.ok()) {
+      ADD_FAILURE() << uts.status();
+      return;
+    }
+    std::string release = uts->release;
+    const ShapeSet &observed = ObservedShapes();
+    // What the regeneration reads out of the log.
+    std::cout << kBlockBegin << " " << release << "\n";
+    for (const std::string &key : observed) std::cout << key << "\n";
+    std::cout << kBlockEnd << "\n";
+    absl::StatusOr<std::string> text = ReadFileToString(kShapesTable);
+    if (!text.ok()) {
+      ADD_FAILURE() << text.status();
+      return;
+    }
+    absl::StatusOr<ShapeTable> table = ParseShapeTable(*text);
+    if (!table.ok()) {
+      ADD_FAILURE() << kShapesTable << ": " << table.status();
+      return;
+    }
+    std::string diff = CompareToTable(release, observed, *table);
+    EXPECT_TRUE(diff.empty()) << diff;
+  }
+};
+
+[[maybe_unused]] ::testing::Environment *const kObservedShapesEnvironment =
+    ::testing::AddGlobalTestEnvironment(new ObservedShapesEnvironment);
 
 }  // namespace
 }  // namespace dcfs

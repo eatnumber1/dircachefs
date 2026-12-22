@@ -1367,6 +1367,7 @@ cc_library(
     hdrs = ["guest/observed.h"],
     deps = [
         "//dcfs:linux_uapi_fuse",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1392,6 +1393,24 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# Regenerates guest/observed_shapes.txt from the logs of the three kernels'
+# runs of kernel_facts_fuse_requests_test (`bazel run`; kRegenerateCommand in
+# guest/observed.h says the whole command).
+cc_binary(
+    name = "observed_shapes_regen",
+    testonly = 1,
+    srcs = ["guest/observed_shapes_regen.cc"],
+    deps = [
+        ":environment_of_this_process",
+        ":observed",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
 )
 
@@ -4070,8 +4089,12 @@ kernel_facts_test(
         "guest/kernel_facts_fuse_requests_test.cc",
         "guest/raw_fuse.h",
     ],
+    # The table the shapes the kernel sent are compared with, which is
+    # regenerated, never edited (guest/observed_shapes.txt).
+    data = ["guest/observed_shapes.txt"],
     deps = [
         ":guest",
+        ":observed",
         "//dcfs:backing_syscalls",
         "//dcfs:fuse_wire",
         "//dcfs:linux_uapi_fuse",
@@ -4083,6 +4106,7 @@ kernel_facts_test(
         "//dcfs/testonly:fuse_init_offers",
         "//dcfs/testonly:process",
         "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4206,6 +4230,7 @@ kernel_facts_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":guest",
+        ":observed",
         ":mem_sampler_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:fuse_wire",
