@@ -519,6 +519,22 @@ std::string UntaggedDependentsQuery(std::span<const std::string> found) {
                       "//...)");
 }
 
+// Adds the targets one round printed, as --output=label_kind does
+// (`cc_library rule //x:y`, `generated file //x:y.txt`): each to `followed`,
+// and each but a generated file to `named`. A file is followed, since an
+// untagged rule may read it, and not named: it carries no tags, and its rule
+// is tagged or is itself named.
+void AddDependents(std::string_view printed, std::vector<std::string> *followed,
+                   std::vector<std::string> *named) {
+  for (std::string_view line :
+       absl::StrSplit(printed, '\n', absl::SkipWhitespace())) {
+    line = absl::StripAsciiWhitespace(line);
+    std::string label(line.substr(line.rfind(' ') + 1));
+    if (!absl::StartsWith(line, "generated file ")) named->push_back(label);
+    followed->push_back(std::move(label));
+  }
+}
+
 // The exit status of a run that must not go on because an untagged target
 // depends on the analyzer's library, or on a target that does, or none to go
 // on. The rounds go on until one finds nothing new: a chain costs one query
@@ -526,15 +542,17 @@ std::string UntaggedDependentsQuery(std::span<const std::string> found) {
 std::optional<int> RefuseUntaggedDependents(const Options &options,
                                             CiHost &host) {
   if (options.tag == kStaticAnalyzerTag) return std::nullopt;
-  std::vector<std::string> found;
-  std::vector<std::string> round;
+  std::vector<std::string> followed;
+  std::vector<std::string> named;
+  size_t before = 0;
   do {
+    before = followed.size();
     // A query that ends with a status ends the run with it: it is the status
     // of a signal that stopped the gate, which the run passes on.
-    absl::StatusOr<CiProcessResult> queried = host.Run(
-        Argv(kGate,
-             {"query", UntaggedDependentsQuery(found), "--output=label"}),
-        true);
+    absl::StatusOr<CiProcessResult> queried =
+        host.Run(Argv(kGate, {"query", UntaggedDependentsQuery(followed),
+                              "--output=label_kind"}),
+                 true);
     if (!queried.ok()) {
       host.Err(absl::StrCat(kLogPrefix, queried.status().ToString(), "\n"));
     }
@@ -545,15 +563,13 @@ std::optional<int> RefuseUntaggedDependents(const Options &options,
           "a failed query is no answer, not an empty one\n"));
       return queried.ok() ? queried->exit_code : 1;
     }
-    round = absl::StrSplit(queried->output, absl::ByAnyChar(" \t\r\n"),
-                           absl::SkipEmpty());
-    found.insert(found.end(), round.begin(), round.end());
-  } while (!round.empty());
-  if (found.empty()) return std::nullopt;
+    AddDependents(queried->output, &followed, &named);
+  } while (followed.size() != before);
+  if (named.empty()) return std::nullopt;
   host.Err(absl::StrCat(
       kLogPrefix, "untagged targets depend on a ", kStaticAnalyzerTag,
       " target (//third_party/llvm:static_analyzer): ",
-      absl::StrJoin(found, " "), "\nfix: tag them ", kStaticAnalyzerTag,
+      absl::StrJoin(named, " "), "\nfix: tag them ", kStaticAnalyzerTag,
       " (tools/ci_test_driver.cc kStaticAnalyzerTag), or drop their "
       "dependency on //third_party/llvm:static_analyzer\n"));
   return 1;

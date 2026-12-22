@@ -218,6 +218,15 @@ std::vector<CiCase> CiCases() {
       Make("untagged_analyzer_chain_is_named_whole", {"--config=fast"}, true));
   cases.back().canned.analyzer_rounds = {{"//x:extract_fuse_table"},
                                          {"//x:extract_fuse_table_test"}};
+  // The files a tagged rule generates carry no tag, and are not named...
+  cases.push_back(
+      Make("files_of_a_tagged_rule_are_no_refusal", {"--config=fast"}, true));
+  cases.back().canned.analyzer_rounds = {{"generated file //x:rows.txt"}};
+  // ... but an untagged rule that reads one is.
+  cases.push_back(Make("untagged_reader_of_a_tagged_rules_file_is_named",
+                       {"--config=fast"}, true));
+  cases.back().canned.analyzer_rounds = {{"generated file //x:rows.txt"},
+                                         {"//x:reads_rows"}};
   cases.push_back(Make("untagged_analyzer_dependents_refuse_a_listing",
                        {"--shard=0/1", "--sizes=small", "--list"}, true));
   cases.back().canned.analyzer_rounds = {{"//x:extract_fuse_table"}};
@@ -284,8 +293,11 @@ CiReply CiGateDouble::AnalyzerDependents() {
   }
   CiReply reply;
   if (analyzer_round_ >= canned_.analyzer_rounds.size()) return reply;
-  for (const std::string &label : canned_.analyzer_rounds[analyzer_round_++]) {
-    absl::StrAppend(&reply.out, label, "\n");
+  for (const std::string &one : canned_.analyzer_rounds[analyzer_round_++]) {
+    // --output=label_kind; a label alone stands for a rule's.
+    absl::StrAppend(&reply.out,
+                    absl::StartsWith(one, "//") ? "cc_library rule " : "", one,
+                    "\n");
   }
   return reply;
 }

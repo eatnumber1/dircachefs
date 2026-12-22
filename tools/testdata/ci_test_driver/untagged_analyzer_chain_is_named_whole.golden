@@ -15,7 +15,7 @@ call:
   [bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
-  [--output=label]
+  [--output=label_kind]
 call:
   [python3]
   [-I]
@@ -23,7 +23,7 @@ call:
   [bazel]
   [query]
   [rdeps(//..., (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table)), 1) except (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table)) except kind(\'test_suite|genquery|style_findings\', //...)]
-  [--output=label]
+  [--output=label_kind]
 call:
   [python3]
   [-I]
@@ -31,4 +31,4 @@ call:
   [bazel]
   [query]
   [rdeps(//..., (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table //x:extract_fuse_table_test)), 1) except (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table //x:extract_fuse_table_test)) except kind(\'test_suite|genquery|style_findings\', //...)]
-  [--output=label]
+  [--output=label_kind]

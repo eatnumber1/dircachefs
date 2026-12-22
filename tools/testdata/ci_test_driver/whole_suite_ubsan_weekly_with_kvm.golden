@@ -22,7 +22,7 @@ call:
   [bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
-  [--output=label]
+  [--output=label_kind]
 call:
   [python3]
   [-I]

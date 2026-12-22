@@ -1,0 +1,39 @@
+args: [--config=fast]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label_kind]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:rows.txt)), 1) except (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:rows.txt)) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label_kind]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--build_tag_filters=-llvm_static_analyzer]
+  [--test_tag_filters=-llvm_static_analyzer]
+  [--config=fast]
+  [--]
+  [//...]

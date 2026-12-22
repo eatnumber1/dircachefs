@@ -29,7 +29,8 @@ struct CiCanned {
   std::set<std::string> incompatible;
   // The untagged targets the rounds of the search for dependents of the
   // analyzer's library find, round by round (a round past the end finds
-  // none), and the exit status of the query.
+  // none), and the exit status of the query. A label is a rule's; a file is
+  // `generated file //x:y`, as --output=label_kind prints it.
   std::vector<std::vector<std::string>> analyzer_rounds;
   int analyzer_query_status = 0;
   int test_status = 0;
