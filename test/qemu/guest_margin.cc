@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -61,7 +61,7 @@ std::string Archive(std::string_view field) {
 // not have, of no size.
 bool SizeOf(const std::string &target, std::string_view what,
             const std::string &archive,
-            const std::map<std::string, MarginArchiveSize> &sizes,
+            const absl::btree_map<std::string, MarginArchiveSize> &sizes,
             MarginArchiveSize *size, std::vector<std::string> *failures) {
   if (archive.empty()) return true;
   auto found = sizes.find(archive);
@@ -111,9 +111,9 @@ absl::StatusOr<std::vector<MarginGuest>> ParseMarginGuests(
   return guests;
 }
 
-absl::StatusOr<std::map<std::string, MarginArchiveSize>> ParseMarginSizes(
-    std::string_view lines) {
-  std::map<std::string, MarginArchiveSize> sizes;
+absl::StatusOr<absl::btree_map<std::string, MarginArchiveSize>>
+ParseMarginSizes(std::string_view lines) {
+  absl::btree_map<std::string, MarginArchiveSize> sizes;
   for (std::string_view line : absl::StrSplit(lines, '\n')) {
     if (line.empty()) continue;
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
@@ -130,10 +130,10 @@ absl::StatusOr<std::map<std::string, MarginArchiveSize>> ParseMarginSizes(
   return sizes;
 }
 
-MarginReport CheckMargins(const std::vector<MarginGuest> &guests,
-                          const std::map<std::string, MarginArchiveSize> &sizes,
-                          absl::Span<const MarginOverhead> overheads,
-                          double floor_mb) {
+MarginReport CheckMargins(
+    const std::vector<MarginGuest> &guests,
+    const absl::btree_map<std::string, MarginArchiveSize> &sizes,
+    absl::Span<const MarginOverhead> overheads, double floor_mb) {
   MarginReport report;
   for (const MarginGuest &guest : guests) {
     MarginRow row;

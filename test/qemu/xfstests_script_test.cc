@@ -13,8 +13,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <map>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -22,6 +20,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -221,9 +221,9 @@ class XfstestsShardTest : public GuestToolsTest {
   }
 
   // The shard of each id, by running every shard of k over the ids.
-  std::map<std::string, int> Shards(const std::vector<std::string> &ids,
-                                    int k) {
-    std::map<std::string, int> shards;
+  absl::btree_map<std::string, int> Shards(const std::vector<std::string> &ids,
+                                           int k) {
+    absl::btree_map<std::string, int> shards;
     for (int n = 1; n <= k; ++n) {
       for (std::string_view id :
            absl::StrSplit(Shard(ids, n, k), '\n', absl::SkipEmpty())) {
@@ -276,8 +276,9 @@ TEST_F(XfstestsShardTest, TheCountIsPrime) {
 
 TEST_F(XfstestsShardTest, TheLongTestsAreInDifferentShards) {
   auto shards = Shards(ids_, ShardCount());
-  std::set<int> long_ones = {shards.at("generic/585"), shards.at("generic/611"),
-                             shards.at("generic/251")};
+  absl::btree_set<int> long_ones = {shards.at("generic/585"),
+                                    shards.at("generic/611"),
+                                    shards.at("generic/251")};
   EXPECT_EQ(long_ones.size(), 3) << "generic/585, 611 and 251 share a shard";
 }
 
@@ -447,7 +448,7 @@ TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
   int k = ShardCount();
   std::string heavy = "generic/003,generic/007";
   auto shards = [&](std::string_view flags) {
-    std::map<std::string, int> found;
+    absl::btree_map<std::string, int> found;
     for (int n = 1; n <= k; ++n) {
       std::string out = Run(absl::StrCat(
           "awk -v n=", n, " -v k=", k, " ", flags, " -f ",
@@ -460,8 +461,8 @@ TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
     return found;
   };
   std::ofstream(work_ / "ids") << absl::StrJoin(ids_, "\n") << "\n";
-  std::map<std::string, int> all = shards("");
-  std::map<std::string, int> light = shards("-v heavy=" + heavy);
+  absl::btree_map<std::string, int> all = shards("");
+  absl::btree_map<std::string, int> light = shards("-v heavy=" + heavy);
   EXPECT_EQ(light.count("generic/003"), 0u);
   EXPECT_EQ(light.count("generic/007"), 0u);
   all.erase("generic/003");
@@ -489,8 +490,8 @@ TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
   // The slow set leaves the heavy tests out and keeps every other position:
   // its shards pair the test at position n with the one at n + k, and a
   // test that has a guest of its own must not move another.
-  std::map<std::string, int> slow = shards("-v by=slow");
-  std::map<std::string, int> slow_light =
+  absl::btree_map<std::string, int> slow = shards("-v by=slow");
+  absl::btree_map<std::string, int> slow_light =
       shards("-v by=slow -v heavy=" + heavy);
   EXPECT_EQ(slow_light.count("generic/003"), 0u);
   EXPECT_EQ(slow_light.count("generic/007"), 0u);

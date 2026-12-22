@@ -5,13 +5,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
@@ -128,7 +128,7 @@ std::string CostShardWordFromEnvironment(const Environment &environment);
 // to nothing: the requests the kernel sends the daemon vary between identical
 // runs. Under UML time travel they are held exactly (uml_runner's cost rows),
 // as they are identical between runs and across the four builds.
-using DaemonCounts = std::map<std::string, uint64_t>;
+using DaemonCounts = absl::btree_map<std::string, uint64_t>;
 
 // The texts of the counters files of every daemon a test started
 // (dcfs/testonly/cost_counter.h writes "<name> <value>" lines, one file per

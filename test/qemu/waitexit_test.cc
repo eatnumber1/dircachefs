@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -262,7 +263,7 @@ class Waiter {
     while (read(err_, &c, 1) == 1 && c != '\n') line += c;
     EXPECT_NE(line.find("waiting"), std::string::npos) << line;
   }
-  std::string Pid() const { return std::to_string(pid_); }
+  std::string Pid() const { return absl::StrCat(pid_); }
   // True while the child has not exited, without waiting for it.
   bool Running() const { return Await(WEXITED | WNOHANG) == 0; }
   // Blocks until the child has exited, leaving it to be waited for (a

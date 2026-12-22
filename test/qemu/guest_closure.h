@@ -7,7 +7,6 @@
 #ifndef TEST_QEMU_GUEST_CLOSURE_H_
 #define TEST_QEMU_GUEST_CLOSURE_H_
 
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,7 +19,7 @@
 namespace dcfs {
 
 // The text of each guest script, by file name ("lib.sh", "init").
-using GuestClosureTexts = std::map<std::string, std::string>;
+using GuestClosureTexts = absl::btree_map<std::string, std::string>;
 
 // The files of `texts` that `text` names in a line that is not a comment: a
 // word that is a file name, whether the script sources it, runs it or passes
@@ -30,7 +29,7 @@ std::vector<std::string> GuestClosureNames(std::string_view text,
 
 // The files each of `texts` but "init" needs, every one it names and every
 // one those name, itself left out; by file name, sorted.
-std::map<std::string, std::vector<std::string>> GuestClosures(
+absl::btree_map<std::string, std::vector<std::string>> GuestClosures(
     const GuestClosureTexts &texts);
 
 struct GuestClosureScripts {

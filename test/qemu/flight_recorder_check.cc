@@ -4,9 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +12,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -130,7 +130,8 @@ std::optional<uint64_t> ReadCounter(const std::vector<std::string_view> &words,
 
 // Parses one stats line "cpuN key=value ..." into `counters`; every problem is
 // added to `failures`.
-void ParseStatsLine(std::string_view line, std::map<int, CpuCounters> *counters,
+void ParseStatsLine(std::string_view line,
+                    absl::btree_map<int, CpuCounters> *counters,
                     std::vector<std::string> *failures) {
   std::vector<std::string_view> words =
       absl::StrSplit(line, ' ', absl::SkipEmpty());
@@ -181,7 +182,7 @@ void CheckStreamWhole(const FlightStream &stream,
 
 // Parses every line of the stats record `stats` into `counters`.
 void ParseStatsRecord(std::string_view stats,
-                      std::map<int, CpuCounters> *counters,
+                      absl::btree_map<int, CpuCounters> *counters,
                       std::vector<std::string> *failures) {
   for (std::string_view line : absl::StrSplit(stats, '\n')) {
     if (!absl::StripAsciiWhitespace(line).empty()) {
@@ -191,10 +192,10 @@ void ParseStatsRecord(std::string_view stats,
 }
 
 // Every CPU the setup names, the stats list or an event came from.
-std::set<int> AllCpus(std::optional<uint64_t> cpus,
-                      const std::map<int, uint64_t> &decoded,
-                      const std::map<int, CpuCounters> &counters) {
-  std::set<int> all_cpus;
+absl::btree_set<int> AllCpus(
+    std::optional<uint64_t> cpus, const absl::btree_map<int, uint64_t> &decoded,
+    const absl::btree_map<int, CpuCounters> &counters) {
+  absl::btree_set<int> all_cpus;
   for (uint64_t cpu = 0; cpu < cpus.value_or(0); ++cpu) {
     all_cpus.insert(static_cast<int>(cpu));
   }
@@ -295,10 +296,10 @@ absl::Status CheckRecorderStream(std::string_view bytes) {
   std::optional<uint64_t> cpus = CheckSetup(*stream, &failures);
   CheckStreamWhole(*stream, &failures);
 
-  std::map<int, uint64_t> decoded;
+  absl::btree_map<int, uint64_t> decoded;
   for (const FlightFrameEvent &event : stream->events) ++decoded[event.cpu];
 
-  std::map<int, CpuCounters> counters;
+  absl::btree_map<int, CpuCounters> counters;
   if (!stream->stats.has_value()) {
     failures.emplace_back("no stats record");
   } else {
@@ -349,7 +350,7 @@ absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu) {
   }
   std::vector<std::string> failures;
   // The sequence numbers of each CPU's markers, in the order they came.
-  std::map<int, std::vector<int>> seen;
+  absl::btree_map<int, std::vector<int>> seen;
   for (const FlightFrameEvent &event : stream->events) {
     size_t at = event.payload.find(kMarker);
     if (at == std::string::npos) continue;

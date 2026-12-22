@@ -13,6 +13,7 @@
 #include <string>
 
 #include "absl/container/flat_hash_set.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -43,7 +44,7 @@ TestfixtureResult Parse(const std::string &text, Exit exit = kClean) {
 // Output of a file that ran `tests` tests and failed `names`.
 std::string Output(int errors, int tests, const std::string &names = "") {
   std::string out = "select1-1.1... Ok\n";
-  out += std::to_string(errors) + " errors out of " + std::to_string(tests) +
+  out += absl::StrCat(errors) + " errors out of " + absl::StrCat(tests) +
          " tests\n";
   // tester.tcl:1304 prints the line with `-nonewline`, so no "\n" ends it.
   if (!names.empty()) out += "!Failures on these tests: " + names;

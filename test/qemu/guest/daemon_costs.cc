@@ -6,11 +6,11 @@
 #include <stdlib.h>
 
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -70,7 +70,7 @@ Costs Delta(const Costs &from, const Costs &to) {
 }  // namespace
 
 Costs WithoutForgets(Costs costs) {
-  std::erase_if(costs, [](const auto &cost) {
+  absl::erase_if(costs, [](const auto &cost) {
     return absl::StrContains(absl::AsciiStrToLower(cost.first), "forget");
   });
   return costs;

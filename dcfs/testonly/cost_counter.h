@@ -40,12 +40,12 @@
 // Not thread-safe: dcfs serves one request at a time.
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/optional_ref.h"
@@ -89,13 +89,13 @@ class CostCounter final : public ProtocolEvents {
     int64_t cache_durable_points = 0;  // ProtocolEvents::CacheMadeDurable hooks
     // ProtocolEvents::DeadConnectionsGone hooks
     int64_t dead_connections_gone = 0;
-    std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
+    absl::btree_map<std::string, int64_t> requests;  // FUSE requests, by opcode
     // ... of them, the ones whose CheckRequestEnd has run, by opcode: a
     // request is counted in `requests` at its begin and here after its work.
-    std::map<std::string, int64_t> ended;
+    absl::btree_map<std::string, int64_t> ended;
     // ... of them, the ones whose reply carried no error, by opcode (a request
     // that never replies, FORGET, is never one).
-    std::map<std::string, int64_t> ok;
+    absl::btree_map<std::string, int64_t> ok;
   };
 
   // When it writes. kEveryRequest (a file a test named, read by guest

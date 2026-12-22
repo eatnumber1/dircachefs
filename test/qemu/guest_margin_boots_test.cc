@@ -4,12 +4,12 @@
 // boots, one table entry for each line, none other.
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -82,7 +82,7 @@ TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
   ASSERT_OK_AND_ASSIGN(
       std::string boots,
       ReadFileToString(TestEnvironmentValue("GUEST_MARGIN_BOOTS")));
-  std::map<std::pair<int, int>, uint64_t> derived;
+  absl::btree_map<std::pair<int, int>, uint64_t> derived;
   int64_t freed_initrd_kib = -1;
   for (std::string_view row : absl::StrSplit(boots, '\n')) {
     if (absl::ConsumePrefix(&row, kFreedHeader)) {
@@ -110,7 +110,7 @@ TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
     derived[{mem, cpus}] = static_cast<uint64_t>(
         (reserved - freed_initrd_kib + short_kib) / kKibPerPage);
   }
-  std::map<std::pair<int, int>, uint64_t> table;
+  absl::btree_map<std::pair<int, int>, uint64_t> table;
   for (const MarginOverhead &overhead : kOverheads) {
     table[{overhead.mem_mib, overhead.cpus}] = overhead.pages;
   }

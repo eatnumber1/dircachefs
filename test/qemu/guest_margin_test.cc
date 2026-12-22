@@ -15,12 +15,12 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
@@ -57,7 +57,7 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
     ASSERT_EQ(fields.size(), 3) << path << " holds no size: " << text;
     absl::StrAppend(&sizes_text, name, "\t", absl::StrJoin(fields, "\t"), "\n");
   }
-  absl::StatusOr<std::map<std::string, MarginArchiveSize>> sizes =
+  absl::StatusOr<absl::btree_map<std::string, MarginArchiveSize>> sizes =
       ParseMarginSizes(sizes_text);
   ASSERT_TRUE(sizes.ok()) << sizes.status();
   absl::StatusOr<std::vector<MarginGuest>> guests =

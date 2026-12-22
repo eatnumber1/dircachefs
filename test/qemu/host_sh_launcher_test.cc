@@ -5,13 +5,13 @@
 // declared ones. Environment: LAUNCHER, DCFS_HOST_TOOLS (the real
 // //test/qemu:host_tools), both runfiles paths.
 #include <cstddef>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -292,8 +292,8 @@ TEST(HostShLauncher, AnUndeclaredAppletIsNotFound) {
 // path), each with a line that has it run `od`, which is undeclared. A name
 // in the declared tools that is on the list and not here fails, so an applet
 // added to HOST_TOOL_APPLETS that execs gets its line.
-const std::map<std::string, std::string> &ExecCapable() {
-  static const std::map<std::string, std::string> kCommands = {
+const absl::btree_map<std::string, std::string> &ExecCapable() {
+  static const absl::btree_map<std::string, std::string> kCommands = {
       {"env", "env od -h"},
       {"timeout", "timeout 5 od -h"},
       {"find", FindRunning("od -h")},
@@ -324,8 +324,8 @@ const std::map<std::string, std::string> &ExecCapable() {
 // The declared names that run no command of their own. awk runs one only by
 // system() or a pipe, through the machine's /bin/sh, which the scripts'
 // command-word check refuses in an awk program (host_script_commands_test).
-const std::set<std::string> &RunsNoCommand() {
-  static const std::set<std::string> kNames = {
+const absl::btree_set<std::string> &RunsNoCommand() {
+  static const absl::btree_set<std::string> kNames = {
       "awk", "basename",  "cat",     "chmod",  "cmp",  "cp",       "cut",
       "dd",  "diff",      "dirname", "grep",   "gzip", "head",     "ln",
       "ls",  "mkdir",     "mkfifo",  "mktemp", "mv",   "readlink", "rm",

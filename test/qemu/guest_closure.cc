@@ -3,8 +3,6 @@
 
 #include <cctype>
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,7 +49,7 @@ bool NamesHere(std::string_view line, std::string_view name) {
 
 std::vector<std::string> GuestClosureNames(std::string_view text,
                                            const GuestClosureTexts &texts) {
-  std::set<std::string> names;
+  absl::btree_set<std::string> names;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = absl::StripLeadingAsciiWhitespace(line);
     if (absl::StartsWith(line, "#")) continue;
@@ -64,15 +62,15 @@ std::vector<std::string> GuestClosureNames(std::string_view text,
   return {names.begin(), names.end()};
 }
 
-std::map<std::string, std::vector<std::string>> GuestClosures(
+absl::btree_map<std::string, std::vector<std::string>> GuestClosures(
     const GuestClosureTexts &texts) {
-  std::map<std::string, std::vector<std::string>> direct;
+  absl::btree_map<std::string, std::vector<std::string>> direct;
   for (const auto &[name, text] : texts) {
     if (name != "init") direct[name] = GuestClosureNames(text, texts);
   }
-  std::map<std::string, std::vector<std::string>> closures;
+  absl::btree_map<std::string, std::vector<std::string>> closures;
   for (const auto &[name, ignored] : direct) {
-    std::set<std::string> seen;
+    absl::btree_set<std::string> seen;
     std::vector<std::string> pending = direct[name];
     while (!pending.empty()) {
       std::string next = pending.back();
@@ -94,11 +92,11 @@ namespace {
 absl::Status CheckRoles(const GuestClosureTexts &texts,
                         const std::string &init_text,
                         const std::vector<std::string> &image) {
-  std::set<std::string> roles(image.begin(), image.end());
+  absl::btree_set<std::string> roles(image.begin(), image.end());
   roles.insert(std::string(kRamDisks));
   roles.insert(std::string(kSystemd));
   std::vector<std::string> named = GuestClosureNames(init_text, texts);
-  if (std::set<std::string>(named.begin(), named.end()) != roles) {
+  if (absl::btree_set<std::string>(named.begin(), named.end()) != roles) {
     return absl::FailedPreconditionError(absl::StrCat(
         "guest/init names {", absl::StrJoin(named, " "),
         "}, and the image, RAM disks and a systemd image account for {",
@@ -109,7 +107,7 @@ absl::Status CheckRoles(const GuestClosureTexts &texts,
 
 // An error if a script of the image names another: the image holds each alone.
 absl::Status CheckImageNamesNothing(
-    const std::map<std::string, std::vector<std::string>> &closures,
+    const absl::btree_map<std::string, std::vector<std::string>> &closures,
     const std::vector<std::string> &image) {
   for (const std::string &held : image) {
     if (!closures.at(held).empty()) {
@@ -225,7 +223,7 @@ absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
   auto closures = GuestClosures(texts);
   absl::Status held = CheckImageNamesNothing(closures, image);
   if (!held.ok()) return held;
-  std::set<std::string> files;
+  absl::btree_set<std::string> files;
   for (const std::string &wanted :
        {std::string(script), std::string(ram_disks ? kRamDisks : ""),
         std::string(systemd ? kSystemd : "")}) {
@@ -235,7 +233,7 @@ absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
   }
   GuestClosureScripts scripts;
   scripts.list.assign(files.begin(), files.end());
-  std::map<std::string, std::string> archived;
+  absl::btree_map<std::string, std::string> archived;
   for (const std::string &file : files) {
     if (!absl::c_linear_search(image, file)) archived[file] = texts.at(file);
   }

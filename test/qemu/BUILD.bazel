@@ -671,6 +671,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
@@ -2003,6 +2004,7 @@ cc_library(
     deps = [
         ":flight_stream",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2215,6 +2217,7 @@ cc_library(
     hdrs = ["guest/sibylfs_report.h"],
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2308,6 +2311,7 @@ cc_library(
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -2326,6 +2330,7 @@ qemu_cc_test(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
@@ -2725,6 +2730,7 @@ wrapped_qemu_cc_test(
         "//dcfs/testonly:wrapper_calls",
         "//tools:waitexit",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -2876,6 +2882,7 @@ cc_test(
         ":environment",
         ":environment_of_this_process",
         ":test_environment_value",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -4008,6 +4015,7 @@ cc_library(
     deps = [
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4448,6 +4456,7 @@ kernel_facts_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/log",
         "@absl//absl/status",
@@ -5096,6 +5105,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":test_environment_value",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -6251,6 +6261,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":test_environment_value",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -7133,6 +7144,7 @@ cc_library(
         ":environment",
         ":environment_of_this_process",
         "//dcfs:syscalls_process",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -7178,6 +7190,7 @@ cc_library(
     deps = [
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -8125,6 +8138,7 @@ cc_test(
         ":spawn",
         ":test_environment_value",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -8772,6 +8786,7 @@ cc_test(
     deps = [
         ":sqlite_verdict",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -8848,6 +8863,7 @@ qemu_cc_test(
             "//dcfs/testonly:files",
             "@absl//absl/base:no_destructor",
             "@absl//absl/cleanup",
+            "@absl//absl/container:btree",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -9584,6 +9600,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":cpio_newc",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -9789,7 +9806,10 @@ cc_library(
     srcs = ["environment.cc"],
     hdrs = ["environment.h"],
     visibility = ["//visibility:public"],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
 )
 
 # A test's variable, from the environment it started with.
@@ -9953,6 +9973,7 @@ cc_library(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/log",
         "@absl//absl/status",
@@ -10462,6 +10483,7 @@ cc_library(
         ":time_travel_message",
         ":time_travel_trace",
         "//dcfs:status",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -10498,6 +10520,7 @@ cc_library(
         ":request_selector",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
@@ -10556,6 +10579,7 @@ cc_library(
         ":request_schedule",
         ":request_selector",
         ":time_travel_controller",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -11282,6 +11306,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":tmpfs_pages",
+        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -11299,6 +11324,7 @@ cc_test(
     deps = [
         ":guest_margin",
         ":tmpfs_pages",
+        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
@@ -11325,6 +11351,7 @@ cc_test(
         ":test_environment_value",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -11405,6 +11432,7 @@ cc_test(
         "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//tools:script_test",
+        "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",

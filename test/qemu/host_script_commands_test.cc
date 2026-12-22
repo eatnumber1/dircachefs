@@ -13,13 +13,13 @@
 #include <cstddef>
 #include <fstream>
 #include <iterator>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -36,8 +36,8 @@ namespace {
 using testing::ElementsAre;
 using testing::IsEmpty;
 
-const std::set<std::string_view> &Builtins() {
-  static const std::set<std::string_view> kWords = {
+const absl::btree_set<std::string_view> &Builtins() {
+  static const absl::btree_set<std::string_view> kWords = {
       ":",     ".",      "[",        "echo",  "printf",  "cd",    "pwd",
       "exit",  "return", "set",      "shift", "eval",    "exec",  "export",
       "unset", "read",   "wait",     "kill",  "trap",    "times", "true",
@@ -45,8 +45,8 @@ const std::set<std::string_view> &Builtins() {
   return kWords;
 }
 
-const std::set<std::string_view> &Keywords() {
-  static const std::set<std::string_view> kWords = {
+const absl::btree_set<std::string_view> &Keywords() {
+  static const absl::btree_set<std::string_view> kWords = {
       "if", "then", "elif", "else", "fi", "for", "while", "until",
       "do", "done", "case", "esac", "!",  "{",   "}"};
   return kWords;
@@ -272,9 +272,9 @@ class Lexer {
 std::vector<Token> Lex(std::string_view script) { return Lexer(script).Run(); }
 
 // The names `script` defines as functions: `name() {`.
-std::set<std::string> Functions(std::string_view script) {
+absl::btree_set<std::string> Functions(std::string_view script) {
   std::vector<Token> tokens = Lex(script);
-  std::set<std::string> functions;
+  absl::btree_set<std::string> functions;
   for (size_t i = 0; i + 2 < tokens.size(); ++i) {
     if (tokens[i].word && tokens[i + 1].text == "(" &&
         tokens[i + 2].text == ")") {
@@ -337,8 +337,8 @@ bool RunsCommandInAwk(std::string_view program) {
 class CommandScanner {
  public:
   CommandScanner(const std::vector<Token> &tokens,
-                 const std::set<std::string> &applets,
-                 const std::set<std::string> &functions)
+                 const absl::btree_set<std::string> &applets,
+                 const absl::btree_set<std::string> &functions)
       : tokens_(tokens), applets_(applets), functions_(functions) {}
 
   std::vector<std::string> Run() {
@@ -531,8 +531,8 @@ class CommandScanner {
   }
 
   const std::vector<Token> &tokens_;
-  const std::set<std::string> &applets_;
-  const std::set<std::string> &functions_;
+  const absl::btree_set<std::string> &applets_;
+  const absl::btree_set<std::string> &functions_;
   std::vector<std::string> unknown_;
   size_t i_ = 0;
   bool command_ = true;       // The next word starts a command.
@@ -590,11 +590,11 @@ std::string WithoutHereDocuments(std::string_view script) {
 // The command words of `script` that are none of: an applet in `applets`, a
 // shell builtin or keyword, a function the script defines, a variable's or a
 // path.
-std::vector<std::string> UnknownCommands(std::string_view text,
-                                         const std::set<std::string> &applets,
-                                         std::set<std::string> functions = {}) {
+std::vector<std::string> UnknownCommands(
+    std::string_view text, const absl::btree_set<std::string> &applets,
+    absl::btree_set<std::string> functions = {}) {
   std::string script = WithoutHereDocuments(text);
-  std::set<std::string> defined = Functions(script);
+  absl::btree_set<std::string> defined = Functions(script);
   functions.insert(defined.begin(), defined.end());
   std::vector<Token> tokens = Lex(script);
   return CommandScanner(tokens, applets, functions).Run();
@@ -606,8 +606,8 @@ std::string ReadFile(const std::string &path) {
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-std::set<std::string> Applets() {
-  std::set<std::string> names;
+absl::btree_set<std::string> Applets() {
+  absl::btree_set<std::string> names;
   for (std::string_view line : absl::StrSplit(
            ReadFile(TestEnvironmentValue("DCFS_HOST_TOOLS")), '\n')) {
     if (!line.empty()) names.emplace(line);
@@ -627,15 +627,16 @@ std::string BaseName(std::string_view path) {
 // budget library, and the guest libraries the self-checks source. A guest
 // library's own commands run in guests (and, on the host, in the self-check
 // that sources it, which fails if one is missing there).
-std::set<std::string> SourcedFunctions(const std::string &script) {
-  static const std::map<std::string_view, std::string_view> kLibraries = {
-      {"run-qemu.sh", "STRACE_LIB"},
-      {"run_qemu_verdict_test.sh", "GUEST_INIT"},
-      {"cost_report_test.sh", "COST_LIB"},
-      {"identity_oracle_test.sh", "FAULT_LIB"},
-      {"kernel_mode_test.sh", "KERNEL_MODE_LIB"},
-      {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
-  };
+absl::btree_set<std::string> SourcedFunctions(const std::string &script) {
+  static const absl::btree_map<std::string_view, std::string_view> kLibraries =
+      {
+          {"run-qemu.sh", "STRACE_LIB"},
+          {"run_qemu_verdict_test.sh", "GUEST_INIT"},
+          {"cost_report_test.sh", "COST_LIB"},
+          {"identity_oracle_test.sh", "FAULT_LIB"},
+          {"kernel_mode_test.sh", "KERNEL_MODE_LIB"},
+          {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
+      };
   auto library = kLibraries.find(BaseName(script));
   if (library == kLibraries.end()) return {};
   return Functions(ReadFile(TestEnvironmentValue(library->second)));
@@ -718,7 +719,7 @@ bool WritesMachineShebang(std::string_view script) {
 
 // Every host script, run-qemu.sh, its library and cov-lcov.sh included.
 TEST(HostScriptCommands, EveryCommandOfEveryScriptIsAnApplet) {
-  std::set<std::string> applets = Applets();
+  absl::btree_set<std::string> applets = Applets();
   ASSERT_TRUE(applets.contains("awk"));
   std::vector<std::string> scripts = PathsOf("HOST_SCRIPTS");
   ASSERT_THAT(scripts, testing::Contains(testing::EndsWith("/run-qemu.sh")));
@@ -806,7 +807,7 @@ TEST(HostScriptCommands, FindsAScriptThatSetsPath) {
 
 // env and timeout run another command, which is read as exec's is.
 TEST(HostScriptCommands, ReadsTheCommandAWrapperRuns) {
-  std::set<std::string> applets = {"cat", "env", "timeout"};
+  absl::btree_set<std::string> applets = {"cat", "env", "timeout"};
   EXPECT_THAT(UnknownCommands("env od x\n", applets), ElementsAre("od"));
   EXPECT_THAT(UnknownCommands("env -u A -i B=1 C=2 git status\n", applets),
               ElementsAre("git"));
@@ -829,7 +830,7 @@ TEST(HostScriptCommands, ReadsTheCommandAWrapperRuns) {
 
 // A literal absolute command word runs a program of the machine's.
 TEST(HostScriptCommands, RefusesALiteralPathAsACommand) {
-  std::set<std::string> applets = {"cat", "dirname", "timeout"};
+  absl::btree_set<std::string> applets = {"cat", "dirname", "timeout"};
   EXPECT_THAT(UnknownCommands("/usr/bin/cpio -o\n", applets),
               ElementsAre("/usr/bin/cpio"));
   EXPECT_THAT(UnknownCommands("exec /bin/x a\n", applets),
@@ -842,7 +843,7 @@ TEST(HostScriptCommands, RefusesALiteralPathAsACommand) {
 
 // A PATH assignment at any command position changes what a command finds.
 TEST(HostScriptCommands, FindsAPathAssignmentWhereverItStands) {
-  std::set<std::string> applets = {"cat"};
+  absl::btree_set<std::string> applets = {"cat"};
   EXPECT_THAT(UnknownCommands("cd x && PATH=/bin cat y\n", applets),
               ElementsAre("PATH="));
   EXPECT_THAT(UnknownCommands("if a; then PATH=/bin; fi\n", applets),
@@ -859,7 +860,7 @@ TEST(HostScriptCommands, FindsAPathAssignmentWhereverItStands) {
 
 // awk's program can run a command through the machine's /bin/sh.
 TEST(HostScriptCommands, FindsAnAwkProgramThatRunsACommand) {
-  std::set<std::string> applets = {"awk", "cat"};
+  absl::btree_set<std::string> applets = {"awk", "cat"};
   EXPECT_THAT(UnknownCommands("awk 'BEGIN { system(\"ls\") }'\n", applets),
               ElementsAre("awk system/pipe"));
   EXPECT_THAT(
@@ -887,7 +888,7 @@ TEST(HostScriptCommands, FindsAnAwkProgramThatRunsACommand) {
 
 // The reading finds a command a script adds, wherever it stands.
 TEST(HostScriptCommands, FindsACommandWhereverItStands) {
-  std::set<std::string> applets = {"cat", "grep"};
+  absl::btree_set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(UnknownCommands("foo a b\n", applets), ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x | foo\n", applets), ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x && foo\n", applets), ElementsAre("foo"));
@@ -941,7 +942,7 @@ TEST(HostScriptCommands, FindsACommandWhereverItStands) {
 
 // ... and reads past here-documents, whose bodies are text.
 TEST(HostScriptCommands, SkipsHereDocumentBodies) {
-  std::set<std::string> applets = {"cat"};
+  absl::btree_set<std::string> applets = {"cat"};
   EXPECT_THAT(
       UnknownCommands("cat >x <<'EOT'\n[a]\n\tfoo b\nEOT\nbar\n", applets),
       ElementsAre("bar"));
@@ -960,7 +961,7 @@ TEST(HostScriptCommands, SkipsHereDocumentBodies) {
 
 // ... and passes what is not a command.
 TEST(HostScriptCommands, PassesWhatIsNotACommandWord) {
-  std::set<std::string> applets = {"cat", "grep"};
+  absl::btree_set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(
       UnknownCommands("# foo\ncat 'foo bar | foo'\ngrep -q foo \"$x\"\n"
                       "case $x in\n'' | *[!0-9]* | 0)\n\techo foo ;;\nesac\n"

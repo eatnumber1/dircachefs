@@ -2,10 +2,10 @@
 // Host test of guest_margin.h: the margin of a guest over made up sizes.
 #include <cmath>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "gmock/gmock.h"
@@ -69,12 +69,12 @@ const MarginOverhead kOverheads[] = {
 };
 
 MarginReport Check(const std::vector<MarginGuest> &guests,
-                   const std::map<std::string, MarginArchiveSize> &sizes,
+                   const absl::btree_map<std::string, MarginArchiveSize> &sizes,
                    double floor) {
   return CheckMargins(guests, sizes, kOverheads, floor);
 }
 
-const std::map<std::string, MarginArchiveSize> kSizes = {
+const absl::btree_map<std::string, MarginArchiveSize> kSizes = {
     {"image", Archive(60, 25)},
     {"modules", Archive(kModulesMb, 3)},
     {"scripts", Archive(kScriptsMb, 1)},
@@ -83,8 +83,9 @@ const std::map<std::string, MarginArchiveSize> kSizes = {
 };
 
 // The pages the root of `guest` may hold: what a margin of zero is.
-uint64_t LimitPages(const MarginGuest &guest,
-                    const std::map<std::string, MarginArchiveSize> &sizes) {
+uint64_t LimitPages(
+    const MarginGuest &guest,
+    const absl::btree_map<std::string, MarginArchiveSize> &sizes) {
   return Check({guest}, sizes, kNoFloor).rows.at(0).limit_pages;
 }
 
@@ -102,7 +103,7 @@ TEST(CheckMargins, AGuestThatFitsHasItsRoomAsTheMargin) {
 
 TEST(CheckMargins, TheLastPageThatFitsPassesAndOneMoreDoesNot) {
   MarginGuest guest = MakeGuest("//t:edge", kMem256);
-  std::map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
   uint64_t limit = LimitPages(guest, sizes);
   // The image's files fill the limit but for the other archives' pages.
   uint64_t others = (kModulesMb + kScriptsMb) * kPagesPerMb;
@@ -117,7 +118,7 @@ TEST(CheckMargins, TheLastPageThatFitsPassesAndOneMoreDoesNot) {
 
 TEST(CheckMargins, JustBelowTheFloorFailsAndNamesTheTarget) {
   MarginGuest guest = MakeGuest("//t:near", kMem256);
-  std::map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
   uint64_t limit = LimitPages(guest, sizes);
   uint64_t floor_pages = static_cast<uint64_t>(
       std::ceil(kFloor * static_cast<double>(kMb) / kMarginPageBytes));
@@ -164,7 +165,7 @@ TEST(CheckMargins, TheCpuCountSelectsTheMeasuredOverhead) {
 }
 
 TEST(CheckMargins, ThePackedArchivesAreTakenOutOfTheMemory) {
-  std::map<std::string, MarginArchiveSize> sizes = kSizes;
+  absl::btree_map<std::string, MarginArchiveSize> sizes = kSizes;
   uint64_t before = LimitPages(MakeGuest("//t:a", kMem256), sizes);
   sizes["image"].packed_bytes += kExtraPackedMb * kMb;
   uint64_t after = LimitPages(MakeGuest("//t:a", kMem256), sizes);

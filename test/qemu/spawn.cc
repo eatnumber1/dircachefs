@@ -8,7 +8,6 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -35,7 +35,7 @@ absl::Status ErrnoStatus(std::string_view what, int error) {
 // EnvironmentOfThisProcess, not environ.
 absl::StatusOr<std::vector<std::string>> EnvironmentOf(
     const SpawnOptions &options) {
-  std::map<std::string, std::string> variables;
+  absl::btree_map<std::string, std::string> variables;
   if (!options.replace_environment) {
     absl::StatusOr<Environment> own = EnvironmentOfThisProcess();
     if (!own.ok()) return own.status();

@@ -22,7 +22,6 @@
 #include <cstring>
 #include <deque>
 #include <future>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -33,6 +32,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -568,8 +568,8 @@ class RawFuse {
   bool refuse_wide_copy_ = false;
   pid_t caller_thread_ = 0;
   SessionState state_ = SessionState::kAwaitingInit;
-  std::map<uint64_t, Node> nodes_;
-  std::map<std::pair<uint64_t, std::string>, uint64_t> names_;
+  absl::btree_map<uint64_t, Node> nodes_;
+  absl::btree_map<std::pair<uint64_t, std::string>, uint64_t> names_;
   uint64_t next_node_ = kFirstMade;
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;

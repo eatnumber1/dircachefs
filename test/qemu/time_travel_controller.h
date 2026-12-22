@@ -12,12 +12,12 @@
 #define TEST_QEMU_TIME_TRAVEL_CONTROLLER_H_
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -149,8 +149,8 @@ class TimeTravelController {
   std::uint32_t next_seq_ = 1;
   // The seq of the RUN whose ACK is the next thing to read.
   std::optional<std::uint32_t> run_ack_seq_;
-  // A multimap keeps equal keys in insertion order (C++ [multimap.modifiers]).
-  std::multimap<std::uint64_t, Completion> calendar_;
+  // Equal keys stay in insertion order: btree_multimap inserts after them.
+  absl::btree_multimap<std::uint64_t, Completion> calendar_;
 };
 
 }  // namespace dcfs

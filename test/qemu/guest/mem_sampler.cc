@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <ctime>
 #include <initializer_list>
-#include <map>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -22,6 +21,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -94,9 +94,9 @@ bool AllDigits(std::string_view name) {
 // The second word of each line of `path` whose first word is one of `wanted`,
 // by that first word: "MemTotal:" -> "123". Only those: a status file has
 // some fifty lines, read for every process at every sample.
-std::map<std::string, std::string> Fields(
+absl::btree_map<std::string, std::string> Fields(
     std::string_view path, std::initializer_list<std::string_view> wanted) {
-  std::map<std::string, std::string> fields;
+  absl::btree_map<std::string, std::string> fields;
   std::string contents = ReadFile(path);
   for (std::string_view line : absl::StrSplit(contents, '\n')) {
     size_t end = line.find_first_of(" \t");
@@ -110,7 +110,7 @@ std::map<std::string, std::string> Fields(
   return fields;
 }
 
-int64_t Number(const std::map<std::string, std::string> &fields,
+int64_t Number(const absl::btree_map<std::string, std::string> &fields,
                const std::string &key) {
   int64_t value = 0;
   auto it = fields.find(key);
@@ -127,10 +127,10 @@ absl::StatusOr<std::vector<std::string>> Entries(std::string_view dir) {
   if (!fd.ok()) return fd.status();
   std::vector<char> buf(kDirentBytes);
   while (true) {
-    absl::StatusOr<ssize_t> n = BackingGetdents64(*fd, buf.data(), buf.size());
+    absl::StatusOr<int64_t> n = BackingGetdents64(*fd, buf.data(), buf.size());
     if (!n.ok()) return n.status();
     if (*n == 0) break;
-    for (ssize_t pos = 0; pos < *n;) {
+    for (int64_t pos = 0; pos < *n;) {
       const auto *entry =
           reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
       pos += entry->d_reclen;
@@ -209,7 +209,7 @@ bool IsDaemon(std::string_view proc, const std::string &pid,
 // The memory figures and the uptime of one sample.
 void SampleMemory(std::string_view proc, int64_t ramdisks_kib,
                   MemPeaks *absl_nonnull peaks) {
-  std::map<std::string, std::string> mem = Fields(
+  absl::btree_map<std::string, std::string> mem = Fields(
       absl::StrCat(proc, "/meminfo"), {"MemTotal:", "MemAvailable:", "Cached:",
                                        "AnonPages:", "Shmem:", "Slab:"});
   std::string uptime_file = ReadFile(absl::StrCat(proc, "/uptime"));
@@ -236,7 +236,7 @@ void SampleMemory(std::string_view proc, int64_t ramdisks_kib,
 // whether this sample reads the kernel threads again.
 void ScanProcess(std::string_view proc, const std::string &pid, bool full,
                  MemPeaks *absl_nonnull peaks) {
-  std::map<std::string, std::string> status = Fields(
+  absl::btree_map<std::string, std::string> status = Fields(
       absl::StrCat(proc, "/", pid, "/status"), {"Name:", "Kthread:", "VmHWM:"});
   auto name = status.find("Name:");
   if (name == status.end()) return;  // it exited meanwhile
@@ -351,11 +351,11 @@ int64_t StatCount(std::string_view stat, std::string_view name) {
 
 // The reads and writes completed by each device of `diskstats`: the fourth
 // and eighth words of a line (major, minor, name, reads, three more, writes).
-std::map<std::string, int64_t> DiskRequests(std::string_view diskstats) {
+absl::btree_map<std::string, int64_t> DiskRequests(std::string_view diskstats) {
   constexpr size_t kName = 2;
   constexpr size_t kReads = 3;
   constexpr size_t kWrites = 7;
-  std::map<std::string, int64_t> requests;
+  absl::btree_map<std::string, int64_t> requests;
   for (std::string_view line : absl::StrSplit(diskstats, '\n')) {
     std::vector<std::string_view> words = Words(line);
     int64_t reads = 0;

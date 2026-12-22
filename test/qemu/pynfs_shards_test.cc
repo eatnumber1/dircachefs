@@ -7,11 +7,11 @@
 // PYNFS_SHARD_ARGS.
 #include <cstddef>
 #include <fstream>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -25,8 +25,8 @@ using ::dcfs::TestEnvironmentValue;
 
 // The codes of the checked-in list: its lines but the blank ones and the
 // comments (third_party/pynfs/pynfs_tests.cc:ParsePynfsTestList).
-std::set<std::string> ListedCodes() {
-  std::set<std::string> codes;
+absl::btree_set<std::string> ListedCodes() {
+  absl::btree_set<std::string> codes;
   std::ifstream list(TestEnvironmentValue("PYNFS_LIST"));
   std::string line;
   while (std::getline(list, line)) {
@@ -36,10 +36,10 @@ std::set<std::string> ListedCodes() {
 }
 
 TEST(PynfsShardsTest, EveryListedCodeIsInExactlyOneShard) {
-  std::set<std::string> listed = ListedCodes();
+  absl::btree_set<std::string> listed = ListedCodes();
   ASSERT_FALSE(listed.empty())
       << "no code read from " << TestEnvironmentValue("PYNFS_LIST");
-  std::set<std::string> sharded;
+  absl::btree_set<std::string> sharded;
   for (std::string_view shard :
        absl::StrSplit(TestEnvironmentValue("PYNFS_SHARDS"), ';')) {
     EXPECT_FALSE(shard.empty()) << "a shard with no code runs the whole list";
@@ -56,7 +56,7 @@ TEST(PynfsShardsTest, EveryListedCodeIsInExactlyOneShard) {
 // taken off the list) would never be called stale, and would accept that
 // failure when it came back.
 TEST(PynfsShardsTest, EveryBaselineEntryIsOfAListedCode) {
-  std::set<std::string> listed = ListedCodes();
+  absl::btree_set<std::string> listed = ListedCodes();
   std::ifstream baseline(TestEnvironmentValue("PYNFS_BASELINE"));
   std::string line;
   int entries = 0;

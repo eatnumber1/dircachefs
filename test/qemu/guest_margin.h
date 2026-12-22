@@ -11,11 +11,11 @@
 #define TEST_QEMU_GUEST_MARGIN_H_
 
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 
@@ -124,13 +124,13 @@ absl::StatusOr<std::vector<MarginGuest>> ParseMarginGuests(
 
 // Reads the size of each archive, given as lines of its name, its unpacked
 // bytes, its packed bytes and its file pages, separated by tabs.
-absl::StatusOr<std::map<std::string, MarginArchiveSize>> ParseMarginSizes(
-    std::string_view lines);
+absl::StatusOr<absl::btree_map<std::string, MarginArchiveSize>>
+ParseMarginSizes(std::string_view lines);
 
-MarginReport CheckMargins(const std::vector<MarginGuest> &guests,
-                          const std::map<std::string, MarginArchiveSize> &sizes,
-                          absl::Span<const MarginOverhead> overheads,
-                          double floor_mb);
+MarginReport CheckMargins(
+    const std::vector<MarginGuest> &guests,
+    const absl::btree_map<std::string, MarginArchiveSize> &sizes,
+    absl::Span<const MarginOverhead> overheads, double floor_mb);
 
 // The row as a line of the table in the log.
 std::string FormatMarginRow(const MarginRow &row);

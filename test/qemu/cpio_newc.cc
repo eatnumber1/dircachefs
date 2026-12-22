@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 
@@ -47,7 +46,7 @@ void CpioAddTrailer(std::string *archive) {
 }
 
 std::string ScriptsArchive(
-    const std::map<std::string, std::string> &scripts,
+    const absl::btree_map<std::string, std::string> &scripts,
     const absl::btree_map<std::string, std::string> &helpers) {
   std::string archive;
   CpioAddEntry(&archive, "tests", kDirectory, "");

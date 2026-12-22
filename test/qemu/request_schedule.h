@@ -13,13 +13,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
@@ -163,8 +163,9 @@ class RequestSchedule {
   // The same the other way: kind form -> index.
   absl::flat_hash_map<RequestSelector, std::uint64_t> kind_indices_;
   // Requests submitted so far, by disk and kind.
-  std::map<std::pair<std::size_t, RequestKind>, std::uint64_t> kind_counts_;
-  std::map<std::uint64_t, absl::AnyInvocable<absl::Status()>> waiting_;
+  absl::btree_map<std::pair<std::size_t, RequestKind>, std::uint64_t>
+      kind_counts_;
+  absl::btree_map<std::uint64_t, absl::AnyInvocable<absl::Status()>> waiting_;
   std::uint64_t submitted_ = 0;
   std::optional<PowerCut> cut_;
   bool cut_reached_ = false;

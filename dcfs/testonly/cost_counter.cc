@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -150,15 +150,15 @@ std::string CostCounter::Text() const {
   // nothing of whether its request came. Values are plain decimals, as any
   // reader's awk or $(( )) takes them (a leading zero would be octal to the
   // shell). Each write is a whole new file, so no reader sees a stale tail.
-  std::map<std::string, int64_t> requests;
-  std::map<std::string, int64_t> ended;
+  absl::btree_map<std::string, int64_t> requests;
+  absl::btree_map<std::string, int64_t> ended;
   for (int op = 0; op < static_cast<int>(Op::kCount); ++op) {
     requests[std::string(OpName(static_cast<Op>(op)))] = 0;
     ended[std::string(OpName(static_cast<Op>(op)))] = 0;
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
   for (const auto &[op, n] : counts_.ended) ended[op] = n;
-  std::map<std::string, int64_t> ok = ended;
+  absl::btree_map<std::string, int64_t> ok = ended;
   for (auto &[op, n] : ok) n = 0;
   for (const auto &[op, n] : counts_.ok) ok[op] = n;
   std::string text = absl::StrFormat(

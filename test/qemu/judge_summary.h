@@ -11,11 +11,11 @@
 
 #include <cstdint>
 #include <iosfwd>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -68,7 +68,7 @@ struct JudgeSummary {
   // The note of the first (by sequence) in-script state with a gap.
   std::string reach_example;
   // Recovered commit (-1: no state) to the number of states that recovered it.
-  std::map<int64_t, int64_t> recovered;
+  absl::btree_map<int64_t, int64_t> recovered;
   // The recovered commit of the state named "full-log", if it was judged
   // (mounted, opened and recovered): "none" if it recovered no state; "" if
   // there is no such state or it was not judged.

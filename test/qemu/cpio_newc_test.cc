@@ -6,12 +6,12 @@
 #include "test/qemu/cpio_newc.h"
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
@@ -89,13 +89,14 @@ TEST(ScriptsArchive, IsTheDirectoryTheScriptsAndTheTrailer) {
 }
 
 TEST(ScriptsArchive, IsTheSameBytesForTheSameScripts) {
-  std::map<std::string, std::string> scripts = {{"a.sh", "a"}, {"b.sh", "bb"}};
+  absl::btree_map<std::string, std::string> scripts = {{"a.sh", "a"},
+                                                       {"b.sh", "bb"}};
   EXPECT_EQ(ScriptsArchive(scripts), ScriptsArchive(scripts));
 }
 
 TEST(ScriptsArchive, GivesEveryEntryAnInodeOfItsOwn) {
   std::string archive = ScriptsArchive({{"a.sh", ""}, {"b.sh", ""}});
-  std::set<std::string> inodes;
+  absl::btree_set<std::string> inodes;
   for (size_t at = archive.find(kMagic); at != std::string::npos;
        at = archive.find(kMagic, at + kMagic.size())) {
     inodes.insert(archive.substr(at + kMagic.size(), kFieldWidth));

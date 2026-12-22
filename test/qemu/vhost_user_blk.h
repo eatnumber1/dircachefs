@@ -13,7 +13,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -306,7 +306,7 @@ class VhostUserBlk {
   // Null: no log (also with no schedule, or an empty sink).
   RequestLogSink *request_log_;
   // The requests the log has seen and that have not completed, by number.
-  std::map<std::uint64_t, LoggedRequest> logged_;
+  absl::btree_map<std::uint64_t, LoggedRequest> logged_;
 
   bool backend_request_channel_ = false;
   std::vector<Region> regions_;
@@ -323,7 +323,7 @@ class VhostUserBlk {
   // Requests scheduled on the controller whose completion has not run.
   int requests_in_flight_ = 0;
   // The writes among them, by the schedule's number (TakeWritesInFlight).
-  std::map<std::uint64_t, Request> writes_in_flight_;
+  absl::btree_map<std::uint64_t, Request> writes_in_flight_;
 };
 
 }  // namespace dcfs

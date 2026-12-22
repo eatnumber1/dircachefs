@@ -5,10 +5,8 @@
 #include <cstdint>
 #include <deque>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +14,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/overload.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -99,9 +99,9 @@ class Ledger {
   size_t destroyed() const { return destroyed_.size(); }
 
  private:
-  std::set<int64_t> given_;
-  std::set<int64_t> returned_;
-  std::set<int64_t> destroyed_;
+  absl::btree_set<int64_t> given_;
+  absl::btree_set<int64_t> returned_;
+  absl::btree_set<int64_t> destroyed_;
   int64_t next_ = 0;
 };
 
@@ -839,7 +839,7 @@ absl::StatusOr<std::optional<Key>> Successor(const LifetimeWalkOptions &options,
 
 absl::StatusOr<Graph> Explore(const LifetimeWalkOptions &options) {
   Graph graph;
-  std::map<Key, size_t> index;
+  absl::btree_map<Key, size_t> index;
   std::deque<size_t> queue;
   std::vector<Action> candidates = Candidates();
   auto add = [&](Node node) -> size_t {
@@ -880,10 +880,11 @@ absl::StatusOr<Graph> Explore(const LifetimeWalkOptions &options) {
 // (breadth first, in edge order), and that edge; nullopt if none is
 // reachable.
 std::optional<std::vector<std::pair<size_t, size_t>>> PathToUntaken(
-    const Graph &graph, const std::set<std::pair<size_t, size_t>> &untaken,
-    size_t from) {
-  std::map<size_t, std::pair<size_t, size_t>> came_by;  // node -> (node, edge)
-  std::set<size_t> seen = {from};
+    const Graph &graph,
+    const absl::btree_set<std::pair<size_t, size_t>> &untaken, size_t from) {
+  absl::btree_map<size_t, std::pair<size_t, size_t>>
+      came_by;  // node -> (node, edge)
+  absl::btree_set<size_t> seen = {from};
   std::deque<size_t> queue = {from};
   while (!queue.empty()) {
     size_t at = queue.front();
@@ -912,7 +913,7 @@ std::optional<std::vector<std::pair<size_t, size_t>>> PathToUntaken(
 // yet, by the shortest path, until none is reachable.
 absl::Status WalkOneTrace(const LifetimeWalkOptions &options,
                           const Graph &graph, size_t root, Ino id,
-                          std::set<std::pair<size_t, size_t>> &untaken,
+                          absl::btree_set<std::pair<size_t, size_t>> &untaken,
                           LifetimeWalk &walk) {
   Live live(options.max_held, kRoots[graph.nodes[root].root], id);
   live.out = &walk;
@@ -944,7 +945,7 @@ absl::StatusOr<LifetimeWalk> WalkLifetimes(const LifetimeWalkOptions &options) {
   ASSIGN_OR_RETURN(Graph graph, Explore(options));
   LifetimeWalk walk;
   walk.states = static_cast<int64_t>(graph.nodes.size());
-  std::set<std::pair<size_t, size_t>> untaken;
+  absl::btree_set<std::pair<size_t, size_t>> untaken;
   for (size_t at = 0; at < graph.edges.size(); ++at) {
     for (size_t e = 0; e < graph.edges[at].size(); ++e) untaken.insert({at, e});
   }

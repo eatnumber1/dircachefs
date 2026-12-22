@@ -5,11 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -73,9 +73,9 @@ absl::StatusOr<std::string> Ask(const FileDescriptor &monitor,
 }
 
 // The `key: value` lines of `output`.
-std::map<std::string, std::string, std::less<>> Fields(
+absl::btree_map<std::string, std::string, std::less<>> Fields(
     std::string_view output) {
-  std::map<std::string, std::string, std::less<>> fields;
+  absl::btree_map<std::string, std::string, std::less<>> fields;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
     size_t colon = line.find(':');
     if (colon == std::string_view::npos) continue;

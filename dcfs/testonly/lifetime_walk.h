@@ -51,11 +51,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "dcfs/lifetime.h"
 
@@ -81,8 +81,8 @@ struct LifetimeWalk {
   int64_t lines = 0;
   // How often each input kind was given and each effect kind returned, by
   // name, over the covering walk.
-  std::map<std::string, int64_t> inputs;
-  std::map<std::string, int64_t> effects;
+  absl::btree_map<std::string, int64_t> inputs;
+  absl::btree_map<std::string, int64_t> effects;
   // The branches the forged-request tests reach seldom: an OpenHold the fake
   // failed, a last release at the cap (HoldCapReached), a record a relink
   // named whose last FORGET gave its row back (DropRecord give_row_back).

@@ -8,11 +8,10 @@
 #include <sys/types.h>
 
 #include <cstdint>
-#include <functional>
-#include <map>
 #include <string>
 #include <string_view>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -54,7 +53,7 @@ absl::Status WaitForForgets(const DaemonCounters &daemon);
 
 // What the daemon did, by counter: "request.<OP>" (but the barrier's
 // STATFS) and kBackingCalls, its calls on the backing filesystem.
-using Costs = std::map<std::string, uint64_t, std::less<>>;
+using Costs = absl::btree_map<std::string, uint64_t>;
 inline constexpr std::string_view kBackingCalls = "backing_calls";
 
 // The costs of `fn`, those that are not zero. The barrier's STATFS ends each

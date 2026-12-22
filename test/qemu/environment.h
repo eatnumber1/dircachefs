@@ -4,13 +4,14 @@
 
 #include <functional>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "absl/container/btree_map.h"
 
 namespace dcfs {
 
@@ -44,7 +45,7 @@ class Environment {
   }
 
  private:
-  std::map<std::string, std::string, std::less<>> variables_;
+  absl::btree_map<std::string, std::string, std::less<>> variables_;
 };
 
 }  // namespace dcfs

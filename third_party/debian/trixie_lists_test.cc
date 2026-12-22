@@ -67,8 +67,7 @@ const absl::btree_set<std::string> &NotNeededIn(const std::string &set) {
           {"trixie_xfstests", {"lsb-base", "sysvinit-utils"}},
           // The -dev packages link static libraries into two test-only
           // programs: the shared libraries, and the C library's headers, are
-          // the
-          // toolchain's sysroot's.
+          // the toolchain's sysroot's.
           {"trixie_xfstests_build",
            {"libattr1", "libc6-dev", "libgdbm6t64", "libgdbm-compat4t64",
             "gcc-14-base", "libc-dev-bin", "libc6", "libcrypt-dev", "libcrypt1",

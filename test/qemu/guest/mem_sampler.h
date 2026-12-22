@@ -3,14 +3,14 @@
 #define TEST_QEMU_GUEST_MEM_SAMPLER_H_
 
 #include <cstdint>
-#include <map>
 #include <ostream>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/time/time.h"
 
 namespace dcfs {
@@ -37,12 +37,12 @@ struct MemPeaks {
   // samples in ten leave unread. A process with no VmHWM that is not marked
   // (exiting, or a zombie) is not among them: its pid may go to a process
   // next.
-  std::set<std::string> kernel_threads;
+  absl::btree_set<std::string> kernel_threads;
   // The dcfs daemons found so far, by pid, with the start time (field 22 of
   // the process's stat) it had: a daemon is found by its /dev/fuse descriptor
   // but counted to its end, since it closes the descriptor before it shuts
   // down (dcfs/main.cc AbortConnection) and a pid may go to another process.
-  std::map<std::string, std::string> daemons;
+  absl::btree_map<std::string, std::string> daemons;
 };
 
 // Takes one sample into `peaks`: `proc`/meminfo, `proc`/uptime and the status
@@ -95,7 +95,7 @@ int64_t RamdisksKib(std::string_view root, std::string_view ramdisks);
 struct Activity {
   int64_t switches = 0;
   int64_t forks = 0;
-  std::map<std::string, int64_t> requests;  // by device name
+  absl::btree_map<std::string, int64_t> requests;  // by device name
 };
 
 // The counts under `proc` now; a file that cannot be read counts nothing.

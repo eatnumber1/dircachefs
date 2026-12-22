@@ -162,6 +162,7 @@ def guest_margin_test(name, floor_mb, pins):
             ":guest_margin",
             ":test_environment_value",
             "@absl//absl/algorithm:container",
+            "@absl//absl/container:btree",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
             "@googletest//:gtest_main",

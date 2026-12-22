@@ -2,13 +2,13 @@
 #include "test/qemu/guest/sibylfs_report.h"
 
 #include <cstddef>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -90,8 +90,8 @@ bool SuiteSane(std::string_view fstype,
 }
 
 // The scripts of `verdicts` that ran, sorted.
-std::set<std::string> Ran(const std::vector<SibylfsVerdict> &verdicts) {
-  std::set<std::string> ran;
+absl::btree_set<std::string> Ran(const std::vector<SibylfsVerdict> &verdicts) {
+  absl::btree_set<std::string> ran;
   for (const SibylfsVerdict &verdict : verdicts) ran.insert(verdict.script);
   return ran;
 }
@@ -103,12 +103,12 @@ void CompareWithListed(const std::vector<SibylfsVerdict> &verdicts,
                        SibylfsReport &report) {
   std::vector<std::string> live =
       Scripts(verdicts, [](const auto &verdict) { return verdict.dcfs != 0; });
-  std::set<std::string> ran = Ran(verdicts);
-  std::set<std::string> want;
+  absl::btree_set<std::string> ran = Ran(verdicts);
+  absl::btree_set<std::string> want;
   for (const std::string &script : listed) {
     if (ran.contains(script)) want.insert(script);
   }
-  if (want == std::set<std::string>(live.begin(), live.end())) {
+  if (want == absl::btree_set<std::string>(live.begin(), live.end())) {
     report.lines.push_back(Pass("sibylfs-backing-as-listed"));
     return;
   }
@@ -160,8 +160,8 @@ void CompareWithBacking(std::string_view fstype,
 
   std::string expected_path =
       absl::StrCat("/sibylfs/sibylfs.", fstype, ".expected_divergences");
-  std::set<std::string> ran = Ran(verdicts);
-  std::set<std::string> expected_set(expected.begin(), expected.end());
+  absl::btree_set<std::string> ran = Ran(verdicts);
+  absl::btree_set<std::string> expected_set(expected.begin(), expected.end());
   for (const std::string &script : expected) {
     if (ran.contains(script) && !absl::c_binary_search(regressions, script)) {
       report.lines.push_back(absl::StrCat(
@@ -202,7 +202,7 @@ std::vector<std::string> ListedScripts(std::string_view file) {
 }
 
 std::vector<std::string> ExpectedScripts(std::string_view file) {
-  std::set<std::string> scripts;
+  absl::btree_set<std::string> scripts;
   for (std::string &line : Lines(file)) {
     if (!line.empty() && line[0] != '#') scripts.insert(std::move(line));
   }

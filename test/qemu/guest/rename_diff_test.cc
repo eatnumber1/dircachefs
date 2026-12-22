@@ -26,7 +26,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,6 +35,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -430,7 +430,7 @@ struct BeforeObject {
   size_t name_index;  // into the observed names
   struct stat st;
 };
-using Before = std::map<ObjectKey, BeforeObject>;
+using Before = absl::btree_map<ObjectKey, BeforeObject>;
 
 absl::StatusOr<Before> Remember(std::string_view root,
                                 const std::vector<std::string> &names) {
@@ -467,7 +467,7 @@ int TimeOrder(absl::Time after, absl::Time before) {
 absl::StatusOr<std::vector<std::string>> Observe(
     std::string_view root, const std::vector<std::string> &names,
     absl::optional_ref<const Before> before = std::nullopt) {
-  std::map<ObjectKey, size_t> first_name;
+  absl::btree_map<ObjectKey, size_t> first_name;
   std::vector<std::string> lines;
   for (size_t i = 0; i < names.size(); ++i) {
     std::string path = Path(root, names[i]);

@@ -157,7 +157,7 @@ void RecordFault(pid_t pid, int stop, Outcome *out) {
   out->fault_addr = reinterpret_cast<uint64_t>(info.si_addr);
   out->fault_ip = regs.rip;
   out->fault_rsp = regs.rsp;
-  std::ifstream maps("/proc/" + std::to_string(pid) + "/maps");
+  std::ifstream maps("/proc/" + absl::StrCat(pid) + "/maps");
   std::string line;
   while (std::getline(maps, line)) out->maps += line + "\n";
 }

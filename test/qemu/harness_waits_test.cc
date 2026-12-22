@@ -18,13 +18,13 @@
 
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/syscalls_process.h"
@@ -67,7 +67,7 @@ void Write(const std::string &path, const std::string &text) {
 // Runs `argv` (argv[0] is the program's path) with `env` added to the test's
 // environment, its output in `output` (or discarded); its pid, or -1.
 pid_t Spawn(const std::vector<std::string> &argv,
-            const std::map<std::string, std::string> &env,
+            const absl::btree_map<std::string, std::string> &env,
             const std::string &output = "/dev/null") {
   absl::StatusOr<Environment> own = EnvironmentOfThisProcess();
   EXPECT_TRUE(own.ok()) << own.status();
@@ -131,7 +131,7 @@ class Waits : public ::testing::Test {
   // `pid` exits first.
   bool WaitsFor(const std::string &text, pid_t pid) {
     return Reap(Spawn({Absolute("TESTUTIL"), "waitline", dir_ + "/waiting.log",
-                       "waiting " + text, std::to_string(pid)},
+                       "waiting " + text, absl::StrCat(pid)},
                       {})) == 0;
   }
 
@@ -161,7 +161,7 @@ class Waits : public ::testing::Test {
 
   std::string dir_;
   pid_t process_ = 0;
-  std::map<std::string, std::string> env_;
+  absl::btree_map<std::string, std::string> env_;
 };
 
 TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
@@ -169,7 +169,7 @@ TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
   int attach = Fifo("ATTACH_FIFO");
   int started = Fifo("STARTED_FIFO");
   Fifo("HOLD_FIFO");
-  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
                {"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
@@ -190,7 +190,7 @@ TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
 
 TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
   Link("testutil");
-  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
                {"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
@@ -214,7 +214,7 @@ TEST_F(Waits, StraceOpStopsStraceWhenItsWaitFails) {
   int started = Fifo("STARTED_FIFO");
   Fifo("HOLD_FIFO");
   int fail = Fifo("FAKE_TESTUTIL_FAIL");
-  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
                {"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
@@ -242,7 +242,7 @@ TEST_F(Waits, DumpProfrawWaitsForTheInstrumentedProcessToExit) {
     if (read(fd, &c, 1) == 1) Write(dir_ + "/profile", "profile\n");
     _exit(0);
   }
-  Write(dir_ + "/pid", std::to_string(process) + "\n");
+  Write(dir_ + "/pid", absl::StrCat(process) + "\n");
   Write(dir_ + "/dump.sh", Init("dump_profraw() {\n", "\n}\n", true));
   pid_t shell = Bash(R"(COV="$WORK/cov.tar"; . "$WORK/dump.sh"; dump_profraw)");
   ASSERT_TRUE(WaitsFor("waitexit", shell))

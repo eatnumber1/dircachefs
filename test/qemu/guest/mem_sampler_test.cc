@@ -15,15 +15,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <ios>
-#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -132,17 +133,17 @@ class MemSamplerTest : public testing::Test {
   void Process(int pid, const std::string &name, int64_t kib,
                const std::vector<std::string> &argv = {},
                int start_time = kFirstStartTime) {
-    std::string dir = std::to_string(pid) + "/";
-    std::string status = "Name:\t" + name + "\nPid:\t" + std::to_string(pid);
+    std::string dir = absl::StrCat(pid) + "/";
+    std::string status = "Name:\t" + name + "\nPid:\t" + absl::StrCat(pid);
     status += kib == 0 ? "\nKthread:\t1\n"
-                       : "\nVmHWM:\t" + std::to_string(kib) + " kB\n";
+                       : "\nVmHWM:\t" + absl::StrCat(kib) + " kB\n";
     Write(dir + "status", status);
     // Fields 4 to 21 are made up; the 22nd is the start time.
-    std::string stat = std::to_string(pid) + " (" + name + ") S";
+    std::string stat = absl::StrCat(pid) + " (" + name + ") S";
     for (int field = kFirstFieldAfterState; field < kStartTimeField; ++field) {
       stat += " 0";
     }
-    Write(dir + "stat", stat + " " + std::to_string(start_time) + " 0\n");
+    Write(dir + "stat", stat + " " + absl::StrCat(start_time) + " 0\n");
     std::string cmdline;
     for (const std::string &arg : argv) cmdline += arg + '\0';
     Write(dir + "cmdline", cmdline);
@@ -150,23 +151,22 @@ class MemSamplerTest : public testing::Test {
 
   // Makes process `pid` hold `target` open, as one more descriptor of its.
   void HoldsFile(int pid, const std::string &target) {
-    std::string fds = proc_ + "/" + std::to_string(pid) + "/fd";
+    std::string fds = proc_ + "/" + absl::StrCat(pid) + "/fd";
     MakeDirectory(fds);
     ASSERT_TRUE(BackingSymlinkat(target, DirFd::Cwd(),
-                                 fds + "/" + std::to_string(next_fd_++))
+                                 fds + "/" + absl::StrCat(next_fd_++))
                     .ok());
   }
 
   void ExpectsAnAnnouncedFirstLine(const std::vector<std::string> &flags);
 
   void Meminfo(const MemoryFigures &figures) {
-    Write("meminfo",
-          "MemTotal:       " + std::to_string(figures.total) +
-              " kB\nMemAvailable:   " + std::to_string(figures.avail) +
-              " kB\nCached:  " + std::to_string(figures.cached) +
-              " kB\nAnonPages: " + std::to_string(figures.anon) +
-              " kB\nShmem: " + std::to_string(figures.shmem) +
-              " kB\nSlab: " + std::to_string(figures.slab) + " kB\n");
+    Write("meminfo", "MemTotal:       " + absl::StrCat(figures.total) +
+                         " kB\nMemAvailable:   " + absl::StrCat(figures.avail) +
+                         " kB\nCached:  " + absl::StrCat(figures.cached) +
+                         " kB\nAnonPages: " + absl::StrCat(figures.anon) +
+                         " kB\nShmem: " + absl::StrCat(figures.shmem) +
+                         " kB\nSlab: " + absl::StrCat(figures.slab) + " kB\n");
   }
 
   std::string proc_;
@@ -504,7 +504,7 @@ TEST_F(MemSamplerTest, ActivityIsTheKernelsCountsOfSwitchesForksAndRequests) {
   Activity activity = ReadActivity(proc_);
   EXPECT_EQ(activity.switches, kSwitches);
   EXPECT_EQ(activity.forks, kForks);
-  EXPECT_EQ(activity.requests, (std::map<std::string, int64_t>{
+  EXPECT_EQ(activity.requests, (absl::btree_map<std::string, int64_t>{
                                    {"vda", kVdaRequests},
                                    {"vdb", kVdbRequests},
                                }));

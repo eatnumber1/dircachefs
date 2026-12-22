@@ -5,7 +5,6 @@
 #ifndef TEST_QEMU_CPIO_NEWC_H_
 #define TEST_QEMU_CPIO_NEWC_H_
 
-#include <map>
 #include <string>
 #include <string_view>
 
@@ -26,7 +25,7 @@ void CpioAddTrailer(std::string *archive);
 // `helpers` has any, /bin/<name> with mode 0755 for each. Archives the kernel
 // unpacks one after the other put these over what the image holds.
 std::string ScriptsArchive(
-    const std::map<std::string, std::string> &scripts,
+    const absl::btree_map<std::string, std::string> &scripts,
     const absl::btree_map<std::string, std::string> &helpers = {});
 
 }  // namespace dcfs
