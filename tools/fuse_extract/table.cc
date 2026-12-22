@@ -25,26 +25,6 @@ std::vector<std::string> SortedLines(std::string_view text) {
 
 }  // namespace
 
-std::string MergeTable(const std::vector<std::string> &texts) {
-  std::vector<std::string> comments;
-  std::vector<std::string> rows;
-  for (const std::string &text : texts) {
-    for (std::string_view line :
-         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-      (line.front() == '#' ? comments : rows).emplace_back(line);
-    }
-  }
-  std::ranges::sort(rows);
-  std::string table;
-  for (const std::string &line : comments) {
-    absl::StrAppend(&table, line, "\n");
-  }
-  for (const std::string &line : rows) {
-    absl::StrAppend(&table, line, "\n");
-  }
-  return table;
-}
-
 RowKind KindOf(std::string_view line) {
   return absl::StrContains(line, " not derived") &&
                  !absl::StrContains(line, " compat not derived")

@@ -11,11 +11,6 @@
 
 namespace dcfs {
 
-// The table from the rows of each kernel: the comment lines (`#`) of the
-// texts in the order given, then the other lines sorted bytewise, one `\n`
-// after each. Empty lines are dropped.
-std::string MergeTable(const std::vector<std::string> &texts);
-
 // The two checked-in files the rows of the kernels make: the table (the
 // derived rows, the consumers of a request's arguments and the compat stage's
 // minors) and the refusals (every row that says a send, a function or an

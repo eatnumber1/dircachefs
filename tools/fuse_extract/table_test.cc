@@ -12,16 +12,6 @@ namespace {
 
 using ::testing::HasSubstr;
 
-TEST(TableTest, MergingSortsTheLinesOfAllTheTexts) {
-  EXPECT_EQ(MergeTable({"7.3.9 b\n6.12.122 a\n", "6.18.68 c\n\n"}),
-            "6.12.122 a\n6.18.68 c\n7.3.9 b\n");
-}
-
-TEST(TableTest, CommentLinesStayOnTopInTheOrderGiven) {
-  EXPECT_EQ(MergeTable({"# b\n# a\n", "7.3.9 b\n6.12.122 a\n"}),
-            "# b\n# a\n6.12.122 a\n7.3.9 b\n");
-}
-
 TEST(TableTest, TheSameTablesHaveNoDiff) {
   EXPECT_EQ(DiffTable("a\nb\n", "b\na\n"), "");
 }
