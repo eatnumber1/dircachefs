@@ -1662,7 +1662,8 @@ enforces it and a fixture that fails without it:
    `AddImplicitDtors` the cleanup function of a variable is one at each exit
    of its scope (`CFG.cpp` `addAutomaticObjDestruction`). And an action is
    applied once for each element its statement is, so a statement that is
-   more than one element would be applied more than once: such a function is refused (`AddElement`; a
+   more than one element would be applied more than once: such a function is
+   refused (`AddElement`; a
    GNU range designator `[0 ... 2] = e` repeats `e` in the semantic form,
    and C evaluates it once). Fixtures:
    `AReferenceTheCfgDoesNotHoldIsAnEscape`,
