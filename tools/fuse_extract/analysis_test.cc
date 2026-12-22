@@ -1323,6 +1323,96 @@ long array_moved(struct fuse_mount *fm, struct inline_name *b) {
           Refused("array_moved#1", moved, op)));
 }
 
+// A qstr's `len` stored by the function makes `.len + 1` no string's size,
+// as a store to its `name` does: on v6.12's dentry, whose d_name is in no
+// union, nothing else sees `entry->d_name.len = 1`. `hash_len` overlays
+// `len` (dcache.h's qstr), so a store to it, from any qstr, counts too (O9).
+TEST(AnalysisTest, AStoreToAStringsLengthRefusesItsSize) {
+  std::string op = "10[FUSE_UNLINK]";
+  EXPECT_THAT(
+      RowsOf(R"(
+long len_moved(struct fuse_mount *fm, struct dentry *entry) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  entry->d_name.len = 1;
+  args.in_args[1].size = entry->d_name.len + 1;
+  args.in_args[1].value = entry->d_name.name;
+  return fuse_simple_request(fm, &args);
+}
+long hash_len_moved(struct fuse_mount *fm, const struct qstr *name,
+                    struct qstr *other) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  other->hash_len = 0;
+  args.in_args[1].size = name->len + 1;
+  args.in_args[1].value = name->name;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Refused("len_moved#1",
+                  "in_args[1].size: `entry->d_name.len + 1`: the function "
+                  "stores the qstr's `len`, or a field that overlays it",
+                  op),
+          Refused("hash_len_moved#1",
+                  "in_args[1].size: `name->len + 1`: the function stores the "
+                  "qstr's `len`, or a field that overlays it",
+                  op)));
+}
+
+// A store to a string's bytes is a store whatever the pointer goes through
+// on its way: a cast, an addition, an index of the cast pointer, the arm of
+// a conditional. A read through the same forms is a read (OnlyRead, O9).
+TEST(AnalysisTest, AStoreToAStringsBytesThroughACastIsNotARead) {
+  std::string op = "10[FUSE_UNLINK]";
+  std::string name =
+      "in_args[1].size: `strlen(name) + 1`: the string `name` is not a "
+      "variable the function never changes";
+  auto unlink = [](std::string_view function, std::string_view params,
+                   std::string_view string, std::string_view between) {
+    return absl::StrCat("long ", function, "(struct fuse_mount *fm", params,
+                        R"() {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen()",
+                        string, R"() + 1;
+)",
+                        between, R"(
+  args.in_args[1].value = )",
+                        string, R"(;
+  return fuse_simple_request(fm, &args);
+}
+)");
+  };
+  std::string by_name = ", const char *name";
+  EXPECT_THAT(
+      RowsOf(absl::StrCat(
+          "struct holder { char *s; };\n",
+          unlink("cast_deref", by_name, "name", "  *((char *)name + 1) = 0;"),
+          unlink("cast_index", by_name, "name", "  ((char *)name)[0] = 0;"),
+          unlink("arith_deref", ", struct holder *b", "b->s",
+                 "  *(b->s + 1) = 0;"),
+          unlink("arm_deref", ", const char *name, int c", "name",
+                 "  *(c ? (char *)name : 0) = 0;"),
+          unlink("cast_inc", by_name, "name", "  ((char *)name)[1]++;"),
+          unlink("cast_read", ", const char *name, int *out", "name",
+                 "  *out = *((const char *)name + 1) == 'a';"))),
+      UnorderedElementsAre(
+          Refused("cast_deref#1", name, op), Refused("cast_index#1", name, op),
+          Refused("arith_deref#1",
+                  "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is "
+                  "not a variable the function never changes",
+                  op),
+          Refused("arm_deref#1", name, op), Refused("cast_inc#1", name, op),
+          Derived("cast_read#1", "fuse_simple_request", op,
+                  "0[sizeof(struct fuse_zero_header)];cstr[name]", "-")));
+}
+
 // A guard a consumer may prune on names a field of struct fuse_conn reached
 // through a variable the function never changes; any other condition,
 // a callee's integer parameter among them, is opaque (D9).
