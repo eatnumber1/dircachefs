@@ -3939,6 +3939,20 @@ TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
 
+// The listing leaves a file at TIP alone: the stages after it would read it in
+// place of TIP's tree, so none of them runs.
+TEST_F(RunSetTest, AFileTheListingLeavesAtTipIsNoVerdict) {
+  Change("stray", [&] { Put("listing_strays", "x\n"); });
+  std::string tip = Rev("HEAD");
+  Result run = Gate({base_, "HEAD"}, {});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("is not clean at ", ShortId(tip),
+                                              " (?? left_by_listing); fix: ")));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: range checks "));
+  EXPECT_EQ(Log(".analyzer"), "");
+  EXPECT_EQ(Log(".analysis"), "");
+}
+
 TEST_F(RunSetTest, ASighupWhileTheTestsAreListedPutsTheBranchBack) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ExpectSignalEnds("HUP", kSighupExit, {base_, "HEAD"},
