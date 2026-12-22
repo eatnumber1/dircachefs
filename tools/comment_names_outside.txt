@@ -11,10 +11,18 @@ BuiltinLaunder	LLVM clang, lib/Sema/SemaChecking.cpp
 CheckSubElementType	LLVM clang, lib/Sema/SemaInit.cpp
 FillInEmptyInitializations	LLVM clang, lib/Sema/SemaInit.cpp
 IgnoredValueConversions	LLVM clang, lib/Sema/SemaExpr.cpp
-InitListChecker	LLVM clang, lib/Sema/SemaInit.cpp
+IgnoreAllWarnings	LLVM clang, lib/Basic/DiagnosticIDs.cpp
+PrintingPolicy	LLVM clang, AST/PrettyPrinter.h
 SemaChecking	LLVM clang, lib/Sema/SemaChecking.cpp
 SemaExprMember	LLVM clang, lib/Sema/SemaExprMember.cpp
 SemaInit	LLVM clang, lib/Sema/SemaInit.cpp
+ShouldOwnClient	LLVM clang, DiagnosticsEngine's constructor
+StmtClass	LLVM clang, AST/Stmt.h
+TraverseInitListExpr	LLVM clang, RecursiveASTVisitor
+TypeClass	LLVM clang, AST/Type.h
+TypeTrait	LLVM clang, Basic/TypeTraits.h
+UnaryExprOrTypeTrait	LLVM clang, Basic/TypeTraits.h
+UnaryOperatorKind	LLVM clang, AST/OperationKinds.h
 VisitCallExpr	LLVM clang, RecursiveASTVisitor
 VisitDeclStmt	LLVM clang, RecursiveASTVisitor
 VisitDeclSubExpr	LLVM clang, RecursiveASTVisitor
