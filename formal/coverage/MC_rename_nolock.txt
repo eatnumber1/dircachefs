@@ -1,6 +1,6 @@
 # TLC's coverage of MC_rename_nolock.cfg (P6-S1): each action of
 # dcfs.tla's Next and the states it generated (the second number of TLC's
-# `distinct:generated`), from //formal:rename_nolock_coverage_test's run
+# `distinct:generated`), from //formal:rename_nolock_test's run
 # (2026-10-31: 347,583 distinct states, 2 min 56 s with -coverage). That
 # test fails if an action listed here above 0 is no longer taken: here a
 # rename's failed syscall (RenameFailed, RenameFailed2), its failed phase 3

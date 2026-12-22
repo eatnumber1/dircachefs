@@ -1,6 +1,6 @@
 # TLC's coverage of MC_rename2_small_nolock.cfg (P6-S7): each action of
 # dcfs.tla's Next and the states it generated (the second number of TLC's
-# `distinct:generated`), from //formal:rename2_small_nolock_coverage_test's
+# `distinct:generated`), from //formal:rename2_small_nolock_test's
 # run (2026-11-02: 291,738 distinct states, 3 min 08 s with -coverage).
 # That test fails if an action listed here above 0 is no longer taken:
 # here the refresh of E after a rename across D and E (RenameStatE,

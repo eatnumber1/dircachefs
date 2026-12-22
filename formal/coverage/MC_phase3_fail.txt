@@ -1,5 +1,5 @@
 # TLC's coverage of MC_phase3_fail.cfg (row F1513): each action of dcfs.tla's
-# Next and the states it generated, from //formal:phase3_fail_coverage_test's
+# Next and the states it generated, from //formal:phase3_fail_test's
 # run. That test fails if an action listed here above 0 is no longer taken:
 # here the phase-3 failures of a create, an unlink and an attribute change
 # (CreatePhase3Failed, UnlinkPhase3Failed, AttrChangePhase3Failed).

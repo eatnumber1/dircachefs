@@ -1,6 +1,6 @@
 # TLC's coverage of MC_atime_concurrent.cfg (row F1513): each action of
 # dcfs.tla's Next and the states it generated, from
-# //formal:atime_concurrent_coverage_test's run. That test fails if an action
+# //formal:atime_concurrent_test's run. That test fails if an action
 # listed here above 0 is no longer taken. Regenerate: copy the test log's
 # "tlc_test: coverage" block here. It is the report that pins F's
 # setattr's phase 3 (FileSetPhase3Stat, FileSetEnd).

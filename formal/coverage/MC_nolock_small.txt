@@ -1,6 +1,6 @@
 # TLC's coverage of MC_nolock_small.cfg (step 12.12a): each action of
 # dcfs.tla's Next and the states it generated (the second number of TLC's
-# `distinct:generated`), from //formal:nolock_small_coverage_test's run.
+# `distinct:generated`), from //formal:nolock_small_test's run.
 # That test fails if an action listed here above 0 is no longer taken.
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
 # Regenerated for P6-S1 (2026-10-31): an unlink or rename whose phase 1

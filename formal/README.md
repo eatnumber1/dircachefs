@@ -1226,21 +1226,21 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
 | `MC_instance*.cfg` | `instance_test`, `instance_kill_test`, `instance_hand_test`, `instance_start_test` (small) | step 12.30: [The instance model](#the-instance-model) | see there | see there |
 
-`small_coverage_test` (large) and `nolock_small_coverage_test` (medium,
+`small_test` (large) and `nolock_small_test` (medium,
 step 12.12a) run `MC_small.cfg` and `MC_nolock_small.cfg` with TLC's
 `-coverage` and fail if an action that the committed report in
 `coverage/` shows taken is taken by no step any more (`tlc_test`'s
-`coverage` attribute); `rename_nolock_coverage_test` (P6-S1, 2 min 56 s
+`coverage` attribute); `rename_nolock_test` (P6-S1, 2 min 56 s
 alone) does it for `MC_rename_nolock.cfg`, where a rename's syscall fails
 (`RenameFailed`, `RenameFailed2`), its phase 3 fails
 (`RenamePhase3Failed`) and its phase 1 waits (`RenameWait`; `UnlinkWait`
-is in `nolock_small`'s report). `rename2_small_nolock_coverage_test` and
-`rename2_small_coverage_test` (P6-S7, 3 min 08 s and 1 min 07 s alone)
+is in `nolock_small`'s report). `rename2_small_nolock_test` and
+`rename2_small_test` (P6-S7, 3 min 08 s and 1 min 07 s alone)
 do it for the two small two-directory configurations: the refresh of E
 in a rename's phase 3 across D and E (`RenameDirStatE`) and a
 rename's failures, with lookups overlapping it in the first and E's sync
-point and recovery in the second. `atime_concurrent_coverage_test`
-(large) and `phase3_fail_coverage_test` (medium), row F1513, do it for
+point and recovery in the second. `atime_concurrent_test`
+(large) and `phase3_fail_test` (medium), row F1513, do it for
 `MC_atime_concurrent.cfg` (F's setattrs' phase 3, `FileSetPhase3Stat` and
 `FileSetEnd`) and `MC_phase3_fail.cfg` (`CreatePhase3Failed`,
 `UnlinkPhase3Failed`, `AttrChangePhase3Failed`), which no other report
@@ -3238,7 +3238,7 @@ model in the same change (AGENTS.md). In practice:
   in every configuration but the rename ones (P6-S1: there a rename's
   syscall fails with `EEXIST` for `RENAME_NOREPLACE`, with `ENOENT` for
   an exchange whose destination is gone, or with `EREFUSED`).
-  The `*_coverage_test` targets (above, under
+  The targets with a `coverage` report (above, under
   [Configurations](#configurations)) check it for their configurations
   against `coverage/`; a new action shows up in
   their log, and goes into the report when it is regenerated.

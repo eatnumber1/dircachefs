@@ -80,12 +80,17 @@ RENAME2_SMALL_DISTINCT_STATES = 22317
 tlc_test(
     name = "small_test",
     resources = "largest",
-    size = "medium",
-    timeout = "long",
+    size = "large",
+    timeout = "eternal",
     config = "MC_small.cfg",
     expect_distinct_states = SMALL_DISTINCT_STATES,
+    coverage = "coverage/MC_small.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # A lookup's probe may fail with EIO; the code records
@@ -162,8 +167,13 @@ tlc_test(
     timeout = "long",
     config = "MC_nolock_small.cfg",
     expect_distinct_states = NOLOCK_SMALL_DISTINCT_STATES,
+    coverage = "coverage/MC_nolock_small.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # An unlink's or rename's phase 1 is never refused under the kernel's lock,
@@ -189,9 +199,15 @@ tlc_test(
     name = "rename_nolock_test",
     resources = "default",
     size = "medium",
+    timeout = "long",
     config = "MC_rename_nolock.cfg",
+    coverage = "coverage/MC_rename_nolock.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # rename_test: 208,736 distinct states, 44 s alone (2026-10-31).
@@ -271,9 +287,15 @@ tlc_test(
     name = "rename2_small_nolock_test",
     resources = "default",
     size = "medium",
+    timeout = "long",
     config = "MC_rename2_small_nolock.cfg",
+    coverage = "coverage/MC_rename2_small_nolock.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # Two plain renames, in slimmer shapes than the two large configurations
@@ -304,10 +326,16 @@ tlc_test(
     name = "rename2_small_test",
     resources = "small",
     size = "medium",
+    timeout = "long",
     config = "MC_rename2_small.cfg",
     expect_distinct_states = RENAME2_SMALL_DISTINCT_STATES,
+    coverage = "coverage/MC_rename2_small.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # Row F1513: a rename of E within its parent, interrupted (as
@@ -329,10 +357,15 @@ tlc_test(
     name = "phase3_fail_test",
     resources = "default",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     config = "MC_phase3_fail.cfg",
+    coverage = "coverage/MC_phase3_fail.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 tlc_test(
@@ -688,7 +721,7 @@ tlc_test(
 
 # 2,228,178 distinct states: 193 s on a remote executor (2026-12-20), 5.2
 # min on 2026-12-19 (README.md's table); a GitHub runner is at least 2.2
-# times slower (atime_concurrent_coverage_test's sizing), and at 3 times
+# times slower (atime_concurrent_test's sizing), and at 3 times
 # 312 s is 936 s, past "long"'s 900 s.
 tlc_test(
     name = "atime_concurrent_test",
@@ -696,8 +729,13 @@ tlc_test(
     size = "large",
     timeout = "eternal",
     config = "MC_atime_concurrent.cfg",
+    coverage = "coverage/MC_atime_concurrent.txt",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
+    tlc_args = [
+        "-coverage",
+        "1",
+    ],
 )
 
 # Larger bounds. Timeout: 10,239,570 distinct states since step 12.7b's
@@ -881,7 +919,7 @@ tlc_test(
 # property, BornDirty and LostRowProbed among them. The long timeout: with
 # the dead connection and the late close (F1630) the ext4 and seq runs
 # took 5.6 and 3.4 min on remote (2026-12-19). A GitHub runner is at
-# least 2.2 times slower (atime_concurrent_coverage_test's sizing); at 3
+# least 2.2 times slower (atime_concurrent_test's sizing); at 3
 # times ext4's 336 s is 1008 s, past "long"'s 900 s, so ext4 is large.
 [
     tlc_test(
@@ -3450,60 +3488,14 @@ ORACLE_PREMISES = {
 ]
 
 
-# Step 12.12a: TLC's coverage of every action (-coverage) in MC_small,
-# MC_nolock_small and MC_rename_nolock, against the committed reports in
-# coverage/: an action a report shows taken must stay taken (the reports list
-# the zeros with the reason). Sizes from measurements: MC_small 845 s (F304
-# survey, lane-14/.review/survey-sizing/report.md), so large; MC_nolock_small
-# 139 to 168 s and MC_rename_nolock 176 s alone (coverage/MC_rename_nolock.txt
-# header), so medium, whose host test gets 2x at long
-# (docs/plan/notes/f304-sizing-2026-10-31.md). P6-S7's two small
-# configurations, 188 s and 67 s (their reports' headers), likewise.
-COVERAGE_TIERS = {
-    "small": ("large", "eternal"),
-    "nolock_small": ("medium", "long"),
-    "rename_nolock": ("medium", "long"),
-    "rename2_small_nolock": ("medium", "long"),
-    "rename2_small": ("medium", "long"),
-    # Row F1513: F's setattrs, whose phase 3 (FileSetPhase3Stat, FileSetEnd)
-    # no other report reaches; 466,188 distinct states, 30 s (2026-12-13).
-    # Since the dead connection (F1630) 2,228,178 distinct states: 412 s on
-    # a remote executor, against 193 s for atime_concurrent_test in the same
-    # run (2026-12-20), and past "long"'s 900 s on a 4-vCPU GitHub runner
-    # (CI run 50696102686), so at least 2.2 times slower there. Large: at
-    # 3 times, 1236 s, 2.9x inside "eternal"'s 3600 s.
-    "atime_concurrent": ("large", "eternal"),
-    # Row F1513: the phase-3 failures of a create, an unlink and an
-    # attribute change (CreatePhase3Failed, UnlinkPhase3Failed,
-    # AttrChangePhase3Failed), which no other report reaches.
-    "phase3_fail": ("medium", "long"),
-}
-
-[
-    tlc_test(
-        name = "%s_coverage_test" % name,
-        resources = "default",
-        size = COVERAGE_TIERS[name][0],
-        timeout = COVERAGE_TIERS[name][1],
-        config = "MC_%s.cfg" % name,
-        coverage = "coverage/MC_%s.txt" % name,
-        spec = "MC.tla",
-        srcs = DCFS_MODULES,
-        tlc_args = [
-            "-coverage",
-            "1",
-        ],
-    )
-    for name in [
-        "small",
-        "nolock_small",
-        "rename_nolock",
-        "rename2_small_nolock",
-        "rename2_small",
-        "atime_concurrent",
-        "phase3_fail",
-    ]
-]
+# Step 12.12a: small_test, nolock_small_test, rename_nolock_test,
+# rename2_small_nolock_test, rename2_small_test, atime_concurrent_test and
+# phase3_fail_test also run TLC's coverage of every action (-coverage)
+# against the committed reports in coverage/: an action a report shows
+# taken must stay taken (the reports list the zeros with the reason). One
+# run gives the verdict and the report: -coverage explores the same states
+# (the same distinct and generated counts as without it, measured on all
+# seven, 2026-12-21).
 
 # The flight recorder's capture channel (docs/plan/notes/kernel-tracing-
 # 2026-10-31.md, "Flight recorder design"): the guest's trace events reach a
