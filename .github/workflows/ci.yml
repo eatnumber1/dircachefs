@@ -191,6 +191,26 @@
 # still extracts. `reproducible` (two builds in output bases of their own)
 # and `osv` do not use it.
 #
+# The Clang libraries in the coverage configuration (`coverage`): the tests
+# of //tools/fuse_extract and //third_party/llvm:static_analyzer_test depend on
+# Clang's libraries, which `bazel coverage` then compiled (4,363 actions, 3,191
+# compiles; 42 minutes on the remote executors, hours on a runner) on every
+# push, uncached. The job now builds them in a step of their own, with
+# --config=coverage_build and a disk cache of their own (`bazel-clang-cov-v1-`,
+# the analyzer cache's design: a key over the pins, third_party/llvm,
+# fuse_extract's BUILD files and .bazelrc, restore-keys, a trim by
+# --older-than, saved on a push that missed, touched by every push). The step
+# builds on a hit too: the test step does not read that cache, it finds the
+# outputs in the output base, up to date (a `bazel coverage` of the five tagged
+# tests after such a build ran 52 processes and took 3,512 action cache hits:
+# the options agree). The step selects as the run does, `--build_tests_only
+# --test_tag_filters=llvm_static_analyzer`: --build_tag_filters does not narrow
+# tests, so with --build_tests_only it built every small and medium test (24 GB).
+# Measured with zstd -3 in a scratch output base: 3,271 actions, 2.98 GB of
+# files, 0.458 GB compressed. `history` has no such step: its gate runs
+# `bazel coverage` with --nobuild, and builds only for a range that changes a
+# tools/ source, so a cache has no place before it (see tools/history_gate_main.cc).
+#
 # The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
 # sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
@@ -440,7 +460,8 @@ jobs:
         # Runs after the restores: the downloads of the module graph come from
         # the repository cache instead of the network (3.7 and 5.1 minutes in
         # the last two runs); the android rules still run, the output base
-        # being empty.
+        # being empty and the repo contents cache off (prepare.sh): that cache
+        # would hand over an extracted repository and defeat this step.
         # Hosted runners ship an Android SDK (ANDROID_HOME); Bazel's
         # android repository rules read it and fail on a broken one ("No
         # Android SDK apis found"). .bazelrc blanks it for repository
@@ -742,6 +763,15 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore the Clang libraries in the coverage configuration
+        id: clangcache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-clang-cache
+          key: bazel-clang-cov-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          restore-keys: |
+            bazel-clang-cov-v1-
       - name: Restore Bazel caches (presubmit's, read-only)
         id: cache
         if: ${{ inputs.cold != true }}
@@ -784,6 +814,25 @@ jobs:
         with:
           path: ~/.cache/bazel-kernel-cache
           key: ${{ steps.kernels.outputs.cache-primary-key }}
+      # The Clang libraries are built here, into the output base, with a disk
+      # cache of their own (as the kernels are), so that `bazel coverage` finds
+      # them up to date: the options are coverage's (--config=coverage_build).
+      - name: Record when the Clang build starts
+        id: clangstart
+        run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
+      - name: Build the Clang libraries
+        id: clangbuild
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-clang-cache --config=coverage_build --build_tests_only --test_tag_filters=llvm_static_analyzer --test_size_filters=small,medium -- //...
+      - name: Trim the Clang cache to what the build used
+        id: clangtrim
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.clangcache.outputs.cache-hit != 'true' && steps.clangbuild.outcome == 'success' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.clangstart.outputs.epoch }} $HOME/.cache/bazel-clang-cache
+      - name: Save the Clang libraries
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.clangcache.outputs.cache-hit != 'true' && steps.clangbuild.outcome == 'success' && steps.clangtrim.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-clang-cache
+          key: ${{ steps.clangcache.outputs.cache-primary-key }}
       - name: Test
         run: ./.github/ci/coverage.sh --config=presubmit
       # Step 25.39a: every line and branch this push or pull request adds or
@@ -915,7 +964,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache
-          key: bazel-analyzer-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl') }}
+          key: bazel-analyzer-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v1-
       - name: Record when the analyzer build starts

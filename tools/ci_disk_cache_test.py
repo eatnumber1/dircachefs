@@ -1377,6 +1377,12 @@ FIXED_GB = (
      "before it, run 50696102686)", 1.80, 1),
     ("extracted LLVM (573855290 B)", 0.58, 1),
     ("kernel caches, fast's key and coverage's (317208425 B each)", 0.32, 2),
+    ("Clang libraries in the coverage configuration (the outputs of the six "
+     "tests tagged llvm_static_analyzer, small and medium, under "
+     "--config=coverage_build, built by coverage's own step with "
+     "--build_tests_only --test_tag_filters: 3,271 actions, 2,982,837,646 B "
+     "of files, 457,720,126 B by zstd -3 (tar of the disk cache, scratch "
+     "output base, 2026-12-23); rounded up)", 0.50, 1),
     ("static analyzer (the outputs of //third_party/llvm:static_analyzer_test "
      "in the target configuration, 2503434115 B of files, 340755092 B by "
      "zstd -3, and of a genrule's exec-configuration tool on "
@@ -1484,7 +1490,7 @@ class QuotaTest(unittest.TestCase):
 TOUCHED_BY = {
     "kernels": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
     "fast": ("bazel-repo-", "bazel-llvm-", "bazel-kernels-v1-"),
-    "coverage": ("bazel-kernels-v1-",),
+    "coverage": ("bazel-kernels-v1-", "bazel-clang-cov-v1-"),
     # Its cache is saved on a miss only, so every push's restore is what keeps
     # it from being the least recently accessed entry (42 minutes remote, hours
     # on a runner to rebuild).
@@ -1596,7 +1602,8 @@ def analyzer_problems(text):
     # match is fine), so the key names the globs, not existing files.
     for pin in ("'MODULE.bazel'", "'MODULE.bazel.lock'", "'.bazelversion'",
                 "'third_party/llvm/*.bazel'", "'tools/fuse_extract/*.bazel'",
-                "'tools/fuse_extract/*.bzl'", "'third_party/linux/linux.bzl'"):
+                "'tools/fuse_extract/*.bzl'", "'third_party/linux/linux.bzl'",
+                "'third_party/libcxx_msan/llvm_raw.BUILD'"):
         if pin not in key:
             out.append(f"the analyzer cache's key does not hash {pin}")
     keys = re.search(r"^          restore-keys: \|\n"
@@ -1662,7 +1669,7 @@ def analyzer_problems(text):
     # No other job names the tag or the cache: a per-push job that built the
     # analyzer would compile it from source on every run.
     for job, body in job_texts(text).items():
-        if job != "static-analyzer" and (
+        if job not in ("static-analyzer", "coverage") and (
                 ANALYZER_TAG in body or "bazel-analyzer" in body):
             out.append(f"job {job} names the analyzer's tag or cache")
     return out
@@ -2469,6 +2476,147 @@ class AndroidGuardOrderTest(unittest.TestCase):
         end = moved.index("      - name:", at + 10)
         moved = moved[:end] + guard + moved[end:]
         self.assertTrue(guard_order_problems(moved))
+
+
+# The Clang libraries in the coverage configuration (4,363 actions, 3,191
+# compiles since //tools/fuse_extract landed, 6fdacdd8b) were built by `coverage`
+# on every push. Its own step builds them with a disk cache of its own, as the
+# kernel step does, so that the outputs stay in the output base and `bazel
+# coverage` finds them up to date: the options must be coverage's
+# (--config=coverage_build; measured: `bazel coverage` over the five tagged
+# tests after that build ran 52 processes, 3,512 action cache hits).
+CLANG_CACHE = "~/.cache/bazel-clang-cache"
+CLANG_KEY = "bazel-clang-cov-v1-"
+
+
+def coverage_clang_problems(text):
+    out = []
+    job_steps = [s for s in steps(text) if s["job"] == "coverage"]
+    restores = [s for s in job_steps
+                if (s["uses"] or "").startswith("actions/cache/restore@")
+                and CLANG_CACHE in s["body"]]
+    if len(restores) != 1:
+        return ["the coverage job has no restore of the Clang libraries' cache"]
+    restore = restores[0]
+    key = re.search(r"^          key: (.*)$", restore["body"], re.M).group(1)
+    if not key.startswith(CLANG_KEY + "${{ hashFiles("):
+        out.append("the Clang cache's key is not the versioned hash")
+    for pin in ("'MODULE.bazel'", "'MODULE.bazel.lock'", "'.bazelversion'",
+                "'third_party/llvm/*.bazel'", "'tools/fuse_extract/*.bazel'",
+                "'tools/fuse_extract/*.bzl'", "'third_party/linux/linux.bzl'",
+                "'third_party/libcxx_msan/llvm_raw.BUILD'",
+                "'.bazelrc'"):
+        if pin not in key:
+            out.append(f"the Clang cache's key does not hash {pin}")
+    if not re.search(r"restore-keys: \|\n            %s\n" % CLANG_KEY,
+                     restore["body"]):
+        out.append("the Clang restore has no restore-keys of its own prefix")
+    if "inputs.cold != true" not in (restore["if"] or ""):
+        out.append("the Clang restore ignores `cold`")
+    starts = [s for s in job_steps if "date +%s" in run_text(s)
+              and "clang" in (s["name"] or "").lower()]
+    builds = [s for s in job_steps if "bazel-clang-cache" in run_text(s)
+              and "bazel build" in run_text(s)]
+    trims = [s for s in job_steps if "trim_disk_cache" in run_text(s)
+             and "bazel-clang-cache" in run_text(s)]
+    saves_ = [s for s in job_steps
+              if (s["uses"] or "").startswith("actions/cache/save@")
+              and CLANG_CACHE in s["body"]]
+    if not (len(starts) == len(builds) == len(trims) == len(saves_) == 1):
+        return out + ["the job has not one start, build, trim and save of "
+                      "the Clang cache"]
+    start, build, trim, save = starts[0], builds[0], trims[0], saves_[0]
+    tests = [s for s in job_steps if "coverage.sh" in run_text(s)]
+    if len(tests) != 1:
+        return out + ["the job has not one coverage.sh step"]
+    order = [restore, start, build, trim, save, tests[0]]
+    if [job_steps.index(s) for s in order] != sorted(
+            job_steps.index(s) for s in order):
+        out.append("restore, start, build, trim, save and the test are not "
+                   "in that order")
+    run = run_text(build)
+    for needle in (f"--disk_cache=$HOME/.cache/bazel-clang-cache",
+                   "--config=coverage_build",
+                   "--remote_download_outputs=all",
+                   "--build_tests_only",
+                   f"--test_tag_filters={ANALYZER_TAG}",
+                   "--test_size_filters=small,medium"):
+        if needle not in run:
+            out.append(f"the Clang build lacks {needle}")
+    if "build_tag_filters" in run:
+        out.append("the Clang build selects by --build_tag_filters, which "
+                   "does not narrow tests: --build_tests_only takes the "
+                   "test filters (every small and medium test, 24 GB)")
+    if "cache-hit" in (build["if"] or ""):
+        out.append("the Clang build skips on a hit: the test step does not "
+                   "read this cache, so the outputs must be built into the "
+                   "output base every run")
+    if f"--older-than=${{{{ steps.{start['id']}.outputs.epoch }}}}" \
+            not in run_text(trim):
+        out.append("the Clang trim does not keep what the build used")
+    for step, label, need in (
+            (trim, "trim", f"steps.{build['id']}.outcome == 'success'"),
+            (save, "save", f"steps.{trim['id']}.outcome == 'success'")):
+        for needle in ("github.event_name == 'push'",
+                       f"steps.{restore['id']}.outputs.cache-hit != 'true'",
+                       "inputs.cold != true", need):
+            if needle not in (step["if"] or ""):
+                out.append(f"the Clang {label} lacks {needle}")
+    if "coverage_build" not in run_text(tests[0]) and \
+            "--config=presubmit" not in run_text(tests[0]):
+        out.append("the coverage run's options are not the build's")
+    for job, body in job_texts(text).items():
+        if job != "coverage" and "bazel-clang-cache" in body:
+            out.append(f"job {job} names the Clang cache")
+    return out
+
+
+class CoverageClangCacheTest(unittest.TestCase):
+    def test_the_job_has_the_cache_and_the_step(self):
+        self.assertEqual(coverage_clang_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_missing_cache_is_rejected(self):
+        self.assertTrue(coverage_clang_problems(
+            "jobs:\n  coverage:\n    steps:\n"))
+
+    def mutated(self, old, new):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  coverage:\n")
+        self.assertIn(old, text[at:])
+        return text[:at] + text[at:].replace(old, new, 1)
+
+    def test_bad_jobs_are_rejected(self):
+        for old, new in (
+            ("bazel-clang-cov-v1-${{", "bazel-clang-cov-v0-${{"),
+            ("'tools/fuse_extract/*.bzl', ", ""),
+            ("'.bazelrc'", "'.bazelversion'"),
+            ("          restore-keys: |\n"
+             "            bazel-clang-cov-v1-\n", ""),
+            ("--older-than=${{ steps.clangstart", "--x=${{ steps.clangstart"),
+            ("--config=coverage_build --build_tests_only",
+             "--build_tests_only"),
+            ("--build_tests_only --test_tag_filters=llvm_static_analyzer",
+             "--build_tests_only"),
+            ("--test_size_filters=small,medium -- //...",
+             "--build_tag_filters=llvm_static_analyzer -- //..."),
+            ("--remote_download_outputs=all --disk_cache=$HOME/.cache/"
+             "bazel-clang-cache", "--disk_cache=$HOME/.cache/"
+             "bazel-clang-cache"),
+            (" && steps.clangtrim.outcome == 'success'", ""),
+            (" && steps.clangcache.outputs.cache-hit != 'true' && "
+             "steps.clangbuild", " && steps.clangbuild"),
+        ):
+            self.assertTrue(coverage_clang_problems(self.mutated(old, new)),
+                            old)
+
+    def test_no_other_job_names_the_cache(self):
+        text = read(WORKFLOWS[0]).replace(
+            "bazel run //tools:ci_test_driver -- --config=fast",
+            "bazel run //tools:ci_test_driver -- --config=fast "
+            "--disk_cache=$HOME/.cache/bazel-clang-cache", 1)
+        self.assertTrue(coverage_clang_problems(text))
+
+
 if __name__ == "__main__":
     args =[a for a in sys.argv[1:] if a.startswith("workflow=")]
     WORKFLOWS[:] = [a.split("=", 1)[1] for a in args]
