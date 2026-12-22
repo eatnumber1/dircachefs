@@ -473,6 +473,24 @@ long (*const sender)(struct fuse_mount *, struct fuse_args *) =
                   "derived")));
 }
 
+// include/linux/bitops.h's __check_bitop_pr: a function named in a typeof,
+// whose parent is a type, not a statement. It is not a call, so it stays
+// counted as taken (a row for a sender, none for the others).
+TEST(AnalysisTest, AFunctionNamedInATypeofIsNotACall) {
+  EXPECT_THAT(RowsOf(R"(
+void other(int);
+_Static_assert(__builtin_types_compatible_p(typeof(other), void(int)), "");
+_Static_assert(__builtin_types_compatible_p(
+    typeof(__fuse_simple_request),
+    long(struct fuse_mount *, struct fuse_args *)), "");
+)"),
+              UnorderedElementsAre(Refused(
+                  "__fuse_simple_request",
+                  "its address is taken, and it sends the object or its "
+                  "effect is not derived: a send through the pointer is not "
+                  "derived")));
+}
+
 // A request's `args` set from an object that is not a parameter or a local
 // struct fuse_args (O3).
 TEST(AnalysisTest, ARequestGivenAnotherObjectIsARow) {
