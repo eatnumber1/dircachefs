@@ -102,7 +102,12 @@ GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
 # max(50%, 128 MiB), the peak counting the kernel's 30 MiB reservation; most
 # tests need only the default. Under ASan the ones that make dcfs hold
 # thousands of objects grow to 430-520 MiB.
-ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, pjdfstest
+
+# names, names_random, readdir_boundary, pjdfstest. At 832 MiB CI's
+# readdir_boundary guest was OOM-killed (run 51122256060, 2026-12-22).
+# Measured at 1280, three runs each: peak_used at most 801 MiB
+# (readdir_boundary); (801 + 47 kernel) x 1.5 = 1272.
+ASAN_BIG_DCFS_MEM = 1280
 
 # stress_long under ASan (README.md "Sanitizer memory budget"). At 1024 MiB
 # the daily run of 2026-12-22 OOM-killed mount.dcfs (~420 MiB anon) on all
@@ -5412,9 +5417,9 @@ qemu_test_matrix(
     # it scan 872 pages (the other two filesystems and four local runs had
     # none). At 320 MiB the coverage runs' lowest MemAvailable is 160 MiB.
     mem = 320,
-    # ASan: peak 658 (xfs) to 682 (ext4) MiB on 2026-12-10, all with
-    # reclaim_scans=0; was 832, where CI peaked at 718 of 781.
-    asan_mem = 896,
+    # ASan: at 896 MiB 37 to 62 MiB stayed free (2026-12-22). Measured at
+    # 1344, three runs each: peak 824 MiB (btrfs); (824 + 49) x 1.5 = 1310.
+    asan_mem = 1344,
     size = "medium",
     other_size = "medium",
 )

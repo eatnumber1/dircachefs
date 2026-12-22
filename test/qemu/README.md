@@ -822,8 +822,16 @@ forked helpers and the allocator's live data still use the working-set
 allowance, not a guaranteed full quarantine for every short-lived process.
 Tests retaining more daemons or live objects need explicit allowances.
 
-The long-stress allowance is 1024 MiB (`ASAN_STRESS_LONG_MEM`), not the 832
-MiB of the other large-dcfs tests. CI run 40782487068 killed
+The allowances of 2026-12-22: the initramfs, which every guest unpacks into
+RAM with every helper in it, had grown from 182-187 MB of `peak_shmem` to 230
+MiB, and guests sized before that ran out of memory: `stress_long` at 1024 MiB,
+`readdir_boundary` at 832 (it had passed with 4 MiB available on another
+host). By the allowance rule above, `ASAN_STRESS_LONG_MEM` is 1728,
+`ASAN_BIG_DCFS_MEM` 1280 and `stress_short` 1344; the numbers are beside each
+in `BUILD.bazel`. An image with only the helpers a test uses is row F2007.
+
+What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
+when the other large-dcfs tests had 832. CI run 40782487068 killed
 `stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB:
 `MemTotal` 799,300 to 800,312 kB, `peak_anon` 523,528 (xfs), 527,356 (btrfs)
 and 530,432 (ext4) kB, `mount.dcfs` `VmHWM` 421 to 440 MiB of it, `peak_shmem`
@@ -887,7 +895,7 @@ ext4/xfs/btrfs variants) and the allowances (`mem=` plain, `asan_mem=` for
 |---|---|---|---|---|
 | unit tests (`qemu_cc_test`) | 22-35 | 52-612 (`dir_cache_fs_test` 612 under ASan, 383 without ReaddirWorkTest, `metadata_cache_test` 224, `backing_test` 187, the rest under 125) | 192 | 640 default; 960 with dcfs; `dir_cache_fs_test` explicitly 1088 |
 | boot, cache_permissions, lifecycle, atime, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 704 default; explicit allowances override it |
-| names, names_random, readdir_boundary, idle_short, pjdfstest (3 shards; idle_long runs on UML, sampled once a second) | 57-75 | 433-570 | 256 | 832 |
+| names, names_random, readdir_boundary, idle_short, pjdfstest (3 shards; idle_long runs on UML, sampled once a second) | 57-75 | 433-570 | 256 | 1280 (idle_short 1024) |
 | xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | ASan: 386 (ext4 shard 1), 821 (btrfs shard 11; lowest MemAvailable 161 MiB); UBSan: 228 and 713 (2026-12-16). At 1024 under ASan, xfs shards 4 and 21 were OOM-killed in generic/530 (it opens 45,891 files; the process was 540 MB). Measured at 2048 (2026-12-20, remote executors, `reclaim_scans=0`): 1232 (xfs shard 4, which runs generic/530), 897 (xfs shard 21), 853 (ext4 shard 21); generic/530 alone 1211 (xfs) and 1114 (ext4), its largest process 600-650 MB (`dcfs_hwm` reads 0 in these guests). 1232 plus the 59 MiB kernel reservation, plus 50%, rounded up to 64: 1984, at which shards 4 and 21 ran again (peaks 1223 and 885) | 1024 | 1984 |
 | enospc_backing (step 11.4c; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
 | enospc_cache (step 11.4c, the same way) | 69-88 | 284-312 | 256 | 576 |
