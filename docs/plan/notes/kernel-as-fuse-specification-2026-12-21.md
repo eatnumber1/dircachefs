@@ -1866,7 +1866,12 @@ survey.cc): every declaration that stores a `struct fuse_in_header`'s
 `struct fuse_args`'s opcode (`fuse_args_to_req`, the funnel's own header),
 is a
 `not modelled: hand-built request` row of the table with the opcode it
-stores. That every opcode a header holds was stored so, or copied from
+stores; an increment, a decrement or the opcode's address taken is such a
+row with the opcode not derived, and stays in the table (the fourth
+reader's findings 2 and 3). An initialiser is read as Sema lays its
+semantic list out, one element per named field (an unnamed bit-field has
+none), which the coverage work found the analysis and the survey had
+indexed by field instead. That every opcode a header holds was stored so, or copied from
 another header, is the argument; a header's bytes written by an untyped
 copy from elsewhere are not seen (as item 13 below).
 
@@ -2033,6 +2038,18 @@ of its own) and its
 `incomplete opcodes` row. No row changed by B (a qstr's `len` stored), C
 (bytes stored through a cast) or E (the compat stage's stores are all
 inside its `minor < N` branches on every kernel, so its row stands).
+
+After the fourth reader's findings and the coverage work (2026-12-22),
+regeneration changed no row on any kernel (table_regen c2e2b74a): the
+compat stage's store now defaults to any use of the object that is not a
+read (finding 1), a header's opcode changed by `++`, `--` or through its
+address is a hand-built row (finding 2) that stays in the table (finding
+3), and initialisers are read by named field (the bit-field finding);
+none of these occurs in the three kernels' fs/fuse. analysis.cc and
+survey.cc are measured by `bazel coverage` (their Clang targets build
+for it, uninstrumented), and every line and branch the extractor's
+range adds is covered or deleted with the argument that no input
+reaches it (the branch's commits).
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,
