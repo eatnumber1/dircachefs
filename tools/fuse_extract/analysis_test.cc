@@ -47,9 +47,14 @@ struct fuse_args {
   void (*end)(struct fuse_args *args, int error);
   void *vmap_base;
 };
-struct fuse_conn { int minor; };
-struct fuse_mount { struct fuse_conn *fc; int setxattr_ext; int flag; };
+struct fuse_conn { unsigned minor; unsigned setxattr_ext:1; };
+struct fuse_mount { struct fuse_conn *fc; };
 struct fuse_req { struct fuse_args *args; };
+struct qstr {
+  union { struct { u32 hash; u32 len; }; u64 hash_len; };
+  const unsigned char *name;
+};
+struct dentry { struct qstr d_name; };
 enum { FUSE_LOOKUP = 1, FUSE_GETATTR = 3, FUSE_SETATTR = 4, FUSE_UNLINK = 10,
        FUSE_OPEN = 14, FUSE_SETXATTR = 21, FUSE_OPENDIR = 27, FUSE_CREATE = 35,
        FUSE_IOCTL = 39, FUSE_COPY_FILE_RANGE = 47,
@@ -155,8 +160,9 @@ long getattr(struct fuse_mount *fm) {
                           "16[sizeof(inarg)]", "104[sizeof(outarg)]")));
 }
 
-// xattr.c's fuse_setxattr: a size by a guard, a name, a size from a
-// parameter that the function never changes.
+// xattr.c's fuse_setxattr: a size by a guard on a field of the connection
+// (fuse_i.h's fuse_conn::setxattr_ext), a name, a size from a parameter
+// that the function never changes.
 TEST(AnalysisTest, ATernarySizeGivesOneShapePerGuard) {
   std::string tail = ";cstr[name];eq[size]";
   EXPECT_THAT(
@@ -166,23 +172,25 @@ long setxattr(struct fuse_mount *fm, const char *name, unsigned size) {
   struct fuse_getattr_in inarg;
   args.opcode = FUSE_SETXATTR;
   args.in_numargs = 3;
-  args.in_args[0].size = fm->setxattr_ext ?
+  args.in_args[0].size = fm->fc->setxattr_ext ?
       sizeof(inarg) : FUSE_COMPAT_SETXATTR_IN_SIZE;
   args.in_args[1].size = strlen(name) + 1;
+  args.in_args[1].value = name;
   args.in_args[2].size = size;
   return fuse_simple_request(fm, &args);
 })"),
       UnorderedElementsAre(
           Derived("setxattr#1", "fuse_simple_request", "21[FUSE_SETXATTR]",
                   absl::StrCat("16[sizeof(inarg)]", tail), "-",
-                  "fm->setxattr_ext"),
+                  "fuse_conn.setxattr_ext"),
           Derived("setxattr#1", "fuse_simple_request", "21[FUSE_SETXATTR]",
                   absl::StrCat("8[FUSE_COMPAT_SETXATTR_IN_SIZE]", tail), "-",
-                  "!(fm->setxattr_ext)")));
+                  "!(fuse_conn.setxattr_ext)")));
 }
 
 // A branch is a guard on the shapes it makes, and a path no execution takes
-// is a path all the same (O4: every CFG path).
+// is a path all the same (O4: every CFG path). A condition that is not a
+// field of the connection is opaque.
 TEST(AnalysisTest, ABranchAndAnImpossiblePathAreBothShapes) {
   EXPECT_THAT(RowsOf(R"(
 long branch(struct fuse_mount *fm) {
@@ -190,7 +198,7 @@ long branch(struct fuse_mount *fm) {
   args.opcode = FUSE_LOOKUP;
   args.in_numargs = 1;
   args.in_args[0].size = 4;
-  if (fm->flag)
+  if (fm->fc->minor)
     args.in_numargs = 2;
   if (0)
     args.in_numargs = 3;
@@ -198,11 +206,11 @@ long branch(struct fuse_mount *fm) {
 })"),
               UnorderedElementsAre(
                   Derived("branch#1", "fuse_simple_request", "1[FUSE_LOOKUP]",
-                          "4", "-", "!(0) && !(fm->flag)"),
+                          "4", "-", "!(fuse_conn.minor) && opaque"),
                   Derived("branch#1", "fuse_simple_request", "1[FUSE_LOOKUP]",
-                          "4;0[{}]", "-", "!(0) && fm->flag"),
+                          "4;0[{}]", "-", "fuse_conn.minor && opaque"),
                   Derived("branch#1", "fuse_simple_request", "1[FUSE_LOOKUP]",
-                          "4;0[{}];0[{}]", "-", "0")));
+                          "4;0[{}];0[{}]", "-", "opaque")));
 }
 
 // The escape row of `function`'s object `args`, and the row of its first
@@ -297,7 +305,7 @@ long create(struct fuse_mount *fm, struct fuse_in_arg ext) {
 })"),
       UnorderedElementsAre(
           Derived("create#1", "fuse_simple_request", "35[FUSE_CREATE]", "16;4",
-                  "-", "!(ext.size)"),
+                  "-", "opaque"),
           Refused("create#1",
                   "in_numargs: `args->in_numargs++` changes a value that is "
                   "not a constant",
@@ -331,9 +339,9 @@ fallback:
 })"),
       UnorderedElementsAre(
           Derived("copy#1", "fuse_simple_request",
-                  "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "!(no64)"),
+                  "48[FUSE_COPY_FILE_RANGE_64]", "40", "8", "opaque"),
           Derived("copy#1", "fuse_simple_request", "47[FUSE_COPY_FILE_RANGE]",
-                  "40", "24", "no64"),
+                  "40", "24", "opaque"),
           Refused("copy#1",
                   "in_numargs: a send hands the object to the request, which "
                   "may change it",
@@ -405,9 +413,9 @@ retry:
 })")),
               UnorderedElementsAre(
                   Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]", "32",
-                          "32;16", "!(in_size)", flags),
+                          "32;16", "opaque", flags),
                   Derived("ioctl#1", "fuse_send_ioctl", "39[FUSE_IOCTL]",
-                          "32;eq[in_size]", "32;16", "in_size", paged),
+                          "32;eq[in_size]", "32;16", "opaque", paged),
                   Refused("ioctl#1", absl::StrCat("in_pages: ", again),
                           "39[FUSE_IOCTL]"),
                   Refused("ioctl#1", absl::StrCat("is_ext: ", again),
@@ -656,6 +664,468 @@ TEST(AnalysisTest, ACalleeInAnotherUnitIsFound) {
                            {.name = "fs/fuse/other.c", .code = kSender}}),
               UnorderedElementsAre(Derived("lookup#1", "send_lookup",
                                            "1[FUSE_LOOKUP]", "8", "-")));
+}
+
+// A helper that stores every field a row reads, so that nothing but the
+// alias can make a row of its object wrong.
+constexpr char kFill[] = R"(
+static void fill(struct fuse_args *args) {
+  args->opcode = FUSE_LOOKUP;
+  args->in_numargs = 1;
+  args->out_numargs = 0;
+  args->in_pages = 0;
+  args->out_pages = 0;
+  args->out_argvar = 0;
+  args->is_ext = 0;
+  args->ext_idx = 0;
+  args->noreply = 0;
+  args->page_zeroing = 0;
+  args->page_replace = 0;
+  args->in_args[0].size = 4;
+}
+)";
+
+// An alias taken before a helper stores the fields outlives the point where
+// it was taken: a store through it after the helper is not seen, so an
+// escape anywhere in the function refuses every send of the object (S1).
+TEST(AnalysisTest, AnAliasTakenBeforeAHelperStoresIsAnEscape) {
+  EXPECT_THAT(RowsOf(absl::StrCat(kFill, R"(
+long alias_elem(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  struct fuse_in_arg *a = &args.in_args[0];
+  fill(&args);
+  a->size = 8;
+  return fuse_simple_request(fm, &args);
+})")),
+              UnorderedElementsAreArray(Escaped(
+                  "alias_elem",
+                  "`&args.in_args[0]` takes the address of an element")));
+}
+
+// The value of the store into a request is the object's address: a send
+// whose value is used is an escape, and a row of the funnel closure (S1).
+TEST(AnalysisTest, AnAliasFromTheSendsValueIsAnEscape) {
+  std::string why = "`req.args = &args` takes its address";
+  EXPECT_THAT(
+      RowsOf(absl::StrCat(kFill, R"(
+long alias_send(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  struct fuse_req req;
+  struct fuse_args *p = (req.args = &args);
+  fill(&args);
+  p->in_args[0].size = 8;
+  return fuse_simple_request(fm, &args);
+})")),
+      UnorderedElementsAre(
+          Refused("alias_send",
+                  absl::StrCat("the object `args` escapes: ", why)),
+          Refused("alias_send#1",
+                  "`req.args = &args` sends `&args`, but its value is used"),
+          Refused("alias_send#2",
+                  absl::StrCat("opcode: the object escapes: ", why))));
+}
+
+// A variably modified type is evaluated at run time where neither the
+// statement tree nor Clang's CFG shows it (CFG.cpp's FindVA sees only
+// arrays of arrays): in a declaration, under sizeof, and in a parameter;
+// the function is refused (S2, step 3).
+TEST(AnalysisTest, AVariablyModifiedTypeRefusesTheFunction) {
+  std::string why =
+      "the function is not analysed: it has a variably modified type";
+  std::vector<std::string> rows = {
+      Refused("vm_param",
+              absl::StrCat("the object `args` escapes: `bump(&args, 0)` "
+                           "passes it to bump: ",
+                           why)),
+      Refused("vm_param#1", absl::StrCat("opcode: the object escapes: "
+                                         "`bump(&args, 0)` passes it to bump: ",
+                                         why))};
+  for (std::string_view function : {"vm_decl", "vm_sizeof", "vm_eq"}) {
+    for (std::string &row : Escaped(function, why)) {
+      rows.push_back(std::move(row));
+    }
+  }
+  EXPECT_THAT(RowsOf(R"(
+long vm_decl(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  char (*p)[++args.in_numargs] = 0;
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+}
+long vm_sizeof(struct fuse_mount *fm, int n) {
+  struct fuse_args args = {};
+  char buf[2][n];
+  args.opcode = FUSE_LOOKUP;
+  (void)sizeof(buf[args.in_numargs++]);
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+}
+long vm_eq(struct fuse_mount *fm, unsigned size) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = size;
+  char (*q)[size++] = 0;
+  return fuse_simple_request(fm, &args);
+}
+static void bump(struct fuse_args *args, char (*b)[args->in_numargs++]) {
+  (void)b;
+}
+long vm_param(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  bump(&args, 0);
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(rows));
+}
+
+// Clang's CFG holds the argument of __builtin_constant_p, which C does not
+// evaluate: a store there is an escape (S2, step 3).
+TEST(AnalysisTest, AStoreInAnOperandThatIsNotEvaluatedIsAnEscape) {
+  EXPECT_THAT(RowsOf(R"(
+long bcp(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  (void)__builtin_constant_p(args.in_numargs++);
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(Escaped(
+                  "bcp", "`args.in_numargs++` is in an operand that is not "
+                         "evaluated")));
+}
+
+// A reference the CFG does not hold, in a typeof or in an arm _Generic does
+// not select (CFGBuilder visits through Expr::IgnoreParens, which steps
+// over the selection), is never applied: it is an escape, not a lost or a
+// phantom store (S2, step 2).
+TEST(AnalysisTest, AReferenceTheCfgDoesNotHoldIsAnEscape) {
+  std::string why = "`args.in_numargs++` is not an element of Clang's CFG";
+  std::vector<std::string> rows = Escaped("tyof", why);
+  for (std::string &row : Escaped("generic", why)) {
+    rows.push_back(std::move(row));
+  }
+  EXPECT_THAT(RowsOf(R"(
+long tyof(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  typeof(args.in_numargs++) n = 0;
+  return fuse_simple_request(fm, &args);
+}
+long generic(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  (void)_Generic(0, int: 0, default: args.in_numargs++);
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(rows));
+}
+
+// A cleanup function runs at the end of its variable's scope with no call
+// in the source (D4): the function is refused, and the cleanup function
+// counts as one whose address is taken.
+TEST(AnalysisTest, ACleanupFunctionRefusesTheFunction) {
+  EXPECT_THAT(
+      RowsOf(R"(
+static void send_at_exit(struct fuse_args *args) {
+  fuse_simple_request(0, args);
+}
+long cleanup(void) {
+  struct fuse_args args __attribute__((cleanup(send_at_exit))) = {};
+  args.opcode = FUSE_LOOKUP;
+  return 0;
+})"),
+      UnorderedElementsAre(
+          Refused("cleanup",
+                  "the object `args` escapes: the function is not analysed: "
+                  "Clang's CFG has an element that is not a statement"),
+          Refused("send_at_exit",
+                  "its address is taken, and it sends the object or its "
+                  "effect is not derived: a send through the pointer is not "
+                  "derived")));
+}
+
+// Control the CFG does not model: a function that returns twice, a computed
+// goto and an asm goto refuse the function (S2, step 3).
+TEST(AnalysisTest, JumpsTheCfgDoesNotModelRefuseTheFunction) {
+  std::string why = "the function is not analysed: ";
+  std::vector<std::string> rows =
+      Escaped("resumed", absl::StrCat(why, "it calls save_context, which "
+                                           "returns twice"));
+  for (std::string &row :
+       Escaped("computed", absl::StrCat(why, "it has a computed goto"))) {
+    rows.push_back(std::move(row));
+  }
+  for (std::string &row :
+       Escaped("asmgoto", absl::StrCat(why, "it has an asm goto"))) {
+    rows.push_back(std::move(row));
+  }
+  EXPECT_THAT(RowsOf(R"(
+__attribute__((returns_twice)) int save_context(void);
+long resumed(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  if (save_context())
+    return 0;
+  return fuse_simple_request(fm, &args);
+}
+long computed(struct fuse_mount *fm, int which) {
+  struct fuse_args args = {};
+  void *target = which ? &&send : &&out;
+  args.opcode = FUSE_LOOKUP;
+  goto *target;
+send:
+  return fuse_simple_request(fm, &args);
+out:
+  return 0;
+}
+long asmgoto(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  asm goto("" :::: out);
+  return fuse_simple_request(fm, &args);
+out:
+  return 0;
+})"),
+              UnorderedElementsAreArray(rows));
+}
+
+// A struct fuse_args parameter by value is an object of the function, whose
+// fields its caller gives (D5).
+TEST(AnalysisTest, AParameterByValueIsARoot) {
+  EXPECT_THAT(RowsOf(R"(
+long byval(struct fuse_mount *fm, struct fuse_args a) {
+  return fuse_simple_request(fm, &a);
+})"),
+              UnorderedElementsAre(Refused(
+                  "byval#1",
+                  "opcode: the object is a parameter, whose fields its caller "
+                  "gives")));
+}
+
+// The choke point is the field fuse_req::args: an initialiser, a compound
+// literal, a copy of a whole request, a conversion of a request's address
+// and the address of the field are each a row (D6).
+TEST(AnalysisTest, EveryOtherWayToSetARequestsArgsIsARow) {
+  std::string init = "`{ .args = &global_args }` sets a request's args in an "
+                     "initialiser";
+  EXPECT_THAT(
+      RowsOf(R"(
+extern struct fuse_args global_args;
+void *memcpy(void *, const void *, unsigned long);
+void init_list(void) {
+  struct fuse_req r = { .args = &global_args };
+}
+void literal(struct fuse_req *req) {
+  *req = (struct fuse_req){ .args = &global_args };
+}
+void copy(struct fuse_req *req, const struct fuse_req *old) {
+  *req = *old;
+}
+void bytes(struct fuse_req *req, const struct fuse_req *old) {
+  memcpy(req, old, sizeof(*req));
+}
+void slot(struct fuse_req *req) {
+  struct fuse_args **p = &req->args;
+  *p = &global_args;
+})"),
+      UnorderedElementsAre(
+          Refused("init_list", init), Refused("literal", init),
+          Refused("literal",
+                  "`(struct fuse_req){ .args = &global_args }` copies a whole "
+                  "struct fuse_req"),
+          Refused("copy", "`*old` copies a whole struct fuse_req"),
+          Refused("bytes",
+                  "`req` converts a struct fuse_req's address to `void *`"),
+          Refused("bytes",
+                  "`old` converts a struct fuse_req's address to "
+                  "`const void *`"),
+          Refused("slot",
+                  "`&req->args` uses a request's args by a form the "
+                  "analysis does not recognise")));
+}
+
+// A store after the post-funnel stage, made in the function or by a helper,
+// is Top: the stage's rewrite of the row would be wrong (D7, O8).
+TEST(AnalysisTest, AStoreAfterThePostFunnelStageIsTop) {
+  EXPECT_THAT(RowsOf(R"(
+static void set_size(struct fuse_args *args) {
+  args->in_args[0].size = 8;
+}
+long stage_direct(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  fuse_adjust_compat(fm->fc, &args);
+  args.in_args[0].size = 8;
+  return fuse_simple_request(fm, &args);
+}
+long stage_helper(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  fuse_adjust_compat(fm->fc, &args);
+  set_size(&args);
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(
+                  Refused("stage_direct#1",
+                          "in_args[0].size: stored after the post-funnel "
+                          "stage fuse_adjust_compat",
+                          "1[FUSE_LOOKUP]"),
+                  Refused("stage_helper#1",
+                          "in_args[0].size: stored by set_size after the "
+                          "post-funnel stage fuse_adjust_compat",
+                          "1[FUSE_LOOKUP]")));
+}
+
+// strlen+1 names a string only when the string's variable never changes,
+// the same element's value is that string, and `.len + 1` is a struct
+// qstr's, whose value is its name (D8; dir.c's `entry->d_name.len + 1`).
+TEST(AnalysisTest, AStringSizeNeedsTheSameStringAsItsValue) {
+  std::string op = "10[FUSE_UNLINK]";
+  EXPECT_THAT(
+      RowsOf(R"(
+struct blob { unsigned len; const char *name; };
+long str_moved(struct fuse_mount *fm, const char *name) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(name) + 1;
+  name = "ab";
+  args.in_args[1].value = name;
+  return fuse_simple_request(fm, &args);
+}
+long str_other(struct fuse_mount *fm, const char *name, const char *other) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(name) + 1;
+  args.in_args[1].value = other;
+  return fuse_simple_request(fm, &args);
+}
+long str_blob(struct fuse_mount *fm, const struct blob *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = b->len + 1;
+  args.in_args[1].value = b->name;
+  return fuse_simple_request(fm, &args);
+}
+long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = entry->d_name.len + 1;
+  args.in_args[1].value = entry->d_name.name;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Refused("str_moved#1",
+                  "in_args[1].size: `strlen(name) + 1`: the string `name` is "
+                  "not a variable the function never changes",
+                  op),
+          Refused("str_other#1",
+                  "in_args[1].size: strlen+1 of `name`, but its element's "
+                  "value is not that string",
+                  op),
+          Refused("str_blob#1",
+                  "in_args[1].size: `b->len + 1` is not a constant, strlen+1 "
+                  "or a variable the function never changes",
+                  op),
+          Derived("str_dentry#1", "fuse_simple_request", op,
+                  "0[sizeof(struct fuse_zero_header)];cstr[entry->d_name]",
+                  "-")));
+}
+
+// A guard a consumer may prune on names a field of struct fuse_conn reached
+// through a variable the function never changes; any other condition,
+// a callee's parameter among them, is opaque (D9).
+TEST(AnalysisTest, GuardsResolveOnlyToConnectionFields) {
+  std::string op = "3[FUSE_GETATTR]";
+  EXPECT_THAT(
+      RowsOf(R"(
+static void set_reply(struct fuse_args *args, unsigned minor) {
+  if (minor < 9)
+    args->out_args[0].size = 56;
+}
+long callee_guard(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = 104;
+  set_reply(&args, 0);
+  return fuse_simple_request(fm, &args);
+}
+long conn_guard(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = 104;
+  if (fm->fc->minor < 9)
+    args.out_args[0].size = 56;
+  return fuse_simple_request(fm, &args);
+}
+long moved_guard(struct fuse_mount *fm, struct fuse_conn *other) {
+  struct fuse_conn *fc = fm->fc;
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = 104;
+  fc = other;
+  if (fc->minor < 9)
+    args.out_args[0].size = 56;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Derived("callee_guard#1", "fuse_simple_request", op, "-", "56",
+                  "opaque"),
+          Derived("callee_guard#1", "fuse_simple_request", op, "-", "104",
+                  "opaque"),
+          Derived("conn_guard#1", "fuse_simple_request", op, "-", "56",
+                  "fuse_conn.minor < 9"),
+          Derived("conn_guard#1", "fuse_simple_request", op, "-", "104",
+                  "!(fuse_conn.minor < 9)"),
+          Derived("moved_guard#1", "fuse_simple_request", op, "-", "56",
+                  "opaque"),
+          Derived("moved_guard#1", "fuse_simple_request", op, "-", "104",
+                  "opaque")));
+}
+
+// A local declared in a loop holds a value per iteration: two sizes stored
+// from it are not one variable's value (the unchanged-variable rule).
+TEST(AnalysisTest, AVariableDeclaredInALoopIsNotUnchanged) {
+  std::string op = "1[FUSE_LOOKUP]";
+  std::string why = "`s` is not a constant, strlen+1 or a variable the "
+                    "function never changes";
+  EXPECT_THAT(
+      RowsOf(R"(
+long loopvar(struct fuse_mount *fm, const unsigned *sizes) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 2;
+  for (int i = 0; i < 2; i++) {
+    unsigned s = sizes[i];
+    if (i)
+      args.in_args[1].size = s;
+    else
+      args.in_args[0].size = s;
+  }
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Derived("loopvar#1", "fuse_simple_request", op, "0[{}];0[{}]", "-",
+                  "opaque"),
+          Refused("loopvar#1", absl::StrCat("in_args[0].size: ", why), op),
+          Refused("loopvar#1", absl::StrCat("in_args[1].size: ", why), op)));
 }
 
 }  // namespace
