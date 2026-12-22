@@ -2,7 +2,7 @@
 """The dcfs daemon as a guest boots it: optimized, with its asserts.
 
 `bazel test --config=remote` sets no compilation mode, so the daemon and
-everything it links (Abseil, SQLite, libfuse) are fastbuild, -O0. A guest
+everything it links (Abseil, SQLite) are fastbuild, -O0. A guest
 that runs the daemon then spends most of its CPU in unoptimized leaf
 frames (xfstests generic/251 on ext4: dcfs CPU 129.5 s, test 277 s; at -O2
 43.0 s and 140 s). `guest_daemon` forwards a daemon binary built with

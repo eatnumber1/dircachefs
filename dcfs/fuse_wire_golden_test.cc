@@ -3,14 +3,15 @@
 // records libfuse 3.18.2's encoding (but the INIT reply's protocol minor:
 // dcfs/testonly/fuse_wire_cases.h, kLibfuseMinor). The file was proved to
 // be libfuse's by a test that ran both encoders on every case, while
-// libfuse was linked (commit eba2f2681,
-// //dcfs/testonly:fuse_wire_differential_test). Likewise //dcfs:fuse_wire
-// decodes every request of dcfs/fuse_wire_request_golden.txt as libfuse 3.18.2
-// decoded it: one or more per opcode dcfs serves.
+// libfuse was linked (//dcfs/testonly:fuse_wire_differential_test, in the
+// commit "tests: record libfuse's lifecycle and sizes as goldens"). Likewise
+// //dcfs:fuse_wire decodes every request of dcfs/fuse_wire_request_golden.txt
+// as libfuse 3.18.2 decoded it: one or more per opcode dcfs serves.
 #include "dcfs/fuse_wire_golden.h"
 
 #include <cstddef>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -46,13 +47,83 @@ TEST(FuseWireGoldenTest, FuseWireEncodesAsTheGoldensRecord) {
   }
 }
 
+// The cases of dcfs/fuse_wire_request_golden.txt, as recorded when libfuse
+// decoded them: the file is the only source of the request messages, so a
+// deleted line must fail here, not leave every test green.
+constexpr std::string_view kRecordedCaseNames[] = {
+    "lookup",
+    "lookup_long_name",
+    "forget",
+    "batch_forget",
+    "getattr",
+    "getattr_fh",
+    "setattr",
+    "setattr_fh",
+    "readlink",
+    "symlink",
+    "mknod",
+    "mkdir",
+    "unlink",
+    "rmdir",
+    "rename",
+    "rename2",
+    "link",
+    "open",
+    "read",
+    "write",
+    "statfs",
+    "release",
+    "fsync",
+    "setxattr",
+    "getxattr",
+    "listxattr",
+    "removexattr",
+    "flush",
+    "opendir",
+    "readdir",
+    "releasedir",
+    "fsyncdir",
+    "access",
+    "create",
+    "ioctl",
+    "fallocate",
+    "readdirplus",
+    "lseek",
+    "copy_file_range",
+    "copy_file_range_64",
+    "tmpfile",
+    "setattr_kill_sgid",
+    "forget_longer",
+    "getattr_longer",
+    "setattr_longer",
+    "readlink_longer",
+    "open_longer",
+    "read_longer",
+    "release_longer",
+    "fsync_longer",
+    "flush_longer",
+    "access_longer",
+    "listxattr_longer",
+    "fallocate_longer",
+    "lseek_longer",
+    "copy_file_range_longer",
+    "destroy",
+};
+
+void ExpectTheRecordedCaseNames(const std::vector<DecodeCase> &cases) {
+  std::vector<std::string_view> names;
+  names.reserve(cases.size());
+  for (const DecodeCase &c : cases) names.emplace_back(c.name);
+  EXPECT_THAT(names, ::testing::ElementsAreArray(kRecordedCaseNames));
+}
+
 // The requests were sent after INIT, in a session whose INIT was the newest
-// tested kernel's (as libfuse's was: LibfuseDecodings, eba2f2681).
+// tested kernel's (as libfuse's was: the differential test's LibfuseDecodings).
 TEST(FuseWireGoldenTest, FuseWireDecodesAsTheRequestGoldensRecord) {
   absl::StatusOr<std::vector<DecodeCase>> cases =
       ParseRequestGoldens(kFuseWireRequestGoldens);
   ASSERT_THAT(cases, absl_testing::IsOk());
-  ASSERT_FALSE(cases->empty());
+  ExpectTheRecordedCaseNames(*cases);
   for (const DecodeCase &c : *cases) {
     SCOPED_TRACE(c.name);
     absl::StatusOr<DecodedRequest> decoded =

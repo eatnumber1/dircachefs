@@ -967,7 +967,7 @@ cc_library(
 
 # The FUSE wire format (fuse_wire.h): requests decoded and replies encoded,
 # with the kernel's protocol header of //third_party/linux_uapi. Pure: no
-# syscalls and no libfuse, so its tests are host tests.
+# syscalls and no FUSE library, so its tests are host tests.
 cc_library(
     name = "fuse_wire",
     hdrs = ["fuse_wire.h"],
@@ -1181,8 +1181,8 @@ cc_library(
 )
 
 # fuse_wire's encoding of every golden case against fuse_wire_golden.txt,
-# libfuse's (dcfs/testonly/fuse_wire_cases.h), and its decoding of every
-# request against fuse_wire_request_golden.txt, libfuse's.
+# the record of libfuse's (dcfs/testonly/fuse_wire_cases.h), and its decoding
+# of every request against fuse_wire_request_golden.txt, libfuse's too.
 cc_test(
     name = "fuse_wire_golden_test",
     size = "small",
@@ -1647,7 +1647,7 @@ cc_test(
     ],
 )
 
-# The names of the mount options dcfs gives libfuse of its own, and the check
+# The names of the mount options dcfs gives the mount of its own, and the check
 # of default_permissions that Init makes.
 cc_library(
     name = "mount_options",
@@ -2233,7 +2233,7 @@ cc_library(
     ],
 )
 
-# DirCacheFS through forged FUSE requests on a real libfuse session (no
+# DirCacheFS through forged FUSE requests on a session of its own (no
 # kernel, no mount), with link-time --wraps of name_to_handle_at,
 # open_by_handle_at and syncfs that let a test run another request, or
 # begin a mutation, at a backing syscall of the request (or sync point)
@@ -3217,7 +3217,7 @@ cc_library(
 )
 
 # The daemon's handlers of SIGHUP, SIGINT, SIGTERM and SIGPIPE
-# (termination_signals.h), in place of libfuse's.
+# (termination_signals.h), which libfuse's once were.
 cc_library(
     name = "termination_signals",
     srcs = ["termination_signals.cc"],
@@ -3821,7 +3821,7 @@ genquery(
 )
 
 # The C and C++ source files the shipped binaries are built from, their
-# dependencies' included (Abseil, libfuse and the rest of shipped_deps.txt):
+# dependencies' included (Abseil and the rest of shipped_deps.txt):
 # //tools:repo_shape_test reads them for the settings dcfs can read and
 # checks each against tools/approved_settings.txt
 # (docs/rules/design/knobless.md).

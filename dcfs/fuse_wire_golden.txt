@@ -1,8 +1,9 @@
 # libfuse 3.18.2's encoding of each case of
 # dcfs/testonly/fuse_wire_cases.cc, in hex. Made from libfuse's own
 # replies by a tool that left the build with libfuse, after a test had
-# proved at commit eba2f2681 that libfuse's encoding is exactly this
-# file's (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
+# proved (fuse_wire_differential_test, in the commit "tests: record
+# libfuse's lifecycle and sizes as goldens") that libfuse's encoding is
+# exactly this file's (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
 # Not a list that only shrinks: a case is added or changed with its
 # encoder, and the file is edited by hand, as its tool is gone.
 # shrink-only: no

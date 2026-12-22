@@ -4,8 +4,9 @@
 # the errors of the replies written, then how many times the
 # filesystem's destroy ran, at most once. Recorded from libfuse's
 # own session by a tool that left the build with libfuse, after a test
-# had proved at commit eba2f2681 that libfuse's outcomes are exactly
-# this file's: the record of its behaviour that SessionLoop must match.
+# had proved (fuse_wire_differential_test, in the commit "tests: record
+# libfuse's lifecycle and sizes as goldens") that libfuse's outcomes are
+# exactly this file's: the record of its behaviour that SessionLoop must match.
 # Not a list that only shrinks: it records behaviour that is fixed.
 # shrink-only: no
 (no message) => no message => destroys 0

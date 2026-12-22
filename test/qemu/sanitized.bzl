@@ -7,7 +7,7 @@ Bazel's analysis cache. `sanitized` forwards the files of its `files` target
 (a dcfs daemon) built in a configuration that adds the flags of both
 sanitizers (.bazelrc's build:asan and build:ubsan) and the flag that selects
 the guest's sanitizer handling (//test/qemu:asan_build). Only the daemon and
-what it links (Abseil, SQLite, libfuse) are transitioned: the rest of the
+what it links (Abseil, SQLite) are transitioned: the rest of the
 guest image (busybox, the test helpers, fhtest, testutil) keeps the
 invocation's configuration, so UB in a helper never reads as a dcfs fault.
 

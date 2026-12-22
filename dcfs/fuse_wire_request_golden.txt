@@ -3,8 +3,10 @@
 # with libfuse): a name, the message in hex as the kernel sends it, then
 # the arguments libfuse hands the op, as
 # dcfs/testonly/fuse_wire_cases.h's Describe spells them. Made by a tool
-# that left the build with libfuse, after a test had proved at commit
-# eba2f2681 that libfuse's decoding is exactly this file's
+# that left the build with libfuse, after a test had proved
+# (fuse_wire_differential_test, in the commit "tests: record libfuse's
+# lifecycle and sizes as goldens") that libfuse's decoding is exactly
+# this file's
 # (docs/plan/notes/own-fuse-protocol-2026-12-19.md, 4.1).
 # Not a list that only shrinks: a case is added or changed with its
 # decoder, and the file is edited by hand, as its tool is gone.
