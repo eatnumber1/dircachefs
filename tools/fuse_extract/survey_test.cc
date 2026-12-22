@@ -105,6 +105,78 @@ static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
                           "4;9;12"));
 }
 
+// v6.12's fuse_adjust_compat guards one store by `minor < 4 && opcode ==
+// FUSE_STATFS`: a conjunction with a `minor < N` side is such a test.
+TEST(SurveyTest, AConjunctionWithAMinorTestGuardsItsStores) {
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 4 && args->opcode == 17)
+    args->in_args[0].size = 48;
+  if (fc->minor < 9) {
+    switch (args->opcode) {
+      case 1: args->in_args[0].size = 56; break;
+    }
+  }
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat minor < "
+                          "4;9"));
+}
+
+// The row says the stage rewrites only below the minors it lists, which
+// holds only if every store it makes to a request's fields is inside a
+// `minor < N` branch: a store outside one, a call handed the object outside
+// one, or a store a goto or a case label may reach past the test, makes
+// the stage unconditional (the cross-check then compares no adjusted row).
+TEST(SurveyTest, AStoreOutsideAMinorTestIsUnconditional) {
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  args->in_numargs = 2;
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat "
+                          "unconditional: `args->in_numargs = 2` is not inside "
+                          "a `minor < N` branch"));
+  EXPECT_THAT(Compat(R"(
+void helper(struct fuse_args *args);
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  helper(args);
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat "
+                          "unconditional: `helper(args)` is not inside a "
+                          "`minor < N` branch"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  if (args->in_numargs) goto in;
+  if (fc->minor < 12) {
+in:
+    args->opcode = 2;
+  }
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat "
+                          "unconditional: `args->opcode = 2` is not inside a "
+                          "`minor < N` branch"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  switch (args->opcode) {
+    case 1:
+      if (fc->minor < 9) {
+    case 2:
+        args->in_numargs = 1;
+      }
+  }
+}
+)"),
+              ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat "
+                          "unconditional: `args->in_numargs = 1` is not inside "
+                          "a `minor < N` branch"));
+}
+
 TEST(SurveyTest, AnyOtherUseOfTheMinorIsNotDerived) {
   EXPECT_THAT(Compat(R"(
 static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
