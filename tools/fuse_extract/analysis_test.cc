@@ -2655,5 +2655,22 @@ long five(struct fuse_mount *fm) {
           "`args.in_args` is used other than by an index")));
 }
 
+// An unnamed bit-field takes no initialiser: the semantic list holds one
+// per named field, in order (SemaInit.cpp, FillInEmptyInitializations
+// skips isUnnamedBitField), so a request's args after one is initialised by
+// the list's element before its field index, and is seen set.
+TEST(AnalysisTest, AnUnnamedBitFieldTakesNoInitialiser) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/padded.c", .code = R"(
+struct fuse_args { unsigned opcode; };
+struct fuse_req { int flags; int : 3; struct fuse_args *args; };
+void padded(struct fuse_args *a) {
+  struct fuse_req r = { 1, a };
+})"}};
+  EXPECT_THAT(RowsOfUnits(files, {"-std=gnu11"}, "", {}),
+              IsOkAndHolds(UnorderedElementsAre(
+                  "k fs/fuse/padded.c:padded not derived: `{ 1, a }` sets a "
+                  "request's args in an initialiser")));
+}
+
 }  // namespace
 }  // namespace dcfs
