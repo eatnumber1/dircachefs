@@ -237,6 +237,42 @@ static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
               unconditional("args->opcode = 1"));
 }
 
+// A call given the object may store to it whatever it returns, a pointer to
+// a struct fuse_args included, and so may a pointer kept by an assignment
+// whose value is then read through. A field read through a dereference, a
+// subscript, parentheses or pointer arithmetic is only a read (StoreFrom).
+TEST(SurveyTest, AUseThatYieldsAPointerToTheObjectIsNoRead) {
+  auto stage = [](std::string_view read) {
+    return absl::StrCat(R"(
+static struct fuse_args *fix(struct fuse_args *a) {
+  a->out_args[0].size = 1;
+  return a;
+}
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args,
+                               struct fuse_args *p) {
+  unsigned x = )",
+                        read, R"(;
+  if (fc->minor < 9) args->opcode = x;
+}
+)");
+  };
+  auto unconditional = [](std::string_view store) {
+    return ElementsAre(absl::StrCat(
+        "k fs/fuse/dev.c:fuse_adjust_compat compat unconditional: `", store,
+        "` is not inside a `minor < N` branch"));
+  };
+  EXPECT_THAT(Compat(stage("fix(args)->opcode")), unconditional("fix(args)"));
+  EXPECT_THAT(Compat(stage("(p = args)->opcode")), unconditional("p = args"));
+  EXPECT_THAT(Compat(stage("(&*args)->opcode")), unconditional("&*args"));
+  for (std::string_view read : {"(*args).opcode", "args[0].opcode",
+                                "(args)->opcode", "(args + 0)->opcode"}) {
+    EXPECT_THAT(
+        Compat(stage(read)),
+        ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat minor < 9"))
+        << read;
+  }
+}
+
 // dev.c's fuse_read_interrupt (v6.12: `ih.opcode = FUSE_INTERRUPT`),
 // fuse_read_single_forget (`struct fuse_in_header ih = { .opcode = ... }`)
 // and virtio_fs.c's compound literal: each stores a request header's opcode
@@ -380,6 +416,40 @@ int as_union(void) {
                   "| op=36",
                   "k fs/fuse/union.c:as_union not modelled: hand-built request "
                   "| opcode not derived: `{ .opcode = 36 }`"));
+}
+
+// Every use of a header's opcode that is not a plain read is a hand-built
+// request: an asm output, a typeof. A store through parentheses,
+// __extension__ or __builtin_choose_expr gives the opcode it stores, and a
+// load, or an operand of sizeof, gives no row.
+TEST(SurveyTest, AUseOfAHeadersOpcodeThatIsNoReadIsAHandBuiltRequest) {
+  EXPECT_THAT(
+      Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+struct fuse_in_header { unsigned len; unsigned opcode; unsigned long long id; };
+void assembled(struct fuse_in_header *ih) { asm("" : "=m"(ih->opcode)); }
+void chosen(struct fuse_in_header *ih) {
+  __builtin_choose_expr(1, ih->opcode, 0) = 2;
+}
+void extension(struct fuse_in_header *ih) { __extension__ ih->opcode = 2; }
+void parenthesised(struct fuse_in_header *ih) { (ih->opcode) = 36; }
+unsigned long read(const struct fuse_in_header *ih) {
+  return sizeof(ih->opcode) + (ih->opcode);
+}
+void typed(struct fuse_in_header *ih) { typeof(ih->opcode) op = 1; (void)op; }
+)"}},
+               [](const std::vector<clang::ASTContext *> &units) {
+                 return HandBuiltRows("k", units, "");
+               }),
+      ElementsAre("k fs/fuse/dev.c:assembled not modelled: hand-built request "
+                  "| opcode not derived: `asm(\"\" : \"=m\"(ih->opcode))`",
+                  "k fs/fuse/dev.c:chosen not modelled: hand-built request | "
+                  "op=2",
+                  "k fs/fuse/dev.c:extension not modelled: hand-built request "
+                  "| op=2",
+                  "k fs/fuse/dev.c:parenthesised not modelled: hand-built "
+                  "request | op=36",
+                  "k fs/fuse/dev.c:typed not modelled: hand-built request | "
+                  "opcode not derived: `ih->opcode`"));
 }
 
 // The root given is stripped from each file name with the `/` after it; a
