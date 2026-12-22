@@ -464,6 +464,71 @@ cc_test(
     ],
 )
 
+# A reading of a derived row's `in=` shape that shares no code with dcfs's
+# decoders, for decoder_check_test.
+cc_library(
+    name = "decoder_reference_lib",
+    testonly = True,
+    srcs = ["decoder_reference.cc"],
+    hdrs = ["decoder_reference.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "decoder_reference_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["decoder_reference_test.cc"],
+    deps = [
+        ":decoder_reference_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# dcfs's request decoders and reply encoders against the table: every
+# message of a finite set, for each op with derived rows (the test's header
+# says why that set reaches every branch). decoder_unchecked.txt lists the
+# served ops it does not check, with the reasons.
+cc_test(
+    name = "decoder_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["decoder_check_test.cc"],
+    data = [
+        "decoder_unchecked.txt",
+        "refusals.txt",
+        "table.txt",
+    ],
+    env = {
+        "REFUSALS": "$(rootpath refusals.txt)",
+        "TABLE": "$(rootpath table.txt)",
+        "UNCHECKED": "$(rootpath decoder_unchecked.txt)",
+    },
+    deps = [
+        ":decoder_reference_lib",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

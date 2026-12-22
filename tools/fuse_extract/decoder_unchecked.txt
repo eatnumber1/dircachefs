@@ -1,0 +1,54 @@
+# The ops dcfs's request decoder serves that decoder_check_test does not check
+# against every derived row of table.txt, one line each, `OP | reason`, with
+# OP as the table names it (without FUSE_). The test fails for a served op
+# that is neither checked fully nor here, and for a line here whose op is not
+# served or is checked fully now, so the list only shrinks.
+#
+# A line says one of four things, and the test checks which. `no derived row`:
+# no row of the table gives the op a shape (the send is an escape, such as a
+# function that takes the op as a parameter, or in an object the engine does
+# not follow; refusals.txt has the rows that name no op). `refused`: a send of
+# the op is a row of refusals.txt, which says why. `hand-built`: the kernel
+# builds the request itself, outside struct fuse_args (not modelled rows of
+# table.txt). These three have no row to compare. `partly`: the op has rows (a
+# derived one, or the shape of a refused site whose only refusal is its
+# reply's) and is compared with them; the line says on which kernels
+# (`kernels=A,B;`, which the test compares with the rows') and what is not.
+# The test fails for a `partly` op without rows and for the others with rows,
+# for `refused` with no refusal, `hand-built` with no hand-built request and
+# `no derived row` with a row of any kernel.
+#
+# Even an op checked fully agrees with the DERIVED shapes only: table.txt says
+# that while some rows name no op (C above 0 on every pinned kernel) no op's
+# rows are complete.
+# shrink-only: bars:1
+INIT | no derived row: fuse_send_init sends `&ia->args`, which the engine does not follow
+READLINK | no derived row: fuse_readlink_folio sends `&ap.args`, not a local struct fuse_args
+LOOKUP | refused: the name's size, `name->len`, is not a constant or strlen+1 (fuse_lookup_name, fuse_dentry_revalidate)
+SYMLINK | no derived row: fuse_symlink hands its args to create_new_nondir, where the object escapes
+MKNOD | no derived row: fuse_mknod hands its args to create_new_nondir, where the object escapes
+MKDIR | no derived row: fuse_mkdir hands its args to create_new_entry, where the object escapes
+RENAME | no derived row: fuse_rename_common takes the op as a parameter
+RENAME2 | no derived row: fuse_rename_common takes the op as a parameter
+LINK | no derived row: fuse_link hands its args to create_new_nondir, where the object escapes
+CREATE | no derived row: fuse_create_open hands its args to get_create_ext, where the object escapes
+TMPFILE | no derived row: fuse_create_open hands its args to get_create_ext, where the object escapes
+OPEN | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+OPENDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+READ | no derived row: sent through ap.args, which the engine does not follow
+READDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+READDIRPLUS | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+WRITE | no derived row: sent through ap.args, and a counted payload (`eq[var]` names no struct field)
+RELEASE | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+RELEASEDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+FSYNC | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+FSYNCDIR | no derived row: no row of the table names it (its sends are among the rows of refusals.txt that name no op)
+IOCTL | refused: the payload's size, `inarg.in_size`, is not a constant (fuse_priv_ioctl); a counted payload
+SETXATTR | refused: `size` has values in_args[2].size cannot hold (fuse_setxattr); a counted payload, and its minor and flag guards are unresolved
+GETXATTR | partly: kernels=6.12.122,6.18.68,7.3.9; the in shape of the site fuse_getxattr refuses (its reply size `size` cannot be held) is compared, the size query (size 0) included; the reply is not
+LISTXATTR | partly: kernels=6.12.122,6.18.68,7.3.9; the in shape of the site fuse_listxattr refuses (its reply size `size` cannot be held) is compared, the size query (size 0) included; the reply is not
+FORGET | partly: kernels=6.12.122,6.18.68,7.3.9; the derived row (fuse_force_forget, 8 bytes) is compared; fuse_read_single_forget builds the others by hand (not modelled)
+BATCH_FORGET | hand-built: fuse_read_batch_forget; a counted payload
+INTERRUPT | hand-built: fuse_read_interrupt
+COPY_FILE_RANGE | partly: kernels=6.12.122; derived on 6.12 only and compared; refused on 6.18 and 7.3 (__fuse_copy_file_range: in_numargs is handed to the request)
+COPY_FILE_RANGE_64 | refused: the site that sends it is not wholly derived on 6.18 and 7.3 (__fuse_copy_file_range)

@@ -2279,3 +2279,143 @@ three actions took 2m24s, 7m14s and 3m50s of the client's wall time
 and gave byte-identical rows (the same `sha256sum` before and after). The
 tool and its targets are plain-only and tagged `llvm_static_analyzer`, as
 the other LLVM targets are, so CI builds them only in its LLVM job.
+
+### What consumes the table: the decoders are checked against it (2026-12-22)
+
+The maintainer ruled (2026-12-22, "ok to machine checking a hand-written
+decoder") that `dcfs/fuse_wire.{h,cc}` stays hand-written and an exhaustive
+test sets it against the table. That test is
+`//tools/fuse_extract:decoder_check_test`; its other side is
+`decoder_reference.{h,cc}`, about 90 lines that read a row's `in=` text
+themselves (no code of `fuse_wire.cc`, none of `ParseDerivedRow`).
+
+**What it compares.** For every op with a derived row, and for GETXATTR
+and LISTXATTR, whose refused site's `in=` shape is compared the same way
+(the refusal is of the reply's size; the size query, size 0, is among the
+values): the real
+`DecodeDeviceMessage` and the reference say whether each message of a
+finite set fits, and must agree. When both accept, the decoded request
+must hold what the UAPI struct holds at the place the reference gives
+(every field of the struct, from bytes that are all distinct, so a field
+read from the wrong offset or width differs) or, for a name, be a view
+at that place. The shape of an op is the one shape its derived rows give
+on the three kernels (a size-0 `fuse_zero_header` item dropped); two
+shapes fail the test. The tail rule is
+`docs/rules/design/older-build-newer-kernel.md`: bytes after a final
+struct, or after no item, are ignored; none after a name. The rows' reply
+sizes (`out=`) are compared with the size of the encoder's return type
+(GETATTR, SETATTR, STATFS, LSEEK, COPY_FILE_RANGE). Ops with a row that
+dcfs answers ENOSYS (STATX, BMAP, POLL, SYNCFS) are checked to be
+`UnsupportedRequest` on the same messages.
+
+**The messages, and why they reach every branch.** A decoder is a few
+reads of `ArgReader`, each looking at one thing: `Struct` and
+`LastStruct` whether the struct's size is left, `Name` where the first
+NUL of what is left lies, `End` whether anything is left. So a message
+matters only by its length against the struct sizes, by where the first
+NUL after them lies, and by what follows it. The set has every length
+from 0 to twice the sum of the struct sizes plus 16 (below, at, and past
+the size by up to its own size: the ignored growth), and after a full
+struct part every string of 0 to 8 bytes over {NUL, not NUL}, all 2^n of
+each length n. With at most one string in a shape that has every class
+of (no NUL, first byte, a later byte) with and without a tail, each
+having a member of 3 bytes or fewer; with two strings the first NUL, the
+second and the tail need 3 + 3 + 2 bytes. That argument is about paths
+(accept or refuse, and where each part lies), not values.
+
+**Values.** Where a decoder computes with a field the value matters, and
+branch coverage does not say so: a decoder that tests bit 16 for bit 0, or
+that always clamps, takes the same branches. The places the decoders
+compute, and the values the test gives each: the flag words of GETATTR
+(`FUSE_GETATTR_FH`) and SETATTR (the `FATTR_*` bits and `unnamed_bits`),
+none, each of the 32 bits alone, and all, with every bit asserted seen set
+and clear in an accepted message; SETATTR's `fh` presence (the same
+words); COPY_FILE_RANGE's narrow clamp (`std::min(len, kNarrowCopyLimit)`),
+0, 1, a value below, limit - 1, limit, limit + 1, 2^32 and all ones; the
+casts of LSEEK's and COPY_FILE_RANGE's offsets to `int64_t`, 0, 1, 2^63 - 1,
+2^63 and all ones; and every other field is a copy, read from distinct
+bytes. A whole struct of 0x00, 0x7f, 0x80 and 0xff is tried too. The
+places of the unchecked ops (`array.size() != count * 16`, WRITE's and
+IOCTL's counts) are not in this list. GETXATTR's and LISTXATTR's `size` is
+tried at 0 (the size query), 1, 65536 and all ones, with a valid name after
+the struct. About 16,700 messages in all, in under 0.1 s. The flag and
+clamp values were each found by a decoder break that the first version of
+the test missed (`.size = false`, bit 16 for GETATTR's bit 0, always
+clamping, and `unnamed_bits` not excluding `FATTR_LOCKOWNER`); the
+test now fails on each. The offsets' and the xattr sizes' were not found
+that way: GETXATTR's were added when a reader saw that no value was tried
+for a shape with a name, and `size == 0 ? 1 : size` passed until then.
+`kNarrowCopyLimit` is spelled `0xfffff000` in the test, so that a wrong
+constant in `fuse_wire.h` shows.
+
+**What is not independent.** The table gives a struct's size, not its type
+or fields. Which UAPI struct an op reads is the hand-written `Check` of the
+test, and its field offsets come from the `<linux/fuse.h>` the decoder
+includes (`third_party/linux_uapi`, 7.46): a wrong choice there is made by
+the same person twice. What is independent is the table's sizes, strings and
+tail rule, read by `decoder_reference.cc` from the row's text.
+
+**Measured.** `bazel coverage` of `decoder_check_test` alone, over
+`dcfs/fuse_wire.cc`: 187 of 280 branches and 327 of 616 lines. The test's
+probe of which opcodes are served calls the decoder with an empty and a
+one-NUL message for every opcode, so the first read of a listed op is
+reached too. What is not reached, by line of `fuse_wire.cc` at this commit,
+and why:
+
+- `Data` (224), `DecodeBatchForget` (300, 307), `DecodeSetxattr` (381, 382),
+  `DecodeWrite` (389), `DecodeIoctl` (400): the counted payloads, which
+  have no derived row (`eq[var]` names no struct field), so they are
+  listed in `decoder_unchecked.txt`.
+- `DecodeInit` (285, 287) and `case FUSE_INIT` (417): INIT has no row and
+  is refused in the test's session state.
+- The names after a struct or a first name (337, 345, 346, 461, 466, 474,
+  489, 495) and the wide copy (373): ops with no derived row (the create
+  family, RENAME, SYMLINK, LINK, TMPFILE) and COPY_FILE_RANGE_64, which
+  are listed.
+- `ReadInHeader` (792, 799, 840), `total_extlen` (841) and the session
+  state (845, 848): the header's and the session's refusals, which are not
+  facts of the table; `fuse_wire_test` has them.
+- Not decoders: `ToOpenOut` (153), `ToWireTimeout` (597, 598),
+  `ReplyError` (611, 619, 620), `EncodeCopied`'s wide arm (674), the
+  dirent and INIT encoders (736, 754, 766), `DecodeRequestHeader` (819),
+  `AwaitsReply` (824, 825) and `NamedValidBits` (829 to 835).
+
+Every branch of `ArgReader`'s `Struct`, `LastStruct`, `Name` and `End`
+paths that a checked op takes, and of the cases of the 11 fully checked
+ops and the four partly checked, is reached. `decoder_reference.cc` is
+fully covered by its own test (36 of 36 branches).
+
+**What fails when a decoder gains a check the messages do not reach.**
+Nothing, mechanically. Branch coverage of this test alone would catch a new
+branch no message takes, but not a new condition on a value (above), and
+no cheap way to assert it in the gate was found: the gate's coverage is one
+report over all the tests, so a line this test does not reach is hidden by
+another test that does, and an assertion about this test alone needs its
+own `bazel coverage` and a reader of its lcov. What stands in for it: the
+values list above (reviewed with each decoder change), the decoder
+break-and-revert runs recorded with the commits, and the unit tests of
+`fuse_wire_test` for the values it names.
+
+**What "checked" means while C is above 0.** The table says no op's rows
+are complete while some rows name no op (table.txt counts them). So the test
+shows the decoders agree with every DERIVED shape of an op, not that the
+kernel sends no other. Eleven ops are checked fully (ACCESS, DESTROY,
+FALLOCATE, FLUSH, GETATTR, LSEEK, REMOVEXATTR, RMDIR, SETATTR, STATFS,
+UNLINK: a derived row on every kernel that has the op, and no refusal or
+hand-built request names it). FORGET (hand-built requests too),
+COPY_FILE_RANGE (derived on 6.12, refused on 6.18 and 7.3), and GETXATTR
+and LISTXATTR (the `in=` shape of a site refused only for its reply's size,
+on all three kernels) are compared with the rows they have and listed as
+`partly`; the test checks that each such line has rows, and each other
+line none. The 26 other served ops are listed,
+each with its reason, in `tools/fuse_extract/decoder_unchecked.txt`, which
+only shrinks: the test fails for a served op in neither place and for a
+listed op that is not served or is checked fully.
+
+**What is not done.** A row with a guard that is not `opaque` fails the
+test: resolving one against what dcfs replies in INIT
+(`kFuseProtocolMinor`; `FUSE_SETXATTR_EXT` not granted) is built with the
+first row that needs it, and none of the compared ops has one. The
+`compat minor < 4;9;12` row of every kernel is checked to be at or below
+`kFuseProtocolMinor`. Replies of `out=-` ops are header alone in
+`fuse_request.cc`, which this test does not read.

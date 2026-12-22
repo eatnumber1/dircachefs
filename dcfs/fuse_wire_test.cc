@@ -1065,6 +1065,7 @@ TEST(FuseWireDecodeTest, ANegativeCopyOrSeekOffsetIsNegative) {
   CopyFileRangeRequest request = DecodeAs<CopyFileRangeRequest>(copy_message);
   EXPECT_EQ(request.off_in, -1);
   EXPECT_EQ(request.off_out, -2);
+  EXPECT_EQ(request.length, 1u);
 }
 
 // ---- Timeouts and errors ----
