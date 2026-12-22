@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//third_party/linux:linux.bzl", "linux_prepared_tree_run")
 load("//tools/fuse_extract:asserting.bzl", "with_assertions")
@@ -11,14 +11,15 @@ tree_files()
 
 # The shapes of the requests the kernel's fs/fuse client sends, derived from
 # its source by an analysis of Clang's CFG made sound for one object
-# (analysis.h). It links Clang, whose targets are plain-only and tagged
-# (//third_party/llvm:clang_analysis), so these are too.
+# (analysis.h). It links Clang, whose targets are tagged and not for the
+# sanitizer builds (//third_party/llvm:clang_analysis), so these are too; the
+# coverage build measures them.
 cc_library(
     name = "analysis_lib",
     srcs = ["analysis.cc"],
     hdrs = ["analysis.h"],
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
         "//third_party/llvm:clang_analysis",
@@ -125,7 +126,7 @@ cc_test(
     timeout = "short",
     srcs = ["analysis_test.cc"],
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":analysis_lib",
         "@absl//absl/status",
@@ -144,7 +145,7 @@ cc_library(
     srcs = ["survey.cc"],
     hdrs = ["survey.h"],
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
         "//third_party/llvm:clang_analysis",
@@ -161,7 +162,7 @@ cc_test(
     timeout = "short",
     srcs = ["survey_test.cc"],
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":analysis_lib",
         ":survey_lib",
@@ -177,8 +178,9 @@ cc_test(
 )
 
 # The rows of one kernel, from its prepared tree (below). Every target here
-# that links the analysis carries the tag and is for the plain build, as
-# //third_party/llvm:clang_analysis is.
+# that links the analysis carries the tag. The program and what runs it over
+# the kernels are for the plain build, where the table is made; the analysis
+# and the survey are measured by their unit tests (analysis_test, survey_test).
 cc_binary(
     name = "fuse_extract",
     testonly = True,

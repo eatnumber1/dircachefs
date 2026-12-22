@@ -33,6 +33,20 @@ HOST_ONLY_COMPATIBLE = select({
 
 HOST_ONLY_CC_COMPATIBLE = []
 
+# A host target that links Clang's libraries from source (//third_party/llvm:
+# clang_analysis and :clang_tooling) and the tests of our code over them. The
+# coverage build compiles Clang without instrumentation (llvm_library's
+# transition, third_party/llvm/overlay.bzl), so it costs one build of Clang in
+# that configuration and measures our code. ASan, UBSan and MSan would
+# instrument every compilation, Clang's thousands of actions with them, so
+# those builds skip these targets.
+NOT_SANITIZER_COMPATIBLE = select({
+    "//test/qemu:asan_build": ["@platforms//:incompatible"],
+    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+    "//test/qemu:msan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
 # A UML guest test that is the only way of its behaviour (a time-travel test:
 # it has no QEMU target) contributes its coverage as a QEMU guest does (rows
 # F1598, F1540; uml_runner's --cov-* flags), so it runs under `bazel coverage`

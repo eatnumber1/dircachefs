@@ -21,6 +21,20 @@ How a transition is written is from https://bazel.build/extending/config
 ("User-defined transitions": `transition(implementation, inputs, outputs)`
 attached to an attribute's `cfg`; "`ctx.attr` is forced to be a list" on a
 transitioned attribute, hence `ctx.attr.dep[0]`).
+
+The same transition builds LLVM without coverage instrumentation
+(`_UNINSTRUMENTED`). Under `bazel coverage` the toolchain's `coverage`
+feature adds -fprofile-instr-generate to every compilation, external
+repositories included: rules_cc's configure_features turns the feature on
+whenever `ctx.configuration.coverage_enabled`, and the flag_set of
+unix_cc_toolchain_config.bzl's `coverage` feature has no condition on the
+target. --instrumentation_filter (.bazelrc) only chooses which sources the
+report lists. Measured on //tools/fuse_extract:analysis_test (aquery with
+--config=coverage_build): every compile of clang's and LLVM's libraries had
+-fprofile-instr-generate. With collect_code_coverage off for the library,
+its compilations carry no profile instrumentation, and the code that links
+it is measured as before. In every other build the setting is already off,
+so the transition leaves their configuration unchanged.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -31,14 +45,20 @@ _SETTINGS = {
     "@llvm-project//llvm:pfm": "disable",
 }
 
+_UNINSTRUMENTED = {
+    "//command_line_option:collect_code_coverage": False,
+}
+
 def _without_optional_dependencies_impl(settings, attr):
     _ignore = (settings, attr)
-    return _SETTINGS
+    out = dict(_SETTINGS)
+    out.update(_UNINSTRUMENTED)
+    return out
 
 _without_optional_dependencies = transition(
     implementation = _without_optional_dependencies_impl,
     inputs = [],
-    outputs = _SETTINGS.keys(),
+    outputs = list(_SETTINGS.keys()) + list(_UNINSTRUMENTED.keys()),
 )
 
 def _llvm_library_impl(ctx):

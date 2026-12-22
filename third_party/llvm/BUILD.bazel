@@ -2,7 +2,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 load(":overlay.bzl", "llvm_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -74,10 +74,12 @@ llvm_library(
 
 # Clang's Static Analyzer, with the libraries it needs (ast, basic, lex,
 # parse, sema, frontend, tooling, analysis), from the same source, for a tool
-# under tools/ that registers a checker. Plain build only: the
-# sanitizer and coverage builds would compile LLVM instrumented, thousands of
-# actions of someone else's code, so the target is incompatible with them, as
-# the tests of HOST_ONLY_COMPATIBLE are (test/qemu/host_only.bzl).
+# under tools/ that registers a checker. Plain build only: the sanitizer
+# builds would compile LLVM instrumented, and the coverage build would build
+# it again (uninstrumented, overlay.bzl), thousands of actions of someone
+# else's code for a test that measures none of ours, so the target is
+# incompatible with them, as the tests of HOST_ONLY_COMPATIBLE are
+# (test/qemu/host_only.bzl).
 llvm_library(
     name = "static_analyzer",
     dep = "@llvm-project//clang:static_analyzer_frontend",
@@ -92,13 +94,16 @@ llvm_library(
 # Clang's parser, AST and CFG (clang/Analysis/CFG.h, in the overlay's
 # `analysis` library) without the Static Analyzer, for a tool under tools/
 # that walks the CFG with its own transfer functions
-# (tools/fuse_extract/analysis.h). Plain build only, as static_analyzer is,
-# and with its tag, so CI builds it only in the job that builds LLVM.
+# (tools/fuse_extract/analysis.h). With static_analyzer's tag, so CI builds it
+# only in the job that builds LLVM. Unlike static_analyzer it builds for
+# `bazel coverage` too, without instrumentation (NOT_SANITIZER_COMPATIBLE,
+# overlay.bzl): the tool's tests measure the analysis, on whose soundness the
+# table it derives rests.
 llvm_library(
     name = "clang_analysis",
     dep = "@llvm-project//clang:analysis",
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//tools:__subpackages__"],
 )
 
@@ -106,7 +111,7 @@ llvm_library(
     name = "clang_tooling",
     dep = "@llvm-project//clang:tooling",
     tags = ["llvm_static_analyzer"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//tools:__subpackages__"],
 )
 
