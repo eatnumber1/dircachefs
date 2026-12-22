@@ -26,6 +26,9 @@ steps that this note follows to its end:
    scratch." And: "I think I'd still rather not have the table be
    hand-written; similarly to the grammar, the wire format may change and it
    would be nice if the parser automatically updates."
+6. After a later measurement of the Clang Static Analyzer (section 1.5.9):
+   "Yes I agree to use Clang Static Analyzer." (russ, 2026-12-21). It
+   replaces the dataflow framework of item 5 as the engine.
 
 Marks: READ means read in a file this turn. INFERENCE means reasoned from
 what was read. UNCONFIRMED means it needs running something this study did
@@ -51,12 +54,19 @@ names below carry the tag at which they exist.
 
 ## 0. The answer in brief
 
-**The decisions (russ, 2026-12-21).** The engine is Clang's dataflow
-framework (`clang/Analysis/FlowSensitive`), fixed where it falls short, run
-over the commands of the kernel's own build; the per-opcode table is
-**generated** from the kernel by the extractor, not hand-written, so that "the
-parser automatically updates" when the wire format changes. The IR and JSON
-AST routes are fallbacks.
+**The decisions (russ, 2026-12-21).** The engine is the **Clang Static
+Analyzer**, run over the commands of the kernel's own build: "Yes I agree to
+use Clang Static Analyzer." (russ, 2026-12-21), after the measurement of
+section 1.5.9. The per-opcode table is **generated** from the kernel by the
+extractor, not hand-written, so that "the parser automatically updates" when
+the wire format changes. This replaces Clang's dataflow framework
+(`clang/Analysis/FlowSensitive`), the engine this note chose earlier the same
+day: SUPERSEDED. Its analysis stays in sections 1.5.3 to 1.5.8 as the
+considered alternative and a fallback. The IR and JSON AST routes are
+fallbacks too. The first slice is now a locator and extractor on the output
+of the pinned clang's `-analyze` (section 1.5.11); the Clang analyzer
+libraries (row 25.160c, being measured by the tools session) replace its dump
+parsing later.
 
 **The two findings that most change the plan if they are wrong**, as the
 fact-check put them:
@@ -72,7 +82,10 @@ fact-check put them:
    5, 7, 3 and 3 over 40 opcodes. Cumulative coverage by stage is 9, 21, 26,
    33, 38, 41 (v6.18, v7.3) and 13, 22, 27, 34, 37, 40 (v6.12). All counts are
    INFERENCE from my reading of the sites, not output.
-2. **The engine needs Clang libraries that nothing in the repo builds.** The
+2. **The framework needed Clang libraries that nothing in the repo builds**
+   (SUPERSEDED for the first slice: the analyzer's `-analyze` is in the pinned
+   `clang` binary and needs no library, section 1.5.9; the libraries stay the
+   later step). The
    style matchers drive the prebuilt `clang-query` and `clang-tidy` binaries
    and link no Clang libraries; the pinned release's extraction drops the
    clang headers and static libraries; `third_party/llvm/README.md` says
@@ -82,8 +95,9 @@ fact-check put them:
    25.160c (`docs/plan/efforts/dedup/AGENTS.md`), though not its title
    ("Static source-built clang-tidy"). It is the costly, unmeasured path.
 
-**The framework can carry the control-flow and heap-shape part, not arrays
-or integers.** READ at llvmorg-22.1.8 (section 1.5.3): the framework has no
+**The framework (SUPERSEDED as the engine; its analysis is kept) can carry the
+control-flow and heap-shape part, not arrays or integers.** READ at
+llvmorg-22.1.8 (section 1.5.3): the framework has no
 array storage location and no handler for array subscripts ("FIXME: Add
 support for ArraySubscriptExpr"), integer values are opaque (`IntegerValue`
 has no number, `sizeof` and `+` are not modelled: "because we don't model
@@ -433,7 +447,17 @@ the zero first argument and `fuse_set_zero_arg0` (v6.18), LOOKUP's two forms,
 have broken at the previous kernel; an extractor that evaluates what is
 written does not.
 
-### 1.5 The engine: Clang's dataflow framework
+### 1.5 The engine: the Clang Static Analyzer
+
+The ruling (russ, 2026-12-21): "Yes I agree to use Clang Static Analyzer."
+Sections 1.5.1 (the requirements) and 1.5.2 (how the kernels are built) still
+hold. Sections 1.5.3 to 1.5.8 are the analysis of the dataflow framework and
+the survey, written before the measurement: **SUPERSEDED** as the choice, kept
+as the considered alternative and as the fallback if the analyzer's measured
+limits prove fatal. Where they speak of "the engine" or "the framework" as the
+choice, read the alternative. The measurement and what follows from it are
+sections 1.5.9 (the earlier run), 1.5.10 (why READDIR was not reached) and
+1.5.11 (the revised first slice).
 
 #### 1.5.1 The job, as requirements
 
@@ -630,7 +654,8 @@ fallback 2.
 
 #### 1.5.6 The first slice measures, so the choice is tested
 
-A locator, no evaluation, built on the framework: for each of v6.12, v6.18
+(SUPERSEDED by section 1.5.11; the list of what to measure still applies.) A
+locator, no evaluation, built on the framework: for each of v6.12, v6.18
 and v7.3, and then for the pinned 6.12.122, 6.18.68 and 7.3.9 unpacked from
 the tarballs (the check of S1: the difference from the base tags that I
 could not read), parse every `fs/fuse/*.c` with the recorded flags and print
@@ -704,6 +729,228 @@ state and bounded inlining, and lacks arrays and integers, which are models on
 it; **differ** on the fallback order (the JSON AST before the IR, for the
 reasons in 1.5.5) and on two additions: layouts need no parser, and
 syzkaller's description does not help the request grammar.
+
+#### 1.5.9 The earlier measurement of the analyzer
+
+Another worker for Product measured the analyzer on `fs/fuse` of the three
+pinned kernels (6.12.122, 6.18.68, 7.3.9) later on 2026-12-21. Its scripts and
+outputs are in the Product session's scratch, not in the repository. In this
+section **READ** means I checked the claim in those kept outputs (the
+`debug.Stats` lines in the `*.stderr` files and the `rep/*.txt` decodes of
+the exploded-graph dumps); **REPORTED** means I relay the worker's report and
+the kept files do not let me check it.
+
+**Method.** READ: the pinned `clang`, version 22.1.8 (commit ca7933e4 of
+llvm-project, installed in `@dcfs_llvm`), no new library. The kernel is
+configured in a Bazel genrule with that clang as the compiler; the compile
+command of each `fs/fuse/*.c` is taken from the build's own record (the kept
+`cmd-*.txt` files hold it); the same command runs again with `--analyze` and
+one exploded-graph dump per function (`ANALYZE (Path, Inline_Regular)` and
+"writing to the newly created file ... .dot" in the kept stderr), and
+`debug.Stats` prints, per function, the fields `Total CFGBlocks`,
+`Unreachable CFGBlocks`, `Exhausted Block` and `Empty WorkList`. The dump
+labels carry the program state as JSON, including the store: a script decodes
+`opcode`, `in_numargs`, `in_args[k].size` and `.value` from the `fuse_args`
+object at each call of `fuse_simple_request`, `fuse_simple_idmap_request` and
+`fuse_simple_background`. The genrule was not kept (I rebuilt an equivalent
+for section 1.5.10).
+
+**What was bound (READ).** Across the kept decodes of the three kernels, 33
+distinct opcodes are bound at a sink with no model of ours: LOOKUP, FORGET,
+GETATTR, SETATTR, SYMLINK, MKNOD, MKDIR, UNLINK, RMDIR, RENAME, LINK, READ,
+WRITE, STATFS, SETXATTR, GETXATTR, LISTXATTR, REMOVEXATTR, FLUSH, INIT,
+GETLK, SETLK, SETLKW, ACCESS, BMAP, DESTROY, IOCTL, FALLOCATE, RENAME2, LSEEK,
+SYNCFS, TMPFILE and STATX; `in_numargs` takes the values 0 to 4 (STATFS and
+DESTROY 0; LOOKUP 1 and 3; RENAME 3; RENAME2 3; TMPFILE 2 and 3). The 6.18.68
+set is partial in the kept files (36 decodes of the 45 of the other two
+kernels), so the table of section 1.4 is not yet checked per kernel.
+
+**What was not bound in the kept decodes (READ).** READLINK, OPEN, RELEASE,
+FSYNC, OPENDIR, READDIR, RELEASEDIR, FSYNCDIR, CREATE, INTERRUPT,
+BATCH_FORGET, READDIRPLUS and COPY_FILE_RANGE. Of these, REPORTED: READLINK's
+`in_numargs` is a zero default binding that the decoder missed; OPEN and
+OPENDIR (callers of `fuse_send_open`), FSYNC and COPY_FILE_RANGE were not
+measured; RELEASE and RELEASEDIR were not run to completion; BATCH_FORGET's
+loop is covered in part; IOCTL's `in_args[1].size` is an opaque call result
+(the decodes show IOCTL with `in_numargs` 1 and 2, READ).
+
+**The fail-closed signal (READ).** `debug.Stats` prints `Empty WorkList: no`
+for a function that the analyzer did not exhaust. In the kept runs, 44 of the
+60 per-function and whole-file runs of 6.12.122 and of 6.18.68, and 43 of 60
+of 7.3.9, finished (`yes`); 14 did not, in each kernel: `fuse_copy_args`,
+`fuse_dev_do_read`, `fuse_read_batch_forget`, `fuse_read_interrupt`,
+`fuse_read_single_forget`, `fuse_create_open`, `fuse_do_setattr`, `fuse_mkdir`,
+`fuse_mknod`, `fuse_do_ioctl`, `fuse_readdir_uncached` and the whole-file runs
+of `ioctl.c` and `readdir.c`, plus `fuse_send_write_pages` (6.12.122,
+6.18.68) or `fuse_symlink` (7.3.9). So a checker can fail closed on an
+unfinished function from outside, with no change to the analyzer.
+
+**READDIR and READDIRPLUS (REPORTED, then READ in 1.5.10).** The worker's
+report: paths reach the inlined `fuse_read_args_fill(&ia, ..., FUSE_READDIR)`
+but never the later `fuse_simple_request(fm, args)`, at 150,000 and at
+1,200,000 nodes; inlining-depth limits and `ipa` modes other than `none` were
+not tried. Section 1.5.10 finds a different reading of the same dumps.
+
+#### 1.5.10 Why READDIR was not reached, measured
+
+Asked by the maintainer: "Why could it not reach READDIR?" I rebuilt the
+method in a scratch Bazel genrule (not committed; the kernel's `tinyconfig`
+plus `CONFIG_FUSE_FS=y`, with `CONFIG_OBJTOOL=` given empty to `make`, the
+pinned clang as `CC`, its compile line recorded and replayed with `--analyze`,
+`-analyzer-display-progress`, the checker `debug.Stats`,
+`-analyze-function=fuse_readdir_uncached` and `-analyzer-dump-egraph=FILE`,
+each passed through `-Xclang`) and ran one option per run. The options are from
+the pinned clang's own `-cc1 -analyzer-config-help` and `-cc1 -help`
+output (READ): `ipa` (`none`, `basic-inlining`, `inlining`, `dynamic`,
+`dynamic-bifurcate`; default "`inlining` in shallow mode, `dynamic-bifurcate`
+in deep mode"), `mode` (`shallow`, `deep`), `max-nodes` (default 225,000 in
+deep mode), `max-inlinable-size` (default 100 in deep mode),
+`max-times-inline-large`, `unroll-loops`, `widen-loops`, `ctu-dir` and
+`experimental-enable-naive-ctu-analysis`, and the `cc1` flags
+`-analyzer-max-loop` (default 4), `-analyzer-inline-max-stack-depth` and
+`-analyzer-opt-analyze-headers`. "Nodes" are the nodes of the dumped graph;
+"Path ms" is the `ANALYZE (Path ...)` time (the dump's write time is not in
+it); "send" is whether a node at the `fuse_simple_request` call exists;
+"bound" is whether `rep.py`-style decoding finds `opcode`, `in_numargs` and
+the sizes in the `fuse_args` object at that call. All runs: pinned clang
+22.1.8, 6.18.68, `fuse_readdir_uncached`.
+
+**Finding, READ from the dumps.** The send is reached in the default run, and
+nothing is bound at it, because the callee that fills the request is not in
+the translation unit:
+
+1. `fuse_read_args_fill` is declared in `fuse_i.h` and **defined in `file.c`**
+   at v6.12, v6.18 and v7.3 (`git grep` in `~/Sources/linux`; READ). `readdir.c`
+   is analysed as one translation unit, so the call is evaluated as an unknown
+   function: the analyzer invalidates the argument `ia` (a single `Default`
+   binding `conj_$95{int, LC1, S1707296}` where the statement id 1707296 is the
+   `fuse_read_args_fill(&ia, ..., FUSE_READDIR)` call, and 1707233 the
+   READDIRPLUS call). At the send (`fuse_simple_request(fm, &ap->args)`, line
+   412 of 6.18.68; 54 nodes in the default run) the `ia` cluster holds nothing
+   else. No `ipa` mode changes this: `ipa=basic-inlining`, `inlining`,
+   `dynamic`, `dynamic-bifurcate` and `mode=deep` all give the same graph
+   (137,840 nodes); the callee is not there to inline.
+2. In the default run the work list is not empty (`Empty WorkList: no`),
+   at the default 225,000 and at `max-nodes=1000000`. READ from the leaf
+   histogram of the dump: the paths that were still open are after the send,
+   in `parse_dirfile` and `parse_dirplusfile` (lines 134, 136, 313, 316, 369,
+   371 of `readdir.c`: loops over a reply length that is a fresh symbol after
+   the call) and in the folio and page helpers (`page-flags.h`, `pagemap.h`,
+   `dcache.h`). The graph also holds null-dereference sinks (`ff->open_flags`,
+   `ff->fh`: `private_data` is an unconstrained pointer) which cut those
+   branches only. INFERENCE: the budget is spent after the send; I did not
+   count nodes per source line.
+
+**What makes it reach and bind.** Put the definition in the translation unit:
+a unity file that includes `fs/fuse/file.c` and then `fs/fuse/readdir.c`,
+analysed with `-analyzer-opt-analyze-headers` (without it the included
+function gets only `ANALYZE (Syntax)` and no path analysis, READ in a first
+try). Then the send binds `opcode=28` and `opcode=44`, `in_numargs=1`,
+`in_args[0].size=40` (`sizeof(struct fuse_read_in)`, `value=&ia.read.in`),
+`out_numargs=1` and `out_args[0].size` (6.18.68 and 7.3.9: a symbolic value
+of `clamp(ctx->count, PAGE_SIZE, max_pages << PAGE_SHIFT)`, a conjured
+symbol or its expression; 6.12.122: the constant 4096). The smallest option
+set that **also finishes**: the unity TU with `-analyzer-config mode=shallow`
+or `-analyzer-inline-max-stack-depth 1`.
+
+| Run (6.18.68) | Nodes | Path ms | Work list empty | Send | Bound |
+| --- | --- | --- | --- | --- | --- |
+| `readdir.c`, default | 137,840 | 5,387 | no | yes (54) | no: `ia` is one conjured binding |
+| `ipa=none` | 1,552 | n/a | yes | yes | no |
+| `ipa=basic-inlining` / `inlining` / `dynamic` / `dynamic-bifurcate` / `mode=deep` | 137,840 each | 3,536 / 5,421 / 3,531 / 1,949 / 5,428 | no | yes | no (same graph) |
+| `mode=shallow` | 2,577 | 30 | yes | yes | no |
+| `max-nodes=1000000` | not counted | 8,152 | no | not decoded | not decoded |
+| unity, default | 139,720 | 5,966 | no | yes | **yes**, 28 and 44 |
+| unity, `ipa=none` | 1,552 | n/a | yes | not decoded | not decoded |
+| unity, `ipa=basic-inlining` / `inlining` | 139,720 each | 6,081 / 5,600 | no | not decoded | not decoded |
+| unity, `mode=shallow` | 3,846 | 90 | yes | yes | **yes** |
+| unity, `-analyzer-inline-max-stack-depth 1` | 3,846 | 92 | yes | yes | **yes** |
+| unity, `-analyzer-inline-max-stack-depth 2` | 60,832 | 2,980 | yes | yes | **yes** (more states) |
+| unity, `-analyzer-max-loop 1` | 31,097 | 1,135 | yes | yes | **yes** |
+| unity, `max-nodes=1000000` | not counted | 22,219 | no | not decoded | not decoded |
+| unity, `unroll-loops=true` | 140,373 | 5,771 | no | yes | **yes** |
+| unity, `widen-loops=true` | 138,647 | 5,788 | no | not decoded | not decoded |
+
+**The three kernels (unity, same options).** READ: with `mode=shallow` or
+`-analyzer-inline-max-stack-depth 1` the function finishes and READDIR and
+READDIRPLUS are bound on 6.12.122 (862 nodes at depth 1, 25 ms; line 374,
+`out_args[0].size=4096`), on 6.18.68 (3,846 nodes, 92 to 168 ms) and on 7.3.9
+(4,108 nodes at depth 1, 115 ms; line 409). Without `file.c` in the unit,
+`mode=shallow` finishes and binds nothing on all three (0 sinks decoded). The
+`readdir.c`-only default run does not finish on any of the three
+(`Empty WorkList: no`: 6.12.122 2,612 ms, 6.18.68 7,373 ms, 7.3.9 3,552 ms).
+The dump sizes show why a library checker is wanted later: the default run's
+dump is about 270 MB compressed, the depth-1 run's about 2 MB.
+
+**RELEASE and RELEASEDIR (READ, not settled).** `fuse_file_release`,
+`fuse_release_common` and `fuse_file_put` run to completion on all three
+kernels (6.18.68: 25,890 nodes, 1,297 ms; 28,270 nodes, 1,306 ms; 1,158 nodes,
+35 ms; `fuse_prepare_release` 979 nodes, 36 ms). The sends are reached
+(`fuse_simple_request` and `fuse_simple_background`, both called with
+`ff->fm` and `args`, 120 nodes each at 6.18.68), but the object at the send
+holds no opcode: its store is `Default Unknown` plus the `end` callback only,
+and the pointee of `ff` carries a conjured default binding made much earlier
+(`S68466`). That is the same signature as READDIR (an object invalidated
+before the send), but with a different candidate: `fuse_file_put` calls
+`fuse_file_io_release(ff, ra->inode)` (defined in `iomode.c`) when
+`ra->inode` is set, which is every asynchronous release. Adding `iomode.c` to
+the unity unit did not bind it (0 sinks decoded at all three kernels, work
+list empty, 89,192 nodes at 6.18.68). The narrowest hypothesis I could not
+settle: the `memset(ff->args, 0, sizeof(*ff->args))` of
+`fuse_prepare_release` over a heap region of unknown extent leaves
+`Default Unknown`, and the later field stores land where the decoder's offset
+reading does not see them (they print `Direct None`). Which construct it is
+needs a dump of one path with the store after each statement; I did not do it.
+
+**What BATCH_FORGET and IOCTL would need (INFERENCE, not built).**
+BATCH_FORGET is not a `fuse_args`: `fuse_read_batch_forget` copies the header
+and then `fuse_copy_one` once per entry in a loop over `count`; a bounded
+analysis visits the body a few times (`-analyzer-max-loop`), so the extractor
+needs a **loop rule**: a call in the body repeats as many times as the loop's
+bound symbol, which it reads from the header field in the state at the loop
+test (`i < arg.count`). IOCTL's `in_args[1].size` comes from a call result:
+it needs either the callee in the unity unit (if it is in `ioctl.c`) or a
+**summary** of that callee (its result is a function of its argument); the
+decodes show the size as an opaque conjured value when the callee is outside
+the unit (REPORTED by the earlier worker, consistent with the READDIR cause).
+
+**Unverified here.** Per-run node counts of the `max-nodes=1000000` runs
+(dumps of 1.5 GB and 0.4 GB compressed); the decode of the
+rows marked "not decoded"; any run on the pinned tarballs with the kernel's own
+`defconfig` (I used `tinyconfig` and removed `objtool` from the build, because
+the executor's tools lack `install`; the `fs/fuse` compile lines may differ
+from the earlier worker's, which carried `-pg -mfentry` and a `defconfig`-like
+set); `experimental-enable-naive-ctu-analysis`, which would replace the unity
+unit if `clang-extdef-mapping` is in the pinned distribution (UNCONFIRMED);
+and the earlier worker's statement that `fuse_read_args_fill` is "inlined":
+at 6.18.68 it is not in the `readdir.c` unit, so either its build differed or
+its dumps showed the call, not an inlined body (its `readdir` dumps are not
+kept).
+
+#### 1.5.11 The revised first slice
+
+1. **A locator and extractor on `-analyze` dumps, first.** For each of the
+   three pinned kernels, in a build action: the configured tree and the
+   compile commands of the kernel's own build; a unity unit built from the
+   files that define the callees which write `fuse_args` (the closure of the
+   callee graph, so `file.c` for `readdir.c`); `clang --analyze` of the pinned
+   binary with `mode=shallow` (or stack depth 1), the exploded-graph dump and
+   `debug.Stats`; an extractor in C++ (`docs/style.md`: no new Python) that
+   reads the dump's JSON and prints, for each send call, the opcode,
+   `in_numargs` and each size and value as the table of section 1.6.1. It
+   fails the build when a function's work list is not empty, when a send
+   exists whose opcode is unbound, and when a builder of the closure is
+   missing from the unit. The loop and summary rules of 1.5.10 come after.
+2. **READDIR and READDIRPLUS first**, on the three kernels: the cause is
+   found and the option set is measured (section 1.5.10), so the first
+   generated rows are the pair that the earlier run could not produce.
+3. **The Clang analyzer libraries replace the dump parsing later**: a checker
+   called at the send reads the state directly, writes no gigabyte dumps and
+   needs no JSON reading. They are built by row 25.160c, which the tools
+   session is measuring; the slice does not wait for it.
+4. The classes of section 1.4 follow, in the order of the opcodes the earlier
+   run already bound (33 of 41), then RELEASE and RELEASEDIR (open, section
+   1.5.10), then the loops (BATCH_FORGET) and summaries (IOCTL).
 
 ### 1.6 The generated table
 
@@ -1029,7 +1276,8 @@ For a new pinned kernel (a new tarball and sha256 in `MODULE.bazel`, a row in
 4. **Class D** (33), **class E** (38), **class F** (41), with the exception
    list shrinking at each. Each stage is a build check; the enumeration and the
    deletions of section 2.5 follow the opcodes covered.
-5. Before all: the measuring locator of section 1.5.6.
+5. Before all: the locator and extractor on `-analyze` dumps of section
+   1.5.11, with READDIR as its first target.
 
 The decoder runs on the generated table for the opcodes covered and on a
 hand-written row for the rest, until stage F removes the last hand row; every
@@ -1037,10 +1285,14 @@ hand row is on the exception list.
 
 ## 5. Risks and unknowns
 
-- **The engine is the costly, unmeasured part.** The Clang libraries are built
-  nowhere in the repo (row 25.160c, unbuilt); the framework lacks arrays and
-  integers; its callee behaviour is unconfirmed; it crashed once on C++. The
-  triggers X1 to X5 and the build trigger of section 1.5.5 are the exits.
+- **The engine is measured only in part.** The analyzer binds the opcode, the
+  argument count and the sizes for most opcodes with no model of ours, and
+  reports an unfinished function (sections 1.5.9 and 1.5.10); it needs a
+  translation unit that holds the callees that fill the request, loops after
+  the send, and READ's, IOCTL's and BATCH_FORGET's shapes are open. The Clang
+  libraries are built nowhere in the repo (row 25.160c, being measured). The
+  triggers X1 to X5 and the build trigger of section 1.5.5 belong to the
+  superseded framework; the fallbacks of section 1.5.5 stay.
 - **The pinned releases are not the tags I read** (section "Which kernel"):
   the real check is the first slice.
 - **Parsing needs a configured kernel tree**; the flags come from the build's
