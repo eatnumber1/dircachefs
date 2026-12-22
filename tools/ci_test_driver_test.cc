@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -162,6 +163,159 @@ TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
     dealt += std::ranges::count(out, '\n');
   }
   EXPECT_EQ(dealt, kTargets) << "every target is dealt to exactly one shard";
+}
+
+// The nightly kernels-nightly job's deal (//test/qemu:kernel_variants.bzl): the
+// 352 (6.12) and 362 (7.3) kernel variants over two shards each. Only the
+// variants that take 20 s or more on CI, and the long manual ones whose time
+// is assumed, have a row of tools/ci_test_weights.h; the rest are fillers of
+// the default weight. The lists are what the deal gives each shard by those
+// weights (the serial seconds of the shards, by the rows: 9608 s and 9605 s
+// for 6.12, 9647 s and 9644 s for 7.3); dealt by position, 13 of the heavy
+// ones would be shard 0's and the stress_random tests all on one.
+// 6-12 shard 0: 13 heavy, 169 tests in all, 9608 s
+constexpr std::string_view kKernel612Shard0[] = {
+    "//dcfs:dir_cache_fs_test_6_12",
+    "//test/qemu:cost_collection_test_6_12",
+    "//test/qemu:fault_ace_mixed_long_test_btrfs_6_12",
+    "//test/qemu:fault_ace_mixed_long_test_xfs_6_12",
+    "//test/qemu:fault_ace_mixed_test_ext4_6_12",
+    "//test/qemu:fault_ace_mixed_test_xfs_6_12",
+    "//test/qemu:fault_power_kill_test_ext4_6_12",
+    "//test/qemu:pjdfstest_rename2_test_ext4_6_12",
+    "//test/qemu:pjdfstest_rename_test_btrfs_6_12",
+    "//test/qemu:sqlite_durability_test_ext4_6_12",
+    "//test/qemu:sqlite_durability_test_xfs_6_12",
+    "//test/qemu:stress_random_test_btrfs_6_12",
+    "//test/qemu:stress_random_test_xfs_6_12",
+};
+// 6-12 shard 1: 28 heavy, 183 tests in all, 9605 s
+constexpr std::string_view kKernel612Shard1[] = {
+    "//test/qemu:cthon04_tlock1_ext4_nfs3_6_12",
+    "//test/qemu:cthon04_tlock1_ext4_nfs4_6_12",
+    "//test/qemu:deployment_systemd_test_6_12",
+    "//test/qemu:fault_ace_a_test_6_12",
+    "//test/qemu:fault_ace_b_test_6_12",
+    "//test/qemu:fault_ace_mixed_long_test_ext4_6_12",
+    "//test/qemu:fault_ace_mixed_test_btrfs_6_12",
+    "//test/qemu:fault_power_kill_test_btrfs_6_12",
+    "//test/qemu:fault_power_kill_test_xfs_6_12",
+    "//test/qemu:idle_short_test_ext4_6_12",
+    "//test/qemu:idle_short_test_xfs_6_12",
+    "//test/qemu:pjdfstest_rename2_test_btrfs_6_12",
+    "//test/qemu:pjdfstest_rename2_test_xfs_6_12",
+    "//test/qemu:pjdfstest_rename_test_ext4_6_12",
+    "//test/qemu:pjdfstest_rename_test_xfs_6_12",
+    "//test/qemu:pjdfstest_rest_test_btrfs_6_12",
+    "//test/qemu:pjdfstest_rest_test_ext4_6_12",
+    "//test/qemu:pjdfstest_rest_test_xfs_6_12",
+    "//test/qemu:pressure_probe_test_6_12",
+    "//test/qemu:run_qemu_verdict_cc_test_6_12",
+    "//test/qemu:sqlite_durability_test_btrfs_6_12",
+    "//test/qemu:stress_long_test_btrfs_6_12",
+    "//test/qemu:stress_long_test_ext4_6_12",
+    "//test/qemu:stress_long_test_xfs_6_12",
+    "//test/qemu:stress_random_test_ext4_6_12",
+    "//test/qemu:sync_point_cost_test_6_12",
+    "//test/qemu:sysrq_hang_test_6_12",
+    "//test/qemu:sysrq_spin_test_6_12",
+};
+constexpr int kKernel612Fillers = 311;
+constexpr size_t kKernel612Shard0Size = 169;
+constexpr size_t kKernel612Shard1Size = 183;
+// 7-3 shard 0: 13 heavy, 177 tests in all, 9647 s
+constexpr std::string_view kKernel73Shard0[] = {
+    "//dcfs:dir_cache_fs_test_latest",
+    "//test/qemu:fault_ace_mixed_long_test_btrfs_latest",
+    "//test/qemu:fault_ace_mixed_long_test_xfs_latest",
+    "//test/qemu:fault_ace_mixed_test_btrfs_latest",
+    "//test/qemu:fault_power_kill_test_btrfs_latest",
+    "//test/qemu:nfs_backing_test_latest",
+    "//test/qemu:pjdfstest_rename2_test_btrfs_latest",
+    "//test/qemu:pjdfstest_rename2_test_xfs_latest",
+    "//test/qemu:pjdfstest_rename_test_ext4_latest",
+    "//test/qemu:pjdfstest_rename_test_xfs_latest",
+    "//test/qemu:sqlite_durability_test_btrfs_latest",
+    "//test/qemu:stress_random_test_btrfs_latest",
+    "//test/qemu:stress_random_test_xfs_latest",
+};
+// 7-3 shard 1: 28 heavy, 185 tests in all, 9644 s
+constexpr std::string_view kKernel73Shard1[] = {
+    "//test/qemu:cthon04_tlock1_ext4_nfs3_latest",
+    "//test/qemu:cthon04_tlock1_ext4_nfs4_latest",
+    "//test/qemu:deployment_systemd_test_latest",
+    "//test/qemu:fault_ace_a_test_latest",
+    "//test/qemu:fault_ace_b_test_latest",
+    "//test/qemu:fault_ace_mixed_long_test_ext4_latest",
+    "//test/qemu:fault_ace_mixed_test_xfs_latest",
+    "//test/qemu:fault_power_kill_test_ext4_latest",
+    "//test/qemu:fault_power_kill_test_xfs_latest",
+    "//test/qemu:idle_short_test_btrfs_latest",
+    "//test/qemu:idle_short_test_ext4_latest",
+    "//test/qemu:idle_short_test_xfs_latest",
+    "//test/qemu:pjdfstest_rename2_test_ext4_latest",
+    "//test/qemu:pjdfstest_rename_test_btrfs_latest",
+    "//test/qemu:pjdfstest_rest_test_btrfs_latest",
+    "//test/qemu:pjdfstest_rest_test_ext4_latest",
+    "//test/qemu:pjdfstest_rest_test_xfs_latest",
+    "//test/qemu:pressure_probe_test_latest",
+    "//test/qemu:run_qemu_verdict_cc_test_latest",
+    "//test/qemu:sqlite_durability_test_ext4_latest",
+    "//test/qemu:sqlite_durability_test_xfs_latest",
+    "//test/qemu:stress_long_test_btrfs_latest",
+    "//test/qemu:stress_long_test_ext4_latest",
+    "//test/qemu:stress_long_test_xfs_latest",
+    "//test/qemu:stress_random_test_ext4_latest",
+    "//test/qemu:sync_point_cost_test_latest",
+    "//test/qemu:sysrq_hang_test_latest",
+    "//test/qemu:sysrq_spin_test_latest",
+};
+constexpr int kKernel73Fillers = 321;
+constexpr size_t kKernel73Shard0Size = 177;
+constexpr size_t kKernel73Shard1Size = 185;
+
+std::vector<std::string> ListedShard(std::string_view tag, int index,
+                                     std::vector<std::string> labels) {
+  CiCanned canned;
+  canned.labels_of_size = {{"large", std::move(labels)}};
+  ScriptedHost host(canned);
+  std::vector<std::string> args = {
+      absl::StrCat("--tag=", tag), "--include-manual", "--sizes=large",
+      absl::StrCat("--shard=", index, "/2"), "--list"};
+  int exit_code = DriveCiTest(args, {.kvm = true, .profile = ""}, host);
+  EXPECT_EQ(exit_code, 0);
+  return absl::StrSplit(host.Finish(exit_code).out, '\n', absl::SkipEmpty());
+}
+
+void ExpectKernelDeal(std::string_view tag,
+                      std::span<const std::string_view> shard0,
+                      std::span<const std::string_view> shard1, int fillers,
+                      size_t size0, size_t size1) {
+  std::vector<std::string> all(shard0.begin(), shard0.end());
+  all.insert(all.end(), shard1.begin(), shard1.end());
+  for (int i = 0; i < fillers; ++i) {
+    all.push_back(absl::StrCat("//t:filler_", absl::Dec(i, absl::kZeroPad3)));
+  }
+  std::vector<std::string> listed0 = ListedShard(tag, 0, all);
+  std::vector<std::string> listed1 = ListedShard(tag, 1, all);
+  EXPECT_EQ(listed0.size(), size0) << tag;
+  EXPECT_EQ(listed1.size(), size1) << tag;
+  for (std::string_view label : shard0) {
+    EXPECT_TRUE(std::ranges::find(listed0, label) != listed0.end())
+        << tag << " shard 0 lacks " << label;
+  }
+  for (std::string_view label : shard1) {
+    EXPECT_TRUE(std::ranges::find(listed1, label) != listed1.end())
+        << tag << " shard 1 lacks " << label;
+  }
+}
+
+TEST(CiTestDriverShardTest, KernelVariantsAreDealtBySecondsOverTwoShards) {
+  ExpectKernelDeal("dcfs-kernel-6-12", kKernel612Shard0, kKernel612Shard1,
+                   kKernel612Fillers, kKernel612Shard0Size,
+                   kKernel612Shard1Size);
+  ExpectKernelDeal("dcfs-kernel-7-3", kKernel73Shard0, kKernel73Shard1,
+                   kKernel73Fillers, kKernel73Shard0Size, kKernel73Shard1Size);
 }
 
 // The outcome of the driver on `args` over a host with `faults`.

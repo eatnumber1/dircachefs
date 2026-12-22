@@ -1038,7 +1038,8 @@ class KernelCacheTest(unittest.TestCase):
         self.assertEqual(jobs, {
             "fast", "presubmit", "coverage", "full", "xfstests", "asan",
             "ubsan", "msan", "noisy", "sanitizers-weekly",
-            "xfstests-sanitizers-weekly", "sibylfs-weekly"})
+            "xfstests-sanitizers-weekly", "sibylfs-weekly",
+            "kernels-push", "kernels-nightly"})
 
     def test_the_kernel_targets_are_listed(self):
         self.assertTrue(KERNEL_TARGETS)
@@ -1097,8 +1098,8 @@ def after_kernels():
 # kernel build; the `kernels` job builds only that, and ends in about ten
 # minutes when the cache hits. They run when it fails, too (they build the
 # kernels they need themselves).
-AFTER_KERNELS_JOBS = ("fast", "presubmit", "full", "xfstests", "asan", "ubsan",
-                      "msan")
+AFTER_KERNELS_JOBS = ("fast", "presubmit", "kernels-push", "full", "xfstests",
+                      "asan", "ubsan", "msan")
 # Jobs that need no kernel cache and wait for nothing, with their conditions
 # (the weekly schedule runs none of them).
 INDEPENDENT_JOBS = {
@@ -1217,7 +1218,9 @@ class AfterKernelsTest(unittest.TestCase):
 NIGHTLY_CRON = "11 8 * * *"
 WEEKLY_CRON = "17 5 * * 1"
 NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
-                "mutation-nightly-report")
+                "mutation-nightly-report", "kernels-nightly")
+# Those whose own condition names the cron; the other two follow the range job.
+NIGHTLY_CRON_JOBS = ("mutation-nightly-range", "kernels-nightly")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
                "xfstests-sanitizers-weekly", "sibylfs-weekly")
@@ -1243,7 +1246,7 @@ def nightly_problems(text):
             out.append(f"no job {job}")
         elif job != "mutation-nightly" and "    if: " not in block:
             out.append(f"job {job} has no if:")
-    for job in NIGHTLY_JOBS[:1]:
+    for job in NIGHTLY_CRON_JOBS:
         block = job_block(text, job) or ""
         if not re.search(r"^    if: .*github\.event\.schedule == '%s'"
                          % re.escape(NIGHTLY_CRON), block, re.M):
@@ -2127,6 +2130,169 @@ class RepoCacheTest(unittest.TestCase):
                          "            bazel-repo-\n", 1)))
         self.assertTrue(repo_cache_problems(
             text.replace("key: bazel-llvm-", "key: bazel-llvmx-")))
+
+
+# The kernel variants of the guest tests (test/qemu/kernel_variants.bzl): every
+# one is manual and tagged with its kernel, since development runs on 6.18 alone
+# and CI finds what another kernel breaks (russ, 2026-12-22). A nightly job
+# names each kernel's tag, and a job of every push the tag of the small set
+# chosen for it (//tools:manual_tests_accounted_test and
+# //tools:unrun_exact_pins_test read a literal `--tag=` of a step's `run:`; a
+# matrix expression in the tag would not count), restoring caches and saving
+# none. At most two of the nightly jobs at once: the mutation shards take up to
+# 12 of the account's 20.
+KERNEL_TAGS = ("dcfs-kernel-6-12", "dcfs-kernel-7-3")
+KERNELS_MAX_PARALLEL = 2
+
+
+def kernels_problems(text):
+    block = job_block(text, "kernels-nightly")
+    if block is None:
+        return ["no job kernels-nightly"]
+    out = []
+    cond = re.search(r"^    if: (.*)$", block, re.M)
+    cond = cond.group(1) if cond else ""
+    if f"github.event.schedule == '{NIGHTLY_CRON}'" not in cond:
+        out.append("the job does not test for the nightly cron")
+    if "github.event_name == 'schedule'" in cond or "!=" in cond \
+            or "push" in cond or "pull_request" in cond:
+        out.append("the job's condition admits a run other than the nightly "
+                   "cron and a dispatch")
+    if not re.search(r"^      kernels:$", text, re.M):
+        out.append("workflow_dispatch has no kernels input")
+    elif "inputs.kernels" not in cond:
+        out.append("the job ignores the kernels input")
+    job_steps = [s for s in steps(text) if s["job"] == "kernels-nightly"]
+    drivers = [s for s in job_steps if "ci_test_driver" in run_text(s)]
+    for tag in KERNEL_TAGS:
+        mine = [s for s in drivers if f"--tag={tag} " in run_text(s) + " "]
+        if len(mine) != 1:
+            out.append(f"the job has not one driver step on --tag={tag}")
+            continue
+        run = run_text(mine[0])
+        if "--include-manual" not in run:
+            out.append(f"the step of {tag} leaves out --include-manual")
+        if not re.search(r"--shard=\$\{\{ matrix\.shard \}\}/\d+", run):
+            out.append(f"the step of {tag} takes no matrix shard")
+        if "--local_test_jobs=4" not in run:
+            out.append(f"the step of {tag} does not run 4 guests at a time")
+        want = tag.replace("dcfs-kernel-", "")
+        if f"matrix.kernel == '{want}'" not in (mine[0]["if"] or ""):
+            out.append(f"the step of {tag} does not run on its kernel's legs")
+    if len(drivers) != len(KERNEL_TAGS):
+        out.append("the job has a driver step that is not a kernel's")
+    if not re.search(r"^        shard: \[[\d, ]+\]\s*$", block, re.M) \
+            or not re.search(r"^        kernel: \[.*\]\s*$", block, re.M):
+        out.append("the job has no kernel x shard matrix")
+    par = re.search(r"^      max-parallel: (\d+)$", block, re.M)
+    if not par or int(par.group(1)) > KERNELS_MAX_PARALLEL:
+        out.append(f"the job has no max-parallel of {KERNELS_MAX_PARALLEL} "
+                   "or fewer")
+    limit = re.search(r"^    timeout-minutes: (\d+)$", block, re.M)
+    if not limit or int(limit.group(1)) >= 360:
+        out.append("the timeout is missing or not under GitHub's 360 minutes")
+    for s in job_steps:
+        if (s["uses"] or "").startswith(("actions/cache/save@",
+                                         "actions/cache@")):
+            out.append(f"step {s['name']} saves a cache")
+        if "trim_disk_cache" in run_text(s):
+            out.append(f"step {s['name']} trims a cache it never saves")
+    for job, body in job_texts(text).items():
+        if job != "kernels-nightly" and any(t in body for t in KERNEL_TAGS):
+            out.append(f"job {job} names a kernel tag")
+    return out
+
+
+class KernelsNightlyTest(unittest.TestCase):
+    def test_the_job_is_nightly_literal_in_its_tags_and_saves_nothing(self):
+        self.assertEqual(kernels_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_missing_job_is_rejected(self):
+        self.assertTrue(kernels_problems("jobs:\n  fast:\n    steps:\n"))
+
+    def mutated(self, old, new):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  kernels-nightly:\n")
+        self.assertIn(old, text[at:])
+        return text[:at] + text[at:].replace(old, new, 1)
+
+    def test_bad_jobs_are_rejected(self):
+        for old, new in (
+            (f"github.event.schedule == '{NIGHTLY_CRON}'",
+             "github.event_name == 'schedule'"),
+            ("--tag=dcfs-kernel-6-12 ", "--tag=dcfs-kernel-${{ matrix.kernel }} "),
+            ("--tag=dcfs-kernel-7-3 ", "--tag=dcfs-kernel-6-12 "),
+            ("--include-manual", "--sizes=small"),
+            ("--local_test_jobs=4", "--local_test_jobs=1"),
+            ("--shard=${{ matrix.shard }}/", "--shard=0/"),
+            ("max-parallel: 2", "max-parallel: 4"),
+            ("timeout-minutes: ", "timeout-minutes: 3"),
+            ("matrix.kernel == '7-3'", "matrix.kernel == '6-12'"),
+            ("      - name: Upload the Bazel profile\n",
+             "      - name: Save\n"
+             "        uses: actions/cache/save@x\n"
+             "      - name: Upload the Bazel profile\n"),
+        ):
+            self.assertTrue(kernels_problems(self.mutated(old, new)), old)
+
+    def test_no_other_job_names_a_kernel_tag(self):
+        # A per-push job that named one would run 350 guests a push.
+        named = [j for j, b in job_texts(read(WORKFLOWS[0])).items()
+                 if any(t in b for t in KERNEL_TAGS)]
+        self.assertEqual(named, ["kernels-nightly"])
+
+
+PUSH_KERNEL_TAG = "dcfs-kernel-push"
+
+
+def kernels_push_problems(text):
+    job_steps = [s for s in steps(text) if s["job"] == "kernels-push"]
+    if not job_steps:
+        return ["no job kernels-push"]
+    out = []
+    # job_conditions holds the condition of every job that waits for the
+    # kernels to the one that runs it on each push (AfterKernelsTest).
+    if "kernels-push" not in job_conditions(text):
+        out.append("the job does not wait for the kernels job")
+    drivers = [run_text(s) for s in job_steps if "ci_test_driver" in
+               run_text(s)]
+    if len(drivers) != 1:
+        out.append("the job has not one driver step")
+    for run in drivers:
+        for word in (f"--tag={PUSH_KERNEL_TAG}", "--include-manual",
+                     "--local_test_jobs=4"):
+            if word not in run.split():
+                out.append(f"the driver step lacks {word}")
+        if "--shard" in run:
+            out.append("the driver step runs a part of the set")
+    if "continue-on-error" in (job_block(text, "kernels-push") or ""):
+        out.append("a red kernel would not fail the push")
+    for s in job_steps:
+        if (s["uses"] or "").startswith(("actions/cache/save@",
+                                         "actions/cache@")):
+            out.append(f"step {s['name']} saves a cache")
+    return out
+
+
+class KernelsPushTest(unittest.TestCase):
+    def test_every_push_runs_the_whole_push_set(self):
+        self.assertEqual(kernels_push_problems(read(WORKFLOWS[0])), [])
+
+    def test_bad_jobs_are_rejected(self):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  kernels-push:\n")
+        for old, new in (
+            ("\n  kernels-push:\n", "\n  kernels-other:\n"),
+            ("    needs: kernels\n", ""),
+            ("--tag=dcfs-kernel-push ", "--tag=dcfs-kernel-6-12 "),
+            (" --include-manual", ""),
+            ("--local_test_jobs=4", "--local_test_jobs=4 --shard=0/2"),
+            ("    timeout-minutes:",
+             "    continue-on-error: true\n    timeout-minutes:"),
+        ):
+            self.assertIn(old, text[at:])
+            bad = text[:at] + text[at:].replace(old, new, 1)
+            self.assertTrue(kernels_push_problems(bad), old)
 
 
 if __name__ == "__main__":

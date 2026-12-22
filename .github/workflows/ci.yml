@@ -230,6 +230,12 @@ on:
           dcfs and on the bare backing) and their exact divergence pins.
         type: boolean
         default: false
+      kernels:
+        description: >-
+          Also run the `kernels-nightly` job, which the nightly schedule always
+          runs: every 6.12 and 7.3 kernel variant of the guest tests.
+        type: boolean
+        default: false
       cold:
         description: >-
           Run every job with no cache restored and none saved: the cold path
@@ -261,8 +267,9 @@ on:
   # skipped on it.
   # Two crons, told apart by `github.event.schedule`: the weekly one above
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
-  # nightly one runs only the mutation sweep (`mutation-nightly*`), and every
-  # job that runs on the weekly one tests for it by its cron string.
+  # nightly one runs only the mutation sweep (`mutation-nightly*`) and the
+  # kernel variants (`kernels-nightly`), and every job that runs on the weekly
+  # one tests for it by its cron string.
   schedule:
     - cron: "17 5 * * 1"
     - cron: "11 8 * * *"
@@ -2468,6 +2475,205 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-logs-sibylfs-weekly-${{ matrix.shard }}
+          path: ci-test-logs
+          if-no-files-found: ignore
+
+  kernels-push:
+    # The guest tests chosen to run on 6.12 and 7.3 at every push
+    # (test/qemu/kernel_variants.bzl, PUSH, with a reason each, and the kernel
+    # facts variants): the first notice that a change breaks a kernel that
+    # development does not run (russ, 2026-12-22); `kernels-nightly` runs the
+    # rest. About 565 s of guest time on the executors for both kernels, four
+    # guests at a time; most of the job is its set-up and the guest images.
+    # The limit only ends a hung job.
+    if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
+    needs: kernels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-push.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (fast's, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-kernels-push-restore-only-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-fast-
+            bazel-disk-v2-
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+      - name: Test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-kernels-push
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-kernels-push
+          path: ci-test-logs
+          if-no-files-found: ignore
+
+  kernels-nightly:
+    # Every kernel variant of the guest tests (test/qemu/kernel_variants.bzl:
+    # a 6.12 and a 7.3 variant of each): development runs on 6.18 alone, and
+    # CI finds what another kernel breaks (russ, 2026-12-22). All are manual
+    # and tagged with their kernel; `kernels-push` runs a small set of them on
+    # each push, and this job all of them every night, and on demand
+    # (workflow_dispatch with `kernels`). A literal --tag per kernel, one step
+    # each: //tools:manual_tests_accounted_test and //tools:unrun_exact_pins_
+    # test read the `run:` text, so a matrix expression would not count.
+    #
+    # Time (2026-12-22): per test on the executors against CI's "PASSED in"
+    # seconds of run 51099173520, 320 variants of each kernel joined to their
+    # base test: CI took 0.29 (6.12) and 0.26 (7.3) of the executors' time in
+    # all, median 0.31 and 0.27, 90th percentile 0.47, worst 1.24. So a kernel
+    # is about 2,400 s of tests that have a CI time (and 360 s of five small
+    # ones with none, assumed 60 s each), plus 16,900 s of seven long manual
+    # tests with no time at all (stress_random 3 x 3,600 s, mixed-long 3 x 840,
+    # stress_long 3 x 900, sync_point_cost 900: the size timeouts, an upper
+    # bound; ci_test_weights.h): about 19,700 s, 5.5 hours, dealt over two
+    # shards by those weights (9,600 s each) and run four at a time
+    # (local_test_jobs 4 on the runner's four vCPUs): about 40 minutes of
+    # tests per leg if the long ones take their bounds, plus a cold start of
+    # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
+    # (about 2x), under the 360-minute job limit. Four legs, two at a time
+    # (max-parallel): the night's mutation shards take up to 12 of the
+    # account's 20 jobs.
+    if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        kernel: ['6-12', '7-3']
+        shard: [0, 1]
+    env:
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/kernels-nightly-${{ matrix.kernel }}-${{ matrix.shard }}.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (fast's, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-kernels-nightly-restore-only-${{ matrix.kernel }}-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-fast-
+            bazel-disk-v2-
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+      - name: Test (6.12, shard ${{ matrix.shard }} of 2)
+        if: ${{ matrix.kernel == '6-12' }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-6-12 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+      - name: Test (7.3, shard ${{ matrix.shard }} of 2)
+        if: ${{ matrix.kernel == '7-3' }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-7-3 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-kernels-nightly-${{ matrix.kernel }}-${{ matrix.shard }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-kernels-nightly-${{ matrix.kernel }}-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
 
