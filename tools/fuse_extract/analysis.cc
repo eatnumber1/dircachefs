@@ -43,6 +43,7 @@
 #include "clang/AST/TypeLoc.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/Builtins.h"
+#include "clang/Basic/LangOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
@@ -285,9 +286,9 @@ bool IsLoad(const Stmt *s) {
 // `parent`, the parent of an lvalue, when it is a binary operator: then an
 // assignment (plain or compound) to that lvalue. C converts every operand
 // of a binary operator to its value except an assignment's left (C11
-// 6.3.2.1p2; a comma's left too, which AnalysisTest's `comma` shows is a
-// read), so an lvalue whose parent is a binary operator is the left
-// operand of an assignment.
+// 6.3.2.1p2; a comma's left too: SemaExprCXX.cpp, IgnoredValueConversions,
+// and AnalysisTest's `comma`), so an lvalue whose parent is a binary
+// operator is the left operand of an assignment. C++ does not (KernelRows).
 const clang::BinaryOperator *Assignment(const Stmt *parent) {
   return llvm::dyn_cast_or_null<clang::BinaryOperator>(parent);
 }
@@ -402,13 +403,14 @@ Nodes NodesOf(const clang::Decl *decl) {
 }
 
 // What the analysis of one function rests on, computed once: its nodes, its
-// CFG, the statements the CFG holds, and those of a block on a cycle of it.
-// `refused` says why the function is not analysed, or is empty.
+// CFG, the statements the CFG holds, and those it runs at most once: held,
+// and in a block on no cycle of it. `refused` says why the function is not
+// analysed, or is empty.
 struct Facts {
   Nodes nodes;
   std::unique_ptr<clang::CFG> cfg;
   absl::flat_hash_set<const Stmt *> elements;
-  absl::flat_hash_set<const Stmt *> cyclic;
+  absl::flat_hash_set<const Stmt *> once;
   std::string refused;
 };
 
@@ -472,8 +474,8 @@ void AddElement(const clang::CFGElement &element, bool cycle,
   if (facts.refused.empty()) {
     facts.refused = std::move(why);
   }
-  if (s && cycle) {
-    facts.cyclic.insert(s->getStmt());
+  if (s && !cycle) {
+    facts.once.insert(s->getStmt());
   }
 }
 
@@ -508,12 +510,12 @@ bool IsRoot(const VarDecl *var) {
   return var->hasLocalStorage() && IsRecord(var->getType(), "fuse_args");
 }
 
-// Whether `arg`, in a function's body, names a subject of the function: a
-// root's address, or a parameter that points to a struct fuse_args (C has
-// no nested functions, so a parameter named in a body is that function's
-// own). The funnel closure (O3) and the roots (Engine::Roots) are this one
+// Whether `arg` names a subject of `f`: a root's address, or a parameter of
+// `f` that points to a struct fuse_args (a body may name another function's:
+// a prototype's declared in it). `f` is null for a file-scope initialiser.
+// The funnel closure (O3) and the roots (Engine::Roots) are this one
 // predicate.
-bool IsSubject(const Expr *arg) {
+bool IsSubject(const Expr *arg, const FunctionDecl *f) {
   const Expr *e = arg->IgnoreParenImpCasts();
   const auto *address = llvm::dyn_cast<clang::UnaryOperator>(e);
   if (address != nullptr && address->getOpcode() == clang::UO_AddrOf) {
@@ -525,9 +527,10 @@ bool IsSubject(const Expr *arg) {
   if (var == nullptr) {
     return false;
   }
-  return address != nullptr ? IsRoot(var)
-                            : llvm::isa<clang::ParmVarDecl>(var) &&
-                                  IsArgsPointer(var->getType());
+  return address != nullptr
+             ? IsRoot(var)
+             : llvm::isa<clang::ParmVarDecl>(var) &&
+                   var->getDeclContext() == f && IsArgsPointer(var->getType());
 }
 
 // Whether `lhs` is a request's `args` member: the funnel's store (O3).
@@ -815,17 +818,16 @@ std::vector<const VarDecl *> Engine::Roots(const FunctionDecl *f) {
 }
 
 // Whether `var`, an integer or a pointer, holds one value in all of `f`: a
-// parameter, or a local whose initialiser is in no cycle of the CFG, that
-// is only ever read, never written or address-taken. Its references are
-// the census's, so one in a type counts (step 4). A local named by code the
-// CFG holds is declared in code the CFG holds (C's scopes), and the CFG
-// holds a declaration's initialiser (CFGBuilder::VisitDeclSubExpr), so the
-// initialiser is an element.
+// parameter, or a local whose initialiser the CFG runs at most once, that is
+// only ever read, never written or address-taken. Its references are the
+// census's, so one in a type counts (step 4). An initialiser the CFG does
+// not hold (an ExprWithCleanups, which CFGBuilder::VisitDeclSubExpr steps
+// over) is not known to run once.
 bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   const Facts &facts = FactsOf(f);
   const Expr *init = var->hasInit() ? var->getInit()->IgnoreParens() : nullptr;
   bool once = llvm::isa<clang::ParmVarDecl>(var) ||
-              (init != nullptr && !facts.cyclic.contains(init));
+              (init != nullptr && facts.once.contains(init));
   bool scalar =
       var->getType()->isIntegerType() || var->getType()->isPointerType();
   if (!scalar || !var->hasLocalStorage() || !once) {
@@ -915,23 +917,22 @@ bool CarriesValue(const Stmt *parent) {
 }
 
 // Whether `parent` reaches the bytes the value `at` points to: `*at`,
-// `at[i]` or `i[at]`, or a member of `at` when a cast or arithmetic made
-// `at` (`->` on the value as loaded names a field, which FieldUnchanged
-// checks by name, from any object). A member of a carried value is `->`:
-// what C carries a value through yields a scalar, or a struct that is no
-// lvalue, whose `.` member is no lvalue either, so never loaded and not a
-// read here, as Ends's `.` is not.
+// `at[i]` or `i[at]`, or `at->f` when a cast or arithmetic made `at`
+// (`->` on the value as loaded names a field, which FieldUnchanged checks
+// by name, from any object).
 bool Dereferences(const Stmt *parent, bool carried) {
   const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(parent);
   return (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
          llvm::isa<clang::ArraySubscriptExpr>(parent) ||
-         (carried && llvm::isa<clang::MemberExpr>(parent));
+         (carried && member != nullptr && member->isArrow());
 }
 
 // Whether the walk of ValueOnlyRead ends at `parent`, the parent of the
 // value `at`, and its verdict there: a dereference (read when loaded), a
-// member (read when by `->`, which a carried value Dereferences instead),
-// or a harmless consumer; nothing when the walk goes on.
+// member (read when by `->`, which a carried value Dereferences instead; not
+// by `.`, of a struct value), or a harmless consumer; nothing when the walk
+// goes on.
 std::optional<bool> Ends(const Stmt *parent, const Stmt *at, bool carried,
                          ASTContext &context) {
   if (Dereferences(parent, carried)) {
@@ -952,12 +953,13 @@ std::optional<bool> Ends(const Stmt *parent, const Stmt *at, bool carried,
 
 // The node the value is carried on to by `parent` (CarriesValue), or the
 // statement expression whose value it is as its last statement; null when
-// it is carried nowhere the walk knows. A compound statement reaches here
-// only when Ends found the value not discarded (ValueUnused): the block is
-// a statement expression's, with the value its last statement.
+// it is carried nowhere the walk knows. Ends takes a value its block
+// discards, but not one in parentheses (ValueUnused looks at the parent, the
+// walk past parentheses), so any block may reach here: `if (c) { (p + 1); }`.
 const Stmt *Carried(const Stmt *parent, ASTContext &context) {
   if (llvm::isa<clang::CompoundStmt>(parent)) {
-    return ParentStmt(parent, context);
+    const Stmt *above = ParentStmt(parent, context);
+    return llvm::isa_and_nonnull<clang::StmtExpr>(above) ? above : nullptr;
   }
   return CarriesValue(parent) ? parent : nullptr;
 }
@@ -1156,8 +1158,10 @@ std::string Engine::Literal(const Expr *cond, const FunctionDecl *f) {
   return negated ? Negated(atom) : atom;
 }
 
-// The index of the parameter `e`, in a function's body, names (C has no
-// nested functions, so it is that function's own); -1 for anything else.
+// The index of the parameter `e` names; -1 for anything else. `e` is stored
+// by an element of the function's CFG, so the parameter is the function's:
+// another's, a prototype's, is in scope only in the prototype (C11 6.2.1p4),
+// which the CFG does not hold (CFG.cpp, VisitDeclSubExpr).
 int ParamIndex(const Expr *e) {
   const auto *ref =
       llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParenImpCasts());
@@ -1470,12 +1474,11 @@ Action Engine::CallUse(const clang::CallExpr *call, const Expr *e,
       std::find_if(call->arg_begin(), call->arg_end(),
                    [&](const Expr *arg) { return arg->IgnoreParens() == e; })));
   // `e`, a `struct fuse_args *`, is the argument itself, with no conversion
-  // between: C converts an argument to its parameter's type (C11 6.5.2.2p7),
-  // which Clang shows as an implicit cast whenever the types differ (even
-  // to `void *`, or to an old-style definition's parameter). So a parameter
-  // `e` is passed to has its type, and only an argument past the parameters
-  // (variadic, or no prototype) is passed as other than one.
-  if (index >= callee->getNumParams()) {
+  // to a parameter of another type between: it is past the parameters
+  // (variadic, or no prototype), or the callee is a builtin that converts no
+  // argument (SemaChecking.cpp, BuiltinLaunder).
+  if (index >= callee->getNumParams() ||
+      !IsArgsPointer(callee->getParamDecl(index)->getType())) {
     return Escape(absl::StrCat("`", text, "` passes it to ",
                                callee->getName().str(),
                                " as other than a struct fuse_args *"));
@@ -2293,15 +2296,17 @@ std::string RequestCast(const clang::CastExpr *cast,
 
 // Why the store `store` into a request's args is not a send the plan
 // follows: it stores other than a subject or null, or its value is kept.
-std::string StoreUse(const clang::BinaryOperator *store, ASTContext &context) {
+std::string StoreUse(const clang::BinaryOperator *store, const FunctionDecl *f,
+                     ASTContext &context) {
   const Expr *rhs = store->getRHS();
   std::string sent = absl::StrCat("`", Text(store, context), "` sends `",
                                   Text(rhs, context), "`, ");
-  if (IsNull(rhs, context) || (IsSubject(rhs) && ValueUnused(store, context))) {
+  if (IsNull(rhs, context) ||
+      (IsSubject(rhs, f) && ValueUnused(store, context))) {
     return "";
   }
-  return absl::StrCat(sent,
-                      IsSubject(rhs) ? "but its value is used" : kNotFollowed);
+  return absl::StrCat(
+      sent, IsSubject(rhs, f) ? "but its value is used" : kNotFollowed);
 }
 
 // Why `s` may write the bytes of a request's args through a union that
@@ -2329,9 +2334,10 @@ std::string UnionUse(const Stmt *s, const ASTContext &context) {
 
 // Why `s` may set a request's args other than by a send the analysis
 // follows; empty when it does not.
-std::string RequestUse(const Stmt *s, ASTContext &context) {
+std::string RequestUse(const Stmt *s, const FunctionDecl *f,
+                       ASTContext &context) {
   if (const clang::BinaryOperator *store = RequestArgsStore(s)) {
-    return StoreUse(store, context);
+    return StoreUse(store, f, context);
   }
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
   if (member != nullptr && IsRequestArgs(member)) {
@@ -2361,11 +2367,11 @@ std::string RequestUse(const Stmt *s, ASTContext &context) {
 // D6): every use of it in `nodes` is a read, a send of a subject the plan
 // follows, or a row; so is every initialiser that sets it, every copy of
 // a whole struct fuse_req and every conversion of a request's address.
-void RequestRows(const std::string &where, const Nodes &nodes,
-                 const std::vector<const Stmt *> &sites, ASTContext &context,
-                 absl::btree_set<std::string> &rows) {
+void RequestRows(const std::string &where, const FunctionDecl *f,
+                 const Nodes &nodes, const std::vector<const Stmt *> &sites,
+                 ASTContext &context, absl::btree_set<std::string> &rows) {
   for (const Stmt *s : nodes.stmts) {
-    std::string why = RequestUse(s, context);
+    std::string why = RequestUse(s, f, context);
     if (!why.empty()) {
       rows.insert(absl::StrCat(
           RequestArgsStore(s) != nullptr ? SiteHead(where, sites, s) : where,
@@ -2386,7 +2392,7 @@ void Engine::ClosureRows(const std::string &where, const FunctionDecl *f,
       CallClosureRows(where, f, sites, call, rows);
     }
   }
-  RequestRows(where, nodes, sites, f->getASTContext(), rows);
+  RequestRows(where, f, nodes, sites, f->getASTContext(), rows);
 }
 
 void Engine::CallClosureRows(const std::string &where, const FunctionDecl *f,
@@ -2399,7 +2405,7 @@ void Engine::CallClosureRows(const std::string &where, const FunctionDecl *f,
                        i < call->getNumArgs();
        ++i) {
     if (!IsArgsPointer(callee->getParamDecl(i)->getType()) ||
-        IsSubject(call->getArg(i))) {
+        IsSubject(call->getArg(i), f)) {
       continue;
     }
     const Summary &summary = SummaryFor(Key(Definition(callee), i));
@@ -2519,8 +2525,8 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
       const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
       if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
         // A file-scope initialiser may set a request's args (D6).
-        RequestRows(absl::StrCat(kernel, " ", Where(var, root)), NodesOf(var),
-                    {}, *context, rows);
+        RequestRows(absl::StrCat(kernel, " ", Where(var, root)), nullptr,
+                    NodesOf(var), {}, *context, rows);
       }
       if (f == nullptr || !f->doesThisDeclarationHaveABody()) {
         continue;
@@ -2542,6 +2548,19 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
 absl::StatusOr<std::vector<std::string>> KernelRows(
     std::string_view kernel, std::span<ASTContext *const> units,
     std::string_view root, const SliceOptions &options) {
+  // The rules rest on C: an lvalue is converted to its value but as a
+  // store's target (Assignment), a member expression names a field, and a
+  // function's body holds no other function's.
+  for (const ASTContext *context : units) {
+    const clang::LangOptions &language = context->getLangOpts();
+    if (language.CPlusPlus || language.ObjC || language.Blocks) {
+      const clang::SourceManager &sm = context->getSourceManager();
+      std::string_view file =
+          sm.getFilename(sm.getLocForStartOfFile(sm.getMainFileID()));
+      return absl::InvalidArgumentError(absl::StrCat(
+          file, " is not plain C (C++, Objective-C or C with blocks)"));
+    }
+  }
   // A waiting member's identity is its name: a name no unit defines is
   // wrong for this kernel, and would refuse every row unseen.
   for (const std::string &name : options.synchronous) {
