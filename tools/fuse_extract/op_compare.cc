@@ -121,18 +121,24 @@ std::string ChangeBlock(const Kernels::value_type &before,
                       absl::StrJoin(parts, "\n  "), "\n");
 }
 
+// `MAJOR.MINOR` of a label of two or more dotted numbers, else nullopt.
+std::optional<std::string> MajorMinor(const std::string &label) {
+  std::optional<std::vector<int64_t>> parts = VersionParts(label);
+  if (!parts.has_value() || parts->size() < 2) {
+    return std::nullopt;
+  }
+  return absl::StrCat((*parts)[0], ".", (*parts)[1]);
+}
+
 // The checked-in kernel a new kernel is compared with: the newest of its
 // major.minor, else the nearest older one, else the oldest.
 const Kernels::value_type &BaseOf(const Kernels &before,
                                   const std::string &label) {
-  std::optional<std::vector<int64_t>> parts = VersionParts(label);
+  std::optional<std::string> minor = MajorMinor(label);
   const Kernels::value_type *same = nullptr;
   const Kernels::value_type *older = nullptr;
   for (const Kernels::value_type &entry : before) {
-    std::optional<std::vector<int64_t>> other = VersionParts(entry.first);
-    if (parts.has_value() && other.has_value() && parts->size() >= 2 &&
-        other->size() >= 2 && (*parts)[0] == (*other)[0] &&
-        (*parts)[1] == (*other)[1]) {
+    if (minor.has_value() && MajorMinor(entry.first) == minor) {
       same = &entry;
     }
     if (VersionLess()(entry.first, label)) {

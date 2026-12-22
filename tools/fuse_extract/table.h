@@ -36,8 +36,6 @@ inline constexpr std::string_view kHandBuiltRow =
 struct OpField {
   int64_t value = 0;
   std::string text;  // `N[TEXT]`
-
-  friend bool operator==(const OpField &, const OpField &) = default;
 };
 
 // The field a row's ` | op=` starts: the first one outside backticks (a

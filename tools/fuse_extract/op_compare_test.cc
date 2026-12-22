@@ -227,6 +227,56 @@ TEST(OpCompareTest, AKernelAddedIsComparedWithTheNearestOlderOne) {
                          "  renamed: none\n"));
 }
 
+// A label that is not a version, or has one number, has no major.minor.
+TEST(OpCompareTest, ALabelWithoutAMajorMinorIsComparedWithTheNearestOlderOne) {
+  std::string old_table =
+      TableWith({{"6.12.122", "1 FUSE_A"}, {"rc1", "1 FUSE_A"}});
+  std::string with_minor = TableWith({{"6.12.122", "1 FUSE_A"},
+                                      {"6.15.1", "1 FUSE_A, 3 FUSE_C"},
+                                      {"rc1", "1 FUSE_A"}});
+  EXPECT_EQ(OpChanges(old_table, with_minor),
+            absl::StrCat("op changes, rc1 (checked in) to rc1 (regenerated):\n",
+                         kNone,
+                         "op changes, 6.12.122 (checked in) to 6.15.1 "
+                         "(regenerated):\n"
+                         "  added: FUSE_C(3)\n  removed: none\n"
+                         "  renamed: none\n"));
+  std::string one_number = TableWith({{"6.12.122", "1 FUSE_A"},
+                                      {"7", "1 FUSE_A, 4 FUSE_D"},
+                                      {"rc1", "1 FUSE_A"}});
+  EXPECT_EQ(OpChanges(old_table, one_number),
+            absl::StrCat("op changes, rc1 (checked in) to rc1 (regenerated):\n",
+                         kNone,
+                         "op changes, 6.12.122 (checked in) to 7 "
+                         "(regenerated):\n"
+                         "  added: FUSE_D(4)\n  removed: none\n"
+                         "  renamed: none\n"));
+}
+
+// A kernel added that is not the newest, whose base is the newest old one, is
+// a comparison of its own; the newest one's, the same pair, is not repeated.
+TEST(OpCompareTest, APointReleaseBelowTheNewestKernelIsItsOwnComparison) {
+  std::string old_table = TableWith({{"6.18.68", "1 FUSE_A"}});
+  std::string new_table =
+      TableWith({{"6.18.70", "1 FUSE_A, 2 FUSE_B"}, {"7.0.1", "1 FUSE_A"}});
+  EXPECT_EQ(OpChanges(old_table, new_table),
+            absl::StrCat("op changes, 6.18.68 (checked in) to 7.0.1 "
+                         "(regenerated):\n",
+                         kNone,
+                         "op changes, 6.18.68 (checked in) to 6.18.70 "
+                         "(regenerated):\n"
+                         "  added: FUSE_B(2)\n  removed: none\n"
+                         "  renamed: none\n"
+                         "kernels dropped from the table: 6.18.68\n"));
+}
+
+// A row whose value is not a number is no op row.
+TEST(OpCompareTest, ARowWhoseValueIsNotANumberIsNoOpRow) {
+  EXPECT_THAT(OpCompareRows(
+                  std::vector<std::string>{"7.3.9 op x FUSE_A | derived=0\n"}),
+              ElementsAre());
+}
+
 TEST(OpCompareTest, AKernelRemovedIsNamedAsDropped) {
   std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
                                      {"6.18.68", "1 FUSE_A"},

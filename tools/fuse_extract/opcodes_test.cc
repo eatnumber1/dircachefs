@@ -264,6 +264,10 @@ TEST(OpcodesTest, AMissingEmptyOrDisagreedEnumFailsNamingTheKernel) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("k:"), HasSubstr("disagree"))));
   EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = 1 };",
+                        "enum fuse_opcode { FUSE_B = 1 };"}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       AllOf(HasSubstr("k:"), HasSubstr("disagree"))));
+  EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = 1 };",
                         "enum fuse_opcode { FUSE_A = 1 };"}),
               IsOk());
   EXPECT_THAT(Declared({"enum fuse_opcode { FUSE_A = -1 };"}),

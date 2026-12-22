@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/fuse_extract/table.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -16,6 +18,9 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
+using ::testing::Eq;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Optional;
 
@@ -97,26 +102,29 @@ TEST(TableTest, TheIncompleteOpcodesAreThoseOfEverySendNotDerived) {
                            "opcode: 0"));
 }
 
+// An OpField of this value and text.
+auto IsField(int64_t value, std::string_view text) {
+  return AllOf(Field(&OpField::value, value), Field(&OpField::text, text));
+}
+
 TEST(TableTest, AnOpFieldIsTheFirstOneOutsideQuotedSource) {
   EXPECT_THAT(OpFieldOf("7.3.9 a.c:f consumer not modelled"),
-              IsOkAndHolds(std::nullopt));
+              IsOkAndHolds(Eq(std::nullopt)));
   EXPECT_THAT(
       OpFieldOf("7.3.9 a.c:g#1 not derived: why | op=22[FUSE_GETXATTR]"),
-      IsOkAndHolds(
-          Optional(OpField{.value = 22, .text = "22[FUSE_GETXATTR]"})));
+      IsOkAndHolds(Optional(IsField(22, "22[FUSE_GETXATTR]"))));
   // A field in the middle of a row ends at the next one.
   EXPECT_THAT(
       OpFieldOf("7.3.9 a.c:g#1 not derived: site not wholly derived | via=x "
                 "| op=22[FUSE_GETXATTR] | in=- | out=8"),
-      IsOkAndHolds(
-          Optional(OpField{.value = 22, .text = "22[FUSE_GETXATTR]"})));
+      IsOkAndHolds(Optional(IsField(22, "22[FUSE_GETXATTR]"))));
   // A refusal quotes C source before its real field.
   EXPECT_THAT(
       OpFieldOf(
           "7.3.9 a.c:g#1 not derived: `x = a | op=3` is used | op=7[FUSE_X]"),
-      IsOkAndHolds(Optional(OpField{.value = 7, .text = "7[FUSE_X]"})));
+      IsOkAndHolds(Optional(IsField(7, "7[FUSE_X]"))));
   EXPECT_THAT(OpFieldOf("7.3.9 a.c:g#1 not derived: `a | op=3` only"),
-              IsOkAndHolds(std::nullopt));
+              IsOkAndHolds(Eq(std::nullopt)));
 }
 
 // A backtick left open makes every ` | op=` after it look quoted: the field
@@ -128,7 +136,7 @@ TEST(TableTest, ARowWithAnOpenBacktickAndAnOpFieldFailsNamingTheRow) {
   EXPECT_THAT(IncompleteRow("7.3.9", std::vector<std::string>{row}),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(row)));
   EXPECT_THAT(OpFieldOf("7.3.9 a.c:g#1 not derived: `x is open"),
-              IsOkAndHolds(std::nullopt));
+              IsOkAndHolds(Eq(std::nullopt)));
 }
 
 TEST(TableTest, AnOpFieldThatIsNotANumberFailsNamingTheRow) {

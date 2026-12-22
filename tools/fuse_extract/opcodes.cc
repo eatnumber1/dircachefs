@@ -81,6 +81,10 @@ struct Counts {
   int hand_built = 0;
 };
 
+// The count of each Send, in the order of the enum.
+constexpr int Counts::*kCounted[] = {&Counts::derived, &Counts::refused,
+                                     &Counts::hand_built};
+
 std::string_view StatusOf(const Counts &counts) {
   int others = counts.refused + counts.hand_built;
   if (counts.derived > 0) {
@@ -117,17 +121,7 @@ absl::StatusOr<absl::btree_map<int64_t, Counts>> CountRows(
           absl::StrCat(kernel, ": a row names opcode ", (*field)->value,
                        ", which is not declared by enum fuse_opcode: ", row));
     }
-    switch (*send) {
-      case Send::kDerived:
-        ++found->second.derived;
-        break;
-      case Send::kRefused:
-        ++found->second.refused;
-        break;
-      case Send::kHandBuilt:
-        ++found->second.hand_built;
-        break;
-    }
+    ++(found->second.*kCounted[static_cast<size_t>(*send)]);
   }
   return counts;
 }
