@@ -16,6 +16,12 @@ Line format of the deny list (`#` starts a comment, `|` separates fields):
   ban SYMBOL_GLOB | rule
   allow ORIGIN_GLOB SYMBOL_GLOB | reason
   allow ORIGIN_GLOB SYMBOL_GLOB via FUNCTION_GLOB | reason
+  input CLASS PATH_GLOB | reason
+
+An `input` line puts a link input the scan does not cover (a toolchain
+archive, a shared library the binary needs as `needed:SONAME`) in a class of
+tools/approved_settings.txt (`class glibc`, `class llvm_runtime`), whose
+variables russ permitted whole; see unclassed_inputs.
 
 SYMBOL_GLOB is an fnmatch pattern over the (mangled) symbol name without a
 version suffix; ORIGIN_GLOB one over an object's path ("dcfs/_objs/...",
@@ -59,6 +65,8 @@ def parse_deny_list(text):
         words = head.split()
         if not bar or not why:
             raise DenyListError("line %d: no '| rule' or reason" % number)
+        if words and words[0] == "input":
+            continue
         if len(words) == 2 and words[0] == "ban":
             bans.append((words[1], why))
         elif len(words) == 3 and words[0] == "allow":
@@ -70,6 +78,122 @@ def parse_deny_list(text):
                                 "or 'allow ORIGIN GLOB via FUNCTION': %r"
                                 % (number, head))
     return bans, allows
+
+
+# The symbols that read the environment. An allow line for one names the
+# rows of tools/approved_settings.txt it serves:
+#   allow ORIGIN getenv | rows: env TZ; env LOCALTIME -- why
+# or says it only passes the environment to a child's exec (PASS_THROUGH).
+ENV_SYMBOLS = frozenset({
+    "getenv", "secure_getenv", "__secure_getenv", "environ", "__environ",
+    "_environ"})
+PASS_THROUGH = "pass-through to a child's exec (russ, 2026-12-22)"
+ROWS_RE = re.compile(r"^rows:\s*(?P<rows>.*?)\s*--")
+
+
+def env_row_problems(deny_text, settings_text):
+    """Where the allow lines for the environment symbols and the `env` rows
+    of the approved-settings list disagree (russ, 2026-12-22: "Make
+    environment variables enforced by the approved-settings list."): an
+    allow line names no row, or one the list lacks. An `env` row needs no
+    allow line: its reader may be in the source only (tools/repo_shape.py,
+    approved_settings), not in the linked objects. Each class an `input`
+    line names needs its `class` row."""
+    _, allows = parse_deny_list(deny_text)
+    listed = set()
+    for line in settings_text.splitlines():
+        row = line.split("#", 1)[0].split("|", 1)[0].strip()
+        if row.startswith("env "):
+            listed.add(row)
+    problems = []
+    for origin, symbol, _, reason in allows:
+        if symbol not in ENV_SYMBOLS:
+            continue
+        if reason.startswith(PASS_THROUGH):
+            continue
+        found = ROWS_RE.match(reason)
+        rows = [r.strip() for r in found.group("rows").split(";")
+                if r.strip()] if found else []
+        if not rows:
+            problems.append(
+                "allow %s %s names no approved row; fix: start its reason "
+                "with `rows: env NAME; ... --` naming the rows of "
+                "tools/approved_settings.txt it reads" % (origin, symbol))
+        for row in rows:
+            if row not in listed:
+                problems.append(
+                    "allow %s %s names `%s`, which tools/approved_settings"
+                    ".txt has no row for; fix: ask russ to approve it and "
+                    "add its row, or remove the read" % (origin, symbol,
+                                                         row))
+    classes = {line.split("#", 1)[0].split("|", 1)[0].strip()
+               for line in settings_text.splitlines()}
+    for cls in sorted({c for c, _, _ in parse_inputs(deny_text)}):
+        if "class " + cls not in classes:
+            problems.append(
+                "input class %s has no class row in tools/approved_"
+                "settings.txt; fix: add `class %s | russ, DATE (quote) | "
+                "what` with russ's words, or drop its input lines"
+                % (cls, cls))
+    return problems
+
+
+def parse_inputs(deny_text):
+    """[(class, path glob, reason)] of the `input` lines."""
+    inputs = []
+    for line in deny_text.splitlines():
+        head, _, why = line.split("#", 1)[0].partition("|")
+        words = head.split()
+        if words[:1] == ["input"]:
+            if len(words) != 3 or not why.strip():
+                raise DenyListError(
+                    "not 'input CLASS PATH_GLOB | reason': %r" % head)
+            inputs.append((words[1], words[2], why.strip()))
+    return inputs
+
+
+def unclassed_inputs(linked, inputs):
+    """The paths of `linked` (link inputs the scan does not cover) that no
+    `input` line's glob matches: an input in neither class."""
+    return [path for path in linked
+            if not any(fnmatch.fnmatchcase(path, glob)
+                       for _, glob, _ in inputs)]
+
+
+def linked_archives(nm, readobj, binary, archives):
+    """The toolchain archives of `archives` ([(name, path)]) that
+    contribute to `binary`, and its `needed:SONAME` libraries: an archive
+    contributes when the binary defines a strong symbol (T, D, B, R) one of
+    its members defines (a weak or inline symbol is in every user)."""
+    wanted = set()
+    for line in subprocess.run(
+            [nm, "-P", "--defined-only", binary], check=True,
+            capture_output=True, text=True).stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[1] in "TDBR":
+            wanted.add(fields[0])
+    linked = []
+    for name, path in archives:
+        for line in subprocess.run(
+                [nm, "-P", "--defined-only", path], check=True,
+                capture_output=True, text=True).stdout.splitlines():
+            fields = line.split()
+            if (len(fields) >= 2 and fields[1] in "TDBR" and
+                    fields[0] in wanted):
+                linked.append(name)
+                break
+    out = subprocess.run([readobj, "--needed-libs", binary],
+                         check=True, capture_output=True, text=True).stdout
+    inside = False
+    for line in out.splitlines():
+        line = line.strip()
+        if line == "]":
+            inside = False
+        elif inside and line:
+            linked.append("needed:" + line)
+        elif line.startswith("NeededLibraries"):
+            inside = True
+    return linked
 
 
 def nm_symbols(nm, path, *flags):

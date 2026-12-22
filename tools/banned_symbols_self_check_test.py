@@ -143,6 +143,71 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
                 fnmatch.fnmatchcase(prefix + other + suffix, vias[0]),
                 (other, vias))
 
+    def test_an_env_allow_line_without_an_approved_row_is_refused(self):
+        deny = ("ban getenv | r\n"
+                "allow a/* getenv | rows: env KNOB -- reads KNOB\n")
+        settings = "env OTHER | russ, 2026-12-22 | x\n"
+        problems = banned_symbols.env_row_problems(deny, settings)
+        self.assertTrue(
+            any("env KNOB" in p and "no row" in p for p in problems),
+            problems)
+
+    def test_an_env_allow_line_without_rows_is_refused(self):
+        deny = "ban getenv | r\nallow a/* getenv | reads a thing\n"
+        problems = banned_symbols.env_row_problems(deny, "")
+        self.assertTrue(
+            any("names no approved row" in p for p in problems), problems)
+
+    def test_an_env_row_the_link_does_not_read_is_accepted(self):
+        # A row describes a reader in the source scan: the source of
+        # abseil's log/flags.cc reads, the linked object does not.
+        deny = "ban getenv | r\nallow a/* getenv | rows: env A -- x\n"
+        settings = ("env A | russ | x\nenv B | russ | y\n"
+                    "env * lib/b.cc | russ | z\n")
+        self.assertEqual(
+            [], banned_symbols.env_row_problems(deny, settings))
+
+    def test_an_unscanned_input_in_no_class_is_refused(self):
+        deny = ("input llvm_runtime tc/lib/libunwind.a | the unwinder\n"
+                "input glibc needed:libc.so.* | glibc\n")
+        inputs = banned_symbols.parse_inputs(deny)
+        self.assertEqual(
+            [], banned_symbols.unclassed_inputs(
+                ["tc/lib/libunwind.a", "needed:libc.so.6"], inputs))
+        self.assertEqual(
+            ["tc/lib/libfake.a"],
+            banned_symbols.unclassed_inputs(
+                ["tc/lib/libunwind.a", "tc/lib/libfake.a"], inputs))
+
+    def test_an_input_class_without_a_class_row_is_refused(self):
+        deny = "input llvm_runtime tc/libunwind.a | the unwinder\n"
+        problems = banned_symbols.env_row_problems(
+            deny, "class glibc | russ | x\n")
+        self.assertTrue(
+            any("llvm_runtime" in p and "class row" in p
+                for p in problems), problems)
+        self.assertEqual([], banned_symbols.env_row_problems(
+            deny, "class llvm_runtime | russ | x\n"))
+
+    def test_rows_and_readers_that_match_are_accepted(self):
+        deny = ("ban getenv | r\nban environ | r\n"
+                "allow a/* getenv | rows: env A; env * lib/b.cc -- x\n"
+                "allow c/* getenv | rows: env A -- also\n"
+                "allow d/* realpath | not an environment read\n")
+        settings = ("flag f | russ | x\nenv A | russ | x\n"
+                    "env * lib/b.cc | russ | z\n"
+                    "class glibc | russ | glibc's variables\n")
+        self.assertEqual(
+            [], banned_symbols.env_row_problems(deny, settings))
+
+    def test_a_pass_through_to_an_exec_needs_no_row(self):
+        deny = ("ban environ | r\n"
+                "allow a/* environ | pass-through to a child's exec "
+                "(russ, 2026-12-22) -- execve gets it\n")
+        self.assertEqual([], banned_symbols.env_row_problems(deny, ""))
+        bad = "ban environ | r\nallow a/* environ | passes it on\n"
+        self.assertTrue(banned_symbols.env_row_problems(bad, ""))
+
     def test_malformed_lines_are_rejected(self):
         for bad in ("ban realpath\n", "allow realpath | why\n", "x | y\n",
                     "allow a b via | why\n", "allow a b c d | why\n"):

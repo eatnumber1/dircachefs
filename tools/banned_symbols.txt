@@ -111,6 +111,26 @@ ban _ZN4absl*log_internal22LogMessageQuietlyFatal* | no intentional crashes (QCH
 ban _ZN4absl*log_internal20LogMessageDebugFatal* | no intentional crashes (DLOG(FATAL), fatal without NDEBUG)
 ban _ZN4absl*log_internal27LogMessageQuietlyDebugFatal* | no intentional crashes (fatal without NDEBUG)
 
+# "Every environment read is a setting" (russ, 2026-12-22: "Make environment
+# variables enforced by the approved-settings list. All environment variable
+# reads are knobs."): an object reads the environment only for a row of
+# tools/approved_settings.txt, and its allow line below names that row.
+# Passing the environment on to a child's exec is no read (russ, 2026-12-22:
+# "pass-through is permitted. Turning a different program's knob that's not
+# part of dcfs is not a dcfs knob, even if the setting passes through
+# dcfs"): an object that references environ only to hand it to execve or
+# posix_spawn gets an allow line saying "pass-through to a child's exec
+# (russ, 2026-12-22)"; none does today. The libraries the toolchain links
+# (glibc, libc++, libc++abi, libunwind, compiler-rt) are not scanned
+# objects; the rows `class glibc` and `class llvm_runtime` of
+# tools/approved_settings.txt permit their variables.
+ban getenv | every environment read is a setting (tools/approved_settings.txt)
+ban secure_getenv | every environment read is a setting (tools/approved_settings.txt)
+ban __secure_getenv | every environment read is a setting (tools/approved_settings.txt)
+ban environ | every environment read is a setting (tools/approved_settings.txt)
+ban __environ | every environment read is a setting (tools/approved_settings.txt)
+ban _environ | every environment read is a setting (tools/approved_settings.txt)
+
 # ---- Allowed uses ------------------------------------------------------
 # Each line names an origin (an object path glob), a symbol and why that
 # use does not break the rule. //tools:banned_symbols_test fails on an allow
@@ -182,3 +202,25 @@ allow <runtime> _ZN4dcfs8syscalls6getcwd* | the wrapper is linked with syscalls.
 allow <runtime> _ZN4absl*WithDeadline* | Abseil's Mutex::AwaitWithDeadline and LockSlowWithDeadline, and the real Clock's AwaitWithDeadline, linked in with absl::Mutex and absl::Clock; dcfs calls none (a caller is a violation)
 allow <runtime> sqlite3_busy_timeout | defined by the SQLite amalgamation (PRAGMA busy_timeout is built on it); dcfs sets none, and a reference from our code is a violation
 allow <runtime> sqlite3_busy_handler | defined by the SQLite amalgamation (sqlite3_busy_timeout is built on it); dcfs sets none, and a reference from our code is a violation
+
+# Environment reads, each tied to the rows of tools/approved_settings.txt it
+# reads (//tools:banned_symbols_test: a row no line names has no reader, and a
+# row this names that the list lacks is refused).
+allow abseil-cpp+/absl/time/internal/cctz/_objs/time_zone/time_zone_lookup.pic.o getenv | rows: env TZ; env LOCALTIME -- Abseil's cctz local time zone lookup ("anything else from Abseil")
+allow abseil-cpp+/absl/time/internal/cctz/_objs/time_zone/time_zone_info.pic.o getenv | rows: env TZDIR -- Abseil's cctz zoneinfo directory ("anything else from Abseil")
+allow abseil-cpp+/absl/flags/_objs/parse/parse.pic.o getenv | rows: env * abseil-cpp+/absl/flags/parse.cc -- GetEnvVar: FLAGS_<name> for --fromenv and --tryfromenv
+allow sqlite3+/_objs/sqlite3/sqlite3.pic.o getenv | rows: env SQLITE_TMPDIR; env TMPDIR; env SQLITE_FORCE_PROXY_LOCKING; env TMP; env TEMP; env USERPROFILE; env * sqlite3+/sqlite3.c -- the amalgamation's getenv calls (unixTempFileInit reads the two linked ones; the others are in code not compiled on Linux)
+
+# Link inputs the scan does not cover: the toolchain's archives and the
+# shared libraries the binary needs, each in a class of
+# tools/approved_settings.txt whose variables russ permitted whole
+# (2026-12-22: "Blanket exception for glibc knobs. Those are permitted to
+# stay."; "LLVM's C++ runtime is also a permitted set of knobs."). An input
+# of the binary in neither class is refused, naming it
+# (//tools:banned_symbols_test).
+input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libc++.a | libc++
+input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libc++abi.a | libc++abi
+input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libunwind.a | libunwind: reads LIBUNWIND_PRINT_APIS, _DWARF and _UNWINDING with getenv (libunwind.cpp.o)
+input glibc needed:ld-linux-x86-64.so.* | the dynamic loader
+input glibc needed:libc.so.* | glibc
+input glibc needed:libm.so.* | glibc's libm
