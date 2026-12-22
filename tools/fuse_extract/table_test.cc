@@ -37,6 +37,33 @@ TEST(TableTest, ALineThatChangedIsOneRemovedAndOneAdded) {
             "- 6.12 FUSE_X out=1\n+ 6.12 FUSE_X out=2\n");
 }
 
+TEST(TableTest, ARefusalAndATableRowAreToldApartByTheirText) {
+  EXPECT_EQ(KindOf("7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_X]"),
+            RowKind::kTable);
+  EXPECT_EQ(KindOf("7.3.9 a.c:f#1 not derived: opcode: x"), RowKind::kRefusal);
+  EXPECT_EQ(KindOf("7.3.9 a.c:f not derived: the function is not analysed"),
+            RowKind::kRefusal);
+  EXPECT_EQ(KindOf("7.3.9 a.c:g consumer not modelled"), RowKind::kTable);
+  EXPECT_EQ(KindOf("7.3.9 a.c:h compat minor < 4;9;12"), RowKind::kTable);
+  // The compat stage's own failure is a fact about the table, not a refusal
+  // of a send: it stays where the table's reader looks for it.
+  EXPECT_EQ(KindOf("7.3.9 a.c:h compat not derived: minor is used"),
+            RowKind::kTable);
+}
+
+TEST(TableTest, AFileIsTheHeaderOfTheOldOneAndTheSortedRowsOfItsKind) {
+  const std::vector<std::string> rows = {
+      "7.3.9 b.c:g not derived: x\n7.3.9 a.c:f#1 derived | y\n",
+      "6.12.122 a.c:f#1 derived | y\n6.12.122 c.c:h not derived: z\n"};
+  EXPECT_EQ(BuildFile("# the table\n# grammar\n6.12.122 old row\n", rows,
+                      RowKind::kTable),
+            "# the table\n# grammar\n6.12.122 a.c:f#1 derived | y\n"
+            "7.3.9 a.c:f#1 derived | y\n");
+  EXPECT_EQ(BuildFile("# refusals\n", rows, RowKind::kRefusal),
+            "# refusals\n6.12.122 c.c:h not derived: z\n"
+            "7.3.9 b.c:g not derived: x\n");
+}
+
 TEST(TableTest, TheMismatchSaysHowToRegenerate) {
   std::string text = TableMismatch("a\n", "b\n", "make table");
   EXPECT_THAT(text, HasSubstr("- a\n+ b\n"));
