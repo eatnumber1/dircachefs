@@ -1671,6 +1671,11 @@ bool HoldsRequest(clang::QualType type) {
   return false;
 }
 
+bool IsNull(const Expr *e, ASTContext &context) {
+  return e->isNullPointerConstant(context, Expr::NPC_ValueDependentIsNotNull) !=
+         Expr::NPCK_NotNull;
+}
+
 // Whether `init`, a semantic initialiser list, sets a struct fuse_req's
 // args to other than zero.
 bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
@@ -1684,9 +1689,7 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
     const Expr *e =
         index < init->getNumInits() ? init->getInit(index) : nullptr;
     if (field->getName() == "args" && e != nullptr &&
-        !llvm::isa<clang::ImplicitValueInitExpr>(e) &&
-        !e->isNullPointerConstant(context,
-                                  Expr::NPC_ValueDependentIsNotNull)) {
+        !llvm::isa<clang::ImplicitValueInitExpr>(e) && !IsNull(e, context)) {
       return true;
     }
   }
@@ -1733,10 +1736,25 @@ std::string RequestCast(const clang::CastExpr *cast,
       (to->isPointerType() &&
        to->getPointeeType().getCanonicalType().getUnqualifiedType() !=
            from->getPointeeType().getCanonicalType().getUnqualifiedType());
-  return other ? absl::StrCat(text,
-                              " converts a struct fuse_req's address to `",
-                              to.getAsString(), "`")
-               : "";
+  return other
+             ? absl::StrCat(text, " converts a struct fuse_req's address to `",
+                            to.getAsString(), "`")
+             : "";
+}
+
+// Why the store `store` into a request's args is not a send the plan
+// follows: it stores other than a subject or null, or its value is kept.
+std::string StoreUse(const clang::BinaryOperator *store, const FunctionDecl *f,
+                     ASTContext &context) {
+  const Expr *rhs = store->getRHS();
+  std::string sent = absl::StrCat("`", Text(store, context), "` sends `",
+                                  Text(rhs, context), "`, ");
+  if (IsNull(rhs, context) ||
+      (IsSubject(rhs, f) && ValueUnused(store, context))) {
+    return "";
+  }
+  return absl::StrCat(
+      sent, IsSubject(rhs, f) ? "but its value is used" : kNotFollowed);
 }
 
 // Why `s` may set a request's args other than by a send the analysis
@@ -1744,19 +1762,7 @@ std::string RequestCast(const clang::CastExpr *cast,
 std::string RequestUse(const Stmt *s, const FunctionDecl *f,
                        ASTContext &context) {
   if (const clang::BinaryOperator *store = RequestArgsStore(s)) {
-    const Expr *rhs = store->getRHS();
-    std::string sent = absl::StrCat("`", Text(s, context), "` sends `",
-                                    Text(rhs, context), "`, ");
-    if (rhs->isNullPointerConstant(context,
-                                   Expr::NPC_ValueDependentIsNotNull)) {
-      return "";
-    }
-    if (!IsSubject(rhs, f)) {
-      return absl::StrCat(sent, kNotFollowed);
-    }
-    return ValueUnused(store, context)
-               ? ""
-               : absl::StrCat(sent, "but its value is used");
+    return StoreUse(store, f, context);
   }
   const auto *member = llvm::dyn_cast<clang::MemberExpr>(s);
   if (member != nullptr && IsRequestArgs(member)) {
@@ -1789,10 +1795,9 @@ void RequestRows(const std::string &where, const FunctionDecl *f,
   for (const Stmt *s : nodes.stmts) {
     std::string why = RequestUse(s, f, context);
     if (!why.empty()) {
-      rows.insert(absl::StrCat(RequestArgsStore(s) != nullptr
-                                   ? SiteHead(where, sites, s)
-                                   : where,
-                               " not derived: ", why));
+      rows.insert(absl::StrCat(
+          RequestArgsStore(s) != nullptr ? SiteHead(where, sites, s) : where,
+          " not derived: ", why));
     }
   }
 }

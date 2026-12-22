@@ -1420,8 +1420,13 @@ caller gives) is applied where it is called (`Summarise`, `Compute`,
 whatever chain of summaries contains a send, and a helper that fills the
 object (`fuse_set_zero_arg0`, `get_create_ext`) is applied the same way.
 
-Rows (`RowOf`): `KERNEL FILE:FUNC#N derived | via=CALLEE | op=N[TEXT] |
-in=A;B | out=A | flags=... | compat=none|adjusted | guard=LIT && LIT|-`,
+Rows (`RowOf`):
+
+```text
+KERNEL FILE:FUNC#N derived | via=CALLEE | op=N[TEXT] | in=A;B | out=A |
+    flags=... | compat=none|adjusted | guard=LIT && LIT|-
+```
+
 where an item is `N[text]` (or `N` when the text is the number),
 `cstr[text]` (strlen+1) or `eq[text]` (a variable the function never
 changes); or `FILE:FUNC#N not derived: SLOT: REASON [| op=...]`; or
