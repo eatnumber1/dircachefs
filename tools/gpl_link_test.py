@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""No AGPL, and no GPL beyond the ledger, is linked.
+"""No AGPL, GPL or LGPL is linked into a shipped binary.
 
 The rule is docs/rules/licenses/gpl-no-linking.md (F419).
 
@@ -7,14 +7,10 @@ Walks the link inputs of every shipped binary (the union of the
 //tools:link_inputs_* genqueries, one per shipped binary: deps() of every
 cc_binary that is not testonly, a conservative superset of the link
 inputs) against tools/licenses.json: every label must declare a
-licence (the longest matching prefix wins) and no declared AGPL id, and no
-GPL or LGPL link the ledger does not list, may be linked (GPL-2.0 WITH
-Linux-syscall-note, the kernel UAPI headers, is the only GPL id that
-needs no ledger row).
-The ledger walk reads each binary's own link inputs (one genquery per
-shipped binary), parse_ledger checks tools/licenses_violations.txt rows and
-compare_ledger checks them against the walk both ways: a violation with no
-row fails and so does a row with no violation. The SHIPPED_BINARIES list of
+licence (the longest matching prefix wins) and no declared AGPL, GPL or LGPL
+id may be linked (GPL-2.0 WITH Linux-syscall-note, the kernel UAPI headers,
+is the only exception, and there is no ledger: russ, 2026-12-22). The walk
+reads each binary's own link inputs (one genquery per shipped binary). The SHIPPED_BINARIES list of
 tools/BUILD.bazel is checked against a walk of the BUILD files (the
 cc_binary rules that are not testonly, found through MODULE.bazel's real
 path), so a new shipped binary is walked.
@@ -61,29 +57,18 @@ class GplLinkTest(unittest.TestCase):
                 build, gpl_link.find_shipped_binaries(ROOT["root"])))
 
     def test_every_link_input_is_declared_and_allowed(self):
-        problems = gpl_link.walk(self.labels, self.decl, self.exempt)
-        self.assertEqual([], problems)
+        # Per binary, so a failure says which one links the label. No GPL or
+        # LGPL label may be among them: there is no ledger (F440).
+        for binary, labels in sorted(self.inputs.items()):
+            self.assertTrue(labels, "no link inputs of %s" % binary)
+            self.assertEqual(
+                [], gpl_link.walk(labels, self.decl, self.exempt), binary)
 
     def test_no_shipped_binary_links_glibc_statically(self):
         # F1627: the statically linked builds are testonly.
         self.assertEqual(
             "", gpl_link.static_glibc_problems(
                 gpl_link.find_static_binaries(ROOT["root"])))
-
-    def test_the_ledger_is_the_violations_of_the_shipped_binaries(self):
-        # russ, 2026-11-18: "Ignore GPL and LGPL static linking violations
-        # for now, but keep a ledger of them. We will need to address them
-        # later." An unlisted violation and a stale row both fail.
-        with open(ARGS["ledger"], encoding="utf-8") as f:
-            entries, problems = gpl_link.parse_ledger(f.read())
-        self.assertEqual([], problems)
-        found = set()
-        for binary, labels in self.inputs.items():
-            self.assertTrue(labels, "no link inputs of %s" % binary)
-            found |= gpl_link.violations(
-                gpl_link.canonical(binary), labels, self.decl, self.exempt)
-        self.assertEqual(
-            "", gpl_link.compare_ledger(entries, found))
 
 
 def main():

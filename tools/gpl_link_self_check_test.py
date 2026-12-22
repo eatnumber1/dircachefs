@@ -3,7 +3,7 @@
 
 Runs the resolver against the real tools/licenses.json, so the test fails
 when the table stops being able to fail: a GPL declaration must still fail
-as a violation the ledger does not list and an AGPL one the walk, the
+and an AGPL or LGPL one the walk (no ledger, no exemption), the
 kernel UAPI id must still be allowed, the longest prefix must still win,
 and an undeclared label must still be a failure.
 """
@@ -25,15 +25,9 @@ def write(root, path, text=""):
         f.write(text)
 
 
-def unlisted_problems(labels, decl, exempt):
-    """What //tools:gpl_link_test reports for a binary with these inputs.
-
-    The binary is a shipped one with these link inputs and an empty ledger;
-    the report is the walk's lines, and a violation with no ledger row.
-    """
-    found = gpl_link.violations("@@//synthetic:bin", labels, decl, exempt)
-    return "\n".join(gpl_link.walk(labels, decl, exempt)
-                     + [gpl_link.compare_ledger([], found)])
+def walk_problems(labels, decl, exempt):
+    """What //tools:gpl_link_test reports for a binary with these inputs."""
+    return "\n".join(gpl_link.walk(labels, decl, exempt))
 
 
 class GplLinkSelfCheckTest(unittest.TestCase):
@@ -43,11 +37,11 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             self.decl, self.exempt = gpl_link.load_table(f.read())
 
     def test_every_gpl_or_agpl_declaration_fails(self):
-        # A GPL id fails as a violation with no ledger row; an AGPL id,
-        # which the ledger does not take, fails the walk.
+        # A GPL, LGPL or AGPL id fails the walk: no ledger admits it.
         gpl_or_agpl = sorted(
             (prefix, spdx) for prefix, spdx in self.decl.items()
-            if spdx.startswith("GPL") or spdx.startswith("AGPL"))
+            if spdx.startswith(("GPL", "LGPL", "AGPL"))
+            and spdx != "GPL-2.0 WITH Linux-syscall-note")
         # The loop below is vacuous if the table declares no GPL or AGPL id:
         # the table must still be able to fail on a linked GPL.
         self.assertTrue(
@@ -67,9 +61,9 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             self.assertEqual(
                 "forbidden", gpl_link.classify(spdx),
                 "%s must classify forbidden" % spdx)
-            problems = unlisted_problems([label], self.decl, self.exempt)
-            self.assertIn(gpl_link.library_of(label), problems,
-                          "the check must name the library of %s" % label)
+            problems = walk_problems([label], self.decl, self.exempt)
+            self.assertIn(label, problems,
+                          "the check must name the label %s" % label)
             self.assertIn(spdx, problems,
                           "the check must name the id %s" % spdx)
 
@@ -92,14 +86,13 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         self.assertIn("not in the allowed set", problems)
 
     def test_the_longest_prefix_wins(self):
-        # The real case: fuse_kernel.h is (GPL-2.0 WITH Linux-syscall-note)
-        # OR BSD-2-Clause and dcfs elects BSD-2-Clause, which must beat the
-        # LGPL-2.1-only of the include/ directory.
-        status, value = gpl_link.resolve(
-            "@@libfuse+//:include/fuse_kernel.h", self.decl, self.exempt)
+        # A repository that mixes licences is declared per file: the file's
+        # BSD-2-Clause beats the LGPL-2.1-only of its directory.
+        decl = {"@@r+//:include/": "LGPL-2.1-only",
+                "@@r+//:include/kernel.h": "BSD-2-Clause"}
+        status, value = gpl_link.resolve("@@r+//:include/kernel.h", decl, {})
         self.assertEqual(("declared", "BSD-2-Clause"), (status, value))
-        status, value = gpl_link.resolve(
-            "@@libfuse+//:include/fuse.h", self.decl, self.exempt)
+        status, value = gpl_link.resolve("@@r+//:include/other.h", decl, {})
         self.assertEqual(("declared", "LGPL-2.1-only"), (status, value))
 
     def test_the_xfstests_repo_is_declared_under_its_canonical_name(self):
@@ -116,9 +109,8 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         # The boundary (F419 review, finding 1): a prefix that ends in a
         # name character names the target or file itself, not a longer name
         # that begins with it, so a permissive prefix cannot mask a GPL file
-        # that is undeclared (the @@numactl+//:numa case: numactl.c,
-        # numademo.c, memhog.c, migratepages.c are GPL-2.0 in the pinned
-        # source) or one that is declared GPL (the declaration must win and
+        # that is undeclared (a library's target next to its GPL tool
+        # files) or one that is declared GPL (the declaration must win and
         # fail the walk).
         decl = {"@@r+//:lib": "LGPL-2.1-only"}
         label = "@@r+//:libtool.c"
@@ -132,8 +124,8 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         decl["@@r+//:libtool.c"] = "GPL-2.0-only"
         status, value = gpl_link.resolve(label, decl, {})
         self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
-        problems = unlisted_problems([label], decl, {})
-        self.assertIn("@@r+", problems)
+        problems = walk_problems([label], decl, {})
+        self.assertIn(label, problems)
         self.assertIn("GPL-2.0-only", problems)
 
     def test_an_exempt_and_decl_tie_goes_to_decl(self):
@@ -145,7 +137,7 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         exempt = {"@@r+//:lib": "a label with no linked code"}
         status, value = gpl_link.resolve("@@r+//:lib", decl, exempt)
         self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
-        problems = unlisted_problems(["@@r+//:lib"], decl, exempt)
+        problems = walk_problems(["@@r+//:lib"], decl, exempt)
         self.assertIn("GPL-2.0-only", problems)
 
     def test_undeclared_is_a_failure(self):
@@ -219,97 +211,41 @@ class GplLinkSelfCheckTest(unittest.TestCase):
                 ["@@//:shipped_one", "@@//sub:shipped_two"],
                 gpl_link.find_shipped_binaries(root))
 
-    def test_a_static_lgpl_label_missing_from_the_ledger_fails(self):
-        # The ledger policy (russ, 2026-11-18: "Ignore GPL and LGPL static
-        # linking violations for now, but keep a ledger of them"): with
-        # dynamic_mode=off every Bazel library dep is linked statically, so
-        # an LGPL label reached by a shipped binary is a violation, and an
-        # unlisted one fails.
+    def test_a_static_lgpl_label_fails(self):
+        # With dynamic_mode=off every Bazel library dep is linked
+        # statically, so an LGPL label reached by a shipped binary fails:
+        # there is no ledger row that admits it (russ, 2026-12-22).
         decl = {"@@r+": "LGPL-2.1-only"}
-        found = gpl_link.violations(
-            "@@//dcfs:main", ["@@r+//:lib/a.c", "@@r+//:lib/b.c"], decl, {})
-        self.assertEqual({("@@//dcfs:main", "@@r+", "LGPL-2.1-only")}, found)
-        problems = gpl_link.compare_ledger([], found)
-        self.assertIn("@@//dcfs:main", problems)
-        self.assertIn("@@r+", problems)
-        self.assertIn("add it to the ledger", problems)
+        problems = walk_problems(["@@r+//:lib/a.c", "@@r+//:lib/b.c"], decl, {})
+        self.assertIn("@@r+//:lib/a.c", problems)
+        self.assertIn("@@r+//:lib/b.c", problems)
+        self.assertIn("LGPL-2.1-only", problems)
+        self.assertEqual("forbidden", gpl_link.classify("LGPL-2.1-or-later"))
 
-    def test_the_same_violation_with_a_ledger_entry_passes(self):
-        decl = {"@@r+": "LGPL-2.1-only"}
-        found = gpl_link.violations(
-            "@@//dcfs:main", ["@@r+//:lib/a.c"], decl, {})
-        entries, parse_problems = gpl_link.parse_ledger(
-            "# a comment\n\n"
-            "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
-        self.assertEqual([], parse_problems)
-        self.assertEqual("", gpl_link.compare_ledger(entries, found))
-
-    def test_a_stale_ledger_entry_fails(self):
-        entries, _ = gpl_link.parse_ledger(
-            "@@//dcfs:main | @@r+ | LGPL-2.1-only | label | F437 | why\n")
-        problems = gpl_link.compare_ledger(entries, set())
-        self.assertIn("@@r+", problems)
-        self.assertIn("remove it", problems)
-
-    def test_a_gpl_label_takes_the_same_ledger(self):
-        # GPL linking is ledgered like LGPL (the ruling names both), but
-        # AGPL is not named by it and stays a failure in the walk, and the
-        # kernel UAPI id is no violation.
+    def test_a_gpl_or_agpl_label_fails_and_the_uapi_id_does_not(self):
         decl = {"@@g+": "GPL-2.0-only", "@@a+": "AGPL-3.0-only",
                 "@@k+": "GPL-2.0 WITH Linux-syscall-note"}
         labels = ["@@g+//:x.c", "@@a+//:y.c", "@@k+//:z.h"]
-        found = gpl_link.violations("@@//dcfs:main", labels, decl, {})
-        self.assertEqual({("@@//dcfs:main", "@@g+", "GPL-2.0-only")}, found)
-        problems = "\n".join(gpl_link.walk(labels, decl, {}))
+        problems = walk_problems(labels, decl, {})
+        self.assertIn("@@g+//:x.c", problems)
         self.assertIn("@@a+//:y.c", problems)
-        self.assertNotIn("@@g+", problems)
         self.assertNotIn("@@k+", problems)
+
+    def test_there_is_no_ledger(self):
+        # The ledger of tools/licenses_violations.txt and its parsing went
+        # with the last row (F440): a would-be row admits nothing.
+        for name in ("parse_ledger", "compare_ledger", "violations",
+                     "takes_ledger"):
+            self.assertFalse(hasattr(gpl_link, name), name)
 
     def test_a_shipped_binary_linked_statically_fails(self):
         # F1627 (russ, 2026-12-19): glibc is shipped dynamically; a shipped
-        # binary that takes the sysroot's libc.a fails, and no ledger row
-        # admits it. Seeded violation: one static shipped binary.
+        # binary that takes the sysroot's libc.a fails. Seeded violation: one static shipped binary.
         problems = gpl_link.static_glibc_problems(["@@//dcfs:main_static"])
         self.assertIn("@@//dcfs:main_static", problems)
         self.assertIn("glibc", problems)
         self.assertIn("testonly", problems)
         self.assertEqual("", gpl_link.static_glibc_problems([]))
-
-    def test_no_ledger_row_admits_glibc(self):
-        for walk in ("outside", "label"):
-            _, problems = gpl_link.parse_ledger(
-                "@@//a:b | glibc | LGPL-2.1-or-later | %s | F438 | why\n"
-                % walk)
-            self.assertEqual(1, len(problems), walk)
-            self.assertIn("glibc", problems[0])
-
-    def test_a_malformed_ledger_row_is_a_problem(self):
-        for row in ("@@//a:b | @@r+ | LGPL-2.1-only | label | F437",
-                    "@@//a:b | @@r+ | LGPL-2.1-only | label | soon | why",
-                    "@@//a:b | @@r+ | LGPL-2.1-only | nowhere | F437 | why",
-                    "@@//a:b | libc | LGPL-2.1-only | outside | F437 | why"):
-            _, problems = gpl_link.parse_ledger(row + "\n")
-            self.assertEqual(1, len(problems), row)
-        row = "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
-        entries, problems = gpl_link.parse_ledger(row + row)
-        self.assertEqual(1, len(entries))
-        self.assertEqual(1, len(problems), problems)
-        self.assertEqual(
-            ["ledger line 2: (binary, library, licence) @@//a:b | @@r+ | "
-             "LGPL-2.1-only is listed twice; fix: delete one of the two rows "
-             "in tools/licenses_violations.txt"], problems)
-
-    def test_two_spellings_of_one_binary_are_one_row(self):
-        # compare_ledger reads //dcfs:main and @@//dcfs:main as one binary,
-        # so the duplicate check must too.
-        rows = ("//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n"
-                "@@//a:b | @@r+ | LGPL-2.1-only | label | F437 | why\n")
-        entries, problems = gpl_link.parse_ledger(rows)
-        self.assertEqual(1, len(entries))
-        self.assertEqual(
-            ["ledger line 2: (binary, library, licence) @@//a:b | @@r+ | "
-             "LGPL-2.1-only is listed twice; fix: delete one of the two rows "
-             "in tools/licenses_violations.txt"], problems)
 
     def test_the_tree_walk_finds_the_static_shipped_binaries(self):
         with tempfile.TemporaryDirectory() as root:
