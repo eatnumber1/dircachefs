@@ -299,13 +299,16 @@ bool IsArgsPointer(clang::QualType type) {
   return type->isPointerType() && IsRecord(type->getPointeeType(), "fuse_args");
 }
 
+// `text` with one space for each run of white space, for a row.
+std::string OneLine(std::string_view text) {
+  return absl::StrJoin(
+      absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
+}
+
 std::string Text(const Stmt *s, const ASTContext &context) {
   const clang::SourceManager &sm = context.getSourceManager();
   clang::CharSourceRange range = sm.getExpansionRange(s->getSourceRange());
-  std::string text =
-      clang::Lexer::getSourceText(range, sm, context.getLangOpts()).str();
-  return absl::StrJoin(
-      absl::StrSplit(text, absl::ByAnyChar(" \t\n"), absl::SkipEmpty()), " ");
+  return OneLine(clang::Lexer::getSourceText(range, sm, context.getLangOpts()));
 }
 
 // The file and the name of `d`, or `-` when it has none.
@@ -2783,7 +2786,7 @@ void RowsOfDeclaration(const std::string &where, const clang::Decl *decl,
         absl::StrCat(where,
                      " not derived: assembly outside every function, which may "
                      "send, starts `",
-                     absl::StripAsciiWhitespace(statements[0]), "`"));
+                     OneLine(statements[0]), "`"));
   }
 }
 

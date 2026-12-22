@@ -1639,8 +1639,11 @@ enforces it and a fixture that fails without it:
 
 1. **Every reference is found.** `Census`, a
    `ConstDynamicRecursiveASTVisitor`, visits the whole `FunctionDecl`:
-   type locations, parameter declarations, attributes and initialisers
-   included. `RefsTo`, `Roots`, `SendSites`, the closure and the
+   type locations, parameter declarations, attributes and both forms of
+   each initialiser included (`WholeTreeVisitor`, the base of every
+   visitor of the package: a rule that saw only what is written missed
+   the load of a record copied into a list, which Clang writes in the
+   semantic form alone). `RefsTo`, `Roots`, `SendSites`, the closure and the
    unchanged-variable rule all read its node list; nothing walks
    `Stmt::children` to find references. Fixtures: `vm_eq` and `vm_param`
    in `AVariablyModifiedTypeRefusesTheFunction` (references inside
@@ -1666,10 +1669,13 @@ enforces it and a fixture that fails without it:
    `ACleanupFunctionRefusesTheFunction`,
    `AStatementTheCfgHoldsTwiceRefusesTheFunction`.
 3. **What the CFG holds but C does not evaluate is refused.** A store (any
-   action but a read) in the argument of `__builtin_constant_p`, the one
-   builtin listed whose argument the CFG holds and C does not evaluate, is an
-   escape. It is marked from the operand down by the census's own visitor
-   (`HoldsUnevaluated`, `Below`, `Nodes::unevaluated`), so a store in a
+   action but a read) in the argument of `__builtin_constant_p`, or in the
+   second of `__builtin_va_start`, the two arguments of the builtins listed
+   that the CFG holds and the compiled code does not evaluate, is an
+   escape. Every other line of the builtins' table says what CGBuiltin.cpp
+   does with each argument: evaluates it once, or takes only a constant.
+   It is marked from the operand down by the census's own visitor
+   (`FirstUnevaluated`, `Below`, `Nodes::unevaluated`), so a store in a
    declaration's initialiser inside the operand (a statement expression's
    local) is marked too. What neither the tree nor the CFG shows is of kinds
    that are not listed: variably modified types (evaluated where they are
@@ -1711,6 +1717,13 @@ enforces it and a fixture that fails without it:
    `AStoreToAStringsLengthRefusesItsSize`,
    `AStoreToAStringsBytesThroughACastIsNotARead`,
    `AGuardResolvesOnlyWhenItsValueIsTheFields`.
+
+5. **The order C leaves open is refused.** Two actions on the object under
+   different operands of one expression, of an initialiser or of an assembly
+   statement are an escape (`Unsequenced`, `IsUnordered`): the CFG has them
+   in Clang's order, and C lets a compiler take another. A comma, a logical
+   operator, a conditional and the statements of a statement expression are
+   in order. Fixture: `ActionsNoSequencePointSeparatesAreAnEscape`.
 
 What is left trusted: Clang's CFG for the edges of the code it holds, made of
 the terminators listed (loops, gotos, switches, conditional and logical
@@ -1768,17 +1781,17 @@ branch's commits and report).
    - a store of anything but a subject or null, or whose value is kept;
    - its address, a compound store, any other form;
    - an initialiser (semantic form, nested lists, compound literals) that
-     sets it to other than zero (`SetsRequestArgs`);
+     sets it to other than zero (`ArgsInitialised`);
    - a copy of a whole `struct fuse_req`, or of a type holding one, and a
      conversion of a request's address to an integer or to a pointer of
      another type, by which memcpy and the like could set it
      (`RequestCast`, `HoldsRequest`);
-   - any member of a union whose type holds a request, and any
-     initialiser of one: another member overlays its args (`UnionUse`; a
-     union with no braces of its own is a list of the semantic form only,
-     which `SetsRequestArgs` walks: Sema pairs each list, nested ones too,
-     with the one it builds, SemaInit.cpp's `CheckSubElementType`,
-     `SK_ListInitialization`, a new `InitListChecker`, `setSyntacticForm`);
+   - any member of a union whose type holds a request, or a pointer to
+     what may hold one (`MayPointTo`), and any initialiser of one: another
+     member overlays its args, or gives its address another type with no
+     conversion (`UnionUse`; a transparent union's argument is such an
+     initialiser, and one with no braces of its own is a list of the
+     semantic form only, which the census visits);
    - assembly with an operand that is, holds or points to a request
      (`IsAssemblyGiven`), and a request's address, or an args pointer that is
      no subject, that a call passes to no parameter of a prototype
@@ -1818,8 +1831,10 @@ branch's commits and report).
    `AStoreInAStatementExpressionIsFollowed`,
    `AsmThatNamesTheObjectIsAnEscape`.
 6. **O6, all units.** A callee with external linkage is found in any unit
-   given (`Engine::Definition`); one with no body in any unit makes its
-   callers escape (`Compute`). The obligation on the driver: give every
+   given (`Engine::Definition`), by its symbol: the label an asm or a
+   `#pragma redefine_extname` gives any of its declarations, else its name
+   (`Symbol`; one that is also a static function's is not looked up). One
+   with no body in any unit makes its callers escape (`Compute`). The obligation on the driver: give every
    translation unit of fs/fuse, and any other unit that calls or takes the
    address of an fs/fuse function taking `struct fuse_args *`. Fixtures:
    `ACalleeInAnotherUnitIsFound`, `ACalleeWithNoBodyIsAnEscape`.
@@ -1987,14 +2002,26 @@ copy from elsewhere are not seen (as item 13 below).
 
 ### Ways this could still lose a path
 
+What could still make a wrong row, or hide a send, with nothing said. The
+list is meant to be complete: a way that is not on it is a defect.
+
 1. A unit not given (O6): a send from it is never seen, and an address
-   taken there is not counted by `AddressTakenRows`.
+   taken there is not counted by `AddressTakenRows`. A unit is given if the
+   compile log names it, for the one `.config` and the one architecture
+   (x86-64) the tree was prepared with; a source the config leaves out is
+   listed by name (`excluded_*.txt`) and has no row.
 2. A wrong stage name: a function named in `stages` is not analysed, and
-   its stores are lost unless the transport stage applies it.
-3. Two units defining one external name: the first is used
+   its stores are lost unless the transport stage applies it. A name no unit
+   defines fails the run; the name of another function than the stage would
+   not.
+3. Two units defining one external symbol: the first is used
    (`definitions_`), as no linked kernel could have both. A `gnu_inline`
    `extern inline` body is assumed to do what the function's other
-   definition does; a weak function is not listed.
+   definition does; a weak function is not listed, wherever a declaration
+   says it. What gives a symbol another body outside C is not seen: a linker
+   script or option (`--wrap`, `--defsym`), an alias objtool or a post-link
+   step makes, and code patched at run time (alternatives, static calls,
+   ftrace, livepatch, a BPF program that changes a return value).
 4. The untracked list (`kUntracked`) is reviewed, not derived: a field
    there that did change a request's shape would be lost. That none does
    (user_pages and zero_copy saying how pages are copied, not how many
@@ -2002,21 +2029,32 @@ copy from elsewhere are not seen (as item 13 below).
 5. Another thread storing into the object before the send: the analysis
    is sequential. The kernel fills and sends a local object on one
    thread.
-6. A noreturn callee that returns or `__builtin_unreachable()` reached:
-   Clang's CFG ends the path there (each is undefined behaviour in C). So is
-   a function declared `const`, `pure` or the like whose body is not.
-7. Clang's CFG itself, for the edges of the code it holds, and the tables of
+6. Undefined behaviour of the kernel's own: a noreturn callee that returns
+   or `__builtin_unreachable()` reached (Clang's CFG ends the path there), a
+   function declared `const`, `pure` or the like whose body is not, a store
+   past the end of another object that lands in the request's or the
+   object's bytes, two unsequenced stores to one field.
+7. Clang itself: its CFG for the edges of the code it holds, its constant
+   evaluator for every number of a row (`Int`), its layout, and the tables of
    kinds ("Every kind is listed"): a line whose reason is wrong, or that
    Clang gives a new meaning under its old name (a listed attribute with a
-   new effect, a new form of a listed statement), is believed. The kernel
+   new effect, a new form of a listed statement), is believed. So is that
+   the Clang that analyses, of the version pinned here, reads the source as
+   the compiler that builds the kernel does: macros that ask the compiler
+   for its version or its features are expanded for this one. The kernel
    may also be built by GCC, whose reading of the same source is assumed
-   the same.
-8. Names: the strlen+1 form matches the callee `strlen` by name (the
-   kernel's may be a fortified inline), the post-funnel stages and the
+   the same. Two differences are known. An attribute Clang does not know
+   fails the run (`ParseUnit`), unless a pragma of the source hides the
+   warning; one it knows and ignores where it stands says nothing, as
+   `__attribute__((weak))` on a declaration after the body, which GCC obeys
+   and Clang drops. And the order of evaluation C leaves open is refused for
+   the object (step 5), but is Clang's for everything else a row rests on.
+8. Names: the strlen+1 form matches the callee whose symbol is `strlen`
+   (the kernel's may be a fortified inline), the post-funnel stages and the
    funnel members that wait for the reply are named in `SliceOptions`
-   (a waiting member no unit defines fails the run; a stage name does
-   not), and the records `fuse_args`, `fuse_req`, `fuse_conn` and `qstr`
-   are matched by their tag.
+   (one no unit defines fails the run), and the records `fuse_args`,
+   `fuse_req`, `fuse_conn` and `qstr` are matched by their tag, and
+   `fuse_req`'s `args` by its name.
 9. A string's bytes changed between its strlen and the request's copy
    (O9): the analysis checks that the size and the value name the same
    path from an unchanged variable, and that the function itself stores
@@ -2060,8 +2098,17 @@ copy from elsewhere are not seen (as item 13 below).
     args are written: following that needs points-to; the conversions
     O3 sees (a request's address to another pointer type or an integer)
     are rows, but a `void *` made elsewhere and written is not, nor is one
-    made of the address of another field of the request. File-scope
-    assembly that builds or sends a request is not seen either.
+    made of the address of another field of the request. Nor is a pun one
+    pointer further off: a union, or a conversion, of pointers to records
+    that in their turn point to a request (`MayPointTo` follows a record's
+    fields to no further pointer).
+14. Assembly. In a function, one given the object, a request or a pointer to
+    either is an escape or a row; one that reaches them with no operand (by
+    a symbol, a register it does not name, the frame) is not seen. Outside
+    every function it is a row in a file of fs/fuse, but for the entry of
+    `EXPORT_SYMBOL` (`ExportsASymbol`); in any other file, a header of the
+    kernel included, and in a `.S` file, it is assumed neither to send nor
+    to define a function fs/fuse calls.
 
 The second reader's inherent list, as stated assumptions, each above:
 other threads (5); callees or aliases of objects that are not subjects
@@ -2070,6 +2117,8 @@ trusting Clang's CFG for its edges (7); identities by name, `strlen`,
 the stages, the waiting funnel members and the record tags (8, 11); a
 qstr's name NUL-terminated at its len (10); the untracked-field list
 (4); undefined behaviour (6); punning a request through `void *` (13).
+A later reader's are the config, the linker and patched code (1, 3),
+the compiler that builds the kernel (7) and assembly (14).
 
 ### The first run on the pinned kernels (2026-12-22)
 
@@ -2198,6 +2247,19 @@ guard, a callee without a prototype) or by a rule each (O3's last item,
 `FieldUse`'s decay, `FieldBits`, `MayHold`). Two more were found on the way:
 a field of an element that is neither its size nor its value was not an
 escape, and a local bound to a register by name was taken as unchanged.
+
+A sixth reader (2026-12-22) checked every line of those tables against
+Clang and found eight ways a wrong or a missing row was still possible,
+each now a fixture and a rule: a request copied into an initialiser
+(`WholeTreeVisitor`), a function under another symbol (`Symbol`), an
+attribute on a later declaration, the argument `va_start` does not evaluate
+(`FirstUnevaluated`), a union of pointers (`MayPointTo`), the order C leaves
+open (`Unsequenced`), the sign of a narrow field (`Fit`) and an attribute
+Clang does not know (`ParseUnit`). None occurs in the three kernels: no
+derived row and no `op` row changed, and no refusal but the 3 / 3 / 4 new
+ones of assembly outside every function in fs/fuse's files (the static calls,
+the tracepoints' pointers and 7.3's BTF ids of fuse_trace.h, and
+`module_init`'s entry), which the counts of rows that name no opcode include.
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,

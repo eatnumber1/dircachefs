@@ -62,6 +62,9 @@
 6.12.122 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
 6.12.122 fs/fuse/file.c:fuse_setlk#1 not derived: opcode: the summary of fuse_lk_fill gives `opcode`, a value of its own
 6.12.122 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+6.12.122 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
+6.12.122 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
+6.12.122 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
 6.12.122 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(fm, &ia->args, -ENOTCONN)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address
 6.12.122 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
 6.12.122 fs/fuse/inode.c:process_init_reply not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
@@ -121,6 +124,9 @@
 6.18.68 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
 6.18.68 fs/fuse/file.c:fuse_setlk#1 not derived: opcode: the summary of fuse_lk_fill gives `opcode`, a value of its own
 6.18.68 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+6.18.68 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
+6.18.68 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
+6.18.68 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
 6.18.68 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(&ia->args, err)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address
 6.18.68 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_request(fm, &ia->args)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
 6.18.68 fs/fuse/inode.c:fuse_send_init#2 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
@@ -178,6 +184,10 @@
 7.3.9 fs/fuse/file.c:fuse_send_writepage#2 not derived: `fuse_simple_background(fm, args, GFP_NOFS | __GFP_NOFAIL)` sends `args`, which is not a local struct fuse_args or a parameter
 7.3.9 fs/fuse/file.c:fuse_setlk#1 not derived: opcode: the summary of fuse_lk_fill gives `opcode`, a value of its own
 7.3.9 fs/fuse/file.c:fuse_writepage_end not derived: its address is taken, and it sends the object or its effect is not derived: a send through the pointer is not derived
+7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .BTF_ids,"a"`
+7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.pushsection .static_call.text, "ax"`
+7.3.9 fs/fuse/fuse_trace.h:- not derived: assembly outside every function, which may send, starts `.section "__tracepoints_ptrs", "a"`
+7.3.9 fs/fuse/inode.c:- not derived: assembly outside every function, which may send, starts `.section ".initcall6.init", "a"`
 7.3.9 fs/fuse/inode.c:fuse_send_init not derived: `process_init_reply(&ia->args, err)` sends `&ia->args`, which is not a local struct fuse_args or a parameter, to process_init_reply, whose effect is not derived: `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address; `container_of(args, typeof(*ia), args)` takes its address
 7.3.9 fs/fuse/inode.c:fuse_send_init#1 not derived: `fuse_simple_request(fm, &ia->args)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
 7.3.9 fs/fuse/inode.c:fuse_send_init#2 not derived: `fuse_simple_background(fm, &ia->args, GFP_KERNEL)` sends `&ia->args`, which is not a local struct fuse_args or a parameter
