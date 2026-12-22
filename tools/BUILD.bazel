@@ -2630,6 +2630,9 @@ py_test(
     data = [
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
+        # Not read: a fixture that does not compile fails here, not first in
+        # the gate's build of //...
+        "//tools/style_matchers:matcher_fixtures",
         "//tools/style_matchers:matchers",
         "//tools/style_matchers:query_forms",
         "//tools/style_matchers:tidy_findings",

@@ -18,7 +18,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1175,7 +1174,7 @@ std::vector<std::string> CutLines(const TraceSplit &split,
 CutCheck CheckCutList(const TraceSplit &split, std::string_view suite,
                       std::string_view listed) {
   CutCheck check;
-  std::multiset<std::string> expected;
+  absl::btree_multiset<std::string> expected;
   std::string prefix = absl::StrCat(suite, " ");
   for (std::string_view line : Lines(listed)) {
     if (absl::StartsWith(line, prefix)) expected.emplace(line);

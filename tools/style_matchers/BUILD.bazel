@@ -45,6 +45,7 @@ cc_library(
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -58,6 +59,7 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/time",
     ],
+    visibility = ["//tools:__pkg__"],
 )
 
 # The known-good input that is a program: its main file defines main and a flag

@@ -375,9 +375,9 @@ use it as design guidance rather than firm rules."
   for such tables. Mechanically: a clang-query matcher for function-pointer
   and member-pointer types in parameters, members and locals, with that
   one site allowlisted (25.20).
-- No `std::function`, `std::unordered_*` or `std::chrono`; use Abseil's:
-  `flat_hash_map`/`set`, with `std::unique_ptr<V>` values if they must keep
-  their address, `node_hash_*` only if keys must too. [details](/docs/rules/style/banned-std-names.md)
+- No `std::function`, `std::unordered_*`, `std::map`/`set`, `std::bind`,
+  `std::to_string`, `std::sto*` or `std::chrono`; the finding names each
+  Abseil replacement. [details](/docs/rules/style/banned-std-names.md)
 - **Times are `absl::Time` and durations `absl::Duration` throughout** (russ,
   2026-10-17). A time arriving in a C struct (`statx`, `timespec`) is
   converted where it is pulled out of the struct. Provisional until 25.38

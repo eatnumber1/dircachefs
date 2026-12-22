@@ -329,11 +329,18 @@ MATCHER_FIXES = {
         "BackingAccess, in its holders (dcfs/backing_fd.h)",
         "docs/rules/style/ownership.md"),
     "banned_std": (
-        "use absl::AnyInvocable or absl::FunctionRef for std::function, "
-        "absl::flat_hash_map or flat_hash_set for std::unordered_* "
-        "(flat_hash_map<K, std::unique_ptr<V>> if values must keep their "
-        "address, node_hash_* only if the keys must too), absl::Time and "
-        "absl::Duration for std::chrono (never to wait)",
+        "use absl::AnyInvocable or absl::FunctionRef for std::function; "
+        "for std::unordered_*, std::map and std::set (multi forms too) "
+        "absl::flat_hash_map or flat_hash_set unless the order is read, "
+        "absl::btree_map or btree_set if it is (flat_hash_map<K, "
+        "std::unique_ptr<V>> if values must keep their address, node_hash_* "
+        "only if the keys must too; a btree moves its elements as well); "
+        "absl::StrCat for std::to_string; absl::SimpleAtoi or SimpleAtod for "
+        "std::sto*, which throw and we build with -fno-exceptions (they "
+        "differ from the C parses in a sign, trailing text and "
+        "overflow: check what the text looks like); a lambda or "
+        "absl::bind_front for std::bind; absl::Time and absl::Duration for "
+        "std::chrono (never to wait)",
         "docs/rules/style/banned-std-names.md"),
     "capturing_mutating_lambda": (
         "return the value or pass the state as a parameter, instead of "

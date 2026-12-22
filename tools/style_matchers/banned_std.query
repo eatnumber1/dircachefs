@@ -1,8 +1,21 @@
-# docs/style.md 1.2: std::function, std::unordered_map, std::unordered_set and
-# std::chrono are banned everywhere, tests included: absl::AnyInvocable or
-# FunctionRef, absl::flat_hash_map/flat_hash_set, absl::Time/Duration/Now().
+# docs/style.md 1.2: std::function, std::unordered_map, std::unordered_set,
+# std::map, std::set (and the multi forms), std::bind, std::to_string, the
+# std::sto* parsers and std::chrono are banned everywhere, tests included:
+# absl::AnyInvocable or FunctionRef, absl::flat_hash_map/flat_hash_set,
+# absl::btree_map/btree_set, a lambda, absl::StrCat, absl::SimpleAtoi (std::sto*
+# report bad input by throwing, and we build with -fno-exceptions),
+# absl::Time/Duration/Now().
 # A use of the type (a TypeLoc: a declaration, a template argument, a cast) or
 # of a name from std::chrono (a function, a constant).
-let bannedDecl namedDecl(anyOf(hasAnyName("::std::function", "::std::unordered_map", "::std::unordered_set", "::std::unordered_multimap", "::std::unordered_multiset"), hasAncestor(namespaceDecl(hasName("::std::chrono")))))
+# A type written without its template arguments (`std::set s{1, 2};`) has no
+# banned declaration at the TypeLoc, which is not deduced there: the variable,
+# the temporary or the `new` it belongs to has the deduced type.
+let bannedDecl namedDecl(anyOf(hasAnyName("::std::function", "::std::unordered_map", "::std::unordered_set", "::std::unordered_multimap", "::std::unordered_multiset", "::std::map", "::std::set", "::std::multimap", "::std::multiset", "::std::bind", "::std::to_string", "::std::stoi", "::std::stol", "::std::stoul", "::std::stoll", "::std::stoull", "::std::stof", "::std::stod", "::std::stold"), hasAncestor(namespaceDecl(hasName("::std::chrono")))))
 match typeLoc(loc(qualType(hasDeclaration(bannedDecl))), ours).bind("banned_std")
+let bannedType qualType(hasCanonicalType(hasDeclaration(bannedDecl)))
+let writtenWithoutArguments hasTypeLoc(loc(deducedTemplateSpecializationType()))
+match varDecl(hasType(bannedType), writtenWithoutArguments, ours).bind("banned_std")
+match cxxFunctionalCastExpr(hasType(bannedType), writtenWithoutArguments, ours).bind("banned_std")
+match cxxTemporaryObjectExpr(hasType(bannedType), writtenWithoutArguments, ours).bind("banned_std")
+match cxxNewExpr(hasType(pointsTo(bannedType)), writtenWithoutArguments, ours).bind("banned_std")
 match declRefExpr(to(bannedDecl), ours).bind("banned_std")
