@@ -889,8 +889,7 @@ absl::flat_hash_set<const clang::FieldDecl *> Overlay(
     work.pop_back();
     for (const clang::FieldDecl *member : record->fields()) {
       fields.insert(member);
-      const clang::Type *type =
-          member->getType()->getBaseElementTypeUnsafe();
+      const clang::Type *type = member->getType()->getBaseElementTypeUnsafe();
       if (const clang::RecordDecl *held = type->getAsRecordDecl();
           held != nullptr && held->getDefinition() != nullptr) {
         work.push_back(held->getDefinition());

@@ -2,15 +2,10 @@
 // The rows of one kernel (analysis.h):
 //   fuse_extract --kernel=LABEL --root=SRC --excluded=FILE --compile-log=FILE
 //       --synchronous=FUNCTION
-// `--root` is the kernel's source tree, `--excluded` the sources of its
-// fs/fuse that its config does not build (inputs.h, `SplitUnits`),
-// `--compile-log` the output of `make V=1` of the files the config does
-// build, and `--synchronous` the funnel member that waits for the reply
-// (the run fails if no unit defines it); run in the kernel's build
-// directory, as the compile commands are relative to it. Every source of
-// fs/fuse is analysed or excluded, and the engine gets all the analysed ones
-// at once. The rows go to standard output, the facts about the run to
-// standard error.
+// `--excluded` lists the fs/fuse sources the config does not build (inputs.h),
+// `--compile-log` is `make V=1`'s output for the rest, `--synchronous` the
+// funnel member that waits for the reply (analysis.h). Run in the kernel's
+// build directory. Rows to standard output, facts to standard error.
 #include <algorithm>
 #include <memory>
 #include <string>
