@@ -21,7 +21,6 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/OperationKinds.h"
@@ -137,10 +136,12 @@ constexpr auto kStatements = std::to_array<Line>({
     {Stmt::CompoundLiteralExprClass,
      "an object that is no root: a use of it "
      "is kNotFollowed; its list, below"},
-    {Stmt::InitListExprClass, "InitialFields, SetsRequestArgs, UnionUse"},
+    {Stmt::InitListExprClass,
+     "InitialFields, ArgsInitialised, UnionUse; both of its forms are "
+     "visited (WholeTreeVisitor)"},
     {Stmt::DesignatedInitExprClass,
-     "the syntactic form of a list's element, "
-     "which SetsRequestArgs reads semantically"},
+     "the syntactic form of a list's element, whose semantic form the rules "
+     "read"},
     {Stmt::ImplicitValueInitExprClass, "InitialFields, ArgsInitialised"},
     {Stmt::GenericSelectionExprClass,
      "the arm not selected is no element of "
@@ -461,12 +462,10 @@ std::vector<std::string> FlagsOf(const clang::CompilerInvocation &invocation) {
 // not visit is looked up from its user: an expression's type, a type's own
 // parts (Types), the attributes of a statement, of a type's declaration and
 // of a name's. Each Visit returns whether to go on.
-class Walk final : public clang::ConstDynamicRecursiveASTVisitor {
+class Walk final : public WholeTreeVisitor {
  public:
   Walk(const clang::ASTContext &context, const ListedKinds &listed)
-      : context_(context), listed_(listed) {
-    ShouldVisitImplicitCode = true;
-  }
+      : context_(context), listed_(listed) {}
 
   std::optional<std::string> found() const { return found_; }
 

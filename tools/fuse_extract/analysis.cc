@@ -34,7 +34,6 @@
 #include "clang/AST/ASTTypeTraits.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/ParentMapContext.h"
@@ -362,11 +361,11 @@ const clang::BinaryOperator *Assignment(const Stmt *parent) {
   return llvm::dyn_cast_or_null<clang::BinaryOperator>(parent);
 }
 
-// Every node of one declaration, in source order: its statements, its
-// variables (parameters included) and the cleanup functions they name, by a
-// visitor over the whole declaration, type locations, parameters,
-// attributes and initialisers included (design: "The writer closure", step
-// 1).
+// Every node of one declaration, once each, in source order: its statements,
+// its variables (parameters included) and the cleanup functions they name, by
+// a visitor over the whole declaration, type locations, parameters,
+// attributes and both forms of each initialiser included (design: "The writer
+// closure", step 1).
 struct Nodes {
   std::vector<const Stmt *> stmts;
   std::vector<const VarDecl *> vars;
@@ -378,7 +377,7 @@ struct Nodes {
 
 // Every statement under one node, declarations' initialisers and types
 // included: the same visitor as the census, so the same nodes.
-class Below final : public clang::ConstDynamicRecursiveASTVisitor {
+class Below final : public WholeTreeVisitor {
  public:
   explicit Below(absl::flat_hash_set<const Stmt *> &into) : into_(into) {}
   bool VisitStmt(const Stmt *s) override {
@@ -398,11 +397,14 @@ bool HoldsUnevaluated(const clang::CallExpr *call) {
          call->getBuiltinCallee() == clang::Builtin::BI__builtin_constant_p;
 }
 
-class Census final : public clang::ConstDynamicRecursiveASTVisitor {
+class Census final : public WholeTreeVisitor {
  public:
   explicit Census(Nodes &nodes) : nodes_(nodes) {}
 
   bool VisitStmt(const Stmt *s) override {
+    if (!seen_.insert(s).second) {
+      return true;
+    }
     nodes_.stmts.push_back(s);
     const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
     if (HoldsUnevaluated(call)) {
@@ -415,6 +417,9 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
   }
 
   bool VisitVarDecl(const VarDecl *var) override {
+    if (!seen_.insert(var).second) {
+      return true;
+    }
     nodes_.vars.push_back(var);
     if (const auto *cleanup = var->getAttr<clang::CleanupAttr>()) {
       nodes_.cleanups.push_back(cleanup->getFunctionDecl());
@@ -424,6 +429,8 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
 
  private:
   Nodes &nodes_;
+  // The statements and the variables visited.
+  absl::flat_hash_set<const void *> seen_;
 };
 
 Nodes NodesOf(const clang::Decl *decl) {
@@ -2294,19 +2301,16 @@ bool IsNull(const Expr *e, ASTContext &context) {
          Expr::NPCK_NotNull;
 }
 
-// Whether `init`, a semantic initialiser list, may set a request's args: it
-// is a union's that holds a request, whichever member it sets, or a struct
-// fuse_req's that sets its args to other than zero. A struct's semantic
+// Whether `init` is the semantic list of a struct fuse_req and sets its args
+// to other than zero (a union's list is UnionUse's). A struct's semantic
 // list holds one element per named field, in order, each set (an unset one
 // is an ImplicitValueInitExpr): SemaInit.cpp, FillInEmptyInitializations
 // resizes it to numStructUnionElements and fills every field but an unnamed
 // bit-field.
 bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
-  if (init->getType()->isUnionType()) {
-    return HoldsRequest(init->getType());
-  }
   const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
-  if (record == nullptr || record->getName() != "fuse_req") {
+  if (!init->isSemanticForm() || record == nullptr || record->isUnion() ||
+      record->getName() != "fuse_req") {
     return false;
   }
   unsigned index = 0;
@@ -2319,33 +2323,6 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
     const Expr *e = init->getInit(index++);
     if (field->getName() == "args" &&
         !llvm::isa<clang::ImplicitValueInitExpr>(e) && !IsNull(e, context)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// Whether the semantic form of `list`, or a list within it, may set a
-// request's args (ArgsInitialised). The census visits a list's syntactic
-// form, not lists Sema makes where braces are left out, which only the
-// semantic form holds. Sema pairs a list with the one it builds for it, and
-// a nested one likewise (SemaInit.cpp: CheckSubElementType performs an
-// SK_ListInitialization, whose new InitListChecker calls setSyntacticForm).
-// A list with no semantic form of its own is a transparent union's, which
-// UnionUse takes by its type, or braces around one value, `{ {"x"} }`; the
-// census visits what it holds itself. A null child is a statement's absent
-// part (a for loop's).
-bool SetsRequestArgs(const clang::InitListExpr *list, ASTContext &context) {
-  std::vector<const Stmt *> work = {list->getSemanticForm()};
-  while (!work.empty()) {
-    const Stmt *s = work.back();
-    work.pop_back();
-    if (s == nullptr) {
-      continue;
-    }
-    work.insert(work.end(), s->child_begin(), s->child_end());
-    const auto *init = llvm::dyn_cast<clang::InitListExpr>(s);
-    if (init != nullptr && ArgsInitialised(init, context)) {
       return true;
     }
   }
@@ -2470,7 +2447,7 @@ std::string RequestUse(const Stmt *s, const FunctionDecl *f,
     return why;
   }
   const auto *list = llvm::dyn_cast<clang::InitListExpr>(s);
-  if (list != nullptr && SetsRequestArgs(list, context)) {
+  if (list != nullptr && ArgsInitialised(list, context)) {
     return absl::StrCat("`", Text(list, context),
                         "` sets a request's args in an initialiser");
   }

@@ -16,7 +16,6 @@
 #include "absl/strings/strip.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/ParentMapContext.h"
@@ -102,7 +101,7 @@ bool IsFuseArgsField(const MemberExpr *member) {
 }
 
 // Whether a function reads in_args or in_numargs.
-class ReadsInArgs final : public clang::ConstDynamicRecursiveASTVisitor {
+class ReadsInArgs final : public WholeTreeVisitor {
  public:
   explicit ReadsInArgs(ASTContext &context) : context_(context) {}
 
@@ -120,8 +119,9 @@ class ReadsInArgs final : public clang::ConstDynamicRecursiveASTVisitor {
 };
 
 // The integers the function compares a field `minor` with by `<`, and whether
-// it uses the field in any other way.
-class MinorTests final : public clang::ConstDynamicRecursiveASTVisitor {
+// it uses the field in any other way. A test visited twice is two uses and two
+// tests.
+class MinorTests final : public WholeTreeVisitor {
  public:
   explicit MinorTests(ASTContext &context) : context_(context) {}
 
@@ -255,7 +255,7 @@ bool Renames(const Stmt *parent) {
 // taken, a conversion, a call's argument, whatever the call returns, an
 // initialiser or a decay kept anywhere, the whole object assigned. The
 // default is the store.
-class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
+class StageStores final : public WholeTreeVisitor {
  public:
   explicit StageStores(ASTContext &context) : context_(context) {}
 
@@ -418,7 +418,7 @@ bool IsArgsOpcode(const Expr *e) {
 
 // The opcodes one declaration stores into a request header (HandBuiltRows),
 // each as the text of its row after `| `.
-class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
+class HeaderOpcodes final : public WholeTreeVisitor {
  public:
   explicit HeaderOpcodes(ASTContext &context) : context_(context) {}
 
@@ -463,24 +463,10 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
     return true;
   }
 
-  // The visitor sees an initialiser's syntactic form; its semantic form,
-  // and the lists in it (brace elision makes some), say which field each
-  // value initialises. Sema pairs a list with the one it builds for it, and
-  // a nested one likewise (SemaInit.cpp: CheckSubElementType performs an
-  // SK_ListInitialization, whose new InitListChecker calls
-  // setSyntacticForm). A list with none is a transparent union's, or braces
-  // around one value, `{ {"x"} }`: neither sets a struct's field, and the
-  // visitor visits what it holds itself. A null child is a statement's
-  // absent part (a for loop's).
+  // The semantic form of a list says which field each value initialises.
   bool VisitInitListExpr(const clang::InitListExpr *list) override {
-    std::vector<const Stmt *> work = {list->getSemanticForm()};
-    while (!work.empty()) {
-      const Stmt *s = work.back();
-      work.pop_back();
-      if (s != nullptr) {
-        work.insert(work.end(), s->child_begin(), s->child_end());
-        AddInitialised(llvm::dyn_cast<clang::InitListExpr>(s));
-      }
+    if (list->isSemanticForm()) {
+      AddInitialised(list);
     }
     return true;
   }
@@ -496,8 +482,7 @@ class HeaderOpcodes final : public clang::ConstDynamicRecursiveASTVisitor {
   // unnamed bit-field. A union's holds the one member it sets: no kernel's
   // header is one, and its opcode is not derived here.
   void AddInitialised(const clang::InitListExpr *init) {
-    const clang::RecordDecl *record =
-        init == nullptr ? nullptr : init->getType()->getAsRecordDecl();
+    const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
     if (record == nullptr || record->getName() != "fuse_in_header") {
       return;
     }

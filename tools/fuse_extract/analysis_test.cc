@@ -2706,10 +2706,9 @@ void padded(struct fuse_args *a) {
                   "request's args in an initialiser")));
 }
 
-// A list nested in another has a semantic form of its own, so each list
-// that sets a request's args is a row (SetsRequestArgs); a union named
-// fuse_req is a union that holds a request (UnionUse), not a struct whose
-// fields ArgsInitialised indexes.
+// The list of a request nested in another's list is the row
+// (ArgsInitialised); a union named fuse_req is a union that holds a request
+// (UnionUse), not a struct whose fields ArgsInitialised indexes.
 TEST(AnalysisTest, ANestedListAndAUnionRequestAreRows) {
   std::vector<SourceFile> files = {{.name = "fs/fuse/nested.c", .code = R"(
 struct fuse_args { unsigned opcode; };
@@ -2727,8 +2726,6 @@ void as_union(struct fuse_args *a) {
   EXPECT_THAT(
       RowsOfUnits(files, {"-std=gnu11"}, "", {}),
       IsOkAndHolds(UnorderedElementsAre(
-          "k fs/fuse/nested.c:nested not derived: `{ { a } }` sets a "
-          "request's args in an initialiser",
           "k fs/fuse/nested.c:nested not derived: `{ a }` sets a request's "
           "args in an initialiser",
           "k fs/fuse/union.c:as_union not derived: `{ a }` sets a union that "
@@ -2763,7 +2760,7 @@ TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
 
 // A union that holds a request, initialised through the designators of a
 // list above it, has no braces of its own: it is a list of the semantic form
-// only, whichever member it sets (SetsRequestArgs).
+// only, whichever member it sets (WholeTreeVisitor, UnionUse).
 TEST(AnalysisTest, AUnionInitialisedWithNoBracesOfItsOwnIsARow) {
   std::vector<SourceFile> files = {{.name = "fs/fuse/request.c", .code = R"(
 struct fuse_args { unsigned opcode; };
@@ -2782,10 +2779,10 @@ void overlaid(struct fuse_args *a) {
   EXPECT_THAT(
       RowsOfUnits(files, {"-std=gnu11"}, "", {}),
       IsOkAndHolds(UnorderedElementsAre(
-          "k fs/fuse/request.c:embedded not derived: `{ .r.args = a }` sets a "
-          "request's args in an initialiser",
-          "k fs/fuse/overlaid.c:overlaid not derived: `{ .u.raw = { a } }` "
-          "sets a request's args in an initialiser")));
+          "k fs/fuse/request.c:embedded not derived: `.args = a` sets a union "
+          "that holds a struct fuse_req",
+          "k fs/fuse/overlaid.c:overlaid not derived: `.raw = { a }` sets a "
+          "union that holds a struct fuse_req")));
 }
 
 // A builtin that checks its own argument takes it with no conversion to its

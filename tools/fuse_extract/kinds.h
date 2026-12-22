@@ -20,6 +20,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclBase.h"
+#include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
 #include "clang/AST/Type.h"
 #include "clang/Analysis/CFG.h"
@@ -49,6 +50,17 @@ inline constexpr size_t kKindTables = 13;
 struct ListedKinds {
   std::array<absl::flat_hash_set<unsigned>, kKindTables> kinds;
   absl::flat_hash_set<std::string> options;
+};
+
+// A visitor of every node Clang makes of a declaration: every walk of this
+// package is one. Clang's own leaves out what it calls implicit code, the
+// semantic form of an initialiser list, which alone holds the conversion of a
+// record copied into an element (SemaInit.cpp, CheckSubElementType) and the
+// lists of elements written with no braces. A node both forms hold is visited
+// twice (RecursiveASTVisitor.h, TraverseInitListExpr).
+class WholeTreeVisitor : public clang::ConstDynamicRecursiveASTVisitor {
+ public:
+  WholeTreeVisitor() { ShouldVisitImplicitCode = true; }
 };
 
 // The tables of kinds.cc.
