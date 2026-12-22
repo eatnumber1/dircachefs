@@ -23,6 +23,7 @@
 #include <sys/mount.h>
 #include <sys/poll.h>
 #include <sys/prctl.h>
+#include <sys/quota.h>
 #include <sys/resource.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -45,6 +46,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1242,6 +1244,16 @@ absl::Status umount2(std::string_view target, int flags) {
   if (::umount2(target_str.c_str(), flags) == -1) {
     return ErrnoToStatus(errno,
                          absl::StrCat("umount2(", EscapeBytes(target), ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
+                      void *addr) {
+  std::string special_str(special.value_or(""));
+  const char *path = special.has_value() ? special_str.c_str() : nullptr;
+  if (::quotactl(cmd, path, id, static_cast<caddr_t>(addr)) == -1) {
+    return ErrnoToStatus(errno, "quotactl");
   }
   return absl::OkStatus();
 }

@@ -4,6 +4,8 @@
 #include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 
+// include-cleaner attributes ENOTBLK to this header, not <cerrno>.
+#include <asm-generic/errno-base.h>
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <elf.h>  // AT_PAGESZ
@@ -16,6 +18,7 @@
 #include <linux/mount.h>
 #include <linux/nsfs.h>
 #include <linux/prctl.h>
+#include <linux/quota.h>
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/auxv.h>
@@ -41,6 +44,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <future>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -841,6 +845,16 @@ TEST(SyscallsMountTest, OpenTreeOfAMissingPathIsItsErrnoNamingTheCall) {
       syscalls::open_tree(DirFd::Cwd(), "/tmp/no such directory", 0);
   EXPECT_EQ(StatusToErrno(tree.status()), ENOENT);
   EXPECT_THAT(tree, StatusIs(::testing::_, ::testing::HasSubstr("open_tree(")));
+}
+
+// A special file that is no block device is ENOTBLK (fs/quota/quota.c:
+// quotactl_block, lookup_bdev; Linux v7.3-rc7): the wrapper returns the errno
+// naming the call.
+TEST(SyscallsMountTest, QuotactlOfANonBlockSpecialIsEnotblkNamingTheCall) {
+  absl::Status status = syscalls::quotactl(QCMD(Q_GETFMT, USRQUOTA),
+                                           "/proc/self/mountinfo", 0, nullptr);
+  EXPECT_EQ(StatusToErrno(status), ENOTBLK);
+  EXPECT_THAT(status, StatusIs(::testing::_, ::testing::HasSubstr("quotactl")));
 }
 
 TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {

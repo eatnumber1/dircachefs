@@ -20,6 +20,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -592,6 +593,15 @@ absl::StatusOr<size_t> writev(const FileDescriptor &fd, const struct iovec *iov,
 absl::Status mount(const char *source, std::string_view target,
                    const char *fstype, unsigned long flags, const void *data);
 absl::Status umount2(std::string_view target, int flags);
+
+// quotactl(2): `cmd` is QCMD(subcmd, type), `special` the path of a block
+// special file (none: the commands that need no superblock). The special
+// file names a superblock by its device number (fs/quota/quota.c:
+// quotactl_block, lookup_bdev, user_get_super), which for an anonymous
+// device (FUSE's) needs no device behind it; the call returns ENODEV when no
+// superblock has the number, once any teardown of one has finished.
+absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
+                      void *addr);
 
 // The `fd=N` option of a FUSE mount's data, N the number of `device`, an
 // open /dev/fuse (Linux fs/fuse/inode.c, fuse_parse_param): the kernel

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls_process.h"
 
+#include <bits/types/struct_sched_param.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
@@ -36,6 +37,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Field;
 
@@ -360,6 +362,24 @@ TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
   CPU_ZERO(&mask);
   absl::Status rc = syscalls::sched_setaffinity(0, mask);
   EXPECT_EQ(StatusToErrno(rc), EINVAL);
+}
+
+TEST(SyscallsProcessTest, SchedSetschedulerOfAnUnknownPolicyIsEinval) {
+  // chosen: no scheduling policy has this number (sched(7)).
+  constexpr int kNoPolicy = 999;
+  absl::Status rc = syscalls::sched_setscheduler(0, kNoPolicy, 0);
+  EXPECT_EQ(StatusToErrno(rc), EINVAL);
+  EXPECT_THAT(rc, StatusIs(::testing::_,
+                           ::testing::HasSubstr("sched_setscheduler(0)")));
+}
+
+TEST(SyscallsProcessTest, SchedSetschedulerOfSelfToItsPolicyIsOk) {
+  int policy = ::sched_getscheduler(0);
+  ASSERT_NE(policy, -1);
+  struct sched_param param = {};
+  ASSERT_EQ(::sched_getparam(0, &param), 0);
+  EXPECT_THAT(syscalls::sched_setscheduler(0, policy, param.sched_priority),
+              IsOk());
 }
 
 // A test stands in for the peer a daemon notifies through $NOTIFY_SOCKET

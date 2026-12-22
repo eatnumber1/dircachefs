@@ -113,6 +113,10 @@ absl::Status pause();  // returns (EINTR) once a signal handler ran
 // sched_setaffinity(2): sets the CPU affinity mask of thread or process `pid`
 // (0 for the calling thread).
 absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);
+// sched_setscheduler(2): the policy and static priority of thread or process
+// `pid` (0 for the calling thread): SCHED_FIFO or SCHED_RR with a priority
+// from 1 up makes a thread run in preference to any ordinary one.
+absl::Status sched_setscheduler(pid_t pid, int policy, int priority);
 [[noreturn]] void _exit(int status);
 // _Exit(3): ends the process as _exit does. Only the exit that follows a
 // failed credential restore (backing.cc) calls it; a forked child calls _exit.

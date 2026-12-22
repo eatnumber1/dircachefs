@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls_process.h"
 
+#include <bits/types/struct_sched_param.h>
 #include <linux/sched.h>  // struct clone_args
 #include <sched.h>
 #include <signal.h>
@@ -190,6 +191,14 @@ absl::Status pause() {
 absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask) {
   if (::sched_setaffinity(pid, sizeof(mask), &mask) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("sched_setaffinity(", pid, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status sched_setscheduler(pid_t pid, int policy, int priority) {
+  struct sched_param param = {.sched_priority = priority};
+  if (::sched_setscheduler(pid, policy, &param) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("sched_setscheduler(", pid, ")"));
   }
   return absl::OkStatus();
 }
