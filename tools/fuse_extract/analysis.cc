@@ -2212,18 +2212,25 @@ bool IsNull(const Expr *e, ASTContext &context) {
 }
 
 // Whether `init`, a semantic initialiser list, sets a struct fuse_req's
-// args to other than zero.
+// args to other than zero. A struct's semantic list holds one element per
+// named field, in order, each set (an unset one is an
+// ImplicitValueInitExpr): SemaInit.cpp, FillInEmptyInitializations resizes
+// it to numStructUnionElements and fills every field but an unnamed
+// bit-field. A union's holds one, the union being UnionUse's.
 bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
   const clang::RecordDecl *record = init->getType()->getAsRecordDecl();
-  if (record == nullptr || record->getName() != "fuse_req") {
+  if (record == nullptr || record->getName() != "fuse_req" ||
+      record->isUnion()) {
     return false;
   }
+  unsigned index = 0;
   // An initialiser list's type is complete (C11 6.7.9p3): the definition.
   for (const clang::FieldDecl *field : record->getDefinitionOrSelf()->fields()) {
-    unsigned index = field->getFieldIndex();
-    const Expr *e =
-        index < init->getNumInits() ? init->getInit(index) : nullptr;
-    if (field->getName() == "args" && e != nullptr &&
+    if (field->isUnnamedBitField()) {
+      continue;
+    }
+    const Expr *e = init->getInit(index++);
+    if (field->getName() == "args" &&
         !llvm::isa<clang::ImplicitValueInitExpr>(e) && !IsNull(e, context)) {
       return true;
     }
@@ -2232,10 +2239,14 @@ bool ArgsInitialised(const clang::InitListExpr *init, ASTContext &context) {
 }
 
 // Whether the semantic form of `list`, or a list within it, sets a struct
-// fuse_req's args to other than zero.
+// fuse_req's args to other than zero. `list` is a syntactic form, which
+// has a semantic one: the census, a RecursiveASTVisitor that does not visit
+// implicit code, visits syntactic forms only, and Sema pairs every list it
+// checks with the semantic form it builds (SemaInit.cpp, InitListChecker's
+// constructor; nested lists too, as AnalysisTest's nested lists show).
+// A null child is a statement's absent part (a for loop's).
 bool SetsRequestArgs(const clang::InitListExpr *list, ASTContext &context) {
-  std::vector<const Stmt *> work = {
-      list->isSemanticForm() ? list : list->getSemanticForm()};
+  std::vector<const Stmt *> work = {list->getSemanticForm()};
   while (!work.empty()) {
     const Stmt *s = work.back();
     work.pop_back();

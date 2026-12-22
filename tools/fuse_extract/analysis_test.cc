@@ -2672,5 +2672,34 @@ void padded(struct fuse_args *a) {
                   "request's args in an initialiser")));
 }
 
+// A list nested in another has a semantic form of its own, so each list
+// that sets a request's args is a row (SetsRequestArgs); a union named
+// fuse_req is a union that holds a request (UnionUse), not a struct whose
+// fields ArgsInitialised indexes.
+TEST(AnalysisTest, ANestedListAndAUnionRequestAreRows) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/nested.c", .code = R"(
+struct fuse_args { unsigned opcode; };
+struct fuse_req { struct fuse_args *args; };
+struct holder { struct fuse_req r; };
+void nested(struct fuse_args *a) {
+  struct holder h = { { a } };
+})"},
+                                   {.name = "fs/fuse/union.c", .code = R"(
+struct fuse_args { unsigned opcode; };
+union fuse_req { struct fuse_args *args; long raw; };
+void as_union(struct fuse_args *a) {
+  union fuse_req r = { a };
+})"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {}),
+      IsOkAndHolds(UnorderedElementsAre(
+          "k fs/fuse/nested.c:nested not derived: `{ { a } }` sets a "
+          "request's args in an initialiser",
+          "k fs/fuse/nested.c:nested not derived: `{ a }` sets a request's "
+          "args in an initialiser",
+          "k fs/fuse/union.c:as_union not derived: `{ a }` sets a union that "
+          "holds a struct fuse_req")));
+}
+
 }  // namespace
 }  // namespace dcfs
