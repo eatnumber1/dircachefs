@@ -216,11 +216,15 @@ with_assertions(
 # of //third_party/linux), from the tree configured with the guest's own
 # .config. The action fails if `make olddefconfig` changes that .config, so the
 # tree is the one the guest kernel is built from. `make fs/fuse/` builds what
-# the config builds into the kernel and logs each compile command.
+# the config builds into the kernel and logs each compile command. The last
+# item is the kernel's funnel member that waits for the reply before it
+# returns (analysis.h, SliceOptions::synchronous; read from dev.c, where it
+# calls __fuse_request_send, which sleeps in request_wait_answer until the
+# request is finished): a name, so the tool fails if the kernel lacks it.
 KERNELS = [
-    ("6_12", "6.12.122", "@linux_6_12_tarball//file", "qemu_6_12_config"),
-    ("6_18", "6.18.68", "@linux_6_18_tarball//file", "qemu_6_18_config"),
-    ("7_3", "7.3.9", "@linux_latest_tarball//file", "qemu_latest_config"),
+    ("6_12", "6.12.122", "@linux_6_12_tarball//file", "qemu_6_12_config", "__fuse_simple_request"),
+    ("6_18", "6.18.68", "@linux_6_18_tarball//file", "qemu_6_18_config", "__fuse_simple_request"),
+    ("7_3", "7.3.9", "@linux_latest_tarball//file", "qemu_latest_config", "fuse_chan_send"),
 ]
 
 [
@@ -229,6 +233,7 @@ KERNELS = [
         cmd = (
             '"$$exec_root/$(location :fuse_extract_asserted)" ' +
             "--kernel=%s " % label +
+            "--synchronous=%s " % synchronous +
             '--root="$$src" ' +
             '--excluded="$$exec_root/$(location excluded_%s.txt)" ' % short +
             '--compile-log="$$work/compile.log" ' +
@@ -250,12 +255,12 @@ KERNELS = [
         # whatever the target; with the asserts of LLVM on in every build mode.
         tools = [":fuse_extract_asserted"],
     )
-    for short, label, tarball, config in KERNELS
+    for short, label, tarball, config, synchronous in KERNELS
 ]
 
-ROWS = [":rows_%s.txt" % short for short, _, _, _ in KERNELS]
+ROWS = [":rows_%s.txt" % short for short, _, _, _, _ in KERNELS]
 
-STATS = [":rows_%s.stats" % short for short, _, _, _ in KERNELS]
+STATS = [":rows_%s.stats" % short for short, _, _, _, _ in KERNELS]
 
 # Rewrites table.txt and refusals.txt from the kernels' rows.
 cc_binary(

@@ -39,11 +39,11 @@ struct SliceOptions {
 
 // The rows of one kernel, sorted and unique, from every unit of its fs/fuse
 // (O6: all of them, or a callee's body may be missing). `root` is the prefix
-// stripped from file names.
-std::vector<std::string> KernelRows(std::string_view kernel,
-                                    std::span<clang::ASTContext *const> units,
-                                    std::string_view root,
-                                    const SliceOptions &options);
+// stripped from file names. Fails when a member of `options.synchronous` is
+// defined in no unit.
+absl::StatusOr<std::vector<std::string>> KernelRows(
+    std::string_view kernel, std::span<clang::ASTContext *const> units,
+    std::string_view root, const SliceOptions &options);
 
 // The parse of one C source, or why it failed.
 absl::StatusOr<std::unique_ptr<clang::ASTUnit>> ParseUnit(

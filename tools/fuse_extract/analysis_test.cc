@@ -1039,7 +1039,8 @@ struct fuse_req global_req = { .args = &global_args };)"),
 }
 
 // A store after the post-funnel stage, made in the function or by a helper,
-// is Top: the stage's rewrite of the row would be wrong (D7, O8).
+// is Top: the stage's rewrite of the row would be wrong (D7, O8). The
+// funnel's mark that it waits for the reply is not such a store.
 TEST(AnalysisTest, AStoreAfterThePostFunnelStageIsTop) {
   EXPECT_THAT(RowsOf(R"(
 static void set_size(struct fuse_args *args) {
@@ -1060,8 +1061,18 @@ long stage_helper(struct fuse_mount *fm) {
   fuse_adjust_compat(fm->fc, &args);
   set_size(&args);
   return fuse_simple_request(fm, &args);
+}
+long stage_only(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = 8;
+  fuse_adjust_compat(fm->fc, &args);
+  return fuse_simple_request(fm, &args);
 })"),
               UnorderedElementsAre(
+                  Derived("stage_only#1", "fuse_simple_request",
+                          "1[FUSE_LOOKUP]", "8", "-"),
                   Refused("stage_direct#1",
                           "in_args[0].size: stored after the post-funnel "
                           "stage fuse_adjust_compat",

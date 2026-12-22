@@ -59,7 +59,9 @@ using clang::VarDecl;
 // The tracked slots: the fields of struct fuse_args a request's shape is made
 // of (fs/fuse/args.h), the sizes of in_args[0..3] and out_args[0..1], the
 // values of in_args[0..3] (what a strlen+1 size must be the string of, D8),
-// and kStage, which is not a field: whether a post-funnel stage ran (O8).
+// and two that are not fields: kStage, whether a post-funnel stage ran
+// (O8), and kSync, at a send, whether a funnel member that waits for the
+// reply made it (O7): 1 there, any other value elsewhere.
 enum Slot : int {
   kOpcode,
   kInNumargs,
@@ -83,6 +85,7 @@ enum Slot : int {
   kInValue2,
   kInValue3,
   kStage,
+  kSync,
   kSlots
 };
 constexpr int kTracked = kStage;
@@ -99,7 +102,8 @@ constexpr std::array<std::string_view, kSlots> kSlotNames = {
     "in_args[3].size",  "out_args[0].size",
     "out_args[1].size", "in_args[0].value",
     "in_args[1].value", "in_args[2].value",
-    "in_args[3].value", "stage"};
+    "in_args[3].value", "stage",
+    "synchronous"};
 constexpr std::array<int, 8> kFlagSlots = {
     kInPages, kOutPages, kOutArgvar,   kIsExt,
     kExtIdx,  kNoreply,  kPageZeroing, kPageReplace};
@@ -723,8 +727,8 @@ class Engine {
                 FlowResult &result);
   void Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
              Shapes &state, FlowResult &result);
-  void ApplyCall(const Action &action, const Stmt *s, Shapes &state,
-                 FlowResult &result);
+  void ApplyCall(const Action &action, const Stmt *s, const FunctionDecl *f,
+                 Shapes &state, FlowResult &result);
 
   void RowsOfRoot(const std::string &where, const FunctionDecl *f,
                   const VarDecl *var, const std::vector<const Stmt *> &sites,
@@ -1531,7 +1535,7 @@ Value Composed(const Value &v, const Fields &fields, int slot,
   if (v.kind == Value::kEntry) {
     return fields[slot];
   }
-  if (slot != kStage && v.kind != Value::kTop && IsConst(fields[kStage], 1)) {
+  if (slot < kTracked && v.kind != Value::kTop && IsConst(fields[kStage], 1)) {
     return Top(absl::StrCat("stored by ", callee,
                             " after the post-funnel stage ",
                             fields[kStage].text));
@@ -1560,14 +1564,25 @@ Shapes Compose(const Shapes &state, const Shapes &effects,
 }
 
 // A call whose callee's summary is derived (Resolve made every other one an
-// escape, and an escaped plan is not run).
-void Engine::ApplyCall(const Action &action, const Stmt *s, Shapes &state,
+// escape, and an escaped plan is not run). In a funnel member named as
+// waiting for the reply (SliceOptions::synchronous), the callee's sends
+// are marked as its: the request is finished when `f` returns (O7).
+void Engine::ApplyCall(const Action &action, const Stmt *s,
+                       const FunctionDecl *f, Shapes &state,
                        FlowResult &result) {
   std::string name = action.callee->getName().str();
   const Summary &summary =
       summaries_.find(Key(Definition(action.callee), action.param))->second;
   if (!summary.sends.empty()) {
-    result.AddSend(s, name, Compose(state, summary.sends, name));
+    Shapes sends = Compose(state, summary.sends, name);
+    if (options_.synchronous.contains(f->getName().str())) {
+      sends = EachShape(sends, [&](const Fields &fields) {
+        Fields next = fields;
+        next[kSync] = Const(1, f->getName().str());
+        return next;
+      });
+    }
+    result.AddSend(s, name, sends);
   }
   state = Compose(state, summary.exit, name);
 }
@@ -1607,7 +1622,7 @@ void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
       });
       return;
     case Action::kCall:
-      ApplyCall(action, s, state, result);
+      ApplyCall(action, s, f, state, result);
       return;
     case Action::kStore:
       state = ApplyStore(action, s, f, state);
@@ -1860,6 +1875,12 @@ std::optional<std::string> Refusal(const Fields &fields) {
         return why;
       }
     }
+  }
+  // A request that outlives the call holds the object after the function
+  // goes on: its later stores, and its end, are the request's (O7).
+  if (!IsConst(fields[kSync], 1)) {
+    return "the request outlives the call: no funnel member that waits for "
+           "the reply sends it";
   }
   return std::nullopt;
 }
@@ -2264,10 +2285,28 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
 
 }  // namespace
 
-std::vector<std::string> KernelRows(std::string_view kernel,
-                                    std::span<ASTContext *const> units,
-                                    std::string_view root,
-                                    const SliceOptions &options) {
+absl::StatusOr<std::vector<std::string>> KernelRows(
+    std::string_view kernel, std::span<ASTContext *const> units,
+    std::string_view root, const SliceOptions &options) {
+  // A waiting member's identity is its name: a name no unit defines is
+  // wrong for this kernel, and would refuse every row unseen.
+  for (const std::string &name : options.synchronous) {
+    bool defined = absl::c_any_of(units, [&](const ASTContext *context) {
+      return absl::c_any_of(
+          context->getTranslationUnitDecl()->decls(),
+          [&](const clang::Decl *decl) {
+            const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+            return f != nullptr && f->doesThisDeclarationHaveABody() &&
+                   f->getName() == name;
+          });
+    });
+    if (!defined) {
+      return absl::NotFoundError(
+          absl::StrCat("the funnel member ", name,
+                       " named as waiting for the reply is defined in no "
+                       "unit given"));
+    }
+  }
   Engine engine(units, options);
   return engine.Rows(kernel, root);
 }

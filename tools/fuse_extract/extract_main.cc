@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rows of one kernel (analysis.h):
 //   fuse_extract --kernel=LABEL --root=SRC --excluded=FILE --compile-log=FILE
+//       --synchronous=FUNCTION
 // `--root` is the kernel's source tree, `--excluded` the sources of its
-// fs/fuse that its config does not build (inputs.h, `SplitUnits`), and
+// fs/fuse that its config does not build (inputs.h, `SplitUnits`),
 // `--compile-log` the output of `make V=1` of the files the config does
-// build; run in the kernel's build directory, as the compile commands are
-// relative to it. Every source of fs/fuse is analysed or excluded, and the
-// engine gets all the analysed ones at once. The rows go to standard output,
-// the facts about the run to standard error.
+// build, and `--synchronous` the funnel member that waits for the reply
+// (the run fails if no unit defines it); run in the kernel's build
+// directory, as the compile commands are relative to it. Every source of
+// fs/fuse is analysed or excluded, and the engine gets all the analysed ones
+// at once. The rows go to standard output, the facts about the run to
+// standard error.
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -35,7 +38,7 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: fuse_extract --kernel=LABEL --root=DIR --excluded=FILE "
-    "--compile-log=FILE\n";
+    "--compile-log=FILE --synchronous=FUNCTION\n";
 
 // The post-funnel stage the call-site rows leave unapplied (the fact check:
 // dev.c's fuse_adjust_compat, called by the synchronous funnel only).
@@ -53,6 +56,9 @@ struct Flags {
   std::string root;
   std::string excluded;
   std::string compile_log;
+  // The funnel member of this kernel that waits for the reply (analysis.h,
+  // SliceOptions::synchronous): there is no default.
+  std::string synchronous;
 };
 
 absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
@@ -67,12 +73,13 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
     };
     if (!value("--kernel=", flags.kernel) && !value("--root=", flags.root) &&
         !value("--excluded=", flags.excluded) &&
-        !value("--compile-log=", flags.compile_log)) {
+        !value("--compile-log=", flags.compile_log) &&
+        !value("--synchronous=", flags.synchronous)) {
       return absl::InvalidArgumentError(absl::StrCat("unknown ", argument));
     }
   }
   if (flags.kernel.empty() || flags.root.empty() || flags.excluded.empty() ||
-      flags.compile_log.empty()) {
+      flags.compile_log.empty() || flags.synchronous.empty()) {
     return absl::InvalidArgumentError("every flag is required");
   }
   return flags;
@@ -132,8 +139,11 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
     contexts.push_back(&unit->getASTContext());
     units.push_back(std::move(unit));
   }
-  std::vector<std::string> rows = dcfs::KernelRows(
-      flags.kernel, contexts, flags.root, {.stages = {kCompatStage}});
+  ASSIGN_OR_RETURN(
+      std::vector<std::string> rows,
+      dcfs::KernelRows(flags.kernel, contexts, flags.root,
+                       {.stages = {kCompatStage},
+                        .synchronous = {flags.synchronous}}));
   for (std::vector<std::string> more :
        {dcfs::ConsumerRows(flags.kernel, contexts, flags.root, Modelled()),
         dcfs::CompatRows(flags.kernel, contexts, flags.root, kCompatStage)}) {
