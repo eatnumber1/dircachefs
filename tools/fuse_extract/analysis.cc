@@ -293,8 +293,34 @@ struct Nodes {
   std::vector<const Stmt *> stmts;
   std::vector<const VarDecl *> vars;
   std::vector<const FunctionDecl *> cleanups;
+  // Every statement in an operand that Clang's CFG holds but C does not
+  // evaluate (step 3), marked from the operand down.
+  absl::flat_hash_set<const Stmt *> unevaluated;
   std::string refused;
 };
+
+// Every statement under one node, declarations' initialisers and types
+// included: the same visitor as the census, so the same nodes.
+class Below final : public clang::ConstDynamicRecursiveASTVisitor {
+ public:
+  explicit Below(absl::flat_hash_set<const Stmt *> &into) : into_(into) {}
+  bool VisitStmt(const Stmt *s) override {
+    into_.insert(s);
+    return true;
+  }
+
+ private:
+  absl::flat_hash_set<const Stmt *> &into_;
+};
+
+// Whether `call` is __builtin_constant_p or __builtin_classify_type, whose
+// argument Clang's CFG holds (CFGBuilder::VisitCallExpr omits only
+// __builtin_object_size's) and C does not evaluate.
+bool HoldsUnevaluated(const clang::CallExpr *call) {
+  unsigned builtin = call == nullptr ? 0 : call->getBuiltinCallee();
+  return builtin == clang::Builtin::BI__builtin_constant_p ||
+         builtin == clang::Builtin::BI__builtin_classify_type;
+}
 
 class Census final : public clang::ConstDynamicRecursiveASTVisitor {
  public:
@@ -307,6 +333,12 @@ class Census final : public clang::ConstDynamicRecursiveASTVisitor {
     const FunctionDecl *callee =
         call == nullptr ? nullptr : call->getDirectCallee();
     const auto *assembly = llvm::dyn_cast<clang::GCCAsmStmt>(s);
+    if (HoldsUnevaluated(call)) {
+      Below below(nodes_.unevaluated);
+      for (const Expr *arg : call->arguments()) {
+        below.TraverseStmt(arg);
+      }
+    }
     // A static_assert's message literal has no type and is never evaluated.
     if (e != nullptr && !e->getType().isNull() &&
         e->getType()->isVariablyModifiedType()) {
@@ -521,30 +553,6 @@ const clang::BinaryOperator *SendStore(const Stmt *parent, const Expr *e,
     return nullptr;
   }
   return assign;
-}
-
-// Whether `s` is in an operand that Clang's CFG holds but C does not
-// evaluate: the argument of __builtin_constant_p or __builtin_classify_type
-// (CFGBuilder::VisitCallExpr omits only __builtin_object_size's). True too
-// where a node has more than one parent, which this walk cannot follow.
-bool Unevaluated(const Stmt *s, ASTContext &context) {
-  for (;;) {
-    auto parents = context.getParents(*s);
-    if (parents.size() != 1) {
-      return true;
-    }
-    const Stmt *up = parents[0].get<Stmt>();
-    if (up == nullptr) {
-      return false;
-    }
-    const auto *call = llvm::dyn_cast<clang::CallExpr>(up);
-    unsigned builtin = call == nullptr ? 0 : call->getBuiltinCallee();
-    if (builtin == clang::Builtin::BI__builtin_constant_p ||
-        builtin == clang::Builtin::BI__builtin_classify_type) {
-      return true;
-    }
-    s = up;
-  }
 }
 
 // What a statement does to the object (design: "The transfer function").
@@ -1016,7 +1024,7 @@ Action Checked(Action action, const clang::DeclRefExpr *ref, const Stmt *key,
     return Escape(
         absl::StrCat("`", text, "` is not an element of Clang's CFG"));
   }
-  if (Unevaluated(ref, context)) {
+  if (facts.nodes.unevaluated.contains(ref)) {
     return Escape(
         absl::StrCat("`", text, "` is in an operand that is not evaluated"));
   }
