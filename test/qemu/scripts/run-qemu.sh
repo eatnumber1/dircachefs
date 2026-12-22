@@ -980,7 +980,7 @@ flight_check() {
 	[ -z "$FLIGHT_CHECK" ] || "$FLIGHT_CHECK" --check "$LOG" >>"$LOG" 2>&1
 }
 
-append="console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init dcfs_accel=$ACCEL"
+append="console=ttyS0 reboot=t panic=-1 loglevel=3 printk.time=1 rdinit=/init dcfs_accel=$ACCEL"
 if [ "$UNIT" -eq 0 ]; then
 	append="$append dcfs_test=$DCFS_TEST"
 fi
@@ -1078,7 +1078,7 @@ qemu_cmd() {
 	# shellcheck disable=SC2086 # drive_args is a deliberately unquoted list of flags, the others a word or nothing
 	$QEMU_TIMEOUT $QEMU_WRAP $QEMU_TASKSET "$QEMU_BIN" \
 		-M microvm,x-option-roms=off,pit=$LEGACY_TIMERS,pic=$LEGACY_TIMERS,rtc=on,isa-serial=on,acpi=off \
-		-bios "$QBOOT" -nodefaults -no-user-config -nographic \
+		-bios "$QBOOT" -nodefaults -no-user-config -nographic -name guest,debug-threads=on \
 		-chardev stdio,id=con,mux=on,signal=off -serial chardev:con \
 		-chardev socket,id=mon,fd=3 -mon chardev=mon -no-reboot \
 		-accel "$ACCEL" -cpu "$CPU" -m "$MEM" \

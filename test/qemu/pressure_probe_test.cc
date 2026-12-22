@@ -851,6 +851,48 @@ TEST_F(SysrqAtTest, QemusStateFromTheMonitorIsPrintedAtTheLimit) {
                                  "wr_operations=7\n"));
 }
 
+// A fake QEMU whose one thread is named as a vCPU's is. It takes the three
+// keys, each answered with a stamped line of the guest's kernel and the echo
+// of the sentinel, and stays up (reading, as a builtin) for the kill that
+// follows the dump.
+constexpr std::string_view kFakeVcpu = R"sh(
+printf 'CPU 0/TCG' >/proc/$$/comm
+for n in 1 2 3; do
+  head -c 4 >>"$KEYS"
+  printf '[   40.250000] sysrq: key %s\n^_' "$n" >>"$LOG"
+done
+read -r unused
+)sh";
+
+// At the limit the host's view of QEMU's threads is printed twice (F4012):
+// before the keys and after the guest's last echo, each with the host's wall
+// time since the command started and the guest's last kernel stamp (the
+// first has none: the log had no stamped line yet). The vCPU thread is marked.
+TEST_F(SysrqAtTest, QemusThreadsAreRecordedBeforeTheKeysAndAfterTheDump) {
+  std::vector<std::string> args =
+      SysrqAt("21", {"sh", "-c", std::string(kFakeVcpu)});
+  env_ = env_.With("KEYS", (work_ / "keys").string());
+  Outcome outcome = Probe(args);
+  EXPECT_THAT(outcome.out,
+              testing::ContainsRegex(
+                  "QEMU-THREADS sample=1 host_wall_s=1[12]\\.[0-9]{2} "
+                  "guest_stamp_s=\\?\n"));
+  EXPECT_THAT(outcome.out,
+              testing::ContainsRegex(
+                  "QEMU-THREADS sample=2 host_wall_s=1[12]\\.[0-9]{2} "
+                  "guest_stamp_s=40\\.25\n"));
+  for (std::string_view sample : {"sample=1", "sample=2"}) {
+    EXPECT_THAT(
+        outcome.out,
+        testing::ContainsRegex(absl::StrCat(
+            "QEMU-THREADS ", sample,
+            " tid=[0-9]+ comm=\"CPU 0/TCG\" vcpu=yes state=[A-Z] utime=")))
+        << sample;
+  }
+  EXPECT_THAT(outcome.out, testing::ContainsRegex("sample=2 tid=[0-9]+ .* "
+                                                  "d_cpu_ticks=[0-9]+"));
+}
+
 // QEMU's state is printed after the guest's last echo, not before: the
 // console and the printer share the log's stream, and QEMU's state may hold
 // text an echo is looked for by (here the monitor's `info blockstats` says
@@ -1096,6 +1138,15 @@ TEST_F(CutLogTest, ALineTheLimitFallsInCameAfterIt) {
 TEST_F(CutLogTest, TheDumpIsNotedWhenTheKernelsLinesCameAfterTheLimit) {
   constexpr std::string_view kLog =
       "a\nsysrq: Show Blocked State\ntask:x state:S\n";
+  EXPECT_EQ(Cut(kLog, kOneLine), "a\n");
+  EXPECT_TRUE(Dumped());
+}
+
+// The guest runs with printk.time=1: each line of its dump has a stamp.
+TEST_F(CutLogTest, TheDumpIsNotedThroughTheKernelsStamps) {
+  constexpr std::string_view kLog =
+      "a\n^_[   48.735600] sysrq: Show Blocked State\n"
+      "[   48.743762] task:x state:S\n";
   EXPECT_EQ(Cut(kLog, kOneLine), "a\n");
   EXPECT_TRUE(Dumped());
 }

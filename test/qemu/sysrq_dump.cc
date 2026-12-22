@@ -39,6 +39,7 @@
 #include "re2/re2.h"
 #include "test/qemu/deadlock_verdict.h"
 #include "test/qemu/qemu_monitor.h"
+#include "test/qemu/qemu_threads.h"
 
 namespace dcfs {
 namespace {
@@ -102,6 +103,7 @@ Tail ScanTail(std::string_view text) {
     while (absl::StartsWith(line, kSentinelEcho)) {
       line.remove_prefix(kSentinelEcho.size());
     }
+    line = WithoutKernelStamp(line);
     blocked = blocked || absl::StartsWith(line, "sysrq: Show Blocked");
     task = task || absl::StartsWith(line, "task:");
     if (absl::StrContains(line, "LLVM Profile Error")) {
@@ -287,6 +289,47 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
   return std::move(done->first);
 }
 
+// QEMU's threads (qemu_threads.h) read now: the lines of this sample, kept
+// to print with the other's, as a print among the guest's bytes could hide an
+// echo. `started` is the monotonic time the command started.
+struct ThreadSample {
+  int number = 0;
+  absl::Duration wall;
+  std::optional<double> stamp;
+  std::vector<QemuThread> threads;
+};
+
+ThreadSample TakeThreadSample(int number, pid_t qemu, absl::Duration started,
+                              std::string_view log) {
+  ThreadSample sample = {.number = number, .wall = Monotonic() - started};
+  absl::StatusOr<std::string> text = ReadProcFile(log);
+  if (text.ok()) sample.stamp = LastGuestStamp(*text);
+  absl::StatusOr<std::vector<QemuThread>> threads =
+      ReadQemuThreads("/proc", qemu);
+  if (threads.ok()) {
+    sample.threads = *std::move(threads);
+  } else {
+    LOG(ERROR) << "sysrq: QEMU's threads: " << threads.status();
+  }
+  return sample;
+}
+
+// Prints the two samples in one piece, the second with its growth over the
+// first.
+void PrintThreadSamples(const ThreadSample &first, const ThreadSample &second) {
+  std::vector<std::string> lines = QemuThreadLines(
+      first.number, first.wall, first.stamp, first.threads, nullptr);
+  for (std::string &line :
+       QemuThreadLines(second.number, second.wall, second.stamp, second.threads,
+                       &first.threads)) {
+    lines.push_back(std::move(line));
+  }
+  std::string text;
+  for (const std::string &line : lines) absl::StrAppend(&text, line, "\n");
+  static_cast<void>(std::fputs(text.c_str(), stdout));
+  static_cast<void>(std::fflush(stdout));
+}
+
 // The watcher: after `wait`, unless `parent_gone` (a pidfd of the command)
 // says the command has ended, makes `timed_out`, sends the keys on `keys` and
 // has QEMU's state (from the monitor on `monitor`) printed after the last
@@ -296,7 +339,8 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
                         const FileDescriptor &monitor,
                         const FileDescriptor &parent_gone, absl::Duration wait,
                         absl::Duration dump_allowance,
-                        std::string_view timed_out, std::string_view log) {
+                        std::string_view timed_out, std::string_view log,
+                        pid_t qemu, absl::Duration started) {
   auto events = syscalls::poll(
       parent_gone, POLLIN, static_cast<int>(absl::ToInt64Milliseconds(wait)));
   if (events.ok() && *events == 0) {
@@ -304,11 +348,13 @@ std::optional<FileDescriptor> StartPrinter(const FileDescriptor &monitor,
     // no note of the limit there is no cut, so no keys.
     absl::Status marked = MarkTimedOut(timed_out, log);
     if (marked.ok()) {
+      ThreadSample first = TakeThreadSample(1, qemu, started, log);
       std::optional<FileDescriptor> keys_done =
           StartPrinter(monitor, parent_gone);
       SendKeys(keys, parent_gone, log,
                Monotonic() + kBeforeLimit + dump_allowance);
       keys_done.reset();
+      PrintThreadSamples(first, TakeThreadSample(2, qemu, started, log));
     } else {
       LOG(ERROR) << "sysrq: no limit noted, no keys: " << marked;
     }
@@ -473,6 +519,8 @@ int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
     return kFailed;
   }
   if (KillsAfterDump(limit)) {
+    pid_t qemu = syscalls::getpid();
+    absl::Duration started = Monotonic();
     absl::StatusOr<pid_t> child = syscalls::fork();
     if (!child.ok()) {
       LOG(ERROR) << "sysrq: fork: " << child.status();
@@ -483,7 +531,7 @@ int SysrqAt(absl::Duration limit, absl::Duration dump_allowance,
       pair->second = FileDescriptor();
       monitor->second = FileDescriptor();
       Watch(pair->first, monitor->first, *parent_gone, SysrqWait(limit),
-            dump_allowance, timed_out, log);
+            dump_allowance, timed_out, log, qemu, started);
     }
   }
   // The pidfd is not needed again, and closes before the dup2s: it may have
