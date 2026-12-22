@@ -7,7 +7,6 @@
 #include <ios>
 #include <iterator>
 #include <regex>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -306,7 +306,7 @@ std::vector<std::string> CheckToolchainDeclared(
     std::string_view runtime_labels,
     std::span<const std::pair<std::string, std::string>> file_sets) {
   std::vector<std::string> found;
-  std::set<std::string_view> libraries;
+  absl::btree_set<std::string_view> libraries;
   for (std::string_view line : absl::StrSplit(runtime_labels, '\n')) {
     if (absl::StrContains(line, ":lib/")) libraries.insert(line);
   }
@@ -314,7 +314,7 @@ std::vector<std::string> CheckToolchainDeclared(
     found.emplace_back("no library among the labels of the runtime set");
   }
   for (const auto &[name, labels] : file_sets) {
-    std::set<std::string_view> declared = absl::StrSplit(labels, '\n');
+    absl::btree_set<std::string_view> declared = absl::StrSplit(labels, '\n');
     std::vector<std::string_view> missing;
     absl::c_set_difference(libraries, declared, std::back_inserter(missing));
     if (!missing.empty()) {
@@ -331,7 +331,7 @@ std::string FilterToolchainProcesses(std::string_view ld_debug) {
   }
   if (text.empty()) return "";
   std::vector<std::string> lines = absl::StrSplit(text, '\n');
-  std::set<std::string> wrappers;
+  absl::btree_set<std::string> wrappers;
   std::smatch match;
   for (const std::string &line : lines) {
     if (std::regex_match(line, match, WrapperProcess())) {

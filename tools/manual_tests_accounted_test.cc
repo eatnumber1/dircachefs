@@ -3,15 +3,15 @@
 // names runs nowhere (row F1525: three were red for weeks, unseen). Each
 // manual test of the graph is in a daily suite (the postsubmit suite is one),
 // or has a row of tools/manual_run_by.txt that names what runs it.
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -44,9 +44,9 @@ bool IsManualTest(const GuestRule &rule) {
 // What a row says: the label of a manual test and what runs it, a label of
 // the graph or the CI workflow. A label with two rows is a line of
 // `problems`, not a choice of the last.
-std::map<std::string, std::string> ReadRows(
+absl::btree_map<std::string, std::string> ReadRows(
     std::string_view text, std::vector<std::string> &problems) {
-  std::map<std::string, std::string> rows;
+  absl::btree_map<std::string, std::string> rows;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (line.empty() || line.front() == '#') continue;
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
@@ -73,9 +73,10 @@ bool CiNames(std::string_view ci, std::string_view label) {
 }
 
 // The labels that the daily suites hold, the suites they hold included.
-std::set<std::string> DailyTests(const std::map<std::string, GuestRule> &rules,
-                                 const std::vector<std::string> &roots) {
-  std::set<std::string> daily;
+absl::btree_set<std::string> DailyTests(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<std::string> &roots) {
+  absl::btree_set<std::string> daily;
   std::vector<std::string> pending = roots;
   while (!pending.empty()) {
     std::string label = std::move(pending.back());
@@ -96,14 +97,14 @@ std::set<std::string> DailyTests(const std::map<std::string, GuestRule> &rules,
 // Whether the rule is a test that something runs without a row: not manual, or
 // in a daily suite (which holds the postsubmit suite). The `postsubmit` tag
 // alone is no run: a package's postsubmit_tests_suite is what names the test.
-bool Runs(const std::set<std::string> &daily, const std::string &label,
+bool Runs(const absl::btree_set<std::string> &daily, const std::string &label,
           const GuestRule &rule) {
   return !IsManualTest(rule) || daily.contains(label);
 }
 
 // What is wrong with the row of `label`, or "".
-std::string RowProblem(const std::map<std::string, GuestRule> &rules,
-                       const std::set<std::string> &daily,
+std::string RowProblem(const absl::btree_map<std::string, GuestRule> &rules,
+                       const absl::btree_set<std::string> &daily,
                        const std::string &label, const std::string &runner,
                        std::string_view ci) {
   auto test = rules.find(label);
@@ -129,10 +130,10 @@ std::string RowProblem(const std::map<std::string, GuestRule> &rules,
 // The manual tests that nothing runs, and the rows that are wrong, one line
 // each. `ci` is the text of the CI workflow, `roots` the daily suites.
 std::vector<std::string> Problems(
-    const std::map<std::string, GuestRule> &rules,
-    const std::map<std::string, std::string> &rows, std::string_view ci,
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
     const std::vector<std::string> &roots) {
-  std::set<std::string> daily = DailyTests(rules, roots);
+  absl::btree_set<std::string> daily = DailyTests(rules, roots);
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
     if (!IsManualTest(rule) || Runs(daily, label, rule) ||
@@ -159,9 +160,10 @@ std::vector<std::string> Problems(
 
 const std::vector<std::string> kUnitRoots = {"//test/qemu:daily_manual_tests"};
 
-std::vector<std::string> Check(const std::map<std::string, GuestRule> &rules,
-                               const std::map<std::string, std::string> &rows,
-                               std::string_view ci) {
+std::vector<std::string> Check(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, std::string> &rows,
+    std::string_view ci) {
   return Problems(rules, rows, ci, kUnitRoots);
 }
 
@@ -175,7 +177,7 @@ GuestRule Rule(std::string_view kind, std::vector<std::string> tags,
 }
 
 TEST(ManualTestsAccountedTest, ADailyTestAPostsubmitTestAndARowAreRun) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//test/qemu:daily_manual_tests",
        Rule("test_suite", {"manual"},
             {"//test/qemu:a_test", "//test/qemu:postsubmit_tests"})},
@@ -192,14 +194,14 @@ TEST(ManualTestsAccountedTest, ADailyTestAPostsubmitTestAndARowAreRun) {
 }
 
 TEST(ManualTestsAccountedTest, ThePostsubmitTagAloneIsNoRun) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:p_test", Rule("cc_test", {"manual", "postsubmit"})}};
   EXPECT_THAT(Check(rules, {}, ""),
               ElementsAre(::testing::HasSubstr("//t:p_test is manual")));
 }
 
 TEST(ManualTestsAccountedTest, AManualTestNothingRunsIsListed) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:lost_test", Rule("cc_test", {"manual"})},
       {"//t:fine_test", Rule("cc_test", {})},
   };
@@ -208,7 +210,7 @@ TEST(ManualTestsAccountedTest, AManualTestNothingRunsIsListed) {
 }
 
 TEST(ManualTestsAccountedTest, ARowNeedsARunnerThatRuns) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("cc_test", {"manual"})},
       {"//t:b_test", Rule("cc_test", {"manual"})},
       {"//t:c_test", Rule("cc_test", {"manual"})},
@@ -223,9 +225,9 @@ TEST(ManualTestsAccountedTest, ARowNeedsARunnerThatRuns) {
 }
 
 TEST(ManualTestsAccountedTest, ACiRowNeedsTheWorkflowToNameTheTest) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("cc_test", {"manual"})}};
-  std::map<std::string, std::string> rows = {
+  absl::btree_map<std::string, std::string> rows = {
       {"//t:a_test", std::string(kCiRunner)}};
   EXPECT_THAT(Check(rules, rows, "run //t:a_test"), IsEmpty());
   EXPECT_THAT(Check(rules, rows, "nothing"),
@@ -233,16 +235,16 @@ TEST(ManualTestsAccountedTest, ACiRowNeedsTheWorkflowToNameTheTest) {
 }
 
 TEST(ManualTestsAccountedTest, ACommentInTheWorkflowIsNoRun) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("cc_test", {"manual"})}};
-  std::map<std::string, std::string> rows = {
+  absl::btree_map<std::string, std::string> rows = {
       {"//t:a_test", std::string(kCiRunner)}};
   EXPECT_THAT(Check(rules, rows, "  # runs //t:a_test\nrun //t:b_test"),
               ElementsAre(::testing::HasSubstr("outside a comment")));
 }
 
 TEST(ManualTestsAccountedTest, ASuiteIsNoRunner) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("cc_test", {"manual"})},
       {"//t:all", Rule("test_suite", {}, {"//t:a_test"})}};
   EXPECT_THAT(Check(rules, {{"//t:a_test", "//t:all"}}, ""),
@@ -251,14 +253,14 @@ TEST(ManualTestsAccountedTest, ASuiteIsNoRunner) {
 
 TEST(ManualTestsAccountedTest, ALabelWithTwoRowsIsAProblem) {
   std::vector<std::string> problems;
-  std::map<std::string, std::string> rows =
+  absl::btree_map<std::string, std::string> rows =
       ReadRows("//t:a_test\t//t:b_test\n//t:a_test\t//t:c_test\n", problems);
   EXPECT_EQ(rows.size(), 1u);
   EXPECT_THAT(problems, ElementsAre(::testing::HasSubstr("has two rows")));
 }
 
 TEST(ManualTestsAccountedTest, ARowForATestThatRunsAnyWayIsStale) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//test/qemu:daily_manual_tests",
        Rule("test_suite", {"manual"}, {"//t:a_test"})},
       {"//t:a_test", Rule("cc_test", {"manual"})},
@@ -277,7 +279,7 @@ std::string Slurp(std::string_view variable) {
 
 // The tree: every manual test runs, and says what runs it.
 TEST(ManualTestsAccountedTest, EveryManualTestOfTheTreeRuns) {
-  std::map<std::string, GuestRule> rules =
+  absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
   std::vector<std::string> roots = absl::StrSplit(
       dcfs::TestVariable("DAILY_ROOTS").value_or(""), ' ', absl::SkipEmpty());
@@ -287,7 +289,7 @@ TEST(ManualTestsAccountedTest, EveryManualTestOfTheTreeRuns) {
         << root << " is a root of //tools:test_graph";
   }
   std::vector<std::string> problems;
-  std::map<std::string, std::string> rows =
+  absl::btree_map<std::string, std::string> rows =
       ReadRows(Slurp("MANUAL_RUN_BY"), problems);
   for (std::string &problem : Problems(rules, rows, Slurp("CI_YML"), roots)) {
     problems.push_back(std::move(problem));

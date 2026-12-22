@@ -2,10 +2,10 @@
 // The completeness check of tools/tree_checks.h over fixture lists.
 #include "tools/tree_checks.h"
 
-#include <map>
 #include <string>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -66,7 +66,7 @@ TEST(CheckTreeChecksList, AnEmptyTreeAndSuiteAreClean) {
 // the labels it holds.
 std::string RuleXml(
     const std::string &kind, const std::string &name,
-    const std::map<std::string, std::vector<std::string>> &lists) {
+    const absl::btree_map<std::string, std::vector<std::string>> &lists) {
   std::string xml = absl::StrCat(R"(<rule class=")", kind,
                                  R"(" location="/x/BUILD" name=")", name, R"(">
 <string name="name" value="x"/>
@@ -308,7 +308,7 @@ TEST(CheckTreeWideTests, AFilegroupIsNotATestWhateverItReaches) {
 
 TEST(ReadTreeWideList, RowsAreLabelsWithReasonsAndCommentsAreSkipped) {
   std::vector<Refusal> problems;
-  std::map<std::string, std::string> rows = ReadTreeWideList(
+  absl::btree_map<std::string, std::string> rows = ReadTreeWideList(
       "# header\n# shrink-only: bars:1\n   \n//a:x_test | reads two files\n"
       "//b:y_test|no space | and a bar\n",
       &problems);
@@ -320,7 +320,7 @@ TEST(ReadTreeWideList, RowsAreLabelsWithReasonsAndCommentsAreSkipped) {
 
 TEST(ReadTreeWideList, ARowWithoutAReasonAndARowTwiceAreProblems) {
   std::vector<Refusal> problems;
-  std::map<std::string, std::string> rows = ReadTreeWideList(
+  absl::btree_map<std::string, std::string> rows = ReadTreeWideList(
       "//a:x_test\n//b:y_test | why\n//b:y_test | again\n", &problems);
   EXPECT_THAT(
       TextsOfRealRules(problems),

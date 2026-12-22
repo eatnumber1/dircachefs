@@ -8,14 +8,14 @@
 #include "tools/known_bug_tests.h"
 
 #include <cstddef>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -137,7 +137,7 @@ std::string TraceImage(std::string_view name, std::string_view out,
 
 // The graph the cases share: a unit test with sources, a guest test with
 // none, a library (no test) and a model test.
-std::map<std::string, dcfs::GuestRule> Graph() {
+absl::btree_map<std::string, dcfs::GuestRule> Graph() {
   return dcfs::ReadGuestGraph(absl::StrCat(
       TestRule("cc_test", "//t:unit_test", "//t:unit_test.cc"),
       TestRule("_host_sh_test", "//t:guest_test",
@@ -247,18 +247,19 @@ std::optional<std::string> Some(std::string_view text) {
 }
 
 // The text of a file of the fixture by its key, or none.
-std::optional<std::string> Find(const std::map<std::string, std::string> &files,
-                                const std::string &key) {
+std::optional<std::string> Find(
+    const absl::btree_map<std::string, std::string> &files,
+    const std::string &key) {
   auto found = files.find(key);
   return found == files.end() ? std::nullopt
                               : std::optional<std::string>(found->second);
 }
 
 std::vector<std::string> Judge(std::string_view table,
-                               const std::set<std::string> &bugs,
+                               const absl::btree_set<std::string> &bugs,
                                std::string_view model_only = "") {
-  std::map<std::string, dcfs::GuestRule> rules = Graph();
-  std::map<std::string, std::string> sources = {
+  absl::btree_map<std::string, dcfs::GuestRule> rules = Graph();
+  absl::btree_map<std::string, std::string> sources = {
       {"//t:unit_test.cc", std::string(kUnitSource)},
       {"//t:lib.cc", std::string(kUnitSource)},
       {"//t:unit_test.h", std::string(kUnitSource)},
@@ -270,7 +271,7 @@ std::vector<std::string> Judge(std::string_view table,
       {"//t:disabled.cc",
        "TEST(Off, DISABLED_Case) {}\nTEST(DISABLED_Suite, Case) {}\n"
        "TEST(Plain, Case) {}\n"}};
-  std::map<std::string, std::string> row_files = {
+  absl::btree_map<std::string, std::string> row_files = {
       {"F1", "F1\td\to\tw\tt\topen\n"},
       {"F2", "F2\td\to\tw\tt\tclosed\n"},
       {"F4", "F4\td\to\tw\tt\t\n"},
@@ -1008,7 +1009,7 @@ std::optional<std::string> TextOfRow(const std::string &id) {
 }
 
 TEST(RealTreeTest, TheTableMatchesTheModelAndTheTests) {
-  std::set<std::string> bugs;
+  absl::btree_set<std::string> bugs;
   for (std::string_view label :
        absl::StrSplit(ReadFile("KNOWN_BUGS"), '\n', absl::SkipEmpty())) {
     std::string name = dcfs::KnownBugName(label);
@@ -1018,7 +1019,7 @@ TEST(RealTreeTest, TheTableMatchesTheModelAndTheTests) {
   ASSERT_THAT(bugs.size(), testing::Gt(kFewestKnownBugs));
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
   ASSERT_THAT(rules.size(), testing::Gt(0u));
-  std::set<std::string> declared = dcfs::DeclaredKnownBugs(rules);
+  absl::btree_set<std::string> declared = dcfs::DeclaredKnownBugs(rules);
   // A filter that matches nothing would pass silently.
   ASSERT_THAT(declared.size(), testing::Gt(kFewestKnownBugs));
   std::vector<dcfs::Refusal> unlisted =
@@ -1033,7 +1034,7 @@ TEST(RealTreeTest, TheTableMatchesTheModelAndTheTests) {
 
 TEST(RealTreeTest, ADirCacheFsTestYieldsItsCases) {
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
-  std::set<std::string> cases = dcfs::TestCases(
+  absl::btree_set<std::string> cases = dcfs::TestCases(
       "//dcfs:dir_cache_fs_test", rules,
       [](const std::string &label) { return Slurp(PathOf(label)); });
   EXPECT_THAT(cases.size(), testing::Gt(kFewestCases));

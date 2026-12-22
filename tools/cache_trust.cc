@@ -2,14 +2,14 @@
 #include "tools/cache_trust.h"
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_split.h"
@@ -30,13 +30,13 @@ constexpr size_t kFields = 4;
 constexpr size_t kReasonField = 2;
 constexpr size_t kRowField = 3;
 
-const std::set<std::string> &Tags() {
-  static const auto *const kTags =
-      new std::set<std::string>{"external",        "no-sandbox",
-                                "no-remote-exec",  "requires-network",
-                                "local",           "no-cache",
-                                "no-remote-cache", "no-remote",
-                                "exclusive",       std::string(kModuleFile)};
+const absl::btree_set<std::string> &Tags() {
+  static const auto *const kTags = new absl::btree_set<std::string>{
+      "external",        "no-sandbox",
+      "no-remote-exec",  "requires-network",
+      "local",           "no-cache",
+      "no-remote-cache", "no-remote",
+      "exclusive",       std::string(kModuleFile)};
   return *kTags;
 }
 
@@ -133,7 +133,8 @@ void CheckFields(const Line &line,
 
 // Whether the line is still true of the tests: the guest line while a guest
 // test carries no-sandbox, any other while its test carries its tag.
-void CheckStale(const Line &line, const std::map<std::string, GuestRule> &rules,
+void CheckStale(const Line &line,
+                const absl::btree_map<std::string, GuestRule> &rules,
                 bool guest_sandbox, std::vector<Refusal> *problems) {
   if (line.label == kCacheTrustGuestTests) {
     if (line.tag != kNoSandbox || !guest_sandbox) {
@@ -161,7 +162,8 @@ void CheckStale(const Line &line, const std::map<std::string, GuestRule> &rules,
 }
 
 void CheckTest(const std::string &label, const GuestRule &rule,
-               const std::set<Key> &listed, std::vector<Refusal> *problems) {
+               const absl::btree_set<Key> &listed,
+               std::vector<Refusal> *problems) {
   for (const std::string &tag : rule.tags) {
     if (!Tags().contains(tag) || IsGuestSandbox(rule, tag) ||
         listed.contains({tag, label})) {
@@ -198,11 +200,12 @@ void CheckTest(const std::string &label, const GuestRule &rule,
 }  // namespace
 
 std::vector<Refusal> CacheTrustProblems(
-    const std::map<std::string, GuestRule> &rules, std::string_view allowlist,
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::string_view allowlist,
     absl::FunctionRef<bool(const std::string &)> row_exists) {
   std::vector<Refusal> problems;
   std::vector<Line> lines = Parse(allowlist, &problems);
-  std::set<Key> listed;
+  absl::btree_set<Key> listed;
   for (const Line &line : lines) {
     listed.insert({line.tag, line.label});
   }

@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
@@ -165,7 +165,7 @@ class FakeOperations : public StageOperations {
   bool fail_removal = false;  // every unlink fails with EIO
   bool fail_chmod = false;    // every chmod of a path fails with EIO
   bool fail_run = false;      // Run fails with EAGAIN, as a fork may
-  std::map<std::string, Patch> patches;
+  absl::btree_map<std::string, Patch> patches;
   // The directory of this name, when opened, shows another owner (else another
   // device) to StatOpen: one that was moved in from elsewhere.
   std::string foreign_name;
@@ -744,7 +744,7 @@ TEST_F(LaunchTest, WithoutStagingTheTestJustRuns) {
   std::string report = dir_ + "/report";
   ASSERT_OK_AND_ASSIGN(
       Launched launched,
-      Launch({.argv = {probe_, report, std::to_string(kProbeExit)}},
+      Launch({.argv = {probe_, report, absl::StrCat(kProbeExit)}},
              StageOperations()));
   int status = launched.wait_status;
   ASSERT_TRUE(WIFEXITED(status));
@@ -759,7 +759,7 @@ TEST_F(LaunchTest, AStagedTestRunsInTheFarmWithItsVariablesRepointed) {
   ASSERT_THAT(AddProbe(), IsOk());
   std::string report = dir_ + "/report";
   LaunchRequest request = {
-      .argv = {workspace_ + "/probe", report, std::to_string(kProbeExit)},
+      .argv = {workspace_ + "/probe", report, absl::StrCat(kProbeExit)},
       .environment = TestEnvironment(dir_, runfiles_),
       .stage = true};
   ASSERT_OK_AND_ASSIGN(Launched launched, Launch(request, StageOperations()));

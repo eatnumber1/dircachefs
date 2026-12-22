@@ -5,13 +5,13 @@
 #define DCFS_TOOLS_CI_SYSTEM_HOST_H_
 
 #include <functional>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -47,7 +47,7 @@ class CiSystemHost : public CiHost {
 };
 
 // The process's environment variables by name.
-using CiVariables = std::map<std::string, std::string, std::less<>>;
+using CiVariables = absl::btree_map<std::string, std::string, std::less<>>;
 
 // What a run of the driver in the environment `variables` uses: its CiHost,
 // with PATH and the directory of temporary files (TMPDIR, else /tmp), and

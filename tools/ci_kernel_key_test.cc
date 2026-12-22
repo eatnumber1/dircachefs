@@ -5,13 +5,13 @@
 #include "tools/ci_kernel_key.h"
 
 #include <cstddef>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -70,7 +70,7 @@ class FakeHost : public KernelKeyHost {
       "@absl//absl/base:x\n@@gloop+//:y\n@absl//absl:rules.bzl\n";
   // What `bazel mod show_repo REPO` prints, by the repository's name; a name
   // that is not here is an error, as Bazel's.
-  std::map<std::string, std::string> definitions = {
+  absl::btree_map<std::string, std::string> definitions = {
       {"@absl", "http_archive(absl 1)"},
       {"@@gloop+", "http_archive(gloop 1)"},
       // A repository the kernels do not depend on: never asked about.

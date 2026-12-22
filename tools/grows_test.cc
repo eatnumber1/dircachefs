@@ -4,7 +4,6 @@
 #include "tools/grows.h"
 
 #include <cstddef>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -470,7 +470,7 @@ ListVerdict Grown(std::string_view entry, bool needs_russ = false) {
 }
 
 TEST(JudgeCommit, AGrowthWithATrailerIsWaivedAndWithoutOneIsAFinding) {
-  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
+  absl::btree_map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
   GrowsCommit refused =
       JudgeCommit("c1", lists, "subject\n\nCo-Authored-By: N/A");
   ASSERT_THAT(refused.findings, SizeIs(1));
@@ -485,7 +485,7 @@ TEST(JudgeCommit, AGrowthWithATrailerIsWaivedAndWithoutOneIsAFinding) {
 // A `Grows:` line above the last paragraph is not a trailer: the growth is
 // refused, and the report says the line was seen and why it was not read.
 TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
-  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
+  absl::btree_map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
   GrowsCommit refused = JudgeCommit(
       "c1", lists, "subject\n\nGrows: a.txt a new site\n\nCo-Authored-By: N/A");
   ASSERT_THAT(refused.findings, SizeIs(1));
@@ -519,8 +519,8 @@ TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
 }
 
 TEST(JudgeCommit, ATrailerNamesEachGrownList) {
-  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")},
-                                              {"b.txt", Grown("y")}};
+  absl::btree_map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")},
+                                                     {"b.txt", Grown("y")}};
   GrowsCommit commit =
       JudgeCommit("c1", lists, "s\n\nGrows: a.txt reason\nCo-Authored-By: N/A");
   ASSERT_THAT(commit.findings, SizeIs(1));
@@ -529,7 +529,7 @@ TEST(JudgeCommit, ATrailerNamesEachGrownList) {
 }
 
 TEST(JudgeCommit, TheFirstProblemOfSeveralTrailersForAListIsTheOneReported) {
-  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
+  absl::btree_map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
   GrowsCommit commit = JudgeCommit(
       "c1", lists, "s\n\nGrows: a.txt\nGrows: a.txt\nGrows: a.txt reason\n");
   EXPECT_THAT(commit.findings, IsEmpty());
@@ -539,7 +539,7 @@ TEST(JudgeCommit, TheFirstProblemOfSeveralTrailersForAListIsTheOneReported) {
 }
 
 TEST(JudgeCommit, ATrailerForAListThatDidNotGrowIsStale) {
-  std::map<std::string, ListVerdict> lists = {
+  absl::btree_map<std::string, ListVerdict> lists = {
       {"a.txt", ListVerdict{.ratchet = true}}};
   for (std::string_view path : {"a.txt", "other.txt"}) {
     GrowsCommit commit = JudgeCommit(
@@ -551,7 +551,7 @@ TEST(JudgeCommit, ATrailerForAListThatDidNotGrowIsStale) {
 }
 
 TEST(JudgeCommit, ATrailerThatCannotWaiveLeavesTheGrowthRefused) {
-  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
+  absl::btree_map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
   std::string too_long =
       absl::StrCat("Grows: a.txt ", std::string(kGrowsLineColumns, 'r'));
   for (const auto &[message, problem] :
@@ -579,7 +579,8 @@ constexpr char kRussRow[] =
     "\"one more\"\topen";
 
 TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {
-  std::map<std::string, ListVerdict> lists = {{kLongList, Grown("x.sh", true)}};
+  absl::btree_map<std::string, ListVerdict> lists = {
+      {kLongList, Grown("x.sh", true)}};
   std::string plain = absl::StrCat("s\n\nGrows: ", kLongList, " needed\n");
   GrowsCommit refused = JudgeCommit("c1", lists, plain);
   ASSERT_THAT(refused.findings, SizeIs(kTwoFindings));
@@ -605,7 +606,8 @@ TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {
 }
 
 TEST(JudgeCommit, ACitedRowThatIsMissingOrDoesNotQuoteHimDoesNotWaive) {
-  std::map<std::string, ListVerdict> lists = {{kLongList, Grown("x.sh", true)}};
+  absl::btree_map<std::string, ListVerdict> lists = {
+      {kLongList, Grown("x.sh", true)}};
   std::string cited =
       absl::StrCat("s\n\nGrows: ", kLongList, " russ 2026-10-17 F1234\n");
   struct Case {

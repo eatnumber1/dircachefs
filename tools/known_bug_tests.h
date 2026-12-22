@@ -7,13 +7,13 @@
 #ifndef TOOLS_KNOWN_BUG_TESTS_H_
 #define TOOLS_KNOWN_BUG_TESTS_H_
 
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "tools/guest_test_graph.h"
@@ -50,8 +50,8 @@ FollowupState FollowupStateOf(std::string_view row_text);
 // The known bugs declared as tests of //formal or its subpackages
 // (`//formal...:known_bug_*`, rules of kind `*_test`) in the graph, by name
 // (KnownBugName; the whole label if it is not //formal:known_bug_NAME_test).
-std::set<std::string> DeclaredKnownBugs(
-    const std::map<std::string, GuestRule> &rules);
+absl::btree_set<std::string> DeclaredKnownBugs(
+    const absl::btree_map<std::string, GuestRule> &rules);
 
 // One refusal for each way the table, the known bugs and the tests
 // disagree; empty when they agree.
@@ -65,8 +65,8 @@ std::set<std::string> DeclaredKnownBugs(
 //     one.
 std::vector<Refusal> KnownBugTestsProblems(
     std::string_view table, std::string_view model_only,
-    const std::set<std::string> &bugs,
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_set<std::string> &bugs,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
@@ -76,15 +76,17 @@ std::vector<Refusal> KnownBugTestsProblems(
 // (the labels `//formal...known_bug_...`) but is not one of `listed`, the
 // bugs of //formal:tlc_runs: the table would never ask for its row.
 std::vector<Refusal> UnlistedKnownBugProblems(
-    const std::set<std::string> &declared, const std::set<std::string> &listed);
+    const absl::btree_set<std::string> &declared,
+    const absl::btree_set<std::string> &listed);
 
 // What the text of a source file defines of gtest: its cases (`Suite.Case`),
 // which of them are TEST_P, and the prefixes of each suite's
 // INSTANTIATE_TEST_SUITE_P (gtest names an instance `Prefix/Suite.Case/N`).
 struct GtestSource {
-  std::set<std::string> cases;
-  std::set<std::string> param_cases;
-  std::map<std::string, std::set<std::string>> prefixes;  // by suite
+  absl::btree_set<std::string> cases;
+  absl::btree_set<std::string> param_cases;
+  absl::btree_map<std::string, absl::btree_set<std::string>>
+      prefixes;  // by suite
 };
 GtestSource ScanGtest(std::string_view source);
 
@@ -93,7 +95,8 @@ GtestSource ScanGtest(std::string_view source);
 // macros pass the test's args there; a UML target uses its base's). An error
 // if the guest args cannot be found: the check does not guess.
 absl::StatusOr<std::string> GtestArgsOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules);
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules);
 
 // The --gtest_filter of the test `label` (the last one, as gtest takes it),
 // if it has one: in its args (a cc_test) or in the guest args of the command
@@ -101,7 +104,8 @@ absl::StatusOr<std::string> GtestArgsOf(
 // target uses its base's). An error if the guest args cannot be found: the
 // check does not guess a filter it cannot read.
 absl::StatusOr<std::optional<std::string>> GtestFilterOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules);
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules);
 
 // Whether a test of this name (`Suite.Case`) runs under the filter, by
 // gtest's rules (googletest's UnitTestFilter): `:`-separated patterns with
@@ -114,19 +118,21 @@ bool GtestFilterRuns(std::string_view filter, std::string_view name);
 // rule and of the binaries it runs (a qemu_cc_test is a runner whose binary
 // has the sources; GuestBinaries).
 GtestSource TestSource(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text);
 
 // The cases of TestSource.
-std::set<std::string> TestCases(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+absl::btree_set<std::string> TestCases(
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text);
 
 // The gtest cases (`Suite.Case`) that the text of a source file defines with
 // TEST, TEST_F or TEST_P.
-std::set<std::string> GtestCases(std::string_view source);
+absl::btree_set<std::string> GtestCases(std::string_view source);
 
 }  // namespace dcfs
 

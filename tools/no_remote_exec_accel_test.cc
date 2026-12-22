@@ -10,9 +10,7 @@
 // (//tools:guest_test_sources).
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -20,6 +18,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -52,8 +52,8 @@ constexpr std::string_view kUntaggedFix =
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
 std::vector<std::string> UntaggedReaders(
-    const std::map<std::string, GuestRule> &rules,
-    const std::set<std::string> &tagged, const fs::path &root) {
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_set<std::string> &tagged, const fs::path &root) {
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
     if (!dcfs::RunsQemu(rule)) continue;
@@ -145,8 +145,8 @@ class FixtureTest : public ::testing::Test {
   }
 
   std::vector<std::string> Check(
-      const std::map<std::string, std::string> &files, const std::string &xml,
-      const std::set<std::string> &tagged = {}) {
+      const absl::btree_map<std::string, std::string> &files,
+      const std::string &xml, const absl::btree_set<std::string> &tagged = {}) {
     // A name with a directory is relative to the root, any other is in t/.
     for (const auto &[name, text] : files) {
       fs::path path =
@@ -483,8 +483,8 @@ class RealTreeTest : public ::testing::Test {
   }
 
   fs::path root_;
-  std::set<std::string> tagged_;
-  std::map<std::string, GuestRule> rules_;
+  absl::btree_set<std::string> tagged_;
+  absl::btree_map<std::string, GuestRule> rules_;
 };
 
 TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {
@@ -499,7 +499,7 @@ TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {
 TEST_F(RealTreeTest, WithNoTagsItFindsTheTestsThatReadTheAccelerator) {
   ASSERT_TRUE(rules_.at(std::string(kVerdictTest))
                   .env_names.contains(std::string(kGuestForceTcg)));
-  std::map<std::string, GuestRule> without_env = rules_;
+  absl::btree_map<std::string, GuestRule> without_env = rules_;
   without_env.at(std::string(kVerdictTest))
       .env_names.erase(std::string(kGuestForceTcg));
   EXPECT_THAT(UntaggedReaders(without_env, {}, root_),

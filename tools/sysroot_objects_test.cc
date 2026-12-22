@@ -10,12 +10,12 @@
 // clang_rt.crtbegin.o supplies it.
 #include <cstddef>
 #include <iterator>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -38,9 +38,9 @@ constexpr std::string_view kSuppliedByLlvmToo = "__dso_handle";
 // The names of `nm -P --defined-only` output whose type letter passes
 // `wanted`; archive member headers (ending in ':') are skipped.
 template <typename Wanted>
-std::set<std::string> DefinedSymbols(std::string_view nm_output,
-                                     Wanted wanted) {
-  std::set<std::string> names;
+absl::btree_set<std::string> DefinedSymbols(std::string_view nm_output,
+                                            Wanted wanted) {
+  absl::btree_set<std::string> names;
   for (std::string_view line : absl::StrSplit(nm_output, '\n')) {
     if (line.empty() || line.back() == ':') continue;
     std::vector<std::string_view> fields =
@@ -74,7 +74,7 @@ std::string Nm(const std::string &path) {
   return result->output;
 }
 
-std::set<std::string> SysrootSymbols() {
+absl::btree_set<std::string> SysrootSymbols() {
   // The sysroot is a sibling of llvm-nm's bin/ in the toolchain repository.
   std::string nm = RequiredVariable("NM");
   std::string repository = nm.substr(0, nm.rfind("/bin/"));
@@ -82,7 +82,7 @@ std::set<std::string> SysrootSymbols() {
       absl::StrCat(repository, "/sysroot/usr/lib/x86_64-linux-gnu");
   absl::StatusOr<std::vector<std::string>> names = ListDirectory(directory);
   EXPECT_TRUE(names.ok()) << names.status().ToString();
-  std::set<std::string> symbols;
+  absl::btree_set<std::string> symbols;
   size_t files = 0;
   for (const std::string &name : names.value_or(std::vector<std::string>())) {
     if (!absl::EndsWith(name, ".a") && !absl::EndsWith(name, ".o")) continue;
@@ -100,7 +100,7 @@ std::set<std::string> SysrootSymbols() {
       continue;
     }
     ++files;
-    std::set<std::string> defined =
+    absl::btree_set<std::string> defined =
         DefinedSymbols(Nm(path), IsGlobalDefinition);
     symbols.insert(defined.begin(), defined.end());
   }
@@ -108,11 +108,11 @@ std::set<std::string> SysrootSymbols() {
   return symbols;
 }
 
-std::set<std::string> ExpectedSymbols() {
+absl::btree_set<std::string> ExpectedSymbols() {
   absl::StatusOr<std::string> text =
       ReadFileToString(RequiredVariable("EXPECTED"));
   EXPECT_TRUE(text.ok()) << text.status().ToString();
-  std::set<std::string> symbols;
+  absl::btree_set<std::string> symbols;
   for (std::string_view line :
        absl::StrSplit(text.value_or(""), '\n', absl::SkipEmpty())) {
     if (!absl::StartsWith(line, "#")) symbols.emplace(line);
@@ -122,13 +122,13 @@ std::set<std::string> ExpectedSymbols() {
 
 TEST(SysrootObjects,
      EveryShippedBinaryLinksOnlyTheListedGlibcStartfileSymbols) {
-  std::set<std::string> sysroot = SysrootSymbols();
-  std::set<std::string> expected = ExpectedSymbols();
+  absl::btree_set<std::string> sysroot = SysrootSymbols();
+  absl::btree_set<std::string> expected = ExpectedSymbols();
   EXPECT_FALSE(expected.empty());
   int checked = 0;
   for (std::string_view binary :
        absl::StrSplit(RequiredVariable("BINARIES"), ' ', absl::SkipEmpty())) {
-    std::set<std::string> linked;
+    absl::btree_set<std::string> linked;
     for (const std::string &symbol :
          DefinedSymbols(Nm(std::string(binary)), IsDefinition)) {
       if (sysroot.contains(symbol)) linked.insert(symbol);
@@ -152,7 +152,7 @@ TEST(SysrootObjects,
 TEST(SysrootObjects, ASeededArchiveMemberIsSeen) {
   // atexit is a member of libc_nonshared.a: nm prints the member header and
   // its symbols, and only a global definition counts.
-  std::set<std::string> symbols = DefinedSymbols(
+  absl::btree_set<std::string> symbols = DefinedSymbols(
       "libc_nonshared.a[atexit.oS]:\natexit T 0 1b\nlocal t 0 1\nnotyet U\n",
       IsGlobalDefinition);
   EXPECT_THAT(symbols, ::testing::ElementsAre("atexit"));

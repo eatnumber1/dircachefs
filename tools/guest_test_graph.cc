@@ -6,16 +6,16 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <regex>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -97,7 +97,7 @@ class GraphReader {
     if (rule_ != nullptr) absl::StrAppend(&rule_->xml, line, "\n");
   }
 
-  std::map<std::string, GuestRule> Take() { return std::move(rules_); }
+  absl::btree_map<std::string, GuestRule> Take() { return std::move(rules_); }
 
  private:
   void StartRule(std::string_view line) {
@@ -184,7 +184,7 @@ class GraphReader {
     }
   }
 
-  std::map<std::string, GuestRule> rules_;
+  absl::btree_map<std::string, GuestRule> rules_;
   GuestRule *rule_ = nullptr;
   GuestRule duplicate_;
   std::string list_;
@@ -194,7 +194,7 @@ class GraphReader {
 
 }  // namespace
 
-std::map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
+absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
   GraphReader reader;
   for (std::string_view raw : absl::StrSplit(xml, '\n')) {
     reader.Read(absl::StripAsciiWhitespace(raw));
@@ -211,7 +211,7 @@ std::string Basename(const std::string &label) {
 // The files that define a switch, which a test only uses: every test links or
 // sources them, so a read there is not a read by the test.
 bool DefinesSwitch(const std::string &label) {
-  static const auto *const kDefiners = new std::set<std::string>{
+  static const auto *const kDefiners = new absl::btree_set<std::string>{
       "//test/qemu:guest/strace_lib.sh", "//test/qemu:guest/init",
       "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh"};
   return kDefiners->contains(label);
@@ -248,7 +248,7 @@ std::string Sourced(std::string_view raw) {
 // `<name>_bin`).
 std::vector<std::string> BinariesBeside(
     const std::string &label, const GuestRule &test,
-    const std::map<std::string, GuestRule> &rules) {
+    const absl::btree_map<std::string, GuestRule> &rules) {
   std::string package = label.substr(0, label.find(':') + 1);
   std::string_view stem = label;
   absl::ConsumeSuffix(&stem, "_uml");
@@ -270,7 +270,7 @@ std::vector<std::string> BinariesBeside(
 // the initramfs file), not when it is the shared initramfs_traced.
 std::vector<std::string> TracedBinaries(
     const std::string &label, const GuestRule &test,
-    const std::map<std::string, GuestRule> &rules) {
+    const absl::btree_map<std::string, GuestRule> &rules) {
   std::vector<std::string> binaries;
   const GuestRule *initramfs = GuestInitramfsOf(label, rules);
   if (initramfs == nullptr ||
@@ -305,8 +305,8 @@ void AddOwnFiles(const GuestRule &rule, std::vector<std::string> *files) {
 // The sources and headers of the rules `pending` names and of the repository
 // libraries they link, each rule once; `seen` holds the rules it reached.
 std::vector<std::string> LinkedFiles(
-    const std::map<std::string, GuestRule> &rules,
-    std::vector<std::string> pending, std::set<std::string> *seen) {
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::vector<std::string> pending, absl::btree_set<std::string> *seen) {
   std::vector<std::string> files;
   while (!pending.empty()) {
     std::string rule_label = pending.back();
@@ -378,7 +378,7 @@ std::vector<std::string> ScriptFiles(const std::string &label,
                                      const fs::path &root,
                                      std::vector<std::string> *problems) {
   std::vector<std::string> files;
-  std::set<std::string> seen;
+  absl::btree_set<std::string> seen;
   std::vector<std::string> pending;
   for (const std::string &data : test.data) {
     if (absl::c_linear_search(test.args, Basename(data))) {
@@ -413,7 +413,8 @@ std::vector<std::string> ScriptFiles(const std::string &label,
 // libraries of the repository it links. A qemu_test's: its guest script and
 // the files in its `data` that the script sources, as far as they go.
 std::vector<std::string> GuestBinaries(
-    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules) {
   const GuestRule &test = rules.at(label);
   std::vector<std::string> binaries = BinariesBeside(label, test, rules);
   if (test.kind == "_tla_trace_test") {
@@ -425,11 +426,12 @@ std::vector<std::string> GuestBinaries(
 }
 
 std::vector<std::string> GuestOwnFiles(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
-    const fs::path &root, std::vector<std::string> *problems) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
+    std::vector<std::string> *problems) {
   const GuestRule &test = rules.at(label);
   std::vector<std::string> pending = GuestBinaries(label, rules);
-  std::set<std::string> seen;
+  absl::btree_set<std::string> seen;
   std::vector<std::string> files =
       LinkedFiles(rules, std::move(pending), &seen);
   if (!seen.empty()) return files;
@@ -548,7 +550,8 @@ std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
 }
 
 const GuestRule *GuestInitramfsOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules) {
   const GuestRule &test = rules.at(label);
   if (test.kind != "_tla_trace_test") {
     auto beside = rules.find(absl::StrCat(label, "_initramfs"));
@@ -616,8 +619,9 @@ int GuestCpus(const GuestRule &rule) {
 }
 
 std::vector<std::string> ExistingGuestOwnFiles(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
-    const fs::path &root, std::vector<std::string> *problems) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
+    std::vector<std::string> *problems) {
   std::vector<std::string> existing;
   std::vector<std::string> own = GuestOwnFiles(label, rules, root, problems);
   for (const std::string &file : own) {
@@ -643,8 +647,9 @@ std::vector<std::string> ExistingGuestOwnFiles(
 }
 
 std::vector<std::string> AcceleratorReads(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
-    const fs::path &root, std::vector<std::string> *problems) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules, const fs::path &root,
+    std::vector<std::string> *problems) {
   std::vector<std::string> reads;
   for (const std::string &file :
        ExistingGuestOwnFiles(label, rules, root, problems)) {

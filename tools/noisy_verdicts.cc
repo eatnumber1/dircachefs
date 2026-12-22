@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <iterator>
-#include <map>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -11,6 +10,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -125,7 +125,7 @@ absl::StatusOr<std::string> Disagreement(const std::vector<Run> &runs) {
 // What `Groups` returns: the runs of each target directory (the path below
 // the testlogs) and shard, in path order.
 using RunGroups =
-    std::map<std::pair<std::string, std::string>, std::vector<Run>>;
+    absl::btree_map<std::pair<std::string, std::string>, std::vector<Run>>;
 
 absl::StatusOr<RunGroups> Groups(std::string_view root) {
   absl::StatusOr<std::vector<std::string>> tree = ListTree(root);

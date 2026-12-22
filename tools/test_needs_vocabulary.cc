@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/test_needs_vocabulary.h"
 
-#include <set>
 #include <string>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 
 namespace dcfs {
 
-const std::set<std::string> &NeedBaseline() {
+const absl::btree_set<std::string> &NeedBaseline() {
   static const auto *const kModules =
-      new std::set<std::string>{"ext4", "fuse", "virtio_blk"};
+      new absl::btree_set<std::string>{"ext4", "fuse", "virtio_blk"};
   return *kModules;
 }
 
@@ -34,40 +34,41 @@ std::string Probes() { return absl::StrCat("k", "probes"); }
 
 }  // namespace
 
-const std::set<std::string> &NeedVocabulary() {
+const absl::btree_set<std::string> &NeedVocabulary() {
   static const auto *const kNeeds = [] {
-    auto *needs = new std::set<std::string>{"aio",
-                                            "cachestat",
-                                            "compaction",
-                                            "cross_memory_attach",
-                                            "cpus_faster",
-                                            "drop_caches_evicts_btrfs_metadata",
-                                            "ext4_acl",
-                                            "ext4_security",
-                                            "fail_alloc",
-                                            "fscrypt",
-                                            "fuse_io_uring",
-                                            "fuse_passthrough",
-                                            "io_counters",
-                                            "kernel_min_6_18",
-                                            "killable_machine",
-                                            Probes(),
-                                            "kvm",
-                                            "nfs_server",
-                                            "no_nfs_client",
-                                            "proc_children",
-                                            "quota",
-                                            "real_time",
-                                            "rseq",
-                                            "scsi",
-                                            "second_cpu",
-                                            "smp",
-                                            "stable_timing",
-                                            "systemd_image",
-                                            "thp",
-                                            "unicode",
-                                            "virtio_devices",
-                                            "virtio_disk_names"};
+    auto *needs =
+        new absl::btree_set<std::string>{"aio",
+                                         "cachestat",
+                                         "compaction",
+                                         "cross_memory_attach",
+                                         "cpus_faster",
+                                         "drop_caches_evicts_btrfs_metadata",
+                                         "ext4_acl",
+                                         "ext4_security",
+                                         "fail_alloc",
+                                         "fscrypt",
+                                         "fuse_io_uring",
+                                         "fuse_passthrough",
+                                         "io_counters",
+                                         "kernel_min_6_18",
+                                         "killable_machine",
+                                         Probes(),
+                                         "kvm",
+                                         "nfs_server",
+                                         "no_nfs_client",
+                                         "proc_children",
+                                         "quota",
+                                         "real_time",
+                                         "rseq",
+                                         "scsi",
+                                         "second_cpu",
+                                         "smp",
+                                         "stable_timing",
+                                         "systemd_image",
+                                         "thp",
+                                         "unicode",
+                                         "virtio_devices",
+                                         "virtio_disk_names"};
     for (const std::string &module : NeedKnownModules()) {
       if (!NeedBaseline().contains(module)) needs->insert("module_" + module);
     }
@@ -77,7 +78,7 @@ const std::set<std::string> &NeedVocabulary() {
 }
 
 bool IsDerivedBothWays(const std::string &need) {
-  static const auto *const kNeeds = new std::set<std::string>{
+  static const auto *const kNeeds = new absl::btree_set<std::string>{
       "io_counters",    "killable_machine", Probes(),        "nfs_server",
       "scsi",           "second_cpu",       "systemd_image", "thp",
       "virtio_devices", "virtio_disk_names"};

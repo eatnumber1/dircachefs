@@ -5,13 +5,13 @@
 
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -94,7 +94,7 @@ std::string Selects(const std::string &name,
 }
 
 std::string Dict(const std::string &name,
-                 const std::map<std::string, std::string> &values) {
+                 const absl::btree_map<std::string, std::string> &values) {
   std::vector<std::string> pairs;
   pairs.reserve(values.size());
   for (const auto &[key, value] : values) {
@@ -108,7 +108,7 @@ std::string Dict(const std::string &name,
 
 // One entry of a select() of dicts: the dict under a condition.
 std::string DictEntry(const std::string &condition,
-                      const std::map<std::string, std::string> &values) {
+                      const absl::btree_map<std::string, std::string> &values) {
   std::vector<std::string> pairs;
   pairs.reserve(values.size());
   for (const auto &[key, value] : values) {
@@ -932,12 +932,13 @@ TEST(DiffTestGraphs, AnEnvKeyAddedRemovedOrChangedIsAFinding) {
 
 std::string EnvSelect(const std::string &cov, const std::string &asan) {
   return DictSelects(
-      "env", {{DictEntry("//a:cov", {{"K", cov}}),
-               DictEntry("//a:asan",
-                         asan.empty()
-                             ? std::map<std::string, std::string>{}
-                             : std::map<std::string, std::string>{{"L", asan}}),
-               DictEntry(kDefault, {})}});
+      "env",
+      {{DictEntry("//a:cov", {{"K", cov}}),
+        DictEntry("//a:asan",
+                  asan.empty()
+                      ? absl::btree_map<std::string, std::string>{}
+                      : absl::btree_map<std::string, std::string>{{"L", asan}}),
+        DictEntry(kDefault, {})}});
 }
 
 TEST(DiffTestGraphs, AnEnvSelectThatDidNotChangeIsSilent) {

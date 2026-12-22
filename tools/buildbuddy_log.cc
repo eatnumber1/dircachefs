@@ -10,13 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -415,11 +415,11 @@ std::string JsonString(std::string_view text) {
 
 // The uri of the file `name` of the latest run and attempt of each shard that
 // has it, by shard.
-std::map<int64_t, std::string> UrisByShard(
+absl::btree_map<int64_t, std::string> UrisByShard(
     const std::vector<ActionEntry> &actions, std::string_view name,
     std::optional<int64_t> shard) {
-  std::map<int64_t, std::string> uris;
-  std::map<int64_t, std::pair<int64_t, int64_t>> latest;
+  absl::btree_map<int64_t, std::string> uris;
+  absl::btree_map<int64_t, std::pair<int64_t, int64_t>> latest;
   for (const ActionEntry &action : actions) {
     if (shard.has_value() && action.shard != *shard) continue;
     for (const FileEntry &file : action.files) {
@@ -461,7 +461,8 @@ absl::StatusOr<ActionPage> ParseActionPage(std::string_view response) {
 absl::StatusOr<std::string> FindFileUri(const std::vector<ActionEntry> &actions,
                                         std::string_view name,
                                         std::optional<int64_t> shard) {
-  std::map<int64_t, std::string> uris = UrisByShard(actions, name, shard);
+  absl::btree_map<int64_t, std::string> uris =
+      UrisByShard(actions, name, shard);
   if (uris.size() > 1) {
     std::string shards =
         absl::StrJoin(uris, ", ", [](std::string *out, const auto &uri) {

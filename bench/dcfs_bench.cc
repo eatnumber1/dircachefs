@@ -33,13 +33,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -111,7 +111,7 @@ struct Target {
 };
 std::vector<Target> targets;
 std::vector<std::unique_ptr<BenchDcfsProcess>> bench_daemons;
-std::map<std::string, BenchDcfsProcess *> by_name;
+absl::btree_map<std::string, BenchDcfsProcess *> by_name;
 
 uint64_t Stride(uint64_t n) {
   // Coprime to n, larger than an inode block's worth of entries (a 4 KiB
@@ -401,10 +401,10 @@ void BM_Recovery(benchmark::State &state) {
     bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
               p.WaitMounted(kStartupTimeoutSec);
     if (ok) {
-      std::string dir = mnt + "/recovery" + std::to_string(round++);
+      std::string dir = mnt + "/recovery" + absl::StrCat(round++);
       ok = BackingMkdirat(DirFd::Cwd(), dir, kDirMode).ok();
       for (uint64_t i = 0; ok && i < cfg.dirty; ++i) {
-        ok = BackingOpenat(DirFd::Cwd(), dir + "/f" + std::to_string(i),
+        ok = BackingOpenat(DirFd::Cwd(), dir + "/f" + absl::StrCat(i),
                            O_WRONLY | O_CREAT, kFileMode)
                  .ok();
       }

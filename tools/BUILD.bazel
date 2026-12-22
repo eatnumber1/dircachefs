@@ -620,6 +620,7 @@ cc_test(
     },
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":command_runner",
         ":process_runner",
         ":test_environment",
@@ -1139,6 +1140,7 @@ cc_library(
     srcs = ["ci_kernel_key.cc"],
     hdrs = ["ci_kernel_key.h"],
     deps = [
+        "@absl//absl/container:btree",
         ":process_runner",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1170,6 +1172,7 @@ cc_test(
     data = ["//test/env:busybox"],
     env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
     deps = [
+        "@absl//absl/container:btree",
         ":ci_kernel_key_lib",
         ":script_test",
         "//dcfs:syscalls",
@@ -1209,6 +1212,7 @@ cc_library(
     srcs = ["buildbuddy_log.cc"],
     hdrs = ["buildbuddy_log.h"],
     deps = [
+        "@absl//absl/container:btree",
         "//dcfs:status",
         "//dcfs:subprocess",
         "@absl//absl/status",
@@ -1372,6 +1376,7 @@ cc_library(
     hdrs = ["unchanged_lines.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
@@ -1382,6 +1387,7 @@ cc_binary(
     srcs = ["unchanged_lines_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
+        "@absl//absl/container:btree",
         ":environment",
         ":process_runner",
         ":unchanged_lines_lib",
@@ -1407,6 +1413,7 @@ cc_test(
     env = {"UNCHANGED_LINES": "$(rootpath :unchanged_lines)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":process_runner",
         ":script_test",
         ":unchanged_lines_lib",
@@ -1654,7 +1661,10 @@ cc_binary(
     name = "shard",
     testonly = True,
     srcs = ["shard.cc"],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
 )
 
 # Self-check of :shard (step 7.4b): a partition, stable, size-balanced.
@@ -1685,6 +1695,7 @@ cc_library(
     ],
     hdrs = ["ci_test_driver.h"],
     deps = [
+        "@absl//absl/container:btree",
         "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1698,6 +1709,7 @@ cc_library(
     srcs = ["ci_system_host.cc"],
     hdrs = ["ci_system_host.h"],
     deps = [
+        "@absl//absl/container:btree",
         ":ci_driver",
         ":process_runner",
         "//dcfs:backing_syscalls",
@@ -1805,6 +1817,7 @@ cc_library(
     srcs = ["ci_driver_cases.cc"],
     hdrs = ["ci_driver_cases.h"],
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1929,6 +1942,7 @@ cc_library(
     hdrs = ["toolchain_hermetic.h"],
     testonly = True,
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
@@ -2249,6 +2263,7 @@ cc_library(
     srcs = ["noisy_verdicts.cc"],
     hdrs = ["noisy_verdicts.h"],
     deps = [
+        "@absl//absl/container:btree",
         ":verdict_lines",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
@@ -2288,6 +2303,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
@@ -2319,6 +2335,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
@@ -2353,6 +2370,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
@@ -2763,6 +2781,7 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":test_environment",
         "//dcfs:subprocess",
         "@absl//absl/status:status_matchers",
@@ -2949,6 +2968,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":test_environment",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
@@ -3161,6 +3181,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -3176,6 +3197,7 @@ cc_library(
     hdrs = ["guest_test_graph.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/strings",
@@ -3220,6 +3242,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "@absl//absl/algorithm:container",
@@ -3245,6 +3268,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs/testonly:files",
@@ -3270,6 +3294,7 @@ cc_test(
     env = {"TEST_GRAPH": "$(rootpath :test_graph)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "@absl//absl/algorithm:container",
@@ -3287,6 +3312,7 @@ cc_library(
     hdrs = ["cache_trust.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
         "@absl//absl/algorithm:container",
@@ -3320,6 +3346,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":cache_trust",
         ":guest_test_graph",
         ":refusal",
@@ -3340,6 +3367,7 @@ cc_library(
     hdrs = ["known_bug_tests.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
         "//dcfs/testonly:glob_match",
@@ -3387,6 +3415,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":grows",
         "//dcfs/testonly:files",
         ":guest_test_graph",
@@ -3443,6 +3472,7 @@ cc_test(
     srcs = ["guest_test_graph_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":test_environment",
         "//dcfs:backing_syscalls",
@@ -3463,6 +3493,7 @@ cc_library(
     hdrs = ["test_needs_rows.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
         "@absl//absl/algorithm:container",
@@ -3475,7 +3506,10 @@ cc_library(
     name = "test_needs_vocabulary",
     srcs = ["test_needs_vocabulary.cc"],
     hdrs = ["test_needs_vocabulary.h"],
-    deps = ["@absl//absl/strings"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
 )
 
 # Prints the guest tests that fit as they are (see test_needs_fit.cc).
@@ -3566,6 +3600,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":guest_test_graph",
         ":refusal",
         ":refusal_testonly",
@@ -4112,6 +4147,7 @@ cc_test(
     timeout = "short",
     srcs = ["graph_diff_test.cc"],
     deps = [
+        "@absl//absl/container:btree",
         ":graph_diff",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -4614,6 +4650,7 @@ cc_library(
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
     deps = [
+        "@absl//absl/container:btree",
         ":refusal",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
@@ -4631,6 +4668,7 @@ cc_test(
         "tree_wide_tests.txt",
     ],
     deps = [
+        "@absl//absl/container:btree",
         ":refusal",
         ":refusal_testonly",
         ":tree_checks_lib",
@@ -4658,6 +4696,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":refusal",
         ":test_environment",
         ":tree_checks_lib",
@@ -4724,6 +4763,7 @@ cc_test(
     data = [":stage_probe"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        "@absl//absl/container:btree",
         ":stage_lib",
         ":test_environment",
         "//dcfs:backing_syscalls",

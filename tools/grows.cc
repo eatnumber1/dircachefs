@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -573,7 +572,7 @@ void JudgeGrown(const std::string &path, const ListVerdict &verdict,
 }  // namespace
 
 GrowsCommit JudgeCommit(std::string_view id,
-                        const std::map<std::string, ListVerdict> &lists,
+                        const absl::btree_map<std::string, ListVerdict> &lists,
                         std::string_view message, const CitedRows &rows) {
   GrowsCommit commit = {.id = std::string(id)};
   std::vector<GrowsWaiver> waivers = GrowsWaivers(message);
@@ -616,7 +615,7 @@ bool GrowsReport::Accepted() const {
 
 namespace {
 
-using ListVerdicts = std::map<std::string, ListVerdict>;
+using ListVerdicts = absl::btree_map<std::string, ListVerdict>;
 
 // The verdict on the list `change` is, if it is one: a file deleted or moved
 // out of .txt is judged by its old contents, any other .txt by both.

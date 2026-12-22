@@ -689,7 +689,7 @@ TEST_F(TrimDiskCacheTest, TheProgramTrimsAndRefusesMisuse) {
   Blob('a', kSmall);
   FileAction('A', 'a', 0);
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
-                       RunScript(program, {cache_, std::to_string(unit_)}));
+                       RunScript(program, {cache_, absl::StrCat(unit_)}));
   EXPECT_EQ(run.exit_code, 0) << run.output;
   EXPECT_THAT(run.output, ::testing::HasSubstr("removed 1 actions, 2 files"));
   EXPECT_FALSE(Has("ac", 'A'));

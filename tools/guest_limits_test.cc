@@ -5,12 +5,12 @@
 // sizes nothing (russ, 2026-12-19: "Limit class, sizes kept"). The macros
 // refuse a test that has no row; this is the other direction. Reads
 // //tools:test_graph, whose XML has each test's `timeout`.
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -27,8 +27,8 @@ using ::dcfs::GuestRule;
 using ::testing::IsEmpty;
 
 struct Table {
-  std::map<std::string, std::string> measured;  // label -> class
-  std::set<std::string> unmeasured;
+  absl::btree_map<std::string, std::string> measured;  // label -> class
+  absl::btree_set<std::string> unmeasured;
 };
 
 // The label of a row `    "//pkg:name"...`, or "".
@@ -60,7 +60,7 @@ Table ReadTable(std::string_view bzl) {
 
 void Check(const std::string &label, const std::string &list,
            const std::string &expected,
-           const std::map<std::string, GuestRule> &rules,
+           const absl::btree_map<std::string, GuestRule> &rules,
            std::vector<std::string> *problems) {
   auto rule = rules.find(label);
   if (rule == rules.end()) {
@@ -79,7 +79,7 @@ void Check(const std::string &label, const std::string &list,
 }
 
 std::vector<std::string> Problems(
-    const Table &table, const std::map<std::string, GuestRule> &rules) {
+    const Table &table, const absl::btree_map<std::string, GuestRule> &rules) {
   std::vector<std::string> problems;
   for (const auto &[label, name] : table.measured) {
     Check(label, "GUEST_LIMITS", name, rules, &problems);

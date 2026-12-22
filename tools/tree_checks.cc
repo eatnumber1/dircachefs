@@ -2,13 +2,13 @@
 #include "tools/tree_checks.h"
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -149,10 +149,10 @@ void Follow(const TreeRule &rule, bool as_dep, bool is_root,
 
 }  // namespace
 
-std::set<std::string> ReachedPackages(const TreeInputs &inputs,
-                                      const std::string &label) {
-  std::set<std::string> packages;
-  std::set<Step> seen;
+absl::btree_set<std::string> ReachedPackages(const TreeInputs &inputs,
+                                             const std::string &label) {
+  absl::btree_set<std::string> packages;
+  absl::btree_set<Step> seen;
   std::vector<Step> pending = {{label, false}};
   while (!pending.empty()) {
     Step step = pending.back();
@@ -169,9 +169,9 @@ std::set<std::string> ReachedPackages(const TreeInputs &inputs,
   return packages;
 }
 
-std::map<std::string, std::set<std::string>> TestsReaching(
+absl::btree_map<std::string, absl::btree_set<std::string>> TestsReaching(
     const TreeInputs &inputs) {
-  std::map<std::string, std::set<std::string>> tests;
+  absl::btree_map<std::string, absl::btree_set<std::string>> tests;
   for (const auto &[label, rule] : inputs.rules) {
     if (absl::EndsWith(rule.kind, "_test")) {
       tests[label] = ReachedPackages(inputs, label);
@@ -180,17 +180,17 @@ std::map<std::string, std::set<std::string>> TestsReaching(
   return tests;
 }
 
-std::set<std::string> TreeWideTests(const TreeInputs &inputs) {
-  std::set<std::string> wide;
+absl::btree_set<std::string> TreeWideTests(const TreeInputs &inputs) {
+  absl::btree_set<std::string> wide;
   for (const auto &[label, packages] : TestsReaching(inputs)) {
     if (packages.size() >= kTreeWidePackages) wide.insert(label);
   }
   return wide;
 }
 
-std::map<std::string, std::string> ReadTreeWideList(
+absl::btree_map<std::string, std::string> ReadTreeWideList(
     std::string_view contents, std::vector<Refusal> *problems) {
-  std::map<std::string, std::string> rows;
+  absl::btree_map<std::string, std::string> rows;
   for (std::string_view raw :
        absl::StrSplit(contents, '\n', absl::SkipEmpty())) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
@@ -217,10 +217,11 @@ std::map<std::string, std::string> ReadTreeWideList(
 
 std::vector<Refusal> CheckTreeWideTests(
     const TreeInputs &inputs, const std::vector<std::string> &suite,
-    const std::map<std::string, std::string> &listed) {
+    const absl::btree_map<std::string, std::string> &listed) {
   std::vector<Refusal> problems;
   absl::flat_hash_set<std::string> in_suite(suite.begin(), suite.end());
-  std::map<std::string, std::set<std::string>> reached = TestsReaching(inputs);
+  absl::btree_map<std::string, absl::btree_set<std::string>> reached =
+      TestsReaching(inputs);
   for (const auto &[label, packages] : reached) {
     if (packages.size() >= kTreeWidePackages && !in_suite.contains(label) &&
         !listed.contains(label)) {

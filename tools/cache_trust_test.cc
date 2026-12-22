@@ -13,13 +13,12 @@
 
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -94,7 +93,8 @@ Spec Guest(const std::string &name) {
 
 std::vector<std::string> Check(const std::vector<Spec> &tests,
                                std::string_view allowlist,
-                               const std::set<std::string> &rows = {"F1"}) {
+                               const absl::btree_set<std::string> &rows = {
+                                   "F1"}) {
   std::string xml;
   for (const Spec &test : tests) {
     absl::StrAppend(&xml, Xml(test));

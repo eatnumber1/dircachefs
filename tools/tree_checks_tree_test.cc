@@ -11,12 +11,12 @@
 // (tools/tree_wide_tests.txt).
 #include <cstddef>
 #include <iterator>
-#include <map>
-#include <set>
 #include <string>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/testonly/files.h"
@@ -52,7 +52,7 @@ TEST(TreeChecks, TheSuiteIsEveryWholeTreeTest) {
   std::vector<std::string> suite = Lines("SUITE");
   // A test of the suite that reaches the line's packages is a whole-tree test
   // whatever its inputs are named.
-  std::set<std::string> wide =
+  absl::btree_set<std::string> wide =
       TreeWideTests(ReadTreeInputs(Contents("TREE_TEST_INPUTS")));
   size_t named = matching.size();
   for (const std::string &label : suite) {
@@ -90,7 +90,7 @@ TEST(TreeChecks, TheInputsDoNotNameTheCheckout) {
 TEST(TreeChecks, ATestOfThreePackagesIsInTheSuiteOrListedWithAReason) {
   TreeInputs tree = ReadTreeInputs(Contents("TREE_TEST_INPUTS"));
   std::vector<Refusal> problems;
-  std::map<std::string, std::string> listed =
+  absl::btree_map<std::string, std::string> listed =
       ReadTreeWideList(Contents("WIDE_LIST"), &problems);
   absl::c_copy(CheckTreeWideTests(tree, Lines("SUITE"), listed),
                std::back_inserter(problems));

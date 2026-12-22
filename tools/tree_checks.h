@@ -9,12 +9,12 @@
 #define DCFS_TOOLS_TREE_CHECKS_H_
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "tools/refusal.h"
 
 namespace dcfs {
@@ -53,8 +53,8 @@ struct TreeRule {
 // What //tools:tree_test_inputs holds: the tests, filegroups, aliases and
 // libraries of the tests' closure and the source files of the repository.
 struct TreeInputs {
-  std::map<std::string, TreeRule> rules;
-  std::set<std::string> source_files;
+  absl::btree_map<std::string, TreeRule> rules;
+  absl::btree_set<std::string> source_files;
 };
 
 // The XML of `bazel query --output=xml` that lists the rules and the source
@@ -69,20 +69,20 @@ TreeInputs ReadTreeInputs(std::string_view xml);
 // not followed (following every rule leaves no line to draw: 718 tests at
 // three packages, 2026-12-17). The root package is "//". Empty for a label
 // that is no rule of `inputs`.
-std::set<std::string> ReachedPackages(const TreeInputs &inputs,
-                                      const std::string &label);
+absl::btree_set<std::string> ReachedPackages(const TreeInputs &inputs,
+                                             const std::string &label);
 
 // Every test of `inputs` and the packages it reaches.
-std::map<std::string, std::set<std::string>> TestsReaching(
+absl::btree_map<std::string, absl::btree_set<std::string>> TestsReaching(
     const TreeInputs &inputs);
 
 // The tests that reach kTreeWidePackages packages or more.
-std::set<std::string> TreeWideTests(const TreeInputs &inputs);
+absl::btree_set<std::string> TreeWideTests(const TreeInputs &inputs);
 
 // The rows of tools/tree_wide_tests.txt (`label | reason`; `#` starts a
 // comment line), label to reason. A row with no reason, or a label twice, is
 // a line of `problems`.
-std::map<std::string, std::string> ReadTreeWideList(
+absl::btree_map<std::string, std::string> ReadTreeWideList(
     std::string_view contents, std::vector<Refusal> *problems);
 
 // One problem per tree-wide test that is in neither `suite` (the labels of
@@ -90,7 +90,7 @@ std::map<std::string, std::string> ReadTreeWideList(
 // the suite, or reaches fewer packages than the line.
 std::vector<Refusal> CheckTreeWideTests(
     const TreeInputs &inputs, const std::vector<std::string> &suite,
-    const std::map<std::string, std::string> &listed);
+    const absl::btree_map<std::string, std::string> &listed);
 
 }  // namespace dcfs
 

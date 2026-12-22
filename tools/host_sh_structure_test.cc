@@ -7,12 +7,12 @@
 #include <cstddef>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -27,7 +27,7 @@
 namespace dcfs {
 namespace {
 
-using Prefixes = std::map<std::string_view, std::string_view>;
+using Prefixes = absl::btree_map<std::string_view, std::string_view>;
 
 using testing::ElementsAre;
 using testing::HasSubstr;
@@ -48,8 +48,8 @@ const Prefixes &KnownUnconverted() {
 //   tools/BUILD.bazel: smoke_readonly (mounts dcfs with FUSE and runs strace)
 //     and reproducible_build (starts Bazel in two output bases, with git);
 //   third_party/act/BUILD.bazel: act (starts docker).
-const std::map<std::string_view, int> &ShBinaryFiles() {
-  static const std::map<std::string_view, int> kFiles = {
+const absl::btree_map<std::string_view, int> &ShBinaryFiles() {
+  static const absl::btree_map<std::string_view, int> kFiles = {
       {"tools/BUILD.bazel", 2},
       {"third_party/act/BUILD.bazel", 1},
   };
@@ -124,9 +124,9 @@ int ShBinaries(const std::string &text) {
 }
 
 // Per BUILD file, the number of sh_binary rules it calls.
-std::map<std::string, int> ShBinaryCounts(
+absl::btree_map<std::string, int> ShBinaryCounts(
     const std::vector<std::string> &paths) {
-  std::map<std::string, int> counts;
+  absl::btree_map<std::string, int> counts;
   for (const std::string &path : paths) {
     if (int n = ShBinaries(ReadFile(path)); n > 0) counts[path] = n;
   }
@@ -449,8 +449,9 @@ TEST(HostShStructure, TheRuleKeepsTheCoverageAttributes) {
 }
 
 TEST(HostShStructure, TheShBinariesAreTheExcludedOnes) {
-  std::map<std::string, int> counts = ShBinaryCounts(Words("BUILD_FILES"));
-  std::map<std::string, int> want;
+  absl::btree_map<std::string, int> counts =
+      ShBinaryCounts(Words("BUILD_FILES"));
+  absl::btree_map<std::string, int> want;
   for (const auto &entry : ShBinaryFiles()) {
     want[std::string(entry.first)] = entry.second;
   }

@@ -6,11 +6,11 @@
 // under emulation as well.)
 #include <fstream>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
@@ -31,7 +31,7 @@ std::vector<std::string> ReadLines(std::string_view variable) {
 }
 
 TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
-  std::set<std::string> tagged;
+  absl::btree_set<std::string> tagged;
   for (const std::string &line : ReadLines("TAGGED_TESTS")) {
     tagged.insert(line);
   }

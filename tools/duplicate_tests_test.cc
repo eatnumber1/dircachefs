@@ -8,15 +8,15 @@
 // does not know makes two targets different, never the same.
 #include <cstddef>
 #include <initializer_list>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -39,7 +39,7 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
-using Rules = std::map<std::string, GuestRule>;
+using Rules = absl::btree_map<std::string, GuestRule>;
 using Group = std::vector<std::string>;
 
 bool IsRunnable(const GuestRule &rule) {
@@ -179,7 +179,7 @@ std::string KeyOf(const std::string &label, const Rules &rules) {
 // The groups of two or more runnable tests that run the same thing, each
 // sorted, the groups sorted.
 std::vector<Group> DuplicateGroups(const Rules &rules) {
-  std::map<std::string, Group> by_key;
+  absl::btree_map<std::string, Group> by_key;
   for (const auto &[label, rule] : rules) {
     if (IsRunnable(rule)) by_key[KeyOf(label, rules)].push_back(label);
   }
@@ -191,14 +191,14 @@ std::vector<Group> DuplicateGroups(const Rules &rules) {
   return groups;
 }
 
-std::set<std::string> RowMembers(std::string_view row) {
+absl::btree_set<std::string> RowMembers(std::string_view row) {
   std::vector<std::string> words = absl::StrSplit(row, ' ', absl::SkipEmpty());
   return {words.begin(), words.end()};
 }
 
 // The rows of the list: a group of labels on a line.
-std::vector<std::set<std::string>> ReadRows(std::string_view text) {
-  std::vector<std::set<std::string>> rows;
+std::vector<absl::btree_set<std::string>> ReadRows(std::string_view text) {
+  std::vector<absl::btree_set<std::string>> rows;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = absl::StripAsciiWhitespace(line);
     if (!line.empty() && line.front() != '#') rows.push_back(RowMembers(line));
@@ -206,7 +206,7 @@ std::vector<std::set<std::string>> ReadRows(std::string_view text) {
   return rows;
 }
 
-bool Covers(const std::set<std::string> &row, const Group &group) {
+bool Covers(const absl::btree_set<std::string> &row, const Group &group) {
   return absl::c_all_of(
       group, [&](const std::string &label) { return row.contains(label); });
 }
@@ -215,7 +215,7 @@ bool Covers(const std::set<std::string> &row, const Group &group) {
 // in. A row may name tests that are gone, so deleting one of three is not
 // growth.
 std::vector<std::string> Problems(
-    const Rules &rules, const std::vector<std::set<std::string>> &rows) {
+    const Rules &rules, const std::vector<absl::btree_set<std::string>> &rows) {
   std::vector<Group> groups = DuplicateGroups(rules);
   std::vector<std::string> problems;
   for (const Group &group : groups) {
@@ -305,9 +305,9 @@ TestSpec Named(std::string_view name, TestSpec spec = {}) {
   return spec;
 }
 
-std::vector<std::set<std::string>> Rows(
+std::vector<absl::btree_set<std::string>> Rows(
     std::initializer_list<std::string_view> rows) {
-  std::vector<std::set<std::string>> out;
+  std::vector<absl::btree_set<std::string>> out;
   for (std::string_view row : rows) out.push_back(RowMembers(row));
   return out;
 }

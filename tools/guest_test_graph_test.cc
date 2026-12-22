@@ -5,11 +5,11 @@
 
 #include <sys/types.h>
 
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -52,7 +52,7 @@ std::string ListXml(const std::string &list, const std::string &tag,
 }
 
 TEST(ReadGraphTest, OnlyAnOutsListTakesOutputs) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
       "genrule", "//t:g",
       absl::StrCat("<list name=\"outs\">\n<output value=\"//t:a.out\"/>\n",
                    "<label value=\"//t:not_an_output\"/>\n</list>\n",
@@ -95,7 +95,8 @@ std::string TracedGraph(bool with_base) {
 }
 
 TEST(OwnFilesTest, ATracedTestOwnsItsBinariesAndTheirLibrariesNotTheBase) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(TracedGraph(true));
+  absl::btree_map<std::string, GuestRule> rules =
+      ReadGuestGraph(TracedGraph(true));
   // The shared hypervisor.h defines a switch and gen.cc is no file of the
   // repository: neither is a file of the test; a dep is read once.
   EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
@@ -103,7 +104,8 @@ TEST(OwnFilesTest, ATracedTestOwnsItsBinariesAndTheirLibrariesNotTheBase) {
 }
 
 TEST(OwnFilesTest, WithNoSharedInitramfsEveryPackedBinaryIsOwn) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(TracedGraph(false));
+  absl::btree_map<std::string, GuestRule> rules =
+      ReadGuestGraph(TracedGraph(false));
   EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
               UnorderedElementsAre("//t:bin.cc", "//t:lib.cc", "//t:base.cc"));
 }
@@ -139,7 +141,7 @@ class ScriptTest : public ::testing::Test {
 
   std::string root_;
   std::string guest_;
-  std::map<std::string, GuestRule> rules_;
+  absl::btree_map<std::string, GuestRule> rules_;
 };
 
 TEST_F(ScriptTest, ASourcedFileThatIsNoFileOfTheTreeIsAProblem) {
@@ -160,7 +162,7 @@ TEST_F(ScriptTest, WithNoProblemsListASourcedFileThatIsMissingIsDropped) {
 // guest_binary): no guest script is in its args or its data, so it has no
 // script closure, and no script's sourced files to follow.
 TEST_F(ScriptTest, ATestWithABinaryOfTheImageOwnsNoScript) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
       "_host_sh_test", "//t:binary_test",
       absl::StrCat(
           ListXml("data", "label", {"//t:image", "//t:scripts__none.cpio.gz"}),
@@ -191,7 +193,7 @@ std::string UmlXml(const std::string &name, const std::string &label,
 // label; one that has one is a second way of running that target, whose rows
 // the target bears.
 TEST(UmlGuestTest, OnlyATargetWithNoQemuTargetIsAGuestTestOfItsOwn) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
       UmlXml("//t:only_uml", "//t:only_uml", {}),
       UmlXml("//t:both_uml", "//t:both", {}),
       RuleXml("cc_test", "//t:plain", ListXml("args", "string", {"--label"}))));
@@ -206,7 +208,7 @@ TEST(UmlGuestTest, OnlyATargetWithNoQemuTargetIsAGuestTestOfItsOwn) {
 // Arguments that end where a value should follow, or that lack what the
 // runner is always given, are not a UML guest, and own no script.
 TEST_F(ScriptTest, ARunnerCallThatIsCutShortIsNoGuestAndOwnsNoScript) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
       RuleXml("cc_test", "//t:no_label",
               ListXml("args", "string", {"--needs", "--provides"})),
       RuleXml("cc_test", "//t:label_last",
@@ -239,7 +241,7 @@ TEST_F(ScriptTest, ARunnerCallThatIsCutShortIsNoGuestAndOwnsNoScript) {
 }
 
 TEST(UmlGuestTest, ItsModulesBundleIsTheArchiveInItsData) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(
       UmlXml("//t:a_uml", "//t:a_uml", {"//t:modules_dm_delay.cpio.gz"}));
   EXPECT_EQ(dcfs::GuestModulesBundle(rules.at("//t:a_uml")),
             std::optional<std::string>("dm_delay"));
@@ -258,7 +260,7 @@ TEST_F(ScriptTest, AUmlTargetOwnsItsE2eScriptAndWhatItSources) {
 // UML target `<name>_uml`, whose generator is not the binary's: the binary is
 // the one named for the label without its `_uml`.
 TEST(UmlGuestTest, AComprehensionTargetOwnsTheBinaryNamedForItsName) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
       RuleXml("cc_test", "//t:m_test_uml",
               absl::StrCat("<string name=\"generator_name\" value=\"one\"/>\n",
                            ListXml("args", "string",
@@ -279,7 +281,7 @@ TEST(UmlGuestTest, AComprehensionTargetOwnsTheBinaryNamedForItsName) {
 // A UML guest test whose own source no rule or script gives is a problem,
 // not an empty list that reads as "needs nothing".
 TEST(UmlGuestTest, ATestWithNoOwnSourceIsAProblem) {
-  std::map<std::string, GuestRule> rules = ReadGuestGraph(
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(
       RuleXml("cc_test", "//t:m_test_uml",
               ListXml("args", "string",
                       {"--label", "//t:m_test_uml", "--needs", "--provides"})));

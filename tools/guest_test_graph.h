@@ -6,12 +6,13 @@
 #define TOOLS_GUEST_TEST_GRAPH_H_
 
 #include <filesystem>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 
 namespace dcfs {
 
@@ -57,7 +58,7 @@ struct GuestRule {
   std::vector<std::string> outs;
   std::vector<std::string> tags;
   std::vector<std::string> inputs;  // every <rule-input>
-  std::set<std::string> env_names;
+  absl::btree_set<std::string> env_names;
   std::vector<std::string> env_values;
   // The rule's own lines of the XML, as stripped, one per line: every
   // attribute, for a check that compares what two rules are made of.
@@ -65,7 +66,7 @@ struct GuestRule {
 };
 
 // The rules of the XML a genquery of the test graph prints, by label.
-std::map<std::string, GuestRule> ReadGuestGraph(const std::string &xml);
+absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml);
 
 // The file a label names, under the repository root.
 std::filesystem::path GuestPathOf(const std::string &label,
@@ -75,7 +76,8 @@ std::filesystem::path GuestPathOf(const std::string &label,
 // a _tla_trace_test, those its own initramfs packs. The one resolution of a
 // test's binary, for the checks that read its sources.
 std::vector<std::string> GuestBinaries(
-    const std::string &label, const std::map<std::string, GuestRule> &rules);
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules);
 
 // The guest script a UML target runs, which uml_test_target passes as
 // `--e2e NAME`, or "".
@@ -88,7 +90,8 @@ std::string E2eScript(const GuestRule &test);
 // callers that pass no `problems`: guest_script_closure_test) or, with
 // `problems`, added to it as a line.
 std::vector<std::string> GuestOwnFiles(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::filesystem::path &root,
     std::vector<std::string> *problems = nullptr);
 
@@ -97,7 +100,8 @@ std::vector<std::string> GuestOwnFiles(
 // root, and a sourced file that is not, add a line to problems: a check never
 // skips a file it cannot read.
 std::vector<std::string> ExistingGuestOwnFiles(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::filesystem::path &root, std::vector<std::string> *problems);
 
 // "file:line: reads SWITCH" for each code line of the file that reads one of
@@ -116,7 +120,8 @@ bool RunsQemu(const GuestRule &rule);
 // qemu_cc_test the `<name>_initramfs` beside it, for a _tla_trace_test the
 // genrule whose output is its `initramfs` label, or the genrule it names.
 const GuestRule *GuestInitramfsOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules);
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules);
 
 // Whether the rule is the UML guest of a test that has no QEMU target
 // (uml_test_target in test/qemu/qemu_test.bzl): a cc_test of the UML runner,
@@ -143,7 +148,8 @@ int GuestCpus(const GuestRule &rule);
 // What the own files of a guest test read of the accelerator, as GuestReads
 // returns it. A file that does not exist adds a line to problems.
 std::vector<std::string> AcceleratorReads(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::filesystem::path &root, std::vector<std::string> *problems);
 
 }  // namespace dcfs

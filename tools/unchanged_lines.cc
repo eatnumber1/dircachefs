@@ -4,9 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <map>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,6 +12,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -380,10 +380,10 @@ std::vector<std::string> RemovedNamespaces(std::string_view diff) {
   return removed;
 }
 
-std::map<std::string, AddedLines> AddedLinesOf(
+absl::btree_map<std::string, AddedLines> AddedLinesOf(
     std::string_view diff, const std::vector<std::string> &retired,
-    const std::set<std::string> &raw_strings) {
-  std::map<std::string, AddedLines> files;
+    const absl::btree_set<std::string> &raw_strings) {
+  absl::btree_map<std::string, AddedLines> files;
   for (const Hunk &hunk : Hunks(diff)) {
     if (hunk.file.empty()) continue;
     AddedLines &lines = files[hunk.file];
@@ -398,7 +398,7 @@ std::map<std::string, AddedLines> AddedLinesOf(
 }
 
 std::string FormatUnchangedRows(
-    const std::map<std::string, AddedLines> &files) {
+    const absl::btree_map<std::string, AddedLines> &files) {
   std::string rows;
   for (const auto &[name, lines] : files) {
     absl::StrAppend(&rows, "file ", lines.added, " ", name, "\n");
@@ -409,8 +409,9 @@ std::string FormatUnchangedRows(
   return rows;
 }
 
-std::map<std::string, AddedLines> ParseUnchangedRows(std::string_view rows) {
-  std::map<std::string, AddedLines> files;
+absl::btree_map<std::string, AddedLines> ParseUnchangedRows(
+    std::string_view rows) {
+  absl::btree_map<std::string, AddedLines> files;
   for (std::string_view row : Lines(rows)) {
     std::vector<std::string_view> parts =
         absl::StrSplit(row, absl::MaxSplits(' ', kRowFields - 1));

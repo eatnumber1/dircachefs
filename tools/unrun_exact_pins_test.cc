@@ -7,7 +7,6 @@
 // or a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
 // its label named there), or it has a row of tools/unrun_exact_pins.txt.
 #include <cstddef>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -15,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -217,9 +217,9 @@ std::string RunnerOf(const std::string &label, const GuestRule &rule,
   return "";
 }
 
-std::map<std::string, std::string> ReadRows(
+absl::btree_map<std::string, std::string> ReadRows(
     std::string_view text, std::vector<std::string> &problems) {
-  std::map<std::string, std::string> rows;
+  absl::btree_map<std::string, std::string> rows;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (line.empty() || line.front() == '#') continue;
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
@@ -238,8 +238,8 @@ std::map<std::string, std::string> ReadRows(
 }
 
 std::vector<std::string> Problems(
-    const std::map<std::string, GuestRule> &rules,
-    const std::map<std::string, std::string> &rows, std::string_view ci,
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
     ReadSource source) {
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
@@ -290,17 +290,17 @@ GuestRule Rule(std::string_view kind, std::vector<std::string> tags,
 
 std::string NoSource(const std::string &) { return ""; }
 
-std::vector<std::string> Check(const std::map<std::string, GuestRule> &rules,
-                               const std::map<std::string, std::string> &rows,
-                               std::string_view ci,
-                               ReadSource source = NoSource) {
+std::vector<std::string> Check(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, std::string> &rows, std::string_view ci,
+    ReadSource source = NoSource) {
   return Problems(rules, rows, ci, source);
 }
 
 TEST(UnrunExactPinsTest, AnExactPinOnAManualTestNothingRunsIsRefused) {
   for (std::string_view attribute : kPinAttributes) {
     SCOPED_TRACE(attribute);
-    std::map<std::string, GuestRule> rules = {
+    absl::btree_map<std::string, GuestRule> rules = {
         {"//t:a_test",
          Rule("_tla_trace_test", {"manual"},
               absl::StrCat("<label name=\"", attribute, "\"/>"))}};
@@ -314,7 +314,7 @@ TEST(UnrunExactPinsTest, AnExactPinOnAManualTestNothingRunsIsRefused) {
 }
 
 TEST(UnrunExactPinsTest, ABaselineListAGuestScriptReadsIsAPin) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("_host_sh_test", {"manual"}, "", {"//t:guest/x.sh"})},
       {"//t:b_test",
        Rule("_host_sh_test", {"manual"}, "", {"//t:guest/y.sh"})}};
@@ -328,7 +328,7 @@ TEST(UnrunExactPinsTest, ABaselineListAGuestScriptReadsIsAPin) {
 }
 
 TEST(UnrunExactPinsTest, ATestWithNoPinOrNotManualIsLeftAlone) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("cc_test", {"manual"})},
       {"//t:b_test",
        Rule("cc_test", {}, "<int name=\"expect_distinct_states\"/>")}};
@@ -336,7 +336,7 @@ TEST(UnrunExactPinsTest, ATestWithNoPinOrNotManualIsLeftAlone) {
 }
 
 TEST(UnrunExactPinsTest, AManualTlcTestIsRunByTheFormalStage) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test", Rule("_tlc_test", {"manual"},
                           "<int name=\"expect_distinct_states\"/>")}};
   EXPECT_THAT(Check(rules, {}, ""), IsEmpty());
@@ -359,8 +359,8 @@ GuestRule Pinned(std::vector<std::string> tags = {}) {
 }
 
 TEST(UnrunExactPinsTest, ACiTagOrLabelOfARunRunsATest) {
-  std::map<std::string, GuestRule> rules = {{"//t:a_test", Pinned({"x-ext4"})},
-                                            {"//t:b_long_test_ext4", Pinned()}};
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Pinned({"x-ext4"})}, {"//t:b_long_test_ext4", Pinned()}};
   EXPECT_THAT(
       Check(rules, {},
             Steps(Step("go --tag=x-${{ matrix.b }}") +
@@ -373,7 +373,7 @@ TEST(UnrunExactPinsTest, ACiTagOrLabelOfARunRunsATest) {
 }
 
 TEST(UnrunExactPinsTest, ALabelInABlockOfARunRunsATest) {
-  std::map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
   EXPECT_THAT(Check(rules, {},
                     Steps("      - name: a step\n"
                           "        run: |\n"
@@ -384,7 +384,7 @@ TEST(UnrunExactPinsTest, ALabelInABlockOfARunRunsATest) {
 }
 
 TEST(UnrunExactPinsTest, ACommentOfTheWorkflowRunsNothing) {
-  std::map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
+  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
   EXPECT_THAT(Check(rules, {}, "  # runs //t:a_test and --tag=manual\n"),
               ElementsAre(HasSubstr("//t:a_test is manual")));
   EXPECT_THAT(Check(rules, {},
@@ -395,7 +395,8 @@ TEST(UnrunExactPinsTest, ACommentOfTheWorkflowRunsNothing) {
 }
 
 TEST(UnrunExactPinsTest, AStepThatNeverRunsRunsNothing) {
-  std::map<std::string, GuestRule> rules = {{"//t:a_test", Pinned({"x"})}};
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Pinned({"x"})}};
   for (std::string_view condition :
        {"        if: false\n", "        if: ${{ false }}\n"}) {
     SCOPED_TRACE(condition);
@@ -415,7 +416,8 @@ TEST(UnrunExactPinsTest, AStepThatNeverRunsRunsNothing) {
 }
 
 TEST(UnrunExactPinsTest, ANameOrAnEnvOfAStepRunsNothing) {
-  std::map<std::string, GuestRule> rules = {{"//t:a_test", Pinned({"x"})}};
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Pinned({"x"})}};
   EXPECT_THAT(Check(rules, {},
                     Steps("      - name: runs //t:a_test --tag=x\n"
                           "        run: go\n")),
@@ -430,7 +432,7 @@ TEST(UnrunExactPinsTest, ANameOrAnEnvOfAStepRunsNothing) {
 }
 
 TEST(UnrunExactPinsTest, ARowAcceptsATestAndAStaleRowIsRefused) {
-  std::map<std::string, GuestRule> rules = {
+  absl::btree_map<std::string, GuestRule> rules = {
       {"//t:a_test",
        Rule("cc_test", {"manual"}, "<label name=\"exact_list\"/>")},
       {"//t:b_test", Rule("cc_test", {"manual"})},
@@ -453,7 +455,7 @@ TEST(UnrunExactPinsTest, ARowAcceptsATestAndAStaleRowIsRefused) {
 
 TEST(UnrunExactPinsTest, ARowNeedsAReasonAndAnotherRowIsAProblem) {
   std::vector<std::string> problems;
-  std::map<std::string, std::string> rows =
+  absl::btree_map<std::string, std::string> rows =
       ReadRows("//t:a_test\n//t:b_test\tr\n//t:b_test\tq\n", problems);
   EXPECT_EQ(rows.size(), 1u);
   EXPECT_THAT(problems, ElementsAre(HasSubstr("//t:a_test has no reason"),
@@ -470,7 +472,7 @@ std::string Slurp(std::string_view variable) {
 
 // The tree: every manual test that holds an exact pin has a runner or a row.
 TEST(UnrunExactPinsTest, EveryExactPinOfTheTreeIsRunOrListed) {
-  std::map<std::string, GuestRule> rules =
+  absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
   std::string anchor = dcfs::TestVariable("TREE_ANCHOR").value_or("");
   std::string tree = anchor.substr(0, anchor.rfind('/'));
@@ -480,7 +482,7 @@ TEST(UnrunExactPinsTest, EveryExactPinOfTheTreeIsRunOrListed) {
     return text.value_or("");
   };
   std::vector<std::string> problems;
-  std::map<std::string, std::string> rows =
+  absl::btree_map<std::string, std::string> rows =
       ReadRows(Slurp("UNRUN_EXACT_PINS"), problems);
   for (std::string &problem : Problems(rules, rows, Slurp("CI_YML"), source)) {
     problems.push_back(std::move(problem));

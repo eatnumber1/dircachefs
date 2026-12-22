@@ -139,16 +139,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
-#include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -547,7 +547,7 @@ class Gate {
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
   bool DiffCoverageFiles(std::vector<std::string> *files);
-  absl::StatusOr<const std::set<std::string> *> PackageTargets(
+  absl::StatusOr<const absl::btree_set<std::string> *> PackageTargets(
       const std::string &package) const;
   absl::StatusOr<std::string> DiffCoverageSkip(
       const std::string &file, const std::string &package,
@@ -561,7 +561,7 @@ class Gate {
     std::vector<std::string> tests;
   };
   bool SelectFile(const std::string &file,
-                  const std::map<std::string, dcfs::AddedLines> &rows,
+                  const absl::btree_map<std::string, dcfs::AddedLines> &rows,
                   Selection *chosen);
   bool ListTests(std::vector<std::string> argv, const std::string &where,
                  absl::btree_set<std::string> *tests, bool filtered = false);
@@ -576,15 +576,16 @@ class Gate {
   bool FormalQuery(std::string *expression);
   bool ListManualFormal(const std::string &expression,
                         std::vector<std::string> *tests);
-  bool UnboundedFormal(std::map<std::string, std::string> *rows,
+  bool UnboundedFormal(absl::btree_map<std::string, std::string> *rows,
                        std::vector<std::string> *malformed);
-  bool CheckUnboundedFormal(const std::map<std::string, std::string> &unbounded,
-                            const std::vector<std::string> &malformed);
+  bool CheckUnboundedFormal(
+      const absl::btree_map<std::string, std::string> &unbounded,
+      const std::vector<std::string> &malformed);
   bool CheckerPinChanged(bool *changed);
   bool CheckerCalls(const std::string &rev, std::vector<std::string> *calls);
   bool RefuseFormal(int code, const std::string &output);
   bool FormalLabels(const std::vector<std::string> &files,
-                    std::set<std::string> *labels);
+                    absl::btree_set<std::string> *labels);
   bool CoverageRunSet(const std::vector<std::string> &candidates,
                       std::vector<std::string> *run,
                       std::vector<std::string> *dropped);
@@ -604,7 +605,7 @@ class Gate {
                        std::string *report);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
                          std::vector<std::string> tests);
-  bool UnchangedLines(std::map<std::string, dcfs::AddedLines> *files);
+  bool UnchangedLines(absl::btree_map<std::string, dcfs::AddedLines> *files);
   bool DiffCoverage();
   bool DeferRange(std::string_view reasons);
   bool ReadRoots(const std::string &commit);
@@ -641,7 +642,11 @@ class Gate {
   std::string tip_;
   std::string wt_;
   // The labels of the targets of each package that the queries have listed.
-  mutable std::map<std::string, std::set<std::string>> targets_;
+  // Boxed: PackageTargets hands out a pointer into it, and a btree moves
+  // its elements when another package is added.
+  mutable absl::btree_map<std::string,
+                          std::unique_ptr<const absl::btree_set<std::string>>>
+      targets_;
   std::string common_;
   std::string head_;
   std::string scratch_;
@@ -1556,7 +1561,7 @@ bool Gate::DiffCoverageFiles(std::vector<std::string> *files) {
 
 // The labels of the targets of `package` at the checkout (those a source file
 // is named by included), asked once.
-absl::StatusOr<const std::set<std::string> *> Gate::PackageTargets(
+absl::StatusOr<const absl::btree_set<std::string> *> Gate::PackageTargets(
     const std::string &package) const {
   auto known = targets_.find(package);
   if (known == targets_.end()) {
@@ -1564,12 +1569,14 @@ absl::StatusOr<const std::set<std::string> *> Gate::PackageTargets(
                      BazelOutput({"query", "--output=label",
                                   absl::StrCat("//", package, ":*")}));
     std::vector<std::string> names = NonBlankLines(listed);
-    known =
-        targets_
-            .emplace(package, std::set<std::string>(names.begin(), names.end()))
-            .first;
+    absl::btree_set<std::string> labels(names.begin(), names.end());
+    known = targets_
+                .emplace(package,
+                         std::make_unique<const absl::btree_set<std::string>>(
+                             std::move(labels)))
+                .first;
   }
-  return &known->second;
+  return known->second.get();
 }
 
 // Why the gate leaves `file` to CI, empty if it judges it, with the tests of
@@ -1589,7 +1596,8 @@ absl::StatusOr<std::string> Gate::DiffCoverageSkip(
   // Bazel fails a query of a source file that no target names (`no such
   // target ... however, a source file of this name exists`): such a file has no
   // test to ask about, and is told from the others by the package's targets.
-  ASSIGN_OR_RETURN(const std::set<std::string> *known, PackageTargets(package));
+  ASSIGN_OR_RETURN(const absl::btree_set<std::string> *known,
+                   PackageTargets(package));
   if (!known->contains(label)) return std::string(kNoTarget);
   std::string depends =
       absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
@@ -1773,7 +1781,8 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
 // asks too (tools/unchanged_lines.h): `files` has a row for each file with a
 // hunk. The tool is built at BASE like the others (a self-check brings its
 // own); its failure is no verdict.
-bool Gate::UnchangedLines(std::map<std::string, dcfs::AddedLines> *files) {
+bool Gate::UnchangedLines(
+    absl::btree_map<std::string, dcfs::AddedLines> *files) {
   std::string rows;
   bool refused = false;
   if (!BuildAtBase(kUnchangedTool) ||
@@ -1807,9 +1816,10 @@ bool Gate::NarrowToCoverageRun(const std::string &file,
 // Sorts `file` into `chosen`: skipped, judged with its tests, or judged with
 // none (no package or target names it). False once the gate has ended: its
 // tests cannot be queried, or a signal came.
-bool Gate::SelectFile(const std::string &file,
-                      const std::map<std::string, dcfs::AddedLines> &rows,
-                      Selection *chosen) {
+bool Gate::SelectFile(
+    const std::string &file,
+    const absl::btree_map<std::string, dcfs::AddedLines> &rows,
+    Selection *chosen) {
   // A file with no hunk (a mode change) is judged as it always was.
   auto found = rows.find(file);
   if (found != rows.end() && found->second.unchanged.size() ==
@@ -1861,7 +1871,7 @@ bool Gate::DiffCoverage() {
   if (files.empty()) return true;
   std::int64_t started = Monotonic();
   if (!AtTip()) return false;
-  std::map<std::string, dcfs::AddedLines> rows;
+  absl::btree_map<std::string, dcfs::AddedLines> rows;
   if (!UnchangedLines(&rows)) return false;
   Selection chosen;
   for (const std::string &file : files) {
@@ -1959,11 +1969,11 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
 // packages) that a Bazel target names, put in `labels`: Bazel fails a query of
 // a file no target names. False once a failure ended the gate.
 bool Gate::FormalLabels(const std::vector<std::string> &files,
-                        std::set<std::string> *labels) {
+                        absl::btree_set<std::string> *labels) {
   for (const std::string &file : files) {
     // Every package below formal/ has a BUILD file, so the package is found.
     std::string package = PackageOf(file).value_or("formal");
-    absl::StatusOr<const std::set<std::string> *> known =
+    absl::StatusOr<const absl::btree_set<std::string> *> known =
         PackageTargets(package);
     if (!known.ok()) {
       if (SignalPending()) return Interrupted();
@@ -2056,7 +2066,7 @@ bool Gate::FormalQuery(std::string *expression) {
         "of the model checker changed");
     return true;
   }
-  std::set<std::string> labels;
+  absl::btree_set<std::string> labels;
   if (!FormalLabels(models, &labels)) return false;
   if (labels.empty()) {
     Say("history gate: formal models: ran nothing: no changed model file is "
@@ -2124,7 +2134,7 @@ bool Gate::ListManualFormal(const std::string &expression,
 // that are no row (no bar, or no reason) in `malformed`. A tree with no such
 // file leaves none out; one that cannot be read is no verdict. False once a
 // failure ended the gate.
-bool Gate::UnboundedFormal(std::map<std::string, std::string> *rows,
+bool Gate::UnboundedFormal(absl::btree_map<std::string, std::string> *rows,
                            std::vector<std::string> *malformed) {
   absl::StatusOr<std::string> text = ReadFile(kUnboundedList);
   if (absl::IsNotFound(text.status())) return true;
@@ -2153,7 +2163,7 @@ bool Gate::UnboundedFormal(std::map<std::string, std::string> *rows,
 // `unbounded` that name no manual formal test (the list would rot otherwise).
 // False once a failure or a refusal ended the gate.
 bool Gate::CheckUnboundedFormal(
-    const std::map<std::string, std::string> &unbounded,
+    const absl::btree_map<std::string, std::string> &unbounded,
     const std::vector<std::string> &malformed) {
   for (const std::string &line : malformed) {
     refusals_.push_back(absl::StrCat(
@@ -2184,7 +2194,7 @@ bool Gate::CheckUnboundedFormal(
 // (a test of the list that no changed model reaches is not in `tests` and is
 // not said).
 std::vector<std::string> LeaveOutFormal(
-    const std::map<std::string, std::string> &unbounded,
+    const absl::btree_map<std::string, std::string> &unbounded,
     std::vector<std::string> *tests) {
   std::vector<std::string> said;
   std::erase_if(*tests, [&](const std::string &test) {
@@ -2207,7 +2217,7 @@ bool Gate::FormalModels() {
     return true;
   }
   std::int64_t started = Monotonic();
-  std::map<std::string, std::string> unbounded;
+  absl::btree_map<std::string, std::string> unbounded;
   std::vector<std::string> malformed;
   if (!UnboundedFormal(&unbounded, &malformed) ||
       ((!unbounded.empty() || !malformed.empty()) &&

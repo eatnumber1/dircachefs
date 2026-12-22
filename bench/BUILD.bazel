@@ -51,6 +51,7 @@ cc_binary(
     linkstatic = True,
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        "@absl//absl/container:btree",
         ":bench_lib",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",

@@ -6,12 +6,12 @@
 #define TOOLS_TEST_NEEDS_ROWS_H_
 
 #include <cstdint>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
 
@@ -41,7 +41,7 @@ int NeedShardOf(std::string_view name, int k);
 // `need | why` rows that build it, third_party/linux/qemu/provides*.txt).
 struct NeedKernel {
   std::string label;
-  std::set<std::string> provides;
+  absl::btree_set<std::string> provides;
 };
 
 // The problems of the rows against the kernels the guest tests run on. The
@@ -53,7 +53,7 @@ struct NeedKernel {
 // kernel. A test that names two kernels is a problem too, and so is an empty
 // list of kernels: with none, no test could be checked.
 std::vector<Refusal> NeedKernelProblems(
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels);
 
 // The tests of a family (guest tests on the first kernel whose target name
@@ -65,18 +65,20 @@ std::vector<Refusal> NeedKernelProblems(
 // are pinned on every series; a test with a row the kernel lacks (6.18's
 // fuse_io_uring on 6.12) has none, and NeedKernelProblems refuses one made.
 std::vector<Refusal> NeedVariantProblems(
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family);
 
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.
-std::set<std::string> FitsAsItIs(const std::map<std::string, GuestRule> &rules,
-                                 const std::vector<NeedRow> &rows);
+absl::btree_set<std::string> FitsAsItIs(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows);
 
 // The guest tests of the graph with a row of a need other than cpus_faster.
-std::set<std::string> WithNeeds(const std::map<std::string, GuestRule> &rules,
-                                const std::vector<NeedRow> &rows);
+absl::btree_set<std::string> WithNeeds(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows);
 
 }  // namespace dcfs
 

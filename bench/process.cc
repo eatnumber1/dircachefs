@@ -15,6 +15,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -126,7 +127,7 @@ void BenchDcfsProcess::Crash() {
 
 uint64_t BenchRssBytes(pid_t pid) {
   absl::StatusOr<std::string> status =
-      ReadFileToString("/proc/" + std::to_string(pid) + "/status");
+      ReadFileToString("/proc/" + absl::StrCat(pid) + "/status");
   if (!status.ok()) return 0;
   for (std::string_view line : absl::StrSplit(*status, '\n')) {
     if (absl::ConsumePrefix(&line, "VmRSS:")) {

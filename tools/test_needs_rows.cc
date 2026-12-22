@@ -3,15 +3,15 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -58,9 +58,10 @@ std::vector<NeedRow> ParseNeedRows(const std::string &text,
 namespace {
 
 // The guest tests of the graph with a row of a need other than cpus_faster.
-std::set<std::string> Needy(const std::map<std::string, GuestRule> &rules,
-                            const std::vector<NeedRow> &rows) {
-  std::set<std::string> labels;
+absl::btree_set<std::string> Needy(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows) {
+  absl::btree_set<std::string> labels;
   for (const NeedRow &row : rows) {
     auto rule = rules.find(row.label);
     if (rule != rules.end() && IsGuestTest(rule->second) &&
@@ -109,9 +110,10 @@ const NeedKernel &KernelOf(const std::string &label, const GuestRule &rule,
 // provided by it, and it has a row for each that `on` provides and the first
 // kernel does not.
 void NeedsAgainstKernel(const std::string &label,
-                        const std::set<std::string> &mine, const NeedKernel &on,
+                        const absl::btree_set<std::string> &mine,
+                        const NeedKernel &on,
                         const std::vector<NeedKernel> &kernels,
-                        const std::set<std::string> &any,
+                        const absl::btree_set<std::string> &any,
                         std::vector<Refusal> &problems) {
   for (const std::string &need : mine) {
     if (any.contains(need) && !on.provides.contains(need)) {
@@ -138,7 +140,7 @@ void NeedsAgainstKernel(const std::string &label,
 }  // namespace
 
 std::vector<Refusal> NeedKernelProblems(
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels) {
   std::vector<Refusal> problems;
   if (kernels.empty()) {
@@ -150,11 +152,11 @@ std::vector<Refusal> NeedKernelProblems(
         Rule("tools/BUILD.bazel"));
     return problems;
   }
-  std::set<std::string> any;
+  absl::btree_set<std::string> any;
   for (const NeedKernel &kernel : kernels) {
     any.insert(kernel.provides.begin(), kernel.provides.end());
   }
-  std::map<std::string, std::set<std::string>> needs;
+  absl::btree_map<std::string, absl::btree_set<std::string>> needs;
   for (const NeedRow &row : rows) needs[row.label].insert(row.need);
   for (const auto &[label, rule] : rules) {
     // A UML guest runs on the UML kernel, which uml_provides.txt describes.
@@ -170,8 +172,8 @@ namespace {
 // Whether `kernel` is a series kernel (it provides nothing `first` does not;
 // `first` is one) that provides every need of `mine` that `first` does: a need
 // `first` does not provide is not a kernel's (kvm).
-bool RunsOnSeries(const std::set<std::string> &mine, const NeedKernel &first,
-                  const NeedKernel &kernel) {
+bool RunsOnSeries(const absl::btree_set<std::string> &mine,
+                  const NeedKernel &first, const NeedKernel &kernel) {
   if (!absl::c_includes(first.provides, kernel.provides)) return false;
   return absl::c_all_of(mine, [&](const std::string &need) {
     return !first.provides.contains(need) || kernel.provides.contains(need);
@@ -186,7 +188,7 @@ std::string VariantLabel(const std::string &label, const NeedKernel &kernel) {
   return absl::StrCat(label, suffix);
 }
 
-using NeedsByLabel = std::map<std::string, std::set<std::string>>;
+using NeedsByLabel = absl::btree_map<std::string, absl::btree_set<std::string>>;
 
 // The problem, if any, with `variant`, the rule that should be the variant of
 // the test `label` on `kernel`: it is not there, it is on another kernel, or
@@ -195,7 +197,7 @@ using NeedsByLabel = std::map<std::string, std::set<std::string>>;
 // the same test).
 std::optional<Refusal> VariantProblem(
     const std::string &label, const NeedKernel &kernel,
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedKernel> &kernels, const NeedsByLabel &needs) {
   std::string variant = VariantLabel(label, kernel);
   auto rule = rules.find(variant);
@@ -218,7 +220,7 @@ std::optional<Refusal> VariantProblem(
   }
   auto mine = needs.find(label);
   auto theirs = needs.find(variant);
-  std::set<std::string> none;
+  absl::btree_set<std::string> none;
   if ((mine == needs.end() ? none : mine->second) !=
       (theirs == needs.end() ? none : theirs->second)) {
     return Refusal(
@@ -233,13 +235,13 @@ std::optional<Refusal> VariantProblem(
 // A problem for each series kernel the test `label`, on the first kernel, can
 // run on and has no sound variant on.
 void MissingVariants(const std::string &label,
-                     const std::map<std::string, GuestRule> &rules,
+                     const absl::btree_map<std::string, GuestRule> &rules,
                      const std::vector<NeedKernel> &kernels,
                      const NeedsByLabel &needs,
                      std::vector<Refusal> &problems) {
   auto row = needs.find(label);
-  std::set<std::string> mine =
-      row == needs.end() ? std::set<std::string>() : row->second;
+  absl::btree_set<std::string> mine =
+      row == needs.end() ? absl::btree_set<std::string>() : row->second;
   for (const NeedKernel &kernel : kernels) {
     if (!RunsOnSeries(mine, kernels.front(), kernel)) continue;
     std::optional<Refusal> problem =
@@ -251,7 +253,7 @@ void MissingVariants(const std::string &label,
 }  // namespace
 
 std::vector<Refusal> NeedVariantProblems(
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family) {
   std::vector<Refusal> problems;
@@ -277,10 +279,11 @@ std::vector<Refusal> NeedVariantProblems(
   return problems;
 }
 
-std::set<std::string> FitsAsItIs(const std::map<std::string, GuestRule> &rules,
-                                 const std::vector<NeedRow> &rows) {
-  std::set<std::string> needy = Needy(rules, rows);
-  std::set<std::string> fit;
+absl::btree_set<std::string> FitsAsItIs(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows) {
+  absl::btree_set<std::string> needy = Needy(rules, rows);
+  absl::btree_set<std::string> fit;
   for (const auto &[label, rule] : rules) {
     if (IsGuestTest(rule) && !needy.contains(label)) {
       fit.insert(label);
@@ -289,8 +292,9 @@ std::set<std::string> FitsAsItIs(const std::map<std::string, GuestRule> &rules,
   return fit;
 }
 
-std::set<std::string> WithNeeds(const std::map<std::string, GuestRule> &rules,
-                                const std::vector<NeedRow> &rows) {
+absl::btree_set<std::string> WithNeeds(
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows) {
   return Needy(rules, rows);
 }
 

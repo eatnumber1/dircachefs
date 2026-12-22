@@ -3,13 +3,13 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -110,8 +110,8 @@ bool IsRepositoryNameCharacter(char c) {
 // The repositories a label list names, as `@name` or `@@name` (the label's
 // text up to its `//`), sorted, once each. The main repository (`//`, `@//`,
 // `@@//`) is not one.
-std::set<std::string> RepositoriesOfLabels(std::string_view labels) {
-  std::set<std::string> repositories;
+absl::btree_set<std::string> RepositoriesOfLabels(std::string_view labels) {
+  absl::btree_set<std::string> repositories;
   for (std::string_view label : absl::StrSplit(labels, '\n')) {
     if (!absl::StartsWith(label, "@")) continue;
     size_t end = label.find("//");
@@ -126,8 +126,9 @@ std::set<std::string> RepositoriesOfLabels(std::string_view labels) {
 // The repositories `bazel mod show_repo` printed definitions mention as
 // `@@name//`: the rules a repository rule loads, the repositories its
 // attributes name. (Its own header, `## @@name:`, has no `//`.)
-std::set<std::string> RepositoriesMentioned(std::string_view definitions) {
-  std::set<std::string> repositories;
+absl::btree_set<std::string> RepositoriesMentioned(
+    std::string_view definitions) {
+  absl::btree_set<std::string> repositories;
   for (size_t at = definitions.find("@@"); at != std::string_view::npos;
        at = definitions.find("@@", at + 2)) {
     size_t end = at + 2;
@@ -149,11 +150,11 @@ std::set<std::string> RepositoriesMentioned(std::string_view definitions) {
 // kernels' external inputs change the text exactly when they can change.
 absl::StatusOr<std::string> ExternalDefinitions(KernelKeyHost &host,
                                                 std::string_view labels) {
-  std::set<std::string> pending = RepositoriesOfLabels(labels);
+  absl::btree_set<std::string> pending = RepositoriesOfLabels(labels);
   if (pending.empty()) {
     return absl::InternalError("bazel query lists no external repository");
   }
-  std::set<std::string> done;
+  absl::btree_set<std::string> done;
   std::string definitions;
   while (!pending.empty()) {
     std::vector<std::string> argv = kBazel;
@@ -168,7 +169,7 @@ absl::StatusOr<std::string> ExternalDefinitions(KernelKeyHost &host,
       absl::StrAppend(&definitions, line, "\n");
     }
     done.insert(pending.begin(), pending.end());
-    std::set<std::string> next;
+    absl::btree_set<std::string> next;
     for (const std::string &name : RepositoriesMentioned(printed)) {
       if (!done.contains(name)) next.insert(name);
     }

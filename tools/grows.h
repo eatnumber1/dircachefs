@@ -12,12 +12,12 @@
 #define DCFS_TOOLS_GROWS_H_
 
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "tools/command_runner.h"
 
@@ -80,7 +80,7 @@ struct GrowsFinding {
 
 // The paths a commit renames, old to new: a row of the old path is the row of
 // the new one.
-using Renames = std::map<std::string, std::string>;
+using Renames = absl::btree_map<std::string, std::string>;
 
 // What a commit does to one list file, from its contents before (empty when
 // the commit adds it) and after.
@@ -125,7 +125,7 @@ bool RowQuotesRuss(std::string_view row, std::string_view date);
 
 // The followups rows a commit's trailers cite, by their `Fnnnn`: the row's
 // text, or no entry when the commit has no such row.
-using CitedRows = std::map<std::string, std::string>;
+using CitedRows = absl::btree_map<std::string, std::string>;
 
 // What a commit that deletes a list file, or moves it out of `.txt`, does to
 // it, from its contents before: the loss of its marker, when it had one.
@@ -146,7 +146,7 @@ struct GrowsCommit {
 // trailers: a growth a valid trailer names is waived, any other is a finding,
 // and a trailer for a list that did not grow is a finding.
 GrowsCommit JudgeCommit(std::string_view id,
-                        const std::map<std::string, ListVerdict> &lists,
+                        const absl::btree_map<std::string, ListVerdict> &lists,
                         std::string_view message, const CitedRows &rows = {});
 
 struct GrowsOptions {

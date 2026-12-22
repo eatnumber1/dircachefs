@@ -5,14 +5,14 @@
 #include "tools/unchanged_lines.h"
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -48,7 +48,7 @@ size_t CountOf(std::string_view text) {
 
 TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
   std::vector<std::string> retired = {"testonly"};
-  std::set<std::string> raw;
+  absl::btree_set<std::string> raw;
   // One hunk each: the removed lines, then the added lines.
   auto unchanged = [&](std::string_view removed, std::string_view added) {
     std::string diff = absl::StrCat(
@@ -161,7 +161,7 @@ TEST(AddedLinesOfTest, TheFilesOfADiffAndTheNamespacesItRemoves) {
       "+namespace events {\n+x\n";
   EXPECT_THAT(RemovedNamespaces(diff),
               ::testing::ElementsAre("cache", "tail", "testonly"));
-  std::map<std::string, AddedLines> files = AddedLinesOf(diff, {}, {});
+  absl::btree_map<std::string, AddedLines> files = AddedLinesOf(diff, {}, {});
   EXPECT_THAT(files, ::testing::SizeIs(2));
   EXPECT_EQ(files.at("a.cc").added, 1);
   EXPECT_EQ(files.at("b.cc").added, 2);
@@ -170,14 +170,14 @@ TEST(AddedLinesOfTest, TheFilesOfADiffAndTheNamespacesItRemoves) {
 }
 
 TEST(RowsTest, FilesWithTheirUnchangedLinesAndBack) {
-  std::map<std::string, AddedLines> files;
+  absl::btree_map<std::string, AddedLines> files;
   files["a b.cc"] = {.added = 2, .unchanged = {1, 2}};
   files["c.cc"] = {.added = 1, .unchanged = {}};
   std::string rows = FormatUnchangedRows(files);
   EXPECT_EQ(rows,
             "file 2 a b.cc\nunchanged 1 a b.cc\nunchanged 2 a b.cc\n"
             "file 1 c.cc\n");
-  std::map<std::string, AddedLines> back =
+  absl::btree_map<std::string, AddedLines> back =
       ParseUnchangedRows(absl::StrCat(rows, "junk\nfile x y\nother 1 z\n"));
   EXPECT_EQ(back["a b.cc"].added, 2);
   EXPECT_EQ(back["a b.cc"].unchanged, std::vector<int>({1, 2}));

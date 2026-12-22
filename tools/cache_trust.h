@@ -5,11 +5,11 @@
 #ifndef TOOLS_CACHE_TRUST_H_
 #define TOOLS_CACHE_TRUST_H_
 
-#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "tools/guest_test_graph.h"
 #include "tools/refusal.h"
@@ -23,7 +23,8 @@ inline constexpr std::string_view kCacheTrustGuestTests = "<guest tests>";
 // disagree (tools/refusal.h); empty when they agree. row_exists says whether
 // the follow-up row of that id has a file.
 std::vector<Refusal> CacheTrustProblems(
-    const std::map<std::string, GuestRule> &rules, std::string_view allowlist,
+    const absl::btree_map<std::string, GuestRule> &rules,
+    std::string_view allowlist,
     absl::FunctionRef<bool(const std::string &)> row_exists);
 
 }  // namespace dcfs

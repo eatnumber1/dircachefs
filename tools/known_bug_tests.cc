@@ -3,15 +3,15 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -181,7 +181,8 @@ std::optional<Row> ParseRow(int line, std::string_view text,
 }  // namespace
 
 GtestSource TestSource(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text) {
   std::vector<std::string> sources = rules.at(label).srcs;
@@ -204,8 +205,9 @@ GtestSource TestSource(
   return all;
 }
 
-std::set<std::string> TestCases(
-    const std::string &label, const std::map<std::string, GuestRule> &rules,
+absl::btree_set<std::string> TestCases(
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text) {
   return TestSource(label, rules, source_text).cases;
@@ -254,7 +256,8 @@ absl::StatusOr<std::string> InitramfsArgsOf(const GuestRule &initramfs) {
 }  // namespace
 
 absl::StatusOr<std::string> GtestArgsOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules) {
   const GuestRule &test = rules.at(label);
   if (test.kind == "cc_test" && !IsUmlGuestTest(test)) {
     return absl::StrJoin(test.args, " ");
@@ -275,7 +278,8 @@ absl::StatusOr<std::string> GtestArgsOf(
 }
 
 absl::StatusOr<std::optional<std::string>> GtestFilterOf(
-    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+    const std::string &label,
+    const absl::btree_map<std::string, GuestRule> &rules) {
   absl::StatusOr<std::string> args = GtestArgsOf(label, rules);
   if (!args.ok()) return args.status();
   return LastFilterOf(*args);
@@ -352,7 +356,7 @@ bool FilterNamesInstances(std::string_view filter, const GtestSource &source,
 // gtest skips a disabled one: it would then never run there, and the row
 // would prove nothing.
 void JudgeFilter(const Row &row, const Test &test, const GtestSource &source,
-                 const std::map<std::string, GuestRule> &rules,
+                 const absl::btree_map<std::string, GuestRule> &rules,
                  std::vector<Refusal> *problems) {
   absl::StatusOr<std::string> args = GtestArgsOf(test.label, rules);
   if (!args.ok()) {
@@ -420,7 +424,7 @@ void JudgeFilter(const Row &row, const Test &test, const GtestSource &source,
 // script (not `unit`), a qemu_test that is not a --unit guest, and a host
 // shell test.
 bool IsShellGuest(const std::string &label,
-                  const std::map<std::string, GuestRule> &rules) {
+                  const absl::btree_map<std::string, GuestRule> &rules) {
   const GuestRule &test = rules.at(label);
   if (test.kind == "_tla_trace_test") return !test.unit;
   if (IsUmlGuestTest(test)) return !E2eScript(test).empty();
@@ -435,7 +439,7 @@ bool IsShellGuest(const std::string &label,
 
 void JudgeTest(
     const Row &row, const Test &test,
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text,
     std::vector<Refusal> *problems) {
@@ -458,7 +462,7 @@ void JudgeTest(
     return;
   }
   GtestSource source = TestSource(test.label, rules, source_text);
-  const std::set<std::string> &cases = source.cases;
+  const absl::btree_set<std::string> &cases = source.cases;
   // A bare target is accepted only when it is positively a shell guest.
   bool shell = IsShellGuest(test.label, rules);
   if (cases.empty() && !(shell && test.test_case.empty())) {
@@ -754,8 +758,9 @@ std::pair<std::string, std::string> InstantiationOf(std::string_view rest) {
 
 // The lines of formal/known_bug_model_only.txt (`BUG | WHY`) judged as rows:
 // the bug is a known bug, has no row in the other file, and gives a reason.
-void JudgeModelOnly(std::string_view text, const std::set<std::string> &bugs,
-                    std::set<std::string> *seen,
+void JudgeModelOnly(std::string_view text,
+                    const absl::btree_set<std::string> &bugs,
+                    absl::btree_set<std::string> *seen,
                     std::vector<Refusal> *problems) {
   int line = 0;
   for (std::string_view raw : absl::StrSplit(text, '\n')) {
@@ -793,8 +798,9 @@ void JudgeModelOnly(std::string_view text, const std::set<std::string> &bugs,
 
 // The refusals for the row of one line, if it is of the table.
 void JudgeRow(
-    const Row &row, const std::set<std::string> &bugs,
-    std::set<std::string> *seen, const std::map<std::string, GuestRule> &rules,
+    const Row &row, const absl::btree_set<std::string> &bugs,
+    absl::btree_set<std::string> *seen,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text,
     absl::FunctionRef<std::optional<std::string>(const std::string &)> row_text,
@@ -866,9 +872,9 @@ bool IsFormalKnownBug(std::string_view label, const GuestRule &rule) {
 
 }  // namespace
 
-std::set<std::string> DeclaredKnownBugs(
-    const std::map<std::string, GuestRule> &rules) {
-  std::set<std::string> declared;
+absl::btree_set<std::string> DeclaredKnownBugs(
+    const absl::btree_map<std::string, GuestRule> &rules) {
+  absl::btree_set<std::string> declared;
   for (const auto &[label, rule] : rules) {
     if (!IsFormalKnownBug(label, rule)) continue;
     std::string name = KnownBugName(label);
@@ -878,8 +884,8 @@ std::set<std::string> DeclaredKnownBugs(
 }
 
 std::vector<Refusal> UnlistedKnownBugProblems(
-    const std::set<std::string> &declared,
-    const std::set<std::string> &listed) {
+    const absl::btree_set<std::string> &declared,
+    const absl::btree_set<std::string> &listed) {
   std::vector<Refusal> problems;
   for (const std::string &bug : declared) {
     if (listed.contains(bug)) continue;
@@ -919,20 +925,20 @@ GtestSource ScanGtest(std::string_view source) {
   return scan;
 }
 
-std::set<std::string> GtestCases(std::string_view source) {
+absl::btree_set<std::string> GtestCases(std::string_view source) {
   return ScanGtest(source).cases;
 }
 
 std::vector<Refusal> KnownBugTestsProblems(
     std::string_view table, std::string_view model_only,
-    const std::set<std::string> &bugs,
-    const std::map<std::string, GuestRule> &rules,
+    const absl::btree_set<std::string> &bugs,
+    const absl::btree_map<std::string, GuestRule> &rules,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         source_text,
     absl::FunctionRef<std::optional<std::string>(const std::string &)>
         row_text) {
   std::vector<Refusal> problems;
-  std::set<std::string> seen;
+  absl::btree_set<std::string> seen;
   int line = 0;
   for (std::string_view raw : absl::StrSplit(table, '\n')) {
     ++line;

@@ -2,13 +2,13 @@
 #include "tools/weakens_skips.h"
 
 #include <cstddef>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -253,7 +253,7 @@ struct Site {
   bool readable = true;
   std::string text;  // the value's tokens, as the identity of an unread list
   int line = 0;
-  std::map<std::string, Skip> skips;
+  absl::btree_map<std::string, Skip> skips;
 };
 
 // The reason that is [begin, end): string literals, joined by `+` or by
@@ -282,7 +282,8 @@ std::optional<std::string> ReadReason(const Tokens &tokens, size_t begin,
 // The checks of the dict of [begin, end), each with a string-literal reason,
 // added to `out` under `prefix`. False when it is not such a dict.
 bool ReadFlat(const Tokens &tokens, size_t begin, size_t end,
-              std::string_view prefix, std::map<std::string, Skip> &out) {
+              std::string_view prefix,
+              absl::btree_map<std::string, Skip> &out) {
   if (!tokens.IsPunct(begin, "{") || tokens.Partner(begin) != end - 1) {
     return false;
   }
@@ -307,7 +308,7 @@ bool ReadFlat(const Tokens &tokens, size_t begin, size_t end,
 // The same for the by-filesystem form: a dict of dicts, whose checks are
 // named `FSTYPE/CHECK`.
 bool ReadNested(const Tokens &tokens, size_t begin, size_t end,
-                std::map<std::string, Skip> &out) {
+                absl::btree_map<std::string, Skip> &out) {
   if (!tokens.IsPunct(begin, "{") || tokens.Partner(begin) != end - 1) {
     return false;
   }
@@ -329,7 +330,7 @@ bool ReadNested(const Tokens &tokens, size_t begin, size_t end,
 // DICT` (a list for some of a comprehension's targets), whose checks are
 // together the ones the target may skip.
 bool ReadValue(const Tokens &tokens, size_t begin, size_t end, bool nested,
-               std::map<std::string, Skip> &out) {
+               absl::btree_map<std::string, Skip> &out) {
   auto read = [&](size_t from, size_t to) {
     return nested ? ReadNested(tokens, from, to, out)
                   : ReadFlat(tokens, from, to, "", out);
@@ -392,7 +393,7 @@ bool IsSkipAttribute(std::string_view word) {
          word == kSkipsAsan;
 }
 
-using Sites = std::map<std::string, Site>;
+using Sites = absl::btree_map<std::string, Site>;
 
 // A site of a target, added to `sites`; one of the same target and attribute
 // is merged into the one there.

@@ -7,13 +7,13 @@
 #include <filesystem>
 #include <iterator>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -298,7 +298,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
     host.Err("usage: --shard=I/N   (0 <= I < N, N >= 1)\n");
     return 2;
   }
-  std::set<std::pair<size_t, std::string>> sorted;
+  absl::btree_set<std::pair<size_t, std::string>> sorted;
   bool unknown = false;
   for (const SuiteTest &test : listing) {
     const auto *rank = std::ranges::find(kSizeRanks, test.size);
@@ -320,7 +320,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
                              return TestSeconds(*a) > TestSeconds(*b);
                            });
   std::vector<int64_t> seconds(count, 0);
-  std::set<const std::string *> mine;
+  absl::btree_set<const std::string *> mine;
   for (const std::string *label : order) {
     size_t lightest = static_cast<size_t>(std::ranges::min_element(seconds) -
                                           seconds.begin());
@@ -343,7 +343,7 @@ void Filter(const Options &options, const std::vector<std::string> &excluded,
              std::end(kSanitizerWeeklyTests);
     });
   }
-  std::set<std::string> dropped(excluded.begin(), excluded.end());
+  absl::btree_set<std::string> dropped(excluded.begin(), excluded.end());
   std::erase_if(listing, [&dropped](const SuiteTest &test) {
     return dropped.contains(test.label);
   });
@@ -385,7 +385,7 @@ std::optional<int> ChooseShard(const Options &options, std::string_view shard,
                         options.sizes, ": ", dealt.size(), " test targets\n"));
   // The evidence of a large-tier pass is this log: Bazel's summary names
   // neither the tests the run was to test nor their sizes.
-  std::set<std::string> kept(dealt.begin(), dealt.end());
+  absl::btree_set<std::string> kept(dealt.begin(), dealt.end());
   for (const SuiteTest &test : *listing) {
     if (kept.contains(test.label)) {
       host.Err(absl::StrCat(kLogPrefix, "listed ", test.size, " ", test.label,

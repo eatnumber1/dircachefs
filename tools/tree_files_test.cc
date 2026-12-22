@@ -7,11 +7,11 @@
 // test/qemu/guest), PROTO_FILES, QUERY_FILES (tools/style_matchers/*.query),
 // RULE_FILES and DOC_FILES.
 #include <filesystem>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -37,8 +37,8 @@ constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 std::string Env(std::string_view name) { return RequiredVariable(name); }
 
 // The paths in the environment variable `name`, without a leading `./`.
-std::set<std::string> Declared(std::string_view name) {
-  std::set<std::string> paths;
+absl::btree_set<std::string> Declared(std::string_view name) {
+  absl::btree_set<std::string> paths;
   for (std::string_view path :
        absl::StrSplit(Env(name), absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
     absl::ConsumePrefix(&path, "./");
@@ -136,9 +136,9 @@ constexpr Fix kQueryFix = {
 
 // The differences between a declared list and the tracked files it should
 // equal, one line each.
-std::vector<std::string> Differences(const std::set<std::string> &declared,
-                                     const std::set<std::string> &wanted,
-                                     const Fix &fix) {
+std::vector<std::string> Differences(
+    const absl::btree_set<std::string> &declared,
+    const absl::btree_set<std::string> &wanted, const Fix &fix) {
   std::vector<std::string> found;
   for (const std::string &path : wanted) {
     if (!declared.contains(path)) {
@@ -248,15 +248,15 @@ class TreeFilesTest : public ::testing::Test {
 
   // The tracked files that satisfy `wanted`.
   template <typename Predicate>
-  std::set<std::string> Tracked(Predicate wanted) const {
-    std::set<std::string> chosen;
+  absl::btree_set<std::string> Tracked(Predicate wanted) const {
+    absl::btree_set<std::string> chosen;
     for (const std::string &path : tracked_) {
       if (wanted(path)) chosen.insert(path);
     }
     return chosen;
   }
 
-  std::set<std::string> tracked_;
+  absl::btree_set<std::string> tracked_;
 };
 
 TEST(DifferencesTest, EqualListsReportNothing) {
@@ -349,7 +349,7 @@ TEST_F(TreeFilesTest, EveryRuleFileIsDeclared) {
 }
 
 TEST_F(TreeFilesTest, TheDocumentsAndSettingsAreTracked) {
-  std::set<std::string> documents = Declared("DOC_FILES");
+  absl::btree_set<std::string> documents = Declared("DOC_FILES");
   EXPECT_THAT(Differences(documents, Tracked([&](const std::string &path) {
                             return documents.contains(path);
                           }),

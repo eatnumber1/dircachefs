@@ -30,6 +30,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -53,8 +54,6 @@ using ::testing::StartsWith;
 
 // What a shell reports for a death by a signal, the number added to it.
 constexpr int kSignalExit = 128;
-// The base of the mask /proc/PID/status gives.
-constexpr int kHexadecimal = 16;
 // chosen: rw for everyone, for a test that is another user.
 constexpr mode_t kFifoMode = 0666;
 // What the launcher ends with when it could not run the test.
@@ -104,7 +103,7 @@ class StageMainTest : public ::testing::Test {
                                      "-c",
                                      R"(ulimit -n "$1" && shift && exec "$@")",
                                      "sh",
-                                     std::to_string(limit),
+                                     absl::StrCat(limit),
                                      std::string(kLauncher)};
     argv.insert(argv.end(), arguments.begin(), arguments.end());
     return RunProgram("/bin/sh", argv, Capture::kOutput);
@@ -226,7 +225,8 @@ TEST_F(StageMainTest, ASignalToTheLauncherReachesTheTestAndTheTreeIsRemoved) {
     FAIL() << "the launcher ended before the test ran";
   }
   // The test starts with no signal blocked, or the signal would stay pending.
-  uint64_t blocked = std::stoull(Report("sigblk"), nullptr, kHexadecimal);
+  uint64_t blocked = 0;
+  ASSERT_TRUE(absl::SimpleHexAtoi(Report("sigblk"), &blocked));
   if ((blocked & SignalBit(SIGTERM)) != 0) {
     int status = 0;
     ended(&status);
@@ -316,7 +316,7 @@ TEST_F(StageMainTest, AnUnprivilegedLauncherRunsTheTestAsItIs) {
   ASSERT_THAT(syscalls::symlink(kLauncher, workspace_ + "/stage"), IsOk());
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        Launch(TestEnvironment(), {"./stage", "./probe", report_,
-                                                  std::to_string(kProbeExit)}));
+                                                  absl::StrCat(kProbeExit)}));
   ASSERT_TRUE(WIFEXITED(run.wait_status)) << run.output;
   EXPECT_EQ(WEXITSTATUS(run.wait_status), kProbeExit) << run.output;
   EXPECT_EQ(Report("uid"), "1001");

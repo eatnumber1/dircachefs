@@ -6,11 +6,12 @@
 #ifndef DCFS_TOOLS_UNCHANGED_LINES_H_
 #define DCFS_TOOLS_UNCHANGED_LINES_H_
 
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 
 namespace dcfs {
 
@@ -33,14 +34,16 @@ struct AddedLines {
 // reads as removed line i. White space and comments are no tokens, except in
 // `raw_strings` (files that held a raw string): there a line must equal the
 // removed one as text, with `Q::` deleted. Docs: docs/coverage.md.
-std::map<std::string, AddedLines> AddedLinesOf(
+absl::btree_map<std::string, AddedLines> AddedLinesOf(
     std::string_view diff, const std::vector<std::string> &retired,
-    const std::set<std::string> &raw_strings);
+    const absl::btree_set<std::string> &raw_strings);
 
 // The rows of the tool's output: `file ADDED NAME` for each file with a hunk
 // and `unchanged LINE NAME` for each of its unchanged lines, and back.
-std::string FormatUnchangedRows(const std::map<std::string, AddedLines> &files);
-std::map<std::string, AddedLines> ParseUnchangedRows(std::string_view rows);
+std::string FormatUnchangedRows(
+    const absl::btree_map<std::string, AddedLines> &files);
+absl::btree_map<std::string, AddedLines> ParseUnchangedRows(
+    std::string_view rows);
 
 }  // namespace dcfs
 

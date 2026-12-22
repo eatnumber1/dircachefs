@@ -9,13 +9,13 @@
 // other lines are still dealt out), else 0.
 #include <cstddef>
 #include <iostream>
-#include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 
@@ -26,7 +26,7 @@ constexpr int kUnknownSizeStatus = 1;
 
 // The rank of a size name, or 0 for one that is not.
 int SizeRank(std::string_view size) {
-  static const std::map<std::string_view, int> kRanks = {
+  static const absl::btree_map<std::string_view, int> kRanks = {
       {"small", 1}, {"medium", 2}, {"large", 3}, {"enormous", 4}};
   auto found = kRanks.find(size);
   return found == kRanks.end() ? 0 : found->second;
@@ -51,7 +51,7 @@ bool ParseArguments(const std::vector<std::string_view> &args, size_t *index,
 
 // The unique (rank, label) pairs of standard input, in byte order, and
 // whether a line had an unknown size.
-bool ReadTargets(std::set<std::pair<int, std::string>> *targets) {
+bool ReadTargets(absl::btree_set<std::pair<int, std::string>> *targets) {
   bool all_known = true;
   std::string line;
   while (std::getline(std::cin, line)) {
@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
     std::cerr << "usage: " << argv[0] << " I N   (0 <= I < N, N >= 1)\n";
     return kUsageStatus;
   }
-  std::set<std::pair<int, std::string>> targets;
+  absl::btree_set<std::pair<int, std::string>> targets;
   bool all_known = ReadTargets(&targets);
   size_t position = 0;
   for (const auto &[rank, label] : targets) {

@@ -11,14 +11,14 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <map>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -62,11 +62,12 @@ std::string ArchiveOf(const GuestRule &rule) {
 }
 
 // The file names in the list beside an archive.
-std::set<std::string> ListOf(const std::string &archive, const fs::path &root) {
+absl::btree_set<std::string> ListOf(const std::string &archive,
+                                    const fs::path &root) {
   std::string path =
       archive.substr(2, archive.size() - 2 - kArchiveSuffix.size());
   path.replace(path.find(':'), 1, "/");
-  std::set<std::string> names;
+  absl::btree_set<std::string> names;
   for (std::string_view line :
        absl::StrSplit(Slurp(root / absl::StrCat(path, ".list")), '\n')) {
     if (!line.empty()) names.insert(std::string(line));
@@ -92,7 +93,7 @@ class GuestScriptClosure : public ::testing::Test {
   }
 
   fs::path root_;
-  std::map<std::string, GuestRule> rules_;
+  absl::btree_map<std::string, GuestRule> rules_;
   std::vector<std::string> tests_;
 };
 
@@ -109,7 +110,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
           "scripts_cpio)"));
       continue;
     }
-    std::set<std::string> list = ListOf(archive, root_);
+    absl::btree_set<std::string> list = ListOf(archive, root_);
     std::vector<std::string> missing;
     for (const std::string &own : dcfs::GuestOwnFiles(label, rules_, root_)) {
       if (!absl::StartsWith(own, kGuest) || !absl::EndsWith(own, ".sh")) {
@@ -147,8 +148,8 @@ TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
 }
 
 TEST_F(GuestScriptClosure, OnlyTheTestsThatRunCancelHoldIt) {
-  std::set<std::string> holders;
-  std::set<std::string> runners;
+  absl::btree_set<std::string> holders;
+  absl::btree_set<std::string> runners;
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
     if (!archive.empty() && ListOf(archive, root_).contains("cancel.sh")) {

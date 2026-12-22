@@ -7,14 +7,14 @@
 #define DCFS_TOOLS_CI_DRIVER_CASES_H_
 
 #include <cstddef>
-#include <map>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 
@@ -22,11 +22,11 @@ namespace dcfs {
 
 // What the stand-in answers.
 struct CiCanned {
-  std::map<std::string, std::vector<std::string>> labels_of_size;
-  std::map<std::string, int> query_status_of_size;  // absent: 0
+  absl::btree_map<std::string, std::vector<std::string>> labels_of_size;
+  absl::btree_map<std::string, int> query_status_of_size;  // absent: 0
   // A cquery of a set that holds one of these labels fails.
-  std::set<std::string> cquery_fails_for;
-  std::set<std::string> incompatible;
+  absl::btree_set<std::string> cquery_fails_for;
+  absl::btree_set<std::string> incompatible;
   // The untagged targets the rounds of the search for dependents of the
   // analyzer's library find, round by round (a round past the end finds
   // none), and the exit status of the query. A label is a rule's; a file is

@@ -10,13 +10,13 @@
 // myers algorithm), and a namespace is retired when no file of HEAD declares
 // it. Exit status 2 is a usage error or a git that failed.
 
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -71,12 +71,12 @@ absl::StatusOr<std::vector<std::string>> Retired(
 }
 
 // The files of `head` (a revision) that hold a raw string.
-absl::StatusOr<std::set<std::string>> RawStringFiles(std::string_view path,
-                                                     std::string_view head) {
+absl::StatusOr<absl::btree_set<std::string>> RawStringFiles(
+    std::string_view path, std::string_view head) {
   ASSIGN_OR_RETURN(
       std::string found,
       Git(path, {"grep", "-l", "-F", "-e", "R\"", std::string(head), "--"}));
-  std::set<std::string> files;
+  absl::btree_set<std::string> files;
   std::string prefix = absl::StrCat(head, ":");
   for (std::string_view name : absl::StrSplit(found, '\n', absl::SkipEmpty())) {
     absl::ConsumePrefix(&name, prefix);
@@ -94,8 +94,10 @@ absl::StatusOr<std::string> Rows(std::string_view path, std::string_view base,
                  std::string(head), "--"}));
   ASSIGN_OR_RETURN(std::vector<std::string> retired,
                    Retired(path, head, dcfs::RemovedNamespaces(diff)));
-  ASSIGN_OR_RETURN(std::set<std::string> raw, RawStringFiles(path, head));
-  ASSIGN_OR_RETURN(std::set<std::string> before, RawStringFiles(path, base));
+  ASSIGN_OR_RETURN(absl::btree_set<std::string> raw,
+                   RawStringFiles(path, head));
+  ASSIGN_OR_RETURN(absl::btree_set<std::string> before,
+                   RawStringFiles(path, base));
   raw.merge(before);
   return dcfs::FormatUnchangedRows(dcfs::AddedLinesOf(diff, retired, raw));
 }
