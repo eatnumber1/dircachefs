@@ -486,6 +486,7 @@ cc_library(
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
       "//tools/agents:__pkg__",
+      "//tools/fuse_extract:__pkg__",
     ],
     hdrs = [
       "syscalls.h",
@@ -589,6 +590,7 @@ cc_library(
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
+      "//tools/fuse_extract:__pkg__",
     ],
     deps = [
       ":backing_syscalls",

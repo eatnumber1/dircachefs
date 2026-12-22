@@ -32,6 +32,7 @@ TEST_ROOT_PACKAGES = [
     "tools/dedup",
     "tools/diff_coverage",
     "tools/embeddings",
+    "tools/fuse_extract",
     "tools/mutation",
     "tools/sbom",
     "tools/warnings",

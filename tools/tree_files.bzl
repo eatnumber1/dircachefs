@@ -61,6 +61,7 @@ TREE_PACKAGES = [
     "tools/dedup",
     "tools/diff_coverage",
     "tools/embeddings",
+    "tools/fuse_extract",
     "tools/kernel_bugs",
     "tools/kernel_bugs/btrfs_failed_inode_read",
     "tools/kernel_bugs/ext4_casefold_tune",
