@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -139,6 +140,46 @@ absl::StatusOr<std::vector<std::string>> CompileArguments(
         absl::StrCat("no compile command of ", source, " in the log"));
   }
   return arguments;
+}
+
+absl::StatusOr<UnitSplit> SplitUnits(
+    const std::vector<std::string> &present,
+    const std::vector<std::string> &excluded_lines, std::string_view log) {
+  constexpr std::string_view kReason = "not built in this config";
+  absl::btree_set<std::string> listed;
+  for (const std::string &line : excluded_lines) {
+    std::vector<std::string_view> parts = absl::StrSplit(line, " | ");
+    if (parts.size() != 2 || parts[1] != kReason) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "an excluded line is `FILE | ", kReason, "`, not: ", line));
+    }
+    listed.emplace(parts[0]);
+  }
+  UnitSplit split;
+  for (const std::string &file : present) {
+    absl::StatusOr<std::vector<std::string>> command =
+        CompileArguments(log, file);
+    if (command.status().code() == absl::StatusCode::kNotFound) {
+      if (!listed.erase(file)) {
+        return absl::FailedPreconditionError(
+            absl::StrCat(file, " is neither built nor listed as excluded"));
+      }
+      split.excluded.push_back(file);
+    } else if (!command.ok()) {
+      return command.status();
+    } else if (listed.contains(file)) {
+      return absl::FailedPreconditionError(
+          absl::StrCat(file, " is listed as excluded but was built"));
+    } else {
+      split.analysed.push_back(file);
+    }
+  }
+  if (!listed.empty()) {
+    return absl::FailedPreconditionError(
+        absl::StrCat(*listed.begin(), " is listed as excluded but is not in ",
+                     "the tree"));
+  }
+  return split;
 }
 
 }  // namespace dcfs
