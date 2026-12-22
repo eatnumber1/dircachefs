@@ -6,7 +6,7 @@ namespace dcfs {
 
 // Printed by `dcfs --version`. A fixed string for now; the wrapper phase
 // (Phase 15) will stamp it from git.
-inline constexpr char kVersion[] = "0.2.0-dev";
+inline constexpr char kVersion[] = "0.1.0";
 
 }  // namespace dcfs
 
