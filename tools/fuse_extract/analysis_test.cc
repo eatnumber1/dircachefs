@@ -189,6 +189,24 @@ long setxattr(struct fuse_mount *fm, const char *name, unsigned size) {
                   "!(fuse_conn.setxattr_ext)")));
 }
 
+// The kernel's static_assert and BUILD_BUG_ON_ZERO in a function body
+// (fs/fuse/dir.c and others): the declaration's message is a string literal
+// that Clang gives no type, which the census must not ask the type of.
+TEST(AnalysisTest, AStaticAssertInAFunctionIsNotAnExpressionWithAType) {
+  EXPECT_THAT(RowsOf(R"(
+long asserted(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  _Static_assert(sizeof(struct fuse_getattr_in) == 16, "the size is the ABI");
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(
+                  Derived("asserted#1", "fuse_simple_request", "1[FUSE_LOOKUP]",
+                          "4", "-")));
+}
+
 // A branch is a guard on the shapes it makes, and a path no execution takes
 // is a path all the same (O4: every CFG path). A condition that is not a
 // field of the connection is opaque.
