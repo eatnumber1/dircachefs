@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# The shapes of the requests the kernel's fs/fuse client sends, derived from
+# its source by an analysis of Clang's CFG made sound for one object
+# (analysis.h). It links Clang, whose targets are plain-only and tagged
+# (//third_party/llvm:clang_analysis), so these are too.
+cc_library(
+    name = "analysis_lib",
+    srcs = ["analysis.cc"],
+    hdrs = ["analysis.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The analysis on fixture sources built from the kernel's own patterns, each
+# asserting the exact rows or the exact refusal.
+cc_test(
+    name = "analysis_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["analysis_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

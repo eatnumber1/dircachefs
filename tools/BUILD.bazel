@@ -3405,7 +3405,6 @@ cc_library(
     testonly = True,
     srcs = ["test_environment.cc"],
     hdrs = ["test_environment.h"],
-    visibility = ["//tools/fuse_extract:__pkg__"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":environment",

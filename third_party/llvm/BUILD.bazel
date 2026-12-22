@@ -89,6 +89,27 @@ llvm_library(
     ],
 )
 
+# Clang's parser, AST and CFG (clang/Analysis/CFG.h, in the overlay's
+# `analysis` library) without the Static Analyzer, for a tool under tools/
+# that walks the CFG with its own transfer functions
+# (tools/fuse_extract/analysis.h). Plain build only, as static_analyzer is,
+# and with its tag, so CI builds it only in the job that builds LLVM.
+llvm_library(
+    name = "clang_analysis",
+    dep = "@llvm-project//clang:analysis",
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//tools:__subpackages__"],
+)
+
+llvm_library(
+    name = "clang_tooling",
+    dep = "@llvm-project//clang:tooling",
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//tools:__subpackages__"],
+)
+
 # A checker registers without a plugin, is enabled through the analyzer's
 # options and sees the value bound to a call's argument. The first build is
 # cold (LLVM's clang libraries, about 4000 actions), the run is not.
