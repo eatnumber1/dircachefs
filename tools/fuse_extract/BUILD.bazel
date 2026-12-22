@@ -126,6 +126,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":analysis_lib",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

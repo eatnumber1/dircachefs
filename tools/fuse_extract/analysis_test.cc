@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -21,6 +22,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 using ::testing::UnorderedElementsAre;
 using ::testing::UnorderedElementsAreArray;
 
@@ -48,7 +51,9 @@ struct fuse_args {
   void (*end)(struct fuse_args *args, int error);
   void *vmap_base;
 };
-struct fuse_conn { unsigned minor; unsigned setxattr_ext:1; };
+struct fuse_conn {
+  unsigned minor; unsigned setxattr_ext:1; int max_stack_depth;
+};
 struct fuse_mount { struct fuse_conn *fc; };
 struct fuse_req { struct fuse_args *args; };
 struct qstr {
@@ -119,8 +124,12 @@ std::string Refused(std::string_view site, std::string_view why,
                       op.empty() ? "" : absl::StrCat(" | op=", op));
 }
 
-// The kernel's one post-funnel stage (fs/fuse/dev.c).
-SliceOptions KernelStages() { return {.stages = {"fuse_adjust_compat"}}; }
+// The kernel's one post-funnel stage (fs/fuse/dev.c), and the prelude's
+// funnel member that waits for the reply (v6.12's __fuse_simple_request).
+SliceOptions KernelStages() {
+  return {.stages = {"fuse_adjust_compat"},
+          .synchronous = {"__fuse_simple_request"}};
+}
 
 // The rows of the files, each after the prelude.
 std::vector<std::string> RowsOfFiles(std::vector<SourceFile> files) {
@@ -813,9 +822,23 @@ long vm_param(struct fuse_mount *fm) {
               UnorderedElementsAreArray(rows));
 }
 
-// Clang's CFG holds the argument of __builtin_constant_p, which C does not
-// evaluate: a store there is an escape (S2, step 3).
+// Clang's CFG holds the arguments of __builtin_constant_p and
+// __builtin_classify_type, which C does not evaluate: a store there is an
+// escape (S2, step 3), a store in a declaration's initialiser inside one
+// too.
 TEST(AnalysisTest, AStoreInAnOperandThatIsNotEvaluatedIsAnEscape) {
+  std::string why =
+      "`args.in_numargs++` is in an operand that is not evaluated";
+  std::vector<std::string> rows = Escaped("bcp", why);
+  for (std::string &row : Escaped("bct", why)) {
+    rows.push_back(std::move(row));
+  }
+  for (std::string &row :
+       Escaped("bcp_decl",
+               "`args.in_numargs = 2` is in an operand that is not "
+               "evaluated")) {
+    rows.push_back(std::move(row));
+  }
   EXPECT_THAT(RowsOf(R"(
 long bcp(struct fuse_mount *fm) {
   struct fuse_args args = {};
@@ -823,11 +846,41 @@ long bcp(struct fuse_mount *fm) {
   (void)__builtin_constant_p(args.in_numargs++);
   args.in_args[0].size = 4;
   return fuse_simple_request(fm, &args);
+}
+long bct(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  (void)__builtin_classify_type(args.in_numargs++);
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+}
+long bcp_decl(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = 4;
+  (void)__builtin_constant_p(({ unsigned n = (args.in_numargs = 2); n; }));
+  return fuse_simple_request(fm, &args);
 })"),
-              UnorderedElementsAreArray(
-                  Escaped("bcp",
-                          "`args.in_numargs++` is in an operand that is not "
-                          "evaluated")));
+              UnorderedElementsAreArray(rows));
+}
+
+// A GNU range designator repeats its expression in the semantic form, and
+// Clang's CFG holds it once for each element, though C evaluates it once:
+// a function whose CFG holds a statement twice is refused.
+TEST(AnalysisTest, AStatementTheCfgHoldsTwiceRefusesTheFunction) {
+  EXPECT_THAT(RowsOf(R"(
+long ranged(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  unsigned v[3] = { [0 ... 2] = args.in_numargs++ };
+  args.in_args[0].size = 4;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(Escaped(
+                  "ranged",
+                  "the function is not analysed: Clang's CFG holds "
+                  "`args.in_numargs++` more than once")));
 }
 
 // A reference the CFG does not hold, in a typeof or in an arm _Generic does
@@ -1082,9 +1135,64 @@ long str_dentry(struct fuse_mount *fm, struct dentry *entry) {
                   "-")));
 }
 
+// A field on a string's path stored by the function between the strlen and
+// the value, or the string's bytes stored through it, make the size no
+// string's: the variable is unchanged but the path is not (O9).
+TEST(AnalysisTest, AStoreToAStringsPathRefusesItsSize) {
+  std::string op = "10[FUSE_UNLINK]";
+  EXPECT_THAT(
+      RowsOf(R"(
+struct holder { char *s; };
+long path_moved(struct fuse_mount *fm, struct holder *b, char *other) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  b->s = other;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+}
+long name_moved(struct fuse_mount *fm, struct dentry *entry,
+                const unsigned char *x) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = entry->d_name.len + 1;
+  entry->d_name.name = x;
+  args.in_args[1].value = entry->d_name.name;
+  return fuse_simple_request(fm, &args);
+}
+long bytes_moved(struct fuse_mount *fm, struct holder *b) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_UNLINK;
+  args.in_numargs = 2;
+  fuse_set_zero_arg0(&args);
+  args.in_args[1].size = strlen(b->s) + 1;
+  b->s[0] = 0;
+  args.in_args[1].value = b->s;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Refused("path_moved#1",
+                  "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is "
+                  "not a variable the function never changes",
+                  op),
+          Refused("name_moved#1",
+                  "in_args[1].size: `entry->d_name.len + 1`: the string "
+                  "`entry->d_name` is not a variable the function never "
+                  "changes",
+                  op),
+          Refused("bytes_moved#1",
+                  "in_args[1].size: `strlen(b->s) + 1`: the string `b->s` is "
+                  "not a variable the function never changes",
+                  op)));
+}
+
 // A guard a consumer may prune on names a field of struct fuse_conn reached
 // through a variable the function never changes; any other condition,
-// a callee's parameter among them, is opaque (D9).
+// a callee's integer parameter among them, is opaque (D9).
 TEST(AnalysisTest, GuardsResolveOnlyToConnectionFields) {
   std::string op = "3[FUSE_GETATTR]";
   EXPECT_THAT(
@@ -1133,6 +1241,258 @@ long moved_guard(struct fuse_mount *fm, struct fuse_conn *other) {
                                    "-", "56", "opaque"),
                            Derived("moved_guard#1", "fuse_simple_request", op,
                                    "-", "104", "opaque")));
+}
+
+// The reply sizes of a GETATTR whose size is 56 under `condition` and 104
+// otherwise, in a function `name` with the parameters `params` and the
+// statements `after` between the condition and the send.
+std::string GuardedReply(std::string_view name, std::string_view params,
+                         std::string_view condition,
+                         std::string_view after = "") {
+  return absl::StrCat("long ", name, "(struct fuse_mount *fm", params, R"() {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = 104;
+  if ()",
+                      condition, R"()
+    args.out_args[0].size = 56;
+)",
+                      after, R"(
+  return fuse_simple_request(fm, &args);
+}
+)");
+}
+
+// Both rows of GuardedReply's function `name`, the first with `literal`.
+std::vector<std::string> GuardedRows(std::string_view name,
+                                     std::string_view literal,
+                                     std::string_view negated) {
+  std::string op = "3[FUSE_GETATTR]";
+  std::string site = absl::StrCat(name, "#1");
+  return {Derived(site, "fuse_simple_request", op, "-", "56", literal),
+          Derived(site, "fuse_simple_request", op, "-", "104", negated)};
+}
+
+// A literal resolves only when the comparison preserves the field's value:
+// a signed field compared as unsigned is opaque, an unsigned bit-field
+// promoted to int is not. A field of another record, or a bound that is
+// not a constant, is opaque. A store to the field anywhere in the
+// function, through the same path or another, makes the literal opaque;
+// a callee's struct fuse_conn * parameter resolves (D9, O10).
+TEST(AnalysisTest, AGuardResolvesOnlyWhenItsValueIsTheFields) {
+  std::vector<std::string> rows;
+  for (const auto &[name, literal] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"signed_guard", "opaque"},
+           {"promoted_guard", "fuse_conn.setxattr_ext < 2"},
+           {"mount_guard", "opaque"},
+           {"var_bound", "opaque"},
+           {"stored_guard", "opaque"},
+           {"other_stored_guard", "opaque"},
+           {"callee_conn_guard", "fuse_conn.minor < 9"}}) {
+    std::string negated =
+        literal == "opaque" ? literal : absl::StrCat("!(", literal, ")");
+    for (std::string &row : GuardedRows(name, literal, negated)) {
+      rows.push_back(std::move(row));
+    }
+  }
+  EXPECT_THAT(
+      RowsOf(absl::StrCat(
+          GuardedReply("signed_guard", "", "fm->fc->max_stack_depth < 2u"),
+          GuardedReply("promoted_guard", "", "fm->fc->setxattr_ext < 2"),
+          GuardedReply("mount_guard", "", "fm->fc"),
+          GuardedReply("var_bound", ", unsigned x", "fm->fc->minor < x"),
+          GuardedReply("stored_guard", "", "fm->fc->minor < 9",
+                       "  fm->fc->minor = 12;"),
+          GuardedReply("other_stored_guard", ", struct fuse_conn *other",
+                       "fm->fc->minor < 9", "  other->minor = 12;"),
+          R"(
+static void conn_reply(struct fuse_args *args, struct fuse_conn *fc) {
+  if (fc->minor < 9)
+    args->out_args[0].size = 56;
+}
+long callee_conn_guard(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = 104;
+  conn_reply(&args, fm->fc);
+  return fuse_simple_request(fm, &args);
+})")),
+      UnorderedElementsAreArray(rows));
+}
+
+// An integer variable is a size's value only when the field holds every
+// value of its type: not a size_t, nor a negative int (Fit).
+TEST(AnalysisTest, AVariableWhoseTypeTheFieldCannotHoldIsTop) {
+  EXPECT_THAT(RowsOf(R"(
+long wide_size(struct fuse_mount *fm, size_t n) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_GETATTR;
+  args.out_numargs = 1;
+  args.out_args[0].size = n;
+  return fuse_simple_request(fm, &args);
+}
+long signed_size(struct fuse_mount *fm, int m) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = m;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(
+                  Refused("wide_size#1",
+                          "out_args[0].size: `n` has values out_args[0].size "
+                          "cannot hold",
+                          "3[FUSE_GETATTR]"),
+                  Refused("signed_size#1",
+                          "in_args[0].size: `m` has values in_args[0].size "
+                          "cannot hold",
+                          "1[FUSE_LOOKUP]")));
+}
+
+// A callee's own values, an unchanged variable or a strlen+1 of its own
+// parameter, are not the caller's: they are Top at the call (Composed).
+TEST(AnalysisTest, ACalleesOwnValuesAreTopInTheCaller) {
+  std::string op = "1[FUSE_LOOKUP]";
+  EXPECT_THAT(RowsOf(R"(
+static void own_size(struct fuse_args *a, unsigned n) {
+  a->in_args[0].size = n;
+}
+static void own_name(struct fuse_args *a, const char *s) {
+  a->in_args[0].size = strlen(s) + 1;
+  a->in_args[0].value = s;
+}
+long callee_eq(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  own_size(&args, 4);
+  return fuse_simple_request(fm, &args);
+}
+long callee_cstr(struct fuse_mount *fm, const char *name) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  own_name(&args, name);
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(
+                  Refused("callee_eq#1",
+                          "in_args[0].size: the summary of own_size gives "
+                          "`n`, a value of its own",
+                          op),
+                  Refused("callee_cstr#1",
+                          "in_args[0].size: the summary of own_name gives "
+                          "`s`, a value of its own",
+                          op)));
+}
+
+// One call that passes the object twice: each parameter's summary assumes
+// no alias of it, and one call can apply only one of them (Checked).
+TEST(AnalysisTest, ACallThatPassesTheObjectTwiceIsAnEscape) {
+  EXPECT_THAT(RowsOf(R"(
+static void two(struct fuse_args *a, struct fuse_args *b) {
+  b->in_numargs = 1;
+  b->in_args[0].size = 4;
+}
+long twice_passed(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  two(&args, &args);
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAreArray(
+                  Escaped("twice_passed",
+                          "`two(&args, &args)` uses the object twice")));
+}
+
+// A send whose store is the value of a statement expression keeps the
+// object's address: an escape, and a row of the funnel closure
+// (ValueUnused).
+TEST(AnalysisTest, ASendThatIsAStatementExpressionsValueIsAnEscape) {
+  std::string why = "`req->args = &args` takes its address";
+  EXPECT_THAT(
+      RowsOf(R"(
+long sx_send(struct fuse_mount *fm, struct fuse_req *req) {
+  struct fuse_args args = {};
+  struct fuse_args *p = ({ req->args = &args; });
+  args.opcode = FUSE_LOOKUP;
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          Refused("sx_send", absl::StrCat("the object `args` escapes: ", why)),
+          Refused("sx_send#1",
+                  "`req->args = &args` sends `&args`, but its value is used"),
+          Refused("sx_send#2",
+                  absl::StrCat("opcode: the object escapes: ", why))));
+}
+
+// A local root sent by a funnel member that does not wait for the reply
+// (req.c's fuse_simple_background): the request outlives the call, so the
+// object's stores after it and its end are not the request's. The row is
+// refused.
+TEST(AnalysisTest, ASendThatDoesNotWaitForTheReplyIsRefused) {
+  EXPECT_THAT(RowsOf(R"(
+int simple_background(struct fuse_mount *fm, struct fuse_args *args) {
+  struct fuse_req req;
+  fuse_args_to_req(&req, args);
+  return 0;
+}
+long background(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  return simple_background(fm, &args);
+})"),
+              UnorderedElementsAre(Refused(
+                  "background#1",
+                  "the request outlives the call: no funnel member that "
+                  "waits for the reply sends it",
+                  "1[FUSE_LOOKUP]")));
+}
+
+// A funnel member named as waiting that no unit defines is a wrong name for
+// this kernel: the run fails rather than refuse every row.
+TEST(AnalysisTest, AWaitingFunnelMemberNoUnitDefinesFails) {
+  SliceOptions options = KernelStages();
+  options.synchronous.insert("fuse_chan_send");
+  std::vector<SourceFile> files = {
+      {.name = "fs/fuse/fixture.c", .code = kPrelude}};
+  EXPECT_THAT(
+      RowsOfSources(files, options),
+      StatusIs(absl::StatusCode::kNotFound, HasSubstr("fuse_chan_send")));
+}
+
+// The other types a request's args can be reached in: a record holding a
+// request (or an array of them) copied whole, a request's address turned
+// into an integer, and a union holding a request, whose other members
+// overlay its args (HoldsRequest, RequestCast, D6).
+TEST(AnalysisTest, EveryTypeThatHoldsARequestIsFollowed) {
+  EXPECT_THAT(
+      RowsOf(R"(
+extern struct fuse_args global_args;
+struct wrapped { struct fuse_req r; };
+struct several { int n; struct fuse_req rs[2]; };
+struct view { struct fuse_args *a; };
+union punned { struct fuse_req r; struct view o; };
+void copy_wrapped(struct wrapped *a, const struct wrapped *b) { *a = *b; }
+void copy_several(struct several *a, const struct several *b) { *a = *b; }
+unsigned long req_addr(struct fuse_req *req) { return (unsigned long)req; }
+void pun(union punned *u) { u->o.a = &global_args; }
+void pun_init(void) { union punned u = { .o = { &global_args } }; })"),
+      UnorderedElementsAre(
+          Refused("copy_wrapped", "`*b` copies a whole struct fuse_req"),
+          Refused("copy_several", "`*b` copies a whole struct fuse_req"),
+          Refused("req_addr",
+                  "`(unsigned long)req` converts a struct fuse_req's address "
+                  "to `unsigned long`"),
+          Refused("pun",
+                  "`u->o` is a member of a union that holds a struct "
+                  "fuse_req"),
+          Refused("pun_init",
+                  "`{ .o = { &global_args } }` sets a union that holds a "
+                  "struct fuse_req")));
 }
 
 // A local declared in a loop holds a value per iteration: two sizes stored
