@@ -312,35 +312,43 @@ void AbortConnection(const FileDescriptor &device,
 // FuseMountData of `options`. Returns the device, which serves the mount's
 // connection. An error names the device or the mount point: the device
 // cannot be opened (ENOENT, ENODEV: FUSE is not in the kernel), or the
-// kernel refused the mount; nothing is then mounted, and the device is
-// closed.
-absl::StatusOr<FileDescriptor> MountFuse(std::string_view source,
-                                         std::string_view mountpoint,
-                                         uint64_t flags,
-                                         std::span<const std::string> options) {
-  // libfuse's FUSE_KERN_DEVICE (lib/mount.c, fuse_mount_sys), approved as a
-  // setting: a container may have the device elsewhere. secure_getenv, not
-  // libfuse's getenv: the two differ only for a process that gained
-  // privilege at exec (AT_SECURE), and dcfs runs only as root
-  // (RequireRoot), which gains none. An empty value names no device: the
-  // default, where libfuse opened "" and failed.
-  std::string device_path(
-      absl::NullSafeStringView(::secure_getenv("FUSE_KERN_DEVICE")));
-  if (device_path.empty()) device_path = kFuseDevice;
+// kernel refused the mount, which ExplainContextFailure explains for
+// `context` (the device's open has nothing of it); nothing is then mounted,
+// and the device is closed.
+absl::StatusOr<FileDescriptor> MountFuse(
+    std::string_view source, std::string_view mountpoint, uint64_t flags,
+    std::span<const std::string> options,
+    const std::optional<ContextChoice> &context) {
+  // libfuse's FUSE_KERN_DEVICE (lib/mount.c, fuse_mount_sys: set, even
+  // empty, it is the device), approved as a setting: a container may have
+  // the device elsewhere. secure_getenv, not libfuse's getenv: the two
+  // differ only for a process that gained privilege at exec (AT_SECURE),
+  // and dcfs runs only as root (RequireRoot), which gains none. Read twice
+  // to tell unset from empty without a char *: nothing changes the
+  // environment of the daemon's one thread in between.
+  std::string device_path(kFuseDevice);
+  if (::secure_getenv("FUSE_KERN_DEVICE") != nullptr) {
+    device_path = ::secure_getenv("FUSE_KERN_DEVICE");
+  }
   // O_CLOEXEC, as libfuse's.
   absl::StatusOr<FileDescriptor> device =
       BackingOpenat(DirFd::Cwd(), device_path, O_RDWR | O_CLOEXEC);
   if (!device.ok()) {
     return absl::StatusBuilder(device.status())
-           << "opening the FUSE device " << device_path;
+           << "opening the FUSE device \"" << device_path << "\"";
   }
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(*device),
                                    syscalls::getuid(), syscalls::getgid());
   std::string source_str(source);
   std::string type(kFuseMountType);
-  RETURN_IF_ERROR(BackingMount(source_str.c_str(), mountpoint, type.c_str(),
-                               flags, data.c_str()))
-      << "mounting " << source << " at " << mountpoint << " (" << type << ")";
+  if (absl::Status mounted = BackingMount(source_str.c_str(), mountpoint,
+                                          type.c_str(), flags, data.c_str());
+      !mounted.ok()) {
+    return ExplainContextFailure(absl::StatusBuilder(mounted)
+                                     << "mounting " << source << " at "
+                                     << mountpoint << " (" << type << ")",
+                                 context);
+  }
   return device;
 }
 
@@ -807,10 +815,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       PrepareDaemonFiles(std::move(request.dirs.lock_dir));
   if (!pending.ok()) return pending.status();
   // The mount (a failure mounts nothing: MountFuse).
-  absl::StatusOr<FileDescriptor> mounted =
-      MountFuse(args.spec, mountpoint,
-                MountFlagWord(mount_flags, options.read_only), fuse_options);
-  if (!mounted.ok()) return ExplainContextFailure(mounted.status(), context);
+  absl::StatusOr<FileDescriptor> mounted = MountFuse(
+      args.spec, mountpoint, MountFlagWord(mount_flags, options.read_only),
+      fuse_options, context);
+  if (!mounted.ok()) return mounted.status();
   device = *std::move(mounted);
   // dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
   // leave a dead mount."): the administrator's umount ends a mount. The

@@ -16,6 +16,11 @@
 //  - no /etc/mtab or utab entry (`mount -f`): mountinfo is the table;
 //  - no stat of the mount point for the root's type: the mount helper
 //    refused one that is not a directory (MountHelperMain), so it is S_IFDIR;
+//  - no mount point of the form /dev/fd/N meaning "this device is open
+//    already, mounted by the parent" (fuse_session_mount's
+//    fuse_mnt_parse_fuse_fd): that is for a server run unprivileged by a
+//    privileged parent, and dcfs runs as root and mounts itself; such a
+//    MOUNTPOINT is a path like any other (and not a directory: refused);
 //  - no opening of /dev/null until descriptors 0 to 2 are taken: the
 //    daemon's three descriptors of OpenDaemonDirs (/proc, /run/dcfs and
 //    /dev/null, each the lowest free number when opened, all held past the
