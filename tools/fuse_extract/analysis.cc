@@ -389,12 +389,21 @@ class Below final : public WholeTreeVisitor {
   absl::flat_hash_set<const Stmt *> &into_;
 };
 
-// Whether `call` is __builtin_constant_p, the one builtin listed (kinds.h)
-// whose argument Clang's CFG holds (CFGBuilder::VisitCallExpr omits
-// __builtin_object_size's) and C does not evaluate.
-bool HoldsUnevaluated(const clang::CallExpr *call) {
-  return call != nullptr &&
-         call->getBuiltinCallee() == clang::Builtin::BI__builtin_constant_p;
+// The first argument of `call` that, with every one after it, Clang's CFG
+// holds and the compiled code does not evaluate; the number of arguments when
+// it evaluates each. Two of the builtins listed (kinds.cc, which says it of
+// each) have one: __builtin_constant_p, and __builtin_va_start, whose second
+// only names the last parameter. CFGBuilder::VisitCallExpr leaves out
+// __builtin_object_size's.
+unsigned FirstUnevaluated(const clang::CallExpr *call) {
+  switch (call->getBuiltinCallee()) {
+    case clang::Builtin::BI__builtin_constant_p:
+      return 0;
+    case clang::Builtin::BI__builtin_va_start:
+      return 1;
+    default:
+      return call->getNumArgs();
+  }
 }
 
 class Census final : public WholeTreeVisitor {
@@ -406,11 +415,10 @@ class Census final : public WholeTreeVisitor {
       return true;
     }
     nodes_.stmts.push_back(s);
-    const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
-    if (HoldsUnevaluated(call)) {
+    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(s)) {
       Below below(nodes_.unevaluated);
-      for (const Expr *arg : call->arguments()) {
-        below.TraverseStmt(arg);
+      for (unsigned i = FirstUnevaluated(call); i < call->getNumArgs(); ++i) {
+        below.TraverseStmt(call->getArg(i));
       }
     }
     return true;

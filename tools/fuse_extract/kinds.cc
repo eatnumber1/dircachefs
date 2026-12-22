@@ -309,54 +309,70 @@ constexpr auto kAttributes = std::to_array<Line>({
     {clang::attr::WarnUnusedResult, "a warning's"},
 });
 
-// A builtin that is a call: it evaluates each argument once and may write
-// only through a pointer it is given. A subject's address is an escape in
-// it (CallUse) and a request's a row (RequestCast), as in any function whose
-// body is not given.
-constexpr std::string_view kACall = "CallUse, as a callee with no body";
+// A builtin that is a call may write only through a pointer it is given. A
+// subject's address is an escape in it (CallUse) and a request's a row
+// (RequestCast), as in any function whose body is not given. What the code
+// Clang makes of a call evaluates was read for each line in CGBuiltin.cpp,
+// EmitBuiltinExpr: a call that folds to a constant is not emitted, but only
+// one with no side effect folds; none evaluates an argument twice.
+
+// Its case there emits each argument once.
+constexpr std::string_view kEmitsEach =
+    "CallUse, as a callee with no body; each argument is evaluated once, by "
+    "its case of EmitBuiltinExpr";
+// It has no case there: emitLibraryCall, an ordinary call.
+constexpr std::string_view kLibraryCall =
+    "CallUse, as a callee with no body; each argument is evaluated once, as "
+    "an ordinary call's (emitLibraryCall)";
 
 constexpr auto kBuiltinFunctions = std::to_array<Line>({
     {ID::BI__builtin_constant_p,
-     "HoldsUnevaluated: its argument is not "
-     "evaluated"},
+     "FirstUnevaluated: its argument is not evaluated (emitted only when it "
+     "has no side effect)"},
     {ID::BI__builtin_object_size,
-     "its argument is no element of the CFG "
-     "(CFG.cpp, VisitCallExpr): Checked"},
+     "its first argument is not evaluated and no element of the CFG "
+     "(CFG.cpp, VisitCallExpr): Checked; its second is a constant "
+     "(SemaChecking.cpp)"},
     {ID::BI__builtin_unreachable,
-     "the path ends (CFG.cpp): design, ways to "
+     "no argument; the path ends (CFG.cpp): design, ways to "
      "lose a path, 6"},
-    {ID::BI__builtin_expect, kACall},
-    {ID::BI__builtin_prefetch, kACall},
-    {ID::BI__builtin_return_address, kACall},
-    {ID::BI__builtin_va_start, "CallUse: the va_list is an argument"},
-    {ID::BI__builtin_va_end, "CallUse: the va_list is an argument"},
-    {ID::BI__builtin_bswap16, kACall},
-    {ID::BI__builtin_bswap32, kACall},
-    {ID::BI__builtin_bswap64, kACall},
-    {ID::BI__builtin_clz, kACall},
-    {ID::BI__builtin_clzl, kACall},
-    {ID::BI__builtin_clzll, kACall},
-    {ID::BI__builtin_ctzl, kACall},
-    {ID::BI__builtin_add_overflow, kACall},
-    {ID::BI__builtin_sub_overflow, kACall},
-    {ID::BI__builtin_mul_overflow, kACall},
-    {ID::BI__builtin_memcmp, kACall},
-    {ID::BI__builtin_strlen, kACall},
-    {ID::BImemchr, kACall},
-    {ID::BImemcmp, kACall},
-    {ID::BImemcpy, kACall},
-    {ID::BImemset, kACall},
-    {ID::BIsprintf, kACall},
-    {ID::BIsnprintf, kACall},
-    {ID::BIvsnprintf, kACall},
-    {ID::BIstrcmp, kACall},
-    {ID::BIstrncmp, kACall},
-    {ID::BIstrcpy, kACall},
-    {ID::BIstrrchr, kACall},
-    {ID::BIstrstr, kACall},
+    {ID::BI__builtin_expect, kEmitsEach},
+    {ID::BI__builtin_prefetch, kEmitsEach},
+    {ID::BI__builtin_return_address,
+     "its argument is a constant (SemaChecking.cpp), which has no side "
+     "effect to lose"},
+    {ID::BI__builtin_va_start,
+     "CallUse: the va_list is an argument, evaluated once; "
+     "FirstUnevaluated: the second is not (EmitVAStartEnd)"},
+    {ID::BI__builtin_va_end,
+     "CallUse: the va_list is an argument, evaluated once (EmitVAStartEnd)"},
+    {ID::BI__builtin_bswap16, kEmitsEach},
+    {ID::BI__builtin_bswap32, kEmitsEach},
+    {ID::BI__builtin_bswap64, kEmitsEach},
+    {ID::BI__builtin_clz, kEmitsEach},
+    {ID::BI__builtin_clzl, kEmitsEach},
+    {ID::BI__builtin_clzll, kEmitsEach},
+    {ID::BI__builtin_ctzl, kEmitsEach},
+    {ID::BI__builtin_add_overflow, kEmitsEach},
+    {ID::BI__builtin_sub_overflow, kEmitsEach},
+    {ID::BI__builtin_mul_overflow, kEmitsEach},
+    {ID::BI__builtin_memcmp, kLibraryCall},
+    {ID::BI__builtin_strlen, kLibraryCall},
+    {ID::BImemchr, kLibraryCall},
+    {ID::BImemcmp, kLibraryCall},
+    {ID::BImemcpy, kEmitsEach},
+    {ID::BImemset, kEmitsEach},
+    {ID::BIsprintf, kLibraryCall},
+    {ID::BIsnprintf, kLibraryCall},
+    {ID::BIvsnprintf, kLibraryCall},
+    {ID::BIstrcmp, kLibraryCall},
+    {ID::BIstrncmp, kLibraryCall},
+    {ID::BIstrcpy, kLibraryCall},
+    {ID::BIstrrchr, kLibraryCall},
+    {ID::BIstrstr, kLibraryCall},
     {ID::BIstrlen,
-     "StrlenPlusOne, by its symbol; else as a callee with no "
-     "body"},
+     "StrlenPlusOne, by its symbol; else CallUse, as a callee with no body; "
+     "its argument is evaluated once (emitLibraryCall)"},
 });
 
 constexpr auto kCfgElements = std::to_array<Line>({
