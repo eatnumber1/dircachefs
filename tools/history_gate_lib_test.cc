@@ -811,5 +811,19 @@ TEST(MissingInputs, AreTheFilesBazelSaysAreNotThere) {
   EXPECT_THAT(MissingInputs("ERROR: something else\n"), ::testing::IsEmpty());
 }
 
+TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
+  EXPECT_TRUE(IsDiffCoverageFile("tools/history_gate.cc"));
+  EXPECT_TRUE(IsDiffCoverageFile("tools/history_gate.h"));
+  // The C guest helpers carry records and are judged (F4022).
+  EXPECT_TRUE(IsDiffCoverageFile("tools/testutil.c"));
+  EXPECT_TRUE(IsDiffCoverageFile("tools/waitexit.c"));
+  EXPECT_FALSE(IsDiffCoverageFile("tools/agents/x.cc"));
+  // The reproducers of kernel bugs are in no coverage object.
+  EXPECT_FALSE(IsDiffCoverageFile(
+      "tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c"));
+  EXPECT_FALSE(IsDiffCoverageFile("tools/testutil.sh"));
+  EXPECT_FALSE(IsDiffCoverageFile("dcfs/main.cc"));
+}
+
 }  // namespace
 }  // namespace dcfs

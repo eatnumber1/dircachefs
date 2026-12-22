@@ -1,0 +1,6 @@
+diff --git a/tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c b/tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c
+index 1111111..2222222 100644
+--- a/tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c
++++ b/tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c
+@@ -7,0 +7 @@
++  return 1;

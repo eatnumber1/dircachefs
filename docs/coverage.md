@@ -75,10 +75,17 @@ that new code arrives covered
 line: every added or touched line and every branch of one has a hit in the
 combined lcov report, or is listed below with its reason. It fails naming each
 line (`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed
-non-test `.cc` (under `dcfs/`, `bench/` or `tools/`) that no instrumented
-binary links.
+non-test `.cc` or `.c` (under `dcfs/`, `bench/` or `tools/`) that no
+instrumented binary links.
 
-It checks `.cc` and `.h` files under `dcfs/`, `bench/` and `tools/`. A line
+It checks `.cc`, `.h` and `.c` files under `dcfs/`, `bench/` and `tools/`.
+The `.c` files are the guest helpers (`tools/testutil.c`, `tools/waitexit.c`,
+`tools/fhtest.c`): built by the same clang with the coverage flags, they write
+profiles in the guest as dcfs does, and a changed one with no record is named
+like a `.cc`. Not judged: `tools/kernel_bugs/*/*.c` (`casefold_helper.c`,
+`handle_helper.c`), the reproducers of kernel bugs, which run by hand against
+a kernel or in manual guest tests that expect the kernel to fail, and are in
+no coverage object, so the report has no record of them (F4022). A line
 with no DA record in the report (a comment, a declaration) is not executable
 and is not checked. The report is the one `bazel coverage --config=presubmit`
 writes, so a line that only a large test reaches counts as uncovered: list it
@@ -125,7 +132,7 @@ One row per exemption: the file, a substring of the line's text (the line as
 the change wrote it) and the reason. A changed line is listed when the file is
 the changed file and the text occurs in the line; it then needs no hit, and no
 branch of it needs one. Write a `|` in a cell as `\|`; the backticks around the
-text are dropped. A changed non-test `.cc` file that no instrumented
+text are dropped. A changed non-test `.cc` or `.c` file that no instrumented
 binary links (a `main` that no test runs, under `tools/` or `bench/` as
 under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,

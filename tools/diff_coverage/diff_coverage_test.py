@@ -287,6 +287,33 @@ class GateTest(unittest.TestCase):
         status, _ = check("header.diff", lcov="empty.diff")
         self.assertEqual(status, 0)
 
+    def test_an_uncovered_changed_c_line_is_refused(self):
+        # The guest helpers under tools/ (testutil.c, waitexit.c, fhtest.c)
+        # are instrumented C, and their records reach the report (F4022).
+        status, out = check("helper_c_uncovered.diff")
+        self.assertEqual(status, 1)
+        self.assertIn("tools/helper.c:7: line has no hit:   return Helper();",
+                      out.splitlines())
+
+    def test_a_covered_changed_c_line_passes(self):
+        status, out = check("helper_c_covered.diff")
+        self.assertEqual((status, out.splitlines()[-1]), (
+            0, "diff_coverage: ok: 1 changed lines checked, none uncovered"))
+
+    def test_a_changed_c_file_with_no_record_is_refused(self):
+        # A helper that lost its instrumentation must not go unjudged.
+        status, out = check("orphan_c.diff")
+        self.assertEqual(status, 1)
+        self.assertIn("tools/orphan.c: no coverage record", out)
+
+    def test_the_kernel_bug_reproducers_are_not_judged(self):
+        # tools/kernel_bugs/*/*.c are run by hand against a kernel (their
+        # manual guest tests expect the kernel to fail), in no coverage
+        # object: out of scope, stated in docs/coverage.md.
+        status, out = check("kernel_bug_c.diff")
+        self.assertEqual(status, 0)
+        self.assertIn("0 changed lines checked", out)
+
     def test_a_diff_with_no_report_is_refused(self):
         status, out = check("uncovered_line.diff", lcov="empty.diff")
         self.assertEqual(status, 1)

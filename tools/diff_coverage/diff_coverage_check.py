@@ -16,8 +16,11 @@ or touched line with no hit, and every branch of such a line that was never
 taken, unless docs/coverage.md lists it with a reason.
 
 A line with no DA record is not executable (a comment, a declaration) and is
-not checked. Only .cc and .h files under a --prefix (default dcfs/, bench/
-and tools/) are checked. A changed non-test .cc (under dcfs/, bench/ or
+not checked. Only .cc, .h and .c files under a --prefix (default dcfs/,
+bench/ and tools/) are checked; the .c files are the guest helpers
+(tools/testutil.c, waitexit.c, fhtest.c), instrumented as dcfs is and
+exported with the guest's profiles (F4022). Not judged: tools/kernel_bugs/
+(see KERNEL_BUGS). A changed non-test .cc or .c (under dcfs/, bench/ or
 tools/) that has no record in the report at all (no instrumented binary
 links it, so none of its lines ran) is named as a whole.
 
@@ -47,7 +50,12 @@ import sys
 import coverage_diff
 
 DEFAULT_PREFIXES = ("dcfs/", "bench/", "tools/")
-CODE_SUFFIXES = (".cc", ".h")
+CODE_SUFFIXES = (".cc", ".h", ".c")
+# The reproducers of kernel bugs (casefold_helper.c, handle_helper.c) are
+# run by hand against a kernel, or by manual guest tests that expect the
+# kernel to fail, and are in no coverage object: they carry no records, so
+# they are out of scope (docs/coverage.md, "Scope"; F4022).
+KERNEL_BUGS = "tools/kernel_bugs/"
 NO_RECORD = "(no coverage record)"
 SECTION = "Exempt changed lines"
 
@@ -192,18 +200,19 @@ def is_test_source(name):
 
 def checked(name, prefixes):
     return (name.startswith(prefixes) and name.endswith(CODE_SUFFIXES)
+            and not name.startswith(KERNEL_BUGS)
             and not is_test_source(name))
 
 
 def record_required(name):
     """Whether a changed file that the report has no record of is a finding:
-    a non-test .cc, wherever it is checked. A report with no record of it
+    a non-test .cc or .c, wherever it is checked. A report with no record of it
     means no instrumented binary links it, so none of its lines ran. That
     holds under tools/ and bench/ too: a change there with no test used to
     pass (docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md, "The
     fail-open case").
     A header has its lines in the records of the objects that include it."""
-    return name.endswith(".cc") and not is_test_source(name)
+    return name.endswith((".cc", ".c")) and not is_test_source(name)
 
 
 def branch_order(key):

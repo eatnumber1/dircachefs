@@ -40,8 +40,9 @@ std::vector<std::string> DeferredRefusals(
     const std::vector<std::string> &changed);
 
 // Whether the gate measures the coverage of a change to `path` itself: a C++
-// source or header under tools/ (the check reads no other kind), not under
-// tools/agents/ (frozen: it has its own records).
+// source or header, or a C guest helper, under tools/ (the check reads no
+// other kind), not under tools/agents/ (frozen: it has its own records) nor
+// tools/kernel_bugs/ (hand-run reproducers, in no coverage object).
 bool IsDiffCoverageFile(std::string_view path);
 
 // The first `limit` errors of a failed Bazel run in `output`, each an `ERROR:`

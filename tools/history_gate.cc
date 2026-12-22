@@ -132,10 +132,12 @@ std::vector<std::string> DeferredRefusals(
 
 bool IsDiffCoverageFile(std::string_view path) {
   if (!absl::StartsWith(path, "tools/") ||
-      absl::StartsWith(path, "tools/agents/")) {
+      absl::StartsWith(path, "tools/agents/") ||
+      absl::StartsWith(path, "tools/kernel_bugs/")) {
     return false;
   }
-  return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
+  return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
+         absl::EndsWith(path, ".c");
 }
 
 std::vector<std::string> FirstErrors(std::string_view output, size_t limit) {

@@ -37,15 +37,15 @@
 //     file reads (F1609). It runs after the range checks and their refusals,
 //     before diff coverage and AFTER, in CI's modes and with --local too;
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
-//     "Diff coverage"): for the changed .cc and .h files of tools/ (not
-//     tools/agents/), one `bazel coverage --config=presubmit` of the tests
-//     CI's coverage job would run for them (guest tests included), then the
-//     check's own run over those files. A file none of whose tests CI runs
-//     (no test, only HOST_ONLY ones, or only large ones) has no record in
-//     CI either and is left to it, with a line saying why. It runs right
-//     after the range checks and their refusals, before AFTER: it costs a
-//     coverage run, and only a range that changes such a file pays it. The
-//     check is BASE's (//tools/diff_coverage:check);
+//     "Diff coverage"): for the changed .cc, .h and .c files of tools/
+//     (not tools/agents/ nor tools/kernel_bugs/), one `bazel coverage
+//     --config=presubmit` of the tests CI's coverage job would run for them
+//     (guest tests included), then the check's own run over those files. A file
+//     none of whose tests CI runs (no test, only HOST_ONLY ones, or only large
+//     ones) has no record in CI either and is left to it, with a line saying
+//     why. It runs right after the range checks and their refusals, before
+//     AFTER: it costs a coverage run, and only a range that changes such a file
+//     pays it. The check is BASE's (//tools/diff_coverage:check);
 
 //   - the manual formal model checks the range affects (FormalModels): `bazel
 //     test` of the manual tests that depend on a .tla or .cfg under formal/
