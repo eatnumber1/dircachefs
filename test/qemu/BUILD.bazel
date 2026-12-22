@@ -9495,7 +9495,7 @@ memory_test(
     name = "memory_selection_test_large",
     target = ":stress_long_test_ext4",
     plain = 256,
-    sanitized = 1024,
+    sanitized = 1728,
 )
 
 test_suite(

@@ -207,7 +207,12 @@ def scripts_cpio(script, ram_disks, systemd):
 # The largest floor measured is the LTP locks guest's, 1561 MiB with 960 + 704.
 MSAN_EXTRA_MEM = 704
 
-def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
+# MiB a coverage guest has beyond its build's allowance: the initramfs holds
+# the instrumented binaries and the profiles are written to the guest's root
+# (/cov), which is RAM. At 128 MiB over 256, readdir_boundary_test's /cov ran
+# out of space (2026-12-22 sweep: root's shmem 154 MiB of 177 after the
+# initramfs grew), so the plain build gets the sanitizer builds' 256.
+def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
     """run-qemu.sh's --mem flag for the build configuration (a select())."""
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]
