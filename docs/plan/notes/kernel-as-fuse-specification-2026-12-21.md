@@ -1629,7 +1629,8 @@ enforces it and a fixture that fails without it:
    guard's variable must hold one value in the whole function
    (`Invariant`): an integer or a pointer that is a parameter, or a local
    whose initialiser is an element on no cycle of the CFG
-   (`Facts::cyclic`), and every one of whose census references (types
+   (`Facts::once`; one the CFG steps over, an `ExprWithCleanups`, is not
+   known to run once), and every one of whose census references (types
    included) is a load. A path's variable must also not be stored through
    (`*b = x`), and each field of a path (a qstr's `name` and, for
    `.len + 1`, its `len` included) must be one the function never stores
@@ -1720,7 +1721,11 @@ branch's commits and report).
      another type, by which memcpy and the like could set it
      (`RequestCast`, `HoldsRequest`);
    - any member of a union whose type holds a request, and any
-     initialiser of one: another member overlays its args (`UnionUse`).
+     initialiser of one: another member overlays its args (`UnionUse`; a
+     union with no braces of its own is a list of the semantic form only,
+     which `SetsRequestArgs` walks: Sema pairs each list, nested ones too,
+     with the one it builds, SemaInit.cpp's `CheckSubElementType`,
+     `SK_ListInitialization`, a new `InitListChecker`, `setSyntacticForm`).
      A request punned through `void *` is not followed (inherent list).
 
    A send, or a call whose effect is not derived, of an object that is
@@ -1866,9 +1871,10 @@ survey.cc): every declaration that stores a `struct fuse_in_header`'s
 `struct fuse_args`'s opcode (`fuse_args_to_req`, the funnel's own header),
 is a
 `not modelled: hand-built request` row of the table with the opcode it
-stores; an increment, a decrement or the opcode's address taken is such a
-row with the opcode not derived, and stays in the table (the fourth
-reader's findings 2 and 3). An initialiser is read as Sema lays its
+stores; any other use of the opcode but a load or an operand of `sizeof`
+(an increment, its address taken, an asm's output) is such a row with the
+opcode not derived, and stays in the table (the fourth reader's findings 2
+and 3, the fifth's 4). An initialiser is read as Sema lays its
 semantic list out, one element per named field (an unnamed bit-field has
 none), which the coverage work found the analysis and the survey had
 indexed by field instead. That every opcode a header holds was stored so,
@@ -2051,6 +2057,21 @@ survey.cc are measured by `bazel coverage` (their Clang targets build
 for it, uninstrumented), and every line and branch the extractor's
 range adds is covered or deleted with the argument that no input
 reaches it (the branch's commits).
+
+A fifth reader (2026-12-22) traced that work by hand. Its findings are
+fixed, each with a fixture that failed first: a variable of 128 bits or
+more was taken to fit a 32-bit size (`Preserves`); a compat stage's call
+that returns the object it was given was a read (`Renames`); a union with
+no braces of its own, and a header's opcode in an asm's output, gave no
+row. The branches the coverage work deleted were then read against one
+rule: a deletion stands only if no C input Clang accepts can reach the
+branch, by the language or by Clang's construction, not because today's
+fs/fuse does not. Those that failed it refuse again (`Facts::once`,
+`IsSubject`, `Carried`, `CallUse`), and `KernelRows` fails on a unit of
+C++, Objective-C or C with blocks, where the arguments from C do not hold.
+A kind of value, of action or of operator that is added does not compile
+until it is placed (`FormOf`, `HasArm`, `AddendOf`: switches with no
+default in `consteval` functions, which the coverage build does not map).
 
 The consumers of a request's arguments are 5 / 7 / 8 functions
 (`fuse_dev_do_read` is the `wire:dev` one; `fuse_args_to_req`'s total_extlen,

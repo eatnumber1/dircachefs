@@ -2631,9 +2631,9 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
 absl::StatusOr<std::vector<std::string>> KernelRows(
     std::string_view kernel, std::span<ASTContext *const> units,
     std::string_view root, const SliceOptions &options) {
-  // The rules rest on C: an lvalue is converted to its value but as a
-  // store's target (Assignment), a member expression names a field, and a
-  // function's body holds no other function's.
+  // The rules rest on C: a binary operator converts an lvalue to its value
+  // but as a store's target (Assignment), a member expression names a field,
+  // and no function has another's body within its own.
   for (const ASTContext *context : units) {
     const clang::LangOptions &language = context->getLangOpts();
     if (language.CPlusPlus || language.ObjC || language.Blocks) {

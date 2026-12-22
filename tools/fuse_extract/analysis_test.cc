@@ -2853,7 +2853,7 @@ TEST(AnalysisTest, AValueInAnotherBlockIsCarriedNowhere) {
 }
 
 // The rules rest on C: an lvalue operand is loaded, a member expression
-// names a field, and a function's body holds no other's. C++ and
+// names a field, and no function has another's body in its own. C++ and
 // Objective-C break them, and so does a block: the send in `nested` below
 // would be no row. A unit of any of them fails the run (KernelRows).
 TEST(AnalysisTest, AUnitThatIsNotPlainCFails) {
