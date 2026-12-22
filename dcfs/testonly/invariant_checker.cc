@@ -1371,10 +1371,41 @@ absl::Status CheckCounted(InodeId id, const OpenFiles &counted,
 
 }  // namespace
 
+namespace {
+
+// Whether open-count holds, in one pass over the open files and one over
+// the shared backing files, with no sort: exactly the states
+// CheckOpenCountInOrder rejects, without saying which (it names the first
+// in inode order, which costs sorts that a state that holds never needs).
+bool OpenCountHolds(const Bookkeeping &fs, int opening) {
+  absl::flat_hash_map<InodeId, OpenFiles> opens;
+  fs.ForEachOpenFile([&](Ino ino, bool writable) {
+    OpenFiles &counted = opens[static_cast<InodeId>(ino)];
+    ++counted.all;
+    if (writable) ++counted.writable;
+  });
+  size_t with_shared_file = 0;  // inodes of `opens` that have one
+  bool holds = true;
+  fs.ForEachSharedFile([&](Ino ino, const Bookkeeping::SharedFile &shared) {
+    auto it = opens.find(static_cast<InodeId>(ino));
+    if (it != opens.end()) ++with_shared_file;
+    if (!CheckCounted(static_cast<InodeId>(ino),
+                      it == opens.end() ? OpenFiles{} : it->second, shared,
+                      opening)
+             .ok()) {
+      holds = false;
+    }
+  });
+  return holds && with_shared_file == opens.size();
+}
+
+}  // namespace
+
 absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
   // Every request's end, not only the interest's inodes: a request may
   // count an open in another inode's entry (a CREATE that joins, row
-  // F3013), and the walk is of the open files, a few in any test.
+  // F3013), so every open file is looked at, in one pass (a sort of them,
+  // twice, for each request made the release of 1000 files take 411 s).
   //
   // An OPEN, CREATE or TMPFILE counts its reference before its waits (its
   // BeginWriting, its hold) and adds its open file only at its reply, so a
@@ -1386,6 +1417,14 @@ absl::Status InvariantChecker::CheckOpenCount(const Bookkeeping &fs) {
   for (size_t i = 0; i + 1 < frames_.size(); ++i) {
     if (OpensAFile(frames_[i].op)) ++opening;
   }
+  if (OpenCountHolds(fs, opening)) return absl::OkStatus();
+  return CheckOpenCountInOrder(fs, opening);
+}
+
+absl::Status InvariantChecker::CheckOpenCountInOrder(const Bookkeeping &fs,
+                                                     int opening) {
+  // The violation to report, found in inode order so that its message does
+  // not depend on the hash maps' order.
   absl::flat_hash_map<InodeId, OpenFiles> opens = OpenFilesOf(fs);
   for (InodeId id : SortedKeys(opens)) {
     std::optional<Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
