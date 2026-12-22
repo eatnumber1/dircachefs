@@ -94,6 +94,7 @@ struct Options {
   bool print_queries = false;
   bool list = false;
   bool weekly = false;
+  bool include_manual = false;
   std::vector<std::string> bazel_args;
   std::vector<std::string> config_args;  // the build options among them
 };
@@ -117,6 +118,8 @@ Options ParseOptions(std::span<const std::string> args) {
       options.print_queries = true;
     } else if (arg == "--weekly") {
       options.weekly = true;
+    } else if (arg == "--include-manual") {
+      options.include_manual = true;
     } else {
       options.bazel_args.push_back(arg);
       if (absl::StartsWith(arg, "--config=") ||
@@ -138,7 +141,9 @@ std::vector<std::string> SizeList(const Options &options) {
 // stress_random_test_*): `bazel test //...` skips them, and so must this. With
 // --tag only the tests with that tag; without, none tagged `xfstests` (they
 // are the `xfstests` job's). Never one tagged `llvm_static_analyzer` unless
-// that is the tag asked for.
+// that is the tag asked for. --include-manual with --tag keeps the tagged
+// tests that are `manual`, for a job whose tagged tests are manual by design
+// (the weekly sibylfs_full shards, which no `//...` may run).
 std::string Query(const Options &options, std::string_view size) {
   if (options.tag == kStaticAnalyzerTag) {
     return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
@@ -147,7 +152,8 @@ std::string Query(const Options &options, std::string_view size) {
   }
   if (!options.tag.empty()) {
     return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
-                        "', tests(//...))) except attr(tags, 'manual|",
+                        "', tests(//...))) except attr(tags, '",
+                        options.include_manual ? "" : "manual|",
                         kStaticAnalyzerTag, "', tests(//...))");
   }
   return absl::StrCat("attr(size, '^", size,

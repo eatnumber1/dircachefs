@@ -1,0 +1,59 @@
+args: [--tag=sibylfs_full] [--include-manual] [--sizes=enormous] [--shard=3/4] [--list]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+//test/qemu:sibylfs_full_12_native_test
+//test/qemu:sibylfs_full_12_test
+//test/qemu:sibylfs_full_15_native_test
+//test/qemu:sibylfs_full_15_test
+//test/qemu:sibylfs_full_4_native_test
+//test/qemu:sibylfs_full_4_test
+//test/qemu:sibylfs_full_8_native_test
+//test/qemu:sibylfs_full_8_test
+== standard output and error, in the order written ==
+test.sh: shard 3/4 of sizes enormous: 8 test targets
+test.sh: listed enormous //test/qemu:sibylfs_full_4_test
+test.sh: listed enormous //test/qemu:sibylfs_full_4_native_test
+test.sh: listed enormous //test/qemu:sibylfs_full_8_test
+test.sh: listed enormous //test/qemu:sibylfs_full_8_native_test
+test.sh: listed enormous //test/qemu:sibylfs_full_12_test
+test.sh: listed enormous //test/qemu:sibylfs_full_12_native_test
+test.sh: listed enormous //test/qemu:sibylfs_full_15_test
+test.sh: listed enormous //test/qemu:sibylfs_full_15_native_test
+//test/qemu:sibylfs_full_12_native_test
+//test/qemu:sibylfs_full_12_test
+//test/qemu:sibylfs_full_15_native_test
+//test/qemu:sibylfs_full_15_test
+//test/qemu:sibylfs_full_4_native_test
+//test/qemu:sibylfs_full_4_test
+//test/qemu:sibylfs_full_8_native_test
+//test/qemu:sibylfs_full_8_test
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^enormous$\', attr(tags, \'sibylfs_full\', tests(//...))) except attr(tags, \'llvm_static_analyzer\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//test/qemu:sibylfs_full_0_test\n//test/qemu:sibylfs_full_0_native_test\n//test/qemu:sibylfs_full_1_test\n//test/qemu:sibylfs_full_1_native_test\n//test/qemu:sibylfs_full_2_test\n//test/qemu:sibylfs_full_2_native_test\n//test/qemu:sibylfs_full_3_test\n//test/qemu:sibylfs_full_3_native_test\n//test/qemu:sibylfs_full_4_test\n//test/qemu:sibylfs_full_4_native_test\n//test/qemu:sibylfs_full_5_test\n//test/qemu:sibylfs_full_5_native_test\n//test/qemu:sibylfs_full_6_test\n//test/qemu:sibylfs_full_6_native_test\n//test/qemu:sibylfs_full_7_test\n//test/qemu:sibylfs_full_7_native_test\n//test/qemu:sibylfs_full_8_test\n//test/qemu:sibylfs_full_8_native_test\n//test/qemu:sibylfs_full_9_test\n//test/qemu:sibylfs_full_9_native_test\n//test/qemu:sibylfs_full_10_test\n//test/qemu:sibylfs_full_10_native_test\n//test/qemu:sibylfs_full_11_test\n//test/qemu:sibylfs_full_11_native_test\n//test/qemu:sibylfs_full_12_test\n//test/qemu:sibylfs_full_12_native_test\n//test/qemu:sibylfs_full_13_test\n//test/qemu:sibylfs_full_13_native_test\n//test/qemu:sibylfs_full_14_test\n//test/qemu:sibylfs_full_14_native_test\n//test/qemu:sibylfs_full_15_test\n//test/qemu:sibylfs_full_15_native_test)\n

@@ -70,6 +70,11 @@ constexpr int kTestExit = 3;
 constexpr int kOtherTestExit = 1;
 constexpr int kShardTestExit = 4;
 
+// The weekly sibylfs-weekly job's deal: its shards, and the shards of each
+// kind of sibylfs_full test (//test/qemu).
+constexpr int kSibylfsJobShards = 4;
+constexpr int kSibylfsTestShards = 16;
+
 }  // namespace
 
 std::vector<CiCase> CiCases() {
@@ -94,6 +99,28 @@ std::vector<CiCase> CiCases() {
   cases.push_back(
       Make("print_queries_static_analyzer_tag",
            {"--print-queries", "--tag=llvm_static_analyzer", "--sizes=small"}));
+  cases.push_back(Make("print_queries_include_manual",
+                       {"--print-queries", "--tag=sibylfs_full",
+                        "--include-manual", "--sizes=enormous"}));
+  // The weekly sibylfs-weekly job's deal: the 32 sibylfs_full tests over four
+  // shards, four dcfs shards and four bare-backing ones each (their weights
+  // are in ci_test_weights.h; at the default weight the natives would all go
+  // to shards 0 and 2).
+  for (int shard = 0; shard < kSibylfsJobShards; ++shard) {
+    cases.push_back(Make(
+        absl::StrCat("tag_sibylfs_full_deal_", shard),
+        {"--tag=sibylfs_full", "--include-manual", "--sizes=enormous",
+         absl::StrCat("--shard=", shard, "/", kSibylfsJobShards), "--list"},
+        true));
+    std::vector<std::string> labels;
+    for (int n = 0; n < kSibylfsTestShards; ++n) {
+      labels.push_back(absl::StrCat("//test/qemu:sibylfs_full_", n, "_test"));
+      labels.push_back(
+          absl::StrCat("//test/qemu:sibylfs_full_", n, "_native_test"));
+    }
+    cases.back().canned.labels_of_size = {{"enormous", labels}};
+    cases.back().canned.incompatible.clear();
+  }
   cases.push_back(
       Make("print_queries_no_sizes", {"--print-queries", "--sizes="}));
   cases.push_back(Make("whole_suite_without_kvm", {"--config=fast"}));

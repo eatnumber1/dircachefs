@@ -1035,7 +1035,7 @@ class KernelCacheTest(unittest.TestCase):
         self.assertEqual(jobs, {
             "fast", "presubmit", "coverage", "full", "xfstests", "asan",
             "ubsan", "msan", "noisy", "sanitizers-weekly",
-            "xfstests-sanitizers-weekly"})
+            "xfstests-sanitizers-weekly", "sibylfs-weekly"})
 
     def test_the_kernel_targets_are_listed(self):
         self.assertTrue(KERNEL_TARGETS)
@@ -1217,7 +1217,7 @@ NIGHTLY_JOBS = ("mutation-nightly-range", "mutation-nightly",
                 "mutation-nightly-report")
 # Jobs that run on the weekly schedule, with the condition's cron test.
 WEEKLY_JOBS = ("lock-drift", "noisy", "sanitizers-weekly",
-               "xfstests-sanitizers-weekly")
+               "xfstests-sanitizers-weekly", "sibylfs-weekly")
 
 
 def job_block(text, job):
@@ -1696,6 +1696,90 @@ class StaticAnalyzerTest(unittest.TestCase):
             "bazel run //tools:ci_test_driver -- --config=fast "
             "--tag=llvm_static_analyzer", 1)
         self.assertTrue(analyzer_problems(text))
+
+
+# The 32 manual sibylfs_full shards (//test/qemu) hold exact divergence pins,
+# so a weekly job runs them (//tools:unrun_exact_pins_test counts a manual test
+# covered by a step that selects its tag): on the weekly cron only (or by
+# hand), never per push, sharded by a matrix, restoring caches and saving none.
+SIBYLFS_TAG = "sibylfs_full"
+
+
+def sibylfs_problems(text):
+    block = job_block(text, "sibylfs-weekly")
+    if block is None:
+        return ["no job sibylfs-weekly"]
+    out = []
+    cond = re.search(r"^    if: (.*)$", block, re.M)
+    cond = cond.group(1) if cond else ""
+    if f"github.event.schedule == '{WEEKLY_CRON}'" not in cond:
+        out.append("the job does not test for the weekly cron")
+    if "github.event_name == 'schedule'" in cond or "!=" in cond \
+            or "push" in cond or "pull_request" in cond:
+        out.append("the job's condition admits a run other than the weekly "
+                   "cron and a dispatch")
+    if not re.search(r"^      sibylfs:$", text, re.M):
+        out.append("workflow_dispatch has no sibylfs input")
+    elif "inputs.sibylfs" not in cond:
+        out.append("the job ignores the sibylfs input")
+    job_steps = [s for s in steps(text) if s["job"] == "sibylfs-weekly"]
+    drivers = [s for s in job_steps if "ci_test_driver" in run_text(s)]
+    if len(drivers) != 1 or f"--tag={SIBYLFS_TAG}" not in run_text(drivers[0]):
+        out.append(f"the job has not one driver step on --tag={SIBYLFS_TAG}")
+    elif "--include-manual" not in run_text(drivers[0]):
+        out.append("the driver step leaves out --include-manual: the tag's "
+                   "tests are manual, so the listing would be empty")
+    elif "--shard=${{ matrix.shard }}/" not in run_text(drivers[0]):
+        out.append("the driver step takes no matrix shard")
+    if not re.search(r"^        shard: \[[\d, ]+\]\s*$", block, re.M):
+        out.append("the job has no shard matrix")
+    if not re.search(r"^    timeout-minutes: (\d+)$", block, re.M) or int(
+            re.search(r"^    timeout-minutes: (\d+)$", block, re.M).group(1)
+    ) >= 360:
+        out.append("the timeout is missing or not under GitHub's 360 minutes")
+    for s in job_steps:
+        if (s["uses"] or "").startswith(("actions/cache/save@",
+                                         "actions/cache@")):
+            out.append(f"step {s['name']} saves a cache")
+        if "trim_disk_cache" in run_text(s):
+            out.append(f"step {s['name']} trims a cache it never saves")
+    return out
+
+
+class SibylfsWeeklyTest(unittest.TestCase):
+    def test_the_job_is_weekly_sharded_by_tag_and_saves_nothing(self):
+        self.assertEqual(sibylfs_problems(read(WORKFLOWS[0])), [])
+
+    def test_a_missing_job_is_rejected(self):
+        self.assertTrue(sibylfs_problems("jobs:\n  fast:\n    steps:\n"))
+
+    def mutated(self, old, new):
+        text = read(WORKFLOWS[0])
+        at = text.index("\n  sibylfs-weekly:\n")
+        self.assertIn(old, text[at:])
+        return text[:at] + text[at:].replace(old, new, 1)
+
+    def test_bad_jobs_are_rejected(self):
+        for old, new in (
+            (f"github.event.schedule == '{WEEKLY_CRON}'",
+             "github.event_name == 'schedule'"),
+            (f"github.event.schedule == '{WEEKLY_CRON}'",
+             f"github.event.schedule != '{NIGHTLY_CRON}'"),
+            ("--tag=sibylfs_full", "--sizes=enormous"),
+            ("--include-manual ", ""),
+            ("--shard=${{ matrix.shard }}/", "--shard=0/"),
+            ("timeout-minutes: ", "timeout-minutes: 3"),
+            ("      - name: Upload the Bazel profile\n",
+             "      - name: Save\n"
+             "        uses: actions/cache/save@x\n"
+             "      - name: Upload the Bazel profile\n"),
+        ):
+            self.assertTrue(sibylfs_problems(self.mutated(old, new)), old)
+
+    def test_no_other_job_names_the_tag(self):
+        # A per-push job that named it would run 32 enormous guests a push.
+        self.assertEqual([j for j, b in job_texts(read(WORKFLOWS[0])).items()
+                          if SIBYLFS_TAG in b], ["sibylfs-weekly"])
 
 
 if __name__ == "__main__":

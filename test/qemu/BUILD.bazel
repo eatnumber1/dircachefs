@@ -5190,8 +5190,9 @@ test_suite(
 )
 
 # Every generated script, in 16 shards of about 1,300 scripts: manual (run by
-# name, `bazel test //test/qemu:sibylfs_full_test`), for a change to dcfs that
-# the sample may not reach.
+# name, `bazel test //test/qemu:sibylfs_full_test`; CI's weekly sibylfs-weekly
+# job runs them by their tag), for a change to dcfs that the sample may not
+# reach.
 [qemu_test(
     name = "sibylfs_full_%d_test" % shard,
     cmdline = "dcfs_sibylfs=%d/16" % shard,
@@ -5200,7 +5201,7 @@ test_suite(
     mem = 320,
     asan_mem = 1152,
     size = "enormous",
-    tags = ["manual"],
+    tags = ["manual", "sibylfs_full"],
 ) for shard in range(16)]
 
 # What the model says of the backing with no dcfs (guest/sibylfs.sh,
@@ -5235,7 +5236,7 @@ qemu_test(
     mem = 320,
     no_dcfs = True,
     size = "enormous",
-    tags = ["manual"],
+    tags = ["manual", "sibylfs_full"],
 ) for shard in range(16)]
 
 test_suite(

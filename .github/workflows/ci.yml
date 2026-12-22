@@ -214,6 +214,13 @@ on:
           shards under ASan and UBSan on each backing file system.
         type: boolean
         default: false
+      sibylfs:
+        description: >-
+          Also run the `sibylfs-weekly` job, which the weekly schedule always
+          runs: the 32 sibylfs_full shards (every generated SibylFS script, in
+          dcfs and on the bare backing) and their exact divergence pins.
+        type: boolean
+        default: false
       cold:
         description: >-
           Run every job with no cache restored and none saved: the cold path
@@ -2254,6 +2261,109 @@ jobs:
         with:
           name: noisy-report-${{ matrix.suite }}-${{ matrix.shard }}
           path: noisy-report
+          if-no-files-found: ignore
+
+  sibylfs-weekly:
+    # The 32 manual sibylfs_full shards (//test/qemu: the 16 shards of every
+    # generated SibylFS script, each in dcfs and on the bare backing) hold
+    # exact divergence pins (their guest scripts read the divergence lists), and
+    # nothing else runs them: `manual` keeps them out of `//...` and every
+    # per-push job. They carry the tag `sibylfs_full`, which only this job
+    # names (//tools:ci_test_driver keeps the manual tests of this tag):
+    # weekly (the schedule) and on demand (workflow_dispatch with `sibylfs`). //tools:unrun_exact_pins_test counts them covered
+    # because this step selects their tag.
+    #
+    # Time (2026-12-22, remote executors, --nocache_test_results): a dcfs shard
+    # took 305 s (shard 0) and 331 s (shard 9), a bare-backing one 128 s and
+    # 121 s: about 7.5 minutes a pair, 2 hours for the 32 tests. The driver
+    # deals them by the weights of tools/ci_test_weights.h (these two per kind,
+    # the rest at their kind's mean), four dcfs and four bare-backing shards to
+    # each runner: about 1,770 s, 30 minutes remotely. The runner is 1.5 to 4.4
+    # times slower than the remote executors (formal/BUILD.bazel's measured
+    # comment): 45 to 130 minutes, plus a cold start of up to 45 (fetch 24 +
+    # build 20): 175 at
+    # most. Limit 240, under the 360-minute job limit; four runners.
+    # Nothing is saved: like the other weekly jobs it restores `fast`'s disk
+    # cache read-only (only a push saves, see the budget at the top).
+    if: ${{ github.event.schedule == '17 5 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.sibylfs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/sibylfs-weekly-${{ matrix.shard }}.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (fast's, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-sibylfs-weekly-restore-only-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-fast-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-fast-
+            bazel-disk-v2-
+      - name: Compute the kernel cache key
+        id: kernelkey
+        if: ${{ inputs.cold != true }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel cache
+        id: kernels
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-kernel-cache
+          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          restore-keys: |
+            bazel-kernels-v1-plain-
+      - name: Build the kernels
+        id: kernelbuild
+        if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
+        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+      - name: Test (shard ${{ matrix.shard }} of 4)
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=sibylfs_full --include-manual --shard=${{ matrix.shard }}/4
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-sibylfs-weekly-${{ matrix.shard }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-sibylfs-weekly-${{ matrix.shard }}
+          path: ci-test-logs
           if-no-files-found: ignore
 
   sanitizers-weekly:

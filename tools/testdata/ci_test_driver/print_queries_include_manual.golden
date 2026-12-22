@@ -1,0 +1,10 @@
+args: [--print-queries] [--tag=sibylfs_full] [--include-manual] [--sizes=enormous]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+attr(size, '^enormous$', attr(tags, 'sibylfs_full', tests(//...))) except attr(tags, 'llvm_static_analyzer', tests(//...))
+== standard output and error, in the order written ==
+attr(size, '^enormous$', attr(tags, 'sibylfs_full', tests(//...))) except attr(tags, 'llvm_static_analyzer', tests(//...))
+== calls ==
