@@ -7,14 +7,15 @@
 // when the user's own data I/O needs the disk. What is counted is whether the
 // backing device saw any request in an asleep-eligible window: reads, writes,
 // flushes or discards, from /sys/block/<disk>/stat. The table
-// test/qemu/spinup_ratchet.txt says, for each platform, filesystem and backing
-// atime option, which windows spin up and by how many requests; the test
-// requires it EXACTLY, so a regression fails and an improvement must lower
-// the table in the same change.
+// test/qemu/spinup_ratchet.txt has one row for each kind of request of each
+// spinning window, for each platform, filesystem and backing atime option; the
+// test requires it EXACTLY (the counts of a UML guest in virtual time, the
+// kinds present in a guest that runs in real time), so a regression fails and
+// an improvement must lower the table in the same change.
 //
-// Why a window's verdict does not depend on the clock or on load:
-//   * its start is a quiescence: syncfs of the backing, then freeze and thaw
-//     (which finish what a filesystem defers: xfs's inode inactivation and log
+// What makes a window's verdict independent of the clock and of load:
+//   * Its start is a quiescence: syncfs of the backing, freeze and thaw (which
+//     finish what a filesystem defers: xfs's inode inactivation and log
 //     covering, a journal commit, btrfs's transaction), then a syncfs again
 //     (the thaw leaves ext4's superblock dirty), then the kernel's page cache
 //     and buffers are dropped (drop_caches 1) so that a backing call that needs
@@ -23,23 +24,53 @@
 //     (no FORGET): "the kernel forgets" is a window of its own (drop_caches 3,
 //     then the daemon's lookup_nodes settles: an event of its counters file,
 //     not a wait for a time). With no daemon running the caches go whole.
-//   * its end is a syncfs of the backing with no freeze (the freeze of an xfs
-//     writes a log record of its own): what dcfs left dirty on the backing is
-//     a spin-up that comes when the kernel's writeback timer fires, so it is
-//     counted in the window that made it. The kernel's own timers decide
-//     nothing: the quiet kernel (guest/init, pinned below) has periodic
-//     writeback off and an expiry of a day, so nothing is written between the
-//     two readings but what the action caused, and the end reading is taken
-//     after the syncfs returned with no request in flight (an error if there
-//     is one: Quiesce).
-//   * a syncfs of a quiet ext4 is a write and a flush of its own, and the
-//     unmount of a quiet filesystem writes its superblocks: the control
-//     windows measure that on this very filesystem and every other window is
-//     counted over it.
-//   * "idle a day" is an event: the real-time clock, the one dcfs and the
-//     kernel read, is set forward, never waited for.
-//   * the ext4 mount turns off its background threads (inode table zeroing,
-//     bitmap prefetch), which read and write at a time of their own.
+//   * Its end is the same quiescence, so that what dcfs left dirty on the
+//     backing is written now and counted in the window that made it (it would
+//     be written when the kernel's writeback fires), and then a second one,
+//     whose cost must equal the control's exactly: that proves the state was
+//     clean after the first, and that the control is additive. The start of the
+//     next window asserts the same of its own quiescence, so that no deferred
+//     work is done between two windows and counted in neither.
+//   * A quiescence of a quiet filesystem costs something (ext4: a write and a
+//     flush; xfs: log records of the freeze), and the unmount of one writes its
+//     superblocks: both are measured twice on this very filesystem before the
+//     scenario (the controls), must agree, and every window is counted over
+//     them. The blind spot that remains: something dcfs dirtied that the
+//     control's own write also writes (ext4's superblock) reads as part of the
+//     control.
+//   * No kernel timer can fire inside the run on a guest in real time. The
+//     quiet kernel (guest/init, pinned below) has periodic writeback off and
+//     an expiry of a day; ext4 is mounted with a journal commit interval of an
+//     hour (commit=3600) and without its background threads (inode table
+//     zeroing, bitmap prefetch); btrfs with a commit interval of 300 s, the
+//     most its mount accepts without a warning; and xfs's log worker
+//     (fs.xfs.xfssyncd_centisecs) and block garbage collection
+//     (fs.xfs.speculative_prealloc_lifetime) are set to their largest, which
+//     the first freeze and thaw arms (a worker already queued would fire at the
+//     old interval, and the freeze cancels it). The run takes seconds. In a
+//     UML guest with time travel nothing is real time: virtual time advances
+//     only as the guest's events (disk requests) and the scenario's own clock
+//     steps say, so no timer comes due unless the scenario's events cover
+//     it; the clock lines of the output show how far monotonic time moved.
+//   * "Idle a day" is an event: the real-time clock is set forward with
+//     `date -s`, never waited for. That moves no jiffies, so the kernel's own
+//     expiry (vm.dirty_expire_centisecs, lazytime's 12 hours) never comes into
+//     it; what the step exercises are dcfs's CLOCK_REALTIME decisions (a sync
+//     point due, a row older than the expiry) and, under lazytime, the
+//     end-of-window sync that writes the dirty times out.
+//   * The tree is walked in sorted order (ListDirectory sorts), breadth first.
+//     In a UML guest with time travel the file systems are made from images
+//     whose UUID, and for ext4 hash seed and creation time, the runner pins
+//     (test/qemu/seeded_uuid.cc, uml_images.cc); what mkfs itself chooses
+//     for xfs and btrfs (inode generations, timestamps) is not pinned, and
+//     five runs per target still gave the same counts. A QEMU guest pins none
+//     of that and compares kinds only.
+//   * The UML guest sees cold reads (a check before the scenario requires it,
+//     and prints how many) but issues fewer, larger read requests than a
+//     virtio disk: the same 34 backing calls of an ext4 recovery were 4 reads
+//     in a QEMU guest and 0 in the UML one, a cold directory walk 6 and 2. So
+//     a `reads` row of uml-tt is a lower bound of what a real disk sees, and
+//     the qemu rows are the ratchet for whether there are any reads.
 // A window that sends requests to the daemon ends with testutil's barrier (a
 // STATFS, which the daemon ends in request order), so that the daemon's
 // after-reply work is inside the window.
@@ -69,6 +100,7 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -96,6 +128,8 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Not;
 
 using Action = absl::FunctionRef<absl::Status()>;
 
@@ -105,6 +139,13 @@ constexpr std::string_view kTestutil = "/test/data/testutil";
 constexpr std::string_view kTable = "/test/data/spinup_ratchet.txt";
 constexpr std::string_view kDropCaches = "/proc/sys/vm/drop_caches";
 constexpr std::string_view kCounters = "/tmp/ratchet.counters";
+// xfs's timers (Documentation/admin-guide/xfs.rst), set to their largest.
+constexpr std::string_view kXfsLogWorker =
+    "/proc/sys/fs/xfs/xfssyncd_centisecs";
+constexpr std::string_view kXfsLogWorkerMax = "720000";
+constexpr std::string_view kXfsBlockGc =
+    "/proc/sys/fs/xfs/speculative_prealloc_lifetime";
+constexpr std::string_view kXfsBlockGcMax = "86400";
 // A day and an hour: past the quiet kernel's expiry of a day
 // (vm.dirty_expire_centisecs) and the 12 hours of lazytime and of dirtytime.
 constexpr int64_t kSecondsPerHour = 3600;
@@ -136,13 +177,25 @@ constexpr size_t kStatFields = 17;
 // How many lines of the daemon's own log a window shows, and how wide.
 constexpr size_t kLogLines = 4;
 constexpr size_t kLogWidth = 120;
-// A row of the table is `KEY COUNT | reads R writes W flushes F discards D`:
-// the words after the bar, and the places of the four numbers among them.
-constexpr size_t kRowWords = 8;
-constexpr size_t kRowReads = 1;
-constexpr size_t kRowWrites = 3;
-constexpr size_t kRowFlushes = 5;
-constexpr size_t kRowDiscards = 7;
+
+// The four kinds of request, in the order the table lists them.
+enum class Req { kReads, kWrites, kFlushes, kDiscards };
+constexpr std::array<Req, 4> kReqs = {Req::kReads, Req::kWrites, Req::kFlushes,
+                                      Req::kDiscards};
+
+std::string_view ReqName(Req req) {
+  switch (req) {
+    case Req::kReads:
+      return "reads";
+    case Req::kWrites:
+      return "writes";
+    case Req::kFlushes:
+      return "flushes";
+    case Req::kDiscards:
+      return "discards";
+  }
+  return "";
+}
 
 struct Seen {
   uint64_t reads = 0;
@@ -153,6 +206,19 @@ struct Seen {
   bool AtLeast(const Seen &other) const {
     return reads >= other.reads && writes >= other.writes &&
            discards >= other.discards && flushes >= other.flushes;
+  }
+  uint64_t Of(Req req) const {
+    switch (req) {
+      case Req::kReads:
+        return reads;
+      case Req::kWrites:
+        return writes;
+      case Req::kFlushes:
+        return flushes;
+      case Req::kDiscards:
+        return discards;
+    }
+    return 0;
   }
   uint64_t Total() const { return reads + writes + discards + flushes; }
   std::string Words() const {
@@ -168,26 +234,10 @@ Seen Minus(const Seen &after, const Seen &before) {
           .flushes = after.flushes - before.flushes};
 }
 
-// Whether `a` and `b` have the same kinds of request, not the same counts.
-bool SameKinds(const Seen &a, const Seen &b) {
-  return (a.reads != 0) == (b.reads != 0) &&
-         (a.writes != 0) == (b.writes != 0) &&
-         (a.flushes != 0) == (b.flushes != 0) &&
-         (a.discards != 0) == (b.discards != 0);
-}
-
-// kBaseline: a control window, whose requests are what the end of a window
-// (or an unmount) costs on a quiet filesystem.
-enum class Kind { kAsleep, kAwake, kBaseline };
-// How a window ends: a syncfs of the backing, or nothing (the unmount of the
-// backing is the action, and ends it).
+enum class Kind { kAsleep, kAwake };
+// How a window ends: a quiescence of the backing, or nothing (the unmount of
+// the backing is the action, and ends it).
 enum class End { kSync, kNone };
-
-std::string_view KindName(Kind kind) {
-  if (kind == Kind::kAsleep) return "asleep";
-  if (kind == Kind::kAwake) return "awake";
-  return "control";
-}
 
 struct Observed {
   std::string name;
@@ -212,12 +262,12 @@ std::string Option(std::string_view name, std::string_view otherwise) {
 }
 
 // A user's `ls -lR`: readdir, lstat and listxattr of every entry, readlink of
-// a symlink. No file's data is read.
+// a symlink. No file's data is read. Breadth first, each directory's names in
+// sorted order (ListDirectory sorts them).
 absl::Status Walk(std::string_view root) {
   std::vector<std::string> pending = {std::string(root)};
-  while (!pending.empty()) {
-    std::string dir = std::move(pending.back());
-    pending.pop_back();
+  for (size_t at = 0; at < pending.size(); ++at) {
+    std::string dir = pending[at];
     ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
     for (const std::string &name : names) {
       std::string path = absl::StrCat(dir, "/", name);
@@ -297,8 +347,55 @@ absl::Status UnmountDcfs() {
   return RunCommand({"/bin/umount", std::string(kMnt)});
 }
 
-// What the daemon's log says since `mark`, without what every start says: the
-// cause of what the daemon did.
+// A line that says how far the guest's clocks have gone: what shows that no
+// real time passes in a guest with time travel while it idles.
+absl::Status SayClocks(std::string_view when) {
+  ASSIGN_OR_RETURN(struct timespec mono,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  ASSIGN_OR_RETURN(struct timespec boot,
+                   syscalls::clock_gettime(CLOCK_BOOTTIME));
+  ASSIGN_OR_RETURN(struct timespec real,
+                   syscalls::clock_gettime(CLOCK_REALTIME));
+  std::printf(
+      "SPINUP-CLOCK %s monotonic %lld.%09ld boottime %lld.%09ld "
+      "realtime %lld\n",
+      std::string(when).c_str(), static_cast<long long>(mono.tv_sec),
+      mono.tv_nsec, static_cast<long long>(boot.tv_sec), boot.tv_nsec,
+      static_cast<long long>(real.tv_sec));
+  return absl::OkStatus();
+}
+
+// A sysctl set for the run and put back after it.
+class SysctlPin {
+ public:
+  static absl::StatusOr<SysctlPin> Set(std::string_view path,
+                                       std::string_view value) {
+    ASSIGN_OR_RETURN(std::string before, ReadFileToString(path));
+    RETURN_IF_ERROR(WriteStringToFile(path, value));
+    return SysctlPin(std::string(path), std::move(before));
+  }
+  SysctlPin(SysctlPin &&other) noexcept
+      : path_(std::exchange(other.path_, "")),
+        before_(std::move(other.before_)) {}
+  SysctlPin &operator=(SysctlPin &&) = delete;
+  SysctlPin(const SysctlPin &) = delete;
+  SysctlPin &operator=(const SysctlPin &) = delete;
+  ~SysctlPin() {
+    if (path_.empty()) return;
+    absl::Status put_back = WriteStringToFile(path_, before_);
+    LOG_IF(WARNING, !put_back.ok())
+        << "putting back " << path_ << ": " << put_back;
+  }
+
+ private:
+  SysctlPin(std::string path, std::string before)
+      : path_(std::move(path)), before_(std::move(before)) {}
+  std::string path_;
+  std::string before_;
+};
+
+// What the daemon's log says since byte `from`, without what every start says:
+// the cause of what the daemon did.
 std::string LogLines(const DcfsMount *mount, size_t from) {
   if (mount == nullptr) return "";
   std::string log = mount->Log().value_or("");
@@ -347,8 +444,13 @@ class Scenario {
  private:
   absl::Status MountBacking();
   absl::Status UnmountBacking();
+  absl::Status RemountBacking();
   absl::StatusOr<Seen> Read();
-  absl::Status Quiesce(bool freeze);
+  absl::Status Quiesce();
+  absl::Status StartQuiesce();
+  absl::Status CheckClean();
+  absl::Status MeasureControls();
+  absl::Status CheckColdReads();
   absl::Status Window(std::string_view name, Kind kind, Action action,
                       bool daemon_requests = false, End end = End::kSync,
                       bool quiet_start = true);
@@ -371,7 +473,11 @@ class Scenario {
   std::vector<Observed> results_;
   int number_ = 0;
   bool backing_mounted_ = false;
+  // Whether the backing was left clean by the last window's end, so that the
+  // next window's start quiescence must cost what a control does.
+  bool expect_clean_ = false;
   std::string cache_db_ = "/tmp/ratchet-cache/dcfs.db";
+  std::string start_note_;
   Seen sync_control_;
   Seen unmount_control_;
 };
@@ -380,14 +486,18 @@ absl::Status Scenario::MountBacking() {
   uint64_t flags = 0;
   if (atime_ == "noatime") flags |= MS_NOATIME;
   if (atime_ == "lazytime") flags |= MS_LAZYTIME;
-  // ext4's background work that reads and writes the disk at a time of its
-  // own: the thread that zeroes the inode tables and the prefetch of the
-  // block bitmaps (sync_point_cost_test.cc mounts the same way).
-  std::string data =
-      fs_ == "ext4" ? "noinit_itable,no_prefetch_block_bitmaps" : "";
+  // The timers and threads that would act at a time of their own: see the
+  // header. (sync_point_cost_test.cc mounts ext4 the same way.)
+  std::string data;
+  if (fs_ == "ext4") {
+    data = "noinit_itable,no_prefetch_block_bitmaps,commit=3600";
+  } else if (fs_ == "btrfs") {
+    data = "commit=300";
+  }
   RETURN_IF_ERROR(BackingMount(device_.c_str(), kBackingDir, fs_.c_str(), flags,
                                data.empty() ? nullptr : data.c_str()));
   backing_mounted_ = true;
+  expect_clean_ = false;
   return absl::OkStatus();
 }
 
@@ -395,6 +505,17 @@ absl::Status Scenario::MountBacking() {
 absl::Status Scenario::UnmountBacking() {
   RETURN_IF_ERROR(BackingUmount2(kBackingDir, 0));
   backing_mounted_ = false;
+  expect_clean_ = false;
+  return absl::OkStatus();
+}
+
+// Mounts the backing again and settles what the mount itself leaves to do, so
+// that the next window starts clean.
+absl::Status Scenario::RemountBacking() {
+  RETURN_IF_ERROR(MountBacking());
+  RETURN_IF_ERROR(Quiesce());
+  RETURN_IF_ERROR(Quiesce());
+  expect_clean_ = true;
   return absl::OkStatus();
 }
 
@@ -417,19 +538,18 @@ absl::StatusOr<Seen> Scenario::Read() {
 // The backing filesystem's own pending work, finished: syncfs returns when
 // writeback and the journal commit (or xfs's log force, or btrfs's
 // transaction) are on the device; a freeze and thaw also finish what the
-// filesystem defers (xfs's inode inactivation and log covering). No request
-// may be in flight afterwards and the counters must not move between two
-// readings around that check: an error otherwise, never a wait.
-absl::Status Scenario::Quiesce(bool freeze) {
+// filesystem defers (xfs's inode inactivation and log covering), and a syncfs
+// after them writes what the thaw dirtied. No request may be in flight
+// afterwards and the counters must not move between two readings around that
+// check: an error otherwise, never a wait.
+absl::Status Scenario::Quiesce() {
   if (backing_mounted_) {
     ASSIGN_OR_RETURN(
         FileDescriptor dir,
         BackingOpenat(DirFd::Cwd(), kBackingDir, O_RDONLY | O_DIRECTORY));
     RETURN_IF_ERROR(BackingSyncfs(dir));
-    if (freeze && BackingIoctl<FIFREEZE>(dir, 0).ok()) {
+    if (BackingIoctl<FIFREEZE>(dir, 0).ok()) {
       RETURN_IF_ERROR(BackingIoctl<FITHAW>(dir, 0).status());
-      // The thaw leaves what it changed (ext4's superblock) dirty: written
-      // here, before the reading, not by the window's own end.
       RETURN_IF_ERROR(BackingSyncfs(dir));
     }
   }
@@ -449,11 +569,119 @@ absl::Status Scenario::Quiesce(bool freeze) {
   return absl::OkStatus();
 }
 
+// A window's start quiescence. If the last window left the backing clean it
+// must cost what a quiescence of a clean filesystem costs: more means work the
+// last window's end did not finish, which no window would count.
+absl::Status Scenario::StartQuiesce() {
+  ASSIGN_OR_RETURN(Seen before, Read());
+  RETURN_IF_ERROR(Quiesce());
+  ASSIGN_OR_RETURN(Seen after, Read());
+  Seen cost = Minus(after, before);
+  if (expect_clean_ && cost != sync_control_) {
+    return absl::InternalError(absl::StrCat(
+        "the quiescence before a window cost ", cost.Words(),
+        " where a clean filesystem's costs ", sync_control_.Words(),
+        ": deferred work was left over and counted in no window"));
+  }
+  return absl::OkStatus();
+}
+
+// A window's closing quiescence is done again: the second must cost exactly
+// what a clean filesystem's does, which proves the first left nothing and that
+// the control subtracts additively.
+absl::Status Scenario::CheckClean() {
+  ASSIGN_OR_RETURN(Seen before, Read());
+  RETURN_IF_ERROR(Quiesce());
+  ASSIGN_OR_RETURN(Seen after, Read());
+  Seen cost = Minus(after, before);
+  if (cost != sync_control_) {
+    return absl::InternalError(absl::StrCat(
+        "the backing was not clean after a window's closing quiescence: "
+        "another cost ",
+        cost.Words(), " where a clean filesystem's costs ",
+        sync_control_.Words()));
+  }
+  expect_clean_ = true;
+  return absl::OkStatus();
+}
+
+// What a quiescence of a clean backing costs, and what its unmount costs,
+// each measured twice, which must agree.
+absl::Status Scenario::MeasureControls() {
+  RETURN_IF_ERROR(Quiesce());
+  std::array<Seen, 2> costs;
+  for (Seen &cost : costs) {
+    ASSIGN_OR_RETURN(Seen before, Read());
+    RETURN_IF_ERROR(Quiesce());
+    ASSIGN_OR_RETURN(Seen after, Read());
+    cost = Minus(after, before);
+  }
+  if (costs[0] != costs[1]) {
+    return absl::InternalError(
+        absl::StrCat("two quiescences of a clean backing cost ",
+                     costs[0].Words(), " and ", costs[1].Words()));
+  }
+  sync_control_ = costs[0];
+  for (Seen &cost : costs) {
+    ASSIGN_OR_RETURN(Seen before, Read());
+    RETURN_IF_ERROR(UnmountBacking());
+    ASSIGN_OR_RETURN(Seen after, Read());
+    cost = Minus(after, before);
+    RETURN_IF_ERROR(RemountBacking());
+  }
+  if (costs[0] != costs[1]) {
+    return absl::InternalError(
+        absl::StrCat("two unmounts of a clean backing cost ", costs[0].Words(),
+                     " and ", costs[1].Words()));
+  }
+  unmount_control_ = costs[0];
+  std::printf("SPINUP-CONTROL quiescence %s | unmount %s\n",
+              sync_control_.Words().c_str(), unmount_control_.Words().c_str());
+  return absl::OkStatus();
+}
+
+// That this platform's counter sees reads at all: with every cache dropped, a
+// read of a file's data and a stat of an inode nobody has touched must each
+// show reads. A "0 reads" row means something only if they do.
+absl::Status Scenario::CheckColdReads() {
+  constexpr std::string_view kData = "/src/d0/f0";
+  constexpr std::string_view kInode = "/src/d1/f5";
+  RETURN_IF_ERROR(Quiesce());
+  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  ASSIGN_OR_RETURN(Seen before_data, Read());
+  RETURN_IF_ERROR(ReadFileToString(kData).status());
+  ASSIGN_OR_RETURN(Seen after_data, Read());
+  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  ASSIGN_OR_RETURN(Seen before_inode, Read());
+  RETURN_IF_ERROR(
+      BackingFstatat(DirFd::Cwd(), kInode, AT_SYMLINK_NOFOLLOW).status());
+  ASSIGN_OR_RETURN(Seen after_inode, Read());
+  uint64_t data_reads = Minus(after_data, before_data).reads;
+  uint64_t inode_reads = Minus(after_inode, before_inode).reads;
+  // And every inode of a directory of ten files and a subdirectory.
+  RETURN_IF_ERROR(WriteStringToFile(kDropCaches, "3"));
+  ASSIGN_OR_RETURN(Seen before_walk, Read());
+  RETURN_IF_ERROR(Walk("/src/d2"));
+  ASSIGN_OR_RETURN(Seen after_walk, Read());
+  std::printf(
+      "SPINUP-COLDREAD file data reads %llu, inode stat reads %llu, walk of "
+      "a directory reads %llu\n",
+      static_cast<unsigned long long>(data_reads),
+      static_cast<unsigned long long>(inode_reads),
+      static_cast<unsigned long long>(Minus(after_walk, before_walk).reads));
+  if (data_reads == 0 || inode_reads == 0) {
+    return absl::InternalError(absl::StrCat(
+        "this platform's counters did not see a cold read (data ", data_reads,
+        ", inode ", inode_reads, "): a window's 0 reads would mean nothing"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
                               bool daemon_requests, End end, bool quiet_start) {
   // A window that follows one which ended with no sync starts where it left
   // off: what the earlier window left owed to the disk is this window's.
-  if (quiet_start) RETURN_IF_ERROR(Quiesce(/*freeze=*/true));
+  if (quiet_start) RETURN_IF_ERROR(StartQuiesce());
   // With no daemon to receive FORGETs the kernel's inodes and dentries go
   // too: a start after a stop or a crash finds every cache cold, as after a
   // reboot.
@@ -470,22 +698,18 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
     RETURN_IF_ERROR(action());
   }
   // A start made a new daemon, whose log is its own.
-  absl::StrAppend(&costs,
+  absl::StrAppend(&costs, std::exchange(start_note_, ""),
                   LogLines(mount_.get(), mount_.get() == was ? log_before : 0));
-  // The end of an asleep window is a syncfs alone (what the backing owes the
-  // disk is written now and counted here); an awake one may freeze.
-  if (end == End::kSync) {
-    RETURN_IF_ERROR(Quiesce(/*freeze=*/kind == Kind::kAwake));
-  }
+  // The end: what the backing owes the disk is written now and counted here.
+  if (end == End::kSync) RETURN_IF_ERROR(Quiesce());
   ASSIGN_OR_RETURN(Seen after, Read());
+  if (end == End::kSync) RETURN_IF_ERROR(CheckClean());
   return Record(name, kind, end, Minus(after, before), std::move(costs));
 }
 
-// Puts a window's counts with the others, over the control of its kind: a
-// syncfs of a clean filesystem is itself a request or two (ext4 sends a
-// flush), and an unmount of a quiet one writes its superblocks. The control
-// windows measure that, twice, and every other window is judged by what it
-// has over it.
+// Puts a window's counts with the others, over the control of its end: the
+// quiescence of a clean filesystem costs a request or two (ext4 sends a flush),
+// and an unmount of one writes its superblocks.
 absl::Status Scenario::Record(std::string_view name, Kind kind, End end,
                               const Seen &seen, std::string costs) {
   Observed observed = {.name = Name(name),
@@ -494,15 +718,7 @@ absl::Status Scenario::Record(std::string_view name, Kind kind, End end,
                        .seen = seen,
                        .excess = seen,
                        .costs = std::move(costs)};
-  Seen &control = end == End::kSync ? sync_control_ : unmount_control_;
-  if (kind == Kind::kBaseline) {
-    if (control.Total() != 0 && control != seen) {
-      return absl::InternalError(absl::StrCat(
-          "the control window ", observed.name, " saw ", seen.Words(),
-          " where the last control saw ", control.Words()));
-    }
-    control = seen;
-  }
+  const Seen &control = end == End::kSync ? sync_control_ : unmount_control_;
   if (kind == Kind::kAsleep) {
     observed.excess_ok = seen.AtLeast(control);
     if (observed.excess_ok) observed.excess = Minus(seen, control);
@@ -525,7 +741,17 @@ absl::Status Scenario::StartDaemon() {
   daemon_ = {.counters = std::string(kCounters),
              .mount = std::string(kMnt),
              .pid = pid};
-  return Barrier();
+  RETURN_IF_ERROR(Barrier());
+  // The backing calls the start itself made (a recovery's probe of its dirty
+  // rows), as the daemon counts them: whether the device saw them as reads is
+  // the window's verdict.
+  ASSIGN_OR_RETURN(std::string counters, ReadFileToString(kCounters));
+  for (std::string_view line : absl::StrSplit(counters, '\n')) {
+    if (line.starts_with(kBackingCalls)) {
+      start_note_ = absl::StrCat(" start:", line);
+    }
+  }
+  return absl::OkStatus();
 }
 
 // The kernel lets go of every dcfs inode (FORGET), and of its own inodes,
@@ -558,6 +784,24 @@ absl::Status Scenario::Run() {
   // The quiet kernel's writeback, pinned for the run (guest/init sets it too;
   // the pin says so in the test).
   ASSIGN_OR_RETURN(QuietWriteback quiet, QuietWriteback::Pin());
+  // xfs's timers, at their largest: the quiescence that follows arms them.
+  std::vector<SysctlPin> pins;
+  if (fs_ == "xfs") {
+    ASSIGN_OR_RETURN(SysctlPin log_worker,
+                     SysctlPin::Set(kXfsLogWorker, kXfsLogWorkerMax));
+    pins.push_back(std::move(log_worker));
+    ASSIGN_OR_RETURN(SysctlPin block_gc,
+                     SysctlPin::Set(kXfsBlockGc, kXfsBlockGcMax));
+    pins.push_back(std::move(block_gc));
+  }
+  RETURN_IF_ERROR(SayClocks("start"));
+  RETURN_IF_ERROR(MeasureControls());
+  RETURN_IF_ERROR(CheckColdReads());
+  // The cold reads dirtied atimes: written, so that the first window starts
+  // clean.
+  RETURN_IF_ERROR(Quiesce());
+  RETURN_IF_ERROR(Quiesce());
+  expect_clean_ = true;
 
   constexpr Kind kAsleep = Kind::kAsleep;
   constexpr Kind kAwake = Kind::kAwake;
@@ -590,20 +834,8 @@ absl::Status Scenario::Run() {
     RETURN_IF_ERROR(window(
         absl::StrCat("umount-backing", suffix), kAsleep,
         [this] { return UnmountBacking(); }, false, End::kNone));
-    return MountBacking();
+    return RemountBacking();
   };
-
-  // The controls: what the end of a window costs on this filesystem with
-  // nothing done (twice, which must agree), and what the unmount of the
-  // backing costs with dcfs never started.
-  RETURN_IF_ERROR(
-      window("control-null", Kind::kBaseline, [] { return absl::OkStatus(); }));
-  RETURN_IF_ERROR(window("control-null-2", Kind::kBaseline,
-                         [] { return absl::OkStatus(); }));
-  RETURN_IF_ERROR(window(
-      "control-umount-backing", Kind::kBaseline,
-      [this] { return UnmountBacking(); }, false, End::kNone));
-  RETURN_IF_ERROR(MountBacking());
 
   // A fresh cache over a populated tree; the first walk is the one spin-up
   // per directory that is the product's design (an awake window).
@@ -650,10 +882,12 @@ absl::Status Scenario::Run() {
   // An emergency shutdown. A user browses a tree dcfs has not seen (a new
   // cache, so that its populations read the backing directories: the awake
   // window, which does not end with a sync, so that what dcfs's own reads left
-  // pending on the backing stays pending); then the power goes: the daemon
-  // dies with no stop of its own and the system unmounts the backing. What the
-  // second window writes is what the first left owed (a directory's atime, a
-  // journal commit), with the user doing nothing in it.
+  // pending on the backing stays pending: with the journal's commit interval
+  // an hour, and nothing else that writes it, it stays pending whatever the
+  // speed of the host); then the power goes: the daemon dies with no stop of
+  // its own and the system unmounts the backing. What the second window writes
+  // is what the first left owed (a directory's atime, a journal commit), with
+  // the user doing nothing in it.
   cache_db_ = "/tmp/ratchet-cache/dcfs-2.db";
   RETURN_IF_ERROR(start("start-new-cache"));
   RETURN_IF_ERROR(window(
@@ -665,85 +899,88 @@ absl::Status Scenario::Run() {
         return UnmountBacking();
       },
       false, End::kNone, /*quiet_start=*/false));
-  RETURN_IF_ERROR(MountBacking());
+  RETURN_IF_ERROR(RemountBacking());
   RETURN_IF_ERROR(start("start-after-power-cut"));
   RETURN_IF_ERROR(
       window("stop-umount-2", kAsleep, [this] { return mount_->Unmount(); }));
-  return window(
+  RETURN_IF_ERROR(window(
       "umount-backing-final", kAsleep, [this] { return UnmountBacking(); },
-      false, End::kNone);
+      false, End::kNone));
+  return SayClocks("end");
 }
 
-// One row of the table.
+// The table: one row for each kind of request of each spinning window,
+// `PLATFORM.FS.ATIME.WINDOW.KIND COUNT`, optionally `| reason`, in sorted
+// order.
 struct Row {
-  Seen seen;
   uint64_t count = 0;
   bool used = false;
 };
+using Table = absl::btree_map<std::string, Row>;
 
-absl::StatusOr<absl::btree_map<std::string, Row>> LoadTable() {
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString(kTable));
-  absl::btree_map<std::string, Row> rows;
+absl::StatusOr<Table> ParseTable(std::string_view text) {
+  Table rows;
+  std::string last;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (line.empty() || line.front() == '#') continue;
-    std::vector<std::string_view> halves = absl::StrSplit(line, " | ");
-    std::vector<std::string_view> head =
-        absl::StrSplit(halves[0], ' ', absl::SkipEmpty());
-    std::vector<std::string_view> tail =
-        halves.size() == 2 ? absl::StrSplit(halves[1], ' ', absl::SkipEmpty())
-                           : std::vector<std::string_view>();
-    Row row;
-    if (head.size() != 2 || !absl::SimpleAtoi(head[1], &row.count) ||
-        tail.size() != kRowWords ||
-        !absl::SimpleAtoi(tail[kRowReads], &row.seen.reads) ||
-        !absl::SimpleAtoi(tail[kRowWrites], &row.seen.writes) ||
-        !absl::SimpleAtoi(tail[kRowFlushes], &row.seen.flushes) ||
-        !absl::SimpleAtoi(tail[kRowDiscards], &row.seen.discards) ||
-        row.count != row.seen.Total()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("a row of ", kTable,
-                       " is not `KEY COUNT | reads R writes W flushes "
-                       "F discards D` with COUNT the sum: ",
-                       line));
+    std::vector<std::string_view> words = absl::StrSplit(
+        line.substr(0, line.find(" | ")), ' ', absl::SkipEmpty());
+    Row parsed;
+    if (words.size() != 2 || !absl::SimpleAtoi(words[1], &parsed.count) ||
+        parsed.count == 0) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row of the table is not `KEY COUNT` with COUNT above 0: ", line));
     }
-    rows.emplace(std::string(head[0]), row);
+    bool known = false;
+    for (Req req : kReqs) {
+      known = known || words[0].ends_with(absl::StrCat(".", ReqName(req)));
+    }
+    if (!known) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a row's key does not end in a kind of request: ", line));
+    }
+    if (!last.empty() && words[0] <= last) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "the rows are not in sorted order, with no duplicate, at: ", line));
+    }
+    last = std::string(words[0]);
+    rows.emplace(last, parsed);
   }
   return rows;
 }
 
-std::string RowText(std::string_view key, const Seen &seen) {
-  return absl::StrCat(key, " ", seen.Total(), " | ", seen.Words());
+std::string RowText(std::string_view key, Req req, uint64_t count) {
+  return absl::StrCat(key, ".", ReqName(req), " ", count);
 }
 
-// What is wrong with one asleep-eligible window against its row, if anything.
-std::string Problem(std::string_view key, const Observed &window,
-                    const Seen &want, bool exact) {
-  if (exact ? want == window.excess : SameKinds(want, window.excess)) return "";
-  bool worse = window.excess.Total() > want.Total() ||
-               (!exact && window.excess.Total() != 0 && want.Total() == 0);
+// What is wrong with one kind of request of an asleep-eligible window against
+// its row, if anything. `exact`: the counts are compared whole; otherwise only
+// whether there are any.
+std::string Problem(std::string_view key, Req req, uint64_t got, uint64_t want,
+                    bool exact) {
+  if (exact ? want == got : (want != 0) == (got != 0)) return "";
+  bool worse = exact ? got > want : got != 0;
   std::string fix =
-      worse ? "dcfs made a request on a disk that could be asleep: remove it "
-              "(a row may not grow)"
-            : absl::StrCat("dcfs does better than the table: lower the row ",
-                           "to `", RowText(key, window.excess),
-                           "` (or delete it if asleep) in "
-                           "test/qemu/spinup_ratchet.txt");
-  return absl::StrCat(
-      "window ", key, ": the backing device saw ", window.excess.Words(),
-      " over the control where the table says ",
-      want.Total() == 0 ? "asleep" : want.Words(), "; fix: ", fix);
+      worse
+          ? "dcfs made a request on a disk that could be asleep: remove it "
+            "(a row may not grow)"
+          : absl::StrCat("dcfs does better than the table: lower the row to `",
+                         RowText(key, req, got),
+                         "` (or delete it if 0) in "
+                         "test/qemu/spinup_ratchet.txt");
+  return absl::StrCat("window ", key, ": the backing device saw ", got, " ",
+                      ReqName(req), " over the control where the table says ",
+                      want, "; fix: ", fix);
 }
 
-// Shows a window, and judges it against its row if it is asleep-eligible: what
-// is wrong, or nothing. An awake window is shown, not judged; a control is what
-// the end of a window costs, shown too.
+// Shows a window, and judges it against its rows if it is asleep-eligible:
+// what is wrong, one line each, or nothing. An awake window is shown, not
+// judged.
 std::string JudgeWindow(std::string_view prefix, bool exact,
-                        const Observed &window,
-                        absl::btree_map<std::string, Row> &table,
-                        int *spinups) {
+                        const Observed &window, Table &table, int *spinups) {
   std::string key = absl::StrCat(prefix, window.name);
   std::printf("SPINUP-WINDOW %s %s raw %s | excess %s%s | %s\n", key.c_str(),
-              std::string(KindName(window.kind)).c_str(),
+              window.kind == Kind::kAsleep ? "asleep" : "awake",
               window.seen.Words().c_str(), window.excess.Words().c_str(),
               window.excess_ok ? "" : " (BELOW THE CONTROL)",
               window.costs.c_str());
@@ -754,30 +991,35 @@ std::string JudgeWindow(std::string_view prefix, bool exact,
         ", less than the control's; fix: the control of this window is "
         "wrong, see Scenario::Record");
   }
-  if (window.excess.Total() != 0) {
-    ++*spinups;
-    std::printf("SPINUP-ROW %s\n", RowText(key, window.excess).c_str());
+  if (window.excess.Total() != 0) ++*spinups;
+  std::vector<std::string> problems;
+  for (Req req : kReqs) {
+    uint64_t got = window.excess.Of(req);
+    if (got != 0) {
+      std::printf("SPINUP-ROW %s\n", RowText(key, req, got).c_str());
+    }
+    uint64_t want = 0;
+    auto row = table.find(absl::StrCat(key, ".", ReqName(req)));
+    if (row != table.end()) {
+      want = row->second.count;
+      row->second.used = true;
+    }
+    std::string problem = Problem(key, req, got, want, exact);
+    if (!problem.empty()) problems.push_back(std::move(problem));
   }
-  auto row = table.find(key);
-  Seen want;
-  if (row != table.end()) {
-    want = row->second.seen;
-    row->second.used = true;
-  }
-  return Problem(key, window, want, exact);
+  return absl::StrJoin(problems, "\n");
 }
 
 // What is wrong with the run against the table, one line each.
-std::vector<std::string> Judge(const Scenario &scenario,
-                               absl::btree_map<std::string, Row> &table) {
+std::vector<std::string> Judge(const Scenario &scenario, Table &table) {
   std::vector<std::string> problems;
   int spinups = 0;
   // In a UML guest in virtual time the requests of every window are the same
   // in every run, and the table's counts are compared whole. In a guest that
   // runs in real time the block layer merges adjacent requests as their timing
   // falls (one btrfs window wrote 5 requests in four runs and 7 in the fifth),
-  // so only which kinds of request a window had (reads, writes, flushes,
-  // discards) is compared.
+  // so only whether a window had any request of a kind is compared. A
+  // sanitizer or coverage build runs only the QEMU targets.
   bool exact = scenario.Platform() == "uml-tt";
   std::string prefix = absl::StrCat(scenario.Platform(), ".", scenario.Fs(),
                                     ".", scenario.Atime(), ".");
@@ -800,9 +1042,79 @@ TEST(SpinupRatchetTest, EveryAsleepWindowIsAsTheTableSays) {
   Scenario scenario(Option("fs", "ext4"), Option("atime", "relatime"),
                     Option("backing", "/dev/vdc"));
   ASSERT_THAT(scenario.Run(), IsOk());
-  ASSERT_OK_AND_ASSIGN(auto table, LoadTable());
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
+  ASSERT_OK_AND_ASSIGN(Table table, ParseTable(text));
   std::vector<std::string> problems = Judge(scenario, table);
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
+}
+
+// The judging, on made-up windows: no guest I/O.
+Observed Made(Seen excess) {
+  return {.name = "w01-made", .kind = Kind::kAsleep, .excess = excess};
+}
+
+TEST(SpinupRatchetJudgeTest, AWindowBelowItsControlIsAProblem) {
+  Observed window = Made({});
+  window.excess_ok = false;
+  Table table;
+  int spinups = 0;
+  EXPECT_THAT(JudgeWindow("p.", true, window, table, &spinups),
+              HasSubstr("less than the control"));
+}
+
+TEST(SpinupRatchetJudgeTest, MoreReadsAndFewerWritesIsARegression) {
+  // The row has 2 writes; the window has 2 reads and no writes: the totals are
+  // the same, and both kinds are wrong, the reads for the worse.
+  Table table = *ParseTable("p.w01-made.writes 2\n");
+  int spinups = 0;
+  std::string problem =
+      JudgeWindow("p.", true, Made({.reads = 2}), table, &spinups);
+  EXPECT_THAT(problem, HasSubstr("saw 2 reads"));
+  EXPECT_THAT(problem, HasSubstr("remove it"));
+  EXPECT_THAT(problem, HasSubstr("lower the row to `p.w01-made.writes 0`"));
+}
+
+TEST(SpinupRatchetJudgeTest, KindsOnlyIgnoresTheCounts) {
+  Table table = *ParseTable("p.w01-made.writes 2\n");
+  int spinups = 0;
+  EXPECT_EQ(JudgeWindow("p.", false, Made({.writes = 7}), table, &spinups), "");
+  EXPECT_EQ(spinups, 1);
+}
+
+TEST(SpinupRatchetJudgeTest, AnExactRowIsHeldBothWays) {
+  Table table = *ParseTable("p.w01-made.writes 2\n");
+  int spinups = 0;
+  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 3}), table, &spinups),
+              HasSubstr("remove it"));
+  Table again = *ParseTable("p.w01-made.writes 2\n");
+  EXPECT_THAT(JudgeWindow("p.", true, Made({.writes = 1}), again, &spinups),
+              HasSubstr("lower the row"));
+}
+
+TEST(SpinupRatchetTableTest, ARowThatIsNotAKeyAndACountIsRefused) {
+  EXPECT_THAT(ParseTable("p.w01-made.writes\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("p.w01-made.writes two\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("p.w01-made.writes 0\n").status(), Not(IsOk()));
+  EXPECT_THAT(ParseTable("p.w01-made.writes 1 2\n").status(), Not(IsOk()));
+}
+
+TEST(SpinupRatchetTableTest, AKeyWithNoKindOfRequestIsRefused) {
+  EXPECT_THAT(ParseTable("p.w01-made.syncs 1\n").status().ToString(),
+              HasSubstr("kind of request"));
+}
+
+TEST(SpinupRatchetTableTest, RowsOutOfOrderOrTwiceAreRefused) {
+  EXPECT_THAT(ParseTable("p.w02.reads 1\np.w01.reads 1\n").status().ToString(),
+              HasSubstr("sorted"));
+  EXPECT_THAT(ParseTable("p.w01.reads 1\np.w01.reads 1\n").status().ToString(),
+              HasSubstr("sorted"));
+}
+
+TEST(SpinupRatchetTableTest, CommentsAndReasonsAreAllowed) {
+  absl::StatusOr<Table> table =
+      ParseTable("# a comment\n\np.w01.flushes 1 | the stop's syncfs\n");
+  ASSERT_THAT(table.status(), IsOk());
+  EXPECT_EQ(table->size(), 1u);
 }
 
 }  // namespace
