@@ -200,6 +200,11 @@ use it as design guidance rather than firm rules."
   today (`.bazelrc`); from phase 7 `-Weverything -Werror` with every
   disabled warning listed in `.bazelrc` with a reason. A suppression
   carries a comment saying why.
+
+  Why (russ, 2026-12-22): tolerated warnings pile up until nobody notices the
+  one that is a real bug (an agent's inference, which he confirmed), "and
+  because warnings are sometimes used when the tool has false positives. If we
+  can fix all warnings the true positives are avoided".
 - **Move logic to compile time where you can** (russ, 2026-10-17): the
   type system, `constexpr`, `consteval`. An operation selector known at the
   call site (fcntl's `cmd`, an ioctl request) is a template argument; a
