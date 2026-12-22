@@ -44,20 +44,20 @@ TEST(WireKeyTest, TheRowIsParsedByItsNamedFields) {
 }
 
 TEST(WireKeyTest, AMalformedRowIsRefusedByWhatIsWrongWithIt) {
-  for (std::string_view row : {
-           // Three words that are not `derived` last.
-           "7.3.9 a.c:f#1 consumer",
-           // Too few fields, and a head of two words.
-           "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A] | in=- | out=-",
-           "7.3.9 derived | via=x | op=1[FUSE_A] | in=- | out=- | flags=f | "
-           "compat=none | guard=-",
-           // An opcode with no brackets, none, and one not closed.
-           "7.3.9 a.c:f#1 derived | via=x | op=1 | in=- | out=- | flags=f | "
-           "compat=none | guard=-",
-           "7.3.9 a.c:f#1 derived | via=x | op= | in=- | out=- | flags=f | "
-           "compat=none | guard=-",
-           "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A | in=- | out=- | "
-           "flags=f | compat=none | guard=-"}) {
+  for (std::string_view row :
+       {// Three words that are not `derived` last.
+        "7.3.9 a.c:f#1 consumer",
+        // Too few fields, and a head of two words.
+        "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A] | in=- | out=-",
+        "7.3.9 derived | via=x | op=1[FUSE_A] | in=- | out=- | flags=f | "
+        "compat=none | guard=-",
+        // An opcode with no brackets, none, and one not closed.
+        "7.3.9 a.c:f#1 derived | via=x | op=1 | in=- | out=- | flags=f | "
+        "compat=none | guard=-",
+        "7.3.9 a.c:f#1 derived | via=x | op= | in=- | out=- | flags=f | "
+        "compat=none | guard=-",
+        "7.3.9 a.c:f#1 derived | via=x | op=1[FUSE_A | in=- | out=- | "
+        "flags=f | compat=none | guard=-"}) {
     EXPECT_THAT(ParseDerivedRow(row),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << row;
