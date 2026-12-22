@@ -2720,5 +2720,102 @@ void as_union(struct fuse_args *a) {
           "holds a struct fuse_req")));
 }
 
+// An integer wider than 64 bits (the kernel's u128, a _BitInt) has values a
+// 32-bit size cannot hold: the field keeps them modulo 2^32 (Preserves).
+TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
+  std::string why = "in_args[0].size: `n` has values in_args[0].size cannot hold";
+  std::string op = "1[FUSE_LOOKUP]";
+  auto sized = [](std::string_view function, std::string_view type) {
+    return absl::StrCat("long ", function, "(struct fuse_mount *fm, ", type,
+                        R"( n) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  args.in_args[0].size = n;
+  return fuse_simple_request(fm, &args);
+}
+)");
+  };
+  EXPECT_THAT(
+      RowsOf(absl::StrCat(sized("u128", "unsigned __int128"),
+                          sized("s128", "__int128"),
+                          sized("bits129", "unsigned _BitInt(129)"),
+                          sized("bits256", "unsigned _BitInt(256)"))),
+      UnorderedElementsAre(Refused("u128#1", why, op), Refused("s128#1", why, op),
+                           Refused("bits129#1", why, op),
+                           Refused("bits256#1", why, op)));
+}
+
+// A union that holds a request, initialised through the designators of a
+// list above it, has no braces of its own: it is a list of the semantic form
+// only, whichever member it sets (SetsRequestArgs).
+TEST(AnalysisTest, AUnionInitialisedWithNoBracesOfItsOwnIsARow) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/request.c", .code = R"(
+struct fuse_args { unsigned opcode; };
+union fuse_req { struct fuse_args *args; long raw; };
+struct holder { union fuse_req r; };
+void embedded(struct fuse_args *a) {
+  struct holder h = { .r.args = a };
+})"},
+                                   {.name = "fs/fuse/overlaid.c", .code = R"(
+struct fuse_args { unsigned opcode; };
+struct fuse_req { struct fuse_args *args; };
+struct holder { union { struct fuse_req r; void *raw[8]; } u; };
+void overlaid(struct fuse_args *a) {
+  struct holder h = { .u.raw = { a } };
+})"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {}),
+      IsOkAndHolds(UnorderedElementsAre(
+          "k fs/fuse/request.c:embedded not derived: `{ .r.args = a }` sets a "
+          "request's args in an initialiser",
+          "k fs/fuse/overlaid.c:overlaid not derived: `{ .u.raw = { a } }` "
+          "sets a request's args in an initialiser")));
+}
+
+// A builtin that checks its own argument takes it with no conversion to its
+// parameter's type (SemaChecking.cpp, BuiltinLaunder): the parameter is no
+// struct fuse_args *, so the object is not one the callee's summary follows
+// (CallUse).
+TEST(AnalysisTest, ABuiltinThatConvertsNoArgumentIsAnEscape) {
+  EXPECT_THAT(
+      RowsOf(R"(
+long laundered(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  (void)__builtin_launder(&args);
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAreArray(Escaped(
+          "laundered",
+          "`__builtin_launder(&args)` passes it to __builtin_launder as other "
+          "than a struct fuse_args *")));
+}
+
+// The rules rest on C: an lvalue operand is loaded, a member expression
+// names a field, and a parameter named in a body is that function's. C++
+// and Objective-C break the first two, and a block, a function within a
+// function, the last: the send in `nested` below would be no row. A unit of
+// any of them fails the run (KernelRows).
+TEST(AnalysisTest, AUnitThatIsNotPlainCFails) {
+  std::string nested = R"(
+struct fuse_args { unsigned opcode; };
+struct fuse_req { struct fuse_args *args; };
+void nested(struct fuse_req *req) {
+  void (^send)(struct fuse_args *) = ^(struct fuse_args *a) { req->args = a; };
+})";
+  EXPECT_THAT(RowsOfUnits({{.name = "fs/fuse/blocks.c", .code = nested}},
+                          {"-std=gnu11", "-fblocks"}, "", {}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("fs/fuse/blocks.c is not plain C")));
+  EXPECT_THAT(RowsOfUnits({{.name = "fs/fuse/plus.c", .code = "int x;"}},
+                          {"-xc++"}, "", {}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("fs/fuse/plus.c is not plain C")));
+  EXPECT_THAT(RowsOfUnits({{.name = "fs/fuse/objective.c", .code = "int x;"}},
+                          {"-xobjective-c"}, "", {}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("fs/fuse/objective.c is not plain C")));
+}
+
 }  // namespace
 }  // namespace dcfs
