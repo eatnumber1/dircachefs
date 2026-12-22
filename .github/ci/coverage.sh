@@ -28,7 +28,10 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
 status=0
-"${BAZEL[@]}" coverage --keep_going "${profile_args[@]}" "$@" \
+# Only what the tests need: `//...` also built the style findings and the IR
+# reports, which no test of this run reads and `fast` builds (a quarter of the
+# job's work in run 51122256060). The report is the same without them.
+"${BAZEL[@]}" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
 	-- "${targets[@]}" || status=$?
 report="$("${BAZEL[@]}" info output_path)/_coverage/_coverage_report.dat"
 mkdir -p ci-coverage
