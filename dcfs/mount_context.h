@@ -14,13 +14,12 @@ namespace dcfs {
 
 // dcfs.context=VALUE is the SELinux label of the dcfs mount, the kernel's
 // `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting,
-// and refusing the other three."). The mount option as libfuse is to be given
-// it: `context="VALUE"`, the value in double quotes, which the kernel's
-// SELinux option parser keeps whole across the commas of an MLS range
-// (security/selinux/hooks.c, selinux_sb_eat_lsm_opts, Linux v6.12 and
-// v7.3), with `\` and `,` escaped the way libfuse reads an option
-// (lib/fuse_opt.c). InvalidArgument for an empty value and for one with a
-// double quote, which the kernel would strip.
+// and refusing the other three."). The option as it goes into the data of
+// the mount(2) (dcfs/fuse_mount.h): `context="VALUE"`, the value in double
+// quotes and otherwise as written, which the kernel's SELinux option parser
+// keeps whole across the commas of an MLS range (security/selinux/hooks.c,
+// selinux_sb_eat_lsm_opts, Linux v6.12 and v7.3). InvalidArgument for an
+// empty value and for one with a double quote, which the kernel would strip.
 absl::StatusOr<std::string> ContextMountOption(std::string_view value);
 
 // Whether SELinux is among the active security modules.
@@ -35,8 +34,8 @@ SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules);
 // dcfs.context and the modules that are.
 absl::Status CheckContextCanApply(SelinuxState state);
 
-// What dcfs.context comes to for the mount: the option for libfuse and
-// whether SELinux is active.
+// What dcfs.context comes to for the mount: the option for the mount's data
+// and whether SELinux is active.
 struct ContextChoice {
   std::string option;
   SelinuxState state = SelinuxState::kUnknown;

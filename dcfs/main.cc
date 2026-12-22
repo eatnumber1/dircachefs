@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// libfuse's API version, for its mount (fuse_lowlevel.h), until slice f.
-#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
-
 #include <fcntl.h>
+// include-cleaner looks for secure_getenv, glibc's, in <stdlib.h>, not
+// <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the declaration's header
+#include <stdlib.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,7 +43,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "dcfs/absolute_paths.h"
@@ -55,6 +56,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/fuse_mount.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
@@ -82,8 +84,6 @@
 #include "dcfs/termination_signals.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
-#include "fuse_lowlevel.h"
-#include "fuse_opt.h"
 
 namespace dcfs {
 namespace {
@@ -289,21 +289,71 @@ absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
 
 // Ends the connection: a request to the dead mount fails with ENOTCONN at
 // once instead of waiting. The session's end runs DirCacheFS::Destroy
-// (SessionLoop::Finish) before fuse_session_destroy closes /dev/fuse
-// (libfuse 3.18.2, lib/fuse_lowlevel.c), so /dev/null is dup2'd onto
-// fuse_session_fd first. That closes the device's only
-// descriptor (no clone_fd: SessionLoop is single-threaded; no io_uring: Init
-// unsets FUSE_CAP_OVER_IO_URING; the kernel holds none past the mount), and
-// its release aborts the connection (Linux 7.3-rc7,
-// fs/fuse/dev.c:fuse_dev_release). libfuse later closes the /dev/null.
-void AbortConnection(fuse_session *session, const FileDescriptor &dev_null) {
-  if (absl::Status replaced =
-          syscalls::dup2(dev_null, fuse_session_fd(session));
+// (SessionLoop::Finish), whose backing closes still go to `device`'s number,
+// so /dev/null is dup2'd onto it rather than closing it: the number stays
+// this daemon's, and no file opened meanwhile can take it. That closes the
+// device's only descriptor (no clone_fd: SessionLoop is single-threaded; no
+// io_uring: Init does not grant FUSE_OVER_IO_URING; the kernel holds none
+// past the mount), and its release aborts the connection (Linux 7.3-rc7,
+// fs/fuse/dev.c:fuse_dev_release). CloseDevice closes the /dev/null after
+// the session's end.
+void AbortConnection(const FileDescriptor &device,
+                     const FileDescriptor &dev_null) {
+  if (absl::Status replaced = syscalls::dup2(dev_null, device);
       !replaced.ok()) {
     LOG(WARNING) << "could not close /dev/fuse before the session's end: "
                  << replaced;
   }
 }
+
+// The mount (dcfs/fuse_mount.h): opens the FUSE device and mounts it at
+// `mountpoint`, a directory, with the source `source` (SOURCE as written:
+// mountinfo's source field), the mountflags `flags` (MountFlagWord) and
+// FuseMountData of `options`. Returns the device, which serves the mount's
+// connection. An error names the device or the mount point: the device
+// cannot be opened (ENOENT, ENODEV: FUSE is not in the kernel), or the
+// kernel refused the mount; nothing is then mounted, and the device is
+// closed.
+absl::StatusOr<FileDescriptor> MountFuse(std::string_view source,
+                                         std::string_view mountpoint,
+                                         uint64_t flags,
+                                         std::span<const std::string> options) {
+  // libfuse's FUSE_KERN_DEVICE (lib/mount.c, fuse_mount_sys), approved as a
+  // setting: a container may have the device elsewhere. secure_getenv, not
+  // libfuse's getenv: the two differ only for a process that gained
+  // privilege at exec (AT_SECURE), and dcfs runs only as root
+  // (RequireRoot), which gains none. An empty value names no device: the
+  // default, where libfuse opened "" and failed.
+  std::string device_path(
+      absl::NullSafeStringView(::secure_getenv("FUSE_KERN_DEVICE")));
+  if (device_path.empty()) device_path = kFuseDevice;
+  // O_CLOEXEC, as libfuse's.
+  absl::StatusOr<FileDescriptor> device =
+      BackingOpenat(DirFd::Cwd(), device_path, O_RDWR | O_CLOEXEC);
+  if (!device.ok()) {
+    return absl::StatusBuilder(device.status())
+           << "opening the FUSE device " << device_path;
+  }
+  std::string data = FuseMountData(options, syscalls::FuseDeviceOption(*device),
+                                   syscalls::getuid(), syscalls::getgid());
+  std::string source_str(source);
+  std::string type(kFuseMountType);
+  RETURN_IF_ERROR(BackingMount(source_str.c_str(), mountpoint, type.c_str(),
+                               flags, data.c_str()))
+      << "mounting " << source << " at " << mountpoint << " (" << type << ")";
+  return device;
+}
+
+// Closes the device's descriptor (by now a /dev/null: AbortConnection) at
+// the session's end (where libfuse's fuse_session_destroy closed it). The
+// DirCacheFS and the loop that were given it may outlive it: a call of
+// theirs on it now fails with EBADF, and none is made. The close cannot
+// fail: the descriptor is open (closed only here, once), and neither
+// /dev/null nor /dev/fuse (if the dup2 failed) has a flush to report an
+// error from (Linux v7.3-rc7, drivers/char/mem.c null_fops and
+// fs/fuse/dev.c fuse_dev_operations define none; close(2) fails only with
+// EBADF, EINTR or a flush's error).
+void CloseDevice(FileDescriptor &device) { device.Close().IgnoreError(); }
 
 // Says, at shutdown, that the mount is left for umount (SayMountLeft): at
 // INFO, at ERROR when dcfs never `served` it (its INIT unanswered). Returns
@@ -361,7 +411,7 @@ constexpr std::string_view kActiveSecurityModules = "/sys/kernel/security/lsm";
 struct MountChoice {
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags flags;
-  // dcfs.context as libfuse is given it, and whether SELinux is active.
+  // dcfs.context as the mount's data has it, and whether SELinux is active.
   std::optional<ContextChoice> context;
 };
 
@@ -370,7 +420,7 @@ struct MountChoice {
 // ones mount(8) asked for besides ("the mount helper may apply mount's
 // generic flags to make our mount stricter, yes."). And dcfs.context ("Ok to
 // context= as the one approved setting, and refusing the other three."),
-// given to libfuse as a `context=` of its own: where SELinux is known not to
+// given to the mount as a `context=` of its own: where SELinux is known not to
 // be active the kernel would refuse the option as unknown at the mount, so it
 // is refused here; where the active modules cannot be read (securityfs not
 // mounted) the mount is tried, and a failure says so. Both are usage errors
@@ -400,13 +450,13 @@ struct PreparedDaemon {
   StackDepth backing_stack_depth;
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
-  // dcfs.context as libfuse is given it, and whether SELinux is active.
+  // dcfs.context as the mount's data has it, and whether SELinux is active.
   std::optional<ContextChoice> context;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
 };
 
-// The daemon's startup by path, before fuse_session_mount: SOURCE, the cache
+// The daemon's startup by path, before the mount (MountFuse): SOURCE, the cache
 // database's directory and file, and the instance lock on it. The by-path
 // calls of RunDaemon's startup are here and in the functions it calls
 // (docs/rules/design/fds-never-paths.md, item 1), so that
@@ -624,7 +674,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   }
   const std::string cache_db = *options.cache_db;
   const char *mountpoint = args.mountpoint.c_str();
-  // The mount options dcfs gives libfuse of its own: the kernel checks the
+  // The mount options dcfs asks the kernel for: the kernel checks the
   // permissions from the attributes dcfs reports, and every user may reach
   // the mount (docs/design.md, "Why allow_other is always on").
   std::vector<std::string> mount_options = {std::string(kDefaultPermissions),
@@ -715,49 +765,18 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       .proc_dir = request.dirs.proc,
   };
 
+  // The FUSE device, opened by the mount (MountFuse) and declared before
+  // `fs`, which is given it (set_device), so that it outlives it.
+  FileDescriptor device;
   DirCacheFS fs(ctx, opts);
   if (!dead_connections.empty()) {
     fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   }
-  // What the kernel shows for the mount (mountinfo, df, findmnt): the spec
-  // as written, with the type fuse.dcfs. libfuse's own escape for a comma.
-  std::string fsname = absl::StrCat(
-      "fsname=",
-      absl::StrReplaceAll(args.spec, {{"\\", "\\\\"}, {",", "\\,"}}));
-  std::vector<std::string> fuse_option_list = {
-      "-o", absl::StrJoin(LibfuseMountFlags(mount_flags), ","),
-      "-o", absl::StrJoin(opts.mount_options, ","),
-      "-o", fsname,
-      "-o", "subtype=dcfs"};
-  if (context.has_value()) {
-    fuse_option_list.emplace_back("-o");
-    fuse_option_list.push_back(context->option);
-  }
-  if (options.read_only) {
-    fuse_option_list.emplace_back("-o");
-    fuse_option_list.emplace_back("ro");
-  }
-  std::vector<std::string> fuse_arg_strings = {std::string(kMountHelperName)};
-  fuse_arg_strings.insert(fuse_arg_strings.end(), fuse_option_list.begin(),
-                          fuse_option_list.end());
-  std::vector<char *> fuse_arg_ptrs;
-  fuse_arg_ptrs.reserve(fuse_arg_strings.size());
-  for (std::string &arg : fuse_arg_strings) fuse_arg_ptrs.push_back(arg.data());
-
-  struct fuse_args fuse_args = FUSE_ARGS_INIT(
-      static_cast<int>(fuse_arg_ptrs.size()), fuse_arg_ptrs.data());
-  absl::Cleanup cleanup_fuse_args = [&fuse_args]() {
-    fuse_opt_free_args(&fuse_args);
-  };
-
-  // libfuse mounts and holds the device; it is handed no message
-  // (SessionLoop answers every one), so it needs no op and no userdata.
-  struct fuse_lowlevel_ops ops = {};
-  struct fuse_session *session =
-      fuse_session_new(&fuse_args, &ops, sizeof(ops), nullptr);
-  if (session == nullptr) {
-    return InternalErrorBuilder() << "fuse_session_new failed";
-  }
+  // The mount's data (dcfs/fuse_mount.h): dcfs's own options, then
+  // dcfs.context's label. What the kernel shows for the mount (mountinfo,
+  // df, findmnt) is the spec as written, with the type fuse.dcfs.
+  std::vector<std::string> fuse_options = opts.mount_options;
+  if (context.has_value()) fuse_options.push_back(context->option);
 
   // The handlers serve the start and the shutdown: a signal ends the wait
   // for an earlier daemon's lock (LockOldFile's flock fails with EINTR once
@@ -777,7 +796,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // there, resolving the path would ask this daemon, which is not serving yet.
   absl::StatusOr<std::string> canonical = CanonicalMountpoint(mountpoint);
   if (!canonical.ok()) {
-    fuse_session_destroy(session);
     return canonical.status();
   }
   // Everything of the umount helper's lock file that can fail, before the
@@ -787,29 +805,22 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // that.
   absl::StatusOr<PendingDaemonFiles> pending =
       PrepareDaemonFiles(std::move(request.dirs.lock_dir));
-  if (!pending.ok()) {
-    fuse_session_destroy(session);
-    return pending.status();
-  }
-  if (fuse_session_mount(session, mountpoint) != 0) {
-    fuse_session_destroy(session);
-    absl::Status failed = InternalErrorBuilder()
-                          << "fuse_session_mount(" << mountpoint << ") failed";
-    return ExplainContextFailure(failed, context);
-  }
+  if (!pending.ok()) return pending.status();
+  // The mount (a failure mounts nothing: MountFuse).
+  absl::StatusOr<FileDescriptor> mounted =
+      MountFuse(args.spec, mountpoint,
+                MountFlagWord(mount_flags, options.read_only), fuse_options);
+  if (!mounted.ok()) return ExplainContextFailure(mounted.status(), context);
+  device = *std::move(mounted);
   // dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
-  // leave a dead mount."): the administrator's umount ends a mount. Never
-  // fuse_session_unmount, which unmounts the mount point by path (libfuse
-  // 3.18.2, lib/mount.c:fuse_kern_unmount); the session's end is the
-  // connection's (AbortConnection) and fuse_session_destroy. Only
-  // fuse_session_unmount (or libfuse's answer to a DESTROY, which it no
-  // longer sees) frees the mountpoint string fuse_session_mount strdup'd: it
-  // stays until the daemon exits. Before the loop serves: no INIT was
-  // answered, so no Destroy is due.
+  // leave a dead mount."): the administrator's umount ends a mount. The
+  // session's end is the connection's (AbortConnection) and the device's
+  // close. Before the loop serves: no INIT was answered, so no Destroy is
+  // due.
   auto end_session = [&] {
-    AbortConnection(session, request.dirs.dev_null);
+    AbortConnection(device, request.dirs.dev_null);
     handlers.reset();
-    fuse_session_destroy(session);
+    CloseDevice(device);
   };
   // The lock file whose flock the umount helper waits for, given the
   // device's name (dcfs/umount_helper.h). What can fail here, all before the
@@ -845,12 +856,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // waiting for this daemon is told when the kernel's FUSE_INIT has been
   // answered: from then on dcfs is serving.
   // dcfs reads the device, decodes and serves every message, and writes
-  // the replies (dcfs/session_loop.h). The session owns the device's
-  // descriptor, which also registers passthrough backing files.
-  BorrowedFd device(fuse_session_fd(session));
-  fs.set_device(device.get());
-  DeviceMessageSource messages(device.get());
-  DeviceReplySink replies(device.get());
+  // the replies (dcfs/session_loop.h). The device's descriptor, held here,
+  // also registers passthrough backing files.
+  fs.set_device(device);
+  DeviceMessageSource messages(device);
+  DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
   SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
                    termination);
@@ -901,12 +911,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // stays, dead, until umount: said at INFO after a signal, and at ERROR if
   // dcfs never served it (its INIT unanswered). A poisoned cache gets no
   // clean shutdown (DiscardIfPoisoned).
-  AbortConnection(session, request.dirs.dev_null);
+  AbortConnection(device, request.dirs.dev_null);
   handlers.reset();
   // DirCacheFS::Destroy, if the INIT was answered: end_session's steps,
-  // with Destroy where fuse_session_destroy ran it when it was libfuse's.
+  // with Destroy before the device's close.
   loop.Finish();
-  fuse_session_destroy(session);
+  CloseDevice(device);
   bool mount_gone = SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical,
                                          daemon_lock->device,
                                          /*served=*/!last_error.has_value());

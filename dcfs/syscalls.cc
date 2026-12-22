@@ -1246,8 +1246,9 @@ absl::Status umount2(std::string_view target, int flags) {
   return absl::OkStatus();
 }
 
-// Not yet: libfuse still mounts (F440 slice f's next commit).
-std::string FuseDeviceOption(const FileDescriptor & /*device*/) { return ""; }
+std::string FuseDeviceOption(const FileDescriptor &device) {
+  return absl::StrCat("fd=", FdAccess::Get(device));
+}
 
 absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
                                                     uint64_t request,

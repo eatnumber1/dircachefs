@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/mount_flags.h"
 
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/statvfs.h>
 
 #include <cstdint>
-#include <string>
 #include <string_view>
-#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -50,14 +49,13 @@ absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
   return flags;
 }
 
-std::vector<std::string> LibfuseMountFlags(const MountFlags &flags) {
-  return {flags.nosuid ? "nosuid" : "suid", flags.nodev ? "nodev" : "dev",
-          flags.noexec ? "noexec" : "exec"};
-}
-
-// Not yet: libfuse still mounts (F440 slice f's next commit).
-uint64_t MountFlagWord(const MountFlags & /*flags*/, bool /*read_only*/) {
-  return 0;
+uint64_t MountFlagWord(const MountFlags &flags, bool read_only) {
+  uint64_t word = 0;
+  if (read_only) word |= MS_RDONLY;
+  if (flags.nosuid) word |= MS_NOSUID;
+  if (flags.nodev) word |= MS_NODEV;
+  if (flags.noexec) word |= MS_NOEXEC;
+  return word;
 }
 
 }  // namespace dcfs

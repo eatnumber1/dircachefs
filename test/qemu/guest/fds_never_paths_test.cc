@@ -3,7 +3,7 @@
 // (docs/rules/design/fds-never-paths.md). The shipped daemon runs under
 // strace from its start, a workload goes through the mount, and no syscall
 // after its mount(2) may resolve a path from the current directory or from /
-// (PathUsesAfterMount). strace sees what SQLite, libfuse and glibc do too;
+// (PathUsesAfterMount). strace sees what SQLite and glibc do too;
 // seccomp in log mode cannot read a path argument (seccomp(2): a filter sees
 // registers, not the memory they point to). The canned-log tests check the
 // verdict: each wrong reading of a line must come out the other way.
@@ -79,7 +79,7 @@ using ::testing::IsEmpty;
 using ::testing::StartsWith;
 
 // The successful mount(2) that the log's verdict starts after, as strace -f
-// -o prints a FUSE mount by libfuse (fuse_kern_mount).
+// -o prints the daemon's FUSE mount (main.cc, MountFuse).
 constexpr std::string_view kMountLine =
     "7 mount(\"dcfs\", \"/mnt\", \"fuse.dcfs\", MS_NOSUID|MS_NODEV, "
     "\"fd=5,rootmode=40000,user_id=0,group_id=0\") = 0";
@@ -248,49 +248,6 @@ TEST(ExplainUsesTest, AFindingRowThatMatchesNoUseIsRefused) {
       {"8 openat(AT_FDCWD, \"/proc/12/stat\", O_RDONLY) = 4"}, kKnown);
   EXPECT_THAT(explained.unexplained, IsEmpty());
   EXPECT_THAT(explained.unseen, ElementsAre("mkdir /run/dcfs"));
-}
-
-// libfuse's own mtab calls are exempt, exactly: the same syscall on another
-// path, with other flags or another mode, or on the mount point itself or
-// beside it, is still a use.
-TEST(WithoutLibfuseMtabTest, OnlyLibfusesOwnCallsAreExempt) {
-  std::vector<std::string> exempt = {
-      R"x(9 newfstatat(AT_FDCWD, "/etc/mtab", 0x7ffc, AT_SYMLINK_NOFOLLOW) = -1 ENOENT)x",
-      R"x(9 access("/etc/mtab", W_OK) = 0)x",
-      R"x(9 access("/run/mount/utab", F_OK) = 0)x",
-      R"x(9 faccessat2(AT_FDCWD, "/run/mount/utab", F_OK, 0) = 0)x",
-      R"x(9 readlink("/srv", 0x7ffc, 4095) = -1 EINVAL)x",
-      R"x(9 readlink("/srv/data", 0x7ffc, 4095) = -1 EINVAL)x",
-      // add_mount (lib/mount_util.c), as libfuse execs it; strace cuts a long
-      // string with "...".
-      R"x(10 execve("/bin/mount", ["/bin/mount", "--no-canonicalize", "-i", "-f", "-t", "fuse.dcfs", "-o", "rw,nosuid,nodev,relatime,user_id"..., "/src", "/srv/data/mnt"], 0x7ffc /* 0 vars */) = 0)x",
-  };
-  EXPECT_THAT(WithoutLibfuseMtab(exempt, "/srv/data/mnt"), IsEmpty());
-  std::vector<std::string> uses = {
-      R"x(9 newfstatat(AT_FDCWD, "/etc/mtab", {st_mode=0}, 0) = 0)x",
-      R"x(9 newfstatat(5, "/etc/mtab", 0x7ffc, AT_SYMLINK_NOFOLLOW) = 0)x",
-      R"x(9 openat(AT_FDCWD, "/etc/mtab", O_RDONLY) = 4)x",
-      R"x(9 access("/etc/mtab", F_OK) = 0)x",
-      R"x(9 access("/run/mount/utab", W_OK) = 0)x",
-      R"x(9 faccessat2(AT_FDCWD, "/etc/mtab", W_OK, AT_EACCESS) = 0)x",
-      R"x(9 readlink("/srv/data/mnt", 0x7ffc, 4095) = -1 EINVAL)x",
-      R"x(9 readlink("/srv/dat", 0x7ffc, 4095) = -1 EINVAL)x",
-      R"x(9 readlink("/", 0x7ffc, 4095) = -1 EINVAL)x",
-      R"x(10 execve("/bin/sh", ["/bin/sh"], 0x7ffc /* 0 vars */) = 0)x",
-      // A real unmount by path, exec_umount's or anyone's, and libfuse's
-      // forms of another mount point or type, or with another argument.
-      R"x(10 execve("/bin/umount", ["/bin/umount", "-l"], 0x7ffc /* 0 vars */) = 0)x",
-      // remove_mount's form too: dcfs never calls what runs it.
-      R"x(10 execve("/bin/umount", ["/bin/umount", "--no-canonicalize", "-i", "--fake", "/srv/data/mnt"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/umount", ["/bin/umount", "-i", "/srv/data/mnt", "-l"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/umount", ["/bin/umount", "--no-canonicalize", "-i", "--fake", "/srv/other"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/umount", ["/bin/umount", "--no-canonicalize", "-i", "/srv/data/mnt"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/mount", ["/bin/mount", "--no-canonicalize", "-i", "-f", "-t", "ext4", "-o", "rw", "/dev/vdb", "/srv/data/mnt"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/mount", ["/bin/mount", "--no-canonicalize", "-i", "-t", "fuse.dcfs", "-o", "rw", "/src", "/srv/data/mnt"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/bin/mount", ["/bin/mount", "-f"], 0x7ffc /* 0 vars */) = 0)x",
-      R"x(10 execve("/usr/bin/mount", ["mount"], 0x7ffc /* 0 vars */) = 0)x",
-  };
-  EXPECT_EQ(WithoutLibfuseMtab(uses, "/srv/data/mnt"), uses);
 }
 
 // The post-mount path uses of today's daemon that the rule does not allow
@@ -463,11 +420,7 @@ void ExpectNoPathUses(const std::string &log, bool every_row) {
   ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(log));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> uses,
                        PathUsesAfterMount(trace));
-  // libfuse's mtab handling, the rule's one exemption (russ, 2026-12-11:
-  // "Let's not use IGNORE_MTAB, and instead permit that as the one path
-  // exemption"): permanent, not a finding.
-  Explained explained =
-      ExplainUses(WithoutLibfuseMtab(uses, kMnt), kKnownFindings);
+  Explained explained = ExplainUses(uses, kKnownFindings);
   EXPECT_THAT(explained.unexplained, IsEmpty())
       << "the daemon resolved these paths after its mount:\n"
       << absl::StrJoin(explained.unexplained, "\n");

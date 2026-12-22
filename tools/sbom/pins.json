@@ -3,9 +3,6 @@
   "shipped": {
     "abseil-cpp": {"version": "20260817.0", "repo": "https://github.com/abseil/abseil-cpp", "tag": "20260817.0", "commit": "2065f4ded0558c6f89fee67c8e5228feb4eb960e", "osv": "records"},
     "gloop": {"version": "20260708.rc1", "repo": "https://github.com/abseil/gloop", "tag": "20260708.rc1", "commit": "c7c43eea388b9ec2c79daf41517d1b07df95d0df", "osv": "no-records"},
-    "libfuse": {"version": "3.18.2", "repo": "https://github.com/libfuse/libfuse", "tag": "fuse-3.18.2", "commit": "033844748010a3b8265bf1c90b9ae8ffe4cd9ca7", "osv": "records"},
-    "liburing": {"version": "2.14", "repo": "https://github.com/axboe/liburing", "tag": "liburing-2.14", "commit": "e3d35ea59d3ba09075ed4d7751e4bb9049cce64a", "osv": "no-records"},
-    "numactl": {"version": "2.0.19.bcr.1", "repo": "https://github.com/numactl/numactl", "tag": "v2.0.19", "commit": "3bc85e37d5a30da6790cb7e8bb488bb8f679170f", "osv": "no-records"},
     "sqlite3": {"name": "sqlite", "version": "3.53.4", "repo": "https://github.com/sqlite/sqlite", "tag": "version-3.53.4", "commit": "b09c88c14082339b66c7b7158d609a771e64ca69", "osv": "records"}
   },
   "build_only": {
@@ -25,6 +22,8 @@
     "zlib": {"purl": "pkg:github/madler/zlib", "kind": "code"},
     "re2": {"purl": "pkg:github/google/re2", "kind": "code"},
     "libaio": {"purl": "pkg:generic/libaio", "kind": "code"},
+    "libfuse": {"purl": "pkg:github/libfuse/libfuse", "kind": "code"},
+    "liburing": {"purl": "pkg:github/axboe/liburing", "kind": "code"},
     "google_benchmark": {"purl": "pkg:github/google/benchmark", "kind": "code"},
     "protobuf": {"purl": "pkg:github/protocolbuffers/protobuf", "kind": "code"},
     "simdjson": {"purl": "pkg:github/simdjson/simdjson", "kind": "code"},

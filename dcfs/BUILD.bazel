@@ -35,6 +35,7 @@ MAIN_DEPS = [
     ":dir_cache_fs",
     ":file_handle",
     ":fuse_dispatch",
+    ":fuse_mount",
     ":metadata_cache",
     ":migrate",
     ":mount_fds",
@@ -78,7 +79,6 @@ MAIN_DEPS = [
     "@absl//absl/status:statusor",
     "@absl//absl/strings",
     "@absl//absl/strings:str_format",
-    "@libfuse//:libfuse",
 ]
 
 # :main (shipped) and :main_static (testonly, what the guests boot) take their

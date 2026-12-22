@@ -62,23 +62,6 @@ TEST(MountFlagsTest, TheFlagsAreTheBackingMounts) {
 // Each flag, and read-only, is its own bit of the mount call's word, and
 // nothing else is set: no flag is forced on (libfuse's start at nosuid,nodev
 // is gone with it).
-// libfuse's mount starts at nosuid,nodev: each flag is named so that it ends
-// as the backing's.
-TEST(MountFlagsTest, EveryFlagIsNamedToLibfuse) {
-  for (bool nosuid : {false, true}) {
-    for (bool nodev : {false, true}) {
-      for (bool noexec : {false, true}) {
-        EXPECT_THAT(LibfuseMountFlags(
-                        {.nosuid = nosuid, .nodev = nodev, .noexec = noexec}),
-                    testing::ElementsAre(nosuid ? "nosuid" : "suid",
-                                         nodev ? "nodev" : "dev",
-                                         noexec ? "noexec" : "exec"))
-            << nosuid << nodev << noexec;
-      }
-    }
-  }
-}
-
 // The eight combinations of the three flags.
 std::vector<MountFlags> EveryCombination() {
   std::vector<MountFlags> all;

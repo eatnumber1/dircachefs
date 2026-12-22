@@ -227,7 +227,7 @@ class Shipped(unittest.TestCase):
         # Guards the graph file itself: a genquery that went empty would make
         # every check below pass vacuously.
         repos = sbom.graph_repos(read("graph"))
-        for r in ("abseil-cpp+", "sqlite3+", "libfuse+", "liburing+", "numactl+"):
+        for r in ("abseil-cpp+", "sqlite3+", "gloop+"):
             self.assertIn(r, repos)
 
     def test_every_external_repo_in_the_graph_is_accounted_for(self):
@@ -357,12 +357,12 @@ class Shipped(unittest.TestCase):
 
     def test_a_shipped_entry_nothing_links_fails(self):
         graph = "\n".join(l for l in read("graph").splitlines()
-                          if not l.startswith("@@numactl+"))
+                          if not l.startswith("@@gloop+"))
         with self.assertRaises(sbom.SbomError) as cm:
             build(graph=graph)
         self.assertEqual(
             str(cm.exception),
-            "numactl is listed in tools/sbom/pins.json but //dcfs:linked_deps "
+            "gloop is listed in tools/sbom/pins.json but //dcfs:linked_deps "
             "does not link it; fix: remove its entry from "
             "tools/sbom/pins.json; see tools/sbom/README.md")
 
@@ -378,33 +378,34 @@ class Shipped(unittest.TestCase):
 
     def test_pins_version_must_equal_the_resolved_module_version(self):
         # The lock file records only the selected version's source.json.
-        lock = read("lock").replace("/libfuse/3.18.2/source.json",
-                                    "/libfuse/3.18.3/source.json")
-        with self.assertRaisesRegex(sbom.SbomError, "libfuse.*3.18.2.*3.18.3"):
+        lock = read("lock").replace("/gloop/20260708.rc1/source.json",
+                                    "/gloop/20260708.rc2/source.json")
+        with self.assertRaisesRegex(sbom.SbomError,
+                                    "gloop.*20260708.rc1.*20260708.rc2"):
             build(lock=lock)
 
     def test_module_missing_from_the_lock_fails(self):
         lock = json.loads(read("lock"))
         lock["registryFileHashes"] = {
             k: v for k, v in lock["registryFileHashes"].items()
-            if "/liburing/2.14/source.json" not in k}
-        with self.assertRaisesRegex(sbom.SbomError, "liburing"):
+            if "/gloop/20260708.rc1/source.json" not in k}
+        with self.assertRaisesRegex(sbom.SbomError, "gloop"):
             build(lock=json.dumps(lock))
 
     def test_a_bad_commit_fails(self):
         pins = self.pins()
-        pins["shipped"]["libfuse"]["commit"] = "fuse-3.18.2"
-        with self.assertRaisesRegex(sbom.SbomError, "libfuse.*commit"):
+        pins["shipped"]["gloop"]["commit"] = "20260708.rc1"
+        with self.assertRaisesRegex(sbom.SbomError, "gloop.*commit"):
             build(pins=pins)
 
     def test_a_module_in_both_scopes_fails(self):
         pins = self.pins()
-        pins["bazel_dep"]["libfuse"] = {"purl": "pkg:github/libfuse/libfuse", "kind": "code"}
+        pins["bazel_dep"]["gloop"] = {"purl": "pkg:github/abseil/gloop", "kind": "code"}
         with self.assertRaises(sbom.SbomError) as cm:
             build(pins=pins)
         self.assertEqual(
             str(cm.exception),
-            "libfuse is shipped: remove it from 'bazel_dep' in "
+            "gloop is shipped: remove it from 'bazel_dep' in "
             "tools/sbom/pins.json; fix: delete that bazel_dep entry; see "
             "tools/sbom/README.md")
 

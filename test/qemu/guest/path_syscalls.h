@@ -29,19 +29,6 @@ namespace dcfs {
 absl::StatusOr<std::vector<std::string>> PathUsesAfterMount(
     std::string_view log);
 
-// `uses` without libfuse's mtab calls, the rule's one exemption
-// (docs/rules/design/fds-never-paths.md, item 7; russ, 2026-12-11), of a
-// daemon whose canonical mount point is `mountpoint`, and nothing broader:
-// newfstatat(AT_FDCWD, "/etc/mtab", ..., AT_SYMLINK_NOFOLLOW); access (or
-// faccessat with AT_FDCWD) of "/etc/mtab" with W_OK and of
-// "/run/mount/utab" with F_OK; readlink of a proper ancestor of
-// `mountpoint` other than /; and add_mount's exec, exactly as
-// lib/mount_util.c makes it: /bin/mount --no-canonicalize -i -f -t fuse.dcfs
-// -o OPTIONS SPEC `mountpoint`. Not remove_mount's /bin/umount --fake: only
-// fuse_mnt_remove_mount runs it, which nothing dcfs calls reaches.
-std::vector<std::string> WithoutLibfuseMtab(
-    const std::vector<std::string> &uses, std::string_view mountpoint);
-
 // Who fixes a finding (russ, 2026-12-11: "Agreed. FDs only."): the
 // caller-credentials reads are Product's, the rest Mechanization's.
 enum class FindingOwner { kProduct, kMechanization };

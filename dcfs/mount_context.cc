@@ -17,7 +17,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 
 namespace dcfs {
@@ -31,9 +30,7 @@ absl::StatusOr<std::string> ContextMountOption(std::string_view value) {
         "dcfs.context has a double quote, which the kernel would strip from "
         "the label");
   }
-  return absl::StrCat(
-      "context=\"", absl::StrReplaceAll(value, {{"\\", "\\\\"}, {",", "\\,"}}),
-      "\"");
+  return absl::StrCat("context=\"", value, "\"");
 }
 
 SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules) {

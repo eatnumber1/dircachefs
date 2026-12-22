@@ -173,36 +173,6 @@ allow sqlite3+/* nanosleep | the unix VFS's xSleep, which only a busy handler (n
 allow sqlite3+/* dlopen | sqlite3_load_extension, never enabled by dcfs
 allow sqlite3+/* pthread_create | SQLite's optional sorter worker threads, off by default (SQLITE_MAX_WORKER_THREADS)
 
-# libfuse: code paths dcfs does not call (it uses the low-level session API
-# with fuse_session_loop; the helper and module code is for the high-level
-# API) and its mount fallbacks.
-allow libfuse+/* clock_gettime | libfuse's cache timeouts of the high-level API and log timestamps
-allow libfuse+/* gettimeofday | libfuse's log timestamps
-allow libfuse+/_objs/libfuse/fuse.* pthread_cond_timedwait | fuse_prune_nodes' wait of the high-level API's node cache and the high-level API's multi-threaded loop: dcfs uses the low-level session API and never starts them
-allow libfuse+/_objs/libfuse/fuse.* sleep | fuse_prune_nodes of the high-level API's node cache (a background pruning thread's sleep(1)): dcfs uses the low-level session API and never starts it
-allow libfuse+/* iconv_open | the iconv fuse module of the high-level API, not used (goes with the io_uring decision)
-allow libfuse+/* dlopen | fuse_module loading of the high-level API, not used
-allow libfuse+/* *printf | usage text, debug output and mount option strings
-allow libfuse+/* strerror | libfuse's own log messages
-allow libfuse+/* pthread_create | fuse_loop_mt and io_uring queues; dcfs runs fuse_session_loop (single threaded)
-allow libfuse+/* realpath | mount point resolution inside fuse_session_mount (startup)
-allow libfuse+/* posix_spawn* | fusermount3 fallback inside fuse_session_mount (startup)
-allow libfuse+/* execle | fusermount3 fallback inside fuse_session_mount (startup)
-allow libfuse+/* __assert_fail | libfuse's own asserts
-allow libfuse+/_objs/libfuse/fuse.* abort | the high-level API's node table and context invariants: dcfs uses the low-level session API; approved by russ 2026-10-17
-allow libfuse+/_objs/libfuse/fuse_signals.* abort | exit_backtrace, the handler fuse_set_fail_signal_handlers installs for SIGSEGV and the like (dcfs installs only fuse_set_signal_handlers'), and exit_handler's guard against a negative signal number, which the kernel never delivers; approved by russ 2026-10-17
-allow libfuse+/_objs/libfuse/fuse_uring.* abort | the io_uring queue handler, not used (goes with the io_uring decision); approved by russ 2026-10-17
-allow libfuse+/_objs/libfuse/mount.* abort | set_mount_flag's invariant in libfuse's mount option table; approved by russ 2026-10-17
-allow libfuse+/_objs/libfuse/mount_util.* exit | the forked child of fusermount3's mtab helpers (add_mount, remove_mount, exec_umount) after a failed exec: not the daemon's process; approved by russ 2026-10-17
-
-# numactl (libnuma, linked by an Abseil dependency): its sysfs parsing.
-allow numactl+/* getaddrinfo | libnuma's affinity.c, the `ip:` affinity handler (numactl's command line); dcfs never calls it. Goes with the libnuma/io_uring decision
-allow numactl+/* sprintf | libnuma builds sysfs paths
-allow numactl+/* fprintf | libnuma's warning prefix; -O0 only (an optimized build folds fprintf(stderr, "...") into fwrite)
-allow numactl+/* strerror | libnuma's own messages
-allow numactl+/* __assert_fail | libnuma's own asserts (affinity.c)
-allow numactl+/* exit | libnuma's numa_error, numa_warn and numa_bitmask_alloc on an allocation failure: libnuma's own policy; dcfs never calls libnuma (goes with the libnuma/io_uring decision); approved by russ 2026-10-17
-
 # Pulled in by the C runtime for the allowed uses above.
 allow <runtime> _ZN4dcfs8syscalls13clock_gettimeEi | the wrapper is linked with syscalls.o for the tests; nothing in the daemon calls it (a caller is a violation)
 allow dcfs/_objs/syscalls/* clock_gettime | the syscalls::clock_gettime wrapper itself, for the tests

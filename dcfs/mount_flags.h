@@ -5,8 +5,6 @@
 #include <sys/statvfs.h>
 
 #include <cstdint>
-#include <string>
-#include <vector>
 
 #include "absl/status/statusor.h"
 
@@ -48,13 +46,6 @@ MountFlags MountFlagsOf(const struct statvfs &vfs);
 // (mount_dcfs_systemd.sh pins it), so it was typed.
 absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
                                         const MountFlagRequest &request);
-
-// The arguments that give libfuse's mount exactly `flags`: for each of the
-// three, the no- spelling when set and the plain one (suid, dev, exec) when
-// not. libfuse starts from nosuid,nodev and its keys clear or set the flag
-// (lib/mount.c, parse_mount_opts), so every one is named, in the order
-// suid, dev, exec.
-std::vector<std::string> LibfuseMountFlags(const MountFlags &flags);
 
 // The mountflags of the dcfs mount's mount(2): MS_NOSUID, MS_NODEV and
 // MS_NOEXEC as `flags` has them, MS_RDONLY when `read_only` (dcfs.ro), and

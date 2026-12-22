@@ -178,10 +178,8 @@ absl::Status dup2(const FileDescriptor &oldfd, int newfd) {
   return absl::OkStatus();
 }
 
-// Not yet: libfuse still holds the device (F440 slice f's next commit).
-absl::Status dup2(const FileDescriptor & /*oldfd*/,
-                  const FileDescriptor & /*newfd*/) {
-  return absl::OkStatus();
+absl::Status dup2(const FileDescriptor &oldfd, const FileDescriptor &newfd) {
+  return dup2(oldfd, FdAccess::Get(newfd));
 }
 
 absl::Status pause() {

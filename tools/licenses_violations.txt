@@ -21,6 +21,3 @@
 #   removes the row.
 # reason: one line, why it is a violation.
 # shrink-only: bars:3
-
-//dcfs:main | @@libfuse+ | LGPL-2.1-only | label | F440 | libfuse lib/ is linked statically (dynamic_mode=off); F437 owns the policy, F440 the removal
-//dcfs:main | @@numactl+ | LGPL-2.1-only | label | F439 | libnuma (libfuse's dependency) is linked statically (dynamic_mode=off); F437 owns the policy, F439 the removal

@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cstddef>
-#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -373,90 +372,6 @@ bool MarkMatches(const Call &call, std::span<const KnownFinding> known,
 }
 
 }  // namespace
-
-namespace {
-
-// The quoted path of argument `i` of `arguments`, or "" if there is none.
-std::string_view PathArgumentAt(const std::vector<std::string_view> &arguments,
-                                size_t i) {
-  if (i >= arguments.size()) return "";
-  return Unquoted(arguments[i]).value_or("");
-}
-
-// Whether `path` names a directory above `mountpoint`, not / itself.
-bool IsProperAncestor(std::string_view path, std::string_view mountpoint) {
-  return path.size() > 1 && path.front() == '/' &&
-         absl::StartsWith(mountpoint, absl::StrCat(path, "/"));
-}
-
-// Whether `arguments`, as strace prints them (a path with its quotes), are
-// `want`, one for one; "*" stands for any one argument.
-bool ArgumentsAre(const std::vector<std::string_view> &arguments,
-                  std::initializer_list<std::string_view> want) {
-  return absl::c_equal(want, arguments,
-                       [](std::string_view w, std::string_view a) {
-                         return w == "*" || w == a;
-                       });
-}
-
-// The strings of an argv as strace prints it, ["a", "b"], each with its
-// quotes (and a "..." strace added after one it cut).
-std::vector<std::string_view> ArgvOf(std::string_view printed) {
-  if (!absl::ConsumePrefix(&printed, "[") ||
-      !absl::ConsumeSuffix(&printed, "]")) {
-    return {};
-  }
-  return SplitArguments(printed);
-}
-
-// Whether `call` is one of libfuse's mtab calls (WithoutLibfuseMtab).
-bool IsLibfuseMtab(const Call &call, std::string_view mountpoint) {
-  std::vector<std::string_view> a = SplitArguments(call.arguments);
-  if (call.name == "newfstatat") {
-    return ArgumentsAre(
-        a, {"AT_FDCWD", R"("/etc/mtab")", "*", "AT_SYMLINK_NOFOLLOW"});
-  }
-  if (call.name == "access") {
-    return ArgumentsAre(a, {R"("/etc/mtab")", "W_OK"}) ||
-           ArgumentsAre(a, {R"("/run/mount/utab")", "F_OK"});
-  }
-  if (call.name == "faccessat") {
-    return ArgumentsAre(a, {"AT_FDCWD", R"("/etc/mtab")", "W_OK"}) ||
-           ArgumentsAre(a, {"AT_FDCWD", R"("/run/mount/utab")", "F_OK"});
-  }
-  if (call.name == "faccessat2") {
-    return ArgumentsAre(a, {"AT_FDCWD", R"("/etc/mtab")", "W_OK", "0"}) ||
-           ArgumentsAre(a, {"AT_FDCWD", R"("/run/mount/utab")", "F_OK", "0"});
-  }
-  if (call.name == "readlink") {
-    return IsProperAncestor(PathArgumentAt(a, 0), mountpoint);
-  }
-  if (call.name == "execve" && a.size() >= 2) {
-    std::string quoted = absl::StrCat("\"", mountpoint, "\"");
-    std::vector<std::string_view> argv = ArgvOf(a[1]);
-    // add_mount: "-o" and the options, which strace may cut, then the
-    // spec, also any.
-    return a[0] == R"("/bin/mount")" &&
-           ArgumentsAre(argv, {R"("/bin/mount")", R"("--no-canonicalize")",
-                               R"("-i")", R"("-f")", R"("-t")",
-                               R"("fuse.dcfs")", R"("-o")", "*", "*", quoted});
-  }
-  return false;
-}
-
-}  // namespace
-
-std::vector<std::string> WithoutLibfuseMtab(
-    const std::vector<std::string> &uses, std::string_view mountpoint) {
-  std::vector<std::string> kept;
-  for (const std::string &use : uses) {
-    std::optional<Call> call = ParseCall(use);
-    if (!call.has_value() || !IsLibfuseMtab(*call, mountpoint)) {
-      kept.push_back(use);
-    }
-  }
-  return kept;
-}
 
 Explained ExplainUses(const std::vector<std::string> &uses,
                       std::span<const KnownFinding> known) {
