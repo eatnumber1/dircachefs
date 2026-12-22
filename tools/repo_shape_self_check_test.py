@@ -2256,6 +2256,158 @@ class CommentRulesTest(unittest.TestCase):
         self.assertIn("lists 1 for docs/style.md, which has 0", problems[0])
 
 
+class CommentNamesTest(unittest.TestCase):
+    """comment_names: a CamelCase name in a C or C++ comment names code
+    that exists (docs/rules/style/no-step-numbers-in-comments.md)."""
+
+    OUTSIDE = "tools/comment_names_outside.txt"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def names(self, files, outside=""):
+        write(self.root, self.OUTSIDE, "# known\n" + outside)
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.comment_names(self.root, tracked=sorted(files))
+
+    def test_a_name_no_code_has_is_reported_with_its_line(self):
+        problems = self.names({
+            "dcfs/a.cc": "int x;\n// Asks the GoneThing.\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:2: names GoneThing", problems[0])
+        self.assertIn("exists nowhere", problems[0])
+        self.assertIn("name what does this now, or drop the name",
+                      problems[0])
+        self.assertIn("a name from another project goes in "
+                      "tools/comment_names_outside.txt with its source",
+                      problems[0])
+
+    def test_a_block_comment_line_is_read_too(self):
+        problems = self.names({
+            "dcfs/a.h": "/* One\n * calls GoneHelper. */\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.h:2: names GoneHelper", problems[0])
+
+    def test_each_place_and_each_name_is_reported(self):
+        problems = self.names({
+            "dcfs/a.cc": "// FooBar and BazQux, then FooBar.\n"})
+        self.assertEqual(3, len(problems), problems)
+
+    def test_both_sides_of_a_scope_are_names(self):
+        problems = self.names({
+            "dcfs/a.cc": "struct Alpha {};\n// AlphaBeta::GammaDelta().\n"})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("AlphaBeta", problems[0])
+        self.assertIn("GammaDelta", problems[1])
+
+    def test_a_name_in_code_exists_whatever_the_file(self):
+        self.assertEqual([], self.names({
+            "dcfs/a.cc": "// Calls GoneHelper.\n",
+            "dcfs/b.h": "void GoneHelper();\n"}))
+
+    def test_a_name_in_a_string_of_code_exists(self):
+        self.assertEqual([], self.names({
+            "dcfs/a.cc": "// Calls GoneHelper.\n"
+                         'const char* k = "GoneHelper";\n'}))
+
+    def test_a_name_only_in_comments_does_not_exist(self):
+        problems = self.names({
+            "dcfs/a.cc": "// Calls GoneHelper.\n",
+            "dcfs/b.h": "// GoneHelper is documented here.\n",
+            "docs/notes.md": "GoneHelper\n",
+            "tools/data.tsv": "GoneHelper\n"})
+        self.assertEqual(2, len(problems), problems)
+
+    def test_a_block_comment_does_not_hide_the_code_after_it(self):
+        self.assertEqual([], self.names({
+            "dcfs/a.cc": "// Calls GoneHelper.\n"
+                         "/* c */ void GoneHelper();\n"}))
+
+    def test_code_in_every_language_gives_a_name_existence(self):
+        for path, text in {
+                "tools/x.py": "def GoneHelper(): pass\n",
+                "tools/x.sh": "GoneHelper=1\n",
+                "tools/x.bzl": "GoneHelper = 1\n",
+                "tools/BUILD.bazel": 'cc_library(name = "GoneHelper")\n',
+                "tools/x.proto": "message GoneHelper {}\n",
+                "formal/x.tla": "GoneHelper == TRUE\n",
+                "dcfs/GoneHelper.md": "x\n",
+                "dcfs/GoneHelper": "x\n"}.items():
+            with self.subTest(path=path):
+                self.assertEqual([], self.names({
+                    "dcfs/a.cc": "// Calls GoneHelper.\n",
+                    path: text}))
+
+    def test_a_comment_of_python_or_tla_does_not_give_existence(self):
+        problems = self.names({
+            "dcfs/a.cc": "// Calls GoneHelper.\n",
+            "tools/x.py": "# GoneHelper\n",
+            "tools/x.sh": "# GoneHelper\n",
+            "formal/x.tla": "\\* GoneHelper\n(* GoneHelper *)\n"})
+        self.assertEqual(1, len(problems), problems)
+
+    def test_the_absl_status_codes_are_known(self):
+        codes = ("InvalidArgument NotFound AlreadyExists PermissionDenied "
+                 "ResourceExhausted FailedPrecondition OutOfRange DataLoss "
+                 "DeadlineExceeded")
+        self.assertEqual([], self.names({"dcfs/a.cc": "// " + codes + "\n"}))
+
+    def test_a_word_of_one_capital_part_or_lowercase_is_no_name(self):
+        self.assertEqual([], self.names({
+            "dcfs/a.cc": "// Foo, bar, FOO, FOOBar, foo_bar(), fooBar, "
+                         "Read(), x86Foo and Foo2.\n"}))
+
+    def test_a_digit_belongs_to_the_part_of_a_name(self):
+        problems = self.names({"dcfs/a.cc": "// Ext4Fs and V2Name.\n"})
+        self.assertEqual(2, len(problems), problems)
+
+    def test_a_name_inside_a_longer_word_is_not_read(self):
+        self.assertEqual([], self.names({
+            "dcfs/a.cc": "// my_FooBar x_FooBar FooBar_x\n"}))
+
+    def test_a_python_comment_is_not_read(self):
+        self.assertEqual([], self.names({"tools/a.py": "# GoneThing\n"}))
+
+    def test_third_party_and_unmodified_copies_are_not_read(self):
+        write(self.root, "tools/carried_copies.txt",
+              "# known\ntools/c.c | unmodified | u | p | s\n")
+        self.assertEqual([], self.names({
+            "third_party/p/a.cc": "// GoneThing\n",
+            "tools/c.c": "// GoneThing\n"}))
+
+    def test_a_listed_outside_name_is_known(self):
+        self.assertEqual([], self.names(
+            {"dcfs/a.cc": "// Clang's SemaInit.\n"},
+            "SemaInit\tclang, lib/Sema/SemaInit.cpp\n"))
+
+    def test_a_listed_name_no_comment_uses_is_refused(self):
+        problems = self.names(
+            {"dcfs/a.cc": "// Nothing.\n"},
+            "SemaInit\tclang, lib/Sema/SemaInit.cpp\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/comment_names_outside.txt:2: lists SemaInit, "
+                      "which no comment names", problems[0])
+        self.assertIn("delete the row", problems[0])
+
+    def test_a_row_without_its_source_is_refused(self):
+        problems = self.names(
+            {"dcfs/a.cc": "// SemaInit.\n"}, "SemaInit\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("comment_names_outside.txt:2: row has no source",
+                      problems[0])
+
+    def test_a_missing_list_is_an_empty_one(self):
+        write(self.root, "dcfs/a.cc", "// SemaInit.\n")
+        problems = repo_shape.comment_names(self.root,
+                                            tracked=["dcfs/a.cc"])
+        self.assertEqual(1, len(problems), problems)
+
+
 class WaitingLoopsTest(unittest.TestCase):
     """A loop that sleeps or counts attempts is a timer or a retry budget
     (docs/style.md 1.11 and 1.12): reported unless it carries the approval
@@ -5155,6 +5307,8 @@ MUTATIONS = {
         root, "docs/form.md", "```\nx\n```\n"),
     "step_numbers_in_comments": lambda root: write(
         root, "dcfs/step.cc", "// Added for step 23.2.\n"),
+    "comment_names": lambda root: write(
+        root, "dcfs/stale.cc", "// Asks the GoneThing.\n"),
     "ascii_only": lambda root: write(
         root, "dcfs/ascii.cc", "// \u2014\n"),
     "kernel_citation_form": lambda root: write(

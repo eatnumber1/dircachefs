@@ -5,9 +5,7 @@
 // adapters of the libc boundary, the files that tools/style_matchers/
 // raw_fd_access.query lists. It depends on no other header, so that the
 // libraries of the syscall layer can include it without a cycle; which
-// targets may depend on it is a golden (dcfs/fd_raw_users.txt). Once
-// `Syscalls` and `RealSyscalls` exist, their friend declaration replaces
-// FdAccess here and the holders are those classes.
+// targets may depend on it is a golden (dcfs/fd_raw_users.txt).
 #ifndef DCFS_FD_RAW_H_
 #define DCFS_FD_RAW_H_
 
@@ -25,9 +23,9 @@ class FdKey {
   FdKey() = default;
 };
 
-// Its members are public until `RealSyscalls` exists: the holders are free
-// functions of dcfs::syscalls and a few files, which a friend declaration
-// cannot name, so the matcher and the golden are what keep others out.
+// Its members are public: the holders are free functions of dcfs::syscalls and
+// a few files, which a friend declaration cannot name, so the matcher and the
+// golden are what keep others out.
 class FdAccess {
  public:
   // A FileDescriptor that owns `fd` and closes it: for the syscall layer, and

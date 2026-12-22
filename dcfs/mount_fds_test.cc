@@ -85,7 +85,7 @@ TEST(MountFdsTest, EraseNotPresentIsNoop) {
 }
 
 // Fds() is the order the syncfs calls of a sync point go in, so it is the
-// order of the DeviceIds (their uuid bytes, then the subvolume id), not that
+// order of the DeviceId (their uuid bytes, then the subvolume id), not that
 // of a hash table, which an absl hash seeds with an address. Thirty ids
 // inserted from the highest down: a hash order equal to the id order by
 // chance is one in 30!.

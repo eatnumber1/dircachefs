@@ -133,6 +133,11 @@ Each function takes the root of a source tree and returns a list of problems
   docstring) of a *.cc, *.h, *.py, *.sh, *.bzl or BUILD file, except the known
   ones counted per file in tools/repo_shape_step_numbers.txt, a list that only
   shrinks (step 25.45, docs/style.md 1.9);
+- comment_names: a CamelCase name in a `//` or `/* */` comment of our C and
+  C++ files occurs as a word outside comments in some tracked source (C, C++,
+  Python, shell, Starlark, BUILD, proto, TLA+), is a file's name, is an absl
+  status code, or is a row of tools/comment_names_outside.txt (names of other
+  projects, each with its source; a row no comment uses is refused);
 - long_comment_blocks: no run of comment lines over 10 lines directly above
   code in those files, except the known ones counted per file in
   tools/repo_shape_comment_blocks.txt, a list that only shrinks (step 25.45);
@@ -2808,6 +2813,100 @@ def step_numbers_in_comments(root, tracked=None):
         "comment line(s) naming a plan step",
         "delete the step number from the comment; the commit names the step",
         lambda path: "docs/rules/style/no-step-numbers-in-comments.md", root)
+
+
+COMMENT_NAMES_LIST = ("tools", "comment_names_outside.txt")
+COMMENT_NAMES_RULE = "docs/rules/style/no-step-numbers-in-comments.md"
+# A name: two or more capitalised parts (digits belong to a part), not part
+# of a longer word. `Class::Method` is two names.
+COMMENT_NAME_RE = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Z][a-z0-9]+){2,}"
+                             r"(?![A-Za-z0-9_])")
+NAME_WORD_RE = re.compile(r"[A-Za-z0-9_]+")
+# absl::StatusCode's names (a closed set), which comments write bare.
+ABSL_STATUS_CODES = frozenset({
+    "InvalidArgument", "DeadlineExceeded", "NotFound", "AlreadyExists",
+    "PermissionDenied", "ResourceExhausted", "FailedPrecondition",
+    "OutOfRange", "DataLoss"})
+NAME_CODE_SUFFIXES = (".cc", ".h", ".c", ".py", ".sh", ".bzl", ".proto",
+                      ".tla")
+
+
+def code_words(path, text):
+    """The words of `text` outside its comments, for a file of a language
+    comment_names reads."""
+    if path.endswith(".tla"):
+        text = re.sub(r"\(\*.*?\*\)|\\\*[^\n]*", " ", text, flags=re.S)
+        return set(NAME_WORD_RE.findall(text))
+    pieces = (_cached_cxx_comment_lines(text) if path.endswith(
+        (".cc", ".h", ".c", ".proto")) else comment_lines(path, text))
+    lines = text.split("\n")
+    for number, piece, _ in pieces:
+        lines[number - 1] = lines[number - 1].replace(piece, " ", 1)
+    return set(NAME_WORD_RE.findall("\n".join(lines)))
+
+
+def comment_names(root, tracked=None):
+    """A CamelCase name in a `//` or `/* */` comment of our C and C++ files
+    (not third_party/, not an unmodified carried copy) names code that
+    exists: the name occurs as a word outside the comments of a tracked C,
+    C++, Python, shell, Starlark, BUILD, proto or TLA+ file, or is a tracked
+    file's name, or is a status code of absl, or is a row of
+    tools/comment_names_outside.txt (`NAME<tab>where it comes from`, the
+    names of other projects; a row no comment uses is refused). A comment
+    that names a class or function that is gone misleads whoever trusts it.
+    snake_case names are not read: of 33 in the tree, none was ours and
+    stale (kernel and libc functions, mostly)."""
+    files = tracked_files(root, tracked)
+    words = set(ABSL_STATUS_CODES)
+    for path in files:
+        base = os.path.basename(path)
+        words.add(base)
+        words.update(NAME_WORD_RE.findall(base))
+        if path.endswith(NAME_CODE_SUFFIXES) or base in (
+                "BUILD", "BUILD.bazel"):
+            if os.path.isfile(os.path.join(root, path)):
+                words |= code_words(path, read(root, path))
+    problems = []
+    listed = {}
+    if os.path.isfile(os.path.join(root, *COMMENT_NAMES_LIST)):
+        list_path = "/".join(COMMENT_NAMES_LIST)
+        for number, line in enumerate(
+                read(root, *COMMENT_NAMES_LIST).splitlines(), 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            name, _, source = line.partition("\t")
+            if not source.strip():
+                problems.append(problem(
+                    "%s:%d" % (list_path, number),
+                    "row has no source (NAME<tab>where it comes from)",
+                    "write the project or file the name comes from after a "
+                    "tab", COMMENT_NAMES_RULE))
+            listed[name.strip()] = number
+    words |= set(listed)
+    used = set()
+    for path in comment_files(root, tracked):
+        if path.startswith("third_party/") or not path.endswith(
+                (".c", ".cc", ".h")):
+            continue
+        for number, piece, _ in comment_lines(path, read(root, path)):
+            for match in COMMENT_NAME_RE.finditer(piece):
+                name = match.group(0)
+                used.add(name)
+                if name not in words:
+                    problems.append(problem(
+                        "%s:%d" % (path, number),
+                        "names %s, which exists nowhere in the code" % name,
+                        "name what does this now, or drop the name; a name "
+                        "from another project goes in "
+                        "tools/comment_names_outside.txt with its source",
+                        COMMENT_NAMES_RULE))
+    for name, number in sorted(listed.items(), key=lambda kv: kv[1]):
+        if name not in used:
+            problems.append(problem(
+                "tools/comment_names_outside.txt:%d" % number,
+                "lists %s, which no comment names" % name,
+                "delete the row", COMMENT_NAMES_RULE))
+    return problems
 
 
 def long_block_count(path, text):
@@ -6341,7 +6440,8 @@ CHECKS = (
     project_prefix, disabled_checks_listed, no_test_only_comments,
     no_testonly_friends, spdx_licenses, long_lines, split_code_spans,
     markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
-    step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
+    step_numbers_in_comments, comment_names, long_comment_blocks,
+    first_person_in_docs,
     ascii_only, kernel_citation_form, explicit_test_tier, style_findings_last,
     shrink_only_markers, repo_line_citations,
     xfstests_slow_shards, guest_limit_table, ltp_overlay,

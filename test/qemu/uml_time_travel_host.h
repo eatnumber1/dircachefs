@@ -102,7 +102,7 @@ enum class UmlTimeTravelHostEnd {
   kCut,
 };
 
-// Opens the images (FileBlockStores: at any end but a cut, every cached
+// Opens the images (FileBlockStore: at any end but a cut, every cached
 // write is written out), listens on every socket, calls `ready` (from then on
 // a connection is queued, never refused) and serves the guest, which
 // connects to the time-travel socket first and to the devices after its

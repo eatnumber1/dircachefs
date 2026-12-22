@@ -1,0 +1,43 @@
+# Names of other projects that comments of our C and C++ files write
+# (tools/repo_shape.py, comment_names): each row is `NAME<tab>where it comes
+# from`. A comment may name only code that exists in this tree or here; a
+# name from Clang, Bazel, googletest and the like, or an example name in a
+# usage comment, is listed with its source. A row no comment uses is
+# refused, so the list stays what the comments need.
+# This list grows with the outside names comments cite, so it is not a
+# ratchet.
+# shrink-only: no
+BuiltinLaunder	LLVM clang, lib/Sema/SemaChecking.cpp
+CheckSubElementType	LLVM clang, lib/Sema/SemaInit.cpp
+FillInEmptyInitializations	LLVM clang, lib/Sema/SemaInit.cpp
+IgnoredValueConversions	LLVM clang, lib/Sema/SemaExpr.cpp
+InitListChecker	LLVM clang, lib/Sema/SemaInit.cpp
+SemaChecking	LLVM clang, lib/Sema/SemaChecking.cpp
+SemaExprMember	LLVM clang, lib/Sema/SemaExprMember.cpp
+SemaInit	LLVM clang, lib/Sema/SemaInit.cpp
+VisitCallExpr	LLVM clang, RecursiveASTVisitor
+VisitDeclStmt	LLVM clang, RecursiveASTVisitor
+VisitDeclSubExpr	LLVM clang, RecursiveASTVisitor
+VisitDoStmt	LLVM clang, RecursiveASTVisitor
+VisitForStmt	LLVM clang, RecursiveASTVisitor
+VisitWhileStmt	LLVM clang, RecursiveASTVisitor
+ActionResult	Bazel remote execution API, build.bazel.remote.execution.v2
+GetActionRequest	BuildBuddy API, proto/api/v1/action.proto
+GetActionResponse	BuildBuddy API, proto/api/v1/action.proto
+OutputDirectory	Bazel remote execution API, build.bazel.remote.execution.v2
+OutputFile	Bazel remote execution API, build.bazel.remote.execution.v2
+FileNode	Bazel remote execution API, build.bazel.remote.execution.v2
+EnumFilterConverter	Bazel 9.2.0, lib/packages
+TestSizeFilterConverter	Bazel 9.2.0, lib/packages
+TargetUtils	Bazel 9.2.0, lib/packages
+TestTargetUtils	Bazel 9.2.0, lib/packages
+TestExpansionFunction	Bazel 9.2.0, lib/skyframe
+UnitTestFilter	googletest, gtest.cc
+WillOnce	googletest, gmock
+MixingHashState	Abseil, absl/hash
+IsAccessibleMemoryRange	LLVM compiler-rt, sanitizer_common
+TimeoutError	Python, the exception pynfs raises
+OpenSomething	an example name in a usage comment
+SomeStatusReturningCall	an example name in a usage comment
+CamelCase	the naming style, not a name
+TypedefCase	clang-tidy, readability-identifier-naming's option (.clang-tidy)

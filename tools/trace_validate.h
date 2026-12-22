@@ -230,7 +230,7 @@ std::string ListedCategories(std::string_view listed, std::string_view suite);
 // What `Add` found for each trace of a run, and what the run must show.
 class TraceTally {
  public:
-  // An error if `reject_event` is not a LinePattern.
+  // An error if `reject_event` is not a pattern (CompilePattern).
   static absl::StatusOr<TraceTally> Create(std::string reject_trace,
                                            std::string reject_event);
 

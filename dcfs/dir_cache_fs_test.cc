@@ -2929,8 +2929,8 @@ class NoRefusalTest : public DirCacheFSTest {
     EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
   }
 
-  // The resolve records the open file's row, which touches its fill guard
-  // (MarkIfOpen): the code that verified refused its own resolve.
+  // The resolve records the open file's row, which touches its fill guard:
+  // the code that verified refused its own resolve.
   void OfAnOpenFile(bool rename) {
     Build();
     auto [opened, fh] = Open(a_, O_RDONLY);
@@ -6209,7 +6209,8 @@ TEST_F(AtimeTest, ALastWriterWhoseHoldsEndFailsKeepsTheHold) {
 
 // A sync point clears a held file's dirty row like any other: its
 // attributes are unknown, so the row stands for nothing the sync point
-// could leave behind (formal/dcfs_sync.tla: SyncKeepsHeld is gone).
+// could leave behind (formal/dcfs_sync.tla keeps a row at a sync point
+// only for a file that may still be written: SyncKeepsWriting).
 TEST_F(AtimeTest, ASyncPointClearsTheRowOfAHeldFile) {
   MakeOldFile();
   Start();

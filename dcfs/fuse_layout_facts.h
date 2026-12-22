@@ -69,9 +69,9 @@ constexpr Fact ConstantFact(std::string_view name, Value value,
 }
 
 // The tables, one pair of functions per header, each defined in its own
-// translation unit (dcfs/fuse_layout_facts_*.cc): `Facts` is what every
-// built kernel has, `LateFacts` what a header of protocol 7.45 or later adds
-// (empty for the others).
+// translation unit (dcfs/fuse_layout_facts_*.cc): the first of a pair is what
+// every built kernel has, the second what a header of protocol 7.45 or later
+// adds (empty for the others).
 std::span<const Fact> VendoredFacts();
 std::span<const Fact> VendoredLateFacts();
 std::span<const Fact> Kernel6_12Facts();

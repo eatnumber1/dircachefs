@@ -62,7 +62,7 @@ bool SameFile(const struct stat &a, const struct stat &b) {
 // (DaemonLockPath and its kin) relative to the directory.
 constexpr std::string_view kInLockDir = ".";
 
-// The daemon's side (HoldDaemonLock and RemoveDaemonFiles): every call is
+// The daemon's side (PublishDaemonFiles and RemoveDaemonFiles): every call is
 // relative to a descriptor held from startup, the lock directory or procfs's
 // root, through the Backing* wrappers (dcfs/backing_syscalls_users.txt says
 // why).

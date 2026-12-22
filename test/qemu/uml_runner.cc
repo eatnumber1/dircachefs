@@ -137,7 +137,7 @@ struct Options {
   std::string kernel, initramfs, e2e_script, rootfs, append;
   // GuestFilterWord of TESTBRIDGE_TEST_ONLY (`bazel test --test_filter`).
   std::string filter_word;
-  // --limit: the guest's limit in seconds, "" for Bazel's (UmlGuestLimit).
+  // --limit: the guest's limit in seconds, "" for Bazel's (SetLimit).
   std::string limit_text;
   // The limit, and when it passes (a reading of CLOCK_MONOTONIC as a
   // duration).

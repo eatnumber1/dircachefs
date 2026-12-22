@@ -48,7 +48,7 @@ class MountFds {
   void Erase(const DeviceId &id);
 
   // Every registered fd (still owned by *this, valid until the next Insert or
-  // Erase), in the order of their DeviceIds: a sync point's syncfs calls go
+  // Erase), in the order of their DeviceId: a sync point's syncfs calls go
   // in that order, whatever address the binary was loaded at.
   std::vector<const FileDescriptor *absl_nonnull> Fds() const;
 

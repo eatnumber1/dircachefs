@@ -203,7 +203,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
 // The statx of `id` for its mutation's phase 3, with the mutation in
 // flight: through `fd` if given (any descriptor on `id`, O_PATH included),
 // else StatNode. Records nothing (RecordPhase3Attrs does). Model: the
-// mutations' DirStat steps (C_dstat, U_dstat, R_dstat, R_estat, A_dstat).
+// mutations' dstat steps (C_dstat, U_dstat, R_dstat, R_estat, A_dstat).
 // As RefreshAttrsFromFd, with the statx the caller made after taking
 // `snapshot` (BeginFill): DirCacheFS::ReconcileWritten's, which compares
 // it first, so that recording it costs no second statx.
@@ -749,7 +749,7 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
 // added to whatever the kernel sent in `flags` (which already carries
 // O_EXCL when the caller asked for it); the returned fd is the new file,
 // open exactly as the caller requested, ready for DirCacheFS::Create to
-// hand to PassthroughOpen. As `caller`, like MkdirAt (and, if `name`
+// hand to MakeBackingFile. As `caller`, like MkdirAt (and, if `name`
 // already exists without O_EXCL, opened with the caller's permissions).
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,

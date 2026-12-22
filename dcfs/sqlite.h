@@ -68,7 +68,7 @@ struct IsOptional<std::optional<T>> : std::true_type {
 // A single prepared SQL statement. Owns a `sqlite3_stmt*`.
 //
 // Statements are move-only and are meant to live exactly one place: inside
-// the StatementCache owned by a Connection (see Connection::Prepared()). No
+// the statement cache of a Connection (see Connection::Prepared()). No
 // other class should hold a Statement member -- ask the owning Connection
 // for one instead.
 //

@@ -87,7 +87,7 @@ struct CiOutcome {
   int exit_code = 0;
   std::string out;     // standard output
   std::string output;  // standard output and error, in the order written
-  std::string calls;   // GateDouble::log()
+  std::string calls;   // CiGateDouble::log()
   std::string made_directory;  // the profile's directory, or empty
 };
 

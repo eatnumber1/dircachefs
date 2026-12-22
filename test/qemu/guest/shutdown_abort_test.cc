@@ -79,9 +79,9 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
                         .mountpoint = std::string(kMnt),
                         .cache_db = absl::StrCat(kCacheDir, "/abort.db")}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
-  // Held open across the shutdown, for reading, so the daemon's Destroy records
-  // its attributes in the cache database (DirCacheFS::Destroy,
-  // RecordHeldAttrs): the write it stops at.
+  // Held open across the shutdown, for reading, so the daemon's Destroy keeps
+  // its hold in the cache database (DirCacheFS::Destroy, KeepHolds): the write
+  // it stops at.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
       BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/f"), O_RDONLY));

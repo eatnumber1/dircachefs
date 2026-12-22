@@ -1424,7 +1424,7 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(
   } else {
     ASSIGN_OR_RETURN(stx, StatNode(ctx, id));
   }
-  // Model: the mutation's DirStat step (rdBad).
+  // Model: the mutation's dstat step (rdBad).
   ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
   return stx;
 }
@@ -1481,8 +1481,8 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
               &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::StatusOr<struct statx> {
-    // As FillHeldAttrs: a descriptor dcfs holds, so no disk access, and not
-    // noted as a request reaching the backing filesystem.
+    // A descriptor dcfs holds, so no disk access, and not noted as a request
+    // reaching the backing filesystem.
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
     ASSIGN_OR_RETURN(struct statx stx,
                      BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));

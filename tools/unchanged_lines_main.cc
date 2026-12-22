@@ -4,11 +4,11 @@
 
 //   unchanged_lines [--workspace=DIR] --base=REV --head=REV
 
-// It prints the rows of FormatRows: `file ADDED NAME` for each file the range
-// changes with lines, and `unchanged LINE NAME` for each of its lines that
-// change no behaviour. The diff is the one CI makes (`git diff -U0`, Git's
-// myers algorithm), and a namespace is retired when no file of HEAD declares
-// it. Exit status 2 is a usage error or a git that failed.
+// It prints the rows of FormatUnchangedRows: `file ADDED NAME` for each file
+// the range changes with lines, and `unchanged LINE NAME` for each of its
+// lines that change no behaviour. The diff is the one CI makes (`git diff
+// -U0`, Git's myers algorithm), and a namespace is retired when no file of
+// HEAD declares it. Exit status 2 is a usage error or a git that failed.
 
 #include <string>
 #include <string_view>

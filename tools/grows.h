@@ -27,7 +27,7 @@ namespace dcfs {
 inline constexpr char kShrinkOnlyMarker[] = "# shrink-only:";
 
 // The shape of a ratchet's rows, which says what a row is and what growth is
-// (grows.cc, above ListEntries, has the rule of each).
+// (grows.cc, ReadRow, has the rule of each).
 enum class ListFormat {
   kNotRatchet,  // `no`: the header's words are about something else
   kLines,       // `lines`: the whole line is the entry

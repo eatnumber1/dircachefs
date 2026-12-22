@@ -3670,7 +3670,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
   }
   // Erasing drops the BackingFile, whose FileDescriptor closes our own fd
   // (the kernel took its own reference to the backing file back in
-  // PassthroughOpen, independent of this one) -- unless the file is gone
+  // RegisterBackingFile, independent of this one) -- unless the file is gone
   // and the kernel still holds its nodeid: then the fd is kept for the
   // removed record (RetireRemoved).
   std::optional<FileDescriptor> held;

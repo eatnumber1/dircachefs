@@ -745,7 +745,7 @@ void SubvolumeTest::AStatThroughADecodedHandleIsLive() {
 // A subvolume made in the host while dcfs runs, in `d`, whose names dcfs has
 // not read: a lookup of its name probes it and shows a stub with the
 // identity derived from the new tree id, which the listing of `d` gives too
-// (the plan's CreatedWhileRunning; formal/ident.tla, OobCreate).
+// (formal/ident.tla, OobCreate).
 void SubvolumeTest::ASubvolumeMadeWhileRunningIsSeen() {
   ASSERT_THAT(StatOf(Cached("d")), IsOk());
   ASSERT_THAT(MakeSubvolume(Src("d"), "made"), IsOk());
@@ -763,8 +763,8 @@ void SubvolumeTest::ASubvolumeMadeWhileRunningIsSeen() {
 // `sv`, held open through dcfs (O_PATH) and listed, deleted in the host:
 // a stat of its nodeid is ESTALE, not the attributes the held root would
 // still give (B7; formal/subvol_pins.tla, DeadNotServed), and the name then
-// resolves as absent, and the parent's listing no longer holds it (the
-// plan's DeletedWhileRunning; formal/ident.tla, OobUnlink).
+// resolves as absent, and the parent's listing no longer holds it
+// (formal/ident.tla, OobUnlink).
 void SubvolumeTest::ADeletedSubvolumeIsStaleThenUnlisted() {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
