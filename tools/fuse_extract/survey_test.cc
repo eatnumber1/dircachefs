@@ -459,6 +459,43 @@ void decayed(struct fuse_in_header *ih) { ih->opcode[0] = 2; }
                   "opcode not derived: `ih->opcode`"));
 }
 
+// Assembly given a whole header, a record that holds one, or the address of
+// either, may store its opcode; given another field of it, it may not.
+TEST(SurveyTest, AssemblyGivenAHeaderIsAHandBuiltRequest) {
+  EXPECT_THAT(
+      Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
+struct fuse_in_header { unsigned len; unsigned opcode; unsigned long long id; };
+struct holder { int n; struct fuse_in_header ih[1]; };
+void address(struct fuse_in_header *ih) { asm("" : : "r"(ih) : "memory"); }
+void held(struct holder *h) { asm("" : "=m"(*h)); }
+void length(struct fuse_in_header *ih) { asm("" : "=m"(ih->len)); }
+void whole(struct fuse_in_header *ih) { asm("" : "=m"(*ih)); }
+)"}},
+               [](const std::vector<clang::ASTContext *> &units) {
+                 return HandBuiltRows("k", units, "");
+               }),
+      ElementsAre("k fs/fuse/dev.c:address not modelled: hand-built request | "
+                  "opcode not derived: `asm(\"\" : : \"r\"(ih) : \"memory\")`",
+                  "k fs/fuse/dev.c:held not modelled: hand-built request | "
+                  "opcode not derived: `asm(\"\" : \"=m\"(*h))`",
+                  "k fs/fuse/dev.c:whole not modelled: hand-built request | "
+                  "opcode not derived: `asm(\"\" : \"=m\"(*ih))`"));
+}
+
+// A stage with a kind of C the analysis does not list may rewrite a request
+// where no walk of it says.
+TEST(SurveyTest, ACompatStageOfAnUnlistedKindIsNotDerived) {
+  EXPECT_THAT(
+      Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  _Complex double z = 0;
+}
+)"),
+      ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat not derived: `z` "
+                  "is of a kind the analysis does not list: type Complex"));
+}
+
 // The root given is stripped from each file name with the `/` after it; a
 // name it does not begin is printed whole (extract_main's --root).
 TEST(SurveyTest, TheRootIsStrippedFromTheFileNames) {

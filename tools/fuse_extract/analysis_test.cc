@@ -2852,6 +2852,201 @@ TEST(AnalysisTest, AValueInAnotherBlockIsCarriedNowhere) {
                   "10[FUSE_UNLINK]")));
 }
 
+std::string NotListed(std::string_view text, std::string_view kind) {
+  return absl::StrCat("the function is not analysed: `", text,
+                      "` is of a kind the analysis does not list: ", kind);
+}
+
+// The rows of a function with a kind of C that is not listed: its own, and
+// those of its object `args` and of its one send.
+std::vector<std::string> NotListedRows(std::string_view function,
+                                       std::string_view text,
+                                       std::string_view kind) {
+  std::string why = NotListed(text, kind);
+  std::vector<std::string> rows = Escaped(function, why);
+  rows.push_back(Refused(function, why));
+  return rows;
+}
+
+// A GNU cast to a union that holds a request makes one whose args is the
+// value cast (CK_ToUnion), with no initialiser to see it in.
+TEST(AnalysisTest, ACastToAUnionThatHoldsARequestIsARow) {
+  EXPECT_THAT(RowsOf(R"(
+union punned { struct fuse_args *a; struct fuse_req r; };
+void take(union punned u);
+void to_union(struct fuse_args *p) { take((union punned)p); })"),
+              UnorderedElementsAre(Refused(
+                  "to_union", NotListed("(union punned)p", "cast ToUnion"))));
+}
+
+// An array of the object named in an operand of __alignof__ that is another
+// array's index is no element of the object: `tbl`'s element is stored (a
+// packed struct fuse_in_arg is aligned to 1, so the store would be one of
+// in_args[1].size). The use is not one the analysis knows.
+TEST(AnalysisTest, AnArrayInTheIndexOfAnotherIsNotItsElement) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+struct fuse_in_arg {
+  unsigned size; const void *value;
+} __attribute__((packed));
+struct fuse_args {
+  unsigned opcode; unsigned char in_numargs; struct fuse_in_arg in_args[4];
+};
+struct fuse_req { struct fuse_args *args; };
+long wait_send(struct fuse_args *args) {
+  struct fuse_req req;
+  req.args = args;
+  return 0;
+}
+long indexed(struct fuse_in_arg *tbl) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.in_numargs = 2;
+  tbl[__alignof__(args.in_args)].size = 7;
+  return wait_send(&args);
+})"}};
+  std::string why = "`args.in_args` is used other than by an index";
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
+      IsOkAndHolds(UnorderedElementsAreArray(Escaped("indexed", why))));
+}
+
+// A deferred statement runs at the end of its block, not where it is
+// written (-fdefer-ts, C2y's TS 25755), and Clang's CFG has no place for it.
+TEST(AnalysisTest, ADeferredStatementRefusesTheFunction) {
+  std::vector<SourceFile> files = {
+      {.name = "fs/fuse/fixture.c", .code = absl::StrCat(kPrelude, R"(
+long deferred(struct fuse_mount *fm) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  _Defer args.opcode = FUSE_GETATTR;
+  return fuse_simple_request(fm, &args);
+})")}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11", "-Xclang", "-fdefer-ts"}, "",
+                  KernelStages()),
+      IsOkAndHolds(testing::Contains(Refused(
+          "deferred", NotListed("_Defer args.opcode = FUSE_GETATTR",
+                                "statement DeferStmt")))));
+}
+
+// An _Atomic record holds what it is made of: a copy of one that holds a
+// request copies its args.
+TEST(AnalysisTest, AnAtomicRequestIsARequest) {
+  EXPECT_THAT(RowsOf(R"(
+struct wrapped { _Atomic(struct fuse_req) r; };
+void copied(struct wrapped *to, const struct wrapped *from) { *to = *from; }
+void atomic(_Atomic(struct fuse_req) *to, _Atomic(struct fuse_req) *from) {
+  *to = *from;
+})"),
+              UnorderedElementsAre(
+                  Refused("copied", "`*from` copies a whole struct fuse_req"),
+                  Refused("atomic", NotListed("atomic", "type Atomic")),
+                  Refused("atomic", "`*from` copies a whole struct fuse_req")));
+}
+
+// A field's width is its type's, not its storage's: a flag that is a _Bool
+// and no bit-field holds 0 and 1, so one incremented twice is 1, and a
+// _BitInt(4) count in a byte wraps at 16.
+TEST(AnalysisTest, AFieldsWidthIsNotItsStorage) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+struct fuse_args {
+  unsigned opcode; unsigned _BitInt(4) in_numargs; unsigned char out_numargs;
+  _Bool in_pages;
+};
+struct fuse_req { struct fuse_args *args; };
+long wait_send(struct fuse_args *args) {
+  struct fuse_req req;
+  req.args = args;
+  return 0;
+}
+long flag(void) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.in_pages++;
+  args.in_pages++;
+  return wait_send(&args);
+}
+long narrow(void) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.in_numargs = 15;
+  args.in_numargs++;
+  return wait_send(&args);
+})"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
+      IsOkAndHolds(testing::IsSupersetOf(
+          {Refused("flag#1", "in_pages: the value 2 does not fit in_pages",
+                   "1"),
+           Refused("narrow", NotListed("args.in_numargs", "type BitInt"))})));
+}
+
+// An `_Atomic int` is signed: compared with an unsigned constant a negative
+// value is a large one, so the guard is not the field's value.
+TEST(AnalysisTest, AnAtomicFieldGivesNoGuard) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+struct fuse_args { unsigned opcode; unsigned char in_numargs; };
+struct fuse_req { struct fuse_args *args; };
+struct fuse_conn { _Atomic int x; };
+long wait_send(struct fuse_args *args) {
+  struct fuse_req req;
+  req.args = args;
+  return 0;
+}
+long guarded(struct fuse_conn *fc) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  if (fc->x < 9U)
+    args.opcode = 2;
+  return wait_send(&args);
+})"}};
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
+      IsOkAndHolds(UnorderedElementsAreArray(
+          NotListedRows("guarded", "fc->x", "type Atomic"))));
+}
+
+// An args pointer handed to a callee declared without a prototype, which may
+// be the funnel, or passed past a variadic callee's parameters, and a request
+// handed so, whose args the callee may set, are rows.
+TEST(AnalysisTest, APointerNoParameterTakesIsARow) {
+  EXPECT_THAT(
+      RowsOf(R"(
+long untyped();
+long variadic(int n, ...);
+long no_prototype(struct fuse_args **p) { return untyped(*p); }
+long past_parameters(struct fuse_args **p, struct fuse_req *req) {
+  return variadic(1, *p) + variadic(1, req);
+})"),
+      UnorderedElementsAre(
+          Refused("no_prototype",
+                  NotListed("untyped", "type FunctionNoProto")),
+          Refused("no_prototype",
+                  "`untyped(*p)` passes `*p` to no parameter of the callee"),
+          Refused("past_parameters",
+                  "`variadic(1, *p)` passes `*p` to no parameter of the "
+                  "callee"),
+          Refused("past_parameters",
+                  "`variadic(1, req)` passes `req` to no parameter of the "
+                  "callee")));
+}
+
+// Assembly given a whole request, or its address, may set its args.
+TEST(AnalysisTest, AssemblyGivenARequestIsARow) {
+  EXPECT_THAT(
+      RowsOf(R"(
+void output(struct fuse_req *req) { asm("" : "=m"(*req)); }
+void address(struct fuse_req *req) { asm("" : : "r"(req) : "memory"); }
+void field(int *n) { asm("" : "+m"(*n)); })"),
+      UnorderedElementsAre(
+          Refused("output",
+                  "`asm(\"\" : \"=m\"(*req))` gives assembly a struct "
+                  "fuse_req"),
+          Refused("address",
+                  "`asm(\"\" : : \"r\"(req) : \"memory\")` gives assembly a "
+                  "struct fuse_req")));
+}
+
 // The rules rest on C: an lvalue operand is loaded, a member expression
 // names a field, and no function has another's body in its own. C++ and
 // Objective-C break them, and so does a block: the send in `nested` below
