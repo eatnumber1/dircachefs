@@ -2318,10 +2318,12 @@ necessary, but if you think one is necessary, come to me."
   the target's budgets, Bazel's `timeout`): a guard that fires says the test
   hung, never that it was slow. Not a verdict: a duration or a CPU time
   compared with a bound, a `sleep` that stands in for an event (1.11), a
-  window of a fixed length the operations must fit in. A budget that cannot
-  be held on a loaded host (CPU time) is not held on a run `run-qemu.sh` marks
-  load-starved; it prints the number and says so
-  (`test/qemu/README.md`, "Load starvation"). A test whose subject is time
+  window of a fixed length the operations must fit in. CPU time is reported on
+  every run and never held: the same work takes more of it on a loaded host
+  (`test/qemu/README.md`, "CPU time of dcfs"). A check for CPU regressions
+  counts something load cannot move, such as instructions (row F1640; russ,
+  2026-12-22: "I think instruction counts or some other non-load-dependent
+  metric is my original intent anyway"). A test whose subject is time
   itself (a clock that must pass a second boundary, an interval that must
   elapse) may wait for time to pass, as its reason in
   `tools/repo_shape_sleeps.txt` says; only a lower bound that load can
