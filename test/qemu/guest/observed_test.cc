@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <initializer_list>
 #include <iostream>
 #include <string>
@@ -267,13 +268,94 @@ TEST(ShapeTableTest, RenderingThenParsingGivesTheTableBack) {
 TEST(ShapeTableTest, BlocksAreTakenFromALogThatPrefixesItsLines) {
   ShapeSet keys = {"GETATTR len=16", "LOOKUP fixed=0 cstr=1"};
   std::string log =
-      absl::StrCat("noise\n[   1.0] ", kBlockBegin, " 6.18.68\n[   1.1] ",
-                   "GETATTR len=16\n[   1.2] LOOKUP fixed=0 cstr=1\n[   1.3] ",
+      absl::StrCat("noise\n[   1.0] ", kBlockBegin, " 6.18.68 ", kVerdictPassed,
+                   "\n[   1.1] GETATTR len=16\n[   1.2] LOOKUP fixed=0 "
+                   "cstr=1\n[   1.3] ",
                    kBlockEnd, "\nmore noise\n");
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ExtractBlocks(log));
   EXPECT_EQ(table.at("6.18.68"), keys);
   EXPECT_THAT(ExtractBlocks("nothing\n"),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A block as the guest prints it.
+std::string Block(std::string_view release, std::string_view verdict,
+                  std::string_view keys, bool terminated = true) {
+  return absl::StrCat(kBlockBegin, " ", release, " ", verdict, "\n", keys,
+                      terminated ? absl::StrCat(kBlockEnd, "\n") : "");
+}
+
+TEST(ShapeTableTest, ABlockOfARunThatFailedIsRefused) {
+  EXPECT_THAT(
+      ExtractBlocks(Block("6.18.68", kVerdictFailed, "A len=1\n")),
+      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("failed")));
+}
+
+TEST(ShapeTableTest, TwoBlocksOfOneReleaseMustBeTheSame) {
+  std::string same =
+      absl::StrCat(Block("6.18.68", kVerdictPassed, "A len=1\n"),
+                   Block("6.18.68", kVerdictPassed, "A len=1\n"));
+  ASSERT_OK_AND_ASSIGN(ShapeTable table, ExtractBlocks(same));
+  EXPECT_EQ(table.at("6.18.68"), ShapeSet{"A len=1"});
+  std::string differ =
+      absl::StrCat(Block("6.18.68", kVerdictPassed, "A len=1\n"),
+                   Block("6.18.68", kVerdictPassed, "A len=1\nB len=2\n"));
+  EXPECT_THAT(
+      ExtractBlocks(differ),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("differ")));
+}
+
+TEST(ShapeTableTest, ABlockWithNoEndIsRefused) {
+  EXPECT_THAT(
+      ExtractBlocks(Block("6.18.68", kVerdictPassed, "A len=1\n",
+                          /*terminated=*/false)),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no END")));
+  // A second BEGIN before the END is the same fault.
+  EXPECT_THAT(
+      ExtractBlocks(
+          absl::StrCat(Block("6.12.122", kVerdictPassed, "A len=1\n", false),
+                       Block("6.18.68", kVerdictPassed, "A len=1\n"))),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no END")));
+}
+
+TEST(ShapeTableTest, ATableMayHaveOnlyThePinnedReleases) {
+  ASSERT_OK_AND_ASSIGN(
+      ShapeTable table,
+      ParseShapeTable("kernel 6.12.122\nkernel 6.18.68\nkernel 7.3.9\n"));
+  EXPECT_THAT(UnpinnedReleases(table), IsEmpty());
+  ASSERT_OK_AND_ASSIGN(ShapeTable fourth,
+                       ParseShapeTable("kernel 6.12.122\nkernel 6.18.68\n"
+                                       "kernel 6.6.1\nkernel 7.3.9\n"));
+  EXPECT_THAT(UnpinnedReleases(fourth), HasSubstr("6.6.1"));
+  EXPECT_THAT(MissingReleases(fourth), IsEmpty());
+}
+
+TEST(SourcesNewerThanTest, NamesTheSourcesChangedAfterTheLog) {
+  constexpr timespec kLog = {.tv_sec = 100, .tv_nsec = 5};
+  EXPECT_EQ(SourcesNewerThan(kLog, {{"a.cc", {.tv_sec = 100, .tv_nsec = 5}},
+                                    {"b.cc", {.tv_sec = 99, .tv_nsec = 9}}}),
+            "");
+  std::string newer =
+      SourcesNewerThan(kLog, {{"a.cc", {.tv_sec = 100, .tv_nsec = 6}},
+                              {"b.cc", {.tv_sec = 101, .tv_nsec = 0}},
+                              {"c.cc", {.tv_sec = 1, .tv_nsec = 0}}});
+  EXPECT_THAT(newer, HasSubstr("a.cc"));
+  EXPECT_THAT(newer, HasSubstr("b.cc"));
+  EXPECT_THAT(newer, Not(HasSubstr("c.cc")));
+}
+
+TEST(InitReplyProblemTest, TheKeysAreValidOnlyWithFullStructsAndNoExtensions) {
+  EXPECT_EQ(InitReplyProblem(kFirstFullStructsMinor, 0), "");
+  EXPECT_EQ(InitReplyProblem(FUSE_KERNEL_MINOR_VERSION, FUSE_ASYNC_READ), "");
+  EXPECT_THAT(InitReplyProblem(kFirstFullStructsMinor - 1, 0),
+              HasSubstr("shape keys are not valid"));
+  for (uint64_t flag :
+       {uint64_t{FUSE_SETXATTR_EXT}, uint64_t{FUSE_SECURITY_CTX},
+        uint64_t{FUSE_CREATE_SUPP_GROUP}}) {
+    EXPECT_THAT(InitReplyProblem(kFirstFullStructsMinor, flag),
+                HasSubstr("shape keys are not valid"))
+        << flag;
+  }
 }
 
 TEST(ShapeTableTest, ACompareNamesTheKeysThatDifferAndTheFix) {
@@ -305,6 +387,7 @@ TEST(ObservedShapesFileTest, HasTheThreePinnedKernelsInSortedForm) {
                            "/_main/test/qemu/guest/", "observed_shapes.txt")));
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ParseShapeTable(text));
   EXPECT_THAT(MissingReleases(table), IsEmpty());
+  EXPECT_THAT(UnpinnedReleases(table), IsEmpty());
   for (const auto &[release, keys] : table) {
     EXPECT_FALSE(keys.empty()) << release;
   }

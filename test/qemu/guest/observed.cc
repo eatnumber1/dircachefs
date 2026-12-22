@@ -322,6 +322,15 @@ std::string MissingReleases(const ShapeTable &table) {
   return absl::StrJoin(missing, " ");
 }
 
+std::string UnpinnedReleases(const ShapeTable &) { return "stub"; }
+
+std::string SourcesNewerThan(
+    const timespec &, const std::vector<std::pair<std::string, timespec>> &) {
+  return "stub";
+}
+
+std::string InitReplyProblem(uint32_t, uint64_t) { return "stub"; }
+
 absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log) {
   ShapeTable table;
   ShapeSet *block = nullptr;

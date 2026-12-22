@@ -11,8 +11,12 @@
 #define TEST_QEMU_GUEST_OBSERVED_H_
 
 #include <array>
+#include <cstdint>
+#include <ctime>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -26,7 +30,7 @@ inline constexpr std::array<std::string_view, 3> kPinnedReleases = {
     "6.12.122", "6.18.68", "7.3.9"};
 
 // The lines that frame a block in the guest's output, for the regeneration:
-// `BEGIN release`, the keys, `END`.
+// `BEGIN release verdict`, the keys, `END`.
 inline constexpr std::string_view kBlockBegin = "OBSERVED-SHAPES-BEGIN";
 inline constexpr std::string_view kBlockEnd = "OBSERVED-SHAPES-END";
 
@@ -57,9 +61,43 @@ absl::StatusOr<ShapeTable> ParseShapeTable(std::string_view text);
 // The pinned releases that `table` has no block for, "" if none.
 std::string MissingReleases(const ShapeTable &table);
 
+// The releases of `table` that are not pinned (a kernel left behind), "" if
+// none: the table's releases are exactly kPinnedReleases.
+std::string UnpinnedReleases(const ShapeTable &table);
+
+// The verdict a block's BEGIN line carries after the release: whether every
+// other test of the run passed. A block of a run that failed is a smaller
+// table than the kernel sends, which must never be written down.
+inline constexpr std::string_view kVerdictPassed = "passed";
+inline constexpr std::string_view kVerdictFailed = "failed";
+
 // The blocks `log` holds between kBlockBegin and kBlockEnd lines (a console
-// may prefix each line).
+// may prefix each line). Refuses a block whose verdict is not `passed`, one
+// with no END, and two blocks of one release that differ (a log of several
+// runs may repeat a block, byte for byte).
 absl::StatusOr<ShapeTable> ExtractBlocks(std::string_view log);
+
+// The sources among `sources` (name and modification time) that are newer
+// than the log (its modification time): a log older than a file the test
+// is built from may be of another tree, and is not read. "" if none. This is
+// a comparison of file times, the only record of when a log was made.
+std::string SourcesNewerThan(
+    const timespec &log,
+    const std::vector<std::pair<std::string, timespec>> &sources);
+
+// The first protocol minor from which the kernel sends the structs of the
+// header the keys' `fixed=` come from: below 12 CREATE sends fuse_open_in
+// and MKNOD 8 bytes (fs/fuse/dev.c:fuse_adjust_compat), below 9 WRITE sends
+// FUSE_COMPAT_WRITE_IN_SIZE (fs/fuse/file.c:fuse_write_args_fill), Linux
+// v7.3-rc7.
+inline constexpr uint32_t kFirstFullStructsMinor = 12;
+
+// What is wrong with the INIT reply the server sent, if anything, for the
+// keys to mean what they say: a minor below kFirstFullStructsMinor, or a
+// grant of FUSE_SETXATTR_EXT, FUSE_SECURITY_CTX or FUSE_CREATE_SUPP_GROUP
+// (a request extension: the NUL count then depends on data, and SETXATTR's
+// struct is 16 bytes). "" if the keys are valid.
+std::string InitReplyProblem(uint32_t minor, uint64_t granted_flags);
 
 // The block of `release` as the table and the guest's output print it.
 std::string RenderBlock(std::string_view release, const ShapeSet &keys);
