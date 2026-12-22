@@ -441,8 +441,9 @@ long (*const sender)(struct fuse_mount *, struct fuse_args *) =
 )"),
               UnorderedElementsAre(Refused(
                   "__fuse_simple_request",
-                  "its address is taken, and it sends the object: a send "
-                  "through the pointer is not derived")));
+                  "its address is taken, and it sends the object or its "
+                  "effect is not derived: a send through the pointer is not "
+                  "derived")));
 }
 
 // A request's `args` set from an object that is not a parameter or a local

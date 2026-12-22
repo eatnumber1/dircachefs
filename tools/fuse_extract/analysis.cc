@@ -401,12 +401,25 @@ Shapes ApplyStore(const Action &action, const Stmt *s, const FunctionDecl *f,
 
 class Engine {
  public:
-  Engine(std::span<ASTContext *const> units, const SliceOptions &options)
-      : units_(units), options_(options) {}
+  Engine(std::span<ASTContext *const> units, const SliceOptions &options);
 
   std::vector<std::string> Rows(std::string_view kernel, std::string_view root);
 
  private:
+  const FunctionDecl *Definition(const FunctionDecl *f) const;
+  const Summary &SummaryFor(Key key);
+  std::vector<const Stmt *> SendSites(const FunctionDecl *f);
+  void ClosureRows(const std::string &where, const FunctionDecl *f,
+                   const std::vector<const Stmt *> &sites,
+                   absl::btree_set<std::string> &rows);
+  void AddressTakenRows(std::string_view kernel, std::string_view root,
+                        absl::btree_set<std::string> &rows);
+  bool MaySend(const FunctionDecl *fn);
+  void CallClosureRows(const std::string &where, const FunctionDecl *f,
+                       const std::vector<const Stmt *> &sites,
+                       const clang::CallExpr *call,
+                       absl::btree_set<std::string> &rows);
+
   Plan BuildPlan(const FunctionDecl *f, const VarDecl *subject);
   Action UseOf(const clang::DeclRefExpr *ref, const FunctionDecl *f,
                const Stmt *&key);
@@ -418,7 +431,7 @@ class Engine {
   Action CallUse(const clang::CallExpr *call, const Expr *e,
                  const FunctionDecl *f);
 
-  void Summarise(const Plan &plan);
+  void Summarise(std::vector<Key> stack);
   Summary Compute(const FunctionDecl *body, int param);
   FlowResult Run(const FunctionDecl *f, const VarDecl *subject,
                  const Plan &plan, const Shapes &initial);
@@ -430,14 +443,44 @@ class Engine {
   void ApplyCall(const Action &action, const Stmt *s, const FunctionDecl *f,
                  Shapes &state, FlowResult &result);
 
-  void RowsOfRoot(std::string_view kernel, std::string_view root,
-                  const FunctionDecl *f, const VarDecl *var,
+  void RowsOfRoot(const std::string &where, const FunctionDecl *f,
+                  const VarDecl *var, const std::vector<const Stmt *> &sites,
                   absl::btree_set<std::string> &rows);
 
   std::span<ASTContext *const> units_;
   const SliceOptions &options_;
   absl::btree_map<Key, Summary> summaries_;
+  // The definitions with external linkage of every unit, by name (O6).
+  absl::btree_map<std::string, const FunctionDecl *> definitions_;
 };
+
+Engine::Engine(std::span<ASTContext *const> units, const SliceOptions &options)
+    : units_(units), options_(options) {
+  for (ASTContext *context : units_) {
+    for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
+      const auto *f = llvm::dyn_cast<FunctionDecl>(decl);
+      if (f != nullptr && f->doesThisDeclarationHaveABody() &&
+          f->isExternallyVisible()) {
+        definitions_.try_emplace(f->getName().str(), f);
+      }
+    }
+  }
+}
+
+// The body of `f` in its own unit or, for a function with external
+// linkage, in any unit given; `f` itself when there is none.
+const FunctionDecl *Engine::Definition(const FunctionDecl *f) const {
+  if (f->getDefinition() != nullptr) {
+    return f->getDefinition();
+  }
+  auto it = definitions_.find(f->getName().str());
+  return f->isExternallyVisible() && it != definitions_.end() ? it->second : f;
+}
+
+const Summary &Engine::SummaryFor(Key key) {
+  Summarise({key});
+  return summaries_.find(key)->second;
+}
 
 // Whether `var`, an integer, holds one value in all of `f`: a parameter or an
 // initialised local that is only ever read, never written or address-taken.
@@ -846,13 +889,47 @@ Value Stored(const Action &action, const Fields &fields, const Value &value,
   if (action.op == Action::kAssign) {
     return Fit(action.bits, value, slot);
   }
-  return Top(absl::StrCat("`", text, "` is not interpreted"));
+  // A compound store: `value` is the constant it adds, if any.
+  if (value.kind != Value::kConst) {
+    return Top(absl::StrCat("`", text, "` is not interpreted"));
+  }
+  if (fields[slot].kind != Value::kConst) {
+    return Top(
+        absl::StrCat("`", text, "` changes a value that is not a constant"));
+  }
+  return Fit(action.bits, Const(fields[slot].number + value.number, text),
+             slot);
+}
+
+// What a compound store adds: ++ and -- one, += and -= their constant.
+Value Delta(const Action &action, const ASTContext &context) {
+  std::optional<int64_t> n;
+  switch (action.op) {
+    case Action::kInc:
+      n = 1;
+      break;
+    case Action::kDec:
+      n = -1;
+      break;
+    case Action::kAdd:
+      n = Int(action.rhs, context);
+      break;
+    case Action::kSub:
+      n = Int(action.rhs, context);
+      n = n ? std::optional<int64_t>(-*n) : std::nullopt;
+      break;
+    case Action::kAssign:
+    case Action::kOtherOp:
+      break;
+  }
+  return n ? Const(*n, "") : Top("");
 }
 
 Shapes ApplyStore(const Action &action, const Stmt *s, const FunctionDecl *f,
                   const Shapes &state) {
   std::string text = Text(s, f->getASTContext());
-  std::vector<std::pair<Value, Guards>> alternatives = {{Value{}, {}}};
+  std::vector<std::pair<Value, Guards>> alternatives = {
+      {Delta(action, f->getASTContext()), {}}};
   if (action.op == Action::kAssign) {
     alternatives = Alternatives(action.rhs, f);
   }
@@ -896,10 +973,6 @@ void EscapeState(const std::string &why, Shapes &state, FlowResult &result) {
   state = EachShape(state, [&](const Fields &fields) {
     return AllTop(fields, absl::StrCat("the object escapes: ", why));
   });
-}
-
-const FunctionDecl *Definition(const FunctionDecl *f) {
-  return f->getDefinition() != nullptr ? f->getDefinition() : f;
 }
 
 void Engine::ApplyCall(const Action &action, const Stmt *s,
@@ -967,45 +1040,44 @@ void Engine::Apply(const Action &action, const Stmt *s, const FunctionDecl *f,
   }
 }
 
-// The summaries of every callee `plan` passes the object to, computed
-// callees first with an explicit stack; a cycle makes the calls in it
-// unsummarisable (a callee whose summary is missing when it is applied).
-void Engine::Summarise(const Plan &plan) {
-  std::vector<Key> stack;
+// The summaries of the functions on `stack` and of every callee their
+// objects are passed to, computed callees first with an explicit stack; a
+// cycle makes the calls in it unsummarisable (a callee whose summary is
+// missing when it is applied).
+void Engine::Summarise(std::vector<Key> stack) {
   absl::btree_set<Key> entered;
   auto push_callees = [&](const Plan &of) {
     for (const auto &[key, action] : of.actions) {
+      if (action.kind != Action::kCall) {
+        continue;
+      }
       Key callee(Definition(action.callee), action.param);
-      if (action.kind == Action::kCall && !summaries_.contains(callee) &&
-          !entered.contains(callee)) {
+      if (!summaries_.contains(callee) && !entered.contains(callee)) {
         stack.push_back(callee);
       }
     }
   };
-  push_callees(plan);
   while (!stack.empty()) {
-    auto [f, param] = stack.back();
-    if (summaries_.contains(stack.back())) {
+    Key key = stack.back();
+    const FunctionDecl *f = key.first;
+    if (summaries_.contains(key)) {
       stack.pop_back();
-      continue;
-    }
-    if (!f->doesThisDeclarationHaveABody()) {
-      summaries_[stack.back()] = {
-          .why = absl::StrCat(f->getName().str(),
-                              " has no body in the units given")};
+    } else if (f->doesThisDeclarationHaveABody() &&
+               entered.insert(key).second) {
+      push_callees(
+          BuildPlan(f, f->getParamDecl(static_cast<unsigned>(key.second))));
+    } else {
+      summaries_[key] = Compute(f, key.second);
       stack.pop_back();
-      continue;
     }
-    if (entered.insert(stack.back()).second) {
-      push_callees(BuildPlan(f, f->getParamDecl(static_cast<unsigned>(param))));
-      continue;
-    }
-    summaries_[stack.back()] = Compute(f, param);
-    stack.pop_back();
   }
 }
 
 Summary Engine::Compute(const FunctionDecl *body, int param) {
+  if (!body->doesThisDeclarationHaveABody()) {
+    return {.why = absl::StrCat(body->getName().str(),
+                                " has no body in the units given")};
+  }
   const VarDecl *subject = body->getParamDecl(static_cast<unsigned>(param));
   FlowResult flow = Run(body, subject, BuildPlan(body, subject),
                         {{Filled(Value{.kind = Value::kEntry}), {}}});
@@ -1155,6 +1227,11 @@ std::optional<std::string> SlotRefusal(const Value &v, int slot) {
   if (v.kind == Value::kTop) {
     return absl::StrCat(kSlotNames[slot], ": ", v.text);
   }
+  if (v.kind == Value::kEq && v.param >= 0 && slot < kInSize0) {
+    return absl::StrCat(kSlotNames[slot], ": `", v.text,
+                        "` is a parameter: the values its callers give are "
+                        "not derived");
+  }
   if (v.kind == Value::kConst ||
       (slot >= kInSize0 && v.kind != Value::kEntry)) {
     return std::nullopt;
@@ -1215,25 +1292,198 @@ std::string RowOf(const Fields &fields, const Guards &guards,
       " | guard=", guards.empty() ? "-" : absl::StrJoin(guards, " && "));
 }
 
-void Engine::RowsOfRoot(std::string_view kernel, std::string_view root,
-                        const FunctionDecl *f, const VarDecl *var,
+// `where` with the number of `site` among the sends of its function.
+std::string SiteHead(const std::string &where,
+                     const std::vector<const Stmt *> &sites, const Stmt *s) {
+  return absl::StrCat(where, "#",
+                      std::distance(sites.begin(), absl::c_find(sites, s)) + 1);
+}
+
+void Engine::RowsOfRoot(const std::string &where, const FunctionDecl *f,
+                        const VarDecl *var,
+                        const std::vector<const Stmt *> &sites,
                         absl::btree_set<std::string> &rows) {
   Plan plan = BuildPlan(f, var);
-  Summarise(plan);
+  std::vector<Key> callees;
+  for (const auto &[key, action] : plan.actions) {
+    if (action.kind == Action::kCall) {
+      callees.emplace_back(Definition(action.callee), action.param);
+    }
+  }
+  Summarise(std::move(callees));
   FlowResult flow =
       Run(f, var, plan, {{Filled(Top("the object is not initialised")), {}}});
-  std::string where = absl::StrCat(kernel, " ", Where(f, root));
   for (const std::string &why : flow.escapes) {
     rows.insert(absl::StrCat(where, " not derived: the object `",
                              var->getName().str(), "` escapes: ", why));
   }
-  int number = 0;
   for (const SendSite &send : flow.sends) {
-    std::string head = absl::StrCat(where, "#", ++number);
     for (const auto &[fields, guards] : send.shapes) {
-      rows.insert(RowOf(fields, guards, head, send.via));
+      rows.insert(
+          RowOf(fields, guards, SiteHead(where, sites, send.site), send.via));
     }
   }
+}
+
+// `s` when it stores into a request's `args` member.
+const clang::BinaryOperator *RequestArgsStore(const Stmt *s) {
+  const auto *assign = llvm::dyn_cast_or_null<clang::BinaryOperator>(s);
+  return assign != nullptr &&
+                 SendStore(assign, assign->getRHS()->IgnoreParens())
+             ? assign
+             : nullptr;
+}
+
+// Whether `arg` is an object the analysis follows in `f`: a local struct
+// fuse_args's address, or a parameter of f that points to one.
+bool IsSubject(const Expr *arg, const FunctionDecl *f) {
+  const Expr *e = arg->IgnoreParenImpCasts();
+  const auto *address = llvm::dyn_cast<clang::UnaryOperator>(e);
+  if (address != nullptr && address->getOpcode() == clang::UO_AddrOf) {
+    e = address->getSubExpr()->IgnoreParens();
+  }
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e);
+  const auto *var =
+      ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
+  if (var == nullptr || !var->hasLocalStorage()) {
+    return false;
+  }
+  return address != nullptr
+             ? IsRecord(var->getType(), "fuse_args")
+             : llvm::isa<clang::ParmVarDecl>(var) &&
+                   var->getDeclContext() == f && IsArgsPointer(var->getType());
+}
+
+// The sends of `f` in source order: the calls of a function whose summary
+// sends, and the stores into a request's `args`; their place is the #N of
+// the rows.
+std::vector<const Stmt *> Engine::SendSites(const FunctionDecl *f) {
+  std::vector<const Stmt *> sites;
+  for (const Stmt *s : Statements(f->getBody())) {
+    const auto *call = llvm::dyn_cast<clang::CallExpr>(s);
+    const FunctionDecl *callee =
+        call == nullptr ? nullptr : call->getDirectCallee();
+    bool sends = RequestArgsStore(s) != nullptr;
+    for (unsigned i = 0; callee != nullptr && i < callee->getNumParams() &&
+                         i < call->getNumArgs();
+         ++i) {
+      sends = sends || (IsArgsPointer(callee->getParamDecl(i)->getType()) &&
+                        !SummaryFor(Key(Definition(callee), i)).sends.empty());
+    }
+    if (sends) {
+      sites.push_back(s);
+    }
+  }
+  return sites;
+}
+
+constexpr std::string_view kNotFollowed =
+    "which is not a local struct fuse_args or a parameter";
+
+// The funnel closure (O3): a send, or a call whose effect is not derived,
+// of an object that is not a subject is a row, for the analysis cannot
+// follow that object to it.
+void Engine::ClosureRows(const std::string &where, const FunctionDecl *f,
+                         const std::vector<const Stmt *> &sites,
+                         absl::btree_set<std::string> &rows) {
+  ASTContext &context = f->getASTContext();
+  for (const Stmt *s : Statements(f->getBody())) {
+    if (const clang::BinaryOperator *store = RequestArgsStore(s);
+        store != nullptr && !IsSubject(store->getRHS(), f)) {
+      rows.insert(absl::StrCat(
+          SiteHead(where, sites, s), " not derived: `", Text(s, context),
+          "` sends `", Text(store->getRHS(), context), "`, ", kNotFollowed));
+    }
+    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(s)) {
+      CallClosureRows(where, f, sites, call, rows);
+    }
+  }
+}
+
+void Engine::CallClosureRows(const std::string &where, const FunctionDecl *f,
+                             const std::vector<const Stmt *> &sites,
+                             const clang::CallExpr *call,
+                             absl::btree_set<std::string> &rows) {
+  ASTContext &context = f->getASTContext();
+  const FunctionDecl *callee = call->getDirectCallee();
+  for (unsigned i = 0; callee != nullptr && i < callee->getNumParams() &&
+                       i < call->getNumArgs();
+       ++i) {
+    if (!IsArgsPointer(callee->getParamDecl(i)->getType()) ||
+        IsSubject(call->getArg(i), f)) {
+      continue;
+    }
+    const Summary &summary = SummaryFor(Key(Definition(callee), i));
+    std::string sent =
+        absl::StrCat("`", Text(call, context), "` sends `",
+                     Text(call->getArg(i), context), "`, ", kNotFollowed);
+    if (!summary.ok) {
+      rows.insert(absl::StrCat(where, " not derived: ", sent, ", to ",
+                               callee->getName().str(),
+                               ", whose effect is not derived: ", summary.why));
+    } else if (!summary.sends.empty()) {
+      rows.insert(
+          absl::StrCat(SiteHead(where, sites, call), " not derived: ", sent));
+    }
+  }
+}
+
+// The code at file scope of `decl`: a function's body or a variable's
+// initialiser.
+const Stmt *CodeOf(const clang::Decl *decl) {
+  if (const auto *f = llvm::dyn_cast<FunctionDecl>(decl)) {
+    return f->getBody();
+  }
+  if (const auto *var = llvm::dyn_cast<VarDecl>(decl)) {
+    return var->getInit();
+  }
+  return nullptr;
+}
+
+// Whether `ref`, to a function, is the callee of a call.
+bool IsCallee(const clang::DeclRefExpr *ref, ASTContext &context) {
+  const auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(
+      ParentStmt(ParentStmt(ref, context), context));
+  return call != nullptr && call->getCallee()->IgnoreParenImpCasts() == ref;
+}
+
+// A function that sends, or whose effect is not derived, and whose address
+// is taken anywhere in the units: a call through the pointer is a send no
+// row follows (O3).
+void Engine::AddressTakenRows(std::string_view kernel, std::string_view root,
+                              absl::btree_set<std::string> &rows) {
+  for (ASTContext *context : units_) {
+    for (const clang::Decl *decl : context->getTranslationUnitDecl()->decls()) {
+      for (const Stmt *s : Statements(CodeOf(decl))) {
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(s);
+        const auto *fn = ref == nullptr
+                             ? nullptr
+                             : llvm::dyn_cast<FunctionDecl>(ref->getDecl());
+        if (fn != nullptr && !IsCallee(ref, *context) && MaySend(fn)) {
+          rows.insert(absl::StrCat(
+              kernel, " ", Where(Definition(fn), root),
+              " not derived: its address is taken, and it sends the object "
+              "or its effect is not derived: a send through the pointer is "
+              "not derived"));
+        }
+      }
+    }
+  }
+}
+
+// Whether `fn` sends an object it is given, or its effect on one is not
+// derived.
+bool Engine::MaySend(const FunctionDecl *fn) {
+  for (unsigned i = 0; i < fn->getNumParams(); ++i) {
+    if (!IsArgsPointer(fn->getParamDecl(i)->getType())) {
+      continue;
+    }
+    const Summary &summary = SummaryFor(Key(Definition(fn), i));
+    if (!summary.ok || !summary.sends.empty()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 std::vector<std::string> Engine::Rows(std::string_view kernel,
@@ -1245,11 +1495,15 @@ std::vector<std::string> Engine::Rows(std::string_view kernel,
       if (f == nullptr || !f->doesThisDeclarationHaveABody()) {
         continue;
       }
+      std::string where = absl::StrCat(kernel, " ", Where(f, root));
+      std::vector<const Stmt *> sites = SendSites(f);
       for (const VarDecl *var : Roots(f)) {
-        RowsOfRoot(kernel, root, f, var, rows);
+        RowsOfRoot(where, f, var, sites, rows);
       }
+      ClosureRows(where, f, sites, rows);
     }
   }
+  AddressTakenRows(kernel, root, rows);
   return {rows.begin(), rows.end()};
 }
 
