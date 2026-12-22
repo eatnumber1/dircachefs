@@ -26,10 +26,13 @@ using ::testing::ElementsAre;
 
 constexpr char kPrelude[] = R"(
 struct fuse_in_arg { unsigned size; const void *value; };
+struct fuse_arg { unsigned size; void *value; };
 struct fuse_args {
   unsigned opcode; unsigned char in_numargs; unsigned char out_numargs;
-  struct fuse_in_arg in_args[4];
+  struct fuse_in_arg in_args[4]; struct fuse_arg out_args[2];
 };
+void *memset(void *, int, unsigned long);
+void *memcpy(void *, const void *, unsigned long);
 struct fuse_conn { unsigned minor; };
 struct fuse_req { struct fuse_args *args; };
 )";
@@ -175,6 +178,63 @@ static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
               ElementsAre("k fs/fuse/dev.c:fuse_adjust_compat compat "
                           "unconditional: `args->in_numargs = 1` is not inside "
                           "a `minor < N` branch"));
+}
+
+// A store need not name a field: the object cleared through a conversion
+// to `void *`, an array of it copied into through its decay, the whole
+// object assigned, and an element stored through a pointer the array
+// decayed into (the fourth reader's finding 1). Any use of a struct
+// fuse_args, or of a pointer to one, other than a load for a read is a
+// store; one in an else branch, or in the guard's own condition, is not
+// guarded by it.
+TEST(SurveyTest, AStoreThatNamesNoFieldIsAStoreToo) {
+  auto unconditional = [](std::string_view store) {
+    return ElementsAre(absl::StrCat(
+        "k fs/fuse/dev.c:fuse_adjust_compat compat unconditional: `", store,
+        "` is not inside a `minor < N` branch"));
+  };
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  memset(args, 0, sizeof(*args));
+  if (fc->minor < 4) args->out_args[0].size = 1;
+}
+)"),
+              unconditional("memset(args, 0, sizeof(*args))"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  memcpy(args->out_args, fc, 4);
+}
+)"),
+              unconditional("memcpy(args->out_args, fc, 4)"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  *args = (struct fuse_args){0};
+}
+)"),
+              unconditional("*args = (struct fuse_args){0}"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 9) args->opcode = 1;
+  struct fuse_arg *a = args->out_args;
+  a[0].size = 1;
+}
+)"),
+              unconditional("struct fuse_arg *a = args->out_args;"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 4) args->opcode = 1;
+  else args->opcode = 2;
+}
+)"),
+              unconditional("args->opcode = 2"));
+  EXPECT_THAT(Compat(R"(
+static void fuse_adjust_compat(struct fuse_conn *fc, struct fuse_args *args) {
+  if (fc->minor < 4 && (args->opcode = 1)) args->in_numargs = 1;
+}
+)"),
+              unconditional("args->opcode = 1"));
 }
 
 // dev.c's fuse_read_interrupt (v6.12: `ih.opcode = FUSE_INTERRUPT`),
