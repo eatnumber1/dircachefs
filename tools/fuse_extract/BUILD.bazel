@@ -179,6 +179,48 @@ cc_test(
     ],
 )
 
+# The opcodes the kernel's protocol header declares and the row of each
+# (opcodes.h).
+cc_library(
+    name = "opcodes_lib",
+    srcs = ["opcodes.cc"],
+    hdrs = ["opcodes.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":table_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "opcodes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["opcodes_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":opcodes_lib",
+        ":table_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The rows of one kernel, from its prepared tree (below). Every target here
 # that links the analysis carries the tag. The program and what runs it over
 # the kernels are for the plain build, where the table is made; the analysis
