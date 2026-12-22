@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/Analysis/CFG.h"
+#include "clang/Basic/AttrKinds.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -3307,7 +3308,8 @@ TEST(AnalysisTest, AStrlenOfAnotherSymbolIsNotAStringsLength) {
 // on: weak on one after the body, which another unit's body may replace, and
 // returns_twice on one after the call.
 TEST(AnalysisTest, AnAttributeOfALaterDeclarationIsSeen) {
-  std::string weak = NotListed("replaced", "attribute weak");
+  std::string weak = NotListed(
+      "replaced", absl::StrCat("attribute implicit ", clang::attr::Weak));
   EXPECT_THAT(
       RowsOfFiles({{.name = "fs/fuse/fixture.c", .code = R"(
 void replaced(struct fuse_args *args);

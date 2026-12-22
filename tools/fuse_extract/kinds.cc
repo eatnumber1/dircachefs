@@ -478,7 +478,8 @@ class Walk final : public WholeTreeVisitor {
 
   bool VisitDecl(const Decl *decl) override {
     const auto *value = llvm::dyn_cast<clang::ValueDecl>(decl);
-    return CheckKind(decl) && (value == nullptr || Types(value->getType()));
+    return CheckKind(decl) && Attributes(decl) &&
+           (value == nullptr || Types(value->getType()));
   }
 
   bool VisitAttr(const clang::Attr *attr) override {
@@ -515,7 +516,9 @@ class Walk final : public WholeTreeVisitor {
   }
 
   bool VisitAttributedStmt(const clang::AttributedStmt *s) override {
-    return Attributes(s->getAttrs());
+    return absl::c_all_of(s->getAttrs(), [this](const clang::Attr *attr) {
+      return VisitAttr(attr);
+    });
   }
 
   bool VisitCastExpr(const clang::CastExpr *cast) override {
@@ -547,13 +550,13 @@ class Walk final : public WholeTreeVisitor {
   bool VisitDeclRefExpr(const clang::DeclRefExpr *ref) override {
     const auto *f = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl());
     unsigned id = f == nullptr ? 0 : f->getBuiltinID();
-    return Attributes(ref->getDecl()->attrs()) &&
+    return Attributes(ref->getDecl()) &&
            (id == 0 || Check(KindTable::kBuiltinFunction, id,
                              "builtin function ", f->getName()));
   }
 
   bool VisitMemberExpr(const clang::MemberExpr *member) override {
-    return Attributes(member->getMemberDecl()->attrs());
+    return Attributes(member->getMemberDecl());
   }
 
  private:
@@ -570,10 +573,16 @@ class Walk final : public WholeTreeVisitor {
     return Refuse(absl::StrCat(noun, std::string_view(name)));
   }
 
-  template <typename Attrs>
-  bool Attributes(const Attrs &attrs) {
-    return absl::c_all_of(
-        attrs, [this](const clang::Attr *attr) { return VisitAttr(attr); });
+  // The attributes of `named` on every declaration of it: one is the
+  // function's, the variable's or the type's though it is written after the
+  // body or the use (`#pragma weak`, a prototype's returns_twice), and only
+  // the declarations after it inherit it.
+  bool Attributes(const Decl *named) {
+    return absl::c_all_of(named->redecls(), [this](const Decl *decl) {
+      return absl::c_all_of(decl->attrs(), [this](const clang::Attr *attr) {
+        return VisitAttr(attr);
+      });
+    });
   }
 
   // The type `written` and every type it is made of but a record's fields,
@@ -614,10 +623,10 @@ class Walk final : public WholeTreeVisitor {
                    builtin->getName(context_.getPrintingPolicy()));
     }
     if (const auto *sugar = llvm::dyn_cast<clang::TypedefType>(t)) {
-      return Attributes(sugar->getDecl()->attrs());
+      return Attributes(sugar->getDecl());
     }
     if (const auto *tag = llvm::dyn_cast<clang::TagType>(t)) {
-      return Attributes(tag->getDecl()->getDefinitionOrSelf()->attrs());
+      return Attributes(tag->getDecl());
     }
     if (const auto *pointer = llvm::dyn_cast<clang::PointerType>(t)) {
       work.push_back(pointer->getPointeeType());
