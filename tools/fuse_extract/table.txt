@@ -90,6 +90,9 @@
 6.12.122 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 6.12.122 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
 6.12.122 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+6.12.122 fs/fuse/dev.c:fuse_read_batch_forget not modelled: hand-built request | op=42[FUSE_BATCH_FORGET]
+6.12.122 fs/fuse/dev.c:fuse_read_interrupt not modelled: hand-built request | op=36[FUSE_INTERRUPT]
+6.12.122 fs/fuse/dev.c:fuse_read_single_forget not modelled: hand-built request | op=2[FUSE_FORGET]
 6.12.122 fs/fuse/dev.c:fuse_send_one consumer not modelled
 6.12.122 fs/fuse/dir.c:free_ext_value consumer not modelled
 6.12.122 fs/fuse/dir.c:fuse_access#1 derived | via=fuse_simple_request | op=34[FUSE_ACCESS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -110,12 +113,14 @@
 6.12.122 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.12.122 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.12.122 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.12.122 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.12.122 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] | rows naming no opcode: 45
 6.18.68 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 6.18.68 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
 6.18.68 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+6.18.68 fs/fuse/dev.c:fuse_read_batch_forget not modelled: hand-built request | op=42[FUSE_BATCH_FORGET]
+6.18.68 fs/fuse/dev.c:fuse_read_interrupt not modelled: hand-built request | op=36[FUSE_INTERRUPT]
+6.18.68 fs/fuse/dev.c:fuse_read_single_forget not modelled: hand-built request | op=2[FUSE_FORGET]
 6.18.68 fs/fuse/dev.c:fuse_request_queue_background_uring consumer not modelled
 6.18.68 fs/fuse/dev.c:fuse_send_one consumer not modelled
 6.18.68 fs/fuse/dev_uring.c:fuse_uring_args_to_ring consumer not modelled
@@ -128,8 +133,6 @@
 6.18.68 fs/fuse/dir.c:fuse_rmdir#1 derived | via=fuse_simple_request | op=11[FUSE_RMDIR] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:fuse_unlink#1 derived | via=fuse_simple_request | op=10[FUSE_UNLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/dir.c:get_create_ext consumer not modelled
-6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/file.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -139,12 +142,14 @@
 6.18.68 fs/fuse/inode.c:fuse_statfs#1 derived | via=fuse_simple_request | op=17[FUSE_STATFS] | in=- | out=80[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-6.18.68 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 6.18.68 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+6.18.68 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 47
 7.3.9 fs/fuse/dev.c:fuse_adjust_compat compat minor < 4;9;12
 7.3.9 fs/fuse/dev.c:fuse_args_to_req consumer not modelled
 7.3.9 fs/fuse/dev.c:fuse_dev_do_read consumer modelled: wire:dev
+7.3.9 fs/fuse/dev.c:fuse_read_batch_forget not modelled: hand-built request | op=42[FUSE_BATCH_FORGET]
+7.3.9 fs/fuse/dev.c:fuse_read_interrupt not modelled: hand-built request | op=36[FUSE_INTERRUPT]
+7.3.9 fs/fuse/dev.c:fuse_read_single_forget not modelled: hand-built request | op=2[FUSE_FORGET]
 7.3.9 fs/fuse/dev.c:fuse_request_queue_background_uring consumer not modelled
 7.3.9 fs/fuse/dev.c:fuse_send_one consumer not modelled
 7.3.9 fs/fuse/dev_uring.c:fuse_uring_args_to_ring consumer not modelled
@@ -158,8 +163,6 @@
 7.3.9 fs/fuse/dir.c:fuse_rmdir#1 derived | via=fuse_simple_request | op=11[FUSE_RMDIR] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:fuse_unlink#1 derived | via=fuse_simple_request | op=10[FUSE_UNLINK] | in=0[sizeof(struct fuse_zero_header)];cstr[entry->d_name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/dir.c:get_create_ext consumer not modelled
-7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=47[FUSE_COPY_FILE_RANGE] | in=56[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 fs/fuse/file.c:__fuse_copy_file_range#1 derived | via=fuse_simple_request | op=53[FUSE_COPY_FILE_RANGE_64] | in=56[sizeof(inarg)] | out=8[sizeof(outarg_64)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_bmap#1 derived | via=fuse_simple_request | op=37[FUSE_BMAP] | in=16[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_file_fallocate#1 derived | via=fuse_simple_request | op=43[FUSE_FALLOCATE] | in=32[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/file.c:fuse_flush#1 derived | via=fuse_simple_request | op=25[FUSE_FLUSH] | in=24[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
@@ -169,6 +172,5 @@
 7.3.9 fs/fuse/inode.c:fuse_sync_fs#1 derived | via=fuse_simple_request | op=50[FUSE_SYNCFS] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/poll.c:fuse_file_poll#1 derived | via=fuse_simple_request | op=40[FUSE_POLL] | in=24[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/readdir.c:fuse_force_forget#1 derived | via=fuse_simple_request | op=2[FUSE_FORGET] | in=8[sizeof(inarg)] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:1,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 fs/fuse/xattr.c:fuse_getxattr#1 derived | via=fuse_simple_request | op=22[FUSE_GETXATTR] | in=8[sizeof(inarg)];cstr[name] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
-7.3.9 fs/fuse/xattr.c:fuse_listxattr#1 derived | via=fuse_simple_request | op=23[FUSE_LISTXATTR] | in=8[sizeof(inarg)] | out=8[sizeof(outarg)] | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
 7.3.9 fs/fuse/xattr.c:fuse_removexattr#1 derived | via=fuse_simple_request | op=24[FUSE_REMOVEXATTR] | in=0[sizeof(struct fuse_zero_header)];cstr[name] | out=- | flags=in_pages:0,out_pages:0,out_argvar:0,is_ext:0,ext_idx:0,noreply:0,page_zeroing:0,page_replace:0 | compat=adjusted | guard=opaque
+7.3.9 incomplete opcodes: 1[FUSE_LOOKUP] 2[FUSE_FORGET] 21[FUSE_SETXATTR] 22[FUSE_GETXATTR] 23[FUSE_LISTXATTR] 36[FUSE_INTERRUPT] 39[FUSE_IOCTL] 42[FUSE_BATCH_FORGET] 47[FUSE_COPY_FILE_RANGE] 53[FUSE_COPY_FILE_RANGE_64] | rows naming no opcode: 47
