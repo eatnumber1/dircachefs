@@ -15473,6 +15473,58 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotWalkTheWrittenEntries) {
   EXPECT_EQ(many, 0);
 }
 
+// A fake bookkeeping with `files` more files, each open once read-only and
+// counted by its shared backing file (the counts agree).
+static void AddFakeOpenFiles(FakeBookkeeping &book, size_t files) {
+  constexpr InodeId kFake = 2'000'000;
+  for (InodeId id = kFake; id < kFake + files; ++id) {
+    book.shared[id] = Bookkeeping::SharedFile{.refs = 1, .writable_refs = 0};
+    book.open_files.emplace_back(id, false);
+  }
+}
+
+// open-count is checked over every open file at every request's end: a
+// count broken on a file the request did not touch is found at that
+// request, with many other files open.
+TEST_F(DirCacheFSTest, OpenCountFindsABrokenCountOfAnUntouchedFile) {
+  Start();
+  FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  AddFakeOpenFiles(book, 200);
+  ASSERT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+  constexpr InodeId kBroken = 2'000'100;
+  book.shared.at(kBroken).refs = 0;
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StartsWith(absl::StrCat(
+                           "open-count: inode ", kBroken,
+                           "'s shared backing file has refs 0 and "
+                           "writable_refs 0 but the kernel holds 1 open "
+                           "files, 0 writable, 0 more opening"))));
+  book.shared.at(kBroken).refs = 1;
+  book.shared.erase(2'000'150);
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StartsWith(absl::StrCat(
+                           "open-count: inode ", 2'000'150,
+                           " has 1 open files but no shared backing "
+                           "file"))));
+}
+
+// A request's end hands each open file to the open-count check once: one
+// pass, not a sort of them (two walks and a sort of each) for every request.
+// (Release of 1000 open files took 411 s in dir_cache_fs_slope_test.)
+TEST_F(DirCacheFSTest, OpenCountVisitsEachOpenFileOnce) {
+  Start();
+  FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+  constexpr size_t kOpen = 3 * InvariantChecker::kRecountLimit;
+  AddFakeOpenFiles(book, kOpen);
+  book.open_file_visits = 0;
+  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+  std::cout << "OPEN-FILE-VISITS open=" << book.open_files.size()
+            << " visits=" << book.open_file_visits << '\n';
+  EXPECT_LE(book.open_file_visits, book.open_files.size());
+}
+
 // A request's end checks the dirty set's flags (Context::dirty.any and
 // .atime false: no row of that kind) without reading the table: the work of
 // a request, in SQLite instructions, does not grow with the rows in it. (A

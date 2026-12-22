@@ -40,6 +40,9 @@ struct FakeBookkeeping final : Bookkeeping {
   absl::flat_hash_map<Ino, Bookkeeping::SharedFile> shared;
   // Each open file: its inode, and whether it may write.
   std::vector<std::pair<Ino, bool>> open_files;
+  // How many open files ForEachOpenFile has handed out (a test counts the
+  // work the open-count check does over them).
+  mutable size_t open_file_visits = 0;
 
   // A copy of `real`, entry by entry.
   static FakeBookkeeping CopyOf(const Bookkeeping &real) {
@@ -105,7 +108,10 @@ struct FakeBookkeeping final : Bookkeeping {
     for (const auto &[id, file] : shared) each(id, file);
   }
   void ForEachOpenFile(absl::FunctionRef<void(Ino, bool)> each) const override {
-    for (const auto &[id, writable] : open_files) each(id, writable);
+    for (const auto &[id, writable] : open_files) {
+      ++open_file_visits;
+      each(id, writable);
+    }
   }
 };
 
