@@ -3,7 +3,8 @@
 
 A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
 (a small YAML subset: `key: value`, and `[a, b]` for the list keys
-`mechanized`, `audience` and `slice`; any other value is a string):
+`mechanized`, `audience`, `slice` and `waits_for`; any other value is a
+string):
 
 - id: `rule-<name>`, the file name with a prefix;
 - kind: local, enforces, overrides or law;
@@ -17,6 +18,8 @@ A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter
 - slice: optional, the reviewer slices the rule is in (a list of names, each
   with a template docs/rules/slices/_NAME.md; see below);
 - strength: rule or guidance;
+- waits_for: optional, the open follow-up rows whose work changes this rule's
+  text (a list; repo_shape's rule_waits refuses a row that is closed);
 - section and order: where the rule sits in the guide page (the section key
   names a `<!-- rules: KEY -->` slot of docs/rules/<topic>/_sections.md; rules
   of one slot are in `order`);
@@ -118,7 +121,7 @@ REQUIRED = ("id", "kind", "mechanized", "audience", "strength", "section",
             "order", "layout", "title")
 STUB_REQUIRED = ("id", "kind", "source", "mechanized", "audience", "strength",
                  "section", "order", "title")
-LIST_KEYS = ("mechanized", "audience", "slice", "applies_to")
+LIST_KEYS = ("mechanized", "audience", "slice", "applies_to", "waits_for")
 SOURCE_RE = re.compile(r"^[a-z]+#[^\s#]+$")
 NAME_RE = re.compile(r"^[a-z0-9-]+$")
 SLOT_RE = re.compile(r"^<!-- rules: (\S+) -->$")
@@ -188,7 +191,7 @@ def rule_problems(path, name, fields):
         problems.append("%s: the file name is not lowercase letters, digits "
                         "and hyphens" % path)
     allowed = set(required) | (set() if stub else set(INDEX_KEYS) |
-                               {"slice"})
+                               {"slice", "waits_for"})
     for key in sorted(set(fields) - allowed):
         problems.append("%s: unknown key %s" % (path, key))
     if fields["id"] != "rule-" + name:

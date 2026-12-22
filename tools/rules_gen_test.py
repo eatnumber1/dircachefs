@@ -244,6 +244,14 @@ class ProblemTest(unittest.TestCase):
                 self.assertEqual(1, len(problems), problems)
                 self.assertIn(expected, problems[0])
 
+    def test_waits_for_is_an_optional_list_of_rows(self):
+        text = rule_text("later").replace("---\n", "---\nwaits_for: F10\n", 1)
+        write(self.root, "docs/rules/style/later.md", text)
+        rules, problems = rules_gen.read_rules(self.root)
+        self.assertEqual([], problems)
+        later = [r for r in rules if r.name == "later"][0]
+        self.assertEqual(["F10"], later.fields["waits_for"])
+
     def test_an_id_that_is_not_the_file_name_is_reported(self):
         write(self.root, "docs/rules/style/other.md",
               rule_text("another"))

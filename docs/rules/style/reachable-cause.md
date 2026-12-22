@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
+waits_for: [F1179]
 section: 1.10a
 order: 10
 layout: block

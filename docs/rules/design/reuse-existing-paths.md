@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, style-review]
 strength: rule
+waits_for: [F171]
 section: general-design
 order: 10
 layout: block

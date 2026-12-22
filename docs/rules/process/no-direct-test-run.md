@@ -4,6 +4,7 @@ kind: local
 mechanized: //tools/agents:bash_guard_test
 audience: [author, orchestrator]
 strength: rule
+waits_for: [F568]
 section: no-direct-test-run
 order: 10
 layout: block

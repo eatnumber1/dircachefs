@@ -208,6 +208,10 @@ Each function takes the root of a source tree and returns a list of problems
   test of one, and a py_binary or py_library target is listed too; a listed
   tool may grow, and the list only shrinks
   (docs/rules/style/freeze-python.md);
+- rule_links: every link of a rule file (docs/rules/<topic>/*.md) to this
+  repository names a file that exists;
+- rule_waits: every row a rule file's `waits_for:` names is an open row of
+  docs/plan/followups/. It does not see a promise the prose alone makes;
 - agents_md_links: every relative link in AGENTS.md names a file in the
   tree, so a rule file it links cannot be renamed or deleted under it;
 - refusal_clause: every function named *_refusal of the refusals file of each
@@ -264,6 +268,7 @@ import functools
 import glob
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -3732,6 +3737,89 @@ def repo_shape_check_names():
              library_defines_main.__name__})
 
 
+def rule_files(root):
+    """(path, text, fields) of every rule file, a docs/rules/<topic>/*.md not
+    starting with `_`, as tools/rules_gen.py reads them; `fields` is empty
+    for one it cannot parse, which is rules_gen's to report."""
+    for topic in rules_gen.topic_dirs(root):
+        directory = os.path.join(root, rules_gen.RULES_DIR, topic)
+        for name in sorted(os.listdir(directory)):
+            if not name.endswith(".md") or name.startswith("_"):
+                continue
+            path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
+            text = read(root, path)
+            try:
+                fields, _ = rules_gen.parse_front_matter(text)
+            except ValueError:
+                fields = {}
+            yield path, text, fields
+
+
+# A fenced code block, whose text is no link, and the target of a reference
+# link's definition: `[name]: target`.
+FENCED_BLOCK_RE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+LINK_DEFINITION_RE = re.compile(r"^\[[^\]]+\]:\s+(\S+)", re.MULTILINE)
+
+
+def rule_links(root):
+    """Every link of a rule file to this repository names a file that exists,
+    so a rule that is renamed or deleted fails the build where another still
+    points at it. A URL and an in-page `#anchor` are not checked, and an
+    anchor after a path is dropped."""
+    problems = []
+    for path, text, _ in rule_files(root):
+        # Blanked, not removed, so that the line numbers stay.
+        text = FENCED_BLOCK_RE.sub(
+            lambda m: "\n" * m.group(0).count("\n"), text)
+        for match in itertools.chain(MARKDOWN_LINK_RE.finditer(text),
+                                     LINK_DEFINITION_RE.finditer(text)):
+            target = match.group(1)
+            if (target.startswith("#") or
+                    re.match(r"[a-z][a-z0-9+.-]*:", target)):
+                continue
+            target = target.split("#", 1)[0]
+            target = os.path.normpath(
+                target.lstrip("/") if target.startswith("/")
+                else os.path.join(os.path.dirname(path), target))
+            if not os.path.exists(os.path.join(root, target)):
+                line = text.count("\n", 0, match.start(1)) + 1
+                problems.append(problem(
+                    "%s:%d" % (path, line),
+                    "links %s, which does not exist" % target,
+                    "link the file's new path, or drop the link",
+                    MECHANIZE_RULE))
+    return problems
+
+
+def rule_waits(root):
+    """Each row a rule file's `waits_for:` names is an open row of
+    docs/plan/followups/ (F4031): a rule says there that its text changes
+    when the row's work lands, so a row closed under it would leave a
+    promise nobody keeps. Not seen: a rule whose prose waits for a row that
+    `waits_for:` does not name."""
+    rows = {row["id"]: row for row in followup_rows(root)[0]}
+    problems = []
+    for path, _, fields in rule_files(root):
+        if "waits_for" not in fields:
+            continue
+        if not fields["waits_for"]:
+            problems.append(problem(
+                path, "waits_for: is an empty list",
+                "name the rows, or drop the line", MECHANIZE_RULE))
+        for name in fields["waits_for"]:
+            if name not in rows:
+                what = "which is no file of docs/plan/followups/"
+            elif not followups.is_open(rows[name]):
+                what = "which is closed"
+            else:
+                continue
+            problems.append(problem(
+                path, "waits_for names %s, %s" % (name, what),
+                "make the rule say what holds now and drop the row, or "
+                "reopen the row if its work is still owed", MECHANIZE_RULE))
+    return problems
+
+
 def mechanized_label_problem(root, graph, label):
     """(what, fix) if `label` names no check, else None. A `//pkg:target` is
     a test rule of `graph` (Bazel names every test rule class `*_test`)."""
@@ -6237,7 +6325,8 @@ CHECKS = (
     shrink_only_markers, repo_line_citations,
     xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
+    python_frozen, agents_md_links, rule_links, rule_waits,
+    no_alpine_labels, waiting_loops,
     rule_indexes_stale, refusal_clause,
     fail_takes_refusals, repository_rules_reproducible)
 

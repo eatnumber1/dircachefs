@@ -5174,6 +5174,12 @@ MUTATIONS = {
     "first_person_in_docs": lambda root: write(
         root, "docs/style.md", "We do it.\n"),
     "approved_binaries": lambda root: write(root, "blob/x.bin", "\0\1\n"),
+    "rule_links": lambda root: write(
+        root, "docs/rules/style/mutant.md",
+        "---\nid: rule-mutant\nmechanized: none\n---\n\n[x](/gone.md)\n"),
+    "rule_waits": lambda root: write(
+        root, "docs/rules/style/mutant.md",
+        "---\nid: rule-mutant\nmechanized: none\nwaits_for: F99\n---\n\nx\n"),
     "agents_md_links": lambda root: write(
         root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
     "no_alpine_labels": lambda root: write(
@@ -5746,6 +5752,81 @@ def mechanized_rule_file(mechanized):
     the check reads no other key."""
     return ("---\nid: rule-x\nkind: local\nmechanized: %s\n---\n\nText.\n"
             % mechanized)
+
+
+class RuleFileLinksTest(unittest.TestCase):
+    """repo_shape.rule_links and repo_shape.rule_waits: a rule file links
+    only files that exist, and waits only for rows that are open (F4031)."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+        self.row("F10", "open (reopened)")
+        self.row("F11", "deleted (stale)")
+
+    def row(self, name, status):
+        write(self.root, "docs/plan/followups/%s.tsv" % name,
+              "%s\t2026-12-22\tx\tnow\ttext\t%s\n" % (name, status))
+
+    def rule(self, body="Text.", waits=None, path="docs/rules/style/a.md"):
+        write(self.root, path, "---\nid: rule-a\nmechanized: none\n%s---\n\n%s\n"
+              % ("waits_for: %s\n" % waits if waits else "", body))
+
+    def test_links_to_files_that_exist_pass(self):
+        write(self.root, "docs/rules/style/b.md", "b\n")
+        self.rule("[b](/docs/rules/style/b.md#x), [b](b.md), "
+                  "[web](https://example.com/x), [here](#here)\n\n"
+                  "[ref]: /docs/rules/style/b.md\n\n"
+                  "```\n[code](/gone.md)\n```")
+        self.assertEqual([], repo_shape.rule_links(self.root))
+
+    def test_a_link_to_a_missing_rule_is_refused(self):
+        self.rule("One.\n\nSee [gone](/docs/rules/process/gone.md).")
+        found = repo_shape.rule_links(self.root)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("docs/rules/style/a.md:8: links "
+                      "docs/rules/process/gone.md, which does not exist",
+                      found[0])
+
+    def test_a_missing_relative_or_reference_link_is_refused(self):
+        for body in ("[gone](gone.md)", "[g][g]\n\n[g]: gone.md"):
+            with self.subTest(body=body):
+                self.rule(body)
+                found = repo_shape.rule_links(self.root)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("docs/rules/style/gone.md", found[0])
+
+    def test_a_template_is_not_a_rule_file(self):
+        self.rule("[gone](/gone.md)", waits="F11",
+                  path="docs/rules/style/_sections.md")
+        self.assertEqual([], repo_shape.rule_links(self.root))
+        self.assertEqual([], repo_shape.rule_waits(self.root))
+
+    def test_a_rule_may_wait_for_an_open_row(self):
+        self.rule(waits="[F10]")
+        self.assertEqual([], repo_shape.rule_waits(self.root))
+
+    def test_a_rule_that_waits_for_a_closed_row_is_refused(self):
+        self.rule(waits="[F10, F11]")
+        found = repo_shape.rule_waits(self.root)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("docs/rules/style/a.md: waits_for names F11, which is "
+                      "closed", found[0])
+
+    def test_closing_the_row_refuses_the_rule_that_waits(self):
+        self.rule(waits="F10")
+        self.row("F10", "done")
+        self.assertEqual(1, len(repo_shape.rule_waits(self.root)))
+
+    def test_a_rule_that_waits_for_no_row_is_refused(self):
+        for waits, expected in (("F99", "F99, which is no file of"),
+                                ("[]", "an empty list")):
+            with self.subTest(waits=waits):
+                self.rule(waits=waits)
+                found = repo_shape.rule_waits(self.root)
+                self.assertEqual(1, len(found), found)
+                self.assertIn(expected, found[0])
 
 
 class MechanizedLabelsTest(unittest.TestCase):

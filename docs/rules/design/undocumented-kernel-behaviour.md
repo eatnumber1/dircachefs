@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, protocol, correctness]
 strength: rule
+waits_for: [F1291, F1297]
 section: undocumented-kernel-behaviour
 order: 10
 layout: bullet

@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
+waits_for: [F1140]
 section: gpl-no-linking
 order: 20
 layout: block

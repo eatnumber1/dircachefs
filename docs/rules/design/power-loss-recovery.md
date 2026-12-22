@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, protocol, correctness]
 strength: rule
+waits_for: [F613]
 section: power-loss-recovery
 order: 10
 layout: block

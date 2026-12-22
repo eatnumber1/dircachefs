@@ -4,6 +4,7 @@ kind: local
 mechanized: none
 audience: [author, style-review, correctness]
 strength: rule
+waits_for: [F1099]
 section: 1.6a
 order: 55
 layout: bullet

@@ -4,6 +4,7 @@ kind: local
 mechanized: repo_shape:one_copy_of_each_library
 audience: [author, style-review]
 strength: rule
+waits_for: [F432, F468]
 section: one-copy-of-each-library
 order: 100
 layout: bullet
