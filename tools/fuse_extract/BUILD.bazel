@@ -9,6 +9,23 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
+# The kinds of C the analysis below has been written for (kinds.h).
+cc_library(
+    name = "kinds_lib",
+    srcs = ["kinds.cc"],
+    hdrs = ["kinds.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//visibility:private"],
+    deps = [
+        "//third_party/llvm:clang_analysis",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
 # The shapes of the requests the kernel's fs/fuse client sends, derived from
 # its source by an analysis of Clang's CFG made sound for one object
 # (analysis.h). It links Clang, whose targets are tagged and not for the
@@ -22,6 +39,7 @@ cc_library(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
+        ":kinds_lib",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
@@ -164,6 +182,27 @@ cc_test(
     ],
 )
 
+# The tables of the kinds of C the analysis has been written for (kinds.h):
+# each line's removal refuses, and so does what no table lists.
+cc_test(
+    name = "kinds_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["kinds_test.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":analysis_lib",
+        ":kinds_lib",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Who reads a request's arguments and which protocol minors the compat stage
 # tests (survey.h).
 cc_library(
@@ -174,6 +213,7 @@ cc_library(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     visibility = ["//visibility:private"],
     deps = [
+        ":kinds_lib",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
