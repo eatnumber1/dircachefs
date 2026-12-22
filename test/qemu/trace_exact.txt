@@ -36,7 +36,7 @@ create kind LifetimeTrace valid 8 events 91
 create kind IdentTrace valid 8 events 97
 create cut dir link: a link into the directory at / #1 after 78
 
-lifecycle kind Trace valid 13 events 277
+lifecycle kind Trace valid 12 events 265
 lifecycle kind RevalTrace valid 1 events 2
 lifecycle kind LifetimeTrace valid 29 events 120
 lifecycle kind IdentTrace valid 29 events 123
