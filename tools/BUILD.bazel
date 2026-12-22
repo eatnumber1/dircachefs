@@ -3498,11 +3498,14 @@ genrule(
 # runs on. This derives what the sources, the runner flags and the modules
 # bundle show and requires a row for it, and it accounts for every
 # test with two or more CPUs. Reads the tests' sources (:guest_test_sources)
-# and the BUILD files (:all_build_files) from its runfiles.
+# and the BUILD files (:all_build_files) from its runfiles. Timeout: 96 s
+# under MSan on the remote executors (2026-12-22), and a GitHub runner is
+# 1.5-4.4x slower (formal/BUILD.bazel), so up to ~420 s: moderate's 300 s
+# timed out in CI run 51032046138's msan (1) job.
 cc_test(
     name = "test_needs_test",
     size = "small",
-    timeout = "moderate",
+    timeout = "long",
     srcs = ["test_needs_test.cc"],
     data = [
         "@xfstests//:scripts",
