@@ -90,7 +90,9 @@ or weak symbol beyond those of `tools/sysroot_objects.txt` is linked into any
 shipped binary, so such a new object fails the build; an object with no global
 symbol (`crtn.o`) is not seen by it and rests on the linker trace of
 2026-12-19 (`bazel build //dcfs:main --linkopt=-Wl,--trace`). docs/licenses.md
-says what the files are.
+says what the files are. Russ's 2026-12-22 ruling: "csu/init.c, or any other
+code linked in via the compiler doing dynamic linking of glibc, is
+license-exempt"; the three start files of 2026-12-19 are among that code.
 
 `//tools:shipped_glibc_test` reads the shipped `//dcfs:main` itself: its only
 dynamic dependencies are glibc's libraries, and its highest `GLIBC_` symbol

@@ -89,10 +89,22 @@ symbol beyond those of `tools/sysroot_objects.txt` is linked (`_start`, `_init`,
 names, so an object with no global symbol (`crtn.o`) rests on the trace, which
 repeats with `bazel build //dcfs:main --linkopt=-Wl,--trace` (the link prints
 each input file). Their licence is that of `libc6-dev`'s `Files: *` stanza in
-its `copyright` file, LGPL-2.1+; that file lists no `csu/` file under an
-exception, so none is claimed here (whether the upstream source headers carry
-one is **unverified**). They are allowed as they are by russ's 2026-12-19 ruling
-(`gpl-no-linking.md`, same directory). `main_static` adds `-static` (the target
+its `copyright` file, LGPL-2.1+; Debian's file names none of these files under
+an exception. Read at upstream tag `glibc-2.41` (Debian's patches to these
+files were not read): `crti.o` and `crtn.o` are built from
+`sysdeps/x86_64/crti.S` and `crtn.S`; `Scrt1.o` from `sysdeps/x86_64/start.S`,
+`csu/abi-note.c` and `csu/init.c`. `start.S`, `crti.S` and `crtn.S` carry
+glibc's special exception in full, `abi-note.c` its first paragraph, and
+`csu/init.c` none (it defines `_IO_stdin_used`). The exception's first
+sentence: "In addition to the permissions in the GNU Lesser General Public
+License, the Free Software Foundation gives you unlimited permission to link
+the compiled version of this file with other programs, and to distribute those
+programs without any restriction coming from the use of this file." They are
+allowed as they are by russ's 2026-12-19 ruling (`gpl-no-linking.md`, same
+directory). Russ's 2026-12-22 ruling extends that to any code the compiler
+links in for a dynamic-glibc link: "csu/init.c, or any other code linked in
+via the compiler doing dynamic linking of glibc, is license-exempt".
+`main_static` adds `-static` (the target
 has `features = ["fully_static_link"]`) and takes glibc 2.41's `libc.a` and crt
 files from the Debian sysroot, so its file contains glibc. It is `testonly` and
 not shipped (F1627); the README's install line installs `main`.
@@ -112,7 +124,7 @@ dynamically.
 | gloop (abseil's) | 20260708.rc1 | Apache-2.0 | `external/gloop+/LICENSE`; no NOTICE file | headers only; in `//dcfs:linked_deps` |
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc), plus the startfiles `Scrt1.o`, `crti.o` and `crtn.o` linked statically into it (`tools/sysroot_objects.txt`); `libc.a` only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |
-| LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; compiler-rt and libunwind also carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice) | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". **The release tarball carries no LICENSE.TXT** (searched the extracted tree); the text is only upstream | static archives in both binaries |
+| LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; libc++, libc++abi, libunwind and compiler-rt each carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice; each one's `LICENSE.TXT` says "dual licensed") | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". The v0.1.0 release bundle carries the five `LICENSE.TXT` texts | static archives in both binaries |
 | Linux UAPI headers (`linux-libc-dev` 6.12.107-1 of the sysroot) | 6.12.107 | `GPL-2.0 WITH Linux-syscall-note` | `sysroot/usr/include/linux/fs.h` line 1; its `copyright`: "Files: * ... License: GPL-2" | compile-time headers only; the syscall note exists for programs that include them |
 
 Build configuration only, no code in the binaries: `bazel_tools`, `platforms`,
@@ -508,8 +520,9 @@ one its binary packages ship, so no binary of the 117 is read apart.
   toolchain.
   Settled (russ, 2026-10-17: "No, it's fine since we're not shipping it"):
   these caches are not redistribution, because nothing from them ships.
-- **No binary of dcfs is distributed today.** Nothing below is triggered
-  until one is.
+- **dcfs v0.1.0 is published as a binary.** The release bundle holds the
+  binary, `THIRD_PARTY_NOTICES.md`, `licenses/`, the SBOM files and
+  `SHA256SUMS`; the obligations below apply to it.
 
 ## Obligations if a dcfs binary is shipped
 
@@ -519,9 +532,9 @@ binary, F1627). This is a reading of the licence texts, not legal advice.
 | Component | Obligation |
 |---|---|
 | abseil-cpp, gloop (Apache-2.0) | Give recipients a copy of the licence; keep copyright and attribution notices; carry any NOTICE file (there is none in either archive); state changes (we change none of their sources). |
-| LLVM runtimes (Apache-2.0 WITH LLVM-exception) | The exception lets the embedded portions be redistributed in object form without Apache sections 4(a), 4(b) and 4(d) (the licence copy, the change notice, the NOTICE carry); nothing is owed for a binary. Redistributing the source would need the licence text, which is not in the tarball and has to come from the upstream tag. |
+| LLVM runtimes (Apache-2.0 WITH LLVM-exception) | The exception lets the embedded portions be redistributed in object form without Apache sections 4(a), 4(b) and 4(d) (the licence copy, the change notice, the NOTICE carry); nothing is owed for a binary. Redistributing the source would need the licence text; the v0.1.0 bundle carries it, and a pinned copy must come from the upstream tag. |
 | SQLite (public domain) | None. |
-| glibc (LGPL-2.1+) | `main` links the installing host's glibc dynamically (F1627), and the host's package carries the obligations for it; dcfs needs glibc 2.38 or later on the host (`kGlibcFloor` in `tools/shipped_glibc_test.cc`). The startfiles `Scrt1.o`, `crti.o` and `crtn.o` are glibc code inside the file, LGPL-2.1+ (no link exception is verified for them): a distributor owes the LGPL-2.1 section 6 terms for those objects (the licence text and a notice, and the means to relink: the object files or the complete source of the work). The static glibc of the `testonly` builds is never distributed. |
+| glibc (LGPL-2.1+) | `main` links the installing host's glibc dynamically (F1627), and the host's package carries the obligations for it; dcfs needs glibc 2.38 or later on the host (`kGlibcFloor` in `tools/shipped_glibc_test.cc`). The startfiles `Scrt1.o`, `crti.o` and `crtn.o` are glibc code inside the file, LGPL-2.1+. Russ's 2026-12-22 ruling exempts them (section 1, the glibc row), so no LGPL-2.1 section 6 duty is recorded for them; the v0.1.0 bundle still carries the licence text and the object files. The static glibc of the `testonly` builds is never distributed. |
 | Linux UAPI headers | None for the binary: the Linux-syscall-note exempts programs that use the headers. |
 | Everything in sections 2-5 | Not in the binary. Source or notice duties arise only if the tool, image or archive itself is redistributed (the cache question). |
 
@@ -531,9 +544,10 @@ linked `main`); the static target stays for people who build by hand. The
 build change is step 7.9, parked late. The relink recipe stays unmeasured
 until then.
 
-A notices file for the shipped set (`THIRD_PARTY_NOTICES`, assembled by Bazel
-from the pinned archives' licence files, with `http_file`s for LLVM's licence
-text) was planned in 7.8 and is not built.
+The notices file of v0.1.0, `THIRD_PARTY_NOTICES.md`, is assembled by hand for
+the release; the build does not generate it. The planned generated version
+(7.8: Bazel assembling it from the pinned archives' licence files, with
+`http_file`s for LLVM's licence text) is not built.
 
 **No AGPL, GPL or LGPL is linked into a shipped binary, and nothing admits
 one** (russ, 2026-11-01: "GPL code is fine as long as we don't link
@@ -612,7 +626,9 @@ or weak symbol beyond those of `tools/sysroot_objects.txt` is linked into any
 shipped binary, so such a new object fails the build; an object with no global
 symbol (`crtn.o`) is not seen by it and rests on the linker trace of
 2026-12-19 (`bazel build //dcfs:main --linkopt=-Wl,--trace`). docs/licenses.md
-says what the files are.
+says what the files are. Russ's 2026-12-22 ruling: "csu/init.c, or any other
+code linked in via the compiler doing dynamic linking of glibc, is
+license-exempt"; the three start files of 2026-12-19 are among that code.
 
 `//tools:shipped_glibc_test` reads the shipped `//dcfs:main` itself: its only
 dynamic dependencies are glibc's libraries, and its highest `GLIBC_` symbol
@@ -761,9 +777,10 @@ return), which is an idea, not text.
 
 Pending russ's decision.
 
-1. **LLVM's licence text** is not in the release tarball; if sources or the
-   toolchain are ever redistributed the text must be pinned from the upstream
-   tag (7.8's plan was `http_file`s of the five `LICENSE.TXT`s).
+1. **LLVM's licence text** is in the v0.1.0 release bundle, which is assembled
+   by hand; if sources or the toolchain are ever redistributed the text must
+   be pinned from the upstream tag (7.8's plan was `http_file`s of the five
+   `LICENSE.TXT`s).
 2. **Unverified licences** (listed above): five unfetched Bazel modules, the
    toolchain's runtime `.deb`s, the Debian cloud
    image, the bundled libraries of the TLA+ jars and of the standalone Python,
