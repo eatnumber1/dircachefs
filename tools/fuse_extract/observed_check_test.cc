@@ -61,12 +61,15 @@ std::vector<std::string> LinesOf(std::string_view text,
 
 // The opcode (`FUSE_X` as `X`) a refusal row names by its `op=` field, or "".
 std::string OpcodeNamedBy(std::string_view line) {
-  constexpr std::string_view kField = " | op=";
-  size_t at = line.find(kField);
-  if (at == std::string_view::npos) {
+  absl::StatusOr<std::optional<OpField>> field = OpFieldOf(line);
+  if (!field.ok()) {
+    ADD_FAILURE() << field.status();
     return "";
   }
-  std::string_view op = line.substr(at + kField.size());
+  if (!field->has_value()) {
+    return "";
+  }
+  std::string_view op = (*field)->text;
   size_t open = op.find('[');
   size_t close = op.find(']');
   if (open == std::string_view::npos || close == std::string_view::npos) {

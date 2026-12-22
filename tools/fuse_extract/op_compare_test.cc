@@ -154,8 +154,7 @@ TEST(OpCompareTest, TheNewestKernelOfEachTableIsComparedWhateverIsLeft) {
             "kernels dropped from the table: 6.12.122 6.18.68 7.3.9\n");
 }
 
-constexpr char kNone[] =
-    "  added: none\n  removed: none\n  renamed: none\n";
+constexpr char kNone[] = "  added: none\n  removed: none\n  renamed: none\n";
 
 // A kernel replaced by a point release of its own major.minor that gains an
 // op backported to it: the newest kernel did not change, so the newest-to-
@@ -165,9 +164,10 @@ TEST(OpCompareTest, TheOldestKernelReplacedByAPointReleaseIsComparedWithIt) {
   std::string old_table = TableWith({{"6.12.122", "1 FUSE_A, 2 FUSE_B"},
                                      {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
                                      {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
-  std::string new_table = TableWith({{"6.12.130", "1 FUSE_A, 2 FUSE_B, 53 FUSE_N"},
-                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
-                                     {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
+  std::string new_table =
+      TableWith({{"6.12.130", "1 FUSE_A, 2 FUSE_B, 53 FUSE_N"},
+                 {"6.18.68", "1 FUSE_A, 2 FUSE_B"},
+                 {"7.3.9", "1 FUSE_A, 2 FUSE_B"}});
   EXPECT_EQ(OpChanges(old_table, new_table),
             absl::StrCat("op changes, 7.3.9 (checked in) to 7.3.9 "
                          "(regenerated):\n",
@@ -201,8 +201,8 @@ TEST(OpCompareTest, ALaterKernelReplacedByAPointReleaseIsComparedWithIt) {
 // older one, and with the oldest when there is none older; no kernel is
 // dropped.
 TEST(OpCompareTest, AKernelAddedIsComparedWithTheNearestOlderOne) {
-  std::string old_table = TableWith({{"6.12.122", "1 FUSE_A"},
-                                     {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});
+  std::string old_table =
+      TableWith({{"6.12.122", "1 FUSE_A"}, {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});
   std::string between = TableWith({{"6.12.122", "1 FUSE_A"},
                                    {"6.15.1", "1 FUSE_A, 3 FUSE_C"},
                                    {"6.18.68", "1 FUSE_A, 2 FUSE_B"}});

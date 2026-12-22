@@ -14,7 +14,6 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/files.h"
 #include "tools/environment.h"
-#include "tools/fuse_extract/op_compare.h"
 #include "tools/fuse_extract/table.h"
 
 namespace dcfs {
@@ -24,12 +23,9 @@ namespace {
 absl::Status Rewrite(const std::string &path,
                      const std::vector<std::string> &texts, RowKind kind) {
   ASSIGN_OR_RETURN(std::string old, ReadFileToString(path));
-  std::string rebuilt = BuildFile(old, texts, kind);
-  if (kind == RowKind::kTable) {
-    // What a kernel upgrade adds, for the person making it.
-    std::cout << OpChanges(old, rebuilt);
-  }
-  return WriteStringToFile(path, rebuilt);
+  Rebuilt rebuilt = Rebuild(old, texts, kind);
+  std::cout << rebuilt.report;
+  return WriteStringToFile(path, rebuilt.file);
 }
 
 absl::Status Regenerate(const std::vector<std::string> &rows_files) {

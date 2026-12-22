@@ -121,9 +121,13 @@
 # and the values whose name changed (`N:OLD>NEW`), `none` for an empty list.
 # The oldest kernel's row says `ops compared with -: no predecessor`. The
 # rows of a block all start with its version, so in an upgrade a new op is
-# one line among many: look here. table_regen also prints what the newest
-# kernel of the regenerated table adds and removes against the newest kernel
-# of the file it replaces.
+# one line among many: look here. Kernels are in version order (dotted
+# numbers by their parts, any other label after them all). table_regen also
+# prints, against the file it replaces: the newest kernel of the new table
+# compared with the newest of the old, and every kernel of the new table that
+# the old one lacks (a point release replacing a pinned kernel, or a new one)
+# compared with the old kernel of its major.minor, else the nearest older
+# one, else the oldest; and the old kernels the new table dropped.
 # Regenerated from the kernels, so a new kernel or a derivation rule moves it
 # either way: it is not a list that only shrinks.
 # shrink-only: no

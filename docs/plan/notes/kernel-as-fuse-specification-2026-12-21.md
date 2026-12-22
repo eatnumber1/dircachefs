@@ -1897,11 +1897,16 @@ version, so in an upgrade the whole block changes and one new op is a line
 among a hundred. So each kernel has one more row, `KERNEL ops compared with
 PREV` (`OpCompareRows`, op_compare.cc), listing the ops added, removed and
 renamed against the kernel before it in version order, `none` when there are
-none; and `table_regen` prints, against the file it replaces, what the
-newest kernel adds and removes (`OpChanges`). When a pinned kernel is
-replaced rather than added, its predecessor may be gone from the new table,
-so it compares the newest kernel of the old file with the newest of the
-new one.
+none; and `table_regen` prints, against the file it replaces (`Rebuild`,
+which makes the new file and the report together so a test sees the report
+go missing), what changed (`OpChanges`): the newest kernel of the new table
+against the newest of the old, and every kernel of the new table that the
+old lacks against the old kernel of its major.minor, else the nearest older
+one, else the oldest, naming the old kernels dropped. The newest-to-newest
+line alone would say `none` when a middle or the oldest pinned kernel is
+replaced by a point release that gains a backported op (6.12.122 to 6.12.130
+gaining op 53). Labels order as dotted numbers, then any other label after
+them all, so that the order is total.
 
 The requests the kernel builds by hand, outside `struct fuse_args`
 (dev.c's `fuse_read_interrupt`, `fuse_read_single_forget`,

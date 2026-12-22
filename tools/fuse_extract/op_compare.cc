@@ -32,16 +32,17 @@ std::optional<std::vector<int64_t>> VersionParts(std::string_view version) {
   return parts;
 }
 
-// Version order: by the numbers of the parts (6.9 before 6.12), and as text
-// when either is not dotted numbers.
+// Version order, a total order: dotted numbers by the numbers of their parts
+// (6.9 before 6.12), then every other label (`6.5-rc1`) as text, after them
+// all. Mixing the two by turns would make a cycle: 6.9 < 6.12 < 6.5-rc1 < 6.9.
 struct VersionLess {
   bool operator()(const std::string &a, const std::string &b) const {
     std::optional<std::vector<int64_t>> left = VersionParts(a);
     std::optional<std::vector<int64_t>> right = VersionParts(b);
-    if (left.has_value() && right.has_value()) {
-      return *left < *right;
+    if (left.has_value() != right.has_value()) {
+      return left.has_value();
     }
-    return a < b;
+    return left.has_value() ? *left < *right : a < b;
   }
 };
 
@@ -110,6 +111,40 @@ std::string DeltaText(const Names &before, const Names &after) {
                       " | renamed: ", ListOf(renamed));
 }
 
+// What the regenerated kernel `after` changes against the checked-in `before`.
+std::string ChangeBlock(const Kernels::value_type &before,
+                        const Kernels::value_type &after) {
+  std::string delta = DeltaText(before.second, after.second);
+  std::vector<std::string_view> parts = absl::StrSplit(delta, " | ");
+  return absl::StrCat("op changes, ", before.first, " (checked in) to ",
+                      after.first, " (regenerated):\n  ",
+                      absl::StrJoin(parts, "\n  "), "\n");
+}
+
+// The checked-in kernel a new kernel is compared with: the newest of its
+// major.minor, else the nearest older one, else the oldest.
+const Kernels::value_type &BaseOf(const Kernels &before,
+                                  const std::string &label) {
+  std::optional<std::vector<int64_t>> parts = VersionParts(label);
+  const Kernels::value_type *same = nullptr;
+  const Kernels::value_type *older = nullptr;
+  for (const Kernels::value_type &entry : before) {
+    std::optional<std::vector<int64_t>> other = VersionParts(entry.first);
+    if (parts.has_value() && other.has_value() && parts->size() >= 2 &&
+        other->size() >= 2 && (*parts)[0] == (*other)[0] &&
+        (*parts)[1] == (*other)[1]) {
+      same = &entry;
+    }
+    if (VersionLess()(entry.first, label)) {
+      older = &entry;
+    }
+  }
+  if (same != nullptr) {
+    return *same;
+  }
+  return older != nullptr ? *older : *before.begin();
+}
+
 }  // namespace
 
 std::vector<std::string> OpCompareRows(std::span<const std::string> texts) {
@@ -140,13 +175,29 @@ std::string OpChanges(std::string_view old_table, std::string_view new_table) {
   if (after.empty()) {
     return "op changes: the regenerated table has no op rows\n";
   }
-  const auto &[old_kernel, old_names] = *before.rbegin();
-  const auto &[new_kernel, new_names] = *after.rbegin();
-  std::string delta = DeltaText(old_names, new_names);
-  std::vector<std::string_view> parts = absl::StrSplit(delta, " | ");
-  return absl::StrCat("op changes, ", old_kernel, " (checked in) to ",
-                      new_kernel, " (regenerated):\n  ",
-                      absl::StrJoin(parts, "\n  "), "\n");
+  const Kernels::value_type &newest_before = *before.rbegin();
+  const Kernels::value_type &newest_after = *after.rbegin();
+  std::string report = ChangeBlock(newest_before, newest_after);
+  for (const Kernels::value_type &added : after) {
+    if (before.contains(added.first)) {
+      continue;
+    }
+    const Kernels::value_type &base = BaseOf(before, added.first);
+    if (&base != &newest_before || &added != &newest_after) {
+      absl::StrAppend(&report, ChangeBlock(base, added));
+    }
+  }
+  std::vector<std::string_view> dropped;
+  for (const auto &[kernel, names] : before) {
+    if (!after.contains(kernel)) {
+      dropped.push_back(kernel);
+    }
+  }
+  if (!dropped.empty()) {
+    absl::StrAppend(&report, "kernels dropped from the table: ",
+                    absl::StrJoin(dropped, " "), "\n");
+  }
+  return report;
 }
 
 }  // namespace dcfs

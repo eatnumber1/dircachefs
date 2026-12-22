@@ -37,6 +37,11 @@ std::vector<std::string> SortedLines(std::string_view text) {
 
 absl::StatusOr<std::optional<OpField>> OpFieldOf(std::string_view row) {
   constexpr std::string_view kOp = " | op=";
+  // An open backtick would make every field after it look quoted.
+  if (absl::StrContains(row, kOp) && std::ranges::count(row, '`') % 2 != 0) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("an open backtick in the row: ", row));
+  }
   for (size_t at = row.find(kOp); at != std::string_view::npos;
        at = row.find(kOp, at + 1)) {
     // Inside backticks is quoted C source, not a field.
@@ -127,7 +132,10 @@ std::string BuildFile(std::string_view old_file,
 
 Rebuilt Rebuild(std::string_view old_file,
                 const std::vector<std::string> &row_texts, RowKind kind) {
-  return {.file = BuildFile(old_file, row_texts, kind), .report = ""};
+  std::string file = BuildFile(old_file, row_texts, kind);
+  std::string report =
+      kind == RowKind::kTable ? OpChanges(old_file, file) : std::string();
+  return {.file = std::move(file), .report = std::move(report)};
 }
 
 std::string DiffTable(std::string_view expected, std::string_view actual) {
