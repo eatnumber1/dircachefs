@@ -921,20 +921,20 @@ bool CarriesValue(const Stmt *parent) {
 // Whether `parent` reaches the bytes the value `at` points to: `*at`,
 // `at[i]` or `i[at]`, or `at->f` when a cast or arithmetic made `at`
 // (`->` on the value as loaded names a field, which FieldUnchanged checks
-// by name, from any object).
+// by name, from any object). A member of a value is `->`: Clang takes `.` of
+// a struct value through a MaterializeTemporaryExpr (SemaExprMember.cpp,
+// ConvertBaseExprToGLValue), which carries nothing on (CarriesValue).
 bool Dereferences(const Stmt *parent, bool carried) {
   const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
-  const auto *member = llvm::dyn_cast<clang::MemberExpr>(parent);
   return (unary != nullptr && unary->getOpcode() == clang::UO_Deref) ||
          llvm::isa<clang::ArraySubscriptExpr>(parent) ||
-         (carried && member != nullptr && member->isArrow());
+         (carried && llvm::isa<clang::MemberExpr>(parent));
 }
 
 // Whether the walk of ValueOnlyRead ends at `parent`, the parent of the
 // value `at`, and its verdict there: a dereference (read when loaded), a
-// member (read when by `->`, which a carried value Dereferences instead; not
-// by `.`, of a struct value), or a harmless consumer; nothing when the walk
-// goes on.
+// member (read when by `->`, which a carried value Dereferences instead),
+// or a harmless consumer; nothing when the walk goes on.
 std::optional<bool> Ends(const Stmt *parent, const Stmt *at, bool carried,
                          ASTContext &context) {
   if (Dereferences(parent, carried)) {

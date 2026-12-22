@@ -2723,7 +2723,8 @@ void as_union(struct fuse_args *a) {
 // An integer wider than 64 bits (the kernel's u128, a _BitInt) has values a
 // 32-bit size cannot hold: the field keeps them modulo 2^32 (Preserves).
 TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
-  std::string why = "in_args[0].size: `n` has values in_args[0].size cannot hold";
+  std::string why =
+      "in_args[0].size: `n` has values in_args[0].size cannot hold";
   std::string op = "1[FUSE_LOOKUP]";
   auto sized = [](std::string_view function, std::string_view type) {
     return absl::StrCat("long ", function, "(struct fuse_mount *fm, ", type,
@@ -2736,14 +2737,14 @@ TEST(AnalysisTest, AVariableWiderThan64BitsDoesNotFitASize) {
 }
 )");
   };
-  EXPECT_THAT(
-      RowsOf(absl::StrCat(sized("u128", "unsigned __int128"),
-                          sized("s128", "__int128"),
-                          sized("bits129", "unsigned _BitInt(129)"),
-                          sized("bits256", "unsigned _BitInt(256)"))),
-      UnorderedElementsAre(Refused("u128#1", why, op), Refused("s128#1", why, op),
-                           Refused("bits129#1", why, op),
-                           Refused("bits256#1", why, op)));
+  EXPECT_THAT(RowsOf(absl::StrCat(sized("u128", "unsigned __int128"),
+                                  sized("s128", "__int128"),
+                                  sized("bits129", "unsigned _BitInt(129)"),
+                                  sized("bits256", "unsigned _BitInt(256)"))),
+              UnorderedElementsAre(Refused("u128#1", why, op),
+                                   Refused("s128#1", why, op),
+                                   Refused("bits129#1", why, op),
+                                   Refused("bits256#1", why, op)));
 }
 
 // A union that holds a request, initialised through the designators of a
@@ -2829,7 +2830,8 @@ TEST(AnalysisTest, AParameterOfAPrototypeInABodyIsNoSubject) {
   EXPECT_THAT(
       RowsOf(R"(
 void prototyped(struct fuse_mount *fm) {
-  long later(struct fuse_args *b, char (*p)[sizeof(fuse_simple_request(fm, b))]);
+  long later(struct fuse_args *b,
+             char (*p)[sizeof(fuse_simple_request(fm, b))]);
 })"),
       UnorderedElementsAre(Refused(
           "prototyped#1",
@@ -2841,11 +2843,10 @@ void prototyped(struct fuse_mount *fm) {
 // when the block is a statement expression's: the statement's parent, past
 // the parentheses, is the block of an if (Carried).
 TEST(AnalysisTest, AValueInAnotherBlockIsCarriedNowhere) {
-  EXPECT_THAT(
-      RowsOf(Unlink("block", ", const char *name", "name",
-                    "  if (fm) { (name + 0); }")),
-      UnorderedElementsAre(
-          Refused("block#1",
+  EXPECT_THAT(RowsOf(Unlink("block", ", const char *name", "name",
+                            "  if (fm) { (name + 0); }")),
+              UnorderedElementsAre(Refused(
+                  "block#1",
                   "in_args[1].size: `strlen(name) + 1`: the string `name` is "
                   "not a variable the function never changes",
                   "10[FUSE_UNLINK]")));

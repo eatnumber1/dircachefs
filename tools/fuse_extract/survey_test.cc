@@ -419,7 +419,8 @@ int as_union(void) {
 }
 
 // Every use of a header's opcode that is not a plain read is a hand-built
-// request: an asm output, a typeof. A store through parentheses,
+// request: an asm output, a typeof, an array of it decayed. A store through
+// parentheses,
 // __extension__ or __builtin_choose_expr gives the opcode it stores, and a
 // load, or an operand of sizeof, gives no row.
 TEST(SurveyTest, AUseOfAHeadersOpcodeThatIsNoReadIsAHandBuiltRequest) {
@@ -436,11 +437,17 @@ unsigned long read(const struct fuse_in_header *ih) {
   return sizeof(ih->opcode) + (ih->opcode);
 }
 void typed(struct fuse_in_header *ih) { typeof(ih->opcode) op = 1; (void)op; }
+)"},
+                {.name = "fs/fuse/array.c", .code = R"(
+struct fuse_in_header { unsigned opcode[1]; };
+void decayed(struct fuse_in_header *ih) { ih->opcode[0] = 2; }
 )"}},
                [](const std::vector<clang::ASTContext *> &units) {
                  return HandBuiltRows("k", units, "");
                }),
-      ElementsAre("k fs/fuse/dev.c:assembled not modelled: hand-built request "
+      ElementsAre("k fs/fuse/array.c:decayed not modelled: hand-built request "
+                  "| opcode not derived: `ih->opcode`",
+                  "k fs/fuse/dev.c:assembled not modelled: hand-built request "
                   "| opcode not derived: `asm(\"\" : \"=m\"(ih->opcode))`",
                   "k fs/fuse/dev.c:chosen not modelled: hand-built request | "
                   "op=2",
