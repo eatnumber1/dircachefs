@@ -293,7 +293,8 @@ int peek(const struct fuse_in_header *p) { return p->opcode == 2; }
 // finding 2); a read of it under __extension__ is none. After an unnamed
 // bit-field the opcode's initialiser is the semantic list's element before
 // its field index (SemaInit.cpp, FillInEmptyInitializations skips
-// isUnnamedBitField).
+// isUnnamedBitField). A union named fuse_in_header, whose list holds only
+// the member it sets, is a header whose opcode is not derived.
 TEST(SurveyTest, EveryStoreToAHeadersOpcodeIsAHandBuiltRequest) {
   EXPECT_THAT(
       Surveyed({{.name = "fs/fuse/dev.c", .code = R"(
@@ -327,6 +328,14 @@ int padded(void) {
   struct fuse_in_header ih = { 48, 36 };
   return copy_one(&ih, sizeof(ih));
 }
+)"},
+                {.name = "fs/fuse/union.c", .code = R"(
+union fuse_in_header { unsigned len; unsigned opcode; };
+int copy_one(void *, unsigned);
+int as_union(void) {
+  union fuse_in_header ih = { .opcode = 36 };
+  return copy_one(&ih, sizeof(ih));
+}
 )"}},
                [](const std::vector<clang::ASTContext *> &units) {
                  return HandBuiltRows("k", units, "");
@@ -338,7 +347,9 @@ int padded(void) {
                   "k fs/fuse/dev.c:through_pointer not modelled: hand-built "
                   "request | opcode not derived: `&ih.opcode`",
                   "k fs/fuse/padded.c:padded not modelled: hand-built request "
-                  "| op=36"));
+                  "| op=36",
+                  "k fs/fuse/union.c:as_union not modelled: hand-built request "
+                  "| opcode not derived: `{ .opcode = 36 }`"));
 }
 
 TEST(SurveyTest, AnyOtherUseOfTheMinorIsNotDerived) {
