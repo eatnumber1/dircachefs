@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/str_cat.h"
@@ -20,6 +21,7 @@
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/SourceManager.h"
+#include "clang/Lex/Lexer.h"
 #include "llvm/Support/Casting.h"
 
 namespace dcfs {
@@ -145,6 +147,164 @@ class MinorTests final : public clang::ConstDynamicRecursiveASTVisitor {
   int tests_ = 0;
 };
 
+// Whether `s` lies under `ancestor` in the statement tree.
+bool Under(const Stmt *s, const Stmt *ancestor, ASTContext &context) {
+  for (const Stmt *at = s; at != nullptr;) {
+    if (at == ancestor) {
+      return true;
+    }
+    auto parents = context.getParents(*at);
+    at = parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+  }
+  return false;
+}
+
+// Whether `cond` holds only where a field `minor` is below a constant:
+// `minor < N`, or a conjunction one side of which is such a test.
+bool ImpliesMinorBelow(const Expr *cond, ASTContext &context) {
+  const auto *op =
+      llvm::dyn_cast<clang::BinaryOperator>(cond->IgnoreParenImpCasts());
+  if (op == nullptr) {
+    return false;
+  }
+  if (op->getOpcode() == clang::BO_LAnd) {
+    return ImpliesMinorBelow(op->getLHS(), context) ||
+           ImpliesMinorBelow(op->getRHS(), context);
+  }
+  const auto *member =
+      llvm::dyn_cast<MemberExpr>(op->getLHS()->IgnoreParenImpCasts());
+  clang::Expr::EvalResult value;
+  return op->getOpcode() == clang::BO_LT && member != nullptr &&
+         member->getMemberDecl()->getName() == "minor" &&
+         op->getRHS()->EvaluateAsInt(value, context);
+}
+
+// The statements of a stage that may change a request: a store to a field of
+// a struct fuse_args (IsStoreTarget, or its address taken), and a call
+// handed a `struct fuse_args *`, whose callee may store.
+class StageStores final : public clang::ConstDynamicRecursiveASTVisitor {
+ public:
+  explicit StageStores(ASTContext &context) : context_(context) {}
+
+  bool VisitMemberExpr(const MemberExpr *member) override {
+    const auto *owner = llvm::dyn_cast<clang::RecordDecl>(
+        member->getMemberDecl()->getDeclContext());
+    if (owner == nullptr || owner->getName() != "fuse_args") {
+      return true;
+    }
+    if (const Stmt *store = StoreOf(member)) {
+      stores.push_back(store);
+    }
+    return true;
+  }
+
+  bool VisitCallExpr(const clang::CallExpr *call) override {
+    for (const Expr *arg : call->arguments()) {
+      clang::QualType type = arg->getType();
+      const clang::RecordDecl *record =
+          type->isPointerType() ? type->getPointeeType()->getAsRecordDecl()
+                                : nullptr;
+      if (record != nullptr && record->getName() == "fuse_args") {
+        stores.push_back(call);
+        return true;
+      }
+    }
+    return true;
+  }
+
+  bool VisitLabelStmt(const clang::LabelStmt *label) override {
+    labels.push_back(label);
+    return true;
+  }
+
+  bool VisitSwitchStmt(const clang::SwitchStmt *s) override {
+    switches.push_back(s);
+    return true;
+  }
+
+  bool VisitIfStmt(const clang::IfStmt *s) override {
+    ifs.push_back(s);
+    return true;
+  }
+
+  std::vector<const Stmt *> stores;
+  std::vector<const clang::LabelStmt *> labels;
+  std::vector<const clang::SwitchStmt *> switches;
+  std::vector<const clang::IfStmt *> ifs;
+
+ private:
+  // The store `member` is the target of (an assignment, an increment or a
+  // decrement), or the address-of that takes it, past subscripts, fields
+  // and conversions that keep the object; null for a read.
+  const Stmt *StoreOf(const MemberExpr *member) {
+    const Stmt *at = member;
+    for (;;) {
+      auto parents = context_.getParents(*at);
+      const Stmt *parent =
+          parents.size() == 1 ? parents[0].get<Stmt>() : nullptr;
+      if (parent == nullptr) {
+        return nullptr;
+      }
+      const auto *unary = llvm::dyn_cast<clang::UnaryOperator>(parent);
+      if (unary != nullptr && unary->getOpcode() == clang::UO_AddrOf) {
+        return unary;
+      }
+      if (llvm::isa<clang::BinaryOperator, clang::UnaryOperator>(parent)) {
+        return IsStoreTarget(member, context_) ? parent : nullptr;
+      }
+      if (!KeepsObject(parent, at)) {
+        return nullptr;
+      }
+      at = parent;
+    }
+  }
+
+  ASTContext &context_;
+};
+
+// Why a store of the stage is not inside a `minor < N` branch, or "" when
+// every one is. An if guards a store under its then-branch only when no
+// jump enters that branch past its test: no label in it, and no case label
+// in it of a switch outside it.
+std::string Unguarded(const StageStores &stage, ASTContext &context) {
+  auto guards = [&](const clang::IfStmt *s) {
+    const Stmt *then = s->getThen();
+    if (!ImpliesMinorBelow(s->getCond(), context) ||
+        absl::c_any_of(stage.labels, [&](const clang::LabelStmt *label) {
+          return Under(label, then, context);
+        })) {
+      return false;
+    }
+    return absl::c_none_of(stage.switches, [&](const clang::SwitchStmt *sw) {
+      if (Under(sw, then, context)) {
+        return false;
+      }
+      for (const clang::SwitchCase *c = sw->getSwitchCaseList(); c != nullptr;
+           c = c->getNextSwitchCase()) {
+        if (Under(c, then, context)) {
+          return true;
+        }
+      }
+      return false;
+    });
+  };
+  for (const Stmt *store : stage.stores) {
+    if (absl::c_none_of(stage.ifs, [&](const clang::IfStmt *s) {
+          return Under(store, s->getThen(), context) && guards(s);
+        })) {
+      const clang::SourceManager &sm = context.getSourceManager();
+      return absl::StrCat(
+          "`",
+          clang::Lexer::getSourceText(
+              sm.getExpansionRange(store->getSourceRange()), sm,
+              context.getLangOpts())
+              .str(),
+          "` is not inside a `minor < N` branch");
+    }
+  }
+  return "";
+}
+
 }  // namespace
 
 std::vector<std::string> ConsumerRows(
@@ -191,6 +351,13 @@ std::vector<std::string> CompatRows(std::string_view kernel,
         return {absl::StrCat(where,
                              "not derived: minor is used other than as "
                              "`minor < N`")};
+      }
+      // The minors say when the stage rewrites only if it rewrites nothing
+      // outside their tests.
+      StageStores stores(*context);
+      stores.TraverseDecl(const_cast<FunctionDecl *>(f));
+      if (std::string why = Unguarded(stores, *context); !why.empty()) {
+        return {absl::StrCat(where, "unconditional: ", why)};
       }
       return {absl::StrCat(where, "minor < ",
                            absl::StrJoin(tests.thresholds, ";"))};

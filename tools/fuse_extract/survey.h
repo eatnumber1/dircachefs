@@ -32,7 +32,12 @@ std::vector<std::string> ConsumerRows(
 
 // The one row of the function `stage` (the kernel's fuse_adjust_compat):
 //   KERNEL FILE:FUNC compat minor < 4;9;12
-// the integers its tests of the connection's `minor` compare it with, or
+// the integers its tests of the connection's `minor` compare it with, when
+// every store it makes to a struct fuse_args's field, and every call it
+// hands one to, is inside the then-branch of such a test (or of a
+// conjunction with one) that no label or outer switch's case enters; or
+//   KERNEL FILE:FUNC compat unconditional: `STORE` is not inside ...
+// when one is not, so the stage may rewrite a request at any minor; or
 //   KERNEL FILE:FUNC compat not derived: WHY
 // when `minor` is used in any other way, or the function is not found.
 std::vector<std::string> CompatRows(std::string_view kernel,

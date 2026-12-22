@@ -148,6 +148,7 @@ cc_library(
     deps = [
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],

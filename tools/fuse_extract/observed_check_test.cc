@@ -7,7 +7,9 @@
 // extractor missed. A `compat=adjusted` row is compared only when dcfs's
 // protocol minor (kFuseProtocolMinor) is at or above every minor the kernel's
 // fuse_adjust_compat tests (the table's `compat minor < ...` row): below one,
-// the call-site row is not what goes on the wire. The rest are listed.
+// the call-site row is not what goes on the wire. With no such row (`compat
+// unconditional`: a store of the stage outside every minor test) no adjusted
+// row is compared. The rest are listed.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -112,9 +114,15 @@ Comparable ComparableRows(const std::vector<std::string> &table,
   for (const std::string &line : refusals) {
     refused.insert(OpcodeNamedBy(line));
   }
+  // No `compat minor < N` row (`compat unconditional` or `not derived`):
+  // the stage may rewrite a request at any minor, so no adjusted row is
+  // what goes on the wire.
   std::optional<uint32_t> compat = LargestCompatMinor(table);
   bool adjusted_comparable =
       compat.has_value() && *compat <= kFuseProtocolMinor;
+  std::string compat_skip =
+      compat.has_value() ? " (compat: a minor above dcfs's)"
+                         : " (compat: the stage is not `minor < N` alone)";
   Comparable comparable;
   for (const std::string &line : table) {
     if (!absl::StrContains(line, " derived | ")) {
@@ -126,7 +134,7 @@ Comparable ComparableRows(const std::vector<std::string> &table,
       continue;
     }
     if (row->compat == "adjusted" && !adjusted_comparable) {
-      comparable.skipped.insert(absl::StrCat(row->opcode, " (compat)"));
+      comparable.skipped.insert(absl::StrCat(row->opcode, compat_skip));
     } else if (refused.contains(row->opcode)) {
       comparable.skipped.insert(
           absl::StrCat(row->opcode, " (a refusal names it)"));

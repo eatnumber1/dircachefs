@@ -48,8 +48,10 @@
 # are the transport stage's to model (the io_uring copy, virtio-fs, the
 # total_extlen of fuse_args_to_req).
 #   KERNEL FILE:FUNC compat minor < 4;9;12
-# the protocol minors below which fuse_adjust_compat rewrites a request, or
-# `compat not derived: WHY`.
+# the protocol minors below which fuse_adjust_compat rewrites a request (each
+# of its stores is inside the then-branch of a `minor < N` test), or
+# `compat unconditional: WHY` (a store outside one: it may rewrite at any
+# minor), or `compat not derived: WHY`.
 #   KERNEL incomplete opcodes: N[TEXT] N[TEXT] | rows naming no opcode: C
 # the opcodes some send of which is not a derived row of this file (a row of
 # refusals.txt or a hand-built request names it by its `op=`), and C, the
