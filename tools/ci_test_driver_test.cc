@@ -178,14 +178,14 @@ Faulty DriveWithFaults(std::vector<std::string> args, std::string profile,
   return {.exit_code = exit_code, .outcome = host.Finish(exit_code)};
 }
 
-TEST(CiTestDriverFaultTest, AListingThatCannotBeMadeSaysWhyAndFails) {
+TEST(CiTestDriverFaultTest, AQueryThatCannotBeMadeSaysWhyAndFails) {
   Faulty run = DriveWithFaults({"--shard=0/1", "--sizes=small"}, "",
                                {.unstartable_command = "query"});
   EXPECT_EQ(run.exit_code, 1);
   EXPECT_THAT(run.outcome.output,
               HasSubstr("test.sh: UNAVAILABLE: query cannot be started\n"
-                        "test.sh: the listing of the tests failed (sizes "
-                        "small)"));
+                        "test.sh: the query for targets that depend on the "
+                        "static analyzer failed"));
   EXPECT_THAT(run.outcome.calls, Not(HasSubstr("[test]")));
 }
 

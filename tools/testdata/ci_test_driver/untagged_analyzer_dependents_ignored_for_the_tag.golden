@@ -1,0 +1,43 @@
+args: [--tag=llvm_static_analyzer] [--sizes=small] [--disk_cache=/cache]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+test.sh: shard 0/1 of sizes small: 2 test targets
+test.sh: listed small //a:small_1
+test.sh: listed small //a:small_2
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^small$\', attr(tags, \'llvm_static_analyzer\', tests(//...))) except attr(tags, \'manual\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//a:small_1\n//a:small_2)\n
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--disk_cache=/cache]
+  [--]
+  [//a:small_1]
+  [//a:small_2]

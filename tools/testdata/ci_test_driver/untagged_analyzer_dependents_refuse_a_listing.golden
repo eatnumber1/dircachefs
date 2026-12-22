@@ -1,0 +1,26 @@
+args: [--shard=0/1] [--sizes=small] [--list]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 1
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+test.sh: untagged targets depend on a llvm_static_analyzer target (//third_party/llvm:static_analyzer): //x:extract_fuse_table
+fix: tag them llvm_static_analyzer (tools/ci_test_driver.cc kStaticAnalyzerTag), or drop their dependency on //third_party/llvm:static_analyzer
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table)), 1) except (attr(tags, \'llvm_static_analyzer\', //...) + set(//x:extract_fuse_table)) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label]

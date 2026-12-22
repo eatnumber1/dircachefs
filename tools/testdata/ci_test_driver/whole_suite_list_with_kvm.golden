@@ -8,3 +8,11 @@ profile directory made: none
 == standard output and error, in the order written ==
 //...
 == calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label]

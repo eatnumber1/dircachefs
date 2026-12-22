@@ -493,6 +493,66 @@ bool SkipsXfstests(const Options &options, const CiEnvironment &environment,
   return true;
 }
 
+// One round of the search for untagged targets that depend on the tagged
+// ones, the analyzer's library among them: the targets that depend directly
+// on the set S (the tagged targets and `found`) and are not in S. The tag
+// filters skip tagged targets only, not their dependents: an untagged one
+// would be listed and built by every job, compiling LLVM. A test_suite or a
+// genquery builds nothing it names, and //third_party/llvm:style_findings is
+// clang-tidy over sources: none is followed, since each is cut at the round
+// that would take it.
+std::string UntaggedDependentsQuery(std::span<const std::string> found) {
+  std::string tagged =
+      absl::StrCat("attr(tags, '", kStaticAnalyzerTag, "', //...)");
+  std::string set = found.empty()
+                        ? tagged
+                        : absl::StrCat("(", tagged, " + set(",
+                                       absl::StrJoin(found, " "), "))");
+  return absl::StrCat("rdeps(//..., ", set, ", 1) except ", set,
+                      " except kind('test_suite|genquery|style_findings', "
+                      "//...)");
+}
+
+// The exit status of a run that must not go on because an untagged target
+// depends on the analyzer's library, or on a target that does, or none to go
+// on. The rounds go on until one finds nothing new: a chain costs one query
+// for each layer, and every layer is named at once.
+std::optional<int> RefuseUntaggedDependents(const Options &options,
+                                            CiHost &host) {
+  if (options.tag == kStaticAnalyzerTag) return std::nullopt;
+  std::vector<std::string> found;
+  std::vector<std::string> round;
+  do {
+    // A query that ends with a status ends the run with it: it is the status
+    // of a signal that stopped the gate, which the run passes on.
+    absl::StatusOr<CiProcessResult> queried = host.Run(
+        Argv(kGate,
+             {"query", UntaggedDependentsQuery(found), "--output=label"}),
+        true);
+    if (!queried.ok()) {
+      host.Err(absl::StrCat(kLogPrefix, queried.status().ToString(), "\n"));
+    }
+    if (!queried.ok() || queried->exit_code != 0) {
+      host.Err(absl::StrCat(
+          kLogPrefix,
+          "the query for targets that depend on the static analyzer failed: "
+          "a failed query is no answer, not an empty one\n"));
+      return queried.ok() ? queried->exit_code : 1;
+    }
+    round = absl::StrSplit(queried->output, absl::ByAnyChar(" \t\r\n"),
+                           absl::SkipEmpty());
+    found.insert(found.end(), round.begin(), round.end());
+  } while (!round.empty());
+  if (found.empty()) return std::nullopt;
+  host.Err(absl::StrCat(
+      kLogPrefix, "untagged targets depend on a ", kStaticAnalyzerTag,
+      " target (//third_party/llvm:static_analyzer): ",
+      absl::StrJoin(found, " "), "\nfix: tag them ", kStaticAnalyzerTag,
+      " (tools/ci_test_driver.cc kStaticAnalyzerTag), or drop their "
+      "dependency on //third_party/llvm:static_analyzer\n"));
+  return 1;
+}
+
 // Everything, less the tests `excluded`.
 std::vector<std::string> WholeSuite(const std::vector<std::string> &excluded) {
   std::vector<std::string> targets = {"//..."};
@@ -513,6 +573,9 @@ int DriveCiTest(std::span<const std::string> args,
       host.Out(absl::StrCat(Query(options, size), "\n"));
     }
     return 0;
+  }
+  if (std::optional<int> refused = RefuseUntaggedDependents(options, host)) {
+    return *refused;
   }
 
   std::vector<std::string> excluded = ExcludedLabels(options, environment);

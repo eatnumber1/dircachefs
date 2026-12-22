@@ -11,6 +11,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/escaping.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -182,6 +183,24 @@ std::vector<CiCase> CiCases() {
   cases.push_back(Make(
       "tag_static_analyzer_runs_the_tagged_tests",
       {"--tag=llvm_static_analyzer", "--sizes=small", "--disk_cache=/cache"}));
+  cases.push_back(Make("untagged_analyzer_dependents_are_refused",
+                       {"--config=fast"}, true));
+  cases.back().canned.analyzer_rounds = {
+      {"//x:extract_fuse_table", "//x:extract_fuse_table_test"}};
+  cases.push_back(
+      Make("untagged_analyzer_chain_is_named_whole", {"--config=fast"}, true));
+  cases.back().canned.analyzer_rounds = {{"//x:extract_fuse_table"},
+                                         {"//x:extract_fuse_table_test"}};
+  cases.push_back(Make("untagged_analyzer_dependents_refuse_a_listing",
+                       {"--shard=0/1", "--sizes=small", "--list"}, true));
+  cases.back().canned.analyzer_rounds = {{"//x:extract_fuse_table"}};
+  cases.push_back(Make(
+      "untagged_analyzer_dependents_ignored_for_the_tag",
+      {"--tag=llvm_static_analyzer", "--sizes=small", "--disk_cache=/cache"}));
+  cases.back().canned.analyzer_rounds = {{"//x:extract_fuse_table"}};
+  cases.push_back(
+      Make("analyzer_query_fails", {"--shard=0/1", "--sizes=small"}, true));
+  cases.back().canned.analyzer_query_status = kQueryExit;
   cases.push_back(Make("tag_and_shard_list",
                        {"--tag=nfs", "--shard=0/2", "--sizes=large", "--list"},
                        true));
@@ -212,7 +231,7 @@ CiReply CiGateDouble::Handle(
   std::string command = argv.size() > kCommandIndex && argv[0] == "python3"
                             ? argv[kCommandIndex]
                             : "";
-  if (command == "query") return Query(argv[kQueryExpressionIndex]);
+  if (command == "query") return AnyQuery(argv[kQueryExpressionIndex]);
   if (command == "cquery") return Cquery(contents);
   if (command == "test") {
     return {.exit_code = canned_.test_status,
@@ -221,6 +240,27 @@ CiReply CiGateDouble::Handle(
   }
   if (!argv.empty() && argv[0] == "./.github/ci/collect-logs.sh") return {};
   return {.exit_code = kUnknownCall, .err = "stand-in: not a call it knows\n"};
+}
+
+// A `bazel query`: for the dependents of the analyzer, or of the tests of a
+// size.
+CiReply CiGateDouble::AnyQuery(std::string_view expression) {
+  return absl::StartsWith(expression, "rdeps(") ? AnalyzerDependents()
+                                                : Query(expression);
+}
+
+// `bazel query` of the untagged targets that depend on the analyzer's library.
+CiReply CiGateDouble::AnalyzerDependents() {
+  if (canned_.analyzer_query_status != 0) {
+    return {.exit_code = canned_.analyzer_query_status,
+            .err = "ERROR: rdeps query failed (stand-in)\n"};
+  }
+  CiReply reply;
+  if (analyzer_round_ >= canned_.analyzer_rounds.size()) return reply;
+  for (const std::string &label : canned_.analyzer_rounds[analyzer_round_++]) {
+    absl::StrAppend(&reply.out, label, "\n");
+  }
+  return reply;
 }
 
 // `bazel query` of the tests of one size: the labels of that size.

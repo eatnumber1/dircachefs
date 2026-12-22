@@ -1,0 +1,18 @@
+args: [--shard=0/1] [--sizes=small]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 3
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+ERROR: rdeps query failed (stand-in)
+test.sh: the query for targets that depend on the static analyzer failed: a failed query is no answer, not an empty one
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'test_suite|genquery|style_findings\', //...)]
+  [--output=label]

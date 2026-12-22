@@ -64,14 +64,14 @@ TEST(CiTestDriverMain, PrintedQueriesGoToStandardOutputWithExitZero) {
   EXPECT_THAT(result.output, Not(HasSubstr("test.sh:")));
 }
 
-TEST(CiTestDriverMain, AListingThatCannotRunBazelSaysSoOnStandardErrorExitOne) {
+TEST(CiTestDriverMain, AQueryThatCannotRunBazelSaysSoOnStandardErrorExitOne) {
   ASSERT_OK_AND_ASSIGN(
       CommandResult result,
       Tool({"PATH=/nonexistent-ci-path"}, {"--shard=0/1", "--sizes=small"}));
   EXPECT_EQ(result.exit_code, 1) << result.output;
   EXPECT_THAT(result.output,
-              HasSubstr("test.sh: the listing of the tests failed (sizes "
-                        "small)"));
+              HasSubstr("test.sh: the query for targets that depend on the "
+                        "static analyzer failed"));
 }
 
 TEST(CiTestDriverMain, AWorkspaceThatCannotBeEnteredExitsOneNamingIt) {

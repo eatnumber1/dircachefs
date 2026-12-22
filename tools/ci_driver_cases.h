@@ -6,6 +6,7 @@
 #ifndef DCFS_TOOLS_CI_DRIVER_CASES_H_
 #define DCFS_TOOLS_CI_DRIVER_CASES_H_
 
+#include <cstddef>
 #include <map>
 #include <set>
 #include <span>
@@ -26,6 +27,11 @@ struct CiCanned {
   // A cquery of a set that holds one of these labels fails.
   std::set<std::string> cquery_fails_for;
   std::set<std::string> incompatible;
+  // The untagged targets the rounds of the search for dependents of the
+  // analyzer's library find, round by round (a round past the end finds
+  // none), and the exit status of the query.
+  std::vector<std::vector<std::string>> analyzer_rounds;
+  int analyzer_query_status = 0;
   int test_status = 0;
 };
 
@@ -62,6 +68,8 @@ class CiGateDouble {
  private:
   // `bazel query` and `bazel cquery`, as the gate passes them on.
   CiReply Query(std::string_view expression) const;
+  CiReply AnyQuery(std::string_view expression);
+  CiReply AnalyzerDependents();
   CiReply Cquery(std::string_view query_file) const;
 
   // The exit status of a command the stand-in does not know: the shell's
@@ -70,6 +78,7 @@ class CiGateDouble {
 
   CiCanned canned_;
   std::string log_;
+  size_t analyzer_round_ = 0;
 };
 
 // What a run did, as far as the goldens see it.
