@@ -2791,11 +2791,70 @@ long laundered(struct fuse_mount *fm) {
           "than a struct fuse_args *")));
 }
 
+// A local whose initialiser Clang's CFG does not hold is not known to be set
+// once: CFGBuilder::VisitDeclSubExpr steps over an ExprWithCleanups, which
+// plain C gives an initialiser that calls __builtin_os_log_format
+// (SemaChecking.cpp). In a loop it holds a value per iteration (Invariant).
+TEST(AnalysisTest, AnInitialiserTheCfgDoesNotHoldIsNotUnchanged) {
+  std::string op = "1[FUSE_LOOKUP]";
+  std::string why =
+      "`s` is not a constant, strlen+1 or a variable the function never "
+      "changes";
+  EXPECT_THAT(
+      RowsOf(R"(
+long cleaned(struct fuse_mount *fm, const unsigned *sizes, char *buf) {
+  struct fuse_args args = {};
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 2;
+  for (int i = 0; i < 2; i++) {
+    unsigned s = sizes[i] + (__builtin_os_log_format(buf, "x") == 0);
+    if (i)
+      args.in_args[1].size = s;
+    else
+      args.in_args[0].size = s;
+  }
+  return fuse_simple_request(fm, &args);
+})"),
+      UnorderedElementsAre(
+          WhollyRefused("cleaned#1", "fuse_simple_request", op, "0[{}];0[{}]",
+                        "-", "opaque"),
+          Refused("cleaned#1", absl::StrCat("in_args[0].size: ", why), op),
+          Refused("cleaned#1", absl::StrCat("in_args[1].size: ", why), op)));
+}
+
+// A parameter named in a body need not be the function's: one of a
+// prototype declared there is in scope in the prototype. It is no object of
+// the function, so a send of it is a row (IsSubject).
+TEST(AnalysisTest, AParameterOfAPrototypeInABodyIsNoSubject) {
+  EXPECT_THAT(
+      RowsOf(R"(
+void prototyped(struct fuse_mount *fm) {
+  long later(struct fuse_args *b, char (*p)[sizeof(fuse_simple_request(fm, b))]);
+})"),
+      UnorderedElementsAre(Refused(
+          "prototyped#1",
+          "`fuse_simple_request(fm, b)` sends `b`, which is not a local struct "
+          "fuse_args or a parameter")));
+}
+
+// A parenthesised value that is a block's last statement is carried on only
+// when the block is a statement expression's: the statement's parent, past
+// the parentheses, is the block of an if (Carried).
+TEST(AnalysisTest, AValueInAnotherBlockIsCarriedNowhere) {
+  EXPECT_THAT(
+      RowsOf(Unlink("block", ", const char *name", "name",
+                    "  if (fm) { (name + 0); }")),
+      UnorderedElementsAre(
+          Refused("block#1",
+                  "in_args[1].size: `strlen(name) + 1`: the string `name` is "
+                  "not a variable the function never changes",
+                  "10[FUSE_UNLINK]")));
+}
+
 // The rules rest on C: an lvalue operand is loaded, a member expression
-// names a field, and a parameter named in a body is that function's. C++
-// and Objective-C break the first two, and a block, a function within a
-// function, the last: the send in `nested` below would be no row. A unit of
-// any of them fails the run (KernelRows).
+// names a field, and a function's body holds no other's. C++ and
+// Objective-C break them, and so does a block: the send in `nested` below
+// would be no row. A unit of any of them fails the run (KernelRows).
 TEST(AnalysisTest, AUnitThatIsNotPlainCFails) {
   std::string nested = R"(
 struct fuse_args { unsigned opcode; };
