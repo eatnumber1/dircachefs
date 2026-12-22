@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 
@@ -43,6 +44,40 @@ std::string MergeTable(const std::vector<std::string> &texts) {
     absl::StrAppend(&table, line, "\n");
   }
   return table;
+}
+
+RowKind KindOf(std::string_view line) {
+  return absl::StrContains(line, " not derived") &&
+                 !absl::StrContains(line, " compat not derived")
+             ? RowKind::kRefusal
+             : RowKind::kTable;
+}
+
+std::string BuildFile(std::string_view old_file,
+                      const std::vector<std::string> &row_texts,
+                      RowKind kind) {
+  std::string header;
+  for (std::string_view line :
+       absl::StrSplit(old_file, '\n', absl::SkipEmpty())) {
+    if (line.front() == '#') {
+      absl::StrAppend(&header, line, "\n");
+    }
+  }
+  std::vector<std::string> rows;
+  for (const std::string &text : row_texts) {
+    for (std::string_view line :
+         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+      if (line.front() != '#' && KindOf(line) == kind) {
+        rows.emplace_back(line);
+      }
+    }
+  }
+  std::ranges::sort(rows);
+  std::string file = header;
+  for (const std::string &row : rows) {
+    absl::StrAppend(&file, row, "\n");
+  }
+  return file;
 }
 
 std::string DiffTable(std::string_view expected, std::string_view actual) {
