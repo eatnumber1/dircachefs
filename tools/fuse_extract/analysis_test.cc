@@ -3025,6 +3025,68 @@ long via_label(struct fuse_mount *fm) {
                    "body in the units given")})));
 }
 
+// A field of an element that is neither its size nor its value, as a kernel
+// may add, may change the request's shape: it is not known, as a field of the
+// object is not, in a request's element and in a reply's.
+TEST(AnalysisTest, AnElementsUnknownFieldIsAnEscape) {
+  std::vector<SourceFile> files = {{.name = "fs/fuse/fixture.c", .code = R"(
+struct fuse_in_arg { unsigned size; const void *value; unsigned more; };
+struct fuse_arg { unsigned size; void *value; unsigned more; };
+struct fuse_args {
+  unsigned opcode;
+  struct fuse_in_arg in_args[4]; struct fuse_arg out_args[2];
+};
+struct fuse_req { struct fuse_args *args; };
+long wait_send(struct fuse_args *args) {
+  struct fuse_req req;
+  req.args = args;
+  return 0;
+}
+long in_element(void) {
+  struct fuse_args args = {};
+  args.in_args[0].more = 8;
+  return wait_send(&args);
+}
+long out_element(void) {
+  struct fuse_args args = {};
+  args.out_args[0].more = 8;
+  return wait_send(&args);
+}
+long value(void *p) {
+  struct fuse_args args = {};
+  args.opcode = 1;
+  args.out_args[0].value = p;
+  return wait_send(&args);
+})"}};
+  std::string why = "the field more of an element is not known";
+  EXPECT_THAT(
+      RowsOfUnits(files, {"-std=gnu11"}, "", {.synchronous = {"wait_send"}}),
+      IsOkAndHolds(UnorderedElementsAreArray(
+          AllOf({Escaped("in_element", why), Escaped("out_element", why),
+                 {Derived("value#1", "wait_send", "1", "-", "-", "-",
+                          kDefaultFlags, "none")}}))));
+}
+
+// A local kept in a register by name may be changed by assembly that names
+// the register and no operand: it is not known to be unchanged (Invariant).
+TEST(AnalysisTest, AVariableInANamedRegisterIsNotUnchanged) {
+  EXPECT_THAT(RowsOf(R"(
+long registered(struct fuse_mount *fm, unsigned m) {
+  struct fuse_args args = {};
+  register unsigned n asm("rbx") = m;
+  args.opcode = FUSE_LOOKUP;
+  args.in_numargs = 1;
+  asm volatile("inc %rbx");
+  args.in_args[0].size = n;
+  return fuse_simple_request(fm, &args);
+})"),
+              UnorderedElementsAre(Refused(
+                  "registered#1",
+                  "in_args[0].size: `n` is not a constant, strlen+1 or a "
+                  "variable the function never changes",
+                  "1[FUSE_LOOKUP]")));
+}
+
 // A declaration at file scope of a kind that is not listed is a row, though
 // it has no name, and so is a variable that has one in its initialiser.
 TEST(AnalysisTest, AnUnlistedKindAtFileScopeIsARow) {
