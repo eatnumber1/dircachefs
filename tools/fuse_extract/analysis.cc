@@ -612,6 +612,14 @@ Action SlotUse(const Expr *leaf, int slot, int group,
                const clang::FieldDecl *field, const FunctionDecl *f,
                const Stmt *&key);
 
+// A chain of fields from a variable the function never changes, as
+// `entry->d_name.name`: the variable and the fields' names, anonymous ones
+// left out, joined by dots (Engine::PathOf).
+struct Path {
+  const VarDecl *var = nullptr;
+  std::string text;
+};
+
 class Engine {
  public:
   Engine(std::span<ASTContext *const> units, const SliceOptions &options);
@@ -651,6 +659,10 @@ class Engine {
   Action CallUse(const clang::CallExpr *call, const Expr *e,
                  const FunctionDecl *f);
 
+  std::optional<Path> PathOf(const Expr *e, const FunctionDecl *f);
+  std::string Literal(const Expr *cond, const FunctionDecl *f);
+  std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
+      const clang::CFGBlock &block, const FunctionDecl *f);
   Value Classify(const Expr *e, const FunctionDecl *f);
   std::vector<std::pair<Value, Guards>> Alternatives(const Expr *e,
                                                      const FunctionDecl *f);
@@ -737,22 +749,97 @@ std::vector<const VarDecl *> Engine::Roots(const FunctionDecl *f) {
   return roots;
 }
 
-// Whether `var`, an integer, holds one value in all of `f`: a parameter, or
-// a local whose initialiser is in no cycle of the CFG, that is only ever
-// read, never written or address-taken. Its references are the census's,
-// so one in a type counts (step 4).
+// Whether `var`, an integer or a pointer, holds one value in all of `f`: a
+// parameter, or a local whose initialiser is in no cycle of the CFG, that
+// is only ever read, never written or address-taken. Its references are
+// the census's, so one in a type counts (step 4).
 bool Engine::Invariant(const VarDecl *var, const FunctionDecl *f) {
   const Facts &facts = FactsOf(f);
   const Expr *init = var->hasInit() ? var->getInit()->IgnoreParens() : nullptr;
   bool once = llvm::isa<clang::ParmVarDecl>(var) ||
               (init != nullptr && facts.elements.contains(init) &&
                !facts.cyclic.contains(init));
-  if (!var->getType()->isIntegerType() || !var->hasLocalStorage() || !once) {
+  bool scalar =
+      var->getType()->isIntegerType() || var->getType()->isPointerType();
+  if (!scalar || !var->hasLocalStorage() || !once) {
     return false;
   }
   return absl::c_all_of(RefsTo(var, f), [&](const clang::DeclRefExpr *ref) {
     return IsLoad(ParentStmt(ref, f->getASTContext()));
   });
+}
+
+// The name of the record `field` belongs to, past anonymous structs and
+// unions (dcache.h's qstr keeps `len` in one).
+std::string_view OuterRecord(const clang::FieldDecl *field) {
+  const clang::RecordDecl *record = field->getParent();
+  while (record->isAnonymousStructOrUnion()) {
+    record = llvm::cast<clang::RecordDecl>(record->getParent());
+  }
+  return record->getName();
+}
+
+// The literal that holds where `literal` does not; `opaque` stays opaque.
+std::string Negated(const std::string &literal) {
+  return literal == "opaque" ? literal : absl::StrCat("!(", literal, ")");
+}
+
+std::optional<Path> Engine::PathOf(const Expr *e, const FunctionDecl *f) {
+  std::vector<std::string> fields;
+  const Expr *at = e->IgnoreParenImpCasts();
+  while (const auto *member = llvm::dyn_cast<clang::MemberExpr>(at)) {
+    const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    if (field == nullptr) {
+      return std::nullopt;
+    }
+    if (!field->isAnonymousStructOrUnion()) {
+      fields.insert(fields.begin(), field->getName().str());
+    }
+    at = member->getBase()->IgnoreParenImpCasts();
+  }
+  const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(at);
+  const auto *var =
+      ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
+  if (var == nullptr || !Invariant(var, f)) {
+    return std::nullopt;
+  }
+  fields.insert(fields.begin(), var->getName().str());
+  return Path{.var = var, .text = absl::StrJoin(fields, ".")};
+}
+
+// `cond` as a guard literal a consumer may prune on (design: "Guards"): a
+// field of struct fuse_conn reached by a path from a variable the function
+// never changes, alone, negated by `!`, or compared with an integer
+// constant, printed against the field's declaration (`fuse_conn.minor <
+// 9`); any other condition is `opaque`, with no text to match.
+std::string Engine::Literal(const Expr *cond, const FunctionDecl *f) {
+  const Expr *e = cond->IgnoreParenImpCasts();
+  const auto *negation = llvm::dyn_cast<clang::UnaryOperator>(e);
+  bool negated = negation != nullptr && negation->getOpcode() == clang::UO_LNot;
+  e = negated ? negation->getSubExpr()->IgnoreParenImpCasts() : e;
+  const auto *compare = llvm::dyn_cast<clang::BinaryOperator>(e);
+  compare = compare != nullptr && compare->isComparisonOp() ? compare : nullptr;
+  std::optional<int64_t> bound;
+  if (compare != nullptr) {
+    bound = Int(compare->getRHS(), f->getASTContext());
+    e = compare->getLHS()->IgnoreParenImpCasts();
+  }
+  const auto *member = llvm::dyn_cast<clang::MemberExpr>(e);
+  const auto *field = member == nullptr
+                          ? nullptr
+                          : llvm::dyn_cast<clang::FieldDecl>(
+                                member->getMemberDecl());
+  bool resolved = field != nullptr && OuterRecord(field) == "fuse_conn" &&
+                  PathOf(member, f).has_value() &&
+                  (compare == nullptr || bound.has_value());
+  if (!resolved) {
+    return "opaque";
+  }
+  std::string atom = absl::StrCat("fuse_conn.", field->getName().str());
+  if (compare != nullptr) {
+    atom = absl::StrCat(atom, " ", compare->getOpcodeStr().str(), " ", *bound);
+  }
+  return negated ? Negated(atom) : atom;
 }
 
 int ParamIndex(const Expr *e, const FunctionDecl *f) {
@@ -807,7 +894,7 @@ Value Engine::Classify(const Expr *e, const FunctionDecl *f) {
   const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(bare);
   const auto *var =
       ref == nullptr ? nullptr : llvm::dyn_cast<VarDecl>(ref->getDecl());
-  if (var != nullptr && Invariant(var, f)) {
+  if (var != nullptr && var->getType()->isIntegerType() && Invariant(var, f)) {
     return {.kind = Value::kEq, .text = text, .param = ParamIndex(bare, f)};
   }
   return Top(absl::StrCat("`", text,
@@ -830,10 +917,10 @@ std::vector<std::pair<Value, Guards>> Engine::Alternatives(
       out.emplace_back(Classify(next, f), std::move(guards));
       continue;
     }
-    std::string text = Text(cond->getCond(), f->getASTContext());
+    std::string literal = Literal(cond->getCond(), f);
     Guards yes = guards;
-    yes.insert(text);
-    guards.insert(absl::StrCat("!(", text, ")"));
+    yes.insert(literal);
+    guards.insert(Negated(literal));
     work.emplace_back(cond->getTrueExpr(), std::move(yes));
     work.emplace_back(cond->getFalseExpr(), std::move(guards));
   }
@@ -1375,8 +1462,8 @@ Summary Engine::Compute(const FunctionDecl *body, int param) {
 // The literal each edge out of `block` adds to the guards: the condition of
 // an if or a loop on its first edge, its negation on the second; none for
 // other terminators.
-std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
-    const clang::CFGBlock &block, const ASTContext &context) {
+std::vector<std::pair<const clang::CFGBlock *, std::string>> Engine::Edges(
+    const clang::CFGBlock &block, const FunctionDecl *f) {
   const Stmt *terminator = block.getTerminatorStmt();
   const Expr *condition = nullptr;
   if (const auto *s = llvm::dyn_cast_or_null<clang::IfStmt>(terminator)) {
@@ -1391,15 +1478,14 @@ std::vector<std::pair<const clang::CFGBlock *, std::string>> Edges(
                  llvm::dyn_cast_or_null<clang::DoStmt>(terminator)) {
     condition = s->getCond();
   }
-  std::string text = condition == nullptr ? "" : Text(condition, context);
-  std::array<std::string, 2> literals = {text, absl::StrCat("!(", text, ")")};
+  std::string literal = condition == nullptr ? "" : Literal(condition, f);
+  std::array<std::string, 2> literals = {literal, Negated(literal)};
   std::vector<std::pair<const clang::CFGBlock *, std::string>> edges;
   size_t edge = 0;
   for (const clang::CFGBlock::AdjacentBlock &succ : block.succs()) {
-    std::string literal =
-        condition != nullptr && edge < 2 ? literals[edge] : "";
+    std::string taken = condition != nullptr && edge < 2 ? literals[edge] : "";
     for (const clang::CFGBlock *target : Targets(succ)) {
-      edges.emplace_back(target, literal);
+      edges.emplace_back(target, taken);
     }
     ++edge;
   }
@@ -1477,7 +1563,7 @@ FlowResult Engine::Run(const FunctionDecl *f, const VarDecl *subject,
     work.pop_back();
     Shapes state = in.find(block->getBlockID())->second;
     Transfer(*block, f, subject, plan, state, result);
-    for (const auto &[target, literal] : Edges(*block, f->getASTContext())) {
+    for (const auto &[target, literal] : Edges(*block, f)) {
       auto [it, fresh] = in.try_emplace(target->getBlockID());
       if (Merge(it->second, Labelled(state, literal)) || fresh) {
         work.push_back(target);
