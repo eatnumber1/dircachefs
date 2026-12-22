@@ -7,45 +7,45 @@
 # requests' kind), whose metrics are the requests and their bytes over the
 # whole run.
 
-plain | start-new-cache | ms | 110
+plain | start-new-cache | ms | 100
 plain | cold-lookup-depth3 | ms | 100
 plain | warm-lookup | ms | 0
 plain | cold-populate-big | ms | 1710
 plain | backing-only-cold-ls-l-big | ms | 1650
-plain | warm-readdirplus-stat-big | ms | 20
-plain | cold-open-read | ms | 110
-plain | create | ms | 80
-plain | rename | ms | 10
+plain | warm-readdirplus-stat-big | ms | 30
+plain | cold-open-read | ms | 100
+plain | create | ms | 100
+plain | rename | ms | 20
 plain | unlink | ms | 60
 plain | write-32m | ms | 110
 plain | fsync-after-32m | ms | 70
 plain | write-fsync-32m | ms | 120
-plain | destroy-finishrun-500 | ms | 350
-plain | start-clean | ms | 60
+plain | destroy-finishrun-500 | ms | 330
+plain | start-clean | ms | 40
 plain | start-after-crash-500-dirty | ms | 110
 plain | disk0-read | requests | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | requests | 1377
-plain | disk1-read | bytes | 28711936
-plain | disk2-read | requests | 3217
-plain | disk2-read | bytes | 13166592
-plain | disk1-write | requests | 849
-plain | disk1-write | bytes | 95084544
-plain | disk1-flush | requests | 198
+plain | disk1-read | requests | 1325
+plain | disk1-read | bytes | 28720128
+plain | disk2-read | requests | 3235
+plain | disk2-read | bytes | 13240320
+plain | disk1-write | requests | 829
+plain | disk1-write | bytes | 95150080
+plain | disk1-flush | requests | 211
 plain | disk1-flush | bytes | 0
 plain | disk2-write | requests | 1556
 plain | disk2-write | bytes | 177147904
 plain | disk2-flush | requests | 80
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012176098896
-plain | rng-at-end | hash | 4809073985089652217
+plain | clock-at-end | ns | 1700000012206098896
+plain | rng-at-end | hash | 6807711542807186691
 
 # Upper bounds, in the plain build: the backing disk's requests (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
 # reads and 1557 writes, the guest's writeback, F4004; they are no longer
 # judged).
-max | disk2-read | requests | 3217
+max | disk2-read | requests | 3235
 max | disk2-write | requests | 1556
 max | disk2-flush | requests | 80
 

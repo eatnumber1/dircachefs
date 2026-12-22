@@ -241,8 +241,17 @@ absl::StatusOr<uint64_t> CgroupReadRequests(std::string_view io_stat,
 absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device);
 
 // What guest/lib.sh `drop_caches` does for the filesystem holding
-// `backing_dir`: sync it, then drop the kernel's page, dentry and inode caches.
+// `backing_dir`: sync it, flush every block device's buffers, then drop the
+// kernel's page, dentry and inode caches (DropKernelCaches).
 absl::Status DropCaches(std::string_view backing_dir);
+
+// BLKFLSBUF on the mounted, non-device-mapper block devices, only where the
+// kernel was built without SMP (flush_devices.h says why), then
+// `echo 3 > /proc/sys/vm/drop_caches`, writing nothing back first: what
+// /bin/drop_caches runs for guest/lib.sh's drop_caches. Measured in
+// drop_caches_reads_device_test.cc.
+absl::Status DropKernelCaches();
+absl::Status FlushBlockDeviceBuffers();
 
 // What guest/lib.sh `drop_caches_quiesced` does for the filesystem holding
 // `backing_dir`: sync, drop the kernel's caches, freeze and thaw the

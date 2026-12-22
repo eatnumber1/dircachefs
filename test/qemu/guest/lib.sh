@@ -258,7 +258,7 @@ sectors_read() {
 
 drop_caches() {
 	sync
-	echo 3 >/proc/sys/vm/drop_caches
+	"$(dirname "${TESTUTIL:-/bin/testutil}")/drop_caches" || fail drop-caches "$?"
 }
 
 # quiesce_backing: drains any backing-filesystem work the PREVIOUS mutation

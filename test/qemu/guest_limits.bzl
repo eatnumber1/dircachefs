@@ -166,6 +166,8 @@ GUEST_LIMITS = {
     "//test/qemu:destroy_test": ("eternal", 163, 45.2, 1015.7, "2026-12-19", "plain"),
     "//test/qemu:dio_alignment_test": ("moderate", 111, 10.8, 45.5, "2026-12-19", "plain"),
     "//test/qemu:dirty_pin_test_uml": ("short", 16, 1.6, 3.4, "2026-12-19", "coverage"),
+    "//test/qemu:drop_caches_reads_device_test": ("short", 3, 4.0, 4.6, "2026-12-22", "plain"),
+    "//test/qemu:drop_caches_reads_device_test_uml": ("short", 3, 1.9, 2.0, "2026-12-22", "plain"),
     "//test/qemu:disk_counters_test": ("short", 102, 4.2, 12.3, "2026-12-19", "plain"),
     "//test/qemu:disk_counters_test_uml": ("short", 117, 1.4, 6.7, "2026-12-19", "plain"),
     "//test/qemu:enospc_backing_test_btrfs": ("long", 164, 26.85, 241.3, "2026-12-19", "plain"),

@@ -106,7 +106,7 @@ test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 440
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43
-test/qemu/scripts/mkinitramfs.sh 214
+test/qemu/scripts/mkinitramfs.sh 207
 test/qemu/scripts/run-qemu.sh 826
 test/qemu/scripts/xfstests-notrun.sh 4
 test/qemu/xfstests_notrun_test.sh 28

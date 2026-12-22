@@ -442,8 +442,8 @@ install_dcfs_into() {
   mkdir -p $root/usr/local/bin $root/sbin $root/tests
   # A copy that fails is a rootfs image with no room for it (the margin of
   # mkxfstests_rootfs.py): end the guest here, not later with a truncated file.
-  cp /bin/dcfs /bin/fhtest /bin/testutil /bin/kernel_oops /bin/cost_report \
-    /bin/mem_sampler $root/usr/local/bin/ && cp -a /tests/. $root/tests/ ||
+  set -- dcfs fhtest testutil kernel_oops cost_report mem_sampler drop_caches
+  (cd /bin && cp "$@" $root/usr/local/bin/) && cp -a /tests/. $root/tests/ ||
     { echo "cp into $root: rootfs margin too small"; echo TEST-FAILED; finish; }
 
   # Under --config=asan/--config=ubsan, dcfs/fhtest/testutil above are
@@ -493,7 +493,7 @@ install_dcfs_into() {
         { echo "cp $f: rootfs margin too small"; echo TEST-FAILED; finish; }
     done
     loader="/opt/dcfs-libs/$(basename "$interp")"
-    for bin in dcfs fhtest testutil kernel_oops cost_report mem_sampler; do
+    for bin in "$@"; do
       mv "$root/usr/local/bin/$bin" "$root/usr/local/bin/$bin.real"
       cat >"$root/usr/local/bin/$bin" <<EOF
 #!/bin/sh

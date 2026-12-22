@@ -211,6 +211,41 @@ config_setting(
     values = {"collect_code_coverage": "true"},
 )
 
+# The guest's helper programs (what guest/init and the scripts run from
+# /bin), each staged at guest_bin/<name>: mkinitramfs.sh installs every file
+# of a guest_bin directory in the image's /bin with its libraries, one arm
+# for all of them. A program of the guest is added here, not to the script.
+GUEST_BIN = {
+    "crash_states": ":crash_states",
+    "cost_report": ":cost_report",
+    "flight_recorder": ":flight_recorder",
+    "kernel_oops": ":kernel_oops",
+    "mem_sampler": ":mem_sampler",
+    "memory_verdicts": ":memory_verdicts",
+    "golden_expand": ":golden_expand",
+    "sibylfs_report": ":sibylfs_report",
+    "drop_caches": ":drop_caches",
+    "dcfs_bench": "//bench:dcfs_bench",
+    "fsstress": "@xfstests//:fsstress",
+    "fsx": "@xfstests//:fsx",
+    "replay-log": "@xfstests//:replay-log",
+    "cost_attribution": ":cost_attribution",
+    "cost_bpf_bio_queue.bin": ":cost_bpf_bio_queue.bin",
+    "cost_bpf_file_open.bin": ":cost_bpf_file_open.bin",
+    "cost_bpf_vfs_entry.bin": ":cost_bpf_vfs_entry.bin",
+    "cost_bpf_vfs_read_return.bin": ":cost_bpf_vfs_read_return.bin",
+    "cost_bpf_vfs_write_return.bin": ":cost_bpf_vfs_write_return.bin",
+}
+
+[genrule(
+    name = "guest_bin_" + name.replace(".", "_"),
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = [label],
+    outs = ["guest_bin/" + name],
+    cmd = "cp $< $@",
+) for name, label in GUEST_BIN.items()]
+
 # Guest initramfs shared by every qemu_test in this package: busybox,
 # dcfs (statically linked, see //dcfs:main_static), fhtest, testutil,
 # guest/init, every guest/*.sh test script (installed as /tests/<basename>;
@@ -230,36 +265,37 @@ config_setting(
         dcfs,
         "//tools:fhtest",
         "//tools:testutil",
-        "//bench:dcfs_bench",
+        ":guest_bin/dcfs_bench",
         "@pjdfstest//:pjdfstest",
         "@pjdfstest//:tests",
-        "@xfstests//:fsstress",  # step 11.2b
-        "@xfstests//:fsx",
-        "@xfstests//:replay-log",  # step 12.14
-        ":crash_states",  # step 12.14
-        ":cost_report",
-        ":flight_recorder",  # guest/init calls its start and stop
-        ":kernel_oops",  # guest/init (mem_report) and lib.sh run it
-        ":mem_sampler",  # guest/init's memory sampler
-        ":golden_expand",
+        ":guest_bin/fsstress",
+        ":guest_bin/fsx",
+        ":guest_bin/replay-log",
+        ":guest_bin/crash_states",  # step 12.14
+        ":guest_bin/cost_report",
+        ":guest_bin/flight_recorder",  # guest/init calls its start and stop
+        ":guest_bin/kernel_oops",  # guest/init (mem_report) and lib.sh run it
+        ":guest_bin/mem_sampler",  # guest/init's memory sampler
+        ":guest_bin/golden_expand",
         "//test/env:busybox",
         # Step 26.3 and 11.1: /usr/bin/strace and /usr/sbin/dmsetup, with
         # their glibc closure (mkinitramfs.sh's install_debian).
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
-        ":sibylfs_report",  # guest/sibylfs.sh's verdicts
-        ":memory_verdicts",  # guest/memory.sh's verdicts
+        ":guest_bin/sibylfs_report",  # guest/sibylfs.sh's verdicts
+        ":guest_bin/memory_verdicts",  # guest/memory.sh's verdicts
+        ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
         "//third_party/sibylfs:fs_test_posix",
         "//third_party/sibylfs:test_suite",
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] + ([
-        ":cost_attribution",
-        ":cost_bpf_bio_queue.bin",
-        ":cost_bpf_file_open.bin",
-        ":cost_bpf_vfs_entry.bin",
-        ":cost_bpf_vfs_read_return.bin",
-        ":cost_bpf_vfs_write_return.bin",
+        ":guest_bin/cost_attribution",
+        ":guest_bin/cost_bpf_bio_queue.bin",
+        ":guest_bin/cost_bpf_file_open.bin",
+        ":guest_bin/cost_bpf_vfs_entry.bin",
+        ":guest_bin/cost_bpf_vfs_read_return.bin",
+        ":guest_bin/cost_bpf_vfs_write_return.bin",
     ] if name == "initramfs_read_attribution" else []) +
            GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            ["guest/pjdfstest.checks"] +
@@ -1515,6 +1551,71 @@ cc_binary(
     for fstype in ("ext4", "xfs", "btrfs")
     for atime in ("relatime", "noatime", "lazytime")
 ]
+
+# Which block devices the guest's drop of caches flushes, and whether it does
+# (guest/flush_devices.h).
+cc_library(
+    name = "flush_devices_lib",
+    testonly = 1,
+    srcs = ["guest/flush_devices.cc"],
+    hdrs = ["guest/flush_devices.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "flush_devices_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/flush_devices_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":flush_devices_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The program guest/lib.sh's drop_caches runs, statically linked as
+# :memory_verdicts is.
+cc_binary(
+    name = "drop_caches",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/drop_caches_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        ":msan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":guest",
+        "@absl//absl/status",
+    ],
+)
+
+# After the guest's DropCaches the first stat of a file reads the disk
+# (guest/drop_caches_reads_device_test.cc), on QEMU and on UML, whose kernel
+# has no SMP and so leaves the buffer-head LRU across drop_caches.
+qemu_cc_test(
+    name = "drop_caches_reads_device_test",
+    size = "small",
+    srcs = ["guest/drop_caches_reads_device_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    uml = True,
+    deps = [
+        ":guest",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # Guest test of the trace_pipe_raw decoder on real kernel pages
 # (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3): two writers
@@ -6508,10 +6609,11 @@ qemu_test(
 genrule(
     name = "initramfs_traced",
     srcs = [
-        ":cost_report",
-        ":flight_recorder",
-        ":kernel_oops",
-        ":mem_sampler",
+        ":guest_bin/cost_report",
+        ":guest_bin/flight_recorder",
+        ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
+        ":guest_bin/kernel_oops",
+        ":guest_bin/mem_sampler",
         ":guest_main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",
@@ -7998,6 +8100,7 @@ cc_library(
     hdrs = ["guest/guest.h"],
     visibility = ["//visibility:private"],
     deps = [
+        ":flush_devices_lib",
         "//dcfs:escape",
         "//dcfs:ret_check",
         "//dcfs:status",

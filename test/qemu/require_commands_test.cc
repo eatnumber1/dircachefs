@@ -84,5 +84,42 @@ TEST_F(RequireCommandsTest, PynfsScriptChecksTestutilWhereTheGuestPutsIt) {
   EXPECT_THAT(*out, HasSubstr("not in this guest: /usr/local/bin/testutil)"));
 }
 
+// Every image that sources lib.sh has /bin/drop_caches next to testutil, or in
+// the rootfs images /usr/local/bin/drop_caches: a drop_caches that cannot run
+// its program fails the run, instead of printing "not found" and letting a
+// check that expects a device read pass or fail for another reason.
+TEST_F(RequireCommandsTest, DropCachesFailsTheRunWhereItsProgramIsMissing) {
+  ASSERT_THAT(shell_->AddCommand("sync", "exit 0\n"), absl_testing::IsOk());
+  absl::StatusOr<std::string> out = shell_->Output(R"sh(
+    FAILED=0
+    . "$1" >/dev/null 2>&1 || true
+    FAILED=0
+    TESTUTIL=/no/such/dir/testutil
+    drop_caches 2>/dev/null
+    echo "FAILED=${FAILED}"
+  )sh",
+                                                   {lib_sh_});
+  ASSERT_THAT(out, absl_testing::IsOk());
+  EXPECT_THAT(*out, HasSubstr("TEST drop-caches FAIL"));
+  EXPECT_THAT(*out, HasSubstr("FAILED=1"));
+}
+
+TEST_F(RequireCommandsTest, DropCachesRunsTheProgramNextToTestutil) {
+  ASSERT_THAT(shell_->AddCommand("sync", "exit 0\n"), absl_testing::IsOk());
+  ASSERT_THAT(shell_->AddCommand("drop_caches", "echo dropped\n"),
+              absl_testing::IsOk());
+  absl::StatusOr<std::string> out = shell_->Output(R"sh(
+    TESTUTIL=$(dirname "$(command -v drop_caches)")/testutil
+    FAILED=0
+    . "$1" >/dev/null 2>&1 || true
+    FAILED=0
+    drop_caches
+    echo "FAILED=${FAILED}"
+  )sh",
+                                                   {lib_sh_});
+  ASSERT_THAT(out, absl_testing::IsOk());
+  EXPECT_THAT(*out, Eq("dropped\nFAILED=0\n"));
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -53,7 +53,7 @@ dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 man/BUILD.bazel 3
 man/flags_consistency_test.py 1
-test/qemu/BUILD.bazel 109
+test/qemu/BUILD.bazel 107
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
 test/qemu/crash_states.c 1
@@ -132,7 +132,7 @@ test/qemu/run_qemu_ram_disks_test.sh 1
 test/qemu/run_qemu_verdict_test.sh 13
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 2
-test/qemu/scripts/mkinitramfs.sh 15
+test/qemu/scripts/mkinitramfs.sh 13
 test/qemu/scripts/run-qemu.sh 39
 test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/testdata/cov_fork_fixture.cc 1

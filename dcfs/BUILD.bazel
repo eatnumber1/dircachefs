@@ -630,7 +630,7 @@ wrapped_qemu_cc_test(
 )
 
 # uname, pthread_sigmask, signalfd and pidfd_send_signal, the wrappers the
-# flight recorder (//test/qemu:flight_recorder) needs, and sigaction, the
+# flight recorder (//test/qemu:guest_bin/flight_recorder) needs, and sigaction, the
 # termination handlers' (termination_signals.h).
 qemu_cc_test(
     name = "syscalls_signals_test",
@@ -2531,10 +2531,10 @@ TRACE_GROUP_FILTERS = {
             "//test/env:busybox",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
-            "//test/qemu:cost_report",
-            "//test/qemu:flight_recorder",
-            "//test/qemu:kernel_oops",
-            "//test/qemu:mem_sampler",
+            "//test/qemu:guest_bin/cost_report",
+            "//test/qemu:guest_bin/flight_recorder",
+            "//test/qemu:guest_bin/kernel_oops",
+            "//test/qemu:guest_bin/mem_sampler",
             ":dir_cache_fs_test_bin",
         ],
         outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
@@ -2549,10 +2549,10 @@ TRACE_GROUP_FILTERS = {
             "$(location :dir_cache_fs_test_bin)",
             "vdb:ext4",
             "'--gtest_filter=%s'" % filt,
-            "../../bin/cost_report:$(location //test/qemu:cost_report)",
-            "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
-            "../../bin/kernel_oops:$(location //test/qemu:kernel_oops)",
-            "../../bin/mem_sampler:$(location //test/qemu:mem_sampler)",
+            "../../bin/cost_report:$(location //test/qemu:guest_bin/cost_report)",
+            "../../bin/flight_recorder:$(location //test/qemu:guest_bin/flight_recorder)",
+            "../../bin/kernel_oops:$(location //test/qemu:guest_bin/kernel_oops)",
+            "../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)",
         ]),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )

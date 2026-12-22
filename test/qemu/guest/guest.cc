@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <sys/mount.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -61,6 +62,7 @@
 #include "dcfs/testonly/process.h"
 #include "dcfs/testonly/status_wire.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/flush_devices.h"
 
 namespace dcfs {
 namespace {
@@ -529,6 +531,30 @@ absl::Status DropCaches(std::string_view backing_dir) {
   ASSIGN_OR_RETURN(FileDescriptor dir, BackingOpenat(DirFd::Cwd(), backing_dir,
                                                      O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(BackingSyncfs(dir));
+  return DropKernelCaches();
+}
+
+absl::Status FlushBlockDeviceBuffers() {
+  ASSIGN_OR_RETURN(std::string version,
+                   ReadFileToString("/proc/sys/kernel/version"));
+  if (KernelIsSmp(version)) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::string mountinfo,
+                   ReadFileToString("/proc/self/mountinfo"));
+  // A device-mapper device has a dm directory in sysfs.
+  auto is_device_mapper = [](std::string_view major_minor) {
+    return syscalls::stat(absl::StrCat("/sys/dev/block/", major_minor, "/dm"))
+        .ok();
+  };
+  for (const std::string &path : DevicesToFlush(mountinfo, is_device_mapper)) {
+    ASSIGN_OR_RETURN(FileDescriptor device,
+                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+    RETURN_IF_ERROR(BackingIoctl<BLKFLSBUF>(device, 0).status());
+  }
+  return absl::OkStatus();
+}
+
+absl::Status DropKernelCaches() {
+  RETURN_IF_ERROR(FlushBlockDeviceBuffers());
   ASSIGN_OR_RETURN(
       FileDescriptor caches,
       BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));

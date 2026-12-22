@@ -397,18 +397,18 @@ def qemu_cc_test(
     disk0 = disks[0][0] + ":" + disks[0][1] if mounted else "-"
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
     # Data paths are relative to /test/data; these programs belong in /bin.
-    data_pairs.append("../../bin/cost_report:$(location //test/qemu:cost_report)")
+    data_pairs.append("../../bin/cost_report:$(location //test/qemu:guest_bin/cost_report)")
 
     # guest/init calls the flight recorder's start and stop in every guest.
     data_pairs.append(
-        "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
+        "../../bin/flight_recorder:$(location //test/qemu:guest_bin/flight_recorder)",
     )
 
     # And the kernel-failure report that guest/init's mem_report prints.
-    data_pairs.append("../../bin/kernel_oops:$(location //test/qemu:kernel_oops)")
+    data_pairs.append("../../bin/kernel_oops:$(location //test/qemu:guest_bin/kernel_oops)")
 
     # And guest/init's memory sampler.
-    data_pairs.append("../../bin/mem_sampler:$(location //test/qemu:mem_sampler)")
+    data_pairs.append("../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)")
     attribution_data = []
     if cost_attribution:
         attribution_data = [
@@ -469,10 +469,10 @@ def qemu_cc_test(
             "//test/env:busybox",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
-            "//test/qemu:cost_report",
-            "//test/qemu:flight_recorder",
-            "//test/qemu:kernel_oops",
-            "//test/qemu:mem_sampler",
+            "//test/qemu:guest_bin/cost_report",
+            "//test/qemu:guest_bin/flight_recorder",
+            "//test/qemu:guest_bin/kernel_oops",
+            "//test/qemu:guest_bin/mem_sampler",
             ":" + bin_name,
         ] + data + dcfs_label + attribution_data + debian_data + snapraid_data,
         outs = [initramfs_out],

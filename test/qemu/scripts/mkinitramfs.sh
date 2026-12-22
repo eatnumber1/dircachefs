@@ -311,20 +311,10 @@ else
       cp "$f" "$dest"
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
-    *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
-    */test/qemu/crash_states | */test/qemu/cost_report | */qemu/mem* | \
-    */qemu/flight_recorder | */qemu/kernel_oops | */golden_expand | */test/qemu/cost_bpf_*.bin | \
-    */cost_attribution/cost_attribution | */qemu/sibylfs_report)
-      # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
-      # step 12.14: its replay-log and our crash_states; our golden_expand
-      # (guest/golden.h); cost_report, cost_bpf_*.bin and cost_attribution.
+    */guest_bin/*)
+      # The helper programs of the guest (GUEST_BIN in test/qemu/BUILD.bazel).
       cp "$f" "$ROOT/bin/$(basename "$f")"
       copy_deps "$ROOT/bin/$(basename "$f")"
-      ;;
-    */bench/dcfs_bench)
-      # phase 10: the benchmark binary (//bench:dcfs_bench).
-      cp "$f" "$ROOT/bin/dcfs_bench"
-      copy_deps "$ROOT/bin/dcfs_bench"
       ;;
     */pjdfstest.*_failures | */pjdfstest.checks)
       cp "$f" "$ROOT/pjdfstest/$(basename "$f")"

@@ -216,7 +216,7 @@ class InstallDcfsTest(unittest.TestCase):
         self.assertNotIn('TEST-FAILED', done.stdout)
 
     def test_failed_copy_of_the_binaries_fails_the_guest(self):
-        done = _run_install('/bin/dcfs', False)
+        done = _run_install('dcfs', False)
         self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
         self.assertIn('TEST-FAILED', done.stdout)
         self.assertIn('rootfs margin too small', done.stdout)
