@@ -381,3 +381,54 @@ def tlc_class(name):
     Fails if `name` is not in TLC_CLASS_OF_LOOP_TARGET.
     """
     return TLC_CLASS_OF_LOOP_TARGET[name]
+
+# The distinct states of each default-class target whose configuration has
+# a VIEW and ends without a violation, which tlc_test checks exactly
+# (expect_distinct_states). A VIEW can make TLC's count depend on the
+# workers; the count is the same at 2 and at 3 workers on every one of
+# these (2026-12-21, F4010), so the class's 3 workers check the same
+# states as the 2 before. A model change that moves a count moves its row.
+# long_names, nolock_small, phase1 and interrupt pin their own constants
+# (SlotsView, in formal/BUILD.bazel) and are not listed.
+TLC_PINNED_DISTINCT_STATES = {
+    "atime_concurrent_test": 2228178,
+    "atime_relink_crash_test": 14005860,
+    "atime_relink_test": 3103138,
+    "atime_test": 2365351,
+    "atime_writable_none_test": 8761276,
+    "atime_writable_some_test": 8761276,
+    "borndirty_ext4_test": 4460134,
+    "borndirty_nolock_ext4_test": 158302,
+    "borndirty_nolock_test": 135172,
+    "borndirty_seq_test": 3666166,
+    "cap_dead_test": 196854,
+    "cap_test": 1633718,
+    "crash_ext4_test": 413009,
+    "crash_metaprefix_test": 345667,
+    "interrupt_muts2_test": 2440308,
+    "interrupt_nolock_test": 2349230,
+    "phase3_fail_test": 121195,
+    "rename2_erename_test": 499704,
+    "rename2_small_nolock_test": 280414,
+    "rename2_twice_nolock_test": 515783,
+    "rename2_twice_test": 37324,
+    "rename_nolock_test": 318054,
+    "rename_test": 217576,
+    "rename_whiteout_test": 312687,
+    "stop_atime_test": 161722,
+    "sync_ext4_a_fsync_born_test": 1025410,
+    "sync_ext4_a_fsync_test": 130769,
+    "sync_ext4_a_keep_test": 143326,
+    "sync_xfs_a_fsync_test": 117731,
+}
+
+def tlc_pin(name):
+    """Returns the pinned distinct-state count of the target `name`, or 0.
+
+    Args:
+      name: the target's name.
+
+    Returns:
+      The count in TLC_PINNED_DISTINCT_STATES, or 0 (no check).
+    """
+    return TLC_PINNED_DISTINCT_STATES.get(name, 0)

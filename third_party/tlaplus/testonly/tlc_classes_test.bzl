@@ -18,7 +18,7 @@ def _tags_impl(ctx):
     )
     asserts.equals(
         env,
-        ["cpu:2", "resources:memory:1300"],
+        ["cpu:3", "resources:memory:1300"],
         tlc_tags("default", None),
     )
     asserts.equals(
@@ -45,7 +45,7 @@ def _classes_impl(ctx):
         sorted(TLC_CLASSES.keys()),
     )
     asserts.equals(env, (1, "512m", 700), TLC_CLASSES["small"])
-    asserts.equals(env, (2, "1g", 1300), TLC_CLASSES["default"])
+    asserts.equals(env, (3, "1g", 1300), TLC_CLASSES["default"])
     asserts.equals(env, (4, "3g", 3500), TLC_CLASSES["largest"])
     for name, resources in TLC_CLASS_OF_LOOP_TARGET.items():
         asserts.true(
@@ -105,7 +105,7 @@ def tlc_classes_test(name):
     tests = []
     for label, resources, workers, expected_workers, xmx in [
         ("small", "small", None, "1", "512m"),
-        ("default", "default", None, "2", "1g"),
+        ("default", "default", None, "3", "1g"),
         ("largest", "largest", None, "4", "3g"),
         ("override", "default", 1, "1", "1g"),
     ]:

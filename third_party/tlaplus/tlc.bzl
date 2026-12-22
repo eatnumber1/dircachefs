@@ -35,7 +35,8 @@ load(":refusals.bzl", "tlc_order_refusal", "tlc_outcomes_refusal", "tlc_resource
 # (ExecutionRequirements.RESOURCES; memory in MB). Each target's class is
 # in formal/BUILD.bazel and formal/tlc_classes.bzl.
 #   small:   under 100 k distinct states; 1 worker.
-#   default: 100 k states and up, not in largest; 2 workers.
+#   default: 100 k states and up, not in largest; 3 workers (a remote
+#            executor gives every test 3 CPUs, whatever it asks).
 #   largest: large_test and nolock_test (6 M to 10 M states), and a target
 #            whose 2-worker estimate exceeds 70 % of its timeout; 4 workers,
 #            as many as a CI runner has vCPUs. The estimate is the best
@@ -46,7 +47,7 @@ load(":refusals.bzl", "tlc_order_refusal", "tlc_outcomes_refusal", "tlc_resource
 #            so 355 x 1.8 = 639 s, 71 % of 900 s.
 TLC_CLASSES = {
     "small": (1, "512m", 700),
-    "default": (2, "1g", 1300),
+    "default": (3, "1g", 1300),
     "largest": (4, "3g", 3500),
 }
 

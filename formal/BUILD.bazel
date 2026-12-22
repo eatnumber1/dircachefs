@@ -13,7 +13,7 @@ load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
 load(":refusals_test.bzl", "formal_refusals_test_suite")
 load(":life_walk.bzl", "life_walk_log")
-load(":tlc_classes.bzl", "tlc_class")
+load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 
 # Timeouts on GitHub runners (measured 2026-12-21, CI run 50779057879 at
 # e47eccd7d against `bazel test --noremote_accept_cached` on the remote
@@ -197,6 +197,7 @@ tlc_test(
 # distinct states, 88 s alone (2026-10-31).
 tlc_test(
     name = "rename_nolock_test",
+    expect_distinct_states = tlc_pin("rename_nolock_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -213,6 +214,7 @@ tlc_test(
 # rename_test: 208,736 distinct states, 44 s alone (2026-10-31).
 tlc_test(
     name = "rename_test",
+    expect_distinct_states = tlc_pin("rename_test"),
     resources = "default",
     size = "medium",
     config = "MC_rename.cfg",
@@ -224,6 +226,7 @@ tlc_test(
 # 278,238 distinct states, 1 min 35 s alone (2026-11-08).
 tlc_test(
     name = "rename_whiteout_test",
+    expect_distinct_states = tlc_pin("rename_whiteout_test"),
     resources = "default",
     size = "medium",
     timeout = "moderate",
@@ -285,6 +288,7 @@ tlc_test(
 # 291,738 distinct states, 2 min 00 s, and 48,981, 27 s (2026-11-02).
 tlc_test(
     name = "rename2_small_nolock_test",
+    expect_distinct_states = tlc_pin("rename2_small_nolock_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -305,6 +309,7 @@ tlc_test(
 # 587,254, 3 min 28 s (2026-11-03).
 tlc_test(
     name = "rename2_twice_test",
+    expect_distinct_states = tlc_pin("rename2_twice_test"),
     resources = "default",
     size = "medium",
     config = "MC_rename2_twice.cfg",
@@ -314,6 +319,7 @@ tlc_test(
 
 tlc_test(
     name = "rename2_twice_nolock_test",
+    expect_distinct_states = tlc_pin("rename2_twice_nolock_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -355,6 +361,7 @@ tlc_test(
 # bugs phase3_attrs_unowned and phase3_attrs_seq_only (their configuration).
 tlc_test(
     name = "phase3_fail_test",
+    expect_distinct_states = tlc_pin("phase3_fail_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -382,6 +389,7 @@ tlc_test(
 # parent.
 tlc_test(
     name = "rename2_erename_test",
+    expect_distinct_states = tlc_pin("rename2_erename_test"),
     resources = "default",
     size = "medium",
     timeout = "long",  # 151.1 s on a runner, 35 s remotely (2026-12-21)
@@ -417,6 +425,7 @@ tlc_test(
 # a remount with F's row marked held.
 tlc_test(
     name = "stop_atime_test",
+    expect_distinct_states = tlc_pin("stop_atime_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -513,6 +522,7 @@ tlc_test(
 # (2026-10-17): "eternal".
 tlc_test(
     name = "interrupt_muts2_test",
+    expect_distinct_states = tlc_pin("interrupt_muts2_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -523,6 +533,7 @@ tlc_test(
 
 tlc_test(
     name = "interrupt_nolock_test",
+    expect_distinct_states = tlc_pin("interrupt_nolock_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -606,6 +617,7 @@ INTERRUPT_REACH = {
 # and not run for atime-only rows).
 tlc_test(
     name = "atime_test",
+    expect_distinct_states = tlc_pin("atime_test"),
     resources = "default",
     # 490.9 s on a runner, 166 s remotely (2026-12-21).
     size = "large",
@@ -625,6 +637,7 @@ tlc_test(
 [
     tlc_test(
         name = "atime_writable_%s_test" % start,
+        expect_distinct_states = tlc_pin("atime_writable_%s_test" % start),
         # some: 3165.5 s of 3600 on a runner, 794 s remotely (2026-12-21).
         resources = "default",
         size = "large",
@@ -641,6 +654,7 @@ tlc_test(
 # a setattr of F open for writing with it absent records nothing.
 tlc_test(
     name = "cap_test",
+    expect_distinct_states = tlc_pin("cap_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -654,6 +668,7 @@ tlc_test(
 # what the cache serves stays the backing's.
 tlc_test(
     name = "cap_dead_test",
+    expect_distinct_states = tlc_pin("cap_dead_test"),
     resources = "default",
     size = "medium",
     timeout = "long",
@@ -679,6 +694,7 @@ tlc_test(
 # 14,005,930, 21 min 18 s (2026-12-20); hence the eternal timeout.
 tlc_test(
     name = "atime_relink_test",
+    expect_distinct_states = tlc_pin("atime_relink_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -689,6 +705,7 @@ tlc_test(
 
 tlc_test(
     name = "atime_relink_crash_test",
+    expect_distinct_states = tlc_pin("atime_relink_crash_test"),
     # Timed out at 3600 s on a runner, 1389 s remotely (2026-12-21): row F2005.
     resources = "default",
     size = "large",
@@ -725,6 +742,7 @@ tlc_test(
 # 312 s is 936 s, past "long"'s 900 s.
 tlc_test(
     name = "atime_concurrent_test",
+    expect_distinct_states = tlc_pin("atime_concurrent_test"),
     resources = "default",
     size = "large",
     timeout = "eternal",
@@ -778,6 +796,7 @@ tlc_test(
 [
     tlc_test(
         name = "crash_%s_test" % regime,
+        expect_distinct_states = tlc_pin("crash_%s_test" % regime),
         resources = tlc_class("crash_%s_test" % regime),
         size = "medium",
         timeout = "moderate",
@@ -804,6 +823,7 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_test" % config,
+        expect_distinct_states = tlc_pin("sync_%s_test" % config),
         resources = tlc_class("sync_%s_test" % config),
         size = "medium",
         # btrfs_c_keep_born: 300 s (the timeout) on a runner, 154 s remotely;
@@ -924,6 +944,7 @@ tlc_test(
 [
     tlc_test(
         name = "borndirty_%s_test" % config,
+        expect_distinct_states = tlc_pin("borndirty_%s_test" % config),
         resources = tlc_class("borndirty_%s_test" % config),
         size = "large" if config == "ext4" else "medium",
         timeout = "eternal" if config == "ext4" else "long",
