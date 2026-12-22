@@ -3406,7 +3406,10 @@ cc_library(
     testonly = True,
     srcs = ["test_environment.cc"],
     hdrs = ["test_environment.h"],
-    visibility = ["//tools/fuse_extract:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/fuse_extract:__pkg__",
+    ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":environment",
@@ -3589,6 +3592,7 @@ cc_test(
 cc_library(
     name = "command_runner",
     hdrs = ["command_runner.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = ["@absl//absl/status:statusor"],
 )
 
@@ -3597,6 +3601,7 @@ cc_library(
     name = "process_runner",
     srcs = ["process_runner.cc"],
     hdrs = ["process_runner.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":command_runner",
         "//dcfs:status",

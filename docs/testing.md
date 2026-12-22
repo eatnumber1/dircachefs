@@ -896,6 +896,15 @@ layer saying what the kernel wrote through the calls MSan does not intercept
 (`dcfs/msan.h`). Its reports are not
 symbolized in the guest (no `llvm-symbolizer` there): they name module and
 offset, which the host symbolizes against the binary the build made.
+The image's copy of a program has no debug sections (the BUILD rules that
+stage it strip them; the guest reads none): the host symbolizes an offset
+against the binary the copy was made from, which has them and the same build
+ID, and file and line come from there. For the daemon that is
+`//test/qemu:guest_main_static_unstripped` (in a plain build the guests run
+the -O2 daemon of `guest_daemon`, not `//dcfs:main_static`), and for the
+sanitized daemon of `:initramfs_sanitized` (the one ASan guest the plain gate
+runs) `//test/qemu:guest_main_static_sanitized_unstripped`
+(`guest_image_symbols_test` and `guest_image_symbols_sanitized_test`).
 ThreadSanitizer and valgrind are not used. TSan would matter only once there
 are threads to race, which the single-threaded daemon does not have.
 

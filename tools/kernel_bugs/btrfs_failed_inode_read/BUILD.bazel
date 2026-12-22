@@ -6,12 +6,13 @@
 # //test/qemu:kernel_bug_btrfs_failed_inode_read_test.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//test/qemu:stripped.bzl", "stripped")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
 cc_binary(
-    name = "handle_helper",
+    name = "handle_helper_with_debug",
     testonly = True,
     srcs = ["handle_helper.c"],
     features = select({
@@ -22,6 +23,13 @@ cc_binary(
     }),
     linkstatic = True,
     visibility = ["//visibility:private"],
+)
+
+# The guest's copy has no debug sections (test/qemu/stripped.bzl).
+stripped(
+    name = "handle_helper_stripped",
+    src = ":handle_helper_with_debug",
+    out = "handle_helper",
 )
 
 filegroup(

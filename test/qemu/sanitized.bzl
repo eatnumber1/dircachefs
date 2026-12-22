@@ -17,6 +17,7 @@ command line); UBSan's findings are fatal at compile time
 """
 
 load(":guest_daemon.bzl", "GuestDaemonInfo")
+load(":stripped.bzl", "STRIP_ATTRS", "stripped_files")
 
 # .bazelrc's build:asan and build:ubsan `--copt` and `--linkopt` lines, in
 # order. //tools:style_checks_self_check_test fails if these drift from it.
@@ -83,7 +84,8 @@ _sanitize = transition(
 
 def _sanitized_impl(ctx):
     return [
-        DefaultInfo(files = ctx.attr.files[DefaultInfo].files),
+        DefaultInfo(files = depset(stripped_files(ctx, ctx.attr.files[DefaultInfo].files))),
+        OutputGroupInfo(unstripped = ctx.attr.files[DefaultInfo].files),
         GuestDaemonInfo(copts = list(ctx.fragments.cpp.copts)),
     ]
 
@@ -93,5 +95,5 @@ sanitized = rule(
     fragments = ["cpp"],
     attrs = {
         "files": attr.label(mandatory = True),
-    },
+    } | STRIP_ATTRS,
 )

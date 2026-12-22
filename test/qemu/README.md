@@ -830,6 +830,26 @@ host). By the allowance rule above, `ASAN_STRESS_LONG_MEM` is 1728,
 `ASAN_BIG_DCFS_MEM` 1280 and `stress_short` 1344; the numbers are beside each
 in `BUILD.bazel`. An image with only the helpers a test uses is row F2007.
 
+The image's programs have no `.debug_*` sections (row F2007): the BUILD rules
+that stage them (`stripped.bzl`: dcfs, fhtest, testutil, pjdfstest, the
+`kernel_bugs` helpers and every `guest_bin/` program but the BPF objects) run
+the toolchain's `llvm-strip --strip-debug` over them, and `mkinitramfs.sh`
+installs what it is given. That takes 117 MB off the 233 MB ASan image
+(compressing the sections would have taken 76); the guest has no symbolizer,
+so nothing there reads them. `.symtab` stays, so the kernel's and gdb's view
+of a name does not change, and so do the build ID and the coverage sections
+(`__llvm_covmap`, `__llvm_prf_*`). The libraries `mkinitramfs.sh` copies from
+the sysroot and the Debian trees carry no `.debug_*` section (measured on the
+ASan image). The binaries of the unit tests' images (`qemu_cc_test`) are not
+staged this way. A sanitizer report names module and offset; the host
+symbolizes it against the binary the build made, which keeps its debug info
+(`docs/testing.md`, "Sanitizers"). `guest_image_symbols_test` holds it, and
+`guest_image_symbols_sanitized_test` for the sanitized daemon, whose debug
+info exists in a plain build too: the image's `/bin/dcfs` and the build's
+have one build ID, the image's has no `.debug_` section, and an address in
+dcfs symbolizes to the same function in both and, from the build's, to a file
+and line.
+
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
 when the other large-dcfs tests had 832. CI run 40782487068 killed
 `stress_long_test_{btrfs,ext4,xfs}` with the OOM killer at 832 MiB:

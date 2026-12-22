@@ -11,9 +11,13 @@ frames (xfstests generic/251 on ext4: dcfs CPU 129.5 s, test 277 s; at -O2
 the copy the guest takes is transitioned; host builds, host unit tests and
 //dcfs:main keep their mode.
 
+The copy has no debug sections (stripped.bzl).
+
 Sanitizer and coverage builds keep their own flags: there the transition
 changes nothing (`optimize` is false, see `guest_daemon`).
 """
+
+load(":stripped.bzl", "STRIP_ATTRS", "stripped_files")
 
 OPTIMIZE_FLAG = "-O2"
 
@@ -37,8 +41,9 @@ GuestDaemonInfo = provider(
 def _guest_daemon_impl(ctx):
     binary = ctx.attr.binary
     return [
-        DefaultInfo(files = binary[DefaultInfo].files),
+        DefaultInfo(files = depset(stripped_files(ctx, binary[DefaultInfo].files))),
         GuestDaemonInfo(copts = list(ctx.fragments.cpp.copts)),
+        OutputGroupInfo(unstripped = binary[DefaultInfo].files),
     ]
 
 _guest_daemon = rule(
@@ -48,7 +53,7 @@ _guest_daemon = rule(
     attrs = {
         "binary": attr.label(mandatory = True),
         "optimize": attr.bool(mandatory = True),
-    },
+    } | STRIP_ATTRS,
 )
 
 def guest_daemon(name, binary, **kwargs):

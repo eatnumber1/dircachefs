@@ -23,6 +23,7 @@ load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":kernel_facts.bzl", "SERIES", "kernel_facts_test")
+load(":stripped.bzl", "stripped")
 load(
     ":manual_tests.bzl",
     "daily_manual_tests_suite",
@@ -244,6 +245,8 @@ GUEST_BIN = {
     "cost_bpf_vfs_write_return.bin": ":cost_bpf_vfs_write_return.bin",
 }
 
+# The programs of the image have no debug sections (stripped.bzl); the BPF
+# objects (.bin) are not programs of the guest's own and stay as built.
 [genrule(
     name = "guest_bin_" + name.replace(".", "_"),
     testonly = 1,
@@ -251,7 +254,31 @@ GUEST_BIN = {
     srcs = [label],
     outs = ["guest_bin/" + name],
     cmd = "cp $< $@",
+) if name.endswith(".bin") else stripped(
+    name = "guest_bin_" + name.replace(".", "_"),
+    src = label,
+    out = "guest_bin/" + name,
+    visibility = ["//visibility:public"],
 ) for name, label in GUEST_BIN.items()]
+
+# The other programs mkinitramfs.sh installs by name or by the shape of their
+# path (pjdfstest: a path ending /pjdfstest); the daemon is stripped by
+# guest_daemon and sanitized.
+[stripped(
+    name = name + "_stripped",
+    src = label,
+    out = "stripped/" + name,
+) for name, label in {
+    "no_dcfs": ":no_dcfs",
+    "fhtest": "//tools:fhtest",
+    "testutil": "//tools:testutil",
+}.items()]
+
+stripped(
+    name = "pjdfstest_stripped",
+    src = "@pjdfstest//:pjdfstest",
+    out = "stripped_pjdfstest/pjdfstest",
+)
 
 # Guest initramfs shared by every qemu_test in this package: busybox,
 # dcfs (statically linked, see //dcfs:main_static), fhtest, testutil,
@@ -270,10 +297,10 @@ GUEST_BIN = {
     name = name,
     srcs = [
         dcfs,
-        "//tools:fhtest",
-        "//tools:testutil",
+        ":stripped/fhtest",
+        ":stripped/testutil",
         ":guest_bin/dcfs_bench",
-        "@pjdfstest//:pjdfstest",
+        ":stripped_pjdfstest/pjdfstest",
         "@pjdfstest//:tests",
         ":guest_bin/fsstress",
         ":guest_bin/fsx",
@@ -324,8 +351,8 @@ GUEST_BIN = {
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
           "$(location //test/env:busybox) " +
           "$(location " + dcfs + ") " +
-          "$(location //tools:fhtest) " +
-          "$(location //tools:testutil) " +
+          "$(location :stripped/fhtest) " +
+          "$(location :stripped/testutil) " +
           "$(location guest/init) " +
           "$(SRCS)",
     tools = ["scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
@@ -333,7 +360,7 @@ GUEST_BIN = {
     ("initramfs", ":guest_main_static"),
     ("initramfs_checked", ":guest_main_static_checked"),
     ("initramfs_read_attribution", ":guest_main_static_checked"),
-    ("initramfs_no_dcfs", ":no_dcfs"),
+    ("initramfs_no_dcfs", ":stripped/no_dcfs"),
     ("initramfs_sanitized", ":guest_main_static_sanitized"),
 ]]
 
@@ -352,6 +379,17 @@ sanitized(
     tags = ["manual"],
 )
 
+# What the image's copy of :guest_main_static_sanitized was made from, with
+# its debug sections: a report of the sanitized guest is symbolized against it
+# (docs/testing.md, "Sanitizers"; guest_image_symbols_test).
+filegroup(
+    name = "guest_main_static_sanitized_unstripped",
+    testonly = 1,
+    srcs = [":guest_main_static_sanitized"],
+    output_group = "unstripped",
+    tags = ["manual"],
+)
+
 guest_daemon_sanitized_test(
     name = "guest_daemon_sanitized_test",
     size = "small",
@@ -364,6 +402,15 @@ guest_daemon(
     name = "guest_main_static",
     testonly = 1,
     binary = "//dcfs:main_static",
+)
+
+# What the image's copy of :guest_main_static was made from, with its debug
+# sections (guest_image_symbols_test).
+filegroup(
+    name = "guest_main_static_unstripped",
+    testonly = 1,
+    srcs = [":guest_main_static"],
+    output_group = "unstripped",
 )
 
 guest_daemon(
@@ -5789,6 +5836,71 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# Row F2007: the image's programs lose their .debug_* sections (nothing in a
+# guest reads them), and what a report names there, module and offset,
+# symbolizes on the host against the build's own binary
+# (guest_image_symbols_test.cc).
+[cc_test(
+    name = name,
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_image_symbols_test.cc"],
+    # The sanitizer builds compile with -g; the others have no debug info, but
+    # for the daemon of :initramfs_sanitized, which every build gives them.
+    local_defines = select({
+        ":asan_build": ["EXPECT_DEBUG=true"],
+        ":msan_build": ["EXPECT_DEBUG=true"],
+        ":ubsan_build": ["EXPECT_DEBUG=true"],
+        "//conditions:default": ["EXPECT_DEBUG=" + default_debug],
+    }),
+    data = [
+        host,
+        image,
+        "//test/env:busybox",
+        "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:bin/llvm-symbolizer",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "HOST_BINARY": "$(rootpath " + host + ")",
+        "IMAGE": "$(rootpath " + image + ")",
+        "READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+        "SYMBOLIZER": "$(rootpath @dcfs_llvm//:bin/llvm-symbolizer)",
+    },
+    # The sanitized image is not built under MSan (:initramfs_sanitized), nor
+    # for coverage, as for its guest, :xfstests_smoke_sanitizers_test_ext4.
+    target_compatible_with = select({
+        ":coverage_asan_build": ["@platforms//:incompatible"],
+        ":coverage_build": ["@platforms//:incompatible"],
+        ":coverage_ubsan_build": ["@platforms//:incompatible"],
+        ":msan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }) if name.endswith("sanitized_test") else HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:files",
+        "//tools:command_runner",
+        "//tools:process_runner",
+        "//tools:test_environment",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for name, image, host, default_debug in [
+    (
+        "guest_image_symbols_test",
+        ":initramfs",
+        ":guest_main_static_unstripped",
+        "false",
+    ),
+    (
+        "guest_image_symbols_sanitized_test",
+        ":initramfs_sanitized",
+        ":guest_main_static_sanitized_unstripped",
+        "true",
+    ),
+]]
 
 # mkinitramfs.sh's TREE:debian-tool:PROGRAM pair: the program of a Debian tree
 # is installed at its Debian path, its libraries come from the tree, and one
